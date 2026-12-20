@@ -127,7 +127,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   gives it the OAP). Size from CLAP + OBDC at P, else from the rays. A stop on it with aiming
   not real: beams pivot at Zemax's paraxial pupil, the mirror surface's own plane
   (`zmx_curved_mirror.pivot_at_zemax_pupil`, note); Thorlabs MPD129/MPD269 then give Zemax's
-  1-degree spots. Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
+  1-degree spots. With RAIM real (a vendor-style stop on the mirror, no disc), Zemax aims at the
+  parent's vertex, off the mirror (#463, Zemax-checked): not copied; beams pivot on the mirror, with
+  a note (`zmx_import_fields.aiming_notes`). Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
   vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it
   (`WrittenStop`, `zmx_fold_export._written_stop`) is a flat STOP surface at P in front (DIAM fixed:
   the disc the flds fill, `c.off_axis_parabola.stop_radius_mm`, else the mirror's), read back onto the
@@ -393,7 +395,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   is checked by the round trip and an independent trace only.
 - Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,
   `zmx_import.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
-  CLAP/FLAP/SQAP) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
+  CLAP/FLAP/SQAP; a curved mirror's too, #272, Zemax-checked) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
   catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).

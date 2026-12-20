@@ -78,6 +78,26 @@ def test_thorlabs_files_import_with_zemax_spots(part, reflected_mm, diameter_mm,
     assert bench_spot_um(state, 1.0) == pytest.approx(zemax_spot_um, rel=1e-3)
 
 
+def test_real_ray_aiming_on_an_oap_stop_is_not_copied_and_says_so(tmp_path):
+    """#463: with RAIM real, Zemax aims each beam at the parent's vertex, off the mirror (406 of
+    469 rays miss it on the axis; evaluation ``oap_MPD129_real_ray_aiming``). RayCrafter keeps
+    the beams on the mirror, pivoting where the light meets it, and says so."""
+    text = (DATA / "thorlabs_MPD129-G01.zmx").read_bytes().decode("utf-16")
+    assert text.count("RAIM 0 0 ") == 1
+    path = tmp_path / "real_aiming.zmx"
+    path.write_text(text.replace("RAIM 0 0 ", "RAIM 0 2 "))
+    imported = load_zmx(path, CATALOG)
+
+    assert any("parent paraboloid's vertex" in note for note in imported.notes)
+    assert not any("makes no difference" in note for note in imported.notes)
+    (mirror,) = imported.state.elements
+    # No pivot of its own: the beams pivot on the source plane, which is on the mirror.
+    assert imported.state.fields[0].pivot_z_mm is None
+    assert imported.state.source_z == pytest.approx(mirror.z)
+    assert bench_spot_um(imported.state, 0.0) < 1e-6
+    assert bench_spot_um(imported.state, 1.0) > 0.0  # every ray reaches the image
+
+
 def test_a_break_behind_that_misses_the_reflected_light_is_refused(tmp_path):
     text = (DATA / "thorlabs_MPD129-G01.zmx").read_bytes().decode("utf-16")
     assert "PARM 3 -90" in text

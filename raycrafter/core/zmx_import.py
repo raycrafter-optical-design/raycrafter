@@ -751,7 +751,11 @@ def _lenses_from_surfaces(
             if off_axis is None:
                 _take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
                 extras = surface_extras[surface_number]
-            add_curved_mirror(grouping, surface, z, aperture, extras, numbers, notes, off_axis)
+            # A fixed DIAM is a floating aperture on a mirror too: Zemax clips there (#272).
+            mirror_aperture = aperture if off_axis is not None else face_aperture
+            add_curved_mirror(
+                grouping, surface, z, mirror_aperture, extras, numbers, notes, off_axis
+            )
         elif getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
@@ -1012,15 +1016,17 @@ def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
 
 
 def floating_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
-    """The floating aperture Zemax holds on a lens face, or None (#223).
+    """The floating aperture Zemax holds on a lens face or curved mirror, or None (#223, #272).
 
     A surface with a fixed semi-diameter (a ``DIAM`` line whose second word is 1) and no
     aperture line of its own has, in Zemax, a floating aperture whose maximum radius is that
     semi-diameter: its prescription says so, and it blocks rays beyond it. This was seen on
     every glass face of a patent lens file (US005899585) that has no ``FLAP`` lines, and on no
-    face of the Zemax-saved files, which write ``FLAP``. It is not seen on a stop, a mirror, a
-    paraxial surface or a surface in air with air on both sides, so only the faces of lenses
-    are given one (the caller's choice), and not the stop (whose size is the system's aperture).
+    face of the Zemax-saved files, which write ``FLAP``. A curved mirror has one too (evaluation
+    ``mirror_fixed_diam_no_aperture``, #272: Zemax lists it and stops the same rays as with a
+    ``CLAP``). It is not seen on a stop, a paraxial surface or a surface in air with air on both
+    sides, so only lens faces and curved mirrors are given one (the caller's choice), and not
+    the stop (whose size is the system's aperture).
     """
     if not extras.fixed_semi_diameter or not extras.semi_diameter_mm:
         return None
