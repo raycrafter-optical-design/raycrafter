@@ -9,7 +9,7 @@ On macOS the bar is drawn in the window's title bar, as Affinity Photo does
 (``put_in_title_bar``); a press on an empty part of it moves the window, as the title bar
 would. The bar keeps clear of the window buttons (red, yellow, green) at its left end. macOS
 would draw the window title over the bar's controls, so the title is hidden there
-(``hide_title_text``) and the bar shows the document's name itself.
+(``hide_title_text``); the side view shows the document's name instead.
 
 A toolbar that is too narrow hides whatever is furthest right. So the
 bar gives way in a set order instead (``ContextBar.fit_to_width``): the document's name is
@@ -74,8 +74,6 @@ FOCAL_LENGTH_SLIDER_EXPONENT = 1.5
 DIAMETER_SLIDER_MAXIMUM_MM = 100.0
 DIAMETER_SLIDER_EXPONENT = 1.3
 ABERRATIONS_TOOLTIP = "Show or hide the aberrations panel"
-MIN_TITLE_WIDTH_PX = 90  # a document's name shortened to less than this says nothing
-TITLE_MARGIN_PX = 20  # the title label's padding (see raycrafter.gui.style) and a little spare
 
 # Qt 6.9 added Qt::ExpandedClientAreaHint, which lets the window's content extend under the
 # title bar. PyQt6 has no name for it yet: it reuses the bit of the obsolete
@@ -277,17 +275,9 @@ class ContextBar(QToolBar):
         spacer.installEventFilter(self.dragger)
         self.addWidget(spacer)
 
-        self.collapsible: CollapsibleWidget | None = None  # see add_before_title
+        self.collapsible: CollapsibleWidget | None = None  # see add_design_bar
         self.collapsible_action: QAction | None = None
-        self.title_separator: QAction | None = None  # between it and the document's name
         self._fitted: tuple | None = None  # what the bar was last fitted to (fit_to_width)
-
-        # The document's name (see set_document_title); on macOS the window title is hidden.
-        self.full_title = ""  # the label may show it shortened (see fit_to_width)
-        self.document_title = QLabel()
-        self.document_title.setObjectName("documentTitle")
-        self.document_title.installEventFilter(self.dragger)  # it is part of the title bar
-        self.document_title_action = self.addWidget(self.document_title)
 
     # ------------------------------------------------------------------ pages
 
@@ -476,18 +466,10 @@ class ContextBar(QToolBar):
         self.focal_length.set_value(focal_length_mm)
         self.diameter.set_value(diameter_mm)
 
-    def add_before_title(self, widget: QWidget) -> None:
-        """Put the named designs' bar (a ``CollapsibleWidget``) just left of the document's
-        name."""
+    def add_design_bar(self, widget: QWidget) -> None:
+        """Put the named designs' bar (a ``CollapsibleWidget``) at the right-hand end."""
         self.collapsible = widget  # type: ignore[assignment]
-        self.collapsible_action = self.insertWidget(self.document_title_action, widget)
-        self.title_separator = self.insertSeparator(self.document_title_action)
-
-    def set_document_title(self, title: str, modified: bool) -> None:
-        """Show the document's name, with " (edited)" while it has unsaved changes."""
-        self.full_title = f"{title} (edited)" if modified else title
-        self.document_title.setText(self.full_title)
-        self.fit_to_width()
+        self.collapsible_action = self.addWidget(widget)
 
     # ------------------------------------------------------------------ fitting
 
@@ -503,26 +485,25 @@ class ContextBar(QToolBar):
         return super().event(event)
 
     def fit_to_width(self) -> None:
-        """Shorten the document's name, then collapse the named designs, so that the tool's
-        settings stay in the bar."""
+        """Collapse the named designs when short of room, so that the tool's settings stay in
+        the bar."""
         if self.collapsible is None:
             return
         rest = self._width_of_the_rest()
         available = self.width() - rest
         compact = self.collapsible.width_when(False) > available
         self.collapsible.set_compact(compact)
-        self._fit_title(available - self.collapsible.width_when(compact))
 
         # A widget in the overflow menu is hidden, so its change of size goes unnoticed by
         # the toolbar's layout: tell it, but only on a change, as telling it brings us back.
-        fitted = (self.width(), rest, compact, self.document_title.text())
+        fitted = (self.width(), rest, compact)
         layout = self.layout()
         if fitted != self._fitted and layout is not None:
             self._fitted = fitted
             layout.invalidate()
 
     def _width_of_the_rest(self) -> int:
-        """The width of everything but the named designs and the document's name (px),
+        """The width of everything but the named designs (px),
         including the spacing between all the bar's items."""
         layout = self.layout()
         assert layout is not None
@@ -531,7 +512,7 @@ class ContextBar(QToolBar):
         actions = self.actions()
         total += layout.spacing() * max(len(actions) - 1, 0)
         for action in actions:
-            if action in (self.collapsible_action, self.document_title_action):
+            if action is self.collapsible_action:
                 continue
             widget = self.widgetForAction(action)
             if widget is None or not action.isVisible():
@@ -543,21 +524,3 @@ class ContextBar(QToolBar):
             width = max(widget.sizeHint().width(), widget.minimumWidth())
             total += min(width, widget.maximumWidth())
         return total
-
-    def _fit_title(self, room_px: int) -> None:
-        """Show the document's name in ``room_px``: shortened in the middle, or not at all."""
-        self.document_title.ensurePolished()
-        metrics = self.document_title.fontMetrics()
-        fits = metrics.horizontalAdvance(self.full_title) + TITLE_MARGIN_PX <= room_px
-        shown = fits or room_px >= MIN_TITLE_WIDTH_PX
-        text = self.full_title
-        if shown and not fits:
-            text = metrics.elidedText(
-                self.full_title, Qt.TextElideMode.ElideMiddle, room_px - TITLE_MARGIN_PX
-            )
-        if self.document_title.text() != text:
-            self.document_title.setText(text)
-        self.document_title.setToolTip("" if fits else self.full_title)
-        for action in (self.title_separator, self.document_title_action):
-            if action is not None and action.isVisible() != shown:
-                action.setVisible(shown)

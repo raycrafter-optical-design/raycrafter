@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
@@ -21,6 +22,7 @@ from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
 from raycrafter.gui import analysis_modes
+from raycrafter.gui.style import serif_family
 
 COLUMN_GAP_PX = 10
 LEAST_GRID_CELL_PX = 25  # a major grid cell is at least this many screen pixels
@@ -28,6 +30,9 @@ LEAST_MINOR_CELL_PX = 8  # a minor one (a fifth of a major cell, else a half) at
 SHOWN_KEY = "view/show_timings"  # QSettings key
 TIMING_EDGE_GAP_PX = 7  # timings sit this far from the plot's right edge
 TIMING_BOTTOM_GAP_PX = 24  # and this far above its bottom edge, clear of the gap dimensions
+DOCUMENT_NAME_EDGE_GAP_PX = 7  # the document's name sits this far from the plot's right edge
+NAME_ABOVE_GAP_PX = 2  # and this far above its top edge
+NAME_EXTRA_PX = 2  # the name is this much larger than the axis numbers
 CAPTION_ROW_PX = 20  # the height of the row above the plot that holds an instrument's caption
 CAPTION_MARGIN_PX = 16  # cut this much short of the plot's right-hand edge (the text box's margins)
 
@@ -163,6 +168,71 @@ class TimingReadout:
         self.item.setPos(self.view_box.mapSceneToView(wanted))
 
 
+class DocumentNameReadout:
+    """The document's name, in italics, right-aligned just above the plot's top-right corner.
+
+    It sits in the row above the axes, outside the data area, so it can never overlap an
+    element, and it is placed in screen pixels, so the axis limits do not move it. Names too
+    long for the plot are cut in the middle. The instrument caption shares the row (see
+    ``InstrumentCaption``).
+
+    Parameters
+    ----------
+    plot_item : pg.PlotItem
+        The plot it is added to.
+    """
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        self.plot_item = plot_item
+        self.view_box = plot_item.vb
+        self.full_name = ""
+        self.on_changed: Callable[[], None] | None = (
+            None  # called after the name or its size changed
+        )
+        self.item = pg.TextItem(color=palette.TEXT_MUTED, anchor=(1, 1))
+        self.item.setFont(self._italic_font(QFont(serif_family())))
+        self.item.setZValue(50)
+        # A child of the plot item, not of its view box, which would clip it to the data area.
+        self.item.setParentItem(plot_item)
+        self.view_box.sigResized.connect(self.place)  # it is placed in screen pixels
+
+    @staticmethod
+    def _italic_font(font: QFont) -> QFont:
+        font.setItalic(True)
+        return font
+
+    def set_font(self, font: QFont) -> None:
+        """Set the text's size from ``font``; the family stays the serif one, in italics."""
+        wanted = QFont(serif_family())
+        if font.pixelSize() > 0:
+            wanted.setPixelSize(font.pixelSize() + NAME_EXTRA_PX)
+        else:
+            wanted.setPointSizeF(font.pointSizeF() + NAME_EXTRA_PX * 0.75)
+        self.item.setFont(self._italic_font(wanted))
+        self.place()
+
+    def set_name(self, name: str) -> None:
+        """Show the document's name (the caller leaves off the ``.raycrafter`` extension)."""
+        self.full_name = name
+        self.place()
+
+    def width_px(self) -> int:
+        """The width of the name as shown (px), for the caption beside it to keep clear."""
+        return int(self.item.boundingRect().width()) if self.full_name else 0
+
+    def place(self, *_args) -> None:
+        """Show the name, cut to fit, at the plot's top-right corner."""
+        room_px = int(self.view_box.width()) - 2 * DOCUMENT_NAME_EDGE_GAP_PX
+        metrics = QFontMetrics(self.item.textItem.font())
+        shown = metrics.elidedText(self.full_name, Qt.TextElideMode.ElideMiddle, max(room_px, 0))
+        self.item.setText(shown)
+        self.item.setToolTip(self.full_name)
+        corner = self.plot_item.mapFromScene(self.view_box.sceneBoundingRect().topRight())
+        self.item.setPos(corner.x() - DOCUMENT_NAME_EDGE_GAP_PX, corner.y() - NAME_ABOVE_GAP_PX)
+        if self.on_changed is not None:
+            self.on_changed()
+
+
 class InstrumentCaption:
     """Warnings about the instruments on the bench, in one line above the side view's plot
     (#459): from just right of the y axis across the plot's whole width, in the warning colour.
@@ -186,6 +256,8 @@ class InstrumentCaption:
         self.label.setAttr("justify", "left")
         self.text = ""  # the whole caption, as last shown
         self.has_row = False
+        # The width (px) to leave free at the row's right end, for the document's name.
+        self.keep_clear = lambda: 0
         plot_item.vb.sigResized.connect(self._fit)
 
     def set_font(self, font: QFont) -> None:
@@ -203,12 +275,16 @@ class InstrumentCaption:
             return
         self._fit()
 
+    def refit(self) -> None:
+        """Cut the caption to the room there is, after the room changed."""
+        self._fit()
+
     def _fit(self, *_args) -> None:
         """Show the caption cut to the plot's width (it would otherwise widen the plot)."""
         if not self.has_row:
             return
         font = self.label.item.font()
-        width_px = int(self.plot_item.vb.width()) - CAPTION_MARGIN_PX
+        width_px = int(self.plot_item.vb.width()) - CAPTION_MARGIN_PX - self.keep_clear()
         shown = QFontMetrics(font).elidedText(self.text, Qt.TextElideMode.ElideRight, width_px)
         # The label puts a size of its own (11 pt) in its HTML: give it the font's.
         if font.pixelSize() > 0:

@@ -53,7 +53,7 @@ def test_file_menu_new_save_open_import_and_export(
     ]  # fmt: skip
     assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
-    assert window.context_bar.document_title.text().startswith("Untitled")
+    assert window.side_view.document_name.full_name.startswith("Untitled")
 
     # Save with no project file yet asks where, adds the extension and marks the design saved.
     window.model.add_lens("AC254-050-A")

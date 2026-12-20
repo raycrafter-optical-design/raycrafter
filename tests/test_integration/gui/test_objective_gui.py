@@ -289,7 +289,6 @@ def test_a_narrow_window_keeps_the_objective_settings_and_focus_lock(application
     bar = window.context_bar
     window.resize(width, 800)
     place_objective(window, 150.0)  # selected: the bar shows its settings
-    bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
     for _ in range(3):
         application.processEvents()
     kept = [bar.pages, window.design_bar, bar.objective_settings]

@@ -252,26 +252,11 @@ def test_a_mirror_is_drawn_at_its_true_angle_and_size_on_a_straight_path(applica
     window.close()
 
 
-def test_each_mirror_says_it_is_drawn_straight_and_hover_names_it(application):
+def test_hover_names_a_mirror_and_nothing_is_drawn_on_it_permanently(application):
     window = window_with_a_placed_mirror(application)
     side_view = window.side_view
-    window.model.add_mirror(turn_deg=270.0)
-    side_view.rebuild_element_graphics()
-    window.recompute_and_redraw()
-    tags = side_view.fold_tags.tags
-    assert [tag.toPlainText() for tag in tags] == ["fold, turns up", "fold, turns down"]
-    assert all(tag.isVisible() for tag in tags)
-
     side_view.set_hovered_element(1)
     assert side_view.name_tag.toPlainText() == "Fold mirror: 45°, turns light up"
-    assert not tags[0].isVisible() and tags[1].isVisible()  # the name tag takes its place
-    side_view.set_hovered_element(None)
-    assert tags[0].isVisible()
-
-    window.model.delete_element(2)
-    side_view.rebuild_element_graphics()
-    window.recompute_and_redraw()
-    assert [tag.isVisible() for tag in side_view.fold_tags.tags] == [True, False]
     window.close()
 
 
@@ -535,7 +520,6 @@ def test_a_project_file_with_a_mirror_opens_with_its_settings_shown(
     assert bar.pages.currentWidget() is bar.mirror_page.parentWidget()
     assert bar.mirror_settings.shape_box.currentData() == mirror.shape
     assert bar.mirror_settings.direction_angle_box.value() == pytest.approx(mirror.turn_deg)
-    assert len(other.side_view.fold_tags.tags) == 1
     other.recompute_and_redraw()
     assert build_report_html(other.model)
     other.close()
@@ -546,9 +530,6 @@ def test_with_no_mirror_the_window_has_nothing_of_one(application):
     window.show()
     application.processEvents()
     window.recompute_and_redraw()
-    assert not window.side_view.fold_tags.tags or not any(
-        tag.isVisible() for tag in window.side_view.fold_tags.tags
-    )
     assert all(isinstance(element, PlacedLens) for element in window.model.state.elements)
     texts = menu_texts(window, 0)
     assert "Flip\tF" in texts  # (every element has "Name…" now, #109)

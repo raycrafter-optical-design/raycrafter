@@ -644,7 +644,7 @@ class MainWindow(QMainWindow):
         self.context_bar.bench = self.side_view
         self.side_view.grid_changed.connect(self.context_bar.update)
         self.design_bar = DesignBar(self)
-        self.context_bar.add_before_title(self.design_bar)
+        self.context_bar.add_design_bar(self.design_bar)
         field_settings = FieldSettings(self.model, self.phantom_editor)
         field_settings.changed.connect(self.on_bar_fields_changed)
         field_settings.drag_finished.connect(self.request_update)

@@ -89,7 +89,6 @@ from raycrafter.core.state import (
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
-from raycrafter.gui.fold_tags import FoldTags
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
@@ -115,6 +114,7 @@ from raycrafter.gui.role_markers import RoleMarkers
 from raycrafter.gui.section_switch import SectionSwitch
 from raycrafter.gui.side_readouts import (
     LEAST_GRID_CELL_PX,
+    DocumentNameReadout,
     InstrumentCaption,
     TimingReadout,
     draw_grid,
@@ -125,7 +125,8 @@ from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 from raycrafter.gui.teaching_overlays import TeachingOverlays
 
 SIDE_PLOT_MIN_HEIGHT_PX = 120  # fit the axes even above a tall editor on a small screen
-SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
+# Space between the top edge and the top of the y axis: the row of the document's name.
+SIDE_PLOT_TOP_GAP_PX = 22
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
@@ -266,7 +267,6 @@ class SideView(pg.PlotWidget):
         self.mirror = MirrorGraphics(self.getPlotItem())
         self.media = MediumGraphics(self)  # immersion media in the gaps
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
-        self.fold_tags = FoldTags(self)
         self.guide: PlaneGuide | None = None  # likewise
 
         self.image_surface = SideImageSurface(self)  # a curved image, and its selection
@@ -296,7 +296,12 @@ class SideView(pg.PlotWidget):
         self.evaluation_plane = SideEvaluationPlane(self)  # drawn while separate (#245)
 
         self.timings = TimingReadout(side)  # its font is set in showEvent
-        self.instrument_caption = InstrumentCaption(side)  # an instrument's results (#459)
+        self.document_name = DocumentNameReadout(side)  # top-right corner of the plot
+        self.instrument_caption = InstrumentCaption(side)
+        self.instrument_caption.keep_clear = self.document_name.width_px
+        self.document_name.on_changed = (
+            self.instrument_caption.refit
+        )  # an instrument's results (#459)
 
         # Lens name tag: centred just above the hovered lens, text a little smaller than default.
         self.name_tag = TagLabel("", palette.LENS_HOVER, anchor=(0.5, 1))
@@ -587,7 +592,6 @@ class SideView(pg.PlotWidget):
         self.update_gap_dimensions()
         if self.role_markers is not None:
             self.role_markers.update()  # placed in screen pixels too
-        self.fold_tags.update()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -657,6 +661,7 @@ class SideView(pg.PlotWidget):
                 side.getAxis(axis_name).setStyle(tickFont=scaled_font(axis_font, TICK_FONT_SCALE))
             self.tick_fonts_scaled = True
             self.timings.set_font(scaled_font(axis_font, TIMING_FONT_SCALE))
+            self.document_name.set_font(scaled_font(axis_font, TICK_FONT_SCALE))
             self.instrument_caption.set_font(scaled_font(axis_font, TICK_FONT_SCALE))
         self.axis_glyph.place()
 
@@ -767,7 +772,6 @@ class SideView(pg.PlotWidget):
         self._place_hover_tag()
         if self.role_markers is not None and self.guide is not None:
             self.role_markers.update()
-            self.fold_tags.update()
             self.guide.update()
 
     def _place_hover_tag(self) -> None:

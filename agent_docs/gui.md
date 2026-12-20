@@ -171,8 +171,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `c.fold_mirrors`' and `c.scanners`' (never repeat them). The field list names a scan field
   "Field n  scan <mirror name> a°, <name> b°" (`field_editor._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
-  edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
-  mirror saying that the side view is drawn straight (View > Folded side view draws it folded). The element menu
+  edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
+  tag names it; View > Folded side view draws it folded). The element menu
   leaves out Flip, stop and back aperture for a mirror, which it refuses.
 - `folded_view`: View > Folded side view (#156). `FoldedViewSwitch` (`MW.folded`) holds the
   item (enabled only with fold mirrors, unticked when the last goes) and a stack in the SV's
@@ -260,7 +260,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
-- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`), and `InstrumentCaption` (#459): the instruments' warnings only, in `palette.WARNING_TEXT`, in the plot's title row (from the y axis across the plot; the row kept, empty when nothing warns, while the design holds an instrument, so a warning moves nothing), elided to the width, whole in its tooltip.
+- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`), and `InstrumentCaption` (#459): the instruments' warnings only, in `palette.WARNING_TEXT`, in the plot's title row (from the y axis across the plot; the row kept, empty when nothing warns, while the design holds an instrument, so a warning moves nothing), elided to the width (less the document's name's), whole in its tooltip. `DocumentNameReadout`: the file name (no `.raycrafter`), serif italic, right-aligned in the row above the plot (`SIDE_PLOT_TOP_GAP_PX`), outside the data area so it never covers an element; set by `FileActions.update_title`.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the

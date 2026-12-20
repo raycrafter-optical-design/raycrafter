@@ -2,6 +2,7 @@
 
 import gc
 import math
+from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QPoint, QRect, Qt
@@ -288,31 +289,46 @@ def test_a_narrow_context_bar_keeps_the_tool_settings_and_designs(application, k
         window.resize(width, 800)
         for tool, action in window.tool_palette.tool_actions.items():
             action.trigger()
-            bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
             for _ in range(3):
                 application.processEvents()
             kept = [bar.pages, window.design_bar]
-            if bar.document_title_action.isVisible():
-                kept.append(bar.document_title)
             assert all(widget.isVisible() for widget in kept), (width, tool)
             assert window.width() == width
     window.close()
 
 
-def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(application):
+def test_the_documents_name_stays_in_the_plots_top_right_corner(application):
     window = MainWindow(act508_model())
     window.show()
-    bar = window.context_bar
-    name = "a_very_long_design_file_name_" * 4 + ".raycrafter"
-    window.resize(NARROW_SCREEN_PX, 800)
-    bar.set_document_title(name, False)
-    window.tool_palette.tool_actions[Tool.ADD_DETECTOR].trigger()
+    window.resize(1200, 800)
+    side_view = window.side_view
+    readout = side_view.document_name
+    readout.set_name("my_design")
     application.processEvents()
-    assert "\u2026" in bar.document_title.text() and bar.document_title.toolTip() == name
 
-    window.resize(2400, 800)
+    def corner_px():
+        scene_box = readout.item.mapRectToScene(readout.item.boundingRect())
+        data_area = side_view.getPlotItem().vb.sceneBoundingRect()
+        return data_area.right() - scene_box.right(), data_area.top() - scene_box.bottom()
+
+    before = corner_px()
+    assert readout.item.textItem.toPlainText() == "my_design"
+    assert readout.item.textItem.font().italic()
+    assert corner_px()[1] >= 0  # above the data area, never over an element
+    side_view.getPlotItem().setXRange(-500, 3000, padding=0)  # other axis limits
+    side_view.getPlotItem().setYRange(-7, 90, padding=0)
     application.processEvents()
-    assert bar.document_title.text() == name and bar.document_title.toolTip() == ""
+    assert corner_px() == pytest.approx(before, abs=1)
+    window.close()
+
+
+def test_the_title_in_the_plot_has_no_extension(application):
+    window = MainWindow(act508_model())
+    window.show()
+    window.model.project_path = Path("a_design.raycrafter")
+    window.files.update_title()
+    assert window.side_view.document_name.full_name.startswith("a_design")
+    assert ".raycrafter" not in window.side_view.document_name.full_name
     window.close()
 
 

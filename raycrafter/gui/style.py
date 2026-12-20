@@ -225,8 +225,6 @@ QToolBar#contextBar QComboBox#fieldSelector::down-arrow:disabled { image: url($d
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
                                      font-size: 20px; color: $text; min-height: 34px; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
-QToolBar#contextBar QLabel#documentTitle { font-size: 15px; font-style: italic;
-                                           color: $text_muted; padding: 0px 4px; }
 /* Buttons with words are pills. */
 QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px solid $border;
     border-radius: 11px; background: $panel; padding: 0px 2px; min-height: 20px;
