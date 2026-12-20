@@ -9,7 +9,7 @@ from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import QLabel, QPushButton
 
 from raycrafter import palette
-from raycrafter.core.analysis import FastTrace, airy_radius
+from raycrafter.core.analysis import FastTrace, airy_ring
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
@@ -298,9 +298,10 @@ class StatusReadouts(QLabel):
             readouts.append(image_point_text(image_x, image_y) + at_ep)
         if self._f_number is not None:
             readouts.append(self._f_number)
-        airy = None if guide else airy_radius(spot_trace.spot)  # a core is not a point
+        airy = None if guide else airy_ring(state, spot_trace.spot)  # a core is not a point
         if airy is not None:
-            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} µm{at_ep}")
+            # A cylinder's ring is an ellipse: both half widths (#477)
+            readouts.append(f"{airy_name(airy_note(state))}={airy.text_um()}{at_ep}")
         return readouts
 
     def _core_rms_text(self, spot_trace: FastTrace, fields: list[AnyField]) -> str:

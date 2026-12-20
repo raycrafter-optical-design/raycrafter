@@ -24,7 +24,7 @@ from raycrafter.core.analysis import (
     DetectorLight,
     FastTrace,
     RayFanResult,
-    airy_radius,
+    airy_ring,
 )
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
@@ -194,13 +194,12 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             gid=f"field-{index}",
         )
 
-    airy = airy_radius(fast_trace.spot)
+    airy = airy_ring(state, fast_trace.spot)  # an ellipse with a cylinder (#477)
     if airy is not None:
-        airy_um = airy * 1000.0
         angles = np.linspace(0.0, 2.0 * np.pi, 160)
         axes.plot(
-            airy_um * np.cos(angles),
-            airy_um * np.sin(angles),
+            airy.x_mm * 1000.0 * np.cos(angles),
+            airy.y_mm * 1000.0 * np.sin(angles),
             color=palette.AIRY,
             linewidth=1.3,
             linestyle="--",

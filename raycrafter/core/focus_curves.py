@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import availability, focusing, scanners
-from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
+from raycrafter.core.analysis import FastTrace, rms_through_focus, single_airy_radius
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.field_launch import (
@@ -128,7 +128,7 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
         offsets=offsets,
         rms_current=rms_through_focus(spot, offsets),
         best_offset=best_offset,
-        airy_radius=airy_radius(spot),
+        airy_radius=single_airy_radius(state, spot),  # none with a cylinder (#477)
         airy_note=airy_note(state),
     )
 

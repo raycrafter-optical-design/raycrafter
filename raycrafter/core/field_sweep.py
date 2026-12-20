@@ -37,8 +37,8 @@ from raycrafter.core.aim_memory import (
 )
 from raycrafter.core.analysis import (
     SpotResult,
-    airy_radius,
     refit_sparse_spots,
+    single_airy_radius,
     spot_from_rays,
     transmitted,
 )
@@ -494,7 +494,8 @@ def compute_rms_vs_field(
         [spot.pattern_rays_through < ray_count for spot in spots], shape
     )
     for row in range(len(wavelengths)):
-        airy = airy_radius(spots[row * angles.size])  # on the axis; None with no light
+        # On the axis; None with no light, or a cylinder's (an ellipse, #477)
+        airy = single_airy_radius(state, spots[row * angles.size])
         if airy is not None:
             result.airy_radius[row] = airy
     result.unaimable_angles_deg = sorted({float(angles[n % angles.size]) for n in unaimable})

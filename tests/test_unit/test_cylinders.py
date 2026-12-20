@@ -15,7 +15,14 @@ import pytest
 from optiland.rays import RealRays
 
 from raycrafter.core import focusing, optic_builder
-from raycrafter.core.analysis import system_summary, trace_fast, trace_spot
+from raycrafter.core.analysis import (
+    airy_radius,
+    airy_ring,
+    single_airy_radius,
+    system_summary,
+    trace_fast,
+    trace_spot,
+)
 from raycrafter.core.cylinder_focus import section_summaries, x_section_state
 from raycrafter.core.cylinders import (
     CYLINDER_REASON,
@@ -405,3 +412,34 @@ def test_each_section_has_the_f_number_of_its_own_beam_width():
 def test_a_section_with_no_power_has_no_f_number():
     both = section_summaries(bench(plano_convex(cylinder=True)))
     assert both.y_f_number is not None and both.x_f_number is None
+
+
+# ------------------------------------------------------------ the Airy ring (#477)
+
+
+def test_the_airy_ring_of_crossed_cylinders_is_each_sections_own():
+    """Each section's half width is 0.61 lambda / NA of that section alone, the NA being the
+    sine of the angle of the beam's edge ray in that section (traced here on its own)."""
+    state = separated_crossed_pair()
+    state.image_z = state.lenses[-1].back_z + 40.0
+    ring = airy_ring(state, trace_fast(state).spot)
+    edge = 0.999 * state.fields[0].diameter_mm / 2.0
+    rays = trace_rays(state, [edge, 0.0], [0.0, edge])
+    wavelength_mm = WAVELENGTH_NM * 1e-6
+    assert ring.x_mm == pytest.approx(0.61 * wavelength_mm / abs(float(rays.L[0])), rel=2e-3)
+    assert ring.y_mm == pytest.approx(0.61 * wavelength_mm / abs(float(rays.M[1])), rel=2e-3)
+    assert not ring.is_circle  # the sections differ (3 % here)
+    assert single_airy_radius(state, trace_fast(state).spot) is None
+
+
+def test_a_single_cylinder_has_no_airy_ring_as_one_section_is_parallel():
+    state = bench(plano_convex(cylinder=True))
+    assert airy_ring(state, trace_fast(state).spot) is None
+
+
+def test_a_round_lens_keeps_its_airy_circle():
+    state = bench(plano_convex(cylinder=False))
+    spot = trace_fast(state).spot
+    ring = airy_ring(state, spot)
+    assert ring.is_circle and ring.x_mm == airy_radius(spot)
+    assert ring.text_um() == f"{airy_radius(spot) * 1000:.1f} µm"

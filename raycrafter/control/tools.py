@@ -658,6 +658,10 @@ class DesignTools(
         With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
         centroid of the image of its whole core.
 
+        Each spot's airy_half_widths_um is its first dark ring's half widths (x, y): equal for a
+        design of revolution, whose airy_radius_um they are; with a cylindrical lens the ring is
+        an ellipse and airy_radius_um is null (#477).
+
         With a cylindrical lens (#365) the focal lengths, magnification and f-number are
         those of the y-z section, the one the side view shows, and ``sections`` gives the
         effective and back focal lengths, magnification and f-number of the y-z (``y``) and
@@ -677,13 +681,22 @@ class DesignTools(
         # A light guide's points are no fields of their own: its core image stands in (#331).
         spots = evaluated_trace.spots if state.light_guide is None else []
         for index, spot in enumerate(spots):
-            airy = analysis.airy_radius(spot)
+            ring = analysis.airy_ring(state, spot)  # an ellipse with a cylinder (#477)
             image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
                 {
                     "field_index": index,
                     "rms_radius_um": json_number(spot.rms_radius * 1000.0),
-                    "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
+                    "airy_radius_um": (
+                        None
+                        if ring is None or not ring.is_circle
+                        else json_number(ring.x_mm * 1000.0)
+                    ),
+                    "airy_half_widths_um": (
+                        None
+                        if ring is None
+                        else [json_number(ring.x_mm * 1000.0), json_number(ring.y_mm * 1000.0)]
+                    ),
                     "rays_transmitted": spot.pattern_rays_through,
                     "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }

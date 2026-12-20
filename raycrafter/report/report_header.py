@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core.analysis import SpotResult, airy_radius
+from raycrafter.core.analysis import SpotResult, airy_ring_of
 from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.plot_geometry import f_number_text, focal_length_text, magnification_text
@@ -97,6 +97,7 @@ class HeaderFacts:
     phantom: bool = False
     # An afocal design imaging a phantom: no spot, focus or Strehl ratio to judge (#335)
     afocal_phantom: bool = False
+    cylinders: bool = False  # a cylindrical lens: the Airy ring is an ellipse (#477)
 
     @property
     def image_plane_note(self) -> str:
@@ -106,6 +107,20 @@ class HeaderFacts:
 
 
 IMAGE_PLANE_NOTE = " (at the image plane)"
+
+
+def airy_scale(spot: SpotResult, cylinders: bool) -> tuple[float | None, str]:
+    """What a spot's RMS radius is judged against (mm; None for a parallel beam) and its name:
+    the Airy radius, or with a cylindrical lens (``cylinders``) the mean radius of its elliptical
+    Airy ring (``analysis.AiryRing.mean_radius_mm``, #477)."""
+    ring = airy_ring_of(spot, cylinders)
+    if ring is None:
+        return None, "Airy radius"
+    if cylinders:
+        return ring.mean_radius_mm, "Airy ring's mean radius"
+    return ring.x_mm, "Airy radius"
+
+
 SMALLEST_UM = 0.01  # a spot radius below this is shown as "< 0.01 µm" (an ideal lens's 1e-12)
 
 
@@ -166,14 +181,14 @@ def worst_strehl(sweep, field_angle_deg: float = math.inf) -> tuple[float, float
     return float(swept[row, column]), float(sweep.angles_deg[columns[column]])
 
 
-def worst_spot(spots: list[SpotResult]) -> int:
+def worst_spot(spots: list[SpotResult], cylinders: bool = False) -> int:
     """The index of the field whose RMS spot radius is the largest against its Airy radius (a
     field with no light counts as the worst; where no field has an Airy radius, the first)."""
 
     def badness(spot: SpotResult) -> float:
         if not spot.has_light:
             return math.inf
-        airy_mm = airy_radius(spot)
+        airy_mm, _name = airy_scale(spot, cylinders)
         return -1.0 if airy_mm is None else spot.rms_radius / airy_mm
 
     return int(np.argmax([badness(spot) for spot in spots]))
@@ -190,7 +205,7 @@ def judged_spot(facts: HeaderFacts) -> tuple[SpotResult, str]:
     """The spot the header judges and the name it goes by: the worst field's."""
     if not facts.spots:
         return facts.spot, facts.field_name
-    index = worst_spot(facts.spots)
+    index = worst_spot(facts.spots, facts.cylinders)
     return facts.spots[index], worst_spot_label(facts.field_names, index)
 
 
@@ -240,10 +255,15 @@ def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.
 
 
 def spot_indicator(
-    spot: SpotResult, plane_note: str, has_image: bool, field_name: str = ""
+    spot: SpotResult,
+    plane_note: str,
+    has_image: bool,
+    field_name: str = "",
+    cylinders: bool = False,
 ) -> Indicator:
-    """A field's RMS spot radius against its Airy radius (the header gives the worst field's)."""
-    airy_mm = airy_radius(spot)
+    """A field's RMS spot radius against its Airy radius (the header gives the worst field's);
+    with a cylindrical lens, against its Airy ring's mean radius (``airy_scale``)."""
+    airy_mm, airy_name_text = airy_scale(spot, cylinders)
     if not has_image or airy_mm is None:
         return Indicator(
             "Spot size",
@@ -260,7 +280,7 @@ def spot_indicator(
     return Indicator(
         "Spot size",
         grade(ratio, SPOT_VS_AIRY, False),
-        f"{whose} {radius_text(rms_um)}{plane_note} is {ratio_text(ratio)} × the Airy radius "
+        f"{whose} {radius_text(rms_um)}{plane_note} is {ratio_text(ratio)} × the {airy_name_text} "
         f"({airy_um:.3g} µm); within up to {within:g} ×, near up to {near:g} ×.",
         "spot",
     )
@@ -454,7 +474,7 @@ def _indicators(facts: HeaderFacts) -> list[Indicator]:
         ]
     image_spot = facts.spot if facts.image_spot is None else facts.image_spot
     judged, judged_name = judged_spot(facts)
-    spot = spot_indicator(judged, facts.plane_note, facts.has_image, judged_name)
+    spot = spot_indicator(judged, facts.plane_note, facts.has_image, judged_name, facts.cylinders)
     if facts.plane_note:  # the evaluation plane's spot card (``html_report.EVALUATION_PREFIX``)
         spot = replace(spot, card_key="ep-spot")
     return [
@@ -556,6 +576,7 @@ def key_numbers(
     ballistic: bool = False,
     afocal_phantom: bool = False,
     section_note: str = "",
+    cylinders: bool = False,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
@@ -571,7 +592,8 @@ def key_numbers(
     whose scattered light the fields' rays do not carry, so the spot and Strehl tiles say they
     are of the ballistic light (#334). ``afocal_phantom``: no spot or Strehl tile (#335).
     ``section_note``: said of the focal length and f-number when they are of one section only
-    (a design with a cylindrical lens, #365), e.g. "of the y-z section".
+    (a design with a cylindrical lens, #365), e.g. "of the y-z section". ``cylinders``: the
+    spot is judged against its Airy ring's mean radius (``airy_scale``, #477).
     """
     tiles = []
     of_ballistic = ["of the ballistic light"] if ballistic else []
@@ -597,9 +619,9 @@ def key_numbers(
         notes = ([field_name] if field_name else []) + of_ballistic
         if plane_note:
             notes.append("at the evaluation plane")
-        airy_mm = airy_radius(spot)
+        airy_mm, airy_name_text = airy_scale(spot, cylinders)
         if airy_mm is not None:
-            notes.append(f"{ratio_text(spot.rms_radius / airy_mm)} × the Airy radius")
+            notes.append(f"{ratio_text(spot.rms_radius / airy_mm)} × the {airy_name_text}")
         tiles.append(
             kpi_html("RMS spot radius", radius_text(spot.rms_radius * 1000), ", ".join(notes))
         )

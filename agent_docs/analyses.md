@@ -378,6 +378,12 @@ choose, as Zemax's plot, else -1 to 1) and
 - Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
   from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
   NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
+- Airy ring (#477): `airy_ring(state, spot)` -> `AiryRing` (half widths x, y): a circle of
+  `airy_radius`, or with a cylinder an ellipse of 0.61 lambda / NA per section
+  (`SpotResult.numerical_aperture_x/_y`); None if a section is parallel. Spot plots draw it;
+  status bar, report and `get_summary` give both half widths; the header and comparisons judge
+  the RMS against its `mean_radius_mm` (`report_header.airy_scale`). Through-focus and RMS vs
+  field draw no Airy line with a cylinder (`single_airy_radius` None).
 
 - `c.polychromatic`: one fld at every wavelength of the design, equal power each (#89):
   `compute_polychromatic_spot` -> `PolychromaticSpotResult` (rays about their common centroid,

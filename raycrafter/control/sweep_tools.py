@@ -294,7 +294,8 @@ class SweepTools:
 
         The selected field is swung from 0 to max_angle_deg (as for get_footprint) at every
         wavelength of the design's fields. Each spot is measured about its own centroid.
-        airy_radius_um is that on the axis (null for a parallel beam). vignetted_angles_deg
+        airy_radius_um is that on the axis (null for a parallel beam, or with a cylindrical lens,
+        whose Airy ring is an ellipse: see get_summary). vignetted_angles_deg
         are those where some of the light is cut off, which can make a spot smaller. Focus
         first (autofocus) to compare designs.
         """

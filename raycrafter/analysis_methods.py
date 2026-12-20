@@ -72,7 +72,12 @@ class DesignSummary:
     airy_radius_um : list of float or None
         Airy disc radius, one per field, always that of an evenly lit (uniform) pupil, also
         with a Gaussian beam; None for a field that is not focused (parallel light reaching
-        the evaluation plane).
+        the evaluation plane), and for every field of a design with a cylindrical lens, whose
+        Airy ring is an ellipse (``airy_half_widths_um``).
+    airy_half_widths_um : list of tuple of float, or None
+        The half widths (x, y) of each field's first dark ring, which is an ellipse with a
+        cylindrical lens (#477) and a circle (x = y = ``airy_radius_um``) otherwise; None as
+        for ``airy_radius_um`` where a section is not focused.
     chief_ray_image_mm : list of tuple of float
         Where each field's chief ray meets the evaluation plane (the image plane unless
         ``evaluation_plane_z_mm`` is given), (x, y): the real image height. NaN if the chief
@@ -99,6 +104,7 @@ class DesignSummary:
     chief_ray_image_mm: list[tuple[float, float]]
     warnings: list[str] = field(default_factory=list)
     evaluation_plane_z_mm: float | None = None
+    airy_half_widths_um: list[tuple[float, float] | None] = field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------- the bench
@@ -138,7 +144,8 @@ class AnalysisMethods:
         # it is the image plane, else that of the design cut off at it.
         evaluated = evaluated_state(state)
         evaluated_trace = fast_trace if evaluated is state else analysis.trace_fast(evaluated)
-        airy_radii_mm = [analysis.airy_radius(spot) for spot in evaluated_trace.spots]
+        airy_radii_mm = [analysis.single_airy_radius(state, spot) for spot in evaluated_trace.spots]
+        airy_rings = [analysis.airy_ring(state, spot) for spot in evaluated_trace.spots]
 
         def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
             return None if value is None else float(value)
@@ -158,6 +165,10 @@ class AnalysisMethods:
             ],
             warnings=black_box_warnings(evaluated) + immersion_warnings(state),
             evaluation_plane_z_mm=evaluation_z(state),
+            airy_half_widths_um=[
+                None if ring is None else (ring.x_mm * 1000.0, ring.y_mm * 1000.0)
+                for ring in airy_rings
+            ],
         )
 
     def spots(self, rings: int | None = None) -> list[analysis.SpotResult]:

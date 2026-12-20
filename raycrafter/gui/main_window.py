@@ -111,7 +111,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, palette
-from raycrafter.core.analysis import DetectorLight, FastTrace
+from raycrafter.core.analysis import DetectorLight, FastTrace, airy_ring
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
@@ -1575,7 +1575,11 @@ class MainWindow(QMainWindow):
         self.refresh_bench_viewer()
         if state.light_guide is None:
             self.spot_panel.show_result(
-                evaluated_trace, field_colours(state), airy_note(state), by_height
+                evaluated_trace,
+                field_colours(state),
+                airy_note(state),
+                by_height,
+                airy_ring(state, evaluated_trace.spot),
             )
         else:  # the image of its core: of its centre and rim now, of all of it once settled
             self.spot_panel.show_core_image(
@@ -1652,6 +1656,7 @@ class MainWindow(QMainWindow):
             field_colours(state),
             airy_note(state),
             self.aberrations.colour_by_height(),
+            airy_ring(state, exact_evaluated.spot),
         )
         self.through_focus_panel.show_result(self.model.compute_through_focus(exact_evaluated))
         self.status_label.show_trace(

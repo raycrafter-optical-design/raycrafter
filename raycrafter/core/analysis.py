@@ -45,7 +45,7 @@ from raycrafter.core.aim_memory import (
 )
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.beam_profile import ray_weights, root_of_mean_square, weighted_mean
-from raycrafter.core.cylinders import is_shaped
+from raycrafter.core.cylinders import has_cylinders, is_shaped
 from raycrafter.core.field_launch import (
     draws_guide_beams,
     pupil_points,
@@ -170,6 +170,10 @@ class SpotResult:
     # for ``trace_fast``'s spots, None for others (#360).
     drawn_pupil_radius: np.ndarray | None = None
     measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID or FITTED_PATTERN (see above)
+    # The NA of each section: n' times the largest sine across x (y) from the beam's mean
+    # direction. A cylinder's two sections differ (``airy_ring``, #477).
+    numerical_aperture_x: float = 0.0
+    numerical_aperture_y: float = 0.0
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -377,6 +381,8 @@ def spot_from_rays(
         slope_x=direction_x / direction_z,
         slope_y=direction_y / direction_z,
         numerical_aperture=image_index * float(cone_sine.max()),
+        numerical_aperture_x=image_index * float(np.abs(direction_x - direction_x.mean()).max()),
+        numerical_aperture_y=image_index * float(np.abs(direction_y - direction_y.mean()).max()),
         wavelength_um=wavelength_um,
         weight=weight,
         drawn=is_drawn,
@@ -686,6 +692,63 @@ def airy_radius(spot: SpotResult) -> float | None:
     if spot.numerical_aperture < 1e-6:
         return None
     return 0.61 * spot.wavelength_um * 1e-3 / spot.numerical_aperture
+
+
+@dataclass(frozen=True)
+class AiryRing:
+    """The first dark ring of a spot's diffraction pattern: its half widths (mm) along x and y.
+
+    A circle for a design of revolution (``x_mm == y_mm``). With a cylindrical lens the two
+    sections have their own NA, the round pupil is squeezed into an ellipse of directions, and
+    the pattern is an Airy pattern stretched the same way: its first dark ring is the ellipse of
+    half widths 0.61 lambda / NA of each section (#477).
+    """
+
+    x_mm: float
+    y_mm: float
+
+    @property
+    def mean_radius_mm(self) -> float:
+        """The radius of the circle of the same area, sqrt(x y): the scale a spot's RMS radius is
+        judged against (the Airy radius for a circle)."""
+        return math.sqrt(self.x_mm * self.y_mm)
+
+    @property
+    def is_circle(self) -> bool:
+        """True if the ring is a circle (the design is one of revolution)."""
+        return self.x_mm == self.y_mm
+
+    def text_um(self, digits: int = 1) -> str:
+        """The radius, or both half widths, in µm: "2.3 µm" or "x 2.3, y 4.6 µm"."""
+        if self.is_circle:
+            return f"{self.x_mm * 1000:.{digits}f} µm"
+        return f"x {self.x_mm * 1000:.{digits}f}, y {self.y_mm * 1000:.{digits}f} µm"
+
+
+def airy_ring(state: OpticalState, spot: SpotResult) -> AiryRing | None:
+    """The first dark ring of ``spot``: a circle of ``airy_radius`` for a design of revolution,
+    or each section's 0.61 lambda / NA with a cylindrical lens (``AiryRing``). None if a
+    section's light is parallel (its NA is effectively zero: no ring)."""
+    return airy_ring_of(spot, has_cylinders(state))
+
+
+def airy_ring_of(spot: SpotResult, anamorphic: bool) -> AiryRing | None:
+    """``airy_ring`` where whether the design has a cylindrical lens (``anamorphic``) is
+    already known."""
+    if not anamorphic:
+        radius = airy_radius(spot)
+        return None if radius is None else AiryRing(radius, radius)
+    apertures = (spot.numerical_aperture_x, spot.numerical_aperture_y)
+    if min(apertures) < 1e-6:
+        return None
+    width_x, width_y = (0.61 * spot.wavelength_um * 1e-3 / aperture for aperture in apertures)
+    return AiryRing(width_x, width_y)
+
+
+def single_airy_radius(state: OpticalState, spot: SpotResult) -> float | None:
+    """``airy_radius``, where one radius describes the ring: None with a cylindrical lens,
+    whose ring is an ellipse (``airy_ring``, #477), as for a parallel beam."""
+    return None if has_cylinders(state) else airy_radius(spot)
 
 
 def _trace_field(

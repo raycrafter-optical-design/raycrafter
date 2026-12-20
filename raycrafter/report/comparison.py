@@ -201,9 +201,9 @@ def _spot_radius_text(state: OpticalState, spot: analysis.SpotResult) -> str:
     if not spot.has_light:
         return "no light"
     text = f"RMS = {spot.rms_radius * 1000:.2f}"
-    airy = analysis.airy_radius(spot)
+    airy = analysis.airy_ring(state, spot)  # an ellipse with a cylinder (#477)
     if airy is not None:
-        text += f", Airy = {airy * 1000:.2f}"
+        text += f", Airy = {airy.text_um(2).removesuffix(' µm')}"
     text += " µm"
     note = airy_note(state)  # in the text, so that compared designs share the row
     if airy is not None and note:

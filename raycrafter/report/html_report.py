@@ -34,11 +34,12 @@ from matplotlib.figure import Figure
 
 import raycrafter
 from raycrafter.core import availability, instruments
-from raycrafter.core.analysis import StopSetValues, airy_radius
+from raycrafter.core.analysis import StopSetValues, airy_ring
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -383,9 +384,9 @@ def spot_readouts(state: OpticalState, trace, has_image: bool) -> dict[str, tupl
     if state.has_finite_object:
         image_x, image_y = trace.chief_ray_image_points[state.selected_field_index]
         readouts["image height"] = ("Image height", image_point_text(image_x, image_y))
-    airy = airy_radius(trace.spot)
+    airy = airy_ring(state, trace.spot)  # an ellipse with a cylinder: both half widths (#477)
     if airy is not None and has_image:
-        readouts["airy"] = (airy_name(airy_note(state)), f"{airy * 1000:.1f} µm")
+        readouts["airy"] = (airy_name(airy_note(state)), airy.text_um())
     return readouts
 
 
@@ -953,6 +954,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         light_guide=state.light_guide is not None,
         phantom=phantom_run is not None,
         afocal_phantom=afocal_phantom,
+        cylinders=has_cylinders(state),
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
     parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
@@ -982,6 +984,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             ballistic=phantom_run is not None,
             afocal_phantom=afocal_phantom,
             section_note="of the y-z section" if sections is not None else "",  # (#365)
+            cylinders=facts.cylinders,
         ),
         report_header.indicators(facts),
         "".join(chips),

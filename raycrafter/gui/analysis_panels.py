@@ -28,11 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.analysis import (
-    FastTrace,
-    RayFanResult,
-    airy_radius,
-)
+from raycrafter.core.analysis import AiryRing, FastTrace, RayFanResult
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.focus_curves import FieldCurvatureResult, ThroughFocusResult
@@ -343,6 +339,7 @@ class SpotPanel(pg.PlotWidget):
         colours: list[str],
         airy_note: str = "",
         by_height: bool = False,
+        airy: AiryRing | None = None,
     ) -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
@@ -357,6 +354,9 @@ class SpotPanel(pg.PlotWidget):
         by_height : bool, optional
             Colour the rings of a single spot by their height in the pupil ("Colour rays by
             height", ``core.height_colours``), the others faint.
+        airy : AiryRing or None, optional
+            The selected field's first dark ring (``core.analysis.airy_ring``): a circle, or an
+            ellipse with a cylindrical lens; None draws none.
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
@@ -370,13 +370,13 @@ class SpotPanel(pg.PlotWidget):
             scatter.setZValue(10 if index == selected_index else 5)
 
         spot = fast_trace.spot
-        airy = airy_radius(spot)
         if airy is None:
             self.airy_curve.setData([], [])
         else:
-            airy_um = airy * 1000.0
             angles = np.linspace(0.0, 2.0 * np.pi, 120)
-            self.airy_curve.setData(airy_um * np.cos(angles), airy_um * np.sin(angles))
+            self.airy_curve.setData(
+                airy.x_mm * 1000.0 * np.cos(angles), airy.y_mm * 1000.0 * np.sin(angles)
+            )
 
         half_width = spot_view_half_width_um(fast_trace.spots, spot)
         plot = self.getPlotItem()
