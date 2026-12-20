@@ -8,8 +8,9 @@ A corner triangle marks a button with a menu: clicking the triangle (or right-cl
 button) opens it beside the palette.
 
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
-Custom button holds a custom lens (designed, or saved by the user), a custom mirror and a
-datasheet objective (``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
+Custom button holds a custom lens (designed, or saved by the user), a custom mirror, a saved
+assembly and a datasheet objective (``CUSTOM_FAMILY``, #368); the Aperture button holds an
+aperture and an obstruction
 (``APERTURE_FAMILY``). The button's menu chooses which tool it shows and starts it; each tool
 keeps its own shortcut and icon.
 
@@ -42,6 +43,7 @@ from raycrafter.gui.tool_icons import (
     obstruction_icon,
     optomech_icon,
     paraxial_lens_icon,
+    saved_assembly_icon,
     scanner_icon,
     user_part_icon,
     window_icon,
@@ -59,6 +61,7 @@ class Tool(Enum):
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_CUSTOM_LENS = "add custom lens"
     ADD_CUSTOM_MIRROR = "add custom mirror"
+    ADD_ASSEMBLY = "add saved assembly"
     ADD_OBJECTIVE = "add objective"
     ADD_WINDOW = "add window"
     ADD_MEDIUM = "immersion medium"
@@ -88,6 +91,12 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Add custom mirror",
         "",  # no key of its own (Rob, 2026-12-20)
     ),
+    Tool.ADD_ASSEMBLY: (
+        lambda: saved_assembly_icon(with_menu_mark=True),
+        "Custom",
+        "Add saved assembly",
+        "",
+    ),
     Tool.ADD_OBJECTIVE: (
         lambda: objective_icon(with_menu_mark=True),
         "Objective",
@@ -115,13 +124,19 @@ TOOL_DETAILS: dict[Tool, tuple] = {
 }
 
 # Tools that share one button, which shows one of them at a time; the first is shown at start.
-CUSTOM_FAMILY = (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_OBJECTIVE)
+CUSTOM_FAMILY = (
+    Tool.ADD_CUSTOM_LENS,
+    Tool.ADD_CUSTOM_MIRROR,
+    Tool.ADD_ASSEMBLY,
+    Tool.ADD_OBJECTIVE,
+)
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
 TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY)
 # The family menus' icons: the tools' own, without the corner triangle.
 FAMILY_MENU_ICONS = {
     Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
+    Tool.ADD_ASSEMBLY: saved_assembly_icon,
     Tool.ADD_OBJECTIVE: objective_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,

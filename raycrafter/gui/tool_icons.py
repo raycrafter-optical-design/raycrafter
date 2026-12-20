@@ -344,6 +344,18 @@ def user_part_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
+def saved_assembly_icon(with_menu_mark: bool = False) -> QIcon:
+    """Three lenses held together in a brass tube: a saved assembly (#368)."""
+
+    def draw(ink: _Drawing) -> None:
+        for x in (24, 50, 76):
+            ink.lens(x, 23, 6)
+        for y in (19, 74):
+            ink.box(14, y, 86, y + 7, palette.TOOL_BRASS, hatch=True)
+
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+
+
 def aperture_icon(with_menu_mark: bool = False) -> QIcon:
     """Six iris blades around a hexagonal opening."""
 

@@ -3,16 +3,15 @@
 It slides over the left of Analysis, as the lens catalogue does (``lens_browser.
 CatalogueDrawer``), while a tool of the Custom button is on, and is laid out as the cage cube
 drawer is (``drawer_page``): the saved parts of the tool's kind (``show_kind``) in a list on
-the left, custom lenses with any saved assemblies under their own heading, or custom mirrors,
-with Rename and the red cross under it; on the right the form that designs a new part of that
-kind, saved into the list. Choosing a part makes its ghost follow the pointer. For the
-datasheet objective there is no list, only its settings (``objective_settings``). The drawer
+the left, custom lenses, custom mirrors or saved assemblies, with Rename and the red cross
+under it; on the right the form that designs a new part of that kind, saved into the list (an
+assembly has none: it is saved from the bench). Choosing a part makes its ghost follow the
+pointer. For the datasheet objective there is no list, only its settings
+(``objective_settings``). The drawer
 is as wide as what it shows. This module only displays; ``custom_part_actions`` does the work.
 """
 
 from __future__ import annotations
-
-from collections.abc import Sequence
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -29,12 +28,22 @@ from raycrafter.gui.drawer_page import ITEM_ROLE, DrawerPage
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import delete_icon
 
-LENS, MIRROR, OBJECTIVE = "lens", "mirror", "objective"  # what the drawer shows
-TITLES = {LENS: "Custom lenses", MIRROR: "Custom mirrors", OBJECTIVE: "Datasheet objective"}
-LIST_HEADERS = {LENS: "Saved", MIRROR: "Saved"}  # an objective has no list
+# What the drawer shows. An assembly is a saved part of two or more elements, or a live
+# instrument: it has a list and no form; the objective a form and no list.
+LENS, MIRROR, ASSEMBLY, OBJECTIVE = "lens", "mirror", "assembly", "objective"
+TITLES = {
+    LENS: "Custom lenses",
+    MIRROR: "Custom mirrors",
+    ASSEMBLY: "Saved assemblies",
+    OBJECTIVE: "Datasheet objective",
+}
+LIST_HEADERS = {LENS: "Saved", MIRROR: "Saved", ASSEMBLY: "Saved"}
 FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror"}  # the objective's title says it
-NO_PARTS = {LENS: "No custom lenses yet", MIRROR: "No custom mirrors yet"}
-ASSEMBLIES_HEADING = "Assemblies"
+NO_PARTS = {
+    LENS: "No custom lenses yet",
+    MIRROR: "No custom mirrors yet",
+    ASSEMBLY: "No saved assemblies yet",
+}
 LIST_WIDTH_PX = 190  # a part's label, e.g. "N-BK7 f=55 Ø52.4 equi (17.8 mm)", may be elided
 FORM_TITLE_PX = 14
 DELETE_BUTTON_PX = 22
@@ -47,7 +56,7 @@ class CustomPartsPanel(DrawerPage):
     Parameters
     ----------
     forms : dict
-        The form of each kind (``LENS``, ``MIRROR``, ``OBJECTIVE``).
+        The form of each kind that has one (``LENS``, ``MIRROR``, ``OBJECTIVE``).
 
     Signals
     -------
@@ -107,8 +116,8 @@ class CustomPartsPanel(DrawerPage):
         self.content.addWidget(form_scroll, stretch=1)
 
     def show_kind(self, kind: str) -> None:
-        """Show the saved parts and the form of this kind (``LENS`` or ``MIRROR``), or the
-        objective's settings alone (``OBJECTIVE``)."""
+        """Show the saved parts and the form of this kind (``LENS`` or ``MIRROR``), the saved
+        assemblies alone (``ASSEMBLY``), or the objective's settings alone (``OBJECTIVE``)."""
         self.kind = kind
         self.title_label.setText(TITLES[kind])
         self.list_section.setVisible(kind in LIST_HEADERS)
@@ -120,24 +129,21 @@ class CustomPartsPanel(DrawerPage):
         self.note_label.setText((self.chosen_part() or "") if kind in LIST_HEADERS else "")
         # The drawer is as wide as the list and the form at its natural width, so that no box
         # is squeezed (the form scrolls only up and down, on a short screen).
-        scroll_bar_px = self.form_scroll.verticalScrollBar().sizeHint().width()
-        self.form_scroll.setMinimumWidth(self.forms[kind].sizeHint().width() + scroll_bar_px)
+        self.form_scroll.setVisible(kind in self.forms)
+        if kind in self.forms:
+            scroll_bar_px = self.form_scroll.verticalScrollBar().sizeHint().width()
+            self.form_scroll.setMinimumWidth(self.forms[kind].sizeHint().width() + scroll_bar_px)
         layout = self.layout()
         if layout is not None:
             layout.activate()  # the new size now, for the drawer to fit
         self.width_changed.emit()
 
-    def shown_form(self) -> QWidget:
-        """The form shown: that of the kind shown."""
-        return self.forms[self.kind]
+    def shown_form(self) -> QWidget | None:
+        """The form shown: that of the kind shown (None for the saved assemblies)."""
+        return self.forms.get(self.kind)
 
-    def set_parts(
-        self,
-        part_labels: list[tuple[str, str]],
-        assembly_labels: Sequence[tuple[str, str]] = (),
-        chosen_name: str | None = None,
-    ) -> None:
-        """Fill the list with (label, part name) pairs, any assemblies under their own heading.
+    def set_parts(self, part_labels: list[tuple[str, str]], chosen_name: str | None = None) -> None:
+        """Fill the list with (label, part name) pairs.
 
         It chooses ``chosen_name``, or, without one, keeps the choice it had if it is still
         there, or else chooses the first part.
@@ -149,10 +155,6 @@ class CustomPartsPanel(DrawerPage):
             self.add_row(label, name, tooltip=name)
         if not part_labels:
             self.add_note(NO_PARTS[self.kind])
-        if assembly_labels:
-            self.add_heading(ASSEMBLIES_HEADING)
-            for label, name in assembly_labels:
-                self.add_row(label, name, tooltip=name)
         named = [row for row in self.rows() if row.data(0, ITEM_ROLE) is not None]
         chosen = next(
             (row for row in named if row.data(0, ITEM_ROLE) == previous_name),

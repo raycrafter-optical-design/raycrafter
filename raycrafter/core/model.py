@@ -737,7 +737,7 @@ class OpticalModel:
 
     def rename_user_part(self, name: str, new_name: str) -> Path:
         """Rename a user part and its file (``user_parts.rename_part``)."""
-        return user_parts.rename_part(name, new_name, self.parts_folder)
+        return user_parts.rename_part(name, new_name, self.parts_folder, self.catalog)
 
     def delete_user_part(self, name: str) -> None:
         """Delete a user part's file, for good (``user_parts.delete_part``)."""

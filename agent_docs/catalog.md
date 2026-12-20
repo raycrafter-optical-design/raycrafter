@@ -78,7 +78,8 @@ gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in t
 - `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
   the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
-  lookups by them would give it that lens's coating and f); save/load, `rename_part`,
+  lookups by them would give it that lens's coating and f); save/load, `rename_part` (a designed
+  singlet's number and a designed mirror's label follow the name; never to a catalogue number),
   `delete_part`; inserted like a catalogue lens, two or more elements as an asm. A part keeps
   each element's stop and back-aperture marks (part format 13, #308); insertion hands them on
   only to a bench without one (`c.placement.insert_elements`). GUI: `g.user_part_dialog`.

@@ -383,7 +383,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `custom_parts_panel` (#368, Rob 261220): `CustomPartsPanel`, the drawer of the Custom
   button's tools (held by a second `CatalogueDrawer`, `MW.custom_drawer`, share 0: as wide as
   its content, opened by `MW.show_in_bottom_right`): the saved parts of the tool's kind in the
-  list (`show_kind`: lenses with saved assemblies under their own heading, or mirrors), Rename
+  list (`show_kind`: lenses, mirrors, or saved assemblies and instruments with no form), Rename
   and a red cross under it, and the kind's design form on the right at its natural width,
   scrolling only on a short screen; `grid_form` lays a form out two pairs to a row, Name and
   `save_row` (Save part, at the right) last. The objective has no list, only its settings
@@ -391,7 +391,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   custom mirror's form (`c.mirror_design`; K, angle and Collimates enabled only for their face;
   "RFL =" for an OAP).
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
-  (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs.
+  (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs;
+  `parts_changed`: after an agent's part tool (`g.agent_link` `USER_PART_TOOL_NAMES`) the drawer
+  is read again (its tool chosen again: the redraw ended the ghost).
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
@@ -452,7 +454,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
-  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror (no key), objective;
+  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys), objective;
   #368), the
   Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Window and Immersion have
   buttons of their own (Rob 261220); chosen by corner click or right-click,

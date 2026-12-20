@@ -243,6 +243,27 @@ def test_a_singlet_part_is_saved_read_back_and_traces_the_same(tmp_path):
     assert renamed.name == "Diverger" and renamed.elements[0].is_negative
 
 
+def test_a_renamed_singlet_is_placed_under_its_new_name(tmp_path):
+    """A designed singlet's part number is its part's name, so a rename changes both: the
+    lens placed after a rename is not named after the old part. A catalogue lens's number is
+    refused, and a lens saved with a vendor keeps its number."""
+    model = OpticalModel(empty=True)
+    model.parts_folder = tmp_path
+    _design, part = model.make_singlet_part(SingletSpec(50.0, 12.7), name="Collector")
+    model.rename_user_part("Collector", "Condenser")
+    (lens,) = model.user_part("Condenser").elements
+    assert lens.part_number == "Condenser" and lens.vendor is None
+    with pytest.raises(UserPartError, match="catalogue"):
+        model.rename_user_part("Condenser", "AC254-050-A")
+    assert model.user_part("Condenser").elements[0].part_number == "Condenser"  # unchanged
+
+    model.add_lens("AC254-050-A")
+    model.save_user_part(0, "My doublet")
+    model.rename_user_part("My doublet", "Relay doublet")
+    (doublet,) = model.user_part("Relay doublet").elements
+    assert doublet.part_number == "AC254-050-A"  # a catalogue lens keeps its number
+
+
 def test_a_script_makes_and_inserts_a_singlet(tmp_path):
     bench = Bench(empty=True)
     bench._tools.model.parts_folder = tmp_path  # a headless bench keeps its own model

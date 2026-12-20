@@ -12,7 +12,8 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add custom lens (the Custom button, #368): the custom parts drawer opens over Analysis,
   with the saved parts and the form that designs a glass singlet; the part chosen there
   follows the pointer and a click places it (``custom_part_actions``). Add custom mirror: the
-  same, with the saved mirrors and the form that designs a curved mirror.
+  same, with the saved mirrors and the form that designs a curved mirror. Add saved assembly:
+  the same, with the saved assemblies and live instruments, and no form.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
 - Add obstruction (#374): the same, for an obstruction with the body and spider vanes in the
@@ -80,7 +81,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.windows import is_window
 from raycrafter.gui.custom_part_actions import CustomPartActions
-from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR, OBJECTIVE
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from raycrafter.gui.window_settings import window_settings_of
@@ -212,6 +213,8 @@ class ToolActions:
             self.custom_parts.start(LENS)
         elif tool == Tool.ADD_CUSTOM_MIRROR:
             self.custom_parts.start(MIRROR)
+        elif tool == Tool.ADD_ASSEMBLY:
+            self.custom_parts.start(ASSEMBLY)
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:

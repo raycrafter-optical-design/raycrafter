@@ -371,18 +371,21 @@ def delete_part(name: str, folder: Path) -> None:
     _file_of_part(name, folder).unlink()
 
 
-def rename_part(name: str, new_name: str, folder: Path) -> Path:
+def rename_part(name: str, new_name: str, folder: Path, catalog: LensCatalog | None = None) -> Path:
     """Give a part another name, and its file the name that goes with it; return the file.
 
-    Only the name stored in the file changes (and the label of a lone mirror labelled with
-    the old name, as a designed mirror is): the rest is kept as it was written, in its format
-    version. Assemblies already on a bench keep the name they were inserted with.
+    Only the name stored in the file changes, and what a designed part names after it: the
+    part number of a lone lens of no vendor whose number is the old name (a designed singlet,
+    ``singlet_design``), and the label of a lone mirror labelled with the old name (a designed
+    mirror). The rest is kept as it was written, in its format version. Assemblies and lenses
+    already on a bench keep the name they were inserted with.
 
     Raises
     ------
     UserPartError
-        If there is no part called ``name``, the new name is blank, or another part (or
-        another file in the folder) already has it.
+        If there is no part called ``name``, the new name is blank, another part (or another
+        file in the folder) already has it, or a designed singlet's new name is the number of a
+        lens in ``catalog`` (a lens is looked up by its number).
     """
     old_path = _file_of_part(name, folder)
     new_name = new_name.strip()
@@ -401,11 +404,20 @@ def rename_part(name: str, new_name: str, folder: Path) -> Path:
 
     data = json.loads(old_path.read_text(encoding="utf-8"))
     data["name"] = new_name
-    # A designed mirror is labelled with its part's name (``mirror_design``): the label follows.
+    # A designed part is named after its part: a singlet's number and a mirror's label follow.
     elements = data.get("lenses")
     if isinstance(elements, list) and len(elements) == 1 and isinstance(elements[0], dict):
-        if elements[0].get("type") == "fold_mirror" and elements[0].get("label") == name:
-            elements[0]["label"] = new_name
+        element = elements[0]
+        lens_part = element.get("part")
+        if element.get("type") == "lens" and isinstance(lens_part, dict):
+            if lens_part.get("vendor") is None and lens_part.get("part_number") == name:
+                if catalog is not None and catalog.get(new_name) is not None:
+                    raise UserPartError(
+                        f"{new_name!r} is the number of a lens in the catalogue: name it otherwise"
+                    )
+                lens_part["part_number"] = new_name
+        if element.get("type") == "fold_mirror" and element.get("label") == name:
+            element["label"] = new_name
     _write_part_data(data, old_path)
     old_path.replace(new_path)
     return new_path

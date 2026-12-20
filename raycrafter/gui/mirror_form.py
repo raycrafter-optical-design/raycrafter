@@ -19,7 +19,7 @@ from raycrafter.core.mirror_design import (
     DEFAULT_OFF_AXIS_DEG,
     FACE_LABELS,
     OFF_AXIS,
-    PARABOLA,
+    SPHERE,
     MirrorSpec,
     design_mirror,
     parent_focal_length_mm,
@@ -69,7 +69,8 @@ class MirrorForm(QWidget):
         self.face_box = CurrentFirstComboBox()
         for face, label in FACE_LABELS.items():
             self.face_box.addItem(label, face)
-        self.face_box.setCurrentIndex(self.face_box.findData(PARABOLA))
+        # A sphere, as for scripts and agents (``MirrorSpec``) and the mirror tool.
+        self.face_box.setCurrentIndex(self.face_box.findData(SPHERE))
         self.face_box.setToolTip("Shape of the face")
         self.conic_box = _number_box(*CONIC_RANGE, 0.0, "", decimals=4)
         self.conic_box.setToolTip("Conic constant K")

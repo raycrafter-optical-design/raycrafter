@@ -4,9 +4,10 @@ singlet designed there, saved, chosen and placed, and the same for a custom mirr
 import pytest
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
-from raycrafter.core.mirror_design import OFF_AXIS, PARABOLA, MirrorSpec
+from raycrafter.core.mirror_design import OFF_AXIS, PARABOLA, SPHERE, MirrorSpec
 from raycrafter.core.singlet_design import CONIC, MENISCUS, SingletSpec
 from raycrafter.core.state import PlacedMirror
+from raycrafter.gui.agent_link import AgentLink
 from raycrafter.gui.custom_part_actions import ASSEMBLY, part_kind, part_label
 from raycrafter.gui.custom_parts_panel import LENS, MIRROR
 from raycrafter.gui.main_window import MainWindow
@@ -87,7 +88,12 @@ def test_a_mirror_is_made_in_the_drawer_listed_apart_from_the_lenses_and_placed(
     window.show()
     palette = window.tool_palette
     texts = [action.text() for action in palette.custom_family_menu.actions()]
-    assert texts == ["Add custom lens (U)", "Add custom mirror", "Add objective (datasheet) (O)"]
+    assert texts == [
+        "Add custom lens (U)",
+        "Add custom mirror",
+        "Add saved assembly",
+        "Add objective (datasheet) (O)",
+    ]
     palette.custom_family_menu.actions()[1].trigger()
     assert window.tools.tool == Tool.ADD_CUSTOM_MIRROR
     panel = window.custom_parts_panel
@@ -224,6 +230,32 @@ def test_a_part_is_renamed_and_deleted_from_the_drawer(application, tmp_path, mo
     assert window.model.user_parts() == []
     assert panel.chosen_part() is None and not panel.rename_button.isEnabled()
     window.close()
+
+
+def test_the_drawer_lists_the_parts_an_agent_makes_renames_and_deletes(application, tmp_path):
+    """The drawer is read again after an agent's part tool, not only when chosen anew."""
+    window = MainWindow(act508_model())
+    window.model.parts_folder = tmp_path
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].trigger()
+    panel = window.custom_parts_panel
+    assert panel.chosen_part() is None
+    link = AgentLink(window, tmp_path / "agent_link.json")  # not started: called directly
+    link._run_on_model("make_mirror_part", {"focal_length_mm": 100.0, "diameter_mm": 25.4})
+    assert panel.chosen_part() == "Concave sphere f=100 Ø25.4"
+    assert window.side_view.placement.name == "Concave sphere f=100 Ø25.4"
+    link._run_on_model(
+        "rename_user_part", {"name": "Concave sphere f=100 Ø25.4", "new_name": "Primary"}
+    )
+    assert panel.chosen_part() == "Primary"
+    link._run_on_model("delete_user_part", {"name": "Primary"})
+    assert panel.chosen_part() is None and window.side_view.placement is None
+    window.close()
+
+
+def test_the_mirror_form_starts_with_a_sphere_as_scripts_do(application):
+    form = MirrorForm(lambda spec, name: None)
+    assert form.face_box.currentData() == MirrorSpec(100.0, 25.4).face == SPHERE
 
 
 def test_a_number_typed_but_not_applied_is_saved(application):

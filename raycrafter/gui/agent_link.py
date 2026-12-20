@@ -42,6 +42,14 @@ from raycrafter.control.tools import (
     DesignTools,
 )
 
+# The tools that add, rename or remove saved parts, which the custom parts drawer lists.
+USER_PART_TOOL_NAMES = {
+    "save_user_part",
+    "rename_user_part",
+    "delete_user_part",
+    "make_singlet_part",
+    "make_mirror_part",
+}
 REQUEST_TIMEOUT_S = 100.0  # shorter than the client's wait, so the client gets a clear answer
 STATUS_MESSAGE_MS = 3000
 
@@ -181,10 +189,13 @@ class AgentLink(QObject):
 
     def _run_on_model(self, tool_name: str, arguments: dict) -> object:
         """Run one tool on the window's model and, if it edited the design, redraw."""
+        tool_before = self.window.tools.tool  # the palette's
         result = getattr(self.tools, tool_name)(**arguments)
         if tool_name in EDITING_TOOL_NAMES:
             self.window.show_new_design()
             self.window.files.update_title()  # a save or load changes the title too
+        if tool_name in USER_PART_TOOL_NAMES:  # the custom drawer may list them
+            self.window.tools.custom_parts.parts_changed(tool_before)
         if tool_name in TOOL_NAMES:  # not for a script quietly copying the design
             self._show_tool_name(tool_name)
         return result

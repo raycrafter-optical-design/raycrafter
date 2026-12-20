@@ -55,7 +55,7 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     window.save_as_user_part(0)
     assert [part.name for part in window.model.user_parts()] == ["Pair"]
 
-    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()  # starts placing the part
+    window.tool_palette.tool_actions[Tool.ADD_ASSEMBLY].trigger()  # starts placing the part
     placement = window.side_view.placement
     assert placement is not None and placement.name == "Pair" and len(placement.ghosts) == 2
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
@@ -71,7 +71,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_custom_drawer(
     application, monkeypatch, tmp_path
 ):
     """Issue #62, #368: Rename and the red cross under the drawer's list; the cross asks first.
-    Saved assemblies are listed under their own heading."""
+    Saved assemblies have a tool of their own, Custom > Add saved assembly."""
     window = MainWindow(act508_model())
     window.model.parts_folder = tmp_path
     window.model.add_lens("LA1509-A")
@@ -81,9 +81,13 @@ def test_user_parts_are_renamed_and_deleted_from_the_custom_drawer(
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     panel = window.custom_parts_panel
+    assert [row.text(0) for row in panel.rows()] == ["No custom lenses yet"]
+    window.tool_palette.tool_actions[Tool.ADD_ASSEMBLY].trigger()
     assert not window.custom_drawer.isHidden()
+    assert panel.title_label.text() == "Saved assemblies" and panel.shown_form() is None
+    assert not panel.form_scroll.isVisible()
     rows = [row.text(0) for row in panel.rows()]
-    assert rows[:2] == ["No custom lenses yet", "Assemblies"] and len(rows) == 4
+    assert [row.split("  (")[0] for row in rows] == ["first", "second"]
     assert panel.chosen_part() == "first"
 
     monkeypatch.setattr(
@@ -93,7 +97,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_custom_drawer(
     panel.rename_button.click()
     assert panel.chosen_part() == "third"
     assert window.side_view.placement.name == "third"  # the ghost is of the renamed part
-    assert window.tool_palette.current_tool() == Tool.ADD_CUSTOM_LENS
+    assert window.tool_palette.current_tool() == Tool.ADD_ASSEMBLY
 
     answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
     monkeypatch.setattr(
@@ -109,7 +113,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_custom_drawer(
     panel.delete_button.click()
     assert window.model.user_parts() == [] and window.side_view.placement is None
     assert not panel.rename_button.isEnabled() and not panel.delete_button.isEnabled()
-    assert window.tool_palette.current_tool() == Tool.ADD_CUSTOM_LENS
+    assert window.tool_palette.current_tool() == Tool.ADD_ASSEMBLY
     assert len(window.model.state.elements) == 2
 
     window.tools.escape()

@@ -21,7 +21,7 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
   You can also design a glass singlet of your own from its focal length and diameter (plano,
   biconvex, best form or meniscus; spherical or with an aspheric front face): Custom > Add custom lens.
 - **Layout:** type the gaps between lenses and lock them; group lenses into assemblies (such
-  as Plossl pairs) and save them as your own parts.
+  as Plossl pairs) and save them as your own parts (Custom > Add saved assembly).
 - **Beams:** any number, each with its own width, angle, vergence, offset and wavelength; or
   object points (a finite object), each with its own height, NA and wavelength.
 - **Analysis:** every analysis can be worked out at an evaluation plane placed anywhere in the

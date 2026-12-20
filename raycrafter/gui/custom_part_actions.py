@@ -1,12 +1,12 @@
 """What the Custom button's part tools do (#368): the link between the custom parts drawer
 (``custom_parts_panel``), the saved user parts and the bench.
 
-"Add custom lens" (U) opens the drawer with the saved lenses (and any saved assemblies) and the
-form that designs a glass singlet; "Add custom mirror" with the saved mirrors and the form that
-designs a mirror. The part chosen in the list follows the pointer and a click places it (as one
-assembly, or a live instrument, if it is one); Rename and the red cross act on the chosen part,
-and the cross asks first. A part saved from a form is added to the list, chosen, and follows the
-pointer at once.
+"Add custom lens" (U) opens the drawer with the saved lenses and the form that designs a glass
+singlet; "Add custom mirror" with the saved mirrors and the form that designs a mirror; "Add
+saved assembly" with the saved assemblies (and live instruments) alone. The part chosen in the
+list follows the pointer and a click places it (as one assembly, or a live instrument, if it is
+one); Rename and the red cross act on the chosen part, and the cross asks first. A part saved
+from a form is added to the list, chosen, and follows the pointer at once.
 """
 
 from __future__ import annotations
@@ -20,13 +20,16 @@ from raycrafter.core.mirror_design import MirrorSpec
 from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.user_parts import UserPart
-from raycrafter.gui.custom_parts_panel import LENS, MIRROR
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR
+from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
 
+# The tools whose drawer lists saved parts (the objective's shows its settings alone).
+PART_TOOLS = (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_ASSEMBLY)
+
 STATUS_MESSAGE_MS = 5000
-ASSEMBLY = "assembly"  # a part of two or more elements, or a live instrument
 
 
 def part_kind(part: UserPart) -> str:
@@ -53,7 +56,8 @@ def part_label(part: UserPart) -> str:
 
 
 class CustomPartActions:
-    """Carries out "Add custom lens" and "Add custom mirror" for the tools.
+    """Carries out "Add custom lens", "Add custom mirror" and "Add saved assembly" for the
+    tools.
 
     Parameters
     ----------
@@ -75,8 +79,8 @@ class CustomPartActions:
         self.panel.delete_requested.connect(self.delete_part)
 
     def start(self, kind: str) -> None:
-        """Show the drawer's parts and form of this kind (``LENS`` or ``MIRROR``), and make
-        the part chosen follow the pointer."""
+        """Show the drawer's parts and form of this kind (``LENS``, ``MIRROR`` or
+        ``ASSEMBLY``), and make the part chosen follow the pointer."""
         self.panel.show_kind(kind)
         # The singlet's design wavelength follows the selected field when that changes; one
         # the user typed is kept otherwise.
@@ -173,10 +177,21 @@ class CustomPartActions:
         _mirror, part = self.window.model.make_mirror_part(spec, name)
         self._refresh(f"Saved custom mirror {part.name!r}", part.name)
 
+    def parts_changed(self, tool_before: Tool) -> None:
+        """An agent changed the saved parts while ``tool_before`` was on: if its drawer lists
+        them, list them again. (Redrawing after the agent's edit ended the ghost, and with it
+        the tool: the tool is chosen again, keeping the part chosen if it is still there.)"""
+        if tool_before not in PART_TOOLS:
+            return
+        if self.tools.tool == tool_before:
+            self.read_parts()
+            self._fill_list()
+            self.start_placement()
+        else:
+            self.window.tool_palette.tool_actions[tool_before].trigger()
+
     def _fill_list(self, chosen_name: str | None = None) -> None:
-        kind = self.panel.kind
-        assemblies = self.part_labels(ASSEMBLY) if kind == LENS else []
-        self.panel.set_parts(self.part_labels(kind), assemblies, chosen_name)
+        self.panel.set_parts(self.part_labels(self.panel.kind), chosen_name)
 
     def _refresh(self, message: str, chosen_name: str | None = None) -> None:
         """Read the saved parts again, restart the ghost, then show ``message``."""

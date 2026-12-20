@@ -514,9 +514,13 @@ D: "My parts" became "Add custom lens" (U) on a Custom button with "Add custom m
 and the datasheet objective (O). Their controls live in a drawer over Analysis, like the
 catalogue's: saved parts, Rename, delete, then the design form; the objective's settings for
 placing (a selected one's stay on the bar). Window (W) and Immersion (I) are buttons, before the
-Aperture. Saved assemblies are listed under a heading in the custom lens drawer (Rob, 261220).
-W: the singlet designer (behind My parts > New…) could not be found. A separate Assemblies tool
-was floated by Rob as of doubtful use; not built.
+Aperture. Saved assemblies (and live instruments) have a tool of their own in the same menu,
+"Add saved assembly" (no key), whose drawer has the list and no form (Rob, 261220: at first a
+heading in the custom lens list, then "sort out"). The custom mirror form starts with a sphere,
+as `MirrorSpec`, the MCP tool and the mirror tool do (agent's choice when Rob asked for one
+default, 261220).
+W: the singlet designer (behind My parts > New…) could not be found. Assemblies under the lens
+list mixed two kinds of part in one list.
 
 ### 261220 The parts drawers share one layout
 D: the custom parts drawer is laid out as the cage cube drawer is, from shared code
