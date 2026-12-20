@@ -1,10 +1,11 @@
-"""The dialog that designs a glass singlet and saves it as a user part (#368): round or
+"""The form that designs a glass singlet and saves it as a user part (#368): round or
 rectangular, spherical or cylindrical (#365).
 
-Opened by "New…" on the user part page of the context bar. Every value is read into a
-``SingletSpec`` (``raycrafter.core.singlet_design``) and the design shown below the boxes as it
-changes; OK saves it through the callback the dialog is given, and stays open with the reason
-if the part cannot be saved (a name already taken, say).
+It sits in the custom parts drawer (``custom_parts_panel``), below the saved parts, while the
+"Add custom lens" tool is on. Every value is read into a ``SingletSpec``
+(``raycrafter.core.singlet_design``) and the design shown below the boxes as it changes; "Save
+part" saves it through the callback the form is given, and shows the reason if the part cannot
+be saved (a name already taken, say).
 """
 
 from __future__ import annotations
@@ -14,12 +15,10 @@ from collections.abc import Callable
 
 from PyQt6.QtWidgets import (
     QCheckBox,
-    QDialog,
-    QDialogButtonBox,
     QDoubleSpinBox,
-    QFormLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QWidget,
 )
 
@@ -37,46 +36,45 @@ from raycrafter.core.singlet_design import (
     design_singlet,
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.custom_parts_panel import grid_form
 
-BOX_MIN_WIDTH_PX = 260
 AUTO = "Auto"  # what a thickness box shows at 0: set by the rule
 ROUND = "Round"  # what the width box shows at 0: a round lens
+DROP_DOWN_MIN_CHARACTERS = 8
 DEFAULT_FOCAL_LENGTH_MM = 100.0
 DEFAULT_DIAMETER_MM = 25.4
 
 
-class SingletDialog(QDialog):
+class SingletForm(QWidget):
     """Asks for a singlet's focal length, size, glass, shape and asphere, shows the design,
     and saves it.
 
     Parameters
     ----------
-    parent : QWidget or None
-        The window the dialog belongs to.
     wavelength_nm : float
         The design wavelength to start with (the selected field's).
     save : callable
-        Called with the spec and the name (None for the design's own) on OK; raises
+        Called with the spec and the name (None for the design's own) on "Save part"; raises
         ``ValueError`` with a reason if the part cannot be saved.
+    parent : QWidget or None
+        The widget the form belongs to.
     """
 
     def __init__(
         self,
-        parent: QWidget | None,
         wavelength_nm: float,
         save: Callable[[SingletSpec, str | None], object],
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("New lens")
         self.save = save
         self.design: SingletDesign | None = None
 
         self.name_box = QLineEdit()
-        self.name_box.setMinimumWidth(BOX_MIN_WIDTH_PX)
         self.focal_length_box = _number_box(-1e5, 1e5, DEFAULT_FOCAL_LENGTH_MM, " mm")
-        self.focal_length_box.setToolTip("Negative for a diverging lens")
+        self.focal_length_box.setToolTip("Focal length (negative: diverging)")
         self.diameter_box = _number_box(0.1, 1000.0, DEFAULT_DIAMETER_MM, " mm")
-        self.diameter_box.setToolTip("Of a rectangular lens: its height")
+        self.diameter_box.setToolTip("Diameter (of a rectangle: height)")
         self.width_box = _number_box(0.0, 1000.0, 0.0, " mm")
         self.width_box.setSpecialValueText(ROUND)
         self.width_box.setToolTip("Width of a rectangular lens, along its x")
@@ -86,7 +84,7 @@ class SingletDialog(QDialog):
         for glass in SINGLET_GLASSES:
             self.glass_box.addItem(material_label(glass), glass)
         self.wavelength_box = _number_box(100.0, 20000.0, wavelength_nm, " nm", decimals=1)
-        self.wavelength_box.setToolTip("Where the focal length is meant")
+        self.wavelength_box.setToolTip("Design wavelength")
         self.shape_box = CurrentFirstComboBox()
         for shape, label in SHAPE_LABELS.items():
             self.shape_box.addItem(label, shape)
@@ -98,33 +96,30 @@ class SingletDialog(QDialog):
             self.asphere_box.addItem(label, asphere)
         self.asphere_box.setToolTip("Aspheric front face")
         self.min_thickness_box = _thickness_box()
-        self.min_thickness_box.setToolTip("Thinnest glass anywhere: Auto is 8 % of the diameter")
+        self.min_thickness_box.setToolTip("Minimum thickness anywhere")
         self.centre_thickness_box = _thickness_box()
-        self.centre_thickness_box.setToolTip("Auto: from the minimum thickness")
+        self.centre_thickness_box.setToolTip("Centre thickness")
         self.result_label = QLabel()
         self.result_label.setWordWrap(True)
 
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        self.buttons.accepted.connect(self.save_and_close)
-        self.buttons.rejected.connect(self.reject)
+        self.save_button = QPushButton("Save part")
+        self.save_button.setToolTip("Save as a custom lens")
+        self.save_button.clicked.connect(lambda _checked: self.save_part())
+        self.name_box.returnPressed.connect(self.save_part)
 
-        layout = QFormLayout(self)
-        layout.addRow("Name", self.name_box)
-        layout.addRow("Focal length", self.focal_length_box)
-        layout.addRow("Diameter", self.diameter_box)
-        layout.addRow("Width", self.width_box)
-        layout.addRow("Cylinder", self.cylinder_box)
-        layout.addRow("Glass", self.glass_box)
-        layout.addRow("Wavelength", self.wavelength_box)
-        layout.addRow("Shape", self.shape_box)
-        layout.addRow("Shape factor", self.shape_factor_box)
-        layout.addRow("Asphere", self.asphere_box)
-        layout.addRow("Min. thickness", self.min_thickness_box)
-        layout.addRow("Centre thickness", self.centre_thickness_box)
-        layout.addRow(self.result_label)
-        layout.addRow(self.buttons)
+        grid_form(
+            self,
+            [
+                [("Name", self.name_box), ("", self.save_button)],
+                [("f =", self.focal_length_box), ("⌀ =", self.diameter_box)],
+                [("Width", self.width_box), ("", self.cylinder_box)],
+                [("Glass", self.glass_box), ("λ =", self.wavelength_box)],
+                [("Shape", self.shape_box), ("q =", self.shape_factor_box)],
+                [("Asphere", self.asphere_box)],
+                [("Min. t", self.min_thickness_box), ("Centre t", self.centre_thickness_box)],
+                [("", self.result_label)],
+            ],
+        )
 
         for box in (
             self.focal_length_box,
@@ -139,6 +134,13 @@ class SingletDialog(QDialog):
         for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
             drop_down.currentIndexChanged.connect(self.update_design)
         self.cylinder_box.toggled.connect(self.update_design)
+        # The drop-downs are no wider than their box, not their longest entry ("Best form
+        # (object at infinity)"), so the form fits the drawer of a small window.
+        for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
+            drop_down.setSizeAdjustPolicy(
+                CurrentFirstComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            drop_down.setMinimumContentsLength(DROP_DOWN_MIN_CHARACTERS)
         self.update_design()
 
     def spec(self) -> SingletSpec:
@@ -167,19 +169,29 @@ class SingletDialog(QDialog):
         except ValueError as error:
             self.design = None
             self.result_label.setText(str(error))
+            self.name_box.setPlaceholderText("")
         else:
             self.result_label.setText(design_text(self.design))
             self.name_box.setPlaceholderText(self.design.name)
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(self.design is not None)
+        self.save_button.setEnabled(self.design is not None)
 
-    def save_and_close(self) -> None:
-        """Save the part; close if it was saved, else show why not."""
+    def set_wavelength_nm(self, wavelength_nm: float) -> None:
+        """Start the next design at this wavelength (the selected field's)."""
+        self.wavelength_box.setValue(wavelength_nm)
+
+    def save_part(self) -> bool:
+        """Save the part and clear the name; else show why not. True if it was saved."""
+        # A number typed but not yet applied (on macOS a clicked button takes no focus, so the
+        # box keeps it and never applies its text) is applied first.
+        for box in self.findChildren(QDoubleSpinBox):
+            box.interpretText()
         try:
             self.save(self.spec(), self.name_box.text().strip() or None)
         except ValueError as error:
             self.result_label.setText(f"Not saved: {error}")
-            return
-        self.accept()
+            return False
+        self.name_box.clear()
+        return True
 
 
 def design_text(design: SingletDesign) -> str:

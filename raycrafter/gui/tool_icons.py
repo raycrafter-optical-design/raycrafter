@@ -273,7 +273,7 @@ def paraxial_lens_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
+def catalogue_lens_icon() -> QIcon:
     """The logo's biconvex lens and refracted ray."""
 
     def draw(ink: _Drawing) -> None:
@@ -282,10 +282,10 @@ def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
         ink.arrow(33, 36)
         ink.arrow(87, 55, 27)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
-def window_icon(with_menu_mark: bool = False) -> QIcon:
+def window_icon() -> QIcon:
     """A glass plate displacing a ray parallel to itself."""
 
     def draw(ink: _Drawing) -> None:
@@ -293,7 +293,7 @@ def window_icon(with_menu_mark: bool = False) -> QIcon:
         ink.stroke((11, 67), (41, 49), (59, 43), (88, 25.6), width=3.4, colour=palette.TOOL_RAY)
         ink.arrow(83, 28, -31)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
 def objective_icon(with_menu_mark: bool = False) -> QIcon:
@@ -314,7 +314,7 @@ def objective_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
-def immersion_icon(with_menu_mark: bool = False) -> QIcon:
+def immersion_icon() -> QIcon:
     """A liquid drop with a reflected highlight."""
 
     def draw(ink: _Drawing) -> None:
@@ -329,11 +329,11 @@ def immersion_icon(with_menu_mark: bool = False) -> QIcon:
             ink.stroke((x, y), (x + 5, y - 5), width=1.6)
         ink.stroke((60, 44), (64, 53), (64, 59), width=4, colour=palette.TOOL_LIGHT)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
-def user_part_icon() -> QIcon:
-    """Two lenses held together in a brass tube."""
+def user_part_icon(with_menu_mark: bool = False) -> QIcon:
+    """Two lenses held together in a brass tube: a custom lens."""
 
     def draw(ink: _Drawing) -> None:
         for x in (35, 65):
@@ -341,7 +341,7 @@ def user_part_icon() -> QIcon:
         for y in (19, 74):
             ink.box(24, y, 76, y + 7, palette.TOOL_BRASS, hatch=True)
 
-    return _tool_icon(draw, axis=True)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def aperture_icon(with_menu_mark: bool = False) -> QIcon:
@@ -390,6 +390,28 @@ def fold_mirror_icon() -> QIcon:
         ink.arrow(39, 50)
 
     return _tool_icon(draw)
+
+
+def custom_mirror_icon(with_menu_mark: bool = False) -> QIcon:
+    """A back-hatched concave mirror bringing two rays to a focus: a custom mirror (#368)."""
+
+    def front_x(y: float) -> float:  # the concave face, opening to the left
+        return 66 + (y - 50) ** 2 / 90
+
+    def draw(ink: _Drawing) -> None:
+        heights = range(14, 87, 4)
+        face = [(front_x(y), float(y)) for y in heights]
+        back = [(front_x(y) + 9, float(y)) for y in reversed(heights)]
+        ink.shape(face + back, palette.TOOL_GLASS, width=2.6)
+        for y in range(18, 84, 9):
+            ink.stroke((front_x(y) + 9, y), (front_x(y) + 15, y + 5), width=2)
+        for height in (30, 70):
+            hit = (front_x(height), height)
+            ink.stroke((6, height), hit, (24, 50), width=3.4, colour=palette.TOOL_RAY)
+        ink.arrow(30, 30)
+        ink.arrow(30, 70)
+
+    return _tool_icon(draw, menu=with_menu_mark)
 
 
 def scanner_icon() -> QIcon:

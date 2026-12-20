@@ -1,4 +1,4 @@
-"""GUI tests: the Lens button's menu, the Window tool and the Immersion tool (#187)."""
+"""GUI tests: the Window tool and the Immersion tool (#187)."""
 
 import pytest
 from PyQt6.QtCore import QPointF
@@ -7,7 +7,7 @@ from raycrafter.core.materials import GLYCEROL, ISO_OIL, WATER
 from raycrafter.core.windows import is_window
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.material_choice import CUSTOM
-from raycrafter.gui.tool_palette import LENS_FAMILY, Tool
+from raycrafter.gui.tool_palette import Tool
 
 from .helpers import FakeClick
 
@@ -28,29 +28,6 @@ def click_at(window: MainWindow, z_mm: float, y_mm: float = 0.0) -> None:
 
 def current_page(window: MainWindow):
     return window.context_bar.pages.currentWidget()
-
-
-# ----------------------------------------------------------------------- the Lens button
-
-
-def test_the_lens_button_shows_the_tool_last_chosen_from_its_menu(application):
-    window = new_window(application)
-    palette = window.tool_palette
-    texts = [action.text() for action in palette.lens_family_menu.actions()]
-    assert texts == [
-        "Add catalogue lens (L)",
-        "Add window (W)",
-        "Add objective (datasheet) (O)",
-        "Immersion medium (I)",
-    ]
-
-    palette.lens_family_menu.actions()[1].trigger()
-    assert window.tools.tool == Tool.ADD_WINDOW
-    shown = [tool for tool in LENS_FAMILY if palette.tool_actions[tool].isVisible()]
-    assert shown == [Tool.ADD_WINDOW]
-
-    window.tools.escape()  # back to Move: the button keeps showing the window
-    assert palette.tool_actions[Tool.ADD_WINDOW].isVisible()
 
 
 # ----------------------------------------------------------------------- windows

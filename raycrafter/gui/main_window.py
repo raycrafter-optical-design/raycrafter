@@ -5,7 +5,7 @@ Laid out like a graphics editor: a palette of tools down the left
 of the active tool (``raycrafter.gui.context_bar``); on macOS the bar sits in the title bar.
 What each tool does is in ``raycrafter.gui.tool_actions``.
 
-- The add tools (paraxial lens, user part, aperture) make a ghost of the new
+- The add tools (paraxial lens, custom lens, aperture) make a ghost of the new
   element follow the pointer along the axis; a click places it and goes back to Move with it
   selected, Escape cancels. The focus lock sits at the left of the status bar.
 - Hover a lens and it turns a darker shade; that is the lens the actions apply to. Drag a
@@ -28,7 +28,7 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
 - Right-click a lens for Flip (F), Delete (Del or Backspace), the replace actions
   (``raycrafter.gui.lens_replacement``), Make Plossl, and the assembly
   actions: Make assembly (from lenses joined by locked gaps), Split assembly, and Save as
-  user part. F flips a whole assembly. "Add user part" places a saved part, as one assembly.
+  user part. F flips a whole assembly. "Add custom lens" places a saved part, as one assembly.
 - The RayCrafter menu has About and Quit. The File menu (``raycrafter.gui.file_actions``) has
   New, Open, Open Recent, Save, Save As, Save Without Original ZMX, Import ZMX and Export (ZMX, STEP, the bench
   as SVG). New, Open, Import and Quit ask first if the design has changed since it was last saved, opened or
@@ -167,6 +167,7 @@ from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
+from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
@@ -196,6 +197,8 @@ from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.mirror_form import MirrorForm
+from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.report_actions import ReportActions
@@ -203,6 +206,7 @@ from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
+from raycrafter.gui.singlet_form import SingletForm
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import section_label, style_sheet
@@ -305,6 +309,7 @@ class MainWindow(QMainWindow):
         self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)
+        self.custom_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
         self._connect_signals()
 
@@ -466,6 +471,23 @@ class MainWindow(QMainWindow):
         # The right pane shows its plots or the editor of the "Add field"
         # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
+        # The Custom button's drawer (#368): its forms save through ``tools.custom_parts``.
+        self.singlet_form = SingletForm(
+            self.model.state.selected_field.wavelength_nm,
+            lambda spec, name: self.tools.custom_parts.save_singlet(spec, name),
+        )
+        self.mirror_form = MirrorForm(
+            lambda spec, name: self.tools.custom_parts.save_mirror(spec, name)
+        )
+        # The objective being placed; a selected one's settings stay in the context bar.
+        self.drawer_objective_settings = ObjectiveSettings(in_drawer=True)
+        self.custom_parts_panel = CustomPartsPanel(
+            {
+                LENS: self.singlet_form,
+                MIRROR: self.mirror_form,
+                OBJECTIVE: self.drawer_objective_settings,
+            }
+        )
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
@@ -633,6 +655,8 @@ class MainWindow(QMainWindow):
         self.source_button.button.clicked.connect(self._toggle_source_editor)
         self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right
         self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
+        self.custom_drawer = CatalogueDrawer(central, self.mode_buttons, self.custom_parts_panel)
+        self.custom_parts_panel.width_changed.connect(self.custom_drawer.refit)
 
     def _build_menus(self) -> None:
         """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Analyse
@@ -1938,8 +1962,9 @@ class MainWindow(QMainWindow):
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
+        self.custom_drawer.set_open(widget is self.custom_parts_panel)
         self.source_button.button.setChecked(widget is self.field_editor)
-        if widget is self.lens_browser:
+        if widget in (self.lens_browser, self.custom_parts_panel):  # drawers over the plots
             widget = self.right_tabs
         if widget is self.field_editor:
             widget = self.editor_scroll

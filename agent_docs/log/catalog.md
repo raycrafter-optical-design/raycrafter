@@ -137,3 +137,9 @@ inside all faces). Category `CYLINDRICAL_LENSES`, Thorlabs' 12 cylindrical achro
 Thorlabs 3166 -> 3879, Edmund 5719 -> 6274; no other lens changed.
 W: Rob's plan (2026-12-20). Every file is a plain cylinder; each passes the vendor EFL check in its
 power section. ACY under Cylindrical lenses so that none is taken for a round achromat.
+
+### 261220 Custom mirrors from f and diameter (#368)
+D: `c.mirror_design`: sphere, paraboloid, other conic or OAP from f (an OAP's RFL) and
+diameter, saved as a one-mirror user part labelled with its name (no vendor). GUI in the Custom
+button's drawer (gui log 261220). W: the mirror tool sets radius, not focal length; a designed,
+saved mirror is placed like a lens part (Rob, 261220).

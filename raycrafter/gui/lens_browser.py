@@ -805,7 +805,8 @@ def _children(item: QTreeWidgetItem) -> list[QTreeWidgetItem]:
 
 
 class CatalogueDrawer(QWidget):
-    """Cover only Analysis, leaving the bench available for ghost placement.
+    """Cover only Analysis, leaving the bench available for ghost placement. It holds the
+    lens browser, or the custom parts panel (#368).
 
     The drawer lives outside the plots' layout. Its leftmost pixel covers the
     toolbar rule below the bench, joining the browser to the palette.
@@ -813,7 +814,7 @@ class CatalogueDrawer(QWidget):
 
     dismissed = pyqtSignal()
 
-    def __init__(self, workspace: QWidget, modes: QWidget, browser: LensBrowser) -> None:
+    def __init__(self, workspace: QWidget, modes: QWidget, browser: QWidget) -> None:
         super().__init__(workspace.window())
         self.workspace = workspace
         self.modes = modes
@@ -848,6 +849,11 @@ class CatalogueDrawer(QWidget):
             self.slide.start()
         else:
             self.hide()
+
+    def refit(self) -> None:
+        """Fit the drawer again to its content's width, if open (a custom form changed)."""
+        if not self.isHidden():
+            self._position_browser()
 
     def _fit(self) -> None:
         area = self.workspace

@@ -91,6 +91,7 @@ from raycrafter.core import (
     light_guide,
     light_guide_image,
     media,
+    mirror_design,
     moving,
     mtf,
     named_designs,
@@ -132,6 +133,7 @@ from raycrafter.core.aim_memory import (
     AimMemory,
 )
 from raycrafter.core.history import UndoHistory, same_design
+from raycrafter.core.mirror_design import MirrorSpec
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     FIRST_ELEMENT_MIN_Z,
@@ -740,6 +742,12 @@ class OpticalModel:
         return singlet_design.save_singlet_part(
             spec, self.parts_folder, name, overwrite, self.catalog
         )
+
+    def make_mirror_part(
+        self, spec: MirrorSpec, name: str | None = None, overwrite: bool = False
+    ) -> tuple[PlacedMirror, UserPart]:
+        """Design a curved mirror; save it as a user part (``mirror_design.save_mirror_part``)."""
+        return mirror_design.save_mirror_part(spec, self.parts_folder, name, overwrite)
 
     # ---------------------------------------------------------------- fields
 

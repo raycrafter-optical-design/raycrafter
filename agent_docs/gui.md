@@ -178,11 +178,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   flat plate (an imported dichroic). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
   (a run of steps is one undo step; a refusal goes to the status bar). Side view: `lens_shapes`
   draws `LensOutline.faint_lines` dashed (`FAINT_LINE_ALPHA`).
-- `objective_settings`: the context bar's page for a datasheet objective (#355;
+- `objective_settings`: the settings of a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
-  distance and the field limit). A size of 0 is "not given" (None). Tool `ADD_OBJECTIVE`
-  (key O, Lens button's menu); `ToolActions.on_objective_changed` applies it with
+  distance and the field limit). A size of 0 is "not given" (None). Two of them: the context
+  bar's for a selected objective, and `MW.drawer_objective_settings` (`in_drawer`, rows) in the
+  custom parts drawer for the one being placed (#368). Tool `ADD_OBJECTIVE`
+  (key O, Custom button's menu); `ToolActions.on_objective_changed` applies either with
   `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
@@ -367,11 +369,22 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
-  `singlet_dialog`: `SingletDialog` (#368), opened by "New…" on the user part page
-  (`ToolActions.make_singlet_part`): designs a glass singlet (`c.singlet_design`) as the boxes
-  change, OK saves it as a user part (stays open with the reason if refused), then it is placed
-  like any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
+  `singlet_form`: `SingletForm` (#368), in the custom parts drawer while Add custom lens is on:
+  designs a glass singlet (`c.singlet_design`) as the boxes change; "Save part" saves it as a
+  user part (shows the reason if refused), which is then chosen and follows the pointer like
+  any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
   makes a cylinder (#365).
+- `custom_parts_panel` (#368, Rob 261220): `CustomPartsPanel`, the drawer of the Custom
+  button's tools (held by a second `CatalogueDrawer`, `MW.custom_drawer`, opened by
+  `MW.show_in_bottom_right`): the saved parts of the tool's kind (`show_kind`: lenses with saved
+  assemblies under their own heading, or mirrors), Rename and a red cross, then the kind's
+  design form; `grid_form` lays a form out two pairs to a row so it fits the drawer's height.
+  The objective has no list, only its settings (`OBJECTIVE`). `width_changed` -> the drawer's
+  `refit`, so an open drawer widens to a wider form. `mirror_form`: `MirrorForm`, the
+  custom mirror's form (`c.mirror_design`; K, angle and Collimates enabled only for their face;
+  "RFL =" for an OAP).
+  `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
+  (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs.
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
@@ -432,15 +445,16 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
-  `FAMILY_OF`): the Lens button `LENS_FAMILY` (catalogue lens, window, objective, immersion), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction); chosen by corner click or right-click,
-  one tool shown at a time (`show_in_button`), shortcuts (L W O I, A B) as `QShortcut`s since a
+  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror (no key), objective;
+  #368), the
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Window and Immersion have
+  buttons of their own (Rob 261220); chosen by corner click or right-click,
+  one tool shown at a time (`show_in_button`), family shortcuts (U O, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 44 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
-  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part
-  page has Rename, Delete and New (`ToolActions.rename_chosen_user_part`,
-  `delete_chosen_user_part`, `make_singlet_part`).
+  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
+  parts (#368) have no context bar page: their controls are in their drawer (`custom_parts_panel`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`EXAMPLES` orders the checkboxes by expected use and supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus

@@ -8,8 +8,8 @@ A corner triangle marks a button with a menu: clicking the triangle (or right-cl
 button) opens it beside the palette.
 
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
-Lens button holds a catalogue lens, a window, a datasheet objective and an immersion medium
-(``LENS_FAMILY``, #187); the Aperture button holds an aperture and an obstruction
+Custom button holds a custom lens (designed, or saved by the user), a custom mirror and a
+datasheet objective (``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
 (``APERTURE_FAMILY``). The button's menu chooses which tool it shows and starts it; each tool
 keeps its own shortcut and icon.
 
@@ -32,6 +32,7 @@ from raycrafter.gui.tool_icons import (
     aperture_icon,
     autofocus_icon,
     catalogue_lens_icon,
+    custom_mirror_icon,
     detector_icon,
     field_icon,
     fold_mirror_icon,
@@ -56,10 +57,11 @@ class Tool(Enum):
     MOVE = "move"
     ADD_PARAXIAL_LENS = "add paraxial lens"
     ADD_CATALOGUE_LENS = "add catalogue lens"
-    ADD_WINDOW = "add window"
+    ADD_CUSTOM_LENS = "add custom lens"
+    ADD_CUSTOM_MIRROR = "add custom mirror"
     ADD_OBJECTIVE = "add objective"
+    ADD_WINDOW = "add window"
     ADD_MEDIUM = "immersion medium"
-    ADD_USER_PART = "add user part"
     ADD_APERTURE = "add aperture"
     ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
@@ -72,26 +74,27 @@ class Tool(Enum):
 TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.MOVE: (move_icon, "Move", "Move", "V"),
     Tool.ADD_PARAXIAL_LENS: (paraxial_lens_icon, "Paraxial", "Add paraxial lens", "P"),
-    Tool.ADD_CATALOGUE_LENS: (
-        lambda: catalogue_lens_icon(with_menu_mark=True),
-        "Lens",
-        "Add catalogue lens",
-        "L",
+    Tool.ADD_CATALOGUE_LENS: (catalogue_lens_icon, "Lens", "Add catalogue lens", "L"),
+    Tool.ADD_CUSTOM_LENS: (
+        lambda: user_part_icon(with_menu_mark=True),
+        "Custom",
+        "Add custom lens",
+        "U",
     ),
-    Tool.ADD_WINDOW: (lambda: window_icon(with_menu_mark=True), "Window", "Add window", "W"),
+    Tool.ADD_CUSTOM_MIRROR: (
+        lambda: custom_mirror_icon(with_menu_mark=True),
+        "Custom",
+        "Add custom mirror",
+        "",  # no key of its own (Rob, 2026-12-20)
+    ),
     Tool.ADD_OBJECTIVE: (
         lambda: objective_icon(with_menu_mark=True),
         "Objective",
         "Add objective (datasheet)",
         "O",
     ),
-    Tool.ADD_MEDIUM: (
-        lambda: immersion_icon(with_menu_mark=True),
-        "Immersion",
-        "Immersion medium",
-        "I",
-    ),
-    Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),
+    Tool.ADD_WINDOW: (window_icon, "Window", "Add window", "W"),
+    Tool.ADD_MEDIUM: (immersion_icon, "Immersion", "Immersion medium", "I"),
     Tool.ADD_APERTURE: (
         lambda: aperture_icon(with_menu_mark=True),
         "Aperture",
@@ -110,15 +113,14 @@ TOOL_DETAILS: dict[Tool, tuple] = {
 }
 
 # Tools that share one button, which shows one of them at a time; the first is shown at start.
-LENS_FAMILY = (Tool.ADD_CATALOGUE_LENS, Tool.ADD_WINDOW, Tool.ADD_OBJECTIVE, Tool.ADD_MEDIUM)
+CUSTOM_FAMILY = (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_OBJECTIVE)
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
-TOOL_FAMILIES = (LENS_FAMILY, APERTURE_FAMILY)
+TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY)
 # The family menus' icons: the tools' own, without the corner triangle.
 FAMILY_MENU_ICONS = {
-    Tool.ADD_CATALOGUE_LENS: catalogue_lens_icon,
-    Tool.ADD_WINDOW: window_icon,
+    Tool.ADD_CUSTOM_LENS: user_part_icon,
+    Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
     Tool.ADD_OBJECTIVE: objective_icon,
-    Tool.ADD_MEDIUM: immersion_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,
 }
@@ -131,6 +133,12 @@ FOCUS_CRITERION_NAMES = {
     FOCUS_ON_SPOT: "Smallest spot (RMS radius)",
     FOCUS_ON_WAVEFRONT: "Smallest wavefront error (RMS)",
 }
+
+
+def with_shortcut(name: str, shortcut: str) -> str:
+    """A tool's name with its key in brackets, for a tooltip or menu ("Add window (W)"), or
+    the name alone for a tool without one."""
+    return f"{name} ({shortcut})" if shortcut else name
 
 
 class ToolPalette(QToolBar):
@@ -169,7 +177,7 @@ class ToolPalette(QToolBar):
         self.tool_group = QActionGroup(self)  # exclusive: checking one unchecks the others
         self.tool_actions: dict[Tool, QAction] = {}
         for tool, (make_icon, label, name, shortcut) in TOOL_DETAILS.items():
-            tooltip = f"{name} ({shortcut})"
+            tooltip = with_shortcut(name, shortcut)
             if tool == Tool.ADD_FIELD:
                 # R opens the active source. Its visible controls live at the right edge.
                 action = QAction(label, self)
@@ -183,7 +191,9 @@ class ToolPalette(QToolBar):
             # Shortcuts work wherever the focus is in the window, except in a text box, which
             # takes the letter keys first. A hidden button's action takes no shortcut, so the
             # tools of a family have shortcuts of their own.
-            if tool in FAMILY_OF:
+            if not shortcut:
+                pass  # a tool without a key of its own
+            elif tool in FAMILY_OF:
                 QShortcut(
                     QKeySequence(shortcut),
                     self,
@@ -202,7 +212,7 @@ class ToolPalette(QToolBar):
         for family in TOOL_FAMILIES:
             self._add_family_menu(family)
             self.show_in_button(family[0])
-        self.lens_family_menu = self.family_menus[LENS_FAMILY]
+        self.custom_family_menu = self.family_menus[CUSTOM_FAMILY]
         self.aperture_family_menu = self.family_menus[APERTURE_FAMILY]
 
         # Preview actions never enter the exclusive group of placement tools.
@@ -242,7 +252,7 @@ class ToolPalette(QToolBar):
         self.family_menus[family] = menu
         for tool in family:
             _make_icon, _label, name, shortcut = TOOL_DETAILS[tool]
-            entry = menu.addAction(FAMILY_MENU_ICONS[tool](), f"{name} ({shortcut})")
+            entry = menu.addAction(FAMILY_MENU_ICONS[tool](), with_shortcut(name, shortcut))
             entry.setIconVisibleInMenu(True)  # see _tool_menu
             entry.triggered.connect(
                 lambda _checked=False, tool=tool: self.tool_actions[tool].trigger()
