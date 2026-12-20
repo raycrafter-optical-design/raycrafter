@@ -33,6 +33,15 @@ CSV_EXTENTS_MM = {
     "QS20X-AG": [(37.46, 24.31)],
     "QS30X-AG": [(55.17, 34.49)],
     "QS45X-AG": [(72.50, 44.00)],
+    "QS15Y-AG": [(35.00, 24.00)],
+    "QS20Y-AG": [(46.05, 29.26)],
+    "QS30Y-AG": [(61.44, 43.00)],
+    "QS45Y-AG": [(87.32, 61.68)],
+    "QS10XY-AG": [(19.69, 13.21), (23.88, 17.27)],
+    "QS15XY-AG": [(29.49, 19.49), (34.49, 23.50)],
+    "QS20XY-AG": [(28.28, 20.00), (45.54, 28.75)],  # its X mirror is a 20 mm circle at 45 deg
+    "QS30XY-AG": [(55.17, 34.49), (60.93, 42.49)],
+    "QS45XY-AG": [(72.50, 44.00), (87.32, 61.68)],
     "Saturn 1B-3mm": [(7.11, 5.77), (12.19, 5.08)],  # the CSV lists them in no beam order
     "Saturn 5B-5mm": [(10.40, 6.80), (19.51, 7.60)],
     "Saturn 9B-10mm": [(18.50, 12.60), (26.75, 15.70)],
@@ -151,6 +160,39 @@ def test_resonant_ellipses():
     eight = find_scanner("CRS 8 kHz").mirrors[0].outline
     assert (eight.width_mm, eight.length_mm) == (5.5, 7.8)  # along the tilt is the longer
     assert find_scanner("CRS 4 kHz").mirrors[0].outline.width_mm == 12.7
+
+
+def test_grs8_is_the_vantagepro_8_khz_resonant_scanner():
+    """The GRS8-AG user guide: 7910 Hz, 7.8 x 5.5 mm elliptical beryllium mirror, +/-13 deg
+    optical, 5 mm beam; its CAD plate is 2.286 mm thick with the shaft in the mid-plane."""
+    entry = find_scanner("GRS8-AG")
+    mirror = entry.mirrors[0]
+    assert entry.kind == "resonant" and entry.resonant_frequency_hz == 7910
+    assert (mirror.outline.width_mm, mirror.outline.length_mm) == (5.5, 7.8)
+    assert mirror.max_optical_angle_deg == 13.0
+    assert mirror.thickness_mm == pytest.approx(2.3, abs=0.02)
+    assert mirror.pivot_depth_mm == pytest.approx(mirror.thickness_mm / 2)
+    assert entry.max_beam_diameter_mm == 5.0
+
+
+@pytest.mark.parametrize(
+    ("part_number", "beam_mm"),
+    [("QS10XY-AG", 10), ("QS15XY-AG", 15), ("QS20XY-AG", 20), ("QS30XY-AG", 30), ("QS45XY-AG", 45)],
+)
+def test_thorlabs_qs_pairs_rated_22_5_degrees_with_the_smaller_mirror_first(part_number, beam_mm):
+    entry = find_scanner(part_number)
+    assert entry.is_pair and entry.max_beam_diameter_mm == beam_mm
+    assert [mirror.max_optical_angle_deg for mirror in entry.mirrors] == [22.5, 22.5]
+    # the two plates are of one thickness and the pair's pivots are further apart than its faces
+    assert entry.mirrors[0].thickness_mm == pytest.approx(entry.mirrors[1].thickness_mm, abs=0.05)
+    assert entry.pivot_spacing_mm > entry.face_spacing_mm > 0
+
+
+def test_the_qs45_y_mirror_is_a_convex_hull_of_the_cad_plate():
+    """The CAD plate has a notch where its shaft enters; the outline fills it in (convex, and
+    a little larger than the plate's own 4469 mm2)."""
+    area = _area(find_scanner("QS45Y-AG").mirrors[0])
+    assert 4469 < area < 4469 * 1.03
 
 
 def test_outlines_are_convex():

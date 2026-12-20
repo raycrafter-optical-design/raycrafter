@@ -201,12 +201,14 @@ def find_mirror(planes: list[dict], axis: dict, beside_shaft: bool = False) -> d
     # Usually the shaft runs between the plate's two faces. A plate carried to one side of its
     # shaft (``beside_shaft``: the big QS45X mirror) has both faces on one side of it.
     axis_between_faces = not beside_shaft
+    # The QS45Y's plate lies further from its shaft (3.55 mm) than any other.
+    max_depth = MAX_PIVOT_DEPTH_MM + (1.0 if beside_shaft else 0.0)
     best = None
     for front in planes:
         if front["area"] < MIN_MIRROR_AREA_MM2 or abs(front["n"] @ direction) > 1e-3:
             continue
         depth = (front["c"] - axis["p"]) @ front["n"]  # the axis is behind the face
-        if not 0.0 < depth <= MAX_PIVOT_DEPTH_MM:
+        if not 0.0 < depth <= max_depth:
             continue
         for back in planes:
             if back is front or abs(back["n"] @ front["n"] + 1.0) > 1e-4:
@@ -316,8 +318,55 @@ def mirror_record(
     }
 
 
+def convex_hull(points: np.ndarray) -> np.ndarray:
+    """The counter-clockwise convex hull of 2D points (Andrew's monotone chain)."""
+    ordered = sorted(map(tuple, points))
+
+    def half(sequence):
+        chain: list = []
+        for point in sequence:
+            while (
+                len(chain) >= 2
+                and (
+                    (chain[-1][0] - chain[-2][0]) * (point[1] - chain[-2][1])
+                    - (chain[-1][1] - chain[-2][1]) * (point[0] - chain[-2][0])
+                )
+                <= 0
+            ):
+                chain.pop()
+            chain.append(point)
+        return chain[:-1]
+
+    return np.array(half(ordered) + half(ordered[::-1]))
+
+
+def fill_notches(part: dict) -> None:
+    """Replace each mirror's outline by its convex hull (``measure.convex_hull``).
+
+    The catalogue's outlines must be convex (``c.mirror_outline.check_polygon``). The QS45Y
+    plate has a small notch where its shaft enters: the hull fills it in, on the edge by the
+    shaft, where the beam never goes.
+    """
+    for mirror in part["mirrors"]:
+        hull = convex_hull(np.array(mirror["outline_vertices_mm"]))
+        x, y = hull[:, 0], hull[:, 1]
+        mirror["outline_vertices_mm"] = [[round(float(a), 3), round(float(b), 3)] for a, b in hull]
+        mirror["outline_area_mm2"] = round(
+            0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)), 2
+        )
+        mirror["outline_convex"] = True
+
+
 def measure_part(part: dict, folder: Path) -> list[str]:
     """Measure one part's mirrors (written into ``part``); returns what could not be found."""
+    notes = _measure_part(part, folder)
+    if part["measure"].get("convex_hull") and part["mirrors"]:
+        fill_notches(part)
+    return notes
+
+
+def _measure_part(part: dict, folder: Path) -> list[str]:
+    """The measuring itself (``measure_part`` adds the optional convex hull)."""
     notes: list[str] = []
     measure = part["measure"]
     shape = read_step(folder / measure["step_file"])

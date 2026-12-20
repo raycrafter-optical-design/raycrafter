@@ -193,7 +193,8 @@ def package_scanners(data: dict) -> dict:
                 "datasheet_angle": angle,
                 "beam_rating": part["beam_rating"],
                 "sources": sources,
-                "notes": part["notes"] + part.get("measurement_notes", []),
+                # Only what a user should know: the measurement's workings stay in the data file
+                "notes": part["notes"],
             }
         )
     return {"scanners": scanners}

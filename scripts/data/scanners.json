@@ -19,7 +19,7 @@
     "value": 12.5,
     "convention": "mechanical_each_side",
     "status": "product page",
-    "text": "Maximum mechanical scan angle +/-12.5 deg with 0.8 V/deg scaling (Thorlabs product page key specs), checked 261220 via search; the driver manual's table gives less for larger beams on the X mirror (2 mm beam: +10/-11.5 deg)"
+    "text": "Maximum mechanical scan angle +/-12.5 deg (0.8 V/deg); the driver manual's table gives less for larger beams on the X mirror (2 mm beam: +10/-11.5 deg)"
    },
    "notes": [],
    "measure": {
@@ -82,7 +82,7 @@
    ],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "Thorlabs catalogue sheet (Max Beam Diameter 5 mm), checked 261220 via search: https://www.thorlabs.com/catalogpages/Obsolete/2022/GVSM002-US.pdf",
+    "status": "Thorlabs catalogue sheet",
     "text": "Rated beam diameter 5 mm"
    }
   },
@@ -104,7 +104,7 @@
     "value": 12.5,
     "convention": "mechanical_each_side",
     "status": "product page",
-    "text": "Maximum mechanical scan angle +/-12.5 deg with 0.8 V/deg scaling (Thorlabs product page key specs), checked 261220 via search; the driver manual's table gives less for larger beams on the X mirror (2 mm beam: +10/-11.5 deg)"
+    "text": "Maximum mechanical scan angle +/-12.5 deg (0.8 V/deg); the driver manual's table gives less for larger beams on the X mirror (2 mm beam: +10/-11.5 deg)"
    },
    "notes": [],
    "measure": {
@@ -223,7 +223,7 @@
    "measurement_notes": [],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "Thorlabs catalogue sheet (Max Beam Diameter 5 mm), checked 261220 via search: https://www.thorlabs.com/catalogpages/Obsolete/2022/GVSM002-US.pdf",
+    "status": "Thorlabs catalogue sheet",
     "text": "Rated beam diameter 5 mm"
    }
   },
@@ -242,8 +242,8 @@
    "datasheet_angle": {
     "value": 20.0,
     "convention": "mechanical_each_side",
-    "status": "search summary",
-    "text": "Maximum mechanical angle +/-20 deg (0.5 V/deg), from a search summary; the usable optical angle falls with beam diameter (recommended about +/-8.5 deg mechanical for a 10 mm beam); page not read directly"
+    "status": "product page",
+    "text": "Maximum mechanical angle +/-20 deg (0.5 V/deg); the usable optical angle falls with beam diameter (about +/-8.5 deg mechanical recommended for a 10 mm beam)"
    },
    "notes": [
     "The usable angle depends on the beam diameter; the cap is the motor's limit."
@@ -308,7 +308,7 @@
    ],
    "beam_rating": {
     "value_mm": 10.0,
-    "status": "Thorlabs (GVS012 maximum beam diameter 10 mm), checked 261220 via search",
+    "status": "Thorlabs, GVS012 maximum beam diameter",
     "text": "Rated beam diameter 10 mm"
    }
   },
@@ -327,8 +327,8 @@
    "datasheet_angle": {
     "value": 20.0,
     "convention": "mechanical_each_side",
-    "status": "search summary",
-    "text": "Maximum mechanical angle +/-20 deg (0.5 V/deg), from a search summary; the usable optical angle falls with beam diameter (recommended about +/-8.5 deg mechanical for a 10 mm beam); page not read directly"
+    "status": "product page",
+    "text": "Maximum mechanical angle +/-20 deg (0.5 V/deg); the usable optical angle falls with beam diameter (about +/-8.5 deg mechanical recommended for a 10 mm beam)"
    },
    "notes": [
     "The usable angle depends on the beam diameter; the cap is the motor's limit."
@@ -449,7 +449,7 @@
    "measurement_notes": [],
    "beam_rating": {
     "value_mm": 10.0,
-    "status": "Thorlabs (GVS012 maximum beam diameter 10 mm), checked 261220 via search",
+    "status": "Thorlabs, GVS012 maximum beam diameter",
     "text": "Rated beam diameter 10 mm"
    }
   },
@@ -469,8 +469,8 @@
    "datasheet_angle": {
     "value": 15.0,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-15 deg Optical (Thorlabs single-axis VantagePro table, QG4 systems; 'all angles are given in optical degrees'), checked 261220 via search; the QG4/QG5 user guide sizes the mirrors so a 4 mm beam covers the full excursion"
+    "status": "user guide",
+    "text": "+/-15 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -533,7 +533,7 @@
    ],
    "beam_rating": {
     "value_mm": 4.0,
-    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "status": "user guide",
     "text": "The mirror covers a 4 mm beam over the full excursion"
    }
   },
@@ -553,8 +553,8 @@
    "datasheet_angle": {
     "value": 15.0,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-15 deg Optical (Thorlabs single-axis VantagePro table, QG4 systems; 'all angles are given in optical degrees'), checked 261220 via search; the QG4/QG5 user guide sizes the mirrors so a 4 mm beam covers the full excursion"
+    "status": "user guide",
+    "text": "+/-15 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -617,7 +617,7 @@
    ],
    "beam_rating": {
     "value_mm": 4.0,
-    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "status": "user guide",
     "text": "The mirror covers a 4 mm beam over the full excursion"
    }
   },
@@ -637,8 +637,8 @@
    "datasheet_angle": {
     "value": 20.0,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-20 deg Optical (Thorlabs single-axis VantagePro table, QG5 systems), checked 261220 via search; a 5 mm beam covers the full excursion"
+    "status": "user guide",
+    "text": "+/-20 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -701,7 +701,7 @@
    ],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "status": "user guide",
     "text": "The mirror covers a 5 mm beam over the full excursion"
    }
   },
@@ -721,8 +721,8 @@
    "datasheet_angle": {
     "value": 20.0,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-20 deg Optical (Thorlabs single-axis VantagePro table, QG5 systems), checked 261220 via search; a 5 mm beam covers the full excursion"
+    "status": "user guide",
+    "text": "+/-20 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -785,7 +785,7 @@
    ],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "status": "user guide",
     "text": "The mirror covers a 5 mm beam over the full excursion"
    }
   },
@@ -804,8 +804,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "datasheet",
-    "text": "Rated Excursion +/-22.5 deg Optical (QS7 & QS10 user guide, MSTN000999-D02, chapter 5.1; 'optical angle is 2x the mechanical angle')"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -868,8 +868,8 @@
    ],
    "beam_rating": {
     "value_mm": 7.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 7 mm"
    }
   },
   {
@@ -887,8 +887,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "datasheet",
-    "text": "Rated Excursion +/-22.5 deg Optical (QS7 & QS10 user guide, MSTN000999-D02)"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -951,8 +951,8 @@
    ],
    "beam_rating": {
     "value_mm": 7.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 7 mm"
    }
   },
   {
@@ -970,8 +970,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "datasheet",
-    "text": "Rated Excursion +/-22.5 deg Optical (QS7 & QS10 user guide, MSTN000999-D02)"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -1034,8 +1034,8 @@
    ],
    "beam_rating": {
     "value_mm": 10.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 10 mm"
    }
   },
   {
@@ -1053,8 +1053,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "datasheet",
-    "text": "Rated Excursion +/-22.5 deg Optical (QS7 & QS10 user guide, MSTN000999-D02)"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -1117,8 +1117,8 @@
    ],
    "beam_rating": {
     "value_mm": 10.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 10 mm"
    }
   },
   {
@@ -1137,8 +1137,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -1201,8 +1201,8 @@
    ],
    "beam_rating": {
     "value_mm": 15.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 15 mm"
    }
   },
   {
@@ -1221,8 +1221,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -1285,8 +1285,8 @@
    ],
    "beam_rating": {
     "value_mm": 20.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 20 mm"
    }
   },
   {
@@ -1305,8 +1305,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -1369,8 +1369,8 @@
    ],
    "beam_rating": {
     "value_mm": 30.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 30 mm"
    }
   },
   {
@@ -1389,8 +1389,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "product page",
-    "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [],
    "measure": {
@@ -1658,8 +1658,8 @@
    ],
    "beam_rating": {
     "value_mm": 45.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 45 mm"
    }
   },
   {
@@ -1677,8 +1677,8 @@
    "datasheet_angle": {
     "value": 22.5,
     "convention": "optical_each_side",
-    "status": "datasheet",
-    "text": "Rated Excursion +/-22.5 deg Optical (QS7 & QS10 user guide, MSTN000999-D02)"
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
    },
    "notes": [
     "The X mirror's outline here (8.7 x 12.4 mm) differs a little from the QS7X single's (8.5 x 12.75 mm); the mirror is partly merged with its clamp in the CAD."
@@ -1799,8 +1799,8 @@
    "measurement_notes": [],
    "beam_rating": {
     "value_mm": 7.0,
-    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
-    "text": "Series name gives the aperture in mm"
+    "status": "user guide",
+    "text": "Max Beam Diameter 7 mm"
    }
   },
   {
@@ -1930,7 +1930,7 @@
    "measurement_notes": [],
    "beam_rating": {
     "value_mm": 3.0,
-    "status": "from the name of the mirror set (3, 5, 10 mm); the datasheet's beam-size table is not used",
+    "status": "mirror set name",
     "text": "Mirror set name"
    }
   },
@@ -2069,7 +2069,7 @@
    "measurement_notes": [],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "from the name of the mirror set (3, 5, 10 mm); the datasheet's beam-size table is not used",
+    "status": "mirror set name",
     "text": "Mirror set name"
    }
   },
@@ -2097,7 +2097,7 @@
     "value": 27.5,
     "convention": "mechanical_each_side",
     "status": "datasheet",
-    "text": "Rotation Angle +/- 27.5 Degrees, Maximum (110 degrees optical); 'Angular specifications are in mechanical degrees. optical = 2x mechanical' (ScannerMAX Saturn9B datasheet). The datasheet's graph reaches 60 deg optical peak to peak for 8 and 10 mm mirrors; its '10 mm beam through an optical angle of 40 deg at over 500 Hz' is a dynamic figure, not a limit (Rob, 261220)."
+    "text": "Rotation Angle +/- 27.5 Degrees, Maximum (110 degrees optical); 'Angular specifications are in mechanical degrees. optical = 2x mechanical' (ScannerMAX Saturn9B datasheet). The datasheet's graph reaches 60 deg optical peak to peak for 8 and 10 mm mirrors; its '10 mm beam through an optical angle of 40 deg at over 500 Hz' is a dynamic figure, not a limit."
    },
    "pivot_spacing_mm": 17.682,
    "face_spacing_mm": 16.879,
@@ -2194,7 +2194,7 @@
    "measurement_notes": [],
    "beam_rating": {
     "value_mm": 10.0,
-    "status": "from the name of the mirror set (3, 5, 10 mm); the datasheet's beam-size table is not used",
+    "status": "mirror set name",
     "text": "Mirror set name"
    }
   },
@@ -2215,7 +2215,7 @@
     "value": 24,
     "convention": "optical_peak_to_peak",
     "status": "datasheet",
-    "text": "Max scan angle (optical, p-p) 24 deg (scanners/CamTech_Resonant/crs_resonant.md, from the Novanta page)"
+    "text": "Max scan angle (optical, p-p) 24 deg (Novanta)"
    },
    "notes": [],
    "mirrors": [
@@ -2231,7 +2231,7 @@
    ],
    "beam_rating": {
     "value_mm": 12.2,
-    "status": "0.5 mm less than the mirror's minor axis (Rob, 261220); thickness and shaft depth from Rob (8 and 12 kHz 0.09 in, shaft at the mid-plane; 4 kHz 0.56 mm at the edge)",
+    "status": "mirror's minor axis less 0.5 mm",
     "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
    }
   },
@@ -2252,7 +2252,7 @@
     "value": 26,
     "convention": "optical_peak_to_peak",
     "status": "datasheet",
-    "text": "Max scan angle (optical, p-p) 26 deg (scanners/CamTech_Resonant/crs_resonant.md, from the Novanta page)"
+    "text": "Max scan angle (optical, p-p) 26 deg (Novanta)"
    },
    "notes": [],
    "mirrors": [
@@ -2268,7 +2268,7 @@
    ],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "0.5 mm less than the mirror's minor axis (Rob, 261220); thickness and shaft depth from Rob (8 and 12 kHz 0.09 in, shaft at the mid-plane; 4 kHz 0.56 mm at the edge)",
+    "status": "mirror's minor axis less 0.5 mm",
     "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
    }
   },
@@ -2289,7 +2289,7 @@
     "value": 10,
     "convention": "optical_peak_to_peak",
     "status": "datasheet",
-    "text": "Max scan angle (optical, p-p) 10 deg (scanners/CamTech_Resonant/crs_resonant.md, from the Novanta page)"
+    "text": "Max scan angle (optical, p-p) 10 deg (Novanta)"
    },
    "notes": [],
    "mirrors": [
@@ -2305,8 +2305,1965 @@
    ],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "0.5 mm less than the mirror's minor axis (Rob, 261220); thickness and shaft depth from Rob (8 and 12 kHz 0.09 in, shaft at the mid-plane; 4 kHz 0.56 mm at the edge)",
+    "status": "mirror's minor axis less 0.5 mm",
     "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
+   }
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS15Y-AG",
+   "description": "Galvo, 1 axis, Y mirror, 15 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS15Y-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS15Y-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS15Y-AG.step",
+    "mirror_count": 1,
+    "beam_order": "smaller_first"
+   },
+   "beam_rating": {
+    "value_mm": 15.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 15 mm"
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -17.501,
+       7.395
+      ],
+      [
+       -17.501,
+       -7.608
+      ],
+      [
+       -12.501,
+       -11.608
+      ],
+      [
+       12.501,
+       -11.608
+      ],
+      [
+       17.501,
+       -7.608
+      ],
+      [
+       17.501,
+       7.395
+      ],
+      [
+       7.501,
+       12.395
+      ],
+      [
+       -7.501,
+       12.395
+      ]
+     ],
+     "outline_area_mm2": 770.13,
+     "outline_convex": true,
+     "extent_mm": [
+      35.0,
+      24.0
+     ],
+     "thickness_mm": 2.794,
+     "pivot_depth_mm": 1.369,
+     "back_face_area_mm2": 743.64,
+     "front_face_area_mm2": 770.13,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    }
+   ],
+   "measurement_notes": [
+    "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
+   ]
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS20Y-AG",
+   "description": "Galvo, 1 axis, Y mirror, 20 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS20Y-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS20Y-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS20Y-AG.step",
+    "mirror_count": 1,
+    "beam_order": "smaller_first"
+   },
+   "beam_rating": {
+    "value_mm": 20.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 20 mm"
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -23.025,
+       -10.033
+      ],
+      [
+       -15.075,
+       -14.631
+      ],
+      [
+       18.25,
+       -14.631
+      ],
+      [
+       23.025,
+       -9.855
+      ],
+      [
+       23.025,
+       9.855
+      ],
+      [
+       18.25,
+       14.63
+      ],
+      [
+       -15.075,
+       14.63
+      ],
+      [
+       -23.025,
+       10.033
+      ]
+     ],
+     "outline_area_mm2": 1288.12,
+     "outline_convex": true,
+     "extent_mm": [
+      46.05,
+      29.26
+     ],
+     "thickness_mm": 3.988,
+     "pivot_depth_mm": 1.959,
+     "back_face_area_mm2": 1253.2,
+     "front_face_area_mm2": 1288.12,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    }
+   ],
+   "measurement_notes": [
+    "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
+   ]
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS30Y-AG",
+   "description": "Galvo, 1 axis, Y mirror, 30 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS30Y-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS30Y-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS30Y-AG.step",
+    "mirror_count": 1,
+    "beam_order": "smaller_first"
+   },
+   "beam_rating": {
+    "value_mm": 30.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 30 mm"
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -30.721,
+       9.842
+      ],
+      [
+       -30.721,
+       -9.842
+      ],
+      [
+       -19.063,
+       -21.501
+      ],
+      [
+       19.063,
+       -21.501
+      ],
+      [
+       30.721,
+       -9.842
+      ],
+      [
+       30.721,
+       9.842
+      ],
+      [
+       19.063,
+       21.501
+      ],
+      [
+       -19.063,
+       21.501
+      ]
+     ],
+     "outline_area_mm2": 2370.32,
+     "outline_convex": true,
+     "extent_mm": [
+      61.44,
+      43.0
+     ],
+     "thickness_mm": 4.0,
+     "pivot_depth_mm": 2.0,
+     "back_face_area_mm2": 2324.42,
+     "front_face_area_mm2": 2370.32,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    }
+   ],
+   "measurement_notes": [
+    "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
+   ]
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS45Y-AG",
+   "description": "Galvo, 1 axis, Y mirror, 45 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS45Y-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS45Y-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS45Y-AG.step",
+    "mirror_count": 1,
+    "beam_order": "smaller_first",
+    "plate_beside_shaft": true,
+    "convex_hull": true
+   },
+   "beam_rating": {
+    "value_mm": 45.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 45 mm"
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -43.658,
+       -6.002
+      ],
+      [
+       -26.842,
+       -23.791
+      ],
+      [
+       -24.834,
+       -25.709
+      ],
+      [
+       -22.758,
+       -27.43
+      ],
+      [
+       -20.64,
+       -28.934
+      ],
+      [
+       -18.506,
+       -30.206
+      ],
+      [
+       -16.384,
+       -31.238
+      ],
+      [
+       -14.298,
+       -32.028
+      ],
+      [
+       -12.271,
+       -32.578
+      ],
+      [
+       -10.322,
+       -32.899
+      ],
+      [
+       -8.467,
+       -33.002
+      ],
+      [
+       11.663,
+       -33.002
+      ],
+      [
+       13.12,
+       -32.938
+      ],
+      [
+       14.702,
+       -32.729
+      ],
+      [
+       16.41,
+       -32.349
+      ],
+      [
+       18.247,
+       -31.769
+      ],
+      [
+       20.207,
+       -30.957
+      ],
+      [
+       22.283,
+       -29.884
+      ],
+      [
+       24.457,
+       -28.518
+      ],
+      [
+       26.708,
+       -26.834
+      ],
+      [
+       29.004,
+       -24.812
+      ],
+      [
+       31.304,
+       -22.441
+      ],
+      [
+       33.56,
+       -19.722
+      ],
+      [
+       35.718,
+       -16.675
+      ],
+      [
+       37.717,
+       -13.334
+      ],
+      [
+       39.499,
+       -9.753
+      ],
+      [
+       41.01,
+       -6.002
+      ],
+      [
+       42.205,
+       -2.162
+      ],
+      [
+       43.052,
+       1.678
+      ],
+      [
+       43.536,
+       5.429
+      ],
+      [
+       43.658,
+       9.01
+      ],
+      [
+       43.435,
+       12.351
+      ],
+      [
+       42.899,
+       15.398
+      ],
+      [
+       42.088,
+       18.117
+      ],
+      [
+       41.049,
+       20.488
+      ],
+      [
+       39.828,
+       22.51
+      ],
+      [
+       38.473,
+       24.194
+      ],
+      [
+       37.024,
+       25.56
+      ],
+      [
+       35.52,
+       26.633
+      ],
+      [
+       33.991,
+       27.445
+      ],
+      [
+       32.463,
+       28.025
+      ],
+      [
+       30.957,
+       28.405
+      ],
+      [
+       29.487,
+       28.614
+      ],
+      [
+       28.064,
+       28.678
+      ],
+      [
+       -24.868,
+       28.678
+      ],
+      [
+       -26.46,
+       28.598
+      ],
+      [
+       -28.031,
+       28.35
+      ],
+      [
+       -29.567,
+       27.928
+      ],
+      [
+       -31.052,
+       27.326
+      ],
+      [
+       -32.469,
+       26.542
+      ],
+      [
+       -33.805,
+       25.579
+      ],
+      [
+       -35.043,
+       24.44
+      ],
+      [
+       -36.173,
+       23.134
+      ],
+      [
+       -37.182,
+       21.673
+      ],
+      [
+       -38.063,
+       20.069
+      ],
+      [
+       -38.808,
+       18.341
+      ],
+      [
+       -43.658,
+       6.498
+      ]
+     ],
+     "outline_area_mm2": 4518.78,
+     "outline_convex": true,
+     "extent_mm": [
+      87.32,
+      61.68
+     ],
+     "thickness_mm": 1.2,
+     "pivot_depth_mm": 3.55,
+     "back_face_area_mm2": 3334.55,
+     "front_face_area_mm2": 4471.71,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    }
+   ],
+   "measurement_notes": [
+    "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
+   ]
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS10XY-AG",
+   "description": "Galvo pair, 2 axes, 10 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS10XY-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS10XY-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS10XY-AG.step",
+    "mirror_count": 2,
+    "beam_order": "smaller_first"
+   },
+   "beam_rating": {
+    "value_mm": 10.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 10 mm"
+   },
+   "pivot_spacing_mm": 15.24,
+   "face_spacing_mm": 13.748,
+   "beam_geometry": {
+    "angle_between_shaft_axes_deg": 90.0,
+    "beam_in_dot_beam_out_at_45deg": -0.0,
+    "second_mirror_larger": true,
+    "first_mirror_is_step_axis_index": 1
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -2.271,
+       -9.842
+      ],
+      [
+       2.344,
+       -9.842
+      ],
+      [
+       6.641,
+       -5.546
+      ],
+      [
+       6.641,
+       5.546
+      ],
+      [
+       2.344,
+       9.843
+      ],
+      [
+       -2.271,
+       9.843
+      ],
+      [
+       -6.567,
+       5.546
+      ],
+      [
+       -6.567,
+       -5.546
+      ]
+     ],
+     "outline_area_mm2": 223.08,
+     "outline_convex": true,
+     "extent_mm": [
+      13.21,
+      19.69
+     ],
+     "thickness_mm": 2.032,
+     "pivot_depth_mm": 1.016,
+     "back_face_area_mm2": 237.45,
+     "front_face_area_mm2": 223.08,
+     "cad_incidence_deg": 45.0,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    },
+    {
+     "outline_vertices_mm": [
+      [
+       8.964,
+       8.153
+      ],
+      [
+       -8.606,
+       8.153
+      ],
+      [
+       -11.759,
+       5.0
+      ],
+      [
+       -11.759,
+       -2.917
+      ],
+      [
+       -5.558,
+       -9.119
+      ],
+      [
+       5.916,
+       -9.119
+      ],
+      [
+       12.117,
+       -2.917
+      ],
+      [
+       12.117,
+       5.0
+      ]
+     ],
+     "outline_area_mm2": 363.99,
+     "outline_convex": true,
+     "extent_mm": [
+      23.88,
+      17.27
+     ],
+     "thickness_mm": 2.032,
+     "pivot_depth_mm": 1.016,
+     "back_face_area_mm2": 382.32,
+     "front_face_area_mm2": 363.99,
+     "cad_incidence_deg": 37.5,
+     "turn_deg": 270.0,
+     "travel_sign": 1
+    }
+   ],
+   "measurement_notes": []
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS15XY-AG",
+   "description": "Galvo pair, 2 axes, 15 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS15XY-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS15XY-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS15XY-AG.step",
+    "mirror_count": 2,
+    "beam_order": "smaller_first"
+   },
+   "beam_rating": {
+    "value_mm": 15.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 15 mm"
+   },
+   "pivot_spacing_mm": 21.82,
+   "face_spacing_mm": 19.767,
+   "beam_geometry": {
+    "angle_between_shaft_axes_deg": 90.0,
+    "beam_in_dot_beam_out_at_45deg": -0.0,
+    "second_mirror_larger": true,
+    "first_mirror_is_step_axis_index": 1
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -1.445,
+       -14.746
+      ],
+      [
+       5.284,
+       -14.746
+      ],
+      [
+       9.196,
+       -5.946
+      ],
+      [
+       9.196,
+       5.946
+      ],
+      [
+       5.284,
+       14.746
+      ],
+      [
+       -1.445,
+       14.746
+      ],
+      [
+       -10.296,
+       5.895
+      ],
+      [
+       -10.296,
+       -5.895
+      ]
+     ],
+     "outline_area_mm2": 462.1,
+     "outline_convex": true,
+     "extent_mm": [
+      19.49,
+      29.49
+     ],
+     "thickness_mm": 2.794,
+     "pivot_depth_mm": 1.397,
+     "back_face_area_mm2": 483.0,
+     "front_face_area_mm2": 462.1,
+     "cad_incidence_deg": 45.0,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    },
+    {
+     "outline_vertices_mm": [
+      [
+       12.965,
+       11.354
+      ],
+      [
+       -11.858,
+       11.354
+      ],
+      [
+       -16.693,
+       7.486
+      ],
+      [
+       -16.693,
+       -7.238
+      ],
+      [
+       -6.887,
+       -12.141
+      ],
+      [
+       7.994,
+       -12.141
+      ],
+      [
+       17.8,
+       -7.238
+      ],
+      [
+       17.8,
+       7.486
+      ]
+     ],
+     "outline_area_mm2": 743.64,
+     "outline_convex": true,
+     "extent_mm": [
+      34.49,
+      23.5
+     ],
+     "thickness_mm": 2.794,
+     "pivot_depth_mm": 1.397,
+     "back_face_area_mm2": 770.13,
+     "front_face_area_mm2": 743.64,
+     "cad_incidence_deg": 37.5,
+     "turn_deg": 270.0,
+     "travel_sign": 1
+    }
+   ],
+   "measurement_notes": []
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS20XY-AG",
+   "description": "Galvo pair, 2 axes, 20 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS20XY-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS20XY-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS20XY-AG.step",
+    "mirror_count": 2,
+    "beam_order": "smaller_first"
+   },
+   "beam_rating": {
+    "value_mm": 20.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 20 mm"
+   },
+   "pivot_spacing_mm": 28.28,
+   "face_spacing_mm": 25.352,
+   "beam_geometry": {
+    "angle_between_shaft_axes_deg": 90.0,
+    "beam_in_dot_beam_out_at_45deg": 0.0,
+    "second_mirror_larger": true,
+    "first_mirror_is_step_axis_index": 1
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -8.694,
+       -1.396
+      ],
+      [
+       -8.382,
+       -3.479
+      ],
+      [
+       -7.771,
+       -5.716
+      ],
+      [
+       -6.782,
+       -8.004
+      ],
+      [
+       -6.127,
+       -9.117
+      ],
+      [
+       -5.358,
+       -10.174
+      ],
+      [
+       -4.476,
+       -11.145
+      ],
+      [
+       -3.488,
+       -11.998
+      ],
+      [
+       -2.405,
+       -12.701
+      ],
+      [
+       -1.244,
+       -13.226
+      ],
+      [
+       -0.028,
+       -13.551
+      ],
+      [
+       1.218,
+       -13.661
+      ],
+      [
+       2.463,
+       -13.551
+      ],
+      [
+       3.679,
+       -13.226
+      ],
+      [
+       4.84,
+       -12.701
+      ],
+      [
+       5.923,
+       -11.998
+      ],
+      [
+       6.911,
+       -11.145
+      ],
+      [
+       7.793,
+       -10.174
+      ],
+      [
+       8.562,
+       -9.117
+      ],
+      [
+       9.218,
+       -8.004
+      ],
+      [
+       10.206,
+       -5.716
+      ],
+      [
+       10.818,
+       -3.479
+      ],
+      [
+       11.129,
+       -1.396
+      ],
+      [
+       11.218,
+       0.481
+      ],
+      [
+       11.132,
+       2.327
+      ],
+      [
+       10.877,
+       4.141
+      ],
+      [
+       10.456,
+       5.892
+      ],
+      [
+       9.804,
+       7.729
+      ],
+      [
+       8.873,
+       9.58
+      ],
+      [
+       7.626,
+       11.338
+      ],
+      [
+       6.879,
+       12.138
+      ],
+      [
+       6.052,
+       12.861
+      ],
+      [
+       5.149,
+       13.484
+      ],
+      [
+       4.18,
+       13.988
+      ],
+      [
+       3.156,
+       14.355
+      ],
+      [
+       2.091,
+       14.569
+      ],
+      [
+       1.004,
+       14.62
+      ],
+      [
+       -0.088,
+       14.502
+      ],
+      [
+       -1.164,
+       14.216
+      ],
+      [
+       -2.205,
+       13.769
+      ],
+      [
+       -3.194,
+       13.173
+      ],
+      [
+       -4.116,
+       12.444
+      ],
+      [
+       -4.96,
+       11.602
+      ],
+      [
+       -5.718,
+       10.669
+      ],
+      [
+       -6.384,
+       9.669
+      ],
+      [
+       -6.959,
+       8.622
+      ],
+      [
+       -7.842,
+       6.468
+      ],
+      [
+       -8.403,
+       4.339
+      ],
+      [
+       -8.697,
+       2.326
+      ],
+      [
+       -8.782,
+       0.481
+      ]
+     ],
+     "outline_area_mm2": 442.96,
+     "outline_convex": true,
+     "extent_mm": [
+      20.0,
+      28.28
+     ],
+     "thickness_mm": 4.0,
+     "pivot_depth_mm": 2.0,
+     "back_face_area_mm2": 729.0,
+     "front_face_area_mm2": 259.08,
+     "cad_incidence_deg": 45.0,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    },
+    {
+     "outline_vertices_mm": [
+      [
+       24.1,
+       9.75
+      ],
+      [
+       19.474,
+       14.377
+      ],
+      [
+       -13.678,
+       14.377
+      ],
+      [
+       -21.442,
+       9.886
+      ],
+      [
+       -21.442,
+       -9.886
+      ],
+      [
+       -13.678,
+       -14.377
+      ],
+      [
+       19.474,
+       -14.377
+      ],
+      [
+       24.1,
+       -9.75
+      ]
+     ],
+     "outline_area_mm2": 1253.2,
+     "outline_convex": true,
+     "extent_mm": [
+      45.54,
+      28.75
+     ],
+     "thickness_mm": 3.988,
+     "pivot_depth_mm": 1.994,
+     "back_face_area_mm2": 1288.12,
+     "front_face_area_mm2": 1253.2,
+     "cad_incidence_deg": 37.5,
+     "turn_deg": 270.0,
+     "travel_sign": 1
+    }
+   ],
+   "measurement_notes": []
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS30XY-AG",
+   "description": "Galvo pair, 2 axes, 30 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS30XY-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS30XY-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS30XY-AG.step",
+    "mirror_count": 2,
+    "beam_order": "smaller_first"
+   },
+   "beam_rating": {
+    "value_mm": 30.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 30 mm"
+   },
+   "pivot_spacing_mm": 39.31,
+   "face_spacing_mm": 36.366,
+   "beam_geometry": {
+    "angle_between_shaft_axes_deg": 90.0,
+    "beam_in_dot_beam_out_at_45deg": 0.0,
+    "second_mirror_larger": true,
+    "first_mirror_is_step_axis_index": 1
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -5.588,
+       -27.584
+      ],
+      [
+       6.764,
+       -27.584
+      ],
+      [
+       16.831,
+       -12.42
+      ],
+      [
+       16.831,
+       12.42
+      ],
+      [
+       6.764,
+       27.584
+      ],
+      [
+       -5.588,
+       27.584
+      ],
+      [
+       -17.662,
+       9.423
+      ],
+      [
+       -17.662,
+       -9.423
+      ]
+     ],
+     "outline_area_mm2": 1531.0,
+     "outline_convex": true,
+     "extent_mm": [
+      34.49,
+      55.17
+     ],
+     "thickness_mm": 3.988,
+     "pivot_depth_mm": 1.994,
+     "back_face_area_mm2": 1568.91,
+     "front_face_area_mm2": 1531.0,
+     "cad_incidence_deg": 45.0,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    },
+    {
+     "outline_vertices_mm": [
+      [
+       -19.777,
+       21.247
+      ],
+      [
+       -31.287,
+       9.737
+      ],
+      [
+       -31.287,
+       -9.737
+      ],
+      [
+       -19.777,
+       -21.247
+      ],
+      [
+       18.138,
+       -21.247
+      ],
+      [
+       29.647,
+       -9.737
+      ],
+      [
+       29.647,
+       9.737
+      ],
+      [
+       18.138,
+       21.247
+      ]
+     ],
+     "outline_area_mm2": 2324.4,
+     "outline_convex": true,
+     "extent_mm": [
+      60.93,
+      42.49
+     ],
+     "thickness_mm": 3.988,
+     "pivot_depth_mm": 1.994,
+     "back_face_area_mm2": 2370.31,
+     "front_face_area_mm2": 2324.4,
+     "cad_incidence_deg": 37.5,
+     "turn_deg": 270.0,
+     "travel_sign": 1
+    }
+   ],
+   "measurement_notes": []
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "QS45XY-AG",
+   "description": "Galvo pair, 2 axes, 45 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_QS45XY-AG.step",
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS45XY-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 22.5,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Rated Excursion +/-22.5 deg Optical"
+   },
+   "notes": [],
+   "measure": {
+    "step_file": "ThorLabs_Scanners/Thor_QS45XY-AG.step",
+    "mirror_count": 2,
+    "beam_order": "smaller_first",
+    "plate_beside_shaft": true,
+    "convex_hull": true
+   },
+   "beam_rating": {
+    "value_mm": 45.0,
+    "status": "user guide",
+    "text": "Max Beam Diameter 45 mm"
+   },
+   "pivot_spacing_mm": 49.86,
+   "face_spacing_mm": 45.518,
+   "beam_geometry": {
+    "angle_between_shaft_axes_deg": 90.0,
+    "beam_in_dot_beam_out_at_45deg": 0.0,
+    "second_mirror_larger": true,
+    "first_mirror_is_step_axis_index": 1
+   },
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       -22.342,
+       -8.0
+      ],
+      [
+       -15.918,
+       -22.256
+      ],
+      [
+       -14.386,
+       -25.292
+      ],
+      [
+       -12.632,
+       -28.067
+      ],
+      [
+       -10.682,
+       -30.51
+      ],
+      [
+       -8.568,
+       -32.564
+      ],
+      [
+       -7.462,
+       -33.43
+      ],
+      [
+       -6.331,
+       -34.184
+      ],
+      [
+       -5.18,
+       -34.821
+      ],
+      [
+       -4.016,
+       -35.341
+      ],
+      [
+       -2.844,
+       -35.742
+      ],
+      [
+       -1.671,
+       -36.026
+      ],
+      [
+       -0.502,
+       -36.195
+      ],
+      [
+       0.658,
+       -36.25
+      ],
+      [
+       2.011,
+       -36.175
+      ],
+      [
+       3.446,
+       -35.929
+      ],
+      [
+       4.957,
+       -35.482
+      ],
+      [
+       6.538,
+       -34.8
+      ],
+      [
+       8.178,
+       -33.846
+      ],
+      [
+       9.86,
+       -32.584
+      ],
+      [
+       11.563,
+       -30.979
+      ],
+      [
+       13.258,
+       -29.0
+      ],
+      [
+       14.91,
+       -26.623
+      ],
+      [
+       16.48,
+       -23.836
+      ],
+      [
+       17.921,
+       -20.641
+      ],
+      [
+       19.187,
+       -17.059
+      ],
+      [
+       20.232,
+       -13.132
+      ],
+      [
+       21.012,
+       -8.923
+      ],
+      [
+       21.495,
+       -4.514
+      ],
+      [
+       21.658,
+       -0.0
+      ],
+      [
+       21.495,
+       4.514
+      ],
+      [
+       21.012,
+       8.923
+      ],
+      [
+       20.232,
+       13.132
+      ],
+      [
+       19.187,
+       17.059
+      ],
+      [
+       17.921,
+       20.641
+      ],
+      [
+       16.48,
+       23.836
+      ],
+      [
+       14.91,
+       26.623
+      ],
+      [
+       13.258,
+       29.0
+      ],
+      [
+       11.563,
+       30.979
+      ],
+      [
+       9.86,
+       32.584
+      ],
+      [
+       8.178,
+       33.846
+      ],
+      [
+       6.538,
+       34.8
+      ],
+      [
+       4.957,
+       35.482
+      ],
+      [
+       3.446,
+       35.929
+      ],
+      [
+       2.011,
+       36.175
+      ],
+      [
+       0.658,
+       36.25
+      ],
+      [
+       -0.502,
+       36.195
+      ],
+      [
+       -1.671,
+       36.026
+      ],
+      [
+       -2.844,
+       35.742
+      ],
+      [
+       -4.016,
+       35.341
+      ],
+      [
+       -5.18,
+       34.821
+      ],
+      [
+       -6.331,
+       34.184
+      ],
+      [
+       -7.462,
+       33.43
+      ],
+      [
+       -8.568,
+       32.564
+      ],
+      [
+       -10.682,
+       30.51
+      ],
+      [
+       -12.632,
+       28.067
+      ],
+      [
+       -14.386,
+       25.292
+      ],
+      [
+       -15.918,
+       22.256
+      ],
+      [
+       -22.342,
+       8.0
+      ]
+     ],
+     "outline_area_mm2": 2448.49,
+     "outline_convex": true,
+     "extent_mm": [
+      44.0,
+      72.5
+     ],
+     "thickness_mm": 1.2,
+     "pivot_depth_mm": 2.27,
+     "back_face_area_mm2": 1886.73,
+     "front_face_area_mm2": 2451.76,
+     "cad_incidence_deg": 45.0,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    },
+    {
+     "outline_vertices_mm": [
+      [
+       -38.345,
+       -6.002
+      ],
+      [
+       -21.529,
+       -23.791
+      ],
+      [
+       -19.521,
+       -25.709
+      ],
+      [
+       -17.445,
+       -27.43
+      ],
+      [
+       -15.327,
+       -28.934
+      ],
+      [
+       -13.193,
+       -30.206
+      ],
+      [
+       -11.071,
+       -31.238
+      ],
+      [
+       -8.985,
+       -32.028
+      ],
+      [
+       -6.958,
+       -32.578
+      ],
+      [
+       -5.009,
+       -32.899
+      ],
+      [
+       -3.154,
+       -33.002
+      ],
+      [
+       16.976,
+       -33.002
+      ],
+      [
+       18.433,
+       -32.938
+      ],
+      [
+       20.015,
+       -32.729
+      ],
+      [
+       21.723,
+       -32.349
+      ],
+      [
+       23.56,
+       -31.769
+      ],
+      [
+       25.52,
+       -30.957
+      ],
+      [
+       27.596,
+       -29.884
+      ],
+      [
+       29.77,
+       -28.518
+      ],
+      [
+       32.021,
+       -26.834
+      ],
+      [
+       34.317,
+       -24.812
+      ],
+      [
+       36.617,
+       -22.441
+      ],
+      [
+       38.873,
+       -19.722
+      ],
+      [
+       41.03,
+       -16.675
+      ],
+      [
+       43.03,
+       -13.334
+      ],
+      [
+       44.812,
+       -9.753
+      ],
+      [
+       46.323,
+       -6.002
+      ],
+      [
+       47.518,
+       -2.162
+      ],
+      [
+       48.365,
+       1.678
+      ],
+      [
+       48.849,
+       5.429
+      ],
+      [
+       48.971,
+       9.01
+      ],
+      [
+       48.748,
+       12.351
+      ],
+      [
+       48.212,
+       15.398
+      ],
+      [
+       47.401,
+       18.117
+      ],
+      [
+       46.362,
+       20.488
+      ],
+      [
+       45.141,
+       22.51
+      ],
+      [
+       43.786,
+       24.194
+      ],
+      [
+       42.337,
+       25.56
+      ],
+      [
+       40.833,
+       26.633
+      ],
+      [
+       39.304,
+       27.445
+      ],
+      [
+       37.776,
+       28.025
+      ],
+      [
+       36.27,
+       28.405
+      ],
+      [
+       34.799,
+       28.614
+      ],
+      [
+       33.377,
+       28.678
+      ],
+      [
+       -19.555,
+       28.678
+      ],
+      [
+       -21.147,
+       28.598
+      ],
+      [
+       -22.718,
+       28.35
+      ],
+      [
+       -24.254,
+       27.928
+      ],
+      [
+       -25.739,
+       27.326
+      ],
+      [
+       -27.156,
+       26.542
+      ],
+      [
+       -28.492,
+       25.579
+      ],
+      [
+       -29.731,
+       24.44
+      ],
+      [
+       -30.86,
+       23.134
+      ],
+      [
+       -31.87,
+       21.673
+      ],
+      [
+       -32.75,
+       20.069
+      ],
+      [
+       -33.495,
+       18.341
+      ],
+      [
+       -38.345,
+       6.498
+      ]
+     ],
+     "outline_area_mm2": 4518.78,
+     "outline_convex": true,
+     "extent_mm": [
+      87.32,
+      61.68
+     ],
+     "thickness_mm": 1.2,
+     "pivot_depth_mm": 3.55,
+     "back_face_area_mm2": 3334.87,
+     "front_face_area_mm2": 4472.18,
+     "cad_incidence_deg": 37.5,
+     "turn_deg": 270.0,
+     "travel_sign": 1
+    }
+   ],
+   "measurement_notes": []
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "GRS8-AG",
+   "description": "Resonant scanner, 8 kHz, 7.8 x 5.5 mm elliptical mirror, VantagePro GRS8",
+   "kind": "resonant",
+   "resonant_frequency_hz": 7910,
+   "sources": {
+    "step_file": "ThorLabs_Scanners/Thor_GRS8-AG.step",
+    "drawing": "ThorLabs_Scanners/Thor_GRS8-AG_drawing.pdf",
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=GRS8-AG"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 13.0,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Maximum Scan Angle (Optical) +/-13 deg (GRS8-AG user guide)"
+   },
+   "notes": [],
+   "mirrors": [
+    {
+     "outline_ellipse_mm": [
+      5.5,
+      7.8
+     ],
+     "thickness_mm": 2.3,
+     "pivot_depth_mm": 1.15,
+     "turn_deg": 0.0
+    }
+   ],
+   "beam_rating": {
+    "value_mm": 5.0,
+    "status": "user guide",
+    "text": "Maximum Beam Diameter 5 mm (GRS8-AG user guide)"
+   }
+  },
+  {
+   "maker": "Thorlabs",
+   "part_number": "LSKGG4/M",
+   "description": "Galvo-galvo scan head, QG4X-AG + QG4Y-AG, 4 mm beam",
+   "kind": "galvo",
+   "sources": {
+    "step_file": null,
+    "drawing": null,
+    "datasheet_urls": [
+     "https://www.thorlabs.com/thorproduct.cfm?partnumber=LSKGG4%2FM"
+    ]
+   },
+   "datasheet_angle": {
+    "value": 15.0,
+    "convention": "optical_each_side",
+    "status": "user guide",
+    "text": "Optical Scan Range +/-15 deg"
+   },
+   "notes": [],
+   "pivot_spacing_mm": 5.03,
+   "face_spacing_mm": 4.33,
+   "mirrors": [
+    {
+     "outline_vertices_mm": [
+      [
+       0.216,
+       3.366
+      ],
+      [
+       -3.188,
+       1.156
+      ],
+      [
+       -3.188,
+       -1.156
+      ],
+      [
+       0.216,
+       -3.365
+      ],
+      [
+       1.664,
+       -3.365
+      ],
+      [
+       3.188,
+       -0.825
+      ],
+      [
+       3.188,
+       0.826
+      ],
+      [
+       1.664,
+       3.366
+      ]
+     ],
+     "outline_area_mm2": 31.52,
+     "outline_convex": true,
+     "extent_mm": [
+      6.38,
+      6.73
+     ],
+     "thickness_mm": 0.991,
+     "pivot_depth_mm": 0.495,
+     "back_face_area_mm2": 28.92,
+     "front_face_area_mm2": 31.52,
+     "turn_deg": 0.0,
+     "travel_sign": -1
+    },
+    {
+     "outline_vertices_mm": [
+      [
+       -0.825,
+       2.87
+      ],
+      [
+       -4.102,
+       1.448
+      ],
+      [
+       -4.102,
+       -1.448
+      ],
+      [
+       -0.825,
+       -2.87
+      ],
+      [
+       2.603,
+       -2.87
+      ],
+      [
+       4.102,
+       -1.372
+      ],
+      [
+       4.102,
+       1.372
+      ],
+      [
+       2.603,
+       2.87
+      ]
+     ],
+     "outline_area_mm2": 40.19,
+     "outline_convex": true,
+     "extent_mm": [
+      8.2,
+      5.74
+     ],
+     "thickness_mm": 0.991,
+     "pivot_depth_mm": 0.495,
+     "back_face_area_mm2": 37.21,
+     "front_face_area_mm2": 40.19,
+     "turn_deg": 270.0,
+     "travel_sign": 1
+    }
+   ],
+   "beam_rating": {
+    "value_mm": 4.0,
+    "status": "user guide",
+    "text": "Beam Diameter (Max) 4 mm"
    }
   }
  ]

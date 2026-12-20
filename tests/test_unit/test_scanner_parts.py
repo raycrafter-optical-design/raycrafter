@@ -42,6 +42,7 @@ from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.scanners import find_scanner, load_scanners
 
 PAIRS = [name for name, entry in load_scanners().items() if entry.is_pair]
+PAIRS_IN_CAD = [name for name in PAIRS if name != "LSKGG4/M"]  # a kit with no STEP file
 SINGLES = [name for name, entry in load_scanners().items() if not entry.is_pair]
 
 # What the vendors' STEP files say of each pair, in the CAD's own frame: for each mirror, where
@@ -61,6 +62,26 @@ CAD_MIRRORS = {
         ((0.0, 0.0, 0.0), (0.0, 0.2588, 0.9659), (0.7071, 0.683, -0.183)),
         ((-0.748, 8.129, -1.512), (1.0, 0.0, 0.0), (0.0, -0.6088, 0.7934)),
     ),
+    "QS10XY-AG": (
+        ((0.0, 0.0, 0.0), (-0.0, 0.2588, 0.9659), (0.7071, 0.683, -0.183)),
+        ((-0.7184, 13.4083, -2.9524), (1.0, -0.0, 0.0), (-0.0, -0.6088, 0.7934)),
+    ),
+    "QS15XY-AG": (
+        ((0.0, 0.0, 0.0), (0.0, 0.2588, 0.9659), (0.7071, 0.683, -0.183)),
+        ((-0.9878, 19.2719, -4.2834), (1.0, -0.0, 0.0), (0.0, -0.6088, 0.7934)),
+    ),
+    "QS20XY-AG": (
+        ((0.0, 0.0, 0.0), (0.0, -0.0, 1.0), (0.7071, 0.7071, 0.0)),
+        ((-1.4142, 25.2838, 1.2139), (1.0, -0.0, 0.0), (0.0, -0.7934, 0.6088)),
+    ),
+    "QS30XY-AG": (
+        ((0.0, 0.0, 0.0), (-0.0, 0.2588, 0.9659), (0.7071, 0.683, -0.183)),
+        ((-1.4099, 35.395, -8.2274), (1.0, -0.0, 0.0), (0.0, -0.6088, 0.7934)),
+    ),
+    "QS45XY-AG": (
+        ((0.0, 0.0, 0.0), (0.0, 0.2588, 0.9659), (0.7071, 0.683, -0.183)),
+        ((-1.6051, 44.4497, -9.6729), (1.0, -0.0, -0.0), (-0.0, -0.6088, 0.7934)),
+    ),
     "Saturn 1B-3mm": (
         ((0.0, 0.0, 0.0), (-0.9659, 0.2588, 0.0), (0.183, 0.683, 0.7071)),
         ((1.079, 5.095, -0.321), (0.0, 0.0, 1.0), (-0.7934, -0.6088, 0.0)),
@@ -79,6 +100,13 @@ CAD_MIRRORS = {
 # off (the second mirror of the GVS012 at 30, the Saturns' at 37.5).
 FIT_TOLERANCE_MM = 1.2
 WRONG_FIT_MM = 2.5  # a plate that is the wrong way round misses by more than this
+
+
+def fit_limits_mm(name: str) -> tuple[float, float]:
+    """(good, wrong) misfit limits for a pair: the two above, or more for a big unit (the QS30
+    and QS45 pairs, whose CAD pose is a few degrees off 45, so the misfit grows with the size)."""
+    size_mm = find_scanner(name).pivot_spacing_mm
+    return max(FIT_TOLERANCE_MM, 0.04 * size_mm), max(WRONG_FIT_MM, 0.06 * size_mm)
 
 
 def scanner_bench(name: str, mirrors_in_front: int = 0, **choices) -> OpticalState:
@@ -150,7 +178,7 @@ def bench_plates(state: OpticalState) -> np.ndarray:
 
 
 @pytest.mark.parametrize("mirrors_in_front", [0, 1, 2])
-@pytest.mark.parametrize("name", PAIRS)
+@pytest.mark.parametrize("name", PAIRS_IN_CAD)
 def test_the_plates_lie_in_space_as_in_the_vendors_cad(name, mirrors_in_front):
     """Whatever stands in front of the unit, the two plates, which are off the beam's middle
     and off the shafts' middle, are where the CAD has them, up to one rigid motion: the sign of
@@ -158,7 +186,8 @@ def test_the_plates_lie_in_space_as_in_the_vendors_cad(name, mirrors_in_front):
     docstring gives. One plate turned over, or the turn the other way, misses by millimetres."""
     state = scanner_bench(name, mirrors_in_front)
     cad = cad_plates(name)
-    assert rigid_misfit_mm(bench_plates(state), cad) < FIT_TOLERANCE_MM
+    good_mm, wrong_mm = fit_limits_mm(name)
+    assert rigid_misfit_mm(bench_plates(state), cad) < good_mm
     first, second = scanner_mirrors(state)
     for wrong_mirror, flipped in itertools.product((first, second), (0, 1)):
         trial = dataclasses.replace(
@@ -169,10 +198,10 @@ def test_the_plates_lie_in_space_as_in_the_vendors_cad(name, mirrors_in_front):
         )
         crooked = [trial if mirror is wrong_mirror else mirror for mirror in scanner_mirrors(state)]
         plates = np.vstack([plate_in_space(state, mirror) for mirror in crooked])
-        assert rigid_misfit_mm(plates, cad) > WRONG_FIT_MM
+        assert rigid_misfit_mm(plates, cad) > wrong_mm
     wrong_turn = dataclasses.replace(second, turn_deg=(360.0 - second.turn_deg) % 360.0)
     plates = np.vstack([plate_in_space(state, first), plate_in_space(state, wrong_turn)])
-    assert rigid_misfit_mm(plates, cad) > WRONG_FIT_MM
+    assert rigid_misfit_mm(plates, cad) > wrong_mm
 
 
 @pytest.mark.parametrize("rotation_deg", [0.0, 90.0, 180.0, 270.0])
@@ -244,6 +273,22 @@ def test_a_pair_is_two_tagged_mirrors_in_a_locked_assembly_named_after_the_part(
     ]
     assert first.shape == "polygon"
     assert first.outline_mm is not None and second.outline_mm is not None
+
+
+def test_lskgg4_is_a_qg4x_and_a_qg4y_4_33_mm_apart():
+    """The LSKGG4/M guide: QG4X-AG and QG4Y-AG, 4.33 mm between the mirrors along the beam."""
+    kit, first, second = (find_scanner(name) for name in ("LSKGG4/M", "QG4X-AG", "QG4Y-AG"))
+    assert scanner_parts.internal_gap_mm(kit) == pytest.approx(4.33, abs=0.001)
+    for mirror, single in zip(kit.mirrors, (first, second), strict=True):
+        alone = single.mirrors[0]
+        assert mirror.outline == alone.outline
+        assert (mirror.thickness_mm, mirror.pivot_depth_mm) == (
+            alone.thickness_mm,
+            alone.pivot_depth_mm,
+        )
+    assert scanner_mirrors(scanner_bench("LSKGG4/M"))[1].z - scanner_mirrors(
+        scanner_bench("LSKGG4/M")
+    )[0].z == pytest.approx(4.33, abs=0.001)
 
 
 def test_the_gap_is_the_shafts_distance_less_what_their_depths_take_off_along_the_beam():
@@ -794,6 +839,9 @@ def test_each_part_has_the_beam_it_is_rated_for():
         "QG5Y-AG": 5.0, "QS7X-AG": 7.0, "QS7XY-AG": 7.0, "QS10Y-AG": 10.0, "QS15X-AG": 15.0,
         "QS20X-AG": 20.0, "QS30X-AG": 30.0, "QS45X-AG": 45.0, "Saturn 1B-3mm": 3.0,
         "Saturn 5B-5mm": 5.0, "Saturn 9B-10mm": 10.0, "CRS 4 kHz": 12.2, "CRS 12 kHz": 5.0,
+        "QS15Y-AG": 15.0, "QS20Y-AG": 20.0, "QS30Y-AG": 30.0, "QS45Y-AG": 45.0,
+        "QS10XY-AG": 10.0, "QS15XY-AG": 15.0, "QS20XY-AG": 20.0, "QS30XY-AG": 30.0,
+        "QS45XY-AG": 45.0, "GRS8-AG": 5.0, "LSKGG4/M": 4.0,
     }  # fmt: skip
     for name, beam_mm in rated.items():
         entry = find_scanner(name)

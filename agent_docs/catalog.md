@@ -146,8 +146,15 @@ files.md Rules).
 ## How to add a scanner
 1. Add the part to `scripts/data/scanners.json`: maker, part number, `kind`, `sources`,
    `datasheet_angle` (the datasheet's figure, its `convention` from `ANGLE_CONVENTIONS`, `status`
-   and the words) and a `measure` block (`step_file`, `mirror_count`, `beam_order`). A part with no
-   STEP file gets its `mirrors` by hand (`outline_ellipse_mm`, thickness, pivot depth, `turn_deg`).
+   and the words) and a `measure` block (`step_file`, `mirror_count`, `beam_order`; optional
+   `plate_beside_shaft` for the QS45 plates, which lie to one side of their shaft, and
+   `convex_hull`, which fills a notch in an outline: the catalogue's outlines must be convex). A
+   part with no STEP file, or whose resonant mirror the script cannot find (GRS8-AG: read off the
+   CAD by hand), gets its `mirrors` by hand (`outline_ellipse_mm`, thickness, pivot depth,
+   `turn_deg`). A scan-head kit whose STEP file is only a housing cannot be measured: LSKGG4/M is
+   built by hand from the QG4X-AG and QG4Y-AG mirrors and the guide's 4.33 mm face gap (no CAD
+   pose in `CAD_MIRRORS`); LSK-GR08/M is left out (its guide names no galvo mirror). A pair also needs its plates' CAD pose in `CAD_MIRRORS` of
+   `tests/test_unit/test_scanner_parts.py`.
 2. `uv run python scripts/measure_scanners.py path/to/scanners --part "<part>"`; read what it says
    it could not find, and add to `notes` anything uncertain.
    Give it a `beam_rating` {value_mm (null if none stated), status (how sure: never invent), text}; it is required by `make_catalogs.py --scanners`.
