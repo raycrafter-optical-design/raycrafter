@@ -128,7 +128,8 @@ def is_nearly_afocal(
 
 
 def _collimated_on_axis(state: OpticalState) -> bool:
-    """True if the selected beam is at an angle and, put on the axis, leaves collimated."""
+    """True if the selected light (a beam or an object point) is at an angle and, put on the
+    axis, leaves collimated."""
     light = state.selected_field
     if chief_ray_angle_deg(state, light) == 0.0:
         return False
@@ -179,12 +180,14 @@ def images_at_infinity(state: OpticalState) -> bool:
     must also lie further from the last lens than ``NEARLY_AFOCAL_RATIO`` times the longest of
     the lenses' own focal lengths (in front of it or behind). It is found from the leaving
     rays as where their RMS spread is smallest (``best_focus.best_focus_offset``). Lenses with
-    no power (windows) are not counted.
+    no power (windows) are not counted. As in ``is_nearly_afocal``, a point off the axis whose
+    light is too aberrated to count as collimated (the coma of a collimating off-axis parabola
+    at 0.5 mm, #464) is judged by the same light on the axis (``_collimated_on_axis``).
     """
     light = state.selected_field
     if not isinstance(light, ObjectPoint) or not state.focusing_elements:
         return False
-    if not compute_collimation(state).is_collimated:
+    if not compute_collimation(state).is_collimated and not _collimated_on_axis(state):
         return False
     on_axis = replace(light, height_x_mm=0.0, height_y_mm=0.0)
     spot = analysis.trace_spot(state, on_axis)

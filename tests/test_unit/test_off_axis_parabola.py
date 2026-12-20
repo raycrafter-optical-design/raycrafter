@@ -18,6 +18,8 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import fold_mirrors, fold_path, folded_drawing, off_axis_parabola, scene
+from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.field_launch import (
     pupil_points,
 )
@@ -38,6 +40,7 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMi
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 from raycrafter.core.wavefront_map import compute_wavefront_map
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.core.zmx_export import save_zmx
 from raycrafter.report import build_report_html
 
 PARENT_FOCAL_LENGTH_MM = 25.4  # Thorlabs MPD129: f_p 25.4 mm, 90 degrees, RFL 50.8 mm
@@ -443,3 +446,37 @@ def test_an_aberrated_off_axis_field_of_a_collimator_is_compared_with_a_plane_wa
         "No diffraction image: the output is collimated"
     )
     assert compute_wavefront_map(state).collimated
+
+
+def collimator_with_off_axis_point() -> OpticalState:
+    """The collimating OAP of the tests above, with the 0.5 mm point selected."""
+    mirror = oap(50.8, 90.0, 90.0, z=150.0, collimates=True)
+    state = oap_bench(replace(mirror, is_stop=True), image_z=250.0)
+    state.source_z = 99.2
+    state.fields = [ObjectPoint(0.0, height, 0.1, 550.0) for height in (0.0, 0.5)]
+    state.fields_fill_stop = True
+    state.selected_field_index = 1
+    return state
+
+
+def test_an_aberrated_off_axis_field_of_a_collimator_leaves_afocal_output(tmp_path):
+    """#464: the 0.5 mm point's coma makes it diverge by more than the limit, so the output
+    was judged not afocal and the saved ZMX left Afocal Image Space off. Same rule as #406."""
+    state = collimator_with_off_axis_point()
+    assert not compute_collimation(state).is_collimated  # by its own divergence
+
+    assert has_afocal_output(state)
+
+    path = tmp_path / "collimator.zmx"
+    save_zmx(state, str(path))
+    (ftyp,) = [line for line in path.read_text(encoding="ascii").split("\n") if line[:4] == "FTYP"]
+    assert ftyp.split()[7] == "1"
+
+
+def test_a_focusing_system_with_an_off_axis_point_is_not_afocal():
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    model.state.fields = [ObjectPoint(0.0, 0.5, 0.1, 550.0)]
+    model.state.source_z = -90.0
+
+    assert not has_afocal_output(model.state)

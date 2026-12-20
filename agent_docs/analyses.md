@@ -204,7 +204,8 @@ choose, as Zemax's plot, else -1 to 1) and
   judges a beam at an angle by the same beam on the axis (#459: an eyepiece's edge beam leaves a
   little out of collimation); `design_is_nearly_afocal` for the window's status bar.
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
-  (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.
+  (collimated, or collimated on the axis as for beams, #464: coma of a collimating OAP; image >
+  10x the longest lens f from the last lens, #166); EFL still quoted.
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
   traced by RaCr. With an afocal output (`c.availability.has_afocal_output`) the "image" is
