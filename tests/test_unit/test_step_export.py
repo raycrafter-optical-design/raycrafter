@@ -21,8 +21,8 @@ from OCP.TopExp import TopExp_Explorer
 from raycrafter.core import fold_mirrors, fold_path, step_export, step_kernel
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.prescription import LensSurface, glass_elements, surface_sag
-from raycrafter.core.scene import ray_lines, rays_in_space
+from raycrafter.core.prescription import LensSurface, glass_elements, surface_sag, surface_sag_xy
+from raycrafter.core.scene import build_scene, ray_lines, rays_in_space
 from raycrafter.core.state import BeamField, PlacedAperture
 from tests.act508 import act508_model
 
@@ -705,3 +705,94 @@ def test_a_design_of_mirrors_alone_is_exported(tmp_path):
     model = curved_mirror_state("concave sphere", folded_first=True)
     export = model.save_step(tmp_path / "mirrors.step")
     assert export.mirror_count == 2 and export.solid_count == 0
+
+
+# ------------------------------------------------------- cylindrical and rectangular lenses
+
+
+def cylinder_model(part_number, turn_deg=0.0, mirrors=()):
+    """A catalogue cylinder (#365) at z = 100 mm, turned ``turn_deg`` about its axis, behind
+    the fold mirrors (z, incidence, turn), if any."""
+    model = act508_model()
+    model.state.elements = [
+        fold_mirrors.make_mirror(z, incidence_deg=i, turn_deg=t) for z, i, t in mirrors
+    ]
+    lens = model.make_lens(part_number, 100.0)
+    lens.rotation_deg = turn_deg
+    model.state.elements.append(lens)
+    model.state.source_z = 0.0
+    model.state.image_z = 200.0
+    model.state.fields = [BeamField(diameter_mm=8.0)]
+    return model
+
+
+def pcx_cylinder_volume_mm3(radius, centre_mm, width, height):
+    """A plano-convex cylinder's volume: its width times the area of its section in y-z,
+    the rectangle of its centre thickness less the sag's integral across its height."""
+    half = height / 2.0
+    root = math.sqrt(radius**2 - half**2)
+    # The integral of sqrt(R^2 - y^2) from -a to a is a sqrt(R^2 - a^2) + R^2 asin(a / R).
+    sag_integral = 2.0 * half * radius - (half * root + radius**2 * math.asin(half / radius))
+    return width * (height * centre_mm - sag_integral)
+
+
+@pytest.mark.parametrize("turn_deg, extent_x, extent_y", [(0.0, 22.0, 20.0), (90.0, 20.0, 22.0)])
+def test_a_rectangular_cylinder_has_its_volume_and_turns_with_the_lens(
+    tmp_path, turn_deg, extent_x, extent_y
+):
+    """#475: LJ1075L1-A, 22 x 20 mm, power in y (R 12.86 mm): the textbook volume, and its
+    rectangle turned with the lens."""
+    model = cylinder_model("LJ1075L1-A", turn_deg)
+    (lens,) = model.state.lenses
+    front, back = lens.surfaces_in_use()
+    convex = front if not math.isinf(front.radius) else back
+    expected = pcx_cylinder_volume_mm3(abs(convex.radius), front.thickness_after, 22.0, 20.0)
+
+    shape = read_back(model.save_step(tmp_path / "cylinder.step").file_path)
+    assert volume_mm3(shape) == pytest.approx(expected, rel=1e-5)
+    low, high = bounding_box(shape)
+    assert high - low == pytest.approx([extent_x, extent_y, front.thickness_after], abs=1e-3)
+
+
+def test_a_round_cylindrical_doublet_has_the_volume_its_sags_say(tmp_path):
+    """#475: ACY254-100-A, a round cylindrical achromat of two glasses: each element's volume
+    against its thickness summed over the disc (midpoints of a fine grid)."""
+    model = cylinder_model("ACY254-100-A")
+    (lens,) = model.state.lenses
+    export = model.save_step(tmp_path / "achromat.step")
+    assert export.solid_count == 2 and not any("ylindrical" in note for note in export.left_out)
+    solids = list(solids_of(read_back(export.file_path)))
+    count = 1600
+    step = 2.0 * lens.semi_aperture / count
+    middles = -lens.semi_aperture + step * (np.arange(count) + 0.5)
+    x, y = np.meshgrid(middles, middles)
+    inside = np.hypot(x, y) <= lens.semi_aperture
+    expected = []
+    for element in glass_elements(lens.surfaces_in_use(), lens.semi_aperture):
+        thickness = (
+            element.back_z
+            + surface_sag_xy(element.back, x, y)
+            - element.front_z
+            - surface_sag_xy(element.front, x, y)
+        )
+        expected.append(float(thickness[inside].sum() * step**2))
+    assert sorted(volume_mm3(solid) for solid in solids) == pytest.approx(
+        sorted(expected), rel=5e-4
+    )
+
+
+@pytest.mark.parametrize("turn_deg", [0.0, 30.0, 90.0])
+@pytest.mark.parametrize(
+    "mirrors",
+    [(), [(50.0, 45.0, 0.0)], [(40.0, 45.0, 90.0), (70.0, 30.0, 45.0)]],
+)
+def test_a_turned_cylinder_stands_as_the_3d_view_draws_it(tmp_path, turn_deg, mirrors):
+    """#475: every point of the 3D view's mesh of a turned rectangular cylinder, after no, one
+    (a left-handed leg) and two fold mirrors, lies on the STEP file's solid."""
+    model = cylinder_model("LJ1075L1-A", turn_deg, mirrors)
+    shape = read_back(model.save_step(tmp_path / "turned.step").file_path)
+    (drawn,) = [item for item in build_scene(model.state).objects if item.name == "LJ1075L1-A"]
+    points = np.concatenate([mesh.vertices for mesh in drawn.meshes])
+    for point in points[:: max(1, len(points) // 60)]:
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(value) for value in point))).Vertex()
+        assert BRepExtrema_DistShapeShape(vertex, shape).Value() < 1e-3

@@ -22,9 +22,15 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeWire,
+    BRepBuilderAPI_Transform,
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
+from OCP.BRepPrimAPI import (
+    BRepPrimAPI_MakeBox,
+    BRepPrimAPI_MakeCylinder,
+    BRepPrimAPI_MakePrism,
+    BRepPrimAPI_MakeRevol,
+)
 from OCP.collections import HArray1_gp_Pnt
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GeomAPI import GeomAPI_Interpolate
@@ -41,7 +47,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
-from raycrafter.core.prescription import GlassElement, LensSurface, surface_sag
+from raycrafter.core.prescription import GlassElement, LensSurface, surface_sag, surface_sag_xy
 
 SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between them
 SHORTEST_ROD_MM = 1e-3  # no rod is made for a shorter stretch of a ray
@@ -49,6 +55,9 @@ ASPHERE_PROFILE_POINTS = 100  # a conic or asphere's profile is a smooth curve t
 SLOPE_STEP_MM = 1e-6  # for the slope of such a profile at its ends
 # How far behind an off-axis mirror's back its parent's solid reaches, before it is cut
 MIRROR_BACK_MARGIN_MM = 1.0
+# How far a shaped lens's face regions reach past its outline and its glass, before the
+# outline cuts them (``shaped_glass_solid``)
+SHAPED_MARGIN_MM = 1.0
 
 
 class SolidError(ValueError):
@@ -274,6 +283,160 @@ def glass_solid(
     if not BRepCheck_Analyzer(solid).IsValid():
         raise SolidError("the CAD library finds the solid invalid.")
     return solid
+
+
+def shaped_glass_solid(
+    front: LensSurface,
+    front_z: float,
+    back: LensSurface,
+    back_z: float,
+    half_width_mm: float,
+    half_height_mm: float,
+    is_rectangle: bool,
+) -> TopoDS_Shape:
+    """The solid of one glass element of a lens that is not of revolution or not round (#365,
+    #475), in the lens's own axes: a cylindrical face (``LensSurface.is_cylinder``) curves in y
+    alone, the others with the distance from the axis.
+
+    Made as the glass behind the front face, and in front of the back face, cut to the lens's
+    outline: a rectangle of half sides ``half_width_mm`` (x) and ``half_height_mm`` (y), or a
+    circle of radius ``half_height_mm`` (``is_rectangle`` False). Each face's region is its
+    profile, closed far from it, turned about the axis or, for a cylinder, pushed along x, so
+    each face is exact (an arc, a line or a smooth curve through points of its profile) as in
+    ``glass_solid``. The faces run to the outline: no flat ring beyond a narrower face.
+
+    Raises
+    ------
+    SolidError
+        If a face does not reach the outline, the faces cross inside it, or the kernel cannot
+        make the solid.
+    """
+    half_width_mm = half_width_mm if is_rectangle else half_height_mm
+    corner_mm = math.hypot(half_width_mm, half_height_mm) if is_rectangle else half_height_mm
+    # The faces' sags over the outline, for where to close their regions and to check that
+    # they do not cross.
+    across = np.linspace(-half_width_mm, half_width_mm, 41)
+    x, y = (each.ravel() for each in np.meshgrid(across, across * half_height_mm / half_width_mm))
+    if not is_rectangle:
+        x, y = x[np.hypot(x, y) <= half_height_mm], y[np.hypot(x, y) <= half_height_mm]
+    front_sag = front_z + surface_sag_xy(front, x, y)
+    back_sag = back_z + surface_sag_xy(back, x, y)
+    if np.min(back_sag - front_sag) < -SAME_POINT_MM:
+        raise SolidError("its two surfaces cross before the edge of the lens.")
+    front_reach = _region_reach_mm(front, half_height_mm, corner_mm)
+    back_reach = _region_reach_mm(back, half_height_mm, corner_mm)
+    rims = [
+        front_z + float(surface_sag(front, np.array(front_reach))),
+        back_z + float(surface_sag(back, np.array(back_reach))),
+    ]
+    low_z = float(min(front_sag.min(), back_sag.min(), *rims)) - SHAPED_MARGIN_MM
+    high_z = float(max(front_sag.max(), back_sag.max(), *rims)) + SHAPED_MARGIN_MM
+
+    behind_front = _face_region(front, front_z, front_reach, half_width_mm, high_z)
+    before_back = _face_region(back, back_z, back_reach, half_width_mm, low_z)
+    if is_rectangle:
+        outline = BRepPrimAPI_MakeBox(
+            gp_Pnt(-half_width_mm, -half_height_mm, low_z),
+            gp_Pnt(half_width_mm, half_height_mm, high_z),
+        ).Shape()
+    else:
+        axis = gp_Ax2(gp_Pnt(0.0, 0.0, low_z), gp_Dir(0.0, 0.0, 1.0))
+        outline = BRepPrimAPI_MakeCylinder(axis, half_height_mm, high_z - low_z).Shape()
+    glass = _common(_common(behind_front, before_back), outline)
+    if not BRepCheck_Analyzer(glass).IsValid():
+        raise SolidError("the CAD library finds the solid invalid.")
+    return glass
+
+
+def _common(first: TopoDS_Shape, second: TopoDS_Shape) -> TopoDS_Shape:
+    """The part two solids share."""
+    common = BRepAlgoAPI_Common(first, second)
+    if not common.IsDone():
+        raise SolidError("the CAD library cannot cut the lens to its outline.")
+    return common.Shape()
+
+
+def _region_reach_mm(surface: LensSurface, half_height_mm: float, corner_mm: float) -> float:
+    """How far from the axis (in y for a cylindrical face) a face's region reaches: past the
+    outline (its half height, or its corners for a face of revolution) by up to
+    SHAPED_MARGIN_MM, so that the outline cuts it, but not past where the surface ends (the
+    sphere of a steep face).
+
+    Raises
+    ------
+    SolidError
+        If the surface ends inside the outline.
+    """
+    needed_mm = half_height_mm if surface.is_cylinder else corner_mm
+    if needed_mm > surface.reach_mm:
+        raise SolidError("a surface does not reach the edge of the lens.")
+    return needed_mm + min(SHAPED_MARGIN_MM, 0.5 * (surface.reach_mm - needed_mm))
+
+
+def _face_region(
+    surface: LensSurface, vertex_z: float, reach_mm: float, half_width_mm: float, far_z: float
+) -> TopoDS_Shape:
+    """The solid between a face and the plane z = ``far_z`` (beyond it, on the glass's side),
+    wider than the outline: for a cylindrical face its profile across y to ``reach_mm`` either
+    side, pushed along x past ``half_width_mm``; for any other its profile from the axis out to
+    ``reach_mm``, turned about it."""
+    heights = (-reach_mm, reach_mm) if surface.is_cylinder else (0.0, reach_mm)
+    profile = _profile_edge(surface, vertex_z, *heights)
+    start = _point(vertex_z + float(surface_sag(surface, np.array(heights[0]))), heights[0])
+    end = _point(vertex_z + float(surface_sag(surface, np.array(heights[1]))), heights[1])
+    far_end, far_start = _point(far_z, heights[1]), _point(far_z, heights[0])
+    wire = BRepBuilderAPI_MakeWire()
+    wire.Add(profile.Edge())
+    for first, second in ((end, far_end), (far_end, far_start), (far_start, start)):
+        wire.Add(BRepBuilderAPI_MakeEdge(first, second).Edge())
+    if not wire.IsDone():
+        raise SolidError("its outline does not close.")
+    face = BRepBuilderAPI_MakeFace(wire.Wire(), True).Face()
+    if not surface.is_cylinder:
+        axis = gp_Ax1(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0))
+        return BRepPrimAPI_MakeRevol(face, axis).Shape()
+    length_mm = half_width_mm + SHAPED_MARGIN_MM
+    moved = gp_Trsf()
+    moved.SetTranslation(gp_Vec(-length_mm, 0.0, 0.0))
+    face = BRepBuilderAPI_Transform(face, moved).Shape()
+    return BRepPrimAPI_MakePrism(face, gp_Vec(2.0 * length_mm, 0.0, 0.0)).Shape()
+
+
+def _profile_edge(surface: LensSurface, vertex_z: float, low: float, high: float):
+    """A face's profile in the y-z plane from height ``low`` to ``high`` (mm, either side of
+    the axis for a cylinder): a line if flat, an arc if spherical, else a smooth curve through
+    ASPHERE_PROFILE_POINTS of it with its slope given at both ends."""
+    if surface.is_flat:
+        count = 2
+    elif surface.is_spherical:
+        count = 3
+    else:
+        count = ASPHERE_PROFILE_POINTS
+    heights = np.linspace(low, high, count)
+    points = [
+        (float(vertex_z + sag), float(height))
+        for sag, height in zip(surface_sag(surface, heights), heights)
+    ]
+    if count == 2:
+        return BRepBuilderAPI_MakeEdge(_point(*points[0]), _point(*points[1]))
+    if count == 3:
+        return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(*(_point(*p) for p in points)).Value())
+    array = HArray1_gp_Pnt(1, count)
+    for number, point in enumerate(points, start=1):  # OpenCascade counts from 1
+        array.SetValue(number, _point(*point))
+    spline = GeomAPI_Interpolate(array, False, SAME_POINT_MM)
+    spline.Load(_slope_along(surface, low), _slope_along(surface, high), True)
+    spline.Perform()
+    if not spline.IsDone():
+        raise SolidError("the CAD library cannot draw an aspheric surface.")
+    return BRepBuilderAPI_MakeEdge(spline.Curve())
+
+
+def _slope_along(surface: LensSurface, height: float) -> gp_Vec:
+    """The direction of a face's profile at a height (mm, either sign), towards larger y."""
+    lower, upper = height - SLOPE_STEP_MM, height + SLOPE_STEP_MM
+    sags = surface_sag(surface, np.array([lower, upper]))
+    return gp_Vec(0.0, 1.0, float((sags[1] - sags[0]) / (upper - lower)))
 
 
 def mirror_solid(face: LensSurface, back_z: float, radius_mm: float) -> TopoDS_Shape:

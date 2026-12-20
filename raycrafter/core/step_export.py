@@ -5,7 +5,9 @@ its two surfaces (not triangles) turned about the optical axis, each out to its 
 (the narrower one flat from there to the wider), and the cylindrical edge between them. Spheres
 and flats are exact; a conic or aspheric surface is a smooth curve through points of its
 profile, within far less than a wavelength. A lens of one element is a part named by its part
-number; a cemented or air-spaced lens is a sub-assembly of its glass elements.
+number; a cemented or air-spaced lens is a sub-assembly of its glass elements. A cylindrical or
+rectangular lens (#365, #475) is the glass between its exact faces cut to its outline (its
+rectangle, or its circle), turned about its axis as on the bench.
 
 Coordinates are the bench's, in mm: z along the optical axis, y up in the side view. Each
 lens has its own origin at its front vertex, placed at the lens's z. With fold mirrors (#155)
@@ -141,11 +143,8 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     if not 0 <= ray_rings <= MAX_RAY_RINGS:
         raise StepExportError(f"The number of ray rings must be from 0 to {MAX_RAY_RINGS}.")
     lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
-    # A black box has no known glass to draw; a cylindrical or rectangular lens is not made
-    # into a solid yet (#365)
-    solid_lenses = [
-        lens for lens in lenses if not (lens.is_paraxial or lens.is_black_box or _is_shaped(lens))
-    ]
+    # A black box has no known glass to draw
+    solid_lenses = [lens for lens in lenses if not (lens.is_paraxial or lens.is_black_box)]
     if not solid_lenses and not any(
         isinstance(element, PlacedMirror) for element in state.elements
     ):
@@ -171,6 +170,9 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
         origin, rotation = _lens_placement(legs_list, leg_of[id(lens)], lens.z)
         if lens.is_tilted:  # a flat plate (#425), turned about its centre
             origin, rotation = _tilted_placement(legs_list, leg_of[id(lens)], lens)
+        if _is_shaped(lens):  # turned about its axis (#475), as in space after the leg's frame
+            flip = np.diag([1.0, np.sign(np.linalg.det(legs_list[leg_of[id(lens)]].frame)), 1.0])
+            rotation = rotation @ flip @ _own_turn_about_axis(lens.rotation_deg) @ flip
         parts.append(kernel.Part(name, colour, solids, origin, rotation, opacity=GLASS_OPACITY))
         solid_count += len(solids)
 
@@ -370,14 +372,30 @@ def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
         if len(elements) > 1:
             solid_name = f"{name} element {number} ({element.material})"
         try:
-            solid = kernel.glass_solid(
-                element.front,
-                element.front_z,
-                element.back,
-                element.back_z,
-                element.front_semi_aperture_mm,
-                element.back_semi_aperture_mm,
-            )
+            if _is_shaped(lens):  # in its own axes, as made; turned by its placement
+                half_width, half_height = (
+                    (0.5 * lens.rectangle_mm[0], 0.5 * lens.rectangle_mm[1])
+                    if lens.rectangle_mm is not None
+                    else (lens.semi_aperture, lens.semi_aperture)  # as the 3D view's outline
+                )
+                solid = kernel.shaped_glass_solid(
+                    element.front,
+                    element.front_z,
+                    element.back,
+                    element.back_z,
+                    half_width,
+                    half_height,
+                    lens.rectangle_mm is not None,
+                )
+            else:
+                solid = kernel.glass_solid(
+                    element.front,
+                    element.front_z,
+                    element.back,
+                    element.back_z,
+                    element.front_semi_aperture_mm,
+                    element.back_semi_aperture_mm,
+                )
         except kernel.SolidError as error:
             raise StepExportError(f"{name} cannot be made into a solid: {error}") from error
         solids.append((solid_name, solid))
@@ -385,8 +403,20 @@ def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
 
 
 def _is_shaped(lens: PlacedLens) -> bool:
-    """True for a cylindrical or rectangular lens, which the file does not hold yet (#365)."""
+    """True for a cylindrical or rectangular lens (#365): not a solid of revolution, so made by
+    ``step_kernel.shaped_glass_solid`` and turned about its axis by ``rotation_deg``."""
     return lens.is_cylindrical or lens.rectangle_mm is not None
+
+
+def _own_turn_about_axis(rotation_deg: float) -> np.ndarray:
+    """The rotation about z by ``rotation_deg`` (from +x towards +y): a lens's own axes in
+    those of its leg, as the 3D view turns a shaped lens (``scene``). On a left-handed leg the
+    placement also turns the lens's y over (``_lens_placement``): as a cylinder or a rectangle
+    is symmetric in its own y, the turn is put between the two flips of y, so that it is the
+    same turn in space as in the 3D view."""
+    turn = np.radians(rotation_deg)
+    cosine, sine = np.cos(turn), np.sin(turn)
+    return np.array([[cosine, -sine, 0.0], [sine, cosine, 0.0], [0.0, 0.0, 1.0]])
 
 
 def _left_out(state: OpticalState) -> list[str]:
@@ -402,12 +432,6 @@ def _left_out(state: OpticalState) -> list[str]:
         notes.append(
             f"Paraxial lenses and datasheet objectives have no glass, so were left out: "
             f"{', '.join(paraxial)}."
-        )
-    shaped = [lens.name for lens in state.lenses if _is_shaped(lens)]
-    if shaped:
-        notes.append(
-            f"Cylindrical and rectangular lenses cannot be exported yet, so were left out: "
-            f"{', '.join(shaped)}."
         )
     if aperture_count:
         notes.append(f"Apertures were left out ({aperture_count}).")
