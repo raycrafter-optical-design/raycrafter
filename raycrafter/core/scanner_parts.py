@@ -70,12 +70,15 @@ It has no Qt code.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import fold_mirrors, placement, scanners
+from raycrafter.core import fields, fold_mirrors, phantom_settings, placement, scanners
 from raycrafter.core.state import (
     AnyElement,
+    AnyField,
+    BeamField,
     MirrorScan,
     MirrorShape,
     OpticalState,
@@ -237,6 +240,38 @@ def make_scanner(
         new_mirror.label = labels[wanted.index(number)]
         placed.append(new_mirror)
     return placed
+
+
+def light_is_beams(state: OpticalState) -> bool:
+    """True if the light is beams, as scanners need: no object points, light guide or tissue
+    phantom (#487)."""
+    return not (
+        state.has_finite_object or state.light_guide is not None or state.tissue_phantom is not None
+    )
+
+
+def switch_light_to_beams(state: OpticalState) -> None:
+    """Make the light beams that scanners can take (#487): take away a tissue phantom and a
+    light guide, make object points beams, and make each beam enter straight and centred (the
+    scanners set its angle and offset), one beam for each width and wavelength. Nothing changes
+    if the light is beams already.
+
+    Rob (261220): the window does this without asking on an empty bench, and asks first on one
+    that is not empty, before a scanner is placed.
+    """
+    if light_is_beams(state):
+        return
+    if state.tissue_phantom is not None:
+        phantom_settings.clear_tissue_phantom(state)
+    fields.set_finite_object(state, False)  # also takes the light guide away
+    straight: list[AnyField] = []
+    for light in state.fields:
+        assert isinstance(light, BeamField)
+        light = replace(light, angle_deg=0.0, angle_x_deg=0.0, offset_mm=0.0, offset_x_mm=0.0)
+        if light not in straight:
+            straight.append(light)
+    state.fields = straight
+    state.selected_field_index = 0
 
 
 def resync_parts(state: OpticalState) -> None:

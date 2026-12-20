@@ -70,7 +70,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   number, or "<part> fast" / "<part> slow" for a pair (first, smaller mirror = fast; made unique by
   `_unique_labels`). `make_scanner(entry, z,
   rotation_deg, mirrors_before, state)` (rotation None = `default_rotation_deg`: 90 for a single, so it
-  scans in the side view's y-z like a new fold mirror; 0 for a pair; Rob 261220), `place_scanner` (behind the last element) /
+  scans in the side view's y-z like a new fold mirror; 0 for a pair; Rob 261220); `light_is_beams`, `switch_light_to_beams`
+  (OM wrapper: phantom and light guide off, object points made beams, each beam straight and centred, one per
+  width and wavelength; #487), `place_scanner` (behind the last element) /
   `insert_scanner` (at z; `placement.insert_elements`, so the front-of-bench and overlap rules and
   `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the fields' beam diameter wider than the part's rated beam, judged only while no lens or curved mirror is in front, no trace; surfaced with the
   black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.

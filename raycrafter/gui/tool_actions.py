@@ -179,7 +179,11 @@ class ToolActions:
         return self.palette.current_tool()
 
     def choose_tool(self, tool: Tool) -> None:
-        """Make ``tool`` the active tool: show its settings and start it."""
+        """Make ``tool`` the active tool: show its settings and start it. The Scanner tool
+        needs beams: if the light is not beams and the user will not switch it, Move is chosen
+        instead (``ScannerActions.light_ready``)."""
+        if tool == Tool.ADD_SCANNER and not self.scanner_tool.light_ready():
+            tool = Tool.MOVE
         window = self.window
         side_view = window.side_view
         just_placed = side_view.last_placed_elements
@@ -449,6 +453,9 @@ class ToolActions:
         selected one. A refused value is explained in the status bar and not applied."""
         side_view = self.window.side_view
         model = self.window.model
+        if settings.get("scan") is not None and not self.scanner_tool.light_ready():
+            self._restore_mirror_settings()  # scanning needs beams, and the user kept the light
+            return
         try:
             if self.tool == Tool.ADD_MIRROR:
                 wanted = {**self.next_mirror_settings, **settings}

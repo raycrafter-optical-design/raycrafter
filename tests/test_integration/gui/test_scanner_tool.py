@@ -1,8 +1,11 @@
 """GUI tests: the Scanner tool, its context bar page and the fast-axis choice (#451 stage 5)."""
 
+import pytest
+
 from raycrafter.core.scanners import DEFAULT_SCAN
 from raycrafter.core.state import PlacedMirror
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -404,4 +407,53 @@ def test_the_plain_mirror_page_has_the_boxes_for_a_scanning_mirror_and_moves_not
     settings.quick_scan.count_box.setValue(9)
     window.recompute_and_redraw()
     assert window.model.state.elements[1].scan.angle_count == 9
+    window.close()
+
+
+# ------------------------------------------------------------------ beams first (Rob, 261220)
+
+
+def window_with_light(application, light: str, empty: bool) -> MainWindow:
+    """A window whose light is object points or a light guide, on an empty bench or not."""
+    model = act508_model()
+    if empty:
+        model.delete_element(0)
+    if light == "points":
+        model.set_finite_object(True)
+    else:
+        model.set_light_guide()
+    window = MainWindow(model)
+    window.resize(1150, 700)
+    window.show()
+    application.processEvents()
+    return window
+
+
+@pytest.mark.parametrize("light", ["points", "guide"])
+def test_an_empty_bench_switches_to_beams_without_asking(application, monkeypatch, light):
+    window = window_with_light(application, light, empty=True)
+    asked = []
+    monkeypatch.setattr(ScannerActions, "ask_to_switch", lambda self: asked.append(1) or False)
+    window.tool_palette.tool_actions[Tool.ADD_SCANNER].trigger()
+    state = window.model.state
+    assert asked == []
+    assert not state.has_finite_object and state.light_guide is None
+    assert window.tool_palette.current_tool() == Tool.ADD_SCANNER
+    window.close()
+
+
+@pytest.mark.parametrize("agree", [True, False])
+def test_a_bench_with_elements_asks_before_switching_to_beams(application, monkeypatch, agree):
+    window = window_with_light(application, "points", empty=False)
+    asked = []
+    monkeypatch.setattr(ScannerActions, "ask_to_switch", lambda self: asked.append(1) or agree)
+    window.tool_palette.tool_actions[Tool.ADD_SCANNER].trigger()
+    state = window.model.state
+    assert asked == [1]
+    assert state.has_finite_object is not agree
+    expected = Tool.ADD_SCANNER if agree else Tool.MOVE
+    assert window.tool_palette.current_tool() == expected
+    if agree:
+        click_at(window, 200.0)
+        assert len(mirrors_of(window)) == 2
     window.close()

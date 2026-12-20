@@ -910,3 +910,23 @@ def test_the_pair_rules_apply_only_while_both_mirrors_share_an_assembly():
     assert scanners.fast_mirror(model.state).name == "QG4X-AG"  # rule b is gone: rule c decides
     assert not [p for p in key_planes.scanner_planes(model.state) if "midpoint" in p.label]
     assert [anchor.name for anchor in key_planes.anchors(model.state, 0)] == ["itself"]
+
+
+# ---------------------------------------------------------------- beams for scanners (#487)
+
+
+def test_switching_the_light_to_beams_makes_straight_centred_beams():
+    model = OpticalModel()
+    model.set_finite_object(True)
+    model.switch_light_to_beams()
+    state = model.state
+    assert scanner_parts.light_is_beams(state)
+    assert all(
+        (light.angle_deg, light.angle_x_deg, light.offset_mm, light.offset_x_mm) == (0, 0, 0, 0)
+        for light in state.fields
+    )
+    assert all(light not in state.fields[:number] for number, light in enumerate(state.fields))
+    model.set_light_guide()
+    model.switch_light_to_beams()
+    assert model.state.light_guide is None
+    model.insert_scanner("QS7X-AG", 20.0)  # now allowed

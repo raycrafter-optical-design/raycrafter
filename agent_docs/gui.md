@@ -141,7 +141,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   and refusals are the side view's, as for any assembly: no Bench path of its own), `on_scanner_chosen` (the
   drawer: a new ghost), rotation choices (placing: a new ghost; placed: the unit's first mirror's
   `turn_deg` via `set_mirror`, one undo step, merged by key), `show_selected`, `on_fast_axis_chosen`
-  (`set_fast_scanner`, one undo step). A selected mirror with a `ScannerPart` shows this page
+  (`set_fast_scanner`, one undo step); `light_ready` (Rob 261220: the Scanner tool, or a mirror's scan, on light
+  that is not beams: an empty bench is switched to beams without asking, else `ask_to_switch` asks "Switch to
+  beams" / "Don't place"; declining chooses Move). A selected mirror with a `ScannerPart` shows this page
   (`ToolActions.on_element_selected`, `show_selected_mirror`); other mirrors keep `mirror_settings`.
   A placed pair is split by the element menu's "Split into two scanners" (the assembly split; each mirror then
   turns on its own, names stay).

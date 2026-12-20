@@ -9,11 +9,18 @@ a selected mirror of a catalogue part shows the same page: the part is named, th
 the unit (by its first mirror, from which a pair's second follows, ``core.scanner_parts``), the
 boxes set the scan's range and number of angles, and the "Scan" button opens the scan's popup,
 which also holds the design's fast axis. Each change is one undo step.
+
+Scanners need beams (#487). Choosing the tool, or making a mirror scan, while the light is
+object points, a light guide or a tissue phantom switches it to beams without asking on an
+empty bench, and asks first on one that is not empty (Rob, 261220): "Don't place" leaves the
+light and the bench as they are.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+
+from PyQt6.QtWidgets import QMessageBox
 
 from raycrafter.core import scanner_parts, scanners
 from raycrafter.core.state import PlacedMirror
@@ -48,6 +55,44 @@ class ScannerActions:
         settings.fast_changed.connect(self.on_fast_axis_chosen)
         self.browser = tools.window.scanner_browser
         settings.show_part(self.next_label, self.next_rotation_deg)
+
+    # ------------------------------------------------------------------ beams first
+
+    def light_ready(self) -> bool:
+        """True if the light is beams, as scanners need, or has just been made beams: without
+        asking on an empty bench, else if the user agrees (``ask_to_switch``)."""
+        window = self.tools.window
+        state = window.model.state
+        if scanner_parts.light_is_beams(state):
+            return True
+        if state.elements and not self.ask_to_switch():
+            return False
+        window.model.switch_light_to_beams()
+        window.field_editor.refresh()
+        window.request_update()
+        return True
+
+    def ask_to_switch(self) -> bool:
+        """Ask whether to make the light beams so that a scanner can be placed."""
+        state = self.tools.window.model.state
+        if state.tissue_phantom is not None:
+            light = "a tissue phantom"
+        elif state.light_guide is not None:
+            light = "a light guide"
+        else:
+            light = "object points"
+        box = QMessageBox(self.tools.window)
+        box.setWindowTitle("Scanners need beams")
+        box.setText(f"A scanner needs the light to be beams; it is {light} now.")
+        box.setInformativeText(
+            "Switch the light to beams? Each beam then enters straight and centred: the "
+            "scanners set its angle."
+        )
+        switch = box.addButton("Switch to beams", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Don't place", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(switch)
+        box.exec()
+        return box.clickedButton() is switch
 
     @property
     def next_choice(self) -> tuple[str, int | None]:

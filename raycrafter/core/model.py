@@ -528,6 +528,12 @@ class OpticalModel:
             self.state, entry, z, rotation_deg, max_image_z, mirror_index
         )
 
+    @_edits_fields
+    def switch_light_to_beams(self) -> None:
+        """Make the light beams that scanners can take (see
+        ``scanner_parts.switch_light_to_beams``)."""
+        scanner_parts.switch_light_to_beams(self.state)
+
     def set_fast_scanner(self, element_index: int | None) -> None:
         """Choose the scanner the sweeps turn, None for the automatic choice (see
         ``scanners.set_fast_scanner``)."""
