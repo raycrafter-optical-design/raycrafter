@@ -1,6 +1,8 @@
 """GUI tests: the custom parts drawer of the Custom button (#368): its glass singlet form, a
 singlet designed there, saved, chosen and placed, and the same for a custom mirror."""
 
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
+
 from raycrafter.core.mirror_design import OFF_AXIS, PARABOLA, MirrorSpec
 from raycrafter.core.singlet_design import CONIC, MENISCUS, SingletSpec
 from raycrafter.core.state import PlacedMirror
@@ -141,6 +143,47 @@ def test_each_form_fits_the_drawer_of_a_small_window(application, tmp_path):
         viewport_px = panel.form_scroll.viewport().width()
         assert panel.shown_form().minimumSizeHint().width() <= viewport_px, tool
         assert drawer.geometry().right() < window.width()
+    window.close()
+
+
+def test_the_drawer_widens_when_a_wider_form_is_shown_in_it(application, tmp_path):
+    """Switching custom mirror to custom lens with the drawer open fits it to the lens form."""
+    window = MainWindow(act508_model())
+    window.model.parts_folder = tmp_path
+    window.resize(1090, 800)
+    window.show()
+    panel = window.custom_parts_panel
+    drawer = window.custom_drawer
+    for tool in (Tool.ADD_CUSTOM_MIRROR, Tool.ADD_CUSTOM_LENS):
+        window.tool_palette.tool_actions[tool].trigger()
+        drawer.slide.stop()
+        drawer.slide.setCurrentTime(drawer.slide.duration())  # fully in
+        application.processEvents()
+        assert panel.width() >= panel.minimumSizeHint().width(), tool
+    window.close()
+
+
+def test_a_part_is_renamed_and_deleted_from_the_drawer(application, tmp_path, monkeypatch):
+    window = MainWindow(act508_model())
+    window.model.parts_folder = tmp_path
+    window.model.make_mirror_part(MirrorSpec(100.0, 25.4, PARABOLA), name="Primary")
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].trigger()
+    panel = window.custom_parts_panel
+    assert panel.chosen_part() == "Primary" and panel.rename_button.isEnabled()
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Big primary", True))
+    panel.rename_button.click()
+    assert panel.chosen_part() == "Big primary"
+    assert window.side_view.placement.name == "Big primary"
+
+    answers = iter([QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: next(answers))
+    panel.delete_button.click()  # asked, and refused
+    assert [part.name for part in window.model.user_parts()] == ["Big primary"]
+    panel.delete_button.click()
+    assert window.model.user_parts() == []
+    assert panel.chosen_part() is None and not panel.rename_button.isEnabled()
     window.close()
 
 

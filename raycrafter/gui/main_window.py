@@ -656,6 +656,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right
         self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
         self.custom_drawer = CatalogueDrawer(central, self.mode_buttons, self.custom_parts_panel)
+        self.custom_parts_panel.width_changed.connect(self.custom_drawer.refit)
 
     def _build_menus(self) -> None:
         """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Analyse

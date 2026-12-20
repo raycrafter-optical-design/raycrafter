@@ -72,14 +72,17 @@ def design_mirror(spec: MirrorSpec) -> PlacedMirror:
     Raises
     ------
     ValueError
-        If the face is unknown, the focal length is 0 or not finite, an off-axis parabola's
-        is negative or its angle out of range, or ``fold_mirrors.make_mirror`` refuses the mirror (its size, radius,
-        conic or angle out of range, or its rim past the centre of curvature).
+        If the face is unknown, the focal length is 0 or not finite, the diameter is not a
+        finite positive number, an off-axis parabola's focal length is negative or its angle out
+        of range, or ``fold_mirrors.make_mirror`` refuses the mirror (its size, radius, conic or
+        angle out of range, or its rim past the centre of curvature).
     """
     if spec.face not in FACES:
         raise ValueError(f"A mirror's face is one of {', '.join(FACES)}, not {spec.face!r}")
     if not (math.isfinite(spec.focal_length_mm) and spec.focal_length_mm != 0.0):
         raise ValueError("A curved mirror needs a focal length other than 0")
+    if not (math.isfinite(spec.diameter_mm) and spec.diameter_mm > 0.0):
+        raise ValueError(f"A mirror's diameter must be above 0 mm, not {spec.diameter_mm}")
     settings: dict = {"diameter_mm": spec.diameter_mm, "label": mirror_name(spec)}
     if spec.face == OFF_AXIS:
         if spec.focal_length_mm < 0.0:

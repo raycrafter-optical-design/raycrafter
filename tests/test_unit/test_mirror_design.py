@@ -93,6 +93,8 @@ def test_the_names_say_what_the_mirror_is():
         (MirrorSpec(50.0, 25.4, "ellipse"), "face is one of"),
         (MirrorSpec(50.0, 25.4, OFF_AXIS, off_axis_deg=170.0), "from 0.5 to 150 degrees"),
         (MirrorSpec(50.0, 0.0), "diameter"),
+        (MirrorSpec(50.0, math.nan), "diameter must be above 0"),
+        (MirrorSpec(50.0, -10.0), "diameter must be above 0"),
     ],
 )
 def test_a_mirror_that_cannot_be_made_is_refused_with_the_reason(spec, words):

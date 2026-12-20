@@ -850,6 +850,11 @@ class CatalogueDrawer(QWidget):
         else:
             self.hide()
 
+    def refit(self) -> None:
+        """Fit the drawer again to its content's width, if open (a custom form changed)."""
+        if not self.isHidden():
+            self._position_browser()
+
     def _fit(self) -> None:
         area = self.workspace
         top = analysis_top(self.modes)

@@ -379,7 +379,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.show_in_bottom_right`): the saved parts of the tool's kind (`show_kind`: lenses with saved
   assemblies under their own heading, or mirrors), Rename and a red cross, then the kind's
   design form; `grid_form` lays a form out two pairs to a row so it fits the drawer's height.
-  The objective has no list, only its settings (`OBJECTIVE`). `mirror_form`: `MirrorForm`, the
+  The objective has no list, only its settings (`OBJECTIVE`). `width_changed` -> the drawer's
+  `refit`, so an open drawer widens to a wider form. `mirror_form`: `MirrorForm`, the
   custom mirror's form (`c.mirror_design`; K, angle and Collimates enabled only for their face;
   "RFL =" for an OAP).
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts

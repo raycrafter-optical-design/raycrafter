@@ -76,7 +76,7 @@ class MirrorForm(QWidget):
         self.angle_box = _number_box(*OFF_AXIS_RANGE_DEG, DEFAULT_OFF_AXIS_DEG, "°", decimals=1)
         self.angle_box.setToolTip("Off-axis angle")
         self.collimates_box = QCheckBox("Collimates")
-        self.collimates_box.setToolTip("Collimates light from its focus")
+        self.collimates_box.setToolTip("Focus to parallel beam")
         self.result_label = QLabel()
         self.result_label.setWordWrap(True)
 

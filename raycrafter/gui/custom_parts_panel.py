@@ -53,11 +53,14 @@ class CustomPartsPanel(QWidget):
         The name of the part chosen in the list, or None when none is.
     rename_requested(str), delete_requested(str)
         Rename or delete the part of this name.
+    width_changed()
+        Another form is shown, whose width the drawer must fit.
     """
 
     part_chosen = pyqtSignal(object)
     rename_requested = pyqtSignal(str)
     delete_requested = pyqtSignal(str)
+    width_changed = pyqtSignal()
 
     def __init__(self, forms: dict[str, QWidget]) -> None:
         super().__init__()
@@ -124,6 +127,7 @@ class CustomPartsPanel(QWidget):
         # The drawer is never narrower than the form (it scrolls only up and down).
         scroll_bar_px = self.form_scroll.verticalScrollBar().sizeHint().width()
         self.form_scroll.setMinimumWidth(self.forms[kind].minimumSizeHint().width() + scroll_bar_px)
+        self.width_changed.emit()
 
     def shown_form(self) -> QWidget:
         """The form shown: that of the kind shown."""
