@@ -458,7 +458,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
 - A curved mirror (#373) is at normal incidence and round only (tilted waits for #365's
-  two-section paraxial trace; rectangular: #442 lists what it needs). It focuses: not a thin insert (placed as a paraxial lens is), it is
+  two-section paraxial trace; rectangular is not offered, Rob #442). It focuses: not a thin insert (placed as a paraxial lens is), it is
   in `OS.focusing_elements` (so a mirror alone is a design to analyse, and the first one keeps the
   source gap), may be the stop (`c.stop.stop_radius_mm`: its half diameter; an OAP's is a disc across the path at P,
   `c.off_axis_parabola.stop_radius_mm`, #406: a collimating one's is the smallest disc about the

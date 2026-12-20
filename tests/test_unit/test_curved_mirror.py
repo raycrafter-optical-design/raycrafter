@@ -256,8 +256,11 @@ def test_a_curved_mirror_is_round_and_at_normal_incidence():
     assert is_focusing(mirror) and not is_thin_insert(mirror)
     with pytest.raises(ValueError, match="normal incidence"):
         fold_mirrors.make_mirror(50.0, radius_mm=300.0, incidence_deg=45.0)
-    for shape in ("rectangle", "ellipse"):  # #385 kept these refused, with the reason (#442)
-        with pytest.raises(ValueError, match=r"round for now: .*\(#442\)"):
+    for shape in ("rectangle", "ellipse"):  # refused, not offered (Rob, #442)
+        with pytest.raises(
+            ValueError,
+            match="A curved mirror is round: other outlines are not offered",
+        ):
             fold_mirrors.make_mirror(50.0, radius_mm=300.0, shape=shape)
     with pytest.raises(ValueError, match="does not reach"):
         fold_mirrors.make_mirror(50.0, radius_mm=10.0, diameter_mm=25.4)

@@ -22,8 +22,9 @@ assembly that holds one cannot be turned round. Nothing keeps a tilted face clea
 neighbours.
 
 A curved mirror is for now at normal incidence only (``incidence_deg`` 0: it sends the light
-straight back) and round: a tilted one has different focal lengths in its two sections, which
-the paraxial trace (one section) cannot hold (#365). It focuses, so it is placed as a lens is,
+straight back): a tilted one has different focal lengths in its two sections, which the
+paraxial trace (one section) cannot hold (#365). It is round: rectangular curved mirrors are
+not offered (Rob, #442). It focuses, so it is placed as a lens is,
 with its face kept clear of its neighbours (``gaps.facing_surface``, #384), and may be the
 aperture stop (the primary of a telescope), but not the back aperture (Rob, #385: it never
 needs to be). It is coated on one side and never turned round (#383); the gaps either side of it hold
@@ -142,10 +143,7 @@ def _check_curved(mirror: PlacedMirror) -> None:
             "one needs a paraxial trace in two sections (#365)"
         )
     if mirror.shape != MirrorShape.ROUND:
-        raise ValueError(
-            "A curved mirror is round for now: a rectangular one's rim, clearance, drawing and "
-            "stop are not worked out yet (#442)"
-        )
+        raise ValueError("A curved mirror is round: other outlines are not offered")
     if mirror.offset_mm != 0.0:
         raise ValueError("A curved mirror is centred on the axis: its offset must be 0")
     if not math.isfinite(face_sag_mm(mirror, 0.5 * mirror.diameter_mm)):  # on axis only
@@ -284,7 +282,7 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
 
 def curved_settings(radius_mm: float, conic: float = 0.0) -> dict[str, Any]:
     """The settings (for ``set_mirror``) that make a mirror curved, with this radius (mm, +
-    concave) and conic constant: at normal incidence and round, as a curved mirror is for now."""
+    concave) and conic constant: at normal incidence and round, as a curved mirror is."""
     return {
         "radius_mm": radius_mm,
         "conic": conic,

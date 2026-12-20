@@ -511,3 +511,10 @@ D: in `c.key_planes`, a live telescope's eyepiece and eye are optics of their ow
 whose focal length is 1000x its strongest lens's has none (Rob, 261219).
 W: the refractor and eyepiece are afocal at the d line only; at other wavelengths the whole had F
 2 km in front and F' 2.5 m behind, and the SCT's Schmidt plate alone F 105 m away.
+
+### 261220 Curved mirrors are round only (#442)
+D: a curved mirror (sphere, parabola or conic on the axis) with a rectangular outline stays
+refused, and is not to be built (Rob, 261220). ZMX import of one with `SQAP` makes it round, with
+a note.
+W: no need for one. It would need its own outline control, a rim not at one sag (rim points, side
+profile, clearance at the corner), a non-revolved 3D and STEP solid and a rule for the stop.
