@@ -83,6 +83,8 @@ from raycrafter.core.windows import is_window
 from raycrafter.gui.custom_part_actions import CustomPartActions
 from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR, OBJECTIVE
 from raycrafter.gui.medium_settings import FILLING_MEDIA
+from raycrafter.gui.scan_settings import fast_axis_choice
+from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
@@ -137,6 +139,7 @@ class ToolActions:
 
         # The Custom button's part tools and their drawer (#368).
         self.custom_parts = CustomPartActions(self)
+        self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
 
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
@@ -145,6 +148,7 @@ class ToolActions:
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.mirror_settings.pattern_changed.connect(self.on_scan_pattern_changed)
+        self.bar.mirror_settings.fast_changed.connect(self.scanner_tool.on_fast_axis_chosen)
         self.bar.obstruction_settings.settings_changed.connect(self.on_obstruction_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
@@ -219,6 +223,8 @@ class ToolActions:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
             self.start_mirror_placement()
+        elif tool == Tool.ADD_SCANNER:
+            self.scanner_tool.start_placement()
         elif tool == Tool.ADD_OBSTRUCTION:
             self.start_obstruction_placement()
         elif tool == Tool.ADD_WINDOW:
@@ -315,7 +321,9 @@ class ToolActions:
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
         elif isinstance(element, PlacedMirror):
-            self.bar.show_page(Tool.ADD_MIRROR)  # the same controls edit the selected mirror
+            # The same controls edit the selected mirror; a catalogue scanner's are its own.
+            is_scanner = self.scanner_tool.selected_mirror() is not None
+            self.bar.show_page(Tool.ADD_SCANNER if is_scanner else Tool.ADD_MIRROR)
             self.show_selected_mirror()
         elif isinstance(element, PlacedObstruction):
             self.bar.show_page(Tool.ADD_OBSTRUCTION)  # the same controls edit the selected one
@@ -424,11 +432,15 @@ class ToolActions:
         """Bring the context bar up to date with the selected fold mirror, if one is."""
         index = self.selected_mirror_index()
         if index is not None:
+            if self.scanner_tool.selected_mirror() is not None:
+                self.scanner_tool.show_selected()  # a catalogue scanner's mirror (#451)
+                return
             state = self.window.model.state
             mirror = state.elements[index]
             assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
             count = len(scanners.scanning_mirrors(state))
-            self.bar.mirror_settings.show_mirror(mirror, state.scan_pattern, count)
+            fast = fast_axis_choice(state)
+            self.bar.mirror_settings.show_mirror(mirror, state.scan_pattern, count, fast)
 
     def on_mirror_changed(self, settings: dict) -> None:
         """The context bar's shape, size or angle: change the mirror being placed, or the

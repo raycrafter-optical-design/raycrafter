@@ -107,9 +107,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`InstrumentDialog._own_inputs`). On the context bar, `EyepieceBar` (#459): eyepiece and view
   drop-downs only (a custom eyepiece listed last while it is on), each choice rebuilding at once
   through `rebuild_requested`; custom focal length and barrel stay in the dialog ("Inputs…").
-  The Scanner action opens `component_previews.ComponentPreview`. Tool `ADD_CAGE_CUBE` ("C")
-  opens the optomech drawer (`g.optomech_browser`, see optomech).
-  Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
+  Tool `ADD_CAGE_CUBE` ("C") opens the optomech drawer (`g.optomech_browser`, see optomech).
+  Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both
@@ -132,6 +131,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `EyepieceBar` there (#459).
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
+- `scanner_settings` (#451): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
+  "S"): a part drop-down (`parts_by_maker`: the catalogue grouped by maker, "Thorlabs GVS002 (pair, 5 mm
+  beam)", read by data = part number), a rotation drop-down (0/90/180/270, `scanner_parts.ROTATIONS_DEG`) and
+  the "Scan" pill opening `ScanSettings` (as the mirror's). `show_part` (placing: pill disabled),
+  `show_scanner` (a placed scanner: part read-only, pivot depth read-only in the popup). `scanner_actions`:
+  `ScannerActions` (`scanner_tool` of `ToolActions`): `start_placement` (ghost = `scanner_parts.make_scanner`, a pair's
+  assembly named by the part; the click, snapping and refusals are the side view's, as for any assembly: no
+  Bench path of its own), part and rotation choices (placing: a new ghost; placed: the unit's first mirror's
+  `turn_deg` via `set_mirror`, one undo step, merged by key), `show_selected`, `on_fast_axis_chosen`
+  (`set_fast_scanner`, one undo step). A selected mirror with a `ScannerPart` shows this page
+  (`ToolActions.on_element_selected`, `show_selected_mirror`); other mirrors keep `mirror_settings`.
+  Fast axis: `scan_settings.fast_axis_choice(state)` fills the popup's "Fast axis" drop-down ("Automatic
+  (<name>)" then each scanner by element name; data -1 = automatic, else the element index), shown with 2+
+  scanners with its room kept (both pages' popups). Tests: `test_scanner_tool`.
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
   never offers POLYGON or ELLIPSE_FREE (`READ_ONLY_SHAPES`, #451): such a mirror shows its size in
   `outline_label`, in the drop-down's own slot (`shape_slot`), and also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that

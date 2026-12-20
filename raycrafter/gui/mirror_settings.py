@@ -43,7 +43,7 @@ from raycrafter.gui.bar_controls import (
     page_row,
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.scan_settings import ScanSettings
+from raycrafter.gui.scan_settings import FastAxisChoice, ScanSettings
 
 SHAPE_BOX_WIDTH_PX = 130
 SIZE_BOX_WIDTH_PX = 106  # holds "1000.0 mm", with room for Linux's wider serif
@@ -111,10 +111,13 @@ class MirrorSettings(QWidget):
         is ``{"scan": MirrorScan or None}``).
     pattern_changed(str)
         The user chose another scan pattern for two or more scanners (a ``ScanPattern`` value).
+    fast_changed(object)
+        The user chose the design's fast axis: an element index, or None for automatic.
     """
 
     settings_changed = pyqtSignal(dict)
     pattern_changed = pyqtSignal(str)
+    fast_changed = pyqtSignal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -192,6 +195,7 @@ class MirrorSettings(QWidget):
             lambda scan: self.settings_changed.emit({"scan": scan})
         )
         self.scan_settings.pattern_changed.connect(self.pattern_changed)
+        self.scan_settings.fast_changed.connect(self.fast_changed)
         self.scan_button.clicked.connect(self._open_scan_settings)
         fold_row.addWidget(self.scan_button)
         fold_row.addStretch(1)
@@ -294,11 +298,12 @@ class MirrorSettings(QWidget):
         mirror: PlacedMirror,
         scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE,
         scanner_count: int = 0,
+        fast: FastAxisChoice | None = None,
     ) -> None:
-        """Show a mirror's settings, without emitting ``settings_changed``; ``scan_pattern``
-        and ``scanner_count`` are the design's, for the scan's popup."""
+        """Show a mirror's settings, without emitting ``settings_changed``; ``scan_pattern``,
+        ``scanner_count`` and ``fast`` are the design's, for the scan's popup."""
         self.scan_button.setText("Scanning" if mirror.scan is not None else "Scan")
-        self.scan_settings.show_scan(mirror.scan, scan_pattern, scanner_count)
+        self.scan_settings.show_scan(mirror.scan, scan_pattern, scanner_count, fast)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
         is_fixed = mirror.shape in READ_ONLY_SHAPES
         self.shape_slot.setCurrentWidget(self.outline_label if is_fixed else self.shape_box)

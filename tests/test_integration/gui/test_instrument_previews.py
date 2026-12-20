@@ -12,7 +12,6 @@ from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
 from raycrafter.core.project_file import project_to_dict
 from raycrafter.core.sct_design import FLAT_PLATE, FLAT_SAME_PRIMARY, FLAT_SLOWER_PRIMARY
 from raycrafter.core.state import PlacedAperture, PlacedLens, PlacedMirror, PlacedObstruction
-from raycrafter.gui.component_previews import PAIR, SCANNER, ComponentPreview
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
 from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
@@ -34,7 +33,7 @@ def select(box, value):
     box.setCurrentIndex(index)
 
 
-def test_the_two_preview_actions_leave_the_bench_and_tool_alone(application, monkeypatch):
+def test_the_instruments_menu_lists_the_telescopes_and_leaves_the_bench_alone(application):
     window = MainWindow(act508_model())
     window.resize(1150, 700)
     window.show()
@@ -43,32 +42,12 @@ def test_the_two_preview_actions_leave_the_bench_and_tool_alone(application, mon
     toolbar.tool_actions[Tool.ADD_FIELD].trigger()
     menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Instruments")
     before = project_to_dict(window.model.state)
-    opened = []
-
-    def try_dialog(dialog):
-        opened.append(dialog.kind)
-        if isinstance(dialog, TelescopeDialog):
-            dialog.eyepiece_control.view.setCurrentIndex(
-                dialog.eyepiece_control.view.findData(EYE_VIEW)
-            )
-        else:
-            dialog.rotation.setCurrentIndex(dialog.rotation.findData("90°"))
-        return dialog.DialogCode.Accepted
-
-    monkeypatch.setattr(TelescopeDialog, "exec", try_dialog)
-    monkeypatch.setattr(ComponentPreview, "exec", try_dialog)
     texts = [action.text() for action in menu.actions()]
     refractor_at = texts.index("Refractor telescope…")
     assert texts[refractor_at + 1 : refractor_at + 3] == [
         "Schmidt-Cassegrain telescope…",
         HUBBLE + "…",
     ]
-    action = toolbar.scanner_action
-    assert not action.icon().isNull()
-    assert toolbar.widgetForAction(action).isVisible()
-    action.trigger()
-    assert opened == [SCANNER]
-    assert toolbar.current_tool() == Tool.ADD_FIELD
     assert project_to_dict(window.model.state) == before
     window.close()
 
@@ -184,14 +163,6 @@ def test_telescope_specific_controls_update_the_section(application):
     original = hubble.sketch.grab().toImage()
     select(hubble.mirror, "corrected")
     assert hubble.sketch.grab().toImage() != original
-
-
-def test_scanner_pair(application):
-    scanner = ComponentPreview(None, SCANNER)
-    select(scanner.part, PAIR)
-    assert scanner.order.isEnabled() and not scanner.axis.isEnabled()
-    select(scanner.order, "Slow then fast")
-    assert "Slow then fast" in scanner.caption.text()
 
 
 def test_the_refractor_dialog_shows_the_designed_objective(application):

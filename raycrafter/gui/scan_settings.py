@@ -2,35 +2,72 @@
 
 The mirror's context bar has no room for them (it must fit a 1150 px window), so its "Scan"
 button opens this: whether the mirror scans, its largest optical angle each way, its number of
-angles and how far behind the face it turns, and, with two or more scanners, which
-combinations of their angles are fields. The limits are those of ``raycrafter.core.scanners``.
+angles and how far behind the face it turns (fixed for a catalogue scanner, which has its
+own), and, with two or more scanners, which combinations of their angles are fields and which
+scanner is the design's fast axis (the one a sweep turns, #451). The limits are those of
+``raycrafter.core.scanners``.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QCheckBox, QDoubleSpinBox, QFrame, QGridLayout, QLabel, QWidget
 
+from raycrafter.core import scanners
 from raycrafter.core.scanners import (
     DEFAULT_SCAN,
     MAX_ANGLE_COUNT,
     PIVOT_DEPTH_RANGE_MM,
     SCAN_ANGLE_RANGE_DEG,
 )
-from raycrafter.core.state import MirrorScan, ScanPattern
+from raycrafter.core.state import MirrorScan, OpticalState, ScanPattern
 from raycrafter.gui.bar_controls import drop_down, number_box
 
 ANGLE_BOX_WIDTH_PX = 74
 COUNT_BOX_WIDTH_PX = 56
 DEPTH_BOX_WIDTH_PX = 90
 PATTERN_BOX_WIDTH_PX = 150
+AUTOMATIC_DATA = -1  # the fast-axis drop-down's data for "Automatic"
+FAST_BOX_WIDTH_PX = 190  # holds "Automatic (Thorlabs GVS002 fast)" in the serif
 PATTERN_LABELS = {
     ScanPattern.LINES_AND_OUTLINE: "Lines and outline",
     ScanPattern.LINES_AND_CORNERS: "Lines and corners",
     ScanPattern.GRID: "Grid",
 }
+
+
+@dataclass(frozen=True)
+class FastAxisChoice:
+    """What the "Fast axis" drop-down shows: the automatic choice's name, the scanning mirrors'
+    names with their element indices (in beam order), and the chosen element's index (None:
+    automatic)."""
+
+    automatic_name: str
+    mirrors: tuple[tuple[str, int], ...]
+    chosen_index: int | None
+
+
+def fast_axis_choice(state: OpticalState) -> FastAxisChoice:
+    """The fast-axis choices of a design (empty ``mirrors`` without scanners)."""
+    scanning = scanners.scanning_mirrors(state)
+    if not scanning:
+        return FastAxisChoice("", (), None)
+    positions = {id(element): index for index, element in enumerate(state.elements)}
+    mirrors = tuple((mirror.name, positions[id(mirror)]) for mirror in scanning)
+    chosen = None
+    if state.fast_scanner_id is not None:
+        chosen = next(
+            (
+                position
+                for mirror, (_name, position) in zip(scanning, mirrors, strict=True)
+                if mirror.element_id == state.fast_scanner_id
+            ),
+            None,
+        )
+    automatic = mirrors[scanners.automatic_fast_number(state)][0]
+    return FastAxisChoice(automatic, mirrors, chosen)
 
 
 class ScanSettings(QFrame):
@@ -42,10 +79,13 @@ class ScanSettings(QFrame):
         The user changed the scan: a ``MirrorScan``, or None to stop it.
     pattern_changed(str)
         The user chose another ``ScanPattern`` (its value).
+    fast_changed(object)
+        The user chose the design's fast axis: an element index, or None for automatic.
     """
 
     scan_changed = pyqtSignal(object)
     pattern_changed = pyqtSignal(str)
+    fast_changed = pyqtSignal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
@@ -89,6 +129,25 @@ class ScanSettings(QFrame):
         grid.addWidget(self.pattern_label, 4, 0)
         grid.addWidget(self.pattern_box, 4, 1)
 
+        # Shown with two or more scanners; it keeps its room, so that nothing moves.
+        self.fast_box = drop_down(FAST_BOX_WIDTH_PX)
+        self.fast_box.setToolTip("Scanner the sweeps turn")
+        self.fast_box.activated.connect(
+            lambda _row: self.fast_changed.emit(
+                None
+                if self.fast_box.currentData() == AUTOMATIC_DATA
+                else self.fast_box.currentData()
+            )
+        )
+        self.fast_label = QLabel("fast axis =")
+        for widget in (self.fast_label, self.fast_box):
+            policy = widget.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            widget.setSizePolicy(policy)
+            widget.setVisible(False)
+        grid.addWidget(self.fast_label, 5, 0)
+        grid.addWidget(self.fast_box, 5, 1)
+
     def _box(
         self,
         key: str,
@@ -114,9 +173,16 @@ class ScanSettings(QFrame):
         """The "Scans" box: scan with the values shown, or stand still."""
         self.scan_changed.emit(self.scan if scanning else None)
 
-    def show_scan(self, scan: MirrorScan | None, pattern: ScanPattern, scanner_count: int) -> None:
-        """Show a mirror's scan (None: it stands still) and the design's pattern, without
-        emitting signals. The pattern applies only with two or more scanners."""
+    def show_scan(
+        self,
+        scan: MirrorScan | None,
+        pattern: ScanPattern,
+        scanner_count: int,
+        fast: FastAxisChoice | None = None,
+    ) -> None:
+        """Show a mirror's scan (None: it stands still), the design's pattern and its fast axis
+        (``fast``), without emitting signals. The pattern and the fast axis apply only with two
+        or more scanners; a catalogue scanner's pivot depth is the part's, not to be changed."""
         if scan is not None:
             self.scan = scan
         widgets = (self.scanning_box, self.angle_box, self.count_box, self.depth_box)
@@ -131,6 +197,23 @@ class ScanSettings(QFrame):
             widget.blockSignals(False)
         for box in (self.angle_box, self.count_box, self.depth_box):
             box.setEnabled(scan is not None)
+        self.depth_box.setEnabled(scan is not None and self.scan.part is None)
         several = scanner_count >= 2
         self.pattern_box.setEnabled(several)
         self.pattern_label.setEnabled(several)
+        self._show_fast_axis(fast if scanner_count >= 2 else None)
+
+    def _show_fast_axis(self, fast: FastAxisChoice | None) -> None:
+        """Fill the fast-axis drop-down and show it (None: hide it, keeping its room)."""
+        for widget in (self.fast_label, self.fast_box):
+            widget.setVisible(fast is not None)
+        if fast is None:
+            return
+        self.fast_box.blockSignals(True)
+        self.fast_box.clear()
+        self.fast_box.addItem(f"Automatic ({fast.automatic_name})", AUTOMATIC_DATA)
+        for name, index in fast.mirrors:
+            self.fast_box.addItem(name, index)
+        chosen = AUTOMATIC_DATA if fast.chosen_index is None else fast.chosen_index
+        self.fast_box.setCurrentIndex(self.fast_box.findData(chosen))
+        self.fast_box.blockSignals(False)

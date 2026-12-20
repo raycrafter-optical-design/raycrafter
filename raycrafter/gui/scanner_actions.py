@@ -1,0 +1,152 @@
+"""What the Scanner tool does (#451): the link between the palette's tool, its context bar page
+(``scanner_settings``) and the bench.
+
+With the tool, a ghost of the chosen part (one mirror, or a pair's two) follows the pointer, and
+a click puts it on the bench, or between elements, as for the mirror tool (``ToolActions``:
+the click and its refusals are the side view's). Choosing another part or rotation makes a new
+ghost. With Move, a selected mirror of a catalogue part shows the same page: the part is
+read-only, the rotation turns the unit (by its first mirror, from which a pair's second
+follows, ``core.scanner_parts``), and the "Scan" button opens the scan's popup, which also holds
+the design's fast axis. Each change is one undo step.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from raycrafter.core import scanner_parts, scanners
+from raycrafter.core.state import PlacedMirror
+from raycrafter.gui.scan_settings import fast_axis_choice
+from raycrafter.gui.tool_palette import Tool
+from raycrafter.lenscatalog import scanners as scanner_catalogue
+
+if TYPE_CHECKING:
+    from raycrafter.gui.tool_actions import ToolActions
+
+STATUS_MESSAGE_MS = 5000
+DEFAULT_PART_NUMBER = "GVS002"  # a close-coupled pair: the usual first scanner
+
+
+class ScannerActions:
+    """Carries out the Scanner tool for the main window.
+
+    Parameters
+    ----------
+    tools : ToolActions
+        The tool actions this belongs to; its window, bar and placement are used.
+    """
+
+    def __init__(self, tools: ToolActions) -> None:
+        self.tools = tools
+        self.next_part_number = DEFAULT_PART_NUMBER
+        self.next_rotation_deg = 0.0
+        settings = self.settings = tools.window.context_bar.scanner_settings
+        settings.part_changed.connect(self.on_part_chosen)
+        settings.rotation_changed.connect(self.on_rotation_chosen)
+        settings.scan_changed.connect(lambda scan: tools.on_mirror_changed({"scan": scan}))
+        settings.pattern_changed.connect(tools.on_scan_pattern_changed)
+        settings.fast_changed.connect(self.on_fast_axis_chosen)
+        settings.show_part(self.next_part_number, self.next_rotation_deg)
+
+    # ------------------------------------------------------------------ placing
+
+    def start_placement(self) -> None:
+        """A ghost of the chosen scanner follows the pointer."""
+        entry = scanner_catalogue.find_scanner(self.next_part_number)
+        mirrors = scanner_parts.make_scanner(
+            entry, 0.0, self.next_rotation_deg, state=self.tools.window.model.state
+        )
+        self.settings.show_part(self.next_part_number, self.next_rotation_deg)
+        self.tools._replace_placement(mirrors, entry.part_number if entry.is_pair else None)
+
+    # ------------------------------------------------------------------ the selected scanner
+
+    def selected_mirror(self) -> tuple[int, PlacedMirror] | None:
+        """The selected element's index and itself if it is a mirror of a catalogue part."""
+        index = self.tools.window.side_view.selected_index
+        elements = self.tools.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        element = elements[index]
+        if isinstance(element, PlacedMirror) and element.scan and element.scan.part is not None:
+            return index, element
+        return None
+
+    def first_mirror_index(self, index: int) -> int:
+        """The index of the mirror that turns the unit the mirror at ``index`` belongs to: its
+        own, or for a pair's second the first of that assembly."""
+        elements = self.tools.window.model.state.elements
+        mirror = elements[index]
+        assert isinstance(mirror, PlacedMirror) and mirror.scan is not None
+        part = mirror.scan.part
+        assert part is not None
+        if part.mirror_index == 0:
+            return index
+        for other_index, other in enumerate(elements):
+            other_part = other.scan.part if isinstance(other, PlacedMirror) and other.scan else None
+            if (
+                other_part is not None
+                and other_part.part_number == part.part_number
+                and other_part.mirror_index == 0
+                and other.assembly_id == mirror.assembly_id
+            ):
+                return other_index
+        return index
+
+    def show_selected(self) -> None:
+        """Bring the page up to date with the selected scanner mirror (if one is selected)."""
+        selected = self.selected_mirror()
+        if selected is None:
+            return
+        index, mirror = selected
+        state = self.tools.window.model.state
+        first = state.elements[self.first_mirror_index(index)]
+        assert isinstance(first, PlacedMirror) and mirror.scan is not None
+        assert mirror.scan.part is not None
+        self.settings.show_scanner(
+            mirror.scan.part.part_number,
+            first.turn_deg,
+            mirror.scan,
+            state.scan_pattern,
+            len(scanners.scanning_mirrors(state)),
+            fast_axis_choice(state),
+        )
+
+    # ------------------------------------------------------------------ choices
+
+    def on_part_chosen(self, part_number: str) -> None:
+        """The drop-down: the next scanner is another part (only while placing)."""
+        if self.tools.tool != Tool.ADD_SCANNER:
+            return
+        self.next_part_number = part_number
+        self.start_placement()
+
+    def on_rotation_chosen(self, rotation_deg: float) -> None:
+        """The rotation box: the next scanner, or the selected one, is turned."""
+        window = self.tools.window
+        if self.tools.tool == Tool.ADD_SCANNER:
+            self.next_rotation_deg = rotation_deg
+            self.start_placement()
+            return
+        selected = self.selected_mirror()
+        if selected is None:
+            return
+        first = self.first_mirror_index(selected[0])
+        try:
+            window.model.set_mirror(first, turn_deg=rotation_deg)
+        except ValueError as error:
+            window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.show_selected()
+            return
+        window.request_update(undo_merge_key=("scanner rotation", first))
+
+    def on_fast_axis_chosen(self, element_index: int | None) -> None:
+        """The scan popup's "Fast axis": the scanner the sweeps turn (None: automatic)."""
+        window = self.tools.window
+        try:
+            window.model.set_fast_scanner(element_index)
+        except ValueError as error:
+            window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.tools.show_selected_mirror()
+            return
+        window.request_update()
