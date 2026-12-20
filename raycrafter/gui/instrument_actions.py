@@ -14,7 +14,7 @@ of ``raycrafter.core.instruments``."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt
@@ -306,6 +306,9 @@ class InstrumentActions:
         self.settings.show_instrument(
             instruments.instrument_name(state, instrument_id), kind, instrument.inputs
         )
+        if kind.single_part and not self.window.optomech_drawer.isHidden():
+            # A cage cube is changed in its drawer, which follows it as the bar would (#450).
+            self.window.optomech_browser.show_inputs(instrument.inputs)
         self.window.context_bar.show_instrument_page()
         return True
 
@@ -328,9 +331,12 @@ class InstrumentActions:
         ]
         self.window.side_view.instrument_caption.show(warnings, bool(firsts))
 
-    def rebuild_selected(self, values: dict[str, InstrumentInput]) -> bool:
-        """Rebuild the selected instrument from the inputs in the bar (one undo step), or say
-        why not and show its inputs as they are. True if it was rebuilt."""
+    def rebuild_selected(
+        self, values: dict[str, InstrumentInput], undo_merge_key: Hashable | None = None
+    ) -> bool:
+        """Rebuild the selected instrument from the inputs in the bar (one undo step, merged
+        with the last by ``undo_merge_key``), or say why not and show its inputs as they are.
+        True if it was rebuilt."""
         index = self.selected_index()
         if index is None:
             return False
@@ -340,7 +346,7 @@ class InstrumentActions:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             self.show_for(index)
             return False
-        self._redraw_with_selected(index)
+        self._redraw_with_selected(index, undo_merge_key)
         return True
 
     def edit_selected_inputs(self) -> None:
@@ -394,7 +400,38 @@ class InstrumentActions:
         menu.addAction("Detach instrument").triggered.connect(lambda: self.detach(element_index))
         menu.addAction("Remove instrument").triggered.connect(lambda: self.remove(element_index))
 
-    def _redraw_with_selected(self, element_index: int) -> None:
+    def show_cube_in_drawer(self, element_index: int | None) -> None:
+        """A selected cage cube is changed in the optomech drawer (#450): open it on the cube's
+        inputs; close it when anything else, or nothing, is selected."""
+        window = self.window
+        state = window.model.state
+        cube = (
+            None if element_index is None else instruments.single_part_indices(state, element_index)
+        )
+        if cube is None:
+            if not window.optomech_drawer.isHidden():
+                window.show_in_bottom_right(window.right_tabs)
+            return
+        window.optomech_browser.show_inputs(instruments.instrument_of(state, cube[0]).inputs)
+        window.show_in_bottom_right(window.optomech_browser)
+
+    def change_selected_cube(self, inputs: dict[str, InstrumentInput]) -> None:
+        """The drawer changed the selected cage cube (#450): rebuild it, or, if that is refused,
+        show it as it is. Steps of the thickness in a row are undone together, as a slider's
+        are."""
+        index = self.window.side_view.selected_index
+        state = self.window.model.state
+        if index is None or instruments.single_part_indices(state, index) is None:
+            return
+        before = instruments.instrument_of(state, index).inputs
+        changed = {name for name in inputs if inputs[name] != before.get(name)}
+        key = ("cube thickness", index) if changed == {"dichroic_thickness_mm"} else None
+        if not self.rebuild_selected(inputs, key):
+            self.show_cube_in_drawer(index)
+
+    def _redraw_with_selected(
+        self, element_index: int, undo_merge_key: Hashable | None = None
+    ) -> None:
         """After a rebuild (its elements may differ in number): new graphics, the same element
         selected again, its page brought up to date, the field editor too (a telescope sets
         the fields, #459), and a redraw."""
@@ -403,4 +440,4 @@ class InstrumentActions:
         side_view.set_selected_element(element_index)
         self.show_for(element_index)
         self.window.field_editor.refresh()
-        self.window.request_update()
+        self.window.request_update(undo_merge_key)

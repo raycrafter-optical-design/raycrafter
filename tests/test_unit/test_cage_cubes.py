@@ -18,6 +18,7 @@ from raycrafter.core.cage_cubes import (
     NOTHING,
 )
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, load_project, save_project
 from raycrafter.core.state import (
     PlacedCubeSection,
@@ -26,6 +27,7 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
+from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.optomech import FACES, part_numbers
 
@@ -195,6 +197,26 @@ def test_a_passing_dichroic_moves_the_focus_as_a_45_degree_plate_does():
     assert with_dichroic - without == pytest.approx(expected_shift_mm, abs=0.02)
 
 
+def test_a_medium_behind_a_cube_begins_at_its_back_face():
+    # The gap behind the cube is the user's to fill; the cube itself stays air inside.
+    model = bench_with_cube(part="C4W", insert=NOTHING)
+    back = len(model.state.elements) - 1
+    model.set_gap_medium(back, "WATER")
+    optic = build_optic(model.state)
+    positions = optic.surfaces.positions.ravel()
+    indices = [surface.material_post.n(0.5876) for surface in optic.surfaces.surfaces]
+    # Optiland's positions start at the first surface, the cube's front.
+    back_z = model.state.elements[back].back_z - model.state.elements[0].z
+    for position, index in zip(positions[1:-1], indices[1:-1], strict=True):
+        if position < back_z - 1e-9:
+            assert float(np.ravel(index)[0]) == pytest.approx(1.0)  # inside the cube: air
+    assert float(np.ravel(indices[-2])[0]) > 1.3  # from its back face on: water
+    assert (
+        model.state.elements[back].surface_count
+        == len(cage_cubes.section_planes(model.state.elements[back])) + 2
+    )
+
+
 def test_the_opening_lets_through_what_is_inside_its_outline():
     model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x")
     section = model.state.elements[0]
@@ -226,11 +248,11 @@ def test_a_section_is_neither_the_stop_nor_the_back_aperture():
 
 
 def test_its_elements_change_only_through_its_inputs():
-    # Moving one moves the whole cube, as for any assembly.
+    # Moving one moves the whole cube, as for any assembly; deleting one of its elements
+    # deletes the cube (test_scripts_and_agents_delete_and_name_it_as_one_part).
     model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x")
     before = copy.deepcopy(model.state)
     for edit in (
-        lambda: model.delete_element(1),
         lambda: model.insert_element(model.make_aperture(30.0, 5.0)),
         lambda: model.set_gap(0, 5.0),
     ):
@@ -261,6 +283,38 @@ def test_it_is_one_part_that_cannot_be_detached():
         model.detach_instrument(1)
     assert model.state.instruments  # still a cube
     assert instruments.describe_part(model.state, 0) == "DFM1/M · mirror, turns the light up"
+
+
+def test_scripts_and_agents_delete_and_name_it_as_one_part():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR)
+    model.set_label(1, "Fold to camera")
+    assert instruments.instrument_name(model.state, model.state.elements[0].assembly_id) == (
+        "Fold to camera"
+    )
+    assert all(not element.label for element in model.state.elements)
+    model.set_label(2, "  ")  # blank: its part number again
+    assert instruments.describe_part(model.state, 0).startswith("DFM1/M ·")
+    model.delete_element(1)  # its mirror: the whole cube goes
+    assert model.state.elements == [] and not model.state.instruments
+
+
+def test_refusals_never_suggest_detaching_a_cube():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR)
+    with pytest.raises(ValueError) as refusal:
+        model.set_gap(0, 3.0)
+    assert "Detach" not in str(refusal.value) and "one part" in str(refusal.value)
+
+
+def test_tolerancing_leaves_the_gaps_inside_a_cube_alone():
+    model = bench_with_cube(part="DFM1/M", insert=DICHROIC_PASSES)
+    plate = next(
+        index
+        for index, element in enumerate(model.state.elements)
+        if isinstance(element, PlacedLens)
+    )
+    terms = error_terms(model.state, [])
+    assert any(term.element_index == plate for term in terms)  # its tilt and decentre
+    assert not any(term.element_index == plate and term.error == "gap_mm" for term in terms)
 
 
 def test_removing_it_takes_every_section_away():

@@ -53,7 +53,6 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core import (
     cage_cube_drawing,
-    cage_cubes,
     fold_path,
     obstructions,
     off_axis_parabola,
@@ -106,7 +105,6 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
-from raycrafter.optomech import load_part
 
 SCENE_FORMAT = "raycrafter-scene"
 SCENE_VERSION = 1
@@ -525,27 +523,16 @@ def cube_object(state: OpticalState, section: PlacedCubeSection) -> SceneObject:
     """A cage cube's body (#450), whole, faint, with its sharp edges inked, in the path
     coordinates of the leg its light enters on (``in_space`` puts it in space: it is rigid,
     so its exit bore then lies where the folded light leaves)."""
-    part = load_part(section.part_number)
-    rotation = cage_cubes.bench_rotation(section.entry_face, section.roll)
-    centre = np.array(
-        [0.0, 0.0, section.z + cage_cube_drawing.centre_depth_mm(part, section.entry_face)]
-    )
-
-    def placed(points: np.ndarray) -> np.ndarray:
-        return points @ rotation.T + centre
-
-    name = section.name
-    if section.assembly_id is not None:
-        name = state.assembly_names.get(section.assembly_id, name)
+    vertices, triangles, edges = cage_cube_drawing.placed_body(section)
     return SceneObject(
-        name=name,
+        name=state.assembly_names.get(section.assembly_id, section.name)
+        if section.assembly_id is not None
+        else section.name,
         kind=MOUNT,
         colour=palette.TOOL_HATCH,
         opacity=MOUNT_OPACITY,
-        meshes=(Mesh(placed(part.body.vertices_mm), part.body.triangles),),
-        lines=tuple(
-            placed(line) for line in cage_cube_drawing.edge_polylines_mm(section.part_number)
-        ),
+        meshes=(Mesh(vertices, triangles),),
+        lines=edges,
     )
 
 

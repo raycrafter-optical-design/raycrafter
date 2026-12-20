@@ -123,7 +123,7 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
-from raycrafter.core.instruments import has_telescope, single_part_indices
+from raycrafter.core.instruments import has_telescope
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import (
@@ -971,9 +971,6 @@ class MainWindow(QMainWindow):
     def delete_element(self, element_index: int) -> None:
         """Remove one element (a lens, an aperture or a fold mirror), or say why not. A cage
         cube's element removes the whole cube: it is one part to the user."""
-        if single_part_indices(self.model.state, element_index) is not None:
-            self.instruments.remove(element_index)
-            return
         try:
             self.model.delete_element(element_index)
         except ValueError as error:  # it would leave a black box beside water, for example

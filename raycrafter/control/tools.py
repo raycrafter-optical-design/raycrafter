@@ -875,8 +875,8 @@ class DesignTools(
         """Remove a lens, aperture or fold mirror.
 
         A lens's assembly, if any, is dissolved. Removing an aperture or mirror leaves the lenses as
-        locked, and as assembled, as they were around it. Refused if it would leave a black box
-        beside an immersion medium.
+        locked, and as assembled, as they were around it. Any element of a cage cube removes the
+        whole cube. Refused if it would leave a black box beside an immersion medium.
         """
         element_index = self._element_index(element)
         self.model.delete_element(element_index)

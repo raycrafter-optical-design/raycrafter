@@ -521,3 +521,20 @@ def half_size_mm(part_number: str) -> float:
     """Half the cube's largest size (mm): how much room its picture needs about its centre."""
     extent = load_part(part_number).extent_mm
     return float(np.abs(extent).max()) * math.sqrt(3.0)
+
+
+def placed_body(
+    section: PlacedCubeSection,
+) -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, ...]]:
+    """The cube's whole body for a 3D view (#450), in the path coordinates of the leg its light
+    enters on: its mesh's vertices (mm) and triangles, and its sharp edges as lines
+    (``edge_polylines_mm``)."""
+    part = load_part(section.part_number)
+    rotation = bench_rotation(section.entry_face, section.roll)
+    centre = np.array([0.0, 0.0, section.z + centre_depth_mm(part, section.entry_face)])
+
+    def placed(points: np.ndarray) -> np.ndarray:
+        return points @ rotation.T + centre
+
+    edges = tuple(placed(line) for line in edge_polylines_mm(section.part_number))
+    return placed(part.body.vertices_mm), part.body.triangles, edges

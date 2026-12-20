@@ -451,8 +451,11 @@ UNGUARDED_METHODS = {
         "whole design or none",
     ),
     # The instrument framework itself: these are the edits that may change its elements.
+    # ``delete_element`` removes a cage cube whole, by ``remove_instrument``, and anything else
+    # by the guarded ``_delete_one_element``.
     **dict.fromkeys(
-        ["add_instrument", "set_instrument_inputs", "detach_instrument", "remove_instrument"],
+        ["add_instrument", "set_instrument_inputs", "detach_instrument", "remove_instrument",
+         "delete_element"],
         "instruments",
     ),
 }  # fmt: skip

@@ -27,7 +27,13 @@ refused.
 **Approximations.** A dichroic the light passes is a round plate as wide as the optic is long
 (only round plates tilt, #425); the cube's holder clips the light before the plate's edge
 would. Its two faces lie either side of the cube's centre, so the openings within half its
-thickness of the centre are left out. The optic's face lies through the cube's centre.
+thickness of the centre are left out. The optic's face lies through the cube's centre. The
+plate is uncoated N-BK7, so it loses what bare glass reflects at 45 degrees (about 8 %); a
+real dichroic in its pass band, coated for it, loses less. A dichroic that reflects is a fold
+mirror, as reflective as one. The opening planes are binned (see above), so a steep ray can be
+clipped a little before the metal would clip it.
+
+Inside the cube is air: a medium filling the gap behind it begins at its back face.
 
 This module has no Qt code.
 """
@@ -40,6 +46,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 import numpy as np
+from optiland.optic import Optic
 from optiland.physical_apertures.base import BaseAperture
 
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
@@ -597,3 +604,40 @@ def _kind() -> InstrumentKind:
 
 
 KIND = _kind()
+
+
+def add_section_surfaces(
+    optic: Optic, section: PlacedCubeSection, surface_index: int, gap_after_mm: float, medium: dict
+) -> int:
+    """Add a cube section's surfaces to the Optiland system being built (``optic_builder``),
+    from ``surface_index`` on; return the index after them.
+
+    A flat surface at the section's front (so that its first surface is where every element's
+    is), then one at each opening plane, which blocks the rays outside the opening's outline.
+    Inside the cube is air (no material is given); a medium behind it (``medium``, the keyword
+    ``optic_builder`` gives every surface) begins at its back face, with a surface of its own
+    there. ``PlacedCubeSection.surface_count`` counts them. A cube is never the stop.
+    """
+    planes = section_apertures(section)
+    exit_surface = section.has_exit_surface
+    depths = [0.0] + [depth_mm for depth_mm, _opening in planes]
+    openings: list[BaseAperture | None] = [None] + [opening for _depth_mm, opening in planes]
+    for plane_number, (depth_mm, opening) in enumerate(zip(depths, openings, strict=True)):
+        if plane_number + 1 < len(depths):
+            thickness = depths[plane_number + 1] - depth_mm
+        else:
+            thickness = section.thickness - depth_mm + (0.0 if exit_surface else gap_after_mm)
+        optic.surfaces.add(
+            index=surface_index,
+            radius=np.inf,
+            thickness=thickness,
+            is_stop=False,
+            **({} if opening is None else {"aperture": opening}),
+        )
+        surface_index += 1
+    if exit_surface:
+        optic.surfaces.add(
+            index=surface_index, radius=np.inf, thickness=gap_after_mm, is_stop=False, **medium
+        )
+        surface_index += 1
+    return surface_index

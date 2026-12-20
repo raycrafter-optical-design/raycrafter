@@ -161,6 +161,17 @@ def single_part_indices(state: OpticalState, element_index: int) -> list[int] | 
     return assemblies.assembly_indices(state, element_index)
 
 
+def rename_single_part(state: OpticalState, element_index: int, name: str) -> None:
+    """Name the single-part instrument (a cage cube) holding this element; blank gives it
+    back its kind's default name (``InstrumentKind.default_name``)."""
+    assembly_id = instrument_id(state, element_index)
+    assert assembly_id is not None
+    instrument = state.instruments[assembly_id]
+    state.assembly_names[assembly_id] = name.strip() or kind_of(instrument.kind).default_name(
+        instrument.inputs
+    )
+
+
 def describe_part(state: OpticalState, element_index: int) -> str:
     """A single-part instrument (a cage cube) in a few words, for its name tag: its name, then
     its summary, e.g. "DFM1/M · mirror, turns up"."""
@@ -610,6 +621,8 @@ def edit_problem(before: OpticalState, after: OpticalState) -> str | None:
         )
         if not unchanged:
             name = instrument_name(before, assembly_id)
+            if kind_of(instrument.kind).single_part:  # a cage cube cannot be detached
+                return f"The {name} is one part: change it as a whole, or delete it"
             return (
                 f"The {name} is an instrument: its elements change only through its inputs. "
                 "Change those, or Detach it to edit it freely"

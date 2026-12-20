@@ -15,7 +15,8 @@ from raycrafter.core.state import OpticalState
 def set_label(state: OpticalState, element_index: int, label: str) -> None:
     """Give element ``element_index`` the user's name ``label`` (blank: its usual name).
 
-    Spaces at either end are dropped.
+    Spaces at either end are dropped. A cage cube is one part: naming any of its elements
+    names the cube (``instruments.rename_single_part``).
 
     Raises
     ------
@@ -24,4 +25,9 @@ def set_label(state: OpticalState, element_index: int, label: str) -> None:
     """
     if not 0 <= element_index < len(state.elements):
         raise ValueError(f"There is no element {element_index}")
+    from raycrafter.core import instruments  # it imports modules that import this one
+
+    if instruments.single_part_indices(state, element_index) is not None:
+        instruments.rename_single_part(state, element_index, label)
+        return
     state.elements[element_index].label = label.strip()

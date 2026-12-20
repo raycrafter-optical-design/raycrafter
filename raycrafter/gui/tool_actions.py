@@ -65,7 +65,6 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
-from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.obstructions import obstruction_settings
@@ -312,7 +311,7 @@ class ToolActions:
         if element is not None:  # one thing is selected at a time
             self.window.side_view.media.set_selected_gap(None)
             self.window.side_view.image_surface.set_selected(False)
-        self._show_cube_in_drawer(element_index)
+        self.window.instruments.show_cube_in_drawer(element_index)
         if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
             return
         if isinstance(element, PlacedAperture):
@@ -910,29 +909,12 @@ class ToolActions:
             lens = self.window.model.make_lens(entry.part_number, vendor=entry.vendor)
             self._replace_placement([lens])
 
-    def _show_cube_in_drawer(self, element_index: int | None) -> None:
-        """A selected cage cube is changed in the optomech drawer (#450): open it on the cube's
-        inputs; close it when anything else, or nothing, is selected."""
-        window = self.window
-        state = window.model.state
-        cube = None if element_index is None else single_part_indices(state, element_index)
-        if cube is None:
-            if not window.optomech_drawer.isHidden():
-                window.show_in_bottom_right(window.right_tabs)
-            return
-        window.optomech_browser.show_inputs(instruments.instrument_of(state, cube[0]).inputs)
-        window.show_in_bottom_right(window.optomech_browser)
-
     def on_cube_chosen(self, inputs: dict | None) -> None:
         """A cage cube was chosen or changed in the drawer (#450). With the cube tool, its ghost
         follows the pointer, to go on as a live instrument; with Move, the selected cube is
         rebuilt from it (or, if that is refused, the drawer shows the cube as it is)."""
         if self.tool == Tool.MOVE and inputs is not None:
-            index = self.window.side_view.selected_index
-            state = self.window.model.state
-            if index is not None and single_part_indices(state, index) is not None:
-                if not self.window.instruments.rebuild_selected(inputs):
-                    self._show_cube_in_drawer(index)
+            self.window.instruments.change_selected_cube(inputs)
             return
         if self.tool != Tool.ADD_CAGE_CUBE:
             return

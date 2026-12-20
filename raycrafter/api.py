@@ -836,6 +836,7 @@ class Bench(
     def delete_element(self, element: int | str) -> None:
         """Take a lens, aperture or fold mirror off the bench. A lens's assembly, if any, is
         dissolved; removing an aperture or mirror leaves the lenses around it locked and assembled as they were.
+        Any element of a cage cube removes the whole cube.
         Raises ValueError if that would leave a black box beside an immersion medium.
 
         Example

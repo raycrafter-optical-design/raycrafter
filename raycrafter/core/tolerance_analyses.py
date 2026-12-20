@@ -48,6 +48,7 @@ import numpy as np
 
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
+from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, is_fold_mirror
 from raycrafter.core.tolerance_set import (
@@ -377,13 +378,20 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
             tolerance = getattr(tolerances, name)
             if name not in included or not tolerance > 0.0:
                 continue
-            if name == "gap_mm" and index in compensator_gaps:
+            if name == "gap_mm" and (index in compensator_gaps or _inside_one_part(state, index)):
                 continue
             for error in ERRORS_OF_TOLERANCE[name]:
                 terms.append(
                     ErrorTerm(index, error, tolerance, f"{element.name}: {ERROR_WORDS[error]}")
                 )
     return terms
+
+
+def _inside_one_part(state: OpticalState, element_index: int) -> bool:
+    """True if the gap behind this element lies inside a part that is made in one piece (a cage
+    cube, #450): it neither varies from build to build nor can be shimmed."""
+    members = single_part_indices(state, element_index)
+    return members is not None and element_index != members[-1]
 
 
 def is_round(state: OpticalState, grid: FieldGrid) -> bool:
@@ -672,11 +680,15 @@ def _pick_gap(state, grid, terms, refocus_only, nominal) -> tuple[list[int], dic
     before = min(strehl for strehl, _term in focal)
     scores = {}
     for gap_index in range(len(state.elements) - 1):
+        if _inside_one_part(state, gap_index):
+            continue  # a gap inside a cage cube cannot be shimmed
         scores[gap_index] = min(
             _worst(_evaluate(state, grid, term.errors(sign * term.tolerance), [gap_index]))
             for term in costliest
             for sign in (1, -1)
         )
+    if not scores:
+        return [], scores
     best = max(scores, key=lambda gap_index: scores[gap_index])
     if scores[best] - min(before, nominal.worst_strehl) < AUTO_PICK_GAIN:
         return [], scores

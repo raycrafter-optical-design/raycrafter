@@ -828,11 +828,18 @@ class PlacedCubeSection:
 
     @property
     def surface_count(self) -> int:
-        """How many surfaces it adds to the optical system: one at its front, then one for
-        each opening plane (``optic_builder``)."""
+        """How many surfaces it adds to the optical system: one at its front, one for each
+        opening plane, and one at its back where a medium other than air begins
+        (``optic_builder``)."""
         from raycrafter.core import cage_cubes  # it reads the packaged part
 
-        return 1 + len(cage_cubes.section_planes(self))
+        return 1 + len(cage_cubes.section_planes(self)) + self.has_exit_surface
+
+    @property
+    def has_exit_surface(self) -> bool:
+        """True if a medium other than air follows it: inside the cube is air, so that medium
+        begins at its back face, which is then a surface of its own."""
+        return self.medium_after != "air"
 
     @property
     def thickness(self) -> float:

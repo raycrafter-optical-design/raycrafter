@@ -411,10 +411,18 @@ class OpticalModel:
         """Put a run of elements on the bench as one block (see ``placement.insert_elements``)."""
         return placement.insert_elements(self.state, new_elements, max_image_z, assembly_name)
 
+    def delete_element(self, element_index: int) -> None:
+        """Remove one element and the locks either side of it (``placement.delete_element``);
+        an element of a cage cube, which is one part, removes the whole cube
+        (``instruments.single_part_indices``)."""
+        if instruments.single_part_indices(self.state, element_index) is not None:
+            self.remove_instrument(element_index)
+        else:
+            self._delete_one_element(element_index)
+
     @_edits_fields
     @_keeps_instruments
-    def delete_element(self, element_index: int) -> None:
-        """Remove one element and the locks either side of it (``placement.delete_element``)."""
+    def _delete_one_element(self, element_index: int) -> None:
         placement.delete_element(self.state, element_index)
 
     @_keeps_instruments

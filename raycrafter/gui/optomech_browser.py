@@ -368,6 +368,9 @@ class OptomechBrowser(QWidget):
         self.entry_face = "-x"
         self.roll = 1  # turned so that a fold turns the light up, in the side view's plane
         self.quiet = False  # True while showing a placed cube's inputs: no cube_chosen
+        # A placed cube's thickness as it is, which the box may show rounded: kept while the
+        # box is left alone, so that turning the cube does not round it.
+        self.exact_thickness_mm: float | None = None
         self._build_widgets()
         self._connect_signals()
         self.thickness_group.setVisible(False)  # it holds a mirror at first
@@ -496,7 +499,7 @@ class OptomechBrowser(QWidget):
             "insert": self.insert,
             "entry_face": self.entry_face,
             "roll": ROLLS[self.roll],
-            "dichroic_thickness_mm": self.thickness.value(),
+            "dichroic_thickness_mm": self.thickness_mm(),
         }
 
     def show_inputs(self, inputs: Mapping[str, object]) -> None:
@@ -505,7 +508,8 @@ class OptomechBrowser(QWidget):
         try:
             self.entry_face = str(inputs["entry_face"])
             self.roll = ROLLS.index(str(inputs["roll"]))
-            self.thickness.setValue(float(inputs["dichroic_thickness_mm"]))  # type: ignore[arg-type]
+            self.exact_thickness_mm = float(inputs["dichroic_thickness_mm"])  # type: ignore[arg-type]
+            self.thickness.setValue(self.exact_thickness_mm)
             self.holds.setCurrentIndex(self.holds.findData(inputs["insert"]))
             self.select_part(str(inputs["part"]))
             # The part and insert just shown may not have changed: show the rest anyway.
@@ -514,6 +518,15 @@ class OptomechBrowser(QWidget):
             self._changed()
         finally:
             self.quiet = False
+
+    def thickness_mm(self) -> float:
+        """The dichroic's thickness: the box's, or the placed cube's exact one while the box
+        still shows it rounded."""
+        exact = self.exact_thickness_mm
+        shown = self.thickness.value()
+        if exact is not None and round(exact, self.thickness.decimals()) == round(shown, 6):
+            return exact
+        return shown
 
     def _on_part_changed(self) -> None:
         part_number = self.part_number

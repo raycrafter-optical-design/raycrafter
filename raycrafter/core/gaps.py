@@ -211,7 +211,11 @@ def fixed_in_assembly_reason(state: OpticalState, element_index: int) -> str:
     inputs or Detach it."""
     assembly_id = state.elements[element_index].assembly_id
     if assembly_id in state.instruments:
+        from raycrafter.core.instruments import kind_of  # it imports this module
+
         name = state.assembly_names[assembly_id]
+        if kind_of(state.instruments[assembly_id].kind).single_part:
+            return f"The {name} is one part: the gaps inside it are its own"
         return (
             f"The gaps inside the {name} are set by its inputs: change those, or Detach it "
             "to edit it freely"

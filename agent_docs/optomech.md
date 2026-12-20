@@ -28,14 +28,16 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   aperture: a radius at each angle), `section_problem` (file check), `section_clear_diameter_mm`,
   `without_sections` (for ZMX), `cube_count`, `turned` (a quarter turn about the beam or the
   vertical, on to the next orientation the light can pass), `orientation_of`, `summary` (tag
-  and list text).
+  and list text), `add_section_surfaces` (a section's Optiland surfaces, for
+  `c.optic_builder`).
 - `c.cage_cube_drawing` (no Qt): `cut_on_bench_mm` -> `CubeCut` (rings, filled even-odd, and
   inked edges; the part behind the mirror's plane is the cut through the reflected plane,
   reflected back, so it lines up with the unfolded path), `section_cut` (the whole cut, on the
   front section; None on the others); for the drawer `picture_faces` (painter-ordered
   triangles, cut faces and inked creases and silhouettes, of the half behind the side view's
   plane), `picture_bounds_mm`, `light_path_mm`, `optic_corners_mm`, `optic_in_view_mm`;
-  `edge_polylines_mm` (sharp edges chained, for the 3D views).
+  `edge_polylines_mm` (sharp edges chained), `placed_body` (mesh and edges on the bench, for
+  the 3D views).
 - Elsewhere: `c.scene.cube_object` (kind `MOUNT`: the whole body, faint, edges inked, placed on
   its entry leg), `r.ray_diagram_figures.draw_cube_cut`, `r.report_linked.cube_row_values`
   (one table row per cube), `r.viewer_3d` layer "Mounts".
@@ -43,11 +45,15 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   `DRAWER_SHARE`): part list by cage, `CubePicture` (3D) and `CutPicture` (the side view's
   cut), "holds" drop-down, thickness (room kept), turn medallions; emits `cube_chosen(inputs)`,
   which `ToolActions.on_cube_chosen` makes the ghost of (tool `ADD_CAGE_CUBE`, C) or, with Move
-  and a cube selected, rebuilds that cube from. Selecting a cube opens the drawer on it
-  (`show_inputs`, quiet); its context-bar page has no input boxes (Rob, 261220: may change).
+  and a cube selected, hands to `InstrumentActions.change_selected_cube` (thickness steps
+  merge into one undo step). Selecting a cube opens the drawer on it
+  (`InstrumentActions.show_cube_in_drawer`, `show_inputs`, quiet; the drawer keeps a file's
+  exact thickness while its box shows it rounded); its context-bar page has no input boxes
+  (Rob, 261220: may change).
 - `g.lens_shapes.CubeSectionShape`: the cut in the side view, engraved brass.
 - `c.state.PlacedCubeSection`: part, entry_face, roll, holder, turned, from_mm/to_mm of its
-  channel; one flat air surface per opening plane (`c.optic_builder`). Bends nothing
+  channel; one flat air surface at its front and per opening plane, and one at its back if a
+  medium follows (`cage_cubes.add_section_surfaces`). Bends nothing
   (`bends_nothing`); never the stop or back aperture; file type `cube_section`
   (`c.project_elements`).
 
@@ -81,7 +87,13 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   much as the metal), then drops planes no wider-bounded straight ray could hit. The holder and
   side ports sweep round the axis with depth, so few exact planes do not exist.
 - A passing dichroic is a round plate (only round plates tilt, #425) as wide as the optic is
-  long; the holder clips before its edge. A reflecting optic's outline is its real size.
+  long; the holder clips before its edge. It is uncoated N-BK7 (about 8 % lost at 45°; a real
+  dichroic loses less in its pass band). A reflecting optic's outline is its real size.
+- Inside a cube is air: a section's surfaces carry no medium; one behind the cube begins at
+  the back section's own exit surface (`PlacedCubeSection.has_exit_surface`).
+- A cube is one part to agents too: `OpticalModel.delete_element` on any of its elements
+  removes it whole, `labels.set_label` names the cube (`instruments.rename_single_part`), and
+  refusals never suggest Detach.
 - ZMX files leave the sections out (`without_sections`; their outlines are no Zemax aperture);
   STEP files leave cube bodies out. Both say so.
 

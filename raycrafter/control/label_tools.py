@@ -29,6 +29,7 @@ class LabelTools:
         "Aperture", "Fold mirror") wherever the bench is described, including the names of
         focal points in ``get_key_planes``. An empty ``label`` gives the usual name back.
         Names change no optics. ``get_design`` gives each element's ``label`` and ``name``.
+        Naming any element of a cage cube names the cube.
         """
         self.model.set_label(self._element_index(element), label)
         return self.get_design()

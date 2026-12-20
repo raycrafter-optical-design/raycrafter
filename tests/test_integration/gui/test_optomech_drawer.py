@@ -169,3 +169,35 @@ def test_a_selected_cube_is_changed_in_the_drawer(application):
     application.processEvents()
     assert window.optomech_drawer.isHidden()
     window.close()
+
+
+def test_thickness_steps_undo_together_and_a_turn_keeps_the_exact_thickness(application):
+    window = window_with_a_lens(application)
+    place_cube(window, application, insert=DICHROIC_PASSES)
+    members = cube_indices(window)
+    browser = window.optomech_browser
+
+    def thickness_mm() -> float:
+        (instrument,) = window.model.state.instruments.values()
+        return instrument.inputs["dichroic_thickness_mm"]
+
+    # A file's thickness with more decimals than the box shows survives a turn.
+    window.model.set_instrument_inputs(members[0], {"dichroic_thickness_mm": 1.234})
+    window.recompute_and_redraw()
+    window.side_view.set_selected_element(None)
+    window.side_view.set_selected_element(members[0])
+    application.processEvents()
+    browser.turn_beam.click()
+    application.processEvents()
+    window.recompute_and_redraw()
+    assert thickness_mm() == pytest.approx(1.234)
+
+    before = thickness_mm()
+    for value in (2.0, 2.5, 3.0):  # three steps of the arrows
+        browser.thickness.setValue(value)
+        application.processEvents()
+        window.recompute_and_redraw()
+    assert thickness_mm() == pytest.approx(3.0)
+    window.model.undo()
+    assert thickness_mm() == pytest.approx(before)
+    window.close()
