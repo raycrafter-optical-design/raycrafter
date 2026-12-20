@@ -28,8 +28,9 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.windows import DICHROIC_COATING, coating_of
 from raycrafter.core.zmx_left_out import left_out_of_zmx
-from raycrafter.optomech import FACES, part_numbers
+from raycrafter.optomech import FACES, load_part, part_numbers
 
 
 def bench_with_cube(beam_diameter_mm: float = 10.0, **inputs) -> OpticalModel:
@@ -146,6 +147,52 @@ def test_the_bore_clips_a_beam_wider_than_it_and_passes_a_narrower_one():
     wider = bench_with_cube(27.0, part="C4W", insert=NOTHING, entry_face="-x")
     assert rays_through(narrower) == rays_through(narrower_without_cube(26.0))
     assert rays_through(wider) < rays_through(narrower_without_cube(27.0))
+
+
+@pytest.mark.parametrize("part", part_numbers())
+def test_nothing_clips_narrower_than_the_bore(part):
+    # The bore limits the light, not the holder or the optic (Rob, 261220).
+    bore_radius_mm = load_part(part).bore_mm / 2.0
+    for insert in (MIRROR, DICHROIC_PASSES):
+        for face in cage_cubes.usable_entry_faces(part, insert):
+            holder, turned = cage_cubes.holder_and_turn(insert)
+            for _depth, radii in cage_cubes.channel_planes(part, face, holder, turned):
+                assert radii.min() >= bore_radius_mm - 1e-9
+
+
+@pytest.mark.parametrize("part", part_numbers())
+@pytest.mark.parametrize("insert", [MIRROR, DICHROIC_PASSES])
+def test_a_beam_just_inside_the_bore_passes_whatever_the_cube_holds(part, insert):
+    faces = cage_cubes.usable_entry_faces(part, insert)
+    if not faces:
+        pytest.skip(f"a {part} takes no {insert}")
+    # A passing dichroic shifts the beam sideways by about a third of its thickness (1 mm):
+    # half a millimetre of room on each side keeps it inside the bore behind the plate.
+    beam_mm = load_part(part).bore_mm - 1.0
+    model = bench_with_cube(beam_mm, part=part, insert=insert, entry_face=faces[0])
+    assert rays_through(model) == rays_through(narrower_without_cube(beam_mm))
+
+
+def test_the_fewest_planes_are_kept_where_ports_break_the_bore():
+    # A bore of radius 10, whole at its two ends, with an open sector between them that moves
+    # round the axis from plane to plane, between two wider ports: the bore's two whole ends
+    # bound every plane between them, so the ports and those two ends are all that is kept.
+    angles = 12
+    candidates = [(0.0, np.full(angles, 12.0)), (1.0, np.full(angles, 10.0))]
+    for number in range(6):
+        radii = np.full(angles, 10.0)
+        radii[number] = 20.0  # the open sector
+        candidates.append((2.0 + number, radii))
+    candidates += [(8.0, np.full(angles, 10.0)), (9.0, np.full(angles, 12.0))]
+    assert cage_cubes._needed_planes(candidates) == [0, 1, 8, 9]
+
+
+def test_a_passing_dichroic_is_coated():
+    model = bench_with_cube(part="DFM1/M", insert=DICHROIC_PASSES)
+    (plate,) = [element for element in model.state.elements if isinstance(element, PlacedLens)]
+    coating = coating_of(plate.window)
+    assert coating is DICHROIC_COATING
+    assert coating.coating_reflectance(1064.0) == pytest.approx(0.005)
 
 
 def narrower_without_cube(beam_diameter_mm: float) -> OpticalModel:

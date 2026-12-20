@@ -106,6 +106,9 @@ class OptomechPart:
     clip: Shape | None  # a made-up holder (C4W), shown only when the part holds an optic
     holder_normal: np.ndarray  # the optic's face: through the centre, towards the optic
     optic_mm: tuple[float, float, float]  # the optic's width, length and thickness
+    # The diameter of its internal bore, which limits the light (Rob, 261220): nothing in
+    # the cube clips the light narrower than this, however its holder is shaped.
+    bore_mm: float
     channels: tuple[Channel, ...]
 
     def channels_from(self, entry_face: str) -> tuple[Channel, ...]:
@@ -183,6 +186,7 @@ def load_part(part_number: str) -> OptomechPart:
         clip=_shape(record["clip"]) if record["clip"] else None,
         holder_normal=np.asarray(record["holder_normal"], dtype=float),
         optic_mm=tuple(record["optic_mm"]),
+        bore_mm=float(record["bore_mm"]),
         channels=tuple(_channel(channel) for channel in record["channels"]),
     )
 

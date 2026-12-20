@@ -28,10 +28,11 @@ refused.
 (only round plates tilt, #425); the cube's holder clips the light before the plate's edge
 would. Its two faces lie either side of the cube's centre, so the openings within half its
 thickness of the centre are left out. The optic's face lies through the cube's centre. The
-plate is uncoated N-BK7, so it loses what bare glass reflects at 45 degrees (about 8 %); a
-real dichroic in its pass band, coated for it, loses less. A dichroic that reflects is a fold
-mirror, as reflective as one. The opening planes are binned (see above), so a steep ray can be
-clipped a little before the metal would clip it.
+plate is N-BK7 with a generic anti-reflection coating (``windows.DICHROIC_COATING``, 0.5 %
+a face at every wavelength): a dichroic is coated for what it passes. A dichroic that
+reflects is a fold mirror, as reflective as one. The bore limits the light: the optic, traced
+at least as large as the bore needs, never does, and the holder's openings are widened to the
+bore (``channel_planes``).
 
 Inside the cube is air: a medium filling the gap behind it begins at its back face.
 
@@ -223,14 +224,20 @@ def channel_planes(
     angle as the narrowest opening within it, so that it clips at least as much as the
     metal does (and a ray slanting by s more by at most s times half a bin). The cube's
     holder and side ports sweep round the axis with depth, so there is no handful of planes
-    that would do. Then most planes are not needed: a straight ray between two planes is
-    nowhere further from the axis than at one of them, so a plane clips nothing more than its
-    neighbours if it is, at every angle, at least as wide as the wider of them
-    (``_needed_planes``, to within ``PLANE_TOLERANCE_MM``).
+    that would do. Nothing clips narrower than the part's internal bore (``bore_mm``): the
+    bore limits the light, and the optic and its holder are made not to (Rob, 261220), so
+    each opening is widened to the bore where it is narrower. Then most planes are not
+    needed: a straight ray's distance from the axis changes convexly along it, so between two
+    planes it is nowhere further out than the straight line between its distances at them; a
+    plane clips nothing more than its neighbours if it is, at every angle, at least as wide as
+    that line between theirs (``_needed_planes``, to within ``PLANE_TOLERANCE_MM``; exact for
+    round openings, and close for the others, whose rays turn little about the axis between
+    planes).
     """
     channel = channel_of(part_number, entry_face, holder, turned)
     if channel is None:
         raise ValueError(f"A {part_number} has no such channel from its {entry_face} face")
+    bore_radius_mm = load_part(part_number).bore_mm / 2.0
     bin_count = max(1, min(BIN_COUNT, int(channel.length_mm / MIN_BIN_MM)))
     edges = np.linspace(0.0, channel.length_mm, bin_count + 1)
     candidates: list[tuple[float, np.ndarray]] = []
@@ -238,30 +245,46 @@ def channel_planes(
         within = [
             run.radii_mm for run in channel.runs if run.to_mm >= start_mm and run.from_mm <= end_mm
         ]
-        candidates.append((0.5 * (start_mm + end_mm), np.min(within, axis=0)))
+        # Nothing clips narrower than the bore (Rob, 261220).
+        radii_mm = np.maximum(np.min(within, axis=0), bore_radius_mm)
+        candidates.append((0.5 * (start_mm + end_mm), radii_mm))
     return tuple(candidates[index] for index in _needed_planes(candidates))
 
 
 def _needed_planes(candidates: list[tuple[float, np.ndarray]]) -> list[int]:
-    """Which of the candidate planes to keep (indices, in order): the first and last, then,
-    one at a time, whichever is narrowest beyond the wider of its kept neighbours, while one
-    is by more than ``PLANE_TOLERANCE_MM`` at some angle."""
+    """Which of the candidate planes to keep (indices, in order): the fewest, the first and
+    last among them, such that no candidate between two kept planes lies inside the line
+    between them (see ``channel_planes``) by more than ``PLANE_TOLERANCE_MM`` at any angle.
+
+    The fewest are found as a shortest path from the first candidate to the last, a step
+    allowed between two planes whose candidates between them all pass that test (there are at
+    most ``BIN_COUNT`` candidates). Adding planes one by one does worse: where the side ports
+    break the bore at different angles at different depths, it keeps planes that the bore's
+    two ends would have made needless.
+    """
     radii = np.array([radii_mm for _depth, radii_mm in candidates])
-    kept = [0, len(candidates) - 1]
-    while True:
-        kept.sort()
-        worst_excess_mm, worst = PLANE_TOLERANCE_MM, None
-        for before, after in zip(kept, kept[1:]):
-            if after - before < 2:
-                continue
-            bound = np.maximum(radii[before], radii[after])
-            excess = (bound - radii[before + 1 : after]).max(axis=1)
-            position = int(np.argmax(excess))
-            if excess[position] > worst_excess_mm:
-                worst_excess_mm, worst = float(excess[position]), before + 1 + position
-        if worst is None:
-            return kept
-        kept.append(worst)
+    depths = np.array([depth_mm for depth_mm, _radii in candidates])
+
+    def can_skip_between(before: int, after: int) -> bool:
+        if after - before < 2:
+            return True
+        fraction = (depths[before + 1 : after] - depths[before]) / (depths[after] - depths[before])
+        bound = radii[before] + fraction[:, None] * (radii[after] - radii[before])
+        return float((bound - radii[before + 1 : after]).max()) <= PLANE_TOLERANCE_MM
+
+    # fewest[i]: the fewest planes from the first to candidate i, kept; previous[i]: the one
+    # kept before i on that path.
+    count = len(candidates)
+    fewest = [0] + [count + 1] * (count - 1)
+    previous = [0] * count
+    for after in range(1, count):
+        for before in range(after):
+            if fewest[before] + 1 < fewest[after] and can_skip_between(before, after):
+                fewest[after], previous[after] = fewest[before] + 1, before
+    kept = [count - 1]
+    while kept[-1] != 0:
+        kept.append(previous[kept[-1]])
+    return kept[::-1]
 
 
 @functools.cache
@@ -447,6 +470,10 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
     part = load_part(part_number)
     rotation = bench_rotation(entry_face, roll)
     width_mm, length_mm, _thickness = part.optic_mm
+    # The optic, at 45 degrees, must not clip inside the bore either: what is traced is at
+    # least as large as the bore needs (the drawings show the optic's real size).
+    width_mm = max(width_mm, part.bore_mm)
+    length_mm = max(length_mm, part.bore_mm * math.sqrt(2.0))
     if turned:
         assert channel.turn_depth_mm is not None
         centre_mm = channel.turn_depth_mm
@@ -456,8 +483,8 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
             turn_deg=_turn_deg(channel, rotation),
             label="Dichroic" if insert == DICHROIC_REFLECTS else "",
         )
-        if width_mm == length_mm:  # a round optic, as the C4W's made-up clip holds
-            mirror.shape, mirror.diameter_mm = MirrorShape.ROUND, width_mm
+        if part.optic_mm[0] == part.optic_mm[1]:  # a round optic, as the C4W's clip holds
+            mirror.shape, mirror.diameter_mm = MirrorShape.ROUND, length_mm
         else:
             mirror.shape, mirror.width_mm, mirror.length_mm = (
                 MirrorShape.RECTANGLE,
@@ -475,12 +502,17 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
             _section(part_number, channel, roll, 0.0, centre_mm),
             _section(part_number, channel, roll, centre_mm, channel.length_mm),
         ]
-    from raycrafter.core.windows import make_window  # windows imports the optic builder
+    # windows imports the optic builder
+    from raycrafter.core.windows import DICHROIC_COATING, make_window
 
     thickness_mm = float(inputs["dichroic_thickness_mm"])
     front_mm, back_mm = centre_mm - thickness_mm / 2.0, centre_mm + thickness_mm / 2.0
     plate = make_window(
-        diameter_mm=length_mm, thickness_mm=thickness_mm, material=DICHROIC_GLASS, z=front_mm
+        diameter_mm=length_mm,
+        thickness_mm=thickness_mm,
+        material=DICHROIC_GLASS,
+        coating=DICHROIC_COATING.key,
+        z=front_mm,
     )
     plate.label = "Dichroic"
     plate.tilt_x_deg, plate.tilt_y_deg = _plate_tilts_deg(part_number, rotation)

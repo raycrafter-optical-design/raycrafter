@@ -82,13 +82,19 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   at their depths. Every element's first surface must be at its z: other code counts on it. Sections keep no
   clearance from their neighbours (`gaps.closest_sag_difference_mm`): a curved lens may reach
   into a bore, and a tilted dichroic sits between sections.
-- Opening planes are traced on every drag: `channel_planes` bins a channel into at most
-  `BIN_COUNT` planes, each as narrow as the narrowest opening in its bin (clips at least as
-  much as the metal), then drops planes no wider-bounded straight ray could hit. The holder and
-  side ports sweep round the axis with depth, so few exact planes do not exist.
-- A passing dichroic is a round plate (only round plates tilt, #425) as wide as the optic is
-  long; the holder clips before its edge. It is uncoated N-BK7 (about 8 % lost at 45°; a real
-  dichroic loses less in its pass band). A reflecting optic's outline is its real size.
+- The bore limits the light (Rob, 261220): each part's `bore_mm` (in its packaged file, set
+  in `scripts/make_optomech.py`) is the narrowest anything in it clips. Openings narrower than
+  the bore (the holder, the C4W's clip, the DFM05T1 insert) are widened to it, and the optic
+  is traced at least as large as the bore needs at 45° (drawn at its real size, `optic_mm`).
+- Opening planes are traced on every drag (each ~0.35 ms): `channel_planes` bins a channel
+  into at most `BIN_COUNT` planes, each as narrow as the narrowest opening in its bin, then
+  `_needed_planes` keeps the fewest (a shortest path) such that every plane left out is no
+  narrower than the line between its kept neighbours (a straight ray's distance from the axis
+  is convex along it). Most paths keep 2–4; the DFM32R1/M's straight path keeps 17.
+- A passing dichroic is a round plate (only round plates tilt, #425), N-BK7 with
+  `windows.DICHROIC_COATING` (generic AR, 0.5 % a face at every wavelength: a dichroic is
+  coated for what it passes; Rob, 261220; not offered for windows). It shifts the beam
+  sideways by about a third of its thickness, which the bore behind it may clip.
 - Inside a cube is air: a section's surfaces carry no medium; one behind the cube begins at
   the back section's own exit surface (`PlacedCubeSection.has_exit_surface`).
 - A cube is one part to agents too: `OpticalModel.delete_element` on any of its elements

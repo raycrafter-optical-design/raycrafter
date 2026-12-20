@@ -107,28 +107,31 @@ class PartSource:
     cage: str
     holder: str  # "frame": the part holds its optic itself; "clip": the made-up clip
     # The largest rectangular optic the holder takes, (width, length, thickness) in mm, for
-    # drawing it (the holder, not the optic, clips the light). The C4W's is the clip's round one.
+    # drawing it (the bore, not the optic, clips the light). The C4W's is the clip's round one.
     optic_mm: tuple[float, float, float]
+    # The diameter of the internal bore, which limits the light (Rob, 261220): measured from
+    # the STEP file, the narrowest round opening of the body's ports.
+    bore_mm: float
     # The STEP file of an insert that holds the optic, if the part's own file has none. It
     # shares the part's axes: it is only moved so that its bores line up with the part's.
     insert_file: str | None = None
 
 
 PARTS = [
-    PartSource("C4W", "C4W-Step.step", "30 mm cage", "clip", (25.4, 25.4, 1.0)),
-    # The DFM05R1's optic: not given by Rob (261219); an estimate.
+    PartSource("C4W", "C4W-Step.step", "30 mm cage", "clip", (25.4, 25.4, 1.0), 26.28),
     PartSource(
         "DFM05R1",
         "DFM05R1-Step.step",
         "16 mm cage",
         "frame",
-        (12.0, 17.0, 1.0),
+        (12.5, 17.6, 1.0),
+        11.42,
         "DFM05T1-Step.step",
     ),
-    PartSource("DFM1/M", "DFM1_M-Step.step", "30 mm cage", "frame", (25.0, 36.0, 1.0)),
-    PartSource("DFM1L/M", "DFM1L_M-Step.step", "30 mm cage", "frame", (25.0, 36.0, 1.0)),
-    PartSource("DFM2", "DFM2-Step.step", "60 mm cage", "frame", (50.8, 72.0, 1.0)),
-    PartSource("DFM32R1/M", "DFM32R1_M-Step.step", "30 mm cage", "frame", (32.0, 44.0, 1.0)),
+    PartSource("DFM1/M", "DFM1_M-Step.step", "30 mm cage", "frame", (25.0, 36.0, 1.0), 22.92),
+    PartSource("DFM1L/M", "DFM1L_M-Step.step", "30 mm cage", "frame", (25.0, 36.0, 1.0), 22.92),
+    PartSource("DFM2", "DFM2-Step.step", "60 mm cage", "frame", (50.8, 72.0, 1.0), 48.24),
+    PartSource("DFM32R1/M", "DFM32R1_M-Step.step", "30 mm cage", "frame", (32.0, 44.0, 1.0), 29.2),
 ]
 
 
@@ -554,6 +557,7 @@ def make_part(source: PartSource, step_folder: Path) -> dict:
         "extent_mm": np.round(extent, 3).tolist(),
         "mesh": {"vertices_mm": vertices.tolist(), "triangles": triangles.tolist()},
         "optic_mm": list(source.optic_mm),
+        "bore_mm": source.bore_mm,
     }
     if source.holder == "frame":
         normal = holder_normal(shape)

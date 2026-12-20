@@ -87,10 +87,18 @@ def _vendor_coatings() -> tuple[WindowCoating, ...]:
 
 WINDOW_COATINGS: dict[str, WindowCoating] = {coating.key: coating for coating in _vendor_coatings()}
 
+# A cage cube's dichroic that the light passes (#450) is coated, by definition, for the light
+# it passes (Rob, 261220): a generic anti-reflection coating, at every wavelength. It is not
+# offered for windows.
+DICHROIC_COATING = WindowCoating(
+    "Dichroic AR", "Dichroic: anti-reflection coated", (((0.0, math.inf), 0.005),)
+)
+_COATINGS = {**WINDOW_COATINGS, DICHROIC_COATING.key: DICHROIC_COATING}
+
 
 def coating_of(spec: WindowSpec) -> WindowCoating | None:
     """A window's coating; None if it is uncoated."""
-    return WINDOW_COATINGS.get(spec.coating)
+    return _COATINGS.get(spec.coating)
 
 
 def named_coating(text: str) -> str:
@@ -138,7 +146,7 @@ def check_spec(spec: WindowSpec, diameter_mm: float) -> None:
     offered = {material.name for material in WINDOW_MATERIALS}
     if spec.material not in offered and model_glass_numbers(spec.material) is None:
         raise ValueError(f"{spec.material} is not a window material RayCrafter offers")
-    if spec.coating != UNCOATED and spec.coating not in WINDOW_COATINGS:
+    if spec.coating != UNCOATED and spec.coating not in _COATINGS:
         raise ValueError(f"{spec.coating} is not a window coating RayCrafter offers")
 
 
