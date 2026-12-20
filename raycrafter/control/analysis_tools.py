@@ -114,7 +114,8 @@ class AnalysisTools:
             "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
             "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
             "note": result.unavailable_reason
-            or "null means the chief ray is blocked at that angle.",
+            or (result.note + " (that section's rays never cross). " if result.note else "")
+            + "null means the chief ray is blocked at that angle.",
         }
 
     def get_distortion(self, reference: str = "chief_ray", mapping: str = "f-tan") -> dict:
@@ -131,7 +132,8 @@ class AnalysisTools:
         focal_length_mm), as in Zemax's afocal image space. The same holds for a finite object
         imaged at infinity (an infinity-corrected objective): the slopes of the leaving chief
         rays are compared with the object heights, and output_slope_per_mm (1/f) replaces
-        magnification.
+        magnification. With a cylindrical lens the scale is the y-z section's, along the curve,
+        and x_scale is the x-z section's, which the grid's ideal points take along x.
         """
         result = self.model.compute_distortion(reference, mapping)
         indices = _thinning_indices(len(result.curve_values))
@@ -165,6 +167,11 @@ class AnalysisTools:
             "max_distortion_percent": json_number(result.max_distortion_percent),
             **curve,
             "blocked_grid_points": result.blocked_point_count,
+            **(
+                {}
+                if result.magnification_x is None
+                else {"x_scale": json_number(result.magnification_x)}
+            ),
             **orientation_key(self.model.state),
             "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }

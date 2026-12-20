@@ -708,6 +708,8 @@ class FieldCurvaturePanel(pg.PlotWidget):
             curvature.unavailable_reason,
             "No field curvature (hover for why)",
         )
+        if not curvature.unavailable_reason and curvature.note:  # a section with no focus (#401)
+            self.getPlotItem().setTitle(curvature.note, size=TITLE_SIZE)
         self.current_angle_line.setVisible(not curvature.unavailable_reason)
         self.current_angle_line.setValue(abs(field_angle))
         self.result = curvature

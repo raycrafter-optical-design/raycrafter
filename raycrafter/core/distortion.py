@@ -59,7 +59,7 @@ from optiland.optic import Optic
 from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
-from raycrafter.core.cylinders import cylinder_reason
+from raycrafter.core.cylinders import cylinder_reason, has_cylinders
 from raycrafter.core.fields import (
     field_height_mm,
     largest_field_angle_deg,
@@ -124,6 +124,10 @@ class DistortionResult:
     output_angles: bool = False
     # The name of a beam curve's angle axis (``scanners.sweep_angle_label``).
     angle_label: str = scanners.FIELD_ANGLE_LABEL
+    # With a cylindrical lens the x section has its own scale (#401), measured next to the axis
+    # in x as ``magnification`` is in y, which the ideal grid takes along x (as Zemax's Grid
+    # Distortion's predicted x); None: the same as ``magnification``.
+    magnification_x: float | None = None
 
     @property
     def image_axis_labels(self) -> tuple[str, str]:
@@ -164,7 +168,8 @@ class DistortionResult:
     @property
     def ideal_x(self) -> np.ndarray:
         """x (mm) of the undistorted image of each grid point."""
-        return self.magnification * _projected(self.object_x, self.mapping)
+        scale = self.magnification if self.magnification_x is None else self.magnification_x
+        return scale * _projected(self.object_x, self.mapping)
 
     @property
     def ideal_y(self) -> np.ndarray:
@@ -173,10 +178,22 @@ class DistortionResult:
 
     @property
     def grid_distortion_percent(self) -> np.ndarray:
-        """Distortion (%) of each grid point; 0 on the axis, NaN where blocked."""
-        return _distortion_percent(
-            np.hypot(self.image_x, self.image_y), np.hypot(self.ideal_x, self.ideal_y)
-        )
+        """Distortion (%) of each grid point: the change in its distance from the axis over the
+        ideal distance; 0 on the axis, NaN where blocked.
+
+        With a cylindrical lens (``magnification_x`` given) a point also moves across its radius,
+        and this is instead Zemax's Grid Distortion: how far it is from the ideal point, over
+        the ideal distance, with the sign of the change in distance (#401). The two are the
+        same in a design of revolution, where points move along their radius only. (A scan
+        grid keeps the radial measure: its rows need not run along the ideal grid's.)
+        """
+        ideal_radius = np.hypot(self.ideal_x, self.ideal_y)
+        radial = _distortion_percent(np.hypot(self.image_x, self.image_y), ideal_radius)
+        if self.magnification_x is None:
+            return radial
+        moved = np.hypot(self.image_x - self.ideal_x, self.image_y - self.ideal_y)
+        across = _distortion_percent(ideal_radius + moved, ideal_radius)  # 100 moved / ideal
+        return np.where(radial < 0.0, -across, across)
 
     @property
     def max_distortion_percent(self) -> float:
@@ -253,9 +270,10 @@ def compute_distortion(
     heights = np.linspace(0.0, field_radius_mm, HEIGHT_CURVE_POINTS)
     near_axis_mm = NEAR_AXIS_FRACTION * field_radius_mm
 
-    # One trace for the near-axis point, then the curve's points (up the y axis), then the grid.
-    all_x = np.concatenate([[0.0], np.zeros(heights.size), object_x.ravel()])
-    all_y = np.concatenate([[near_axis_mm], heights, object_y.ravel()])
+    # One trace for the near-axis point, then the curve's points (up the y axis), then the grid,
+    # then a near-axis point in x (the x section's scale, with a cylinder).
+    all_x = np.concatenate([[0.0], np.zeros(heights.size), object_x.ravel(), [near_axis_mm]])
+    all_y = np.concatenate([[near_axis_mm], heights, object_y.ravel(), [0.0]])
     selected = state.selected_field
     assert isinstance(selected, ObjectPoint)  # a finite object's fields are all points
     points: list[AnyField] = [
@@ -269,10 +287,11 @@ def compute_distortion(
     # Image over object height: mm per mm, or with a collimated output slope per mm.
     magnification = float(image_y[0] / near_axis_mm)
     curve = slice(1, 1 + heights.size)
-    grid = slice(curve.stop, None)
+    grid = slice(curve.stop, -1)
     return DistortionResult(
         reference=reference,
         magnification=magnification,
+        magnification_x=float(image_x[-1] / near_axis_mm) if has_cylinders(state) else None,
         object_x=object_x,
         object_y=object_y,
         image_x=image_x[grid].reshape(object_x.shape),
@@ -324,9 +343,11 @@ def _beam_distortion(
     angles = np.linspace(0.0, max_angle_deg, HEIGHT_CURVE_POINTS)
     near_axis_deg = NEAR_AXIS_FRACTION * max_angle_deg
 
-    # One trace for the near-axis beam, then the curve's (from 0, along u), then the grid.
-    all_u = np.concatenate([[near_axis_deg], angles, grid_u.ravel()])
-    all_v = np.concatenate([[0.0], np.zeros(angles.size), grid_v.ravel()])
+    # One trace for the near-axis beam, then the curve's (from 0, along u), then the grid, then
+    # a near-axis beam along v (the x section's scale, with a cylinder; scanners need none).
+    extra_u, extra_v = (0.0, near_axis_deg) if scan_grid is None else (near_axis_deg, 0.0)
+    all_u = np.concatenate([[near_axis_deg], angles, grid_u.ravel(), [extra_u]])
+    all_v = np.concatenate([[0.0], np.zeros(angles.size), grid_v.ravel(), [extra_v]])
     beams = [beam_at(float(u), float(v)) for u, v in zip(all_u, all_v)]
     optic = build_optic(state)
     output_angles = has_afocal_output(state, optic)
@@ -347,8 +368,9 @@ def _beam_distortion(
         return _no_result(reference, "All angles land on one point: the beams' pivot is imaged")
 
     curve = slice(1, 1 + angles.size)
-    grid = slice(curve.stop, None)
+    grid = slice(curve.stop, -1)
     scales, curves, coordinates = {}, {}, {}
+    scales_v = {}
     for rule in ANGLE_MAPPINGS:
         # For a collimated output the coordinate is the slope (tan of the leaving angle) for
         # both rules, as Zemax's "Real Cosine"; f-theta then compares it with m * angle (#211).
@@ -357,6 +379,8 @@ def _beam_distortion(
         # The near-axis beam's image along u's direction (y, for beams), with its sign.
         along_u = rule_x[0] * u_direction[0] + rule_y[0] * u_direction[1]
         scales[rule] = float(along_u / _projected(near_axis_deg, rule))
+        along_v = rule_x[-1] * v_direction[0] + rule_y[-1] * v_direction[1]
+        scales_v[rule] = float(along_v / _projected(near_axis_deg, rule))
         curves[rule] = _distortion_percent(
             np.hypot(rule_x[curve], rule_y[curve]),
             np.abs(scales[rule] * _projected(angles, rule)),
@@ -378,6 +402,8 @@ def _beam_distortion(
         f_theta_percent=curves["f-theta"],
         output_angles=output_angles,
         angle_label=scanners.sweep_angle_label(state),
+        # Along v is along x but for scanners, which have no cylinder's two scales
+        magnification_x=scales_v[mapping] if has_cylinders(state) and scan_grid is None else None,
     )
 
 

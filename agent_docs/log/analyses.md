@@ -591,3 +591,16 @@ W: Rob, from the eyepiece: the first reading was a grade too harsh; at 10 the vi
 still. Rob: the eye sees a star's colour even at magnitude 3, but the colour of seeing only on
 really bright white stars. Rejected: fading all colour by the light reaching the eye; today's
 clouds from downloaded maps (licensing, out of date in weeks).
+
+### 261220 Cylinders: field curvature and distortion as Zemax's; the rest stays refused (#401, #452)
+D: (Rob, 261220) with a cylindrical lens, field curvature is given (tangential = y fans, sagittal
+= x fans; a section with no power has no curve, `FieldCurvatureResult.note`) and so is distortion
+(curve of the y-z section; the grid's ideal x scaled by a near-axis beam in x,
+`DistortionResult.magnification_x`, and its percent Zemax's distance moved over ideal radius,
+signed by the radial change). Seidel sums, teaching overlays, star test, eyepiece view and image
+simulation stay refused for good ("Not for cylindrical lenses").
+W: matches Zemax on the evaluation's six cylinder designs (field curvature to 6e-4 mm, curves to
+1e-9 %, grid largest to 1e-5 %). The distance measure is only for cylinders: on scan grids (rows
+not along the ideal grid's, a 4f relay inverting) it gives 200-300 %, where the radial measure is
+right; in a design of revolution the two are equal. Seidel sums assume revolution; image
+simulation would need a 2D field-varying PSF, not worth it for cylinders.

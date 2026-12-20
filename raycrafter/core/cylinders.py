@@ -20,10 +20,12 @@ wavefront, PSF, MTF and encircled energy, with their pupil laid out on the refer
 grid over its light (``analysis.refit_sparse_spots``); a rectangle is the clear opening of the
 footprint diagram and the back aperture (``back_aperture.clear_rectangle_half_sides_mm``); the
 collimated output is given for each section (``collimation``); a line focus counts as a focus
-(``key_planes.foci``). What assumes symmetry about the axis or one paraxial section (image
-simulation, Seidel, field curvature, distortion, the teaching overlays), the star test and the
-eyepiece view are refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``, ``cylinder_reason``),
-until they work with two sections. The effective and back focal lengths and the f-number are
+(``key_planes.foci``). Field curvature is that of the two sections (a section with no power
+has no curve) and distortion that of the y-z section, with the grid's ideal points scaled by
+each section's own focal length, as Zemax's (#401). What assumes symmetry about the axis or
+one paraxial section (image simulation, Seidel sums, the teaching overlays), the star test and
+the eyepiece view are refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``,
+``cylinder_reason``): Rob's decision (2026-12-20, #401, #452). The effective and back focal lengths and the f-number are
 given for both sections (``cylinder_focus``); any other single paraxial number (focal points,
 pupils) is that of the y-z section, the one the side view shows (#404), and so are the rays
 through focus (labelled "height in y").
@@ -39,21 +41,19 @@ from dataclasses import replace
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import OpticalState, PlacedLens
 
-CYLINDER_REASON = "Not yet for cylindrical lenses"
+CYLINDER_REASON = "Not for cylindrical lenses"
 QUARTER_TURN_DEG = 90.0
 # How far from a multiple of 90 degrees a turn may be and still count as one (rounding only).
 TURN_TOLERANCE_DEG = 1e-9
 # The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume symmetry about the axis
-# or one paraxial section, so are refused for a design with a cylindrical lens (#401; the image
-# simulation traces one radius of the picture and turns it); the star test, a telescope's, is
-# left out too (its spots follow the rays' own directions), and the eyepiece view, whose pupil
-# is found with the teaching overlays' entrance pupil.
+# or one paraxial section, so are refused for a design with a cylindrical lens (#401, #452: the
+# image simulation traces one radius of the picture and turns it; Seidel sums have no meaning
+# without that symmetry); the star test, a telescope's, is left out too (its spots follow the
+# rays' own directions), and the eyepiece view, whose pupil is found with the teaching
+# overlays' entrance pupil.
 NOT_FOR_CYLINDERS = (
     "image_simulation",
     "seidel",
-    "field_curvature",
-    "grid_distortion",
-    "distortion",
     "teaching",
     "star_test",
     "eyepiece_view",

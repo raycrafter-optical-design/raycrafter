@@ -393,6 +393,8 @@ def draw_field_curvature(
     if curvature.unavailable_reason:
         _say_why(axes, curvature.unavailable_reason)
         return figure
+    if curvature.note:  # a section with no focus (#401)
+        _say_why(axes, curvature.note)
     axes.axvline(-zero_mm * scale, color=palette.IMAGE, linewidth=2)  # may be off the plot
     axes.axhline(abs(current_angle), color=palette.FAINT, linewidth=1, linestyle="--")
     axes.plot(

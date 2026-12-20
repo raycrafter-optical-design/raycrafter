@@ -162,7 +162,8 @@ choose, as Zemax's plot, else -1 to 1) and
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
   fan's best focus; see the log; 11 angles from 0 to `fields.largest_field_angle_deg`, the design's most oblique
   field, as Zemax and the distortion curve, no longer a fixed 10 deg). Empty, with `unavailable_reason`, where there is
-  no focus.
+  no focus. Rays parallel to rounding (`PARALLEL_SLOPE_DIFFERENCE`) never cross: a cylinder's
+  section with no power has a NaN curve and `note` "No sagittal focus" (#401).
 - `c.light_guide_image` (#330): the spot diagram of a light guide, the image of its whole core:
   `compute_core_image` (`OM.compute_core_image`, at the EP; 19 points evenly by area, a
   sunflower, `core_sample_points` via `collection.disc_points`, x every wavelength; slow path,
@@ -197,6 +198,9 @@ choose, as Zemax's plot, else -1 to 1) and
   the slopes (or angles) of the leaving rays and the scale the angular magnification (#124);
   for a finite object imaged at infinity, slope against object height, scale 1/f (#166).
   Afocal f-theta is Zemax's tan(leaving angle) / (m * field angle) - 1, not the angle's (#211).
+  With a cylinder (#401): `magnification_x` (a near-axis beam or point in x) scales the ideal
+  grid along x, and `grid_distortion_percent` is Zemax's distance moved / ideal radius (signed
+  by the radial change); otherwise radial (equal in a design of revolution; scan grids need it).
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
