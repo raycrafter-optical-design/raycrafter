@@ -3,7 +3,7 @@ instrument.
 
 A cube is one of the packaged parts of ``raycrafter.optomech`` (Thorlabs cage cubes made from
 their STEP files), turned so that the light enters one of its open faces, and holding a fold
-mirror, a dichroic or (a C4W only) nothing. It is a live instrument
+mirror, a dichroic or nothing. It is a live instrument
 (``raycrafter.core.instruments``), so the user sees and edits one thing; its elements are
 
 - a front section (``PlacedCubeSection``): the cube's openings from the entry face to its optic,
@@ -72,7 +72,7 @@ from raycrafter.optomech import (
 KIND_NAME = "cage_cube"
 
 # What the cube holds (the "insert" input).
-NOTHING = "nothing"  # a C4W only: no clip, no optic
+NOTHING = "nothing"  # no optic (and a C4W has no clip)
 MIRROR = "mirror"
 DICHROIC_REFLECTS = "dichroic_reflects"
 DICHROIC_PASSES = "dichroic_passes"
@@ -192,9 +192,6 @@ def channel_of(part_number: str, entry_face: str, holder: str, turned: bool) -> 
 def orientation_problem(part_number: str, entry_face: str, insert: str) -> str:
     """Why a cube cannot stand so (the light entering through ``entry_face``, holding
     ``insert``), or "" if it can."""
-    part = load_part(part_number)
-    if insert == NOTHING and part.clip is None:
-        return f"A {part_number} always holds its optic: choose a mirror or a dichroic"
     holder, turned = holder_and_turn(insert)
     if channel_of(part_number, entry_face, holder, turned) is not None:
         return ""
@@ -651,7 +648,7 @@ def _kind() -> InstrumentKind:
         description=(
             "A vendor's cage cube the light passes through, turned so that the light enters one "
             "of its open faces; it holds a fold mirror, a dichroic that reflects or passes the "
-            "light, or (a C4W) nothing. Its bores clip the light as the real cube's do."
+            "light, or nothing. Its bores clip the light as the real cube's do."
         ),
         inputs=(
             InputSpec(

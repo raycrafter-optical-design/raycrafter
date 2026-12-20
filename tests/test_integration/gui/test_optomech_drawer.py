@@ -11,6 +11,7 @@ from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.optomech_browser import OptomechBrowser
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.optomech import part_numbers
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
@@ -124,15 +125,15 @@ def test_holding_a_dichroic_shows_its_thickness_without_moving_the_other_control
     assert after == before
 
 
-def test_only_a_cube_with_a_clip_can_hold_nothing(application):
+def test_every_cube_can_hold_nothing(application):
     browser = OptomechBrowser()
     nothing = browser.holds.findData(NOTHING)
-    browser.select_part("C4W")
-    assert browser.holds.model().item(nothing).isEnabled()
-    browser.holds.setCurrentIndex(nothing)
-    browser.select_part("DFM1/M")
-    assert not browser.holds.model().item(nothing).isEnabled()
-    assert browser.insert == MIRROR  # it falls back to a mirror
+    for part in part_numbers():
+        browser.select_part(part)
+        assert browser.holds.model().item(nothing).isEnabled()
+        browser.holds.setCurrentIndex(nothing)
+        assert browser.insert == NOTHING
+        assert browser.inputs()["part"] == part
 
 
 @pytest.mark.parametrize("about", ["beam", "vertical"])
@@ -168,6 +169,26 @@ def test_a_selected_cube_is_changed_in_the_drawer(application):
     window.side_view.set_selected_element(0)  # the lens
     application.processEvents()
     assert window.optomech_drawer.isHidden()
+    window.close()
+
+
+def test_turning_a_selected_cube_leaves_its_drawer_open_throughout(application):
+    window = window_with_a_lens(application)
+    place_cube(window, application)
+    window.side_view.set_selected_element(cube_indices(window)[0])
+    application.processEvents()
+    assert not window.optomech_drawer.isHidden()
+    calls = []
+    original = window.optomech_drawer.set_open
+    window.optomech_drawer.set_open = lambda opened: (calls.append(opened), original(opened))
+    window.optomech_browser.turn_beam.click()
+    window.optomech_browser.holds.setCurrentIndex(
+        window.optomech_browser.holds.findData(DICHROIC_PASSES)
+    )
+    application.processEvents()
+    # Closing and opening it again would slide it out and back in.
+    assert False not in calls
+    assert not window.optomech_drawer.isHidden()
     window.close()
 
 

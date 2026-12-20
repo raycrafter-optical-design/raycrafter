@@ -232,6 +232,9 @@ class InstrumentActions:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
         self.settings = window.context_bar.instrument_settings
+        # True while the selected instrument is rebuilt: the selection is cleared and made again,
+        # and the cube drawer must stay as it is between the two (it would slide out and in).
+        self.reselecting = False
         self.settings.rebuild_requested.connect(self.rebuild_selected)
         self.settings.inputs_requested.connect(self.edit_selected_inputs)
         self.settings.detach_requested.connect(self.detach_selected)
@@ -409,6 +412,8 @@ class InstrumentActions:
             None if element_index is None else instruments.single_part_indices(state, element_index)
         )
         if cube is None:
+            if self.reselecting:
+                return  # only a rebuild clearing the selection, which is made again at once
             if not window.optomech_drawer.isHidden():
                 window.show_in_bottom_right(window.right_tabs)
             return
@@ -436,8 +441,12 @@ class InstrumentActions:
         selected again, its page brought up to date, the field editor too (a telescope sets
         the fields, #459), and a redraw."""
         side_view = self.window.side_view
-        side_view.rebuild_element_graphics()  # this clears the selection
-        side_view.set_selected_element(element_index)
+        self.reselecting = True
+        try:
+            side_view.rebuild_element_graphics()  # this clears the selection
+            side_view.set_selected_element(element_index)
+        finally:
+            self.reselecting = False
         self.show_for(element_index)
         self.window.field_editor.refresh()
         self.window.request_update(undo_merge_key)

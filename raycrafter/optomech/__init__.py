@@ -14,6 +14,7 @@ second: the same two axes continue unchanged past a turn, as the bench traces a 
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import gzip
 import json
@@ -178,6 +179,9 @@ def load_part(part_number: str) -> OptomechPart:
         record = _load_record(_file_name(part_number))
     except FileNotFoundError:
         raise KeyError(f"No optomechanical part {part_number!r}") from None
+    channels = tuple(_channel(channel) for channel in record["channels"])
+    if not record["clip"]:
+        channels += _channels_with_no_optic(channels)
     return OptomechPart(
         part_number=record["part_number"],
         cage=record["cage"],
@@ -187,7 +191,18 @@ def load_part(part_number: str) -> OptomechPart:
         holder_normal=np.asarray(record["holder_normal"], dtype=float),
         optic_mm=tuple(record["optic_mm"]),
         bore_mm=float(record["bore_mm"]),
-        channels=tuple(_channel(channel) for channel in record["channels"]),
+        channels=channels,
+    )
+
+
+def _channels_with_no_optic(channels: tuple[Channel, ...]) -> tuple[Channel, ...]:
+    """The channels of a part whose holder is part of its body (the DFM cubes) with nothing in
+    it: the light goes straight on, meeting what it meets when it passes a dichroic. Such a part
+    has no channel of its own for it (the optic is not in the vendor's file)."""
+    return tuple(
+        dataclasses.replace(channel, holder=EMPTY)
+        for channel in channels
+        if channel.holder == OPTIC and not channel.turned
     )
 
 

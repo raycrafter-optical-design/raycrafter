@@ -30,7 +30,7 @@ from raycrafter.core.state import (
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.windows import DICHROIC_COATING, coating_of
 from raycrafter.core.zmx_left_out import left_out_of_zmx
-from raycrafter.optomech import FACES, load_part, part_numbers
+from raycrafter.optomech import EMPTY, FACES, OPTIC, load_part, part_numbers
 
 
 def bench_with_cube(beam_diameter_mm: float = 10.0, **inputs) -> OpticalModel:
@@ -71,11 +71,12 @@ def test_only_orientations_through_open_bores_are_offered():
     assert cage_cubes.usable_entry_faces("DFM1/M", MIRROR) == ["-x", "-z"]
     assert cage_cubes.usable_entry_faces("DFM1L/M", MIRROR) == ["+x", "-z"]
     assert cage_cubes.usable_entry_faces("DFM1/M", DICHROIC_PASSES) == ["+x", "-x", "+z", "-z"]
-    # Only the C4W can be empty; its top and bottom are open too.
+    # Empty, a C4W has its top and bottom open too; a DFM passes the light straight on, as with
+    # a dichroic that passes it.
     assert cage_cubes.usable_entry_faces("C4W", NOTHING) == list(FACES)
-    assert cage_cubes.usable_entry_faces("DFM1/M", NOTHING) == []
+    assert cage_cubes.usable_entry_faces("DFM1/M", NOTHING) == ["+x", "-x", "+z", "-z"]
     assert "cannot be turned" in cage_cubes.orientation_problem("DFM1/M", "+x", MIRROR)
-    assert "always holds" in cage_cubes.orientation_problem("DFM1/M", "-x", NOTHING)
+    assert not cage_cubes.orientation_problem("DFM1/M", "-x", NOTHING)
     with pytest.raises(ValueError, match="cannot be turned"):
         bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="+x")
 
@@ -126,6 +127,19 @@ def test_an_empty_c4w_is_two_sections_meeting_at_its_centre():
     model = bench_with_cube(part="C4W", insert=NOTHING, entry_face="-x")
     front, back = model.state.elements
     assert front.back_z == pytest.approx(back.z) == pytest.approx(10.0 + 25.4)
+
+
+@pytest.mark.parametrize("part", [name for name in part_numbers() if name != "C4W"])
+def test_an_empty_dfm_passes_the_light_as_a_passing_dichroic_does_without_the_window(part):
+    face = cage_cubes.usable_entry_faces(part, NOTHING)[0]
+    empty = cage_cubes.channel_of(part, face, EMPTY, False)
+    passing = cage_cubes.channel_of(part, face, OPTIC, False)
+    assert empty is not None and passing is not None
+    assert empty.length_mm == passing.length_mm
+    assert empty.narrowest_radius_mm() == passing.narrowest_radius_mm()
+    model = bench_with_cube(part=part, insert=NOTHING, entry_face=face)
+    front, back = model.state.elements  # two sections, and no optic between them
+    assert front.back_z == pytest.approx(back.z)
 
 
 @pytest.mark.parametrize("part", part_numbers())

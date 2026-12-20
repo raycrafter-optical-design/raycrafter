@@ -58,6 +58,9 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   (`c.project_elements`).
 
 ## Rules and pitfalls
+- A DFM cube may hold nothing (the C4W's empty bores are measured; a DFM's holder is part of
+  its body and its optic is not in the file): `load_part` gives such a part `EMPTY` channels equal
+  to its straight `OPTIC` ones (`_channels_with_no_optic`), as for a dichroic that passes the light.
 - RayCrafter never reads STEP at run time and does not ship the vendor files: the script keeps
   only what the window and the optics need.
 - A part's axes are its file's, moved so that the origin is where its bores' axes cross.

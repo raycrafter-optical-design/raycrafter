@@ -497,13 +497,6 @@ class OptomechBrowser(DrawerPage):
         if part_number is None:
             self._changed()
             return
-        # Only a cube with a clip may hold nothing (the C4W).
-        empty_allowed = load_part(part_number).clip is not None
-        index = self.holds.findData(NOTHING)
-        self.holds.model().item(index).setEnabled(empty_allowed)
-        if self.insert == NOTHING and not empty_allowed:
-            self.holds.setCurrentIndex(self.holds.findData(MIRROR))  # which calls _changed
-            return
         self._keep_usable()
         self._changed()
 
