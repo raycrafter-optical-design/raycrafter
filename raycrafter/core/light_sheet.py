@@ -24,10 +24,11 @@ is that across the directions). The sheet's own section (along the line) is left
 rectangular beam the profile is the same all along it; across a round beam the fan through the
 pupil's centre is the longest, so the sheet is thinnest there.
 
-**The numbers.** The profile is worked out at ``Z_STEPS`` planes along the light, about the
-geometric line focus, over a range of the depth of focus wavelength / (n NA^2) times
-``RANGE_DEPTHS`` (widened until the sheet has grown past sqrt(2) of its waist on both sides);
-the widths given are then worked out again over ``SHOWN_LENGTHS`` times the sheet's length.
+**The numbers.** The waist and the length are found from the profile at ``SEARCH_STEPS``
+planes along the light, about the geometric line focus, over a range of the depth of focus
+n wavelength / NA^2 times ``RANGE_DEPTHS`` (widened until the sheet has grown past sqrt(2) of
+its waist on both sides); each is then found closely from profiles of its own. The widths
+given are worked out at ``Z_STEPS`` planes over ``SHOWN_LENGTHS`` times the sheet's length.
 At each plane: the full width at half maximum (FWHM) and the full width at 1/e^2 of the
 peak, each between the outermost crossings (``full_width``). The waist is the plane of the smallest
 FWHM; the sheet's length is the length over which its FWHM stays within sqrt(2) of that (the
@@ -41,6 +42,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -57,7 +59,8 @@ from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.wavefront import FOCUS_SHRINK, path_at_start
 
 FAN_RAYS = 401  # traced across the thin direction; more are interpolated where needed
-Z_STEPS = 81  # planes along the light at which the profile is worked out
+SEARCH_STEPS = 33  # planes along the light at which the waist and the length are looked for
+Z_STEPS = 81  # planes along the light at which the widths shown are worked out
 SHOWN_LENGTHS = 3.0  # the widths given span this many times the sheet's length
 PROFILE_POINTS = 401  # points across the sheet in each plane
 # Neighbouring rays' waves may differ in phase by at most this at the window's edge (radians);
@@ -73,7 +76,9 @@ WINDOW_DIFFRACTION_WIDTHS = 6.0
 FOCUS_REACH = 10.0
 SQRT_2 = float(np.sqrt(2.0))
 NOT_CYLINDRICAL_REASON = "Only for cylindrical lenses"
-NO_LINE_FOCUS_REASON = "No line focus: the light comes to a point, or to no focus, near the image"
+NO_LIGHT_REASON = "No light gets through"
+NO_LINE_FOCUS_REASON = "No line focus: the light comes to no focus near the image"
+FOCUS_IN_BOTH_REASON = "Not one line focus: the light focuses in both sections"
 
 
 @dataclass
@@ -88,7 +93,8 @@ class LightSheetResult:
     across : str
         "y" or "x": the thin direction (the section that focuses).
     z_mm : numpy.ndarray
-        Where along the light the profile was worked out, from the image plane (mm).
+        Where along the light the profile was worked out, from the image plane (mm). As in every
+        analysis, the image plane is the evaluation plane when one is set.
     fwhm_um, e2_width_um : numpy.ndarray
         The sheet's full width at half maximum and at 1/e^2 of its peak there (um).
     waist_z_mm : float
@@ -205,33 +211,69 @@ def light_sheet_unavailable_reason(state: OpticalState) -> str:
     return ""
 
 
+class LightSheetStopped(Exception):
+    """Raised by ``finish_light_sheet`` when its ``should_stop`` says so."""
+
+
+@dataclass
+class LightSheetPlan:
+    """What ``finish_light_sheet`` needs: the traced fan, with no Optiland in it, so that it can
+    be worked out on another thread (``prepare_light_sheet``). ``result`` carries the reason
+    when there is no light sheet, and then ``fan`` is None."""
+
+    result: LightSheetResult
+    fan: _Fan | None = None
+    wavelength_mm: float = float("nan")
+    depth_mm: float = float("nan")  # the depth of focus, n wavelength / NA^2
+
+
 def compute_light_sheet(state: OpticalState) -> LightSheetResult:
     """The light sheet of the selected field: its profile across its thin direction along the
     light, its waist and its length (see the module's docstring)."""
-    number = state.selected_field_index
+    return finish_light_sheet(prepare_light_sheet(state))
+
+
+def prepare_light_sheet(state: OpticalState) -> LightSheetPlan:
+    """The rays of the selected field's light sheet, traced (quick: the slow sums are left to
+    ``finish_light_sheet``); the plan's result says why if there is no light sheet."""
     light = state.selected_field
-    result = LightSheetResult(number, light.wavelength_nm)
+    result = LightSheetResult(state.selected_field_index, light.wavelength_nm)
     reason = light_sheet_unavailable_reason(state)
+    across = None
+    if not reason:
+        across, reason = thin_direction(state, light)
+    fan = None
+    if across is not None:
+        fan = _trace_fan(state, light, across)
+        if fan is None:
+            reason = NO_LIGHT_REASON
+    if fan is not None and across is not None:
+        result.across = "xy"[across]
+        result.numerical_aperture = 0.5 * float(np.ptp(fan.sine))
+        if not result.numerical_aperture > 0.0:
+            reason, fan = NO_LINE_FOCUS_REASON, None
     if reason:
         result.unavailable_reason = reason
-        return result
-    across = thin_direction(state, light)
-    if across is None:
-        result.unavailable_reason = NO_LINE_FOCUS_REASON
-        return result
-    fan = _trace_fan(state, light, across)
-    if fan is None:
-        result.unavailable_reason = "No light gets through"
-        return result
-    result.across = "xy"[across]
-    wavenumber_per_mm = 2.0 * np.pi / (light.wavelength_nm * 1e-6)
-    numerical_aperture = 0.5 * float(np.ptp(fan.sine))
-    result.numerical_aperture = numerical_aperture
-    if not numerical_aperture > 0.0:
-        result.unavailable_reason = NO_LINE_FOCUS_REASON
-        return result
+        return LightSheetPlan(result)
     wavelength_mm = light.wavelength_nm * 1e-6
-    _fill_widths(result, fan, wavenumber_per_mm, wavelength_mm)
+    # The depth of focus is n wavelength / NA^2 (the NA has the image space's index in it).
+    index = image_index(state, light.wavelength_nm)
+    depth_mm = index * wavelength_mm / result.numerical_aperture**2
+    return LightSheetPlan(result, fan, wavelength_mm, depth_mm)
+
+
+def finish_light_sheet(
+    plan: LightSheetPlan, should_stop: Callable[[], bool] | None = None
+) -> LightSheetResult:
+    """Work out a prepared light sheet (a second or more for a fast, aberrated focus: the GUI
+    runs it on a thread of its own). ``should_stop``, asked before each profile, stops it with
+    ``LightSheetStopped``."""
+    result = replace(plan.result)
+    if plan.fan is None:
+        return result
+    fan, wavelength_mm = plan.fan, plan.wavelength_mm
+    wavenumber_per_mm = 2.0 * np.pi / wavelength_mm
+    _fill_widths(result, fan, wavenumber_per_mm, wavelength_mm, plan.depth_mm, should_stop)
     offsets_mm, profile = _profile(fan, wavenumber_per_mm, 0.0, _window_mm(fan, 0.0, wavelength_mm))
     peak = int(np.argmax(profile))
     result.image_offset_um = (offsets_mm - offsets_mm[peak]) * 1000.0
@@ -251,13 +293,10 @@ def profile_at(
     ValueError
         If there is no light sheet (``compute_light_sheet``'s ``unavailable_reason`` says why).
     """
-    light = state.selected_field
-    reason = light_sheet_unavailable_reason(state)
-    across = None if reason else thin_direction(state, light)
-    fan = None if across is None else _trace_fan(state, light, across)
+    plan = prepare_light_sheet(state)
+    fan, wavelength_mm = plan.fan, plan.wavelength_mm
     if fan is None:
-        raise ValueError(reason or NO_LINE_FOCUS_REASON)
-    wavelength_mm = light.wavelength_nm * 1e-6
+        raise ValueError(plan.result.unavailable_reason)
     if half_window_um is None:
         half_window_mm = _window_mm(fan, z_mm, wavelength_mm)
     else:
@@ -266,14 +305,15 @@ def profile_at(
     return offsets_mm * 1000.0, profile / profile.max()
 
 
-def thin_direction(state: OpticalState, light: AnyField) -> int | None:
-    """The section in which the light comes to a line focus behind the last element: 0 (x) or
-    1 (y), or None if it focuses in both or in neither."""
+def thin_direction(state: OpticalState, light: AnyField) -> tuple[int | None, str]:
+    """The section in which the light comes to a line focus behind the last element, 0 (x) or
+    1 (y), and "", or None and why not: it focuses in both sections (to a point, or to two line
+    foci), or in neither."""
     narrows = []
     for across in (0, 1):
         fan = _trace_fan(state, light, across, ray_count=33)
         if fan is None:
-            return None
+            return None, NO_LIGHT_REASON
         # From the last element (z = -last_gap_mm) to as far again past the image (where a
         # collimated section's least-squares "focus", 1e34 mm off on rounding, is kept out).
         reach_mm = max(fan.last_gap_mm, 1.0) * FOCUS_REACH
@@ -281,9 +321,11 @@ def thin_direction(state: OpticalState, light: AnyField) -> int | None:
         narrowest = float(np.ptp(fan.heights + fan.slopes * focus_mm))
         width_at_last = float(np.ptp(fan.heights - fan.slopes * fan.last_gap_mm))
         narrows.append(narrowest < FOCUS_SHRINK * width_at_last)
-    if narrows[0] == narrows[1]:
-        return None
-    return 1 if narrows[1] else 0
+    if narrows[0] and narrows[1]:
+        return None, FOCUS_IN_BOTH_REASON
+    if not (narrows[0] or narrows[1]):
+        return None, NO_LINE_FOCUS_REASON
+    return (1 if narrows[1] else 0), ""
 
 
 def _trace_fan(
@@ -389,22 +431,28 @@ def _window_mm(fan: _Fan, z_mm: float, wavelength_mm: float) -> float:
 
 
 def _fill_widths(
-    result: LightSheetResult, fan: _Fan, wavenumber_per_mm: float, wavelength_mm: float
+    result: LightSheetResult,
+    fan: _Fan,
+    wavenumber_per_mm: float,
+    wavelength_mm: float,
+    depth_mm: float,
+    should_stop: Callable[[], bool] | None = None,
 ) -> None:
-    """Work out the widths along the light, widening the range until the sheet has grown past
-    sqrt(2) of its waist on both sides (or the range is ``LARGEST_RANGE_DEPTHS``)."""
-    numerical_aperture = result.numerical_aperture
-    depth_mm = wavelength_mm / numerical_aperture**2
+    """Work out the widths along the light, widening the range (``depth_mm``, the depth of
+    focus, times ``RANGE_DEPTHS`` at first) until the sheet has grown past sqrt(2) of its waist
+    on both sides (or the range is ``LARGEST_RANGE_DEPTHS``)."""
     middle_mm = _geometric_focus_mm(fan)
     depths = RANGE_DEPTHS
 
     def widths_at(z: float) -> tuple[float, float]:
+        if should_stop is not None and should_stop():
+            raise LightSheetStopped
         window_mm = _window_mm(fan, z, wavelength_mm)
         offsets, profile = _profile(fan, wavenumber_per_mm, z, window_mm)
         return full_width(offsets, profile, 0.5), full_width(offsets, profile, np.exp(-2.0))
 
     while True:
-        z_mm = middle_mm + np.linspace(-depths, depths, Z_STEPS) * depth_mm
+        z_mm = middle_mm + np.linspace(-depths, depths, SEARCH_STEPS) * depth_mm
         fwhm_mm, e2_mm = np.array([widths_at(z) for z in z_mm]).T
         start, end, waist = _length(z_mm, fwhm_mm)
         grown_both_sides = np.isfinite(start) and np.isfinite(end)
@@ -415,8 +463,8 @@ def _fill_widths(
         depths *= 2.0
     result.z_mm = z_mm
     result.fwhm_um, result.e2_width_um = fwhm_mm * 1000.0, e2_mm * 1000.0
-    # The steps along the light are a fortieth of the range apart: the waist and the ends of the
-    # length are found more closely between them, each from profiles of its own.
+    # The steps along the light are a sixteenth of the range apart: the waist and the ends of
+    # the length are found more closely between them, each from profiles of its own.
     step_mm = z_mm[1] - z_mm[0]
     low, high = z_mm[max(waist - 1, 0)], z_mm[min(waist + 1, z_mm.size - 1)]
     found = minimize_scalar(

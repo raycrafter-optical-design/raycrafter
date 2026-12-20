@@ -394,6 +394,7 @@ class MainWindow(QMainWindow):
             *self.quality_panel.plots,
             self.vignetting_panel,
             self.psf_panel.plot_widget,
+            self.psf_panel.light_sheet_plot,
             self.opd_fan_panel,
             self.wavefront_map_panel,
             *self.curvature_panel.plots,
@@ -1402,6 +1403,7 @@ class MainWindow(QMainWindow):
             self.reports.stop()
             self.files.stop()
             self.tolerancing.stop()
+            self.psf_panel.stop_light_sheet()
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()

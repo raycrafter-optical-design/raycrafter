@@ -92,7 +92,9 @@ choose, as Zemax's plot, else -1 to 1) and
   3 lengths. Tests: sinc^2 0.443 lambda/NA and the paraxial integral's length 1.756 lambda/NA^2
   (0.2%, 0.3%), underfilled Gaussian w0, 2 zR (0.3%). Zemax: POP in evaluation (`light_sheet` step
   of `cylinder_pcx`). Shown in the PSF tab at a line focus (`g.light_sheet_plot`), the report's
-  PSF card, `get_light_sheet`, `Bench.light_sheet`. ~0.4 s, slow path only.
+  PSF card, `get_light_sheet`, `Bench.light_sheet`. `prepare_light_sheet` traces (~3 ms, Optiland);
+  `finish_light_sheet(plan, should_stop)` sums (plain numpy: ~0.4 s, ~3 s at NA 0.19 with
+  spherical aberration), so the GUI runs it on a `QThread`.
 - `c.cylinder_wavefront` (#400): the wavefront analyses with a cylindrical lens. Reference as
   always (sphere on the chief ray's image, radius = the y-z section's exit pupil distance, as
   Zemax's paraxial data). `_trace_lights` lays the pupil on the reference sphere

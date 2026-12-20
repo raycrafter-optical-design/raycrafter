@@ -190,8 +190,11 @@ def test_the_psf_tab_shows_the_light_sheet_at_a_line_focus(application):
     application.processEvents()
     panel = window.psf_panel
     panel.refresh(window.model)
+    # Worked out on a thread of its own: the title says so until it is drawn.
     assert panel.pictures.currentWidget() is panel.light_sheet_plot
     assert not panel.heading_controls.isEnabled()
+    assert "Working out" in panel.light_sheet_plot.getPlotItem().titleLabel.text
+    panel.wait_for_light_sheet()
     assert "thick (FWHM)" in panel.light_sheet_plot.getPlotItem().titleLabel.text
     window.close()
 
@@ -202,3 +205,18 @@ def test_the_psf_tab_shows_the_light_sheet_at_a_line_focus(application):
     assert window.psf_panel.pictures.currentWidget() is window.psf_panel.plot_widget
     assert window.psf_panel.heading_controls.isEnabled()
     window.close()
+
+
+def test_a_light_sheet_still_being_worked_out_is_stopped_by_a_change_or_closing(application):
+    window = MainWindow(cylinder_model())
+    window.show()
+    application.processEvents()
+    panel = window.psf_panel
+    panel.refresh(window.model)
+    first = panel._worker
+    panel.refresh(window.model)  # a change before it is done: the first is stopped
+    assert first.isFinished() and panel._worker is not first
+    application.processEvents()  # the first's late "finished" draws nothing
+    assert "Working out" in panel.light_sheet_plot.getPlotItem().titleLabel.text
+    window.close()  # stops the second, so no thread outlives the window
+    assert panel._worker is None

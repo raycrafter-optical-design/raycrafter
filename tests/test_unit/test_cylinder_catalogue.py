@@ -368,15 +368,29 @@ def test_the_footprint_on_a_rectangular_lens_is_measured_against_its_rectangle(
 
 def test_turning_a_cylinder_updates_its_focal_points(catalog):
     """The focal points beside a lens are remembered by what decides its optics; its turn is part
-    of that (they were still reported after a cylinder was turned out of the y-z section)."""
+    of that (they were still the y-z section's after a cylinder was turned). Turned a quarter
+    turn, its focal points are those of the x-z section, where its power now is (#404): at the
+    same distances, as it is the same lens."""
+    from raycrafter.core import key_planes
     from raycrafter.core.focal_links import focal_links
 
     bench = Bench(empty=True)
     bench.add_lens(PLANO_CONVEX, front_z_mm=20.0)
     bench.set_image_z(60.0)
-    assert focal_links(bench.state())  # its rear focal point is beside the image plane
+    upright = focal_links(bench.state())
+    assert upright  # its rear focal point is beside the image plane
+
+    def sections() -> set[str]:
+        planes = key_planes.focal_planes(bench.state(), (0,))
+        return {plane.section for plane in key_planes.one_section(planes)}
+
+    assert sections() == {"y"}
     bench.set_lens_rotation(0, 90.0)
-    assert focal_links(bench.state()) == []  # no power in the y-z section
+    assert sections() == {"x"}
+    turned = focal_links(bench.state())
+    assert [link.focal_distance_mm for link in turned] == pytest.approx(
+        [link.focal_distance_mm for link in upright]
+    )
 
 
 @pytest.mark.parametrize("rotation_deg", [0.0, 90.0])

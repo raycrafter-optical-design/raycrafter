@@ -1200,6 +1200,11 @@ class OpticalModel:
         (``light_sheet.compute_light_sheet``)."""
         return light_sheet.compute_light_sheet(self.evaluated_state())
 
+    def prepare_light_sheet(self) -> light_sheet.LightSheetPlan:
+        """The selected field's light sheet traced, its sums left to do
+        (``light_sheet.prepare_light_sheet``)."""
+        return light_sheet.prepare_light_sheet(self.evaluated_state())
+
     def compute_star_field(
         self, width_deg: float | None = None, magnification: float | None = None
     ) -> star_field.StarFieldResult:

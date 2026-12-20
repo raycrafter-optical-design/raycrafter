@@ -19,6 +19,7 @@ from raycrafter.core.plot_geometry import field_name
 from raycrafter.gui.style import style_plot
 
 BAND_ALPHA = 40  # of 255: the length's band, pale behind the curves
+WORKING_OPACITY = 0.35  # of the last curves while a new sheet is worked out
 
 
 class LightSheetPlot(pg.PlotWidget):
@@ -45,9 +46,17 @@ class LightSheetPlot(pg.PlotWidget):
         self.waist_dot = pg.ScatterPlotItem(size=7, brush=pg.mkBrush(palette.TANGENTIAL))
         plot.addItem(self.waist_dot)
 
+    def show_working(self) -> None:
+        """Say in the title that the sheet is being worked out (the last curves stay, dimmed)."""
+        for item in (self.fwhm_curve, self.e2_curve, self.waist_dot, self.length_band):
+            item.setOpacity(WORKING_OPACITY)
+        self.getPlotItem().setTitle("Working out the light sheet…", size="10pt")
+
     def show_result(self, result: LightSheetResult) -> None:
         """Draw the sheet's widths along the light; the title says the waist and length."""
         plot = self.getPlotItem()
+        for item in (self.fwhm_curve, self.e2_curve, self.waist_dot, self.length_band):
+            item.setOpacity(1.0)
         self.fwhm_curve.setData(result.z_mm, result.fwhm_um, connect="finite")
         self.e2_curve.setData(result.z_mm, result.e2_width_um, connect="finite")
         self.waist_dot.setData([result.waist_z_mm], [result.waist_fwhm_um])

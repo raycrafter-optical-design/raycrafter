@@ -9,10 +9,13 @@ from scipy.optimize import brentq
 
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.light_sheet import (
-    NO_LINE_FOCUS_REASON,
+    FOCUS_IN_BOTH_REASON,
     NOT_CYLINDRICAL_REASON,
+    LightSheetStopped,
     compute_light_sheet,
+    finish_light_sheet,
     full_width,
+    prepare_light_sheet,
     trapezoid_weights,
 )
 from raycrafter.core.state import BeamField
@@ -93,7 +96,7 @@ def test_a_round_lens_has_no_light_sheet():
     assert compute_light_sheet(act508_model().state).unavailable_reason == NOT_CYLINDRICAL_REASON
 
 
-def test_crossed_cylinders_focusing_together_have_no_line_focus():
+def test_crossed_cylinders_focusing_together_have_no_single_line_focus():
     # The same cylinder twice, the second turned: power in both sections.
     model = cylinder_model()
     model.insert_element(
@@ -101,7 +104,7 @@ def test_crossed_cylinders_focusing_together_have_no_line_focus():
     )
     model.set_lens_rotation(1, 90.0)
     model.state.image_z = model.state.elements[1].back_z + 20.0
-    assert compute_light_sheet(model.state).unavailable_reason == NO_LINE_FOCUS_REASON
+    assert compute_light_sheet(model.state).unavailable_reason == FOCUS_IN_BOTH_REASON
 
 
 def test_full_width_takes_the_outermost_crossings():
@@ -133,3 +136,17 @@ def test_a_beam_at_an_angle_across_the_sheet_makes_the_same_sheet():
     tilted = compute_light_sheet(model.state)
     assert tilted.waist_fwhm_um == pytest.approx(on_axis.waist_fwhm_um, rel=0.01)
     assert tilted.length_mm == pytest.approx(on_axis.length_mm, rel=0.02)
+
+
+def test_a_prepared_light_sheet_is_finished_as_computed_whole_and_can_be_stopped():
+    # The GUI traces on its own thread and sums on another (``prepare`` and ``finish``).
+    model = narrow_beam_model()
+    plan = prepare_light_sheet(model.state)
+    assert plan.fan is not None and plan.depth_mm > 0.0
+    whole = compute_light_sheet(model.state)
+    finished = finish_light_sheet(plan)
+    assert finished.waist_fwhm_um == whole.waist_fwhm_um
+    assert finished.length_mm == whole.length_mm
+    assert np.isnan(plan.result.waist_fwhm_um)  # the plan's own result is left as it was
+    with pytest.raises(LightSheetStopped):
+        finish_light_sheet(plan, should_stop=lambda: True)

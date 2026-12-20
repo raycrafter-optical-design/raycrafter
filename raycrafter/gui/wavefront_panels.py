@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QRectF, Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -23,7 +23,12 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.light_sheet import LightSheetResult
+from raycrafter.core.light_sheet import (
+    LightSheetPlan,
+    LightSheetResult,
+    LightSheetStopped,
+    finish_light_sheet,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline, field_name, psf_levels, psf_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
@@ -64,12 +69,30 @@ class _SwitchedPanel(QWidget):
         raise NotImplementedError
 
 
+class _LightSheetWorker(QThread):
+    """Works out a prepared light sheet beside the window's own work: a fast, aberrated focus
+    takes seconds (``light_sheet.finish_light_sheet``, plain numpy, no Optiland)."""
+
+    def __init__(self, plan: LightSheetPlan, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.plan = plan
+        self.result: LightSheetResult | None = None  # None if stopped
+
+    def run(self) -> None:
+        """Work it out, unless asked to stop (``requestInterruption``)."""
+        try:
+            self.result = finish_light_sheet(self.plan, self.isInterruptionRequested)
+        except LightSheetStopped:
+            self.result = None
+
+
 class PsfPanel(_SwitchedPanel):
     """The PSF face-on, linear or logarithmic, with the Airy radius dashed. The title gives the
     Strehl ratio; hover for the other numbers.
 
     At the line focus of a cylindrical lens it shows instead the light sheet's thickness along
-    the light (``LightSheetPlot``, #439), the Linear and Log buttons greyed."""
+    the light (``LightSheetPlot``, #439), the Linear and Log buttons greyed. That is worked out
+    on a thread of its own (``_LightSheetWorker``), so the window stays responsive meanwhile."""
 
     def __init__(self) -> None:
         super().__init__("x (µm)", "y (µm)", ("Linear", "Log"))
@@ -87,14 +110,50 @@ class PsfPanel(_SwitchedPanel):
         self.image = pg.ImageItem(axisOrder="row-major")
         self.image.setColorMap(pg.colormap.get("inferno", source="matplotlib"))
         self.result: PsfResult | None = None
+        self._worker: _LightSheetWorker | None = None
 
     def refresh(self, model: OpticalModel) -> None:
-        """Compute the selected field's PSF and draw it; at a line focus, its light sheet."""
-        sheet = model.compute_light_sheet()
-        if not sheet.unavailable_reason:
-            self.show_light_sheet(sheet)
+        """Compute the selected field's PSF and draw it; at a line focus, start working out its
+        light sheet, which is drawn when done."""
+        self.stop_light_sheet()
+        plan = model.prepare_light_sheet()
+        if plan.result.unavailable_reason:
+            self.show_result(model.compute_psf())
             return
-        self.show_result(model.compute_psf())
+        self.result = None
+        self.pictures.setCurrentWidget(self.light_sheet_plot)
+        self.heading_controls.setEnabled(False)
+        self.setToolTip("")
+        self.light_sheet_plot.show_working()
+        worker = _LightSheetWorker(plan, self)
+        worker.finished.connect(lambda: self._on_light_sheet_finished(worker))
+        self._worker = worker
+        worker.start()
+
+    def _on_light_sheet_finished(self, worker: _LightSheetWorker) -> None:
+        # Its "finished" signal can arrive after another has replaced it: only the latest is
+        # drawn.
+        if worker is not self._worker:
+            return
+        self._worker = None
+        worker.deleteLater()
+        if worker.result is not None:
+            self.show_light_sheet(worker.result)
+
+    def stop_light_sheet(self) -> None:
+        """Stop working out a light sheet (a change, or the window closing), waiting for it."""
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.requestInterruption()
+            worker.wait()
+            worker.deleteLater()
+
+    def wait_for_light_sheet(self) -> None:
+        """Wait until the light sheet being worked out is drawn (for tests and scripts)."""
+        worker = self._worker
+        if worker is not None:
+            worker.wait()
+            self._on_light_sheet_finished(worker)
 
     def show_light_sheet(self, sheet: LightSheetResult) -> None:
         """Draw a light sheet's thickness in place of the PSF (#439)."""
