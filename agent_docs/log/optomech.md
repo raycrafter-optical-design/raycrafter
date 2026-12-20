@@ -23,7 +23,8 @@ mirrors (about 110).
 ### 261220 The bore limits the light; dichroics are coated (#450)
 D: nothing in a cube clips narrower than its internal bore: the holder, the C4W's clip, the
 DFM05T1 insert and the optic are made so as not to. Each part's bore diameter is a stated
-number, measured from its STEP file. A dichroic the light passes has a generic
+number, measured from its STEP file; where a path's two ports differ, what lies between clips
+no more than the straight line from one port's bore to the other's. A dichroic the light passes has a generic
 anti-reflection coating. Rob's decisions.
 W: clipping by the holder's swept edges was not what happens in use, and cost up to 20 traced
 surfaces a cube.

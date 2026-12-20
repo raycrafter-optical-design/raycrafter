@@ -92,6 +92,9 @@ MIN_BIN_MM = 1.0
 # An opening plane is left out if no ray passing the planes kept either side of it could come
 # nearer than this to its metal (mm).
 PLANE_TOLERANCE_MM = 0.1
+# An opening is a full ring of metal (a port's bore) if its radius varies round the axis by no
+# more than this (mm).
+RING_MM = 0.2
 # A ray exactly on an opening's edge passes, as at every rim (``optic_builder``).
 RIM_TOLERANCE_MM = 1e-9
 
@@ -224,9 +227,9 @@ def channel_planes(
     angle as the narrowest opening within it, so that it clips at least as much as the
     metal does (and a ray slanting by s more by at most s times half a bin). The cube's
     holder and side ports sweep round the axis with depth, so there is no handful of planes
-    that would do. Nothing clips narrower than the part's internal bore (``bore_mm``): the
-    bore limits the light, and the optic and its holder are made not to (Rob, 261220), so
-    each opening is widened to the bore where it is narrower. Then most planes are not
+    that would do. The bores limit the light, and the optic and its holder are made not to
+    (Rob, 261220), so each opening is widened to the bores' floor where it is narrower
+    (``_bore_floor_mm``). Then most planes are not
     needed: a straight ray's distance from the axis changes convexly along it, so between two
     planes it is nowhere further out than the straight line between its distances at them; a
     plane clips nothing more than its neighbours if it is, at every angle, at least as wide as
@@ -245,10 +248,45 @@ def channel_planes(
         within = [
             run.radii_mm for run in channel.runs if run.to_mm >= start_mm and run.from_mm <= end_mm
         ]
-        # Nothing clips narrower than the bore (Rob, 261220).
         radii_mm = np.maximum(np.min(within, axis=0), bore_radius_mm)
         candidates.append((0.5 * (start_mm + end_mm), radii_mm))
+    floor_mm = _bore_floor_mm(candidates, bore_radius_mm, channel.length_mm)
+    candidates = [
+        (depth_mm, np.maximum(radii_mm, floor))
+        for (depth_mm, radii_mm), floor in zip(candidates, floor_mm, strict=True)
+    ]
     return tuple(candidates[index] for index in _needed_planes(candidates))
+
+
+def _bore_floor_mm(
+    candidates: list[tuple[float, np.ndarray]], bore_radius_mm: float, length_mm: float
+) -> list[float]:
+    """The radius below which nothing clips, at each candidate plane (mm).
+
+    Each half of the path has its port's bore: its narrowest full ring of metal (``RING_MM``),
+    none narrower than the part's bore (``bore_mm``), which is the narrowest of them. Between
+    the two ports' bores the floor runs straight from one to the other; outside them it is
+    their radius. So where the ports differ (the DFM32R1/M's, Ø29.2 and Ø30.1), what lies
+    between them, the holder and the insert, clips no more than the two bores do (Rob,
+    261220). Without a ring in a half, that half's floor is the part's bore.
+    """
+
+    def port(depths_and_radii: list[tuple[float, np.ndarray]]) -> tuple[float, float] | None:
+        rings = [
+            (float(radii.max()), depth)
+            for depth, radii in depths_and_radii
+            if radii.max() - radii.min() <= RING_MM
+        ]
+        return None if not rings else (min(rings)[1], min(rings)[0])
+
+    front = port([plane for plane in candidates if plane[0] <= length_mm / 2.0])
+    back = port([plane for plane in candidates if plane[0] > length_mm / 2.0])
+    front_depth_mm, front_mm = front if front else (0.0, bore_radius_mm)
+    back_depth_mm, back_mm = back if back else (length_mm, bore_radius_mm)
+    return [
+        float(np.interp(depth_mm, [front_depth_mm, back_depth_mm], [front_mm, back_mm]))
+        for depth_mm, _radii in candidates
+    ]
 
 
 def _needed_planes(candidates: list[tuple[float, np.ndarray]]) -> list[int]:

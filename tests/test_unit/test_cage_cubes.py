@@ -135,7 +135,8 @@ def test_every_part_has_few_opening_planes_on_each_path(part):
         for face in cage_cubes.usable_entry_faces(part, insert):
             holder, turned = cage_cubes.holder_and_turn(insert)
             planes = cage_cubes.channel_planes(part, face, holder, turned)
-            assert 2 <= len(planes) <= cage_cubes.BIN_COUNT
+            # Since the bores limit the light (Rob, 261220): at most 6 on any path (#478).
+            assert 2 <= len(planes) <= 6
 
 
 # ------------------------------------------------------------------ clipping
