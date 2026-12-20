@@ -50,7 +50,7 @@ DEFAULT_SOURCE_DECENTRE_MM = 0.1
 DEFAULT_SOURCE_TILT_DEG = 5.0 / 60.0
 DEFAULT_SOURCE_GAP_MM = 0.5
 # A cylindrical or rectangular lens's turn about the axis (#402): its axis set by eye, or against
-# the flat of its holder, to 0.5 deg (30'); assumed, as no vendor states it.
+# the flat of its holder, to 0.5 deg (30'): no vendor states it (Rob agreed, 2026-12-20).
 DEFAULT_TURN_DEG = 0.5
 
 # The kinds of tolerance, as each lens's are named (``ElementTolerances``), and the errors of

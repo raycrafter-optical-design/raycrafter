@@ -55,7 +55,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
   A cylindrical or rectangular lens (#402) also has `turn_deg`: turned about its own axis after
   its placing (`misalign`: `rotation_xy(tilt) @ own_turn @ rotation_z(turn)`), default
-  `c.tolerance_set.DEFAULT_TURN_DEG` (an assumption), 0 and no term for a round lens; the
+  `c.tolerance_set.DEFAULT_TURN_DEG` (0.5 deg, log 261220), 0 and no term for a round lens; the
   report's Turn column only when some lens has one; a file without it reads as the default
   (`OPTIONAL_ELEMENT_FILE_KEYS`, and an `included` of every older kind gains it). Checked
   against Zemax: evaluation `cylinder_crossed_pair` `perturbed`.
