@@ -138,6 +138,7 @@ from raycrafter.core.zmx_import_fields import (
 from raycrafter.core.zmx_import_lenses import (
     has_rectangle,
     imported_lens,
+    own_rectangle_mm,
     paraxial_lens_from_file,
 )
 from raycrafter.core.zmx_import_object import has_finite_object
@@ -686,8 +687,8 @@ def _lenses_from_surfaces(
         afresh."""
         nonlocal unmatched_count
         cylindrical = any(surface.is_cylinder for surface in current_surfaces)
-        # A cylindrical or rectangular lens (#416) is kept as the file gives it, never matched
-        # to a catalogue part (that would need its turn and rectangle too, #365) or a window.
+        # A cylindrical or rectangular lens (#416) is matched to a catalogue part with its
+        # rectangle and turn (#476), never to a window.
         shaped = cylindrical or has_rectangle(current_apertures)
         rotation_deg = 0.0
         if cylindrical:
@@ -702,8 +703,14 @@ def _lenses_from_surfaces(
         if medium_after == AIR:  # one in a medium behind the lens stays a note
             _take_face_obscuration(grouping, surface_extras, current_numbers[-1], file_numbers, 1)
         extras = [surface_extras[number] for number in current_numbers]
-        if not shaped:
-            matched = match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
+        matched = match_catalogue(
+            current_surfaces,
+            current_apertures,
+            lens_front_z,
+            catalog,
+            own_rectangle_mm(current_apertures, rotation_deg),
+            rotation_deg,
+        )
         if matched is None and not shaped:
             matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)
         if matched is None:

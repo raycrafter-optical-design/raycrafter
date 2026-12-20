@@ -216,8 +216,9 @@ def test_a_round_lens_in_a_zmx_file_is_not_taken_for_a_catalogue_cylinder(catalo
         LensSurface(surface.radius, surface.thickness_after, surface.material_after)
         for surface in cylinder_surfaces
     ]
-    assert match_catalogue(spherical, [None, None], 0.0, catalog) is None
-    matched = match_catalogue(cylinder_surfaces, [None, None], 0.0, catalog)
+    rectangle_mm = catalog.find(PLANO_CONVEX).rectangle_mm
+    assert match_catalogue(spherical, [None, None], 0.0, catalog, rectangle_mm) is None
+    matched = match_catalogue(cylinder_surfaces, [None, None], 0.0, catalog, rectangle_mm)
     assert matched is not None and matched.surfaces[0].is_cylinder
 
 
@@ -237,6 +238,22 @@ def test_a_catalogue_cylinder_reads_back_from_its_zmx_file(tmp_path, catalog, ro
     spots = trace_spot(state), trace_spot(loaded)
     np.testing.assert_allclose(spots[1].position_x, spots[0].position_x, atol=1e-9)
     np.testing.assert_allclose(spots[1].position_y, spots[0].position_y, atol=1e-9)
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+@pytest.mark.parametrize("part_number", [PLANO_CONVEX, CYLINDRICAL_ACHROMAT])
+def test_a_catalogue_cylinder_in_a_zmx_file_is_its_part(
+    tmp_path, catalog, part_number, rotation_deg
+):
+    """#476: read with the catalogue, it comes back as the part, with its rectangle and turn
+    (or as its uncoated twin, as a round lens does: the file holds no coating)."""
+    state = bench_with(catalog.find(part_number), rotation_deg=rotation_deg)
+    path = tmp_path / "cylinder.zmx"
+    zmx_export.save_zmx(state, str(path))
+    (lens,) = load_zmx(str(path), catalog).state.lenses
+    (original,) = state.lenses
+    assert part_number.startswith(lens.part_number) and lens.rotation_deg == rotation_deg
+    assert lens.rectangle_mm == original.rectangle_mm and lens.flipped == original.flipped
 
 
 def test_a_catalogue_cylinder_is_saved_and_read_back(catalog):

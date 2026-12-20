@@ -66,7 +66,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_catalogue` (split from `zmx_import`, #380): glasses (`material_name`: air, own
   material, model glass, or a catalogue glass via `read_catalogues`/`catalogue_glass_name`, #213,
   #358) and catalogue lens matching (`match_catalogue`: curvature key, then prescription and
-  apertures, either orientation; tolerances `RADIUS_TOLERANCE` etc.).
+  apertures, either orientation; a rectangular lens by its rectangle instead of its apertures,
+  turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.).
 - `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
   `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on

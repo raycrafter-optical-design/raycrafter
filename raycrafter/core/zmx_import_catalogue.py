@@ -167,28 +167,36 @@ def match_catalogue(
     apertures: list[ClearAperture | None],
     front_z: float,
     catalog: LensCatalog,
+    rectangle_mm: tuple[float, float] | None = None,
+    rotation_deg: float = 0.0,
 ) -> PlacedLens | None:
     """The catalogue lens with this prescription, in either orientation, or None.
 
     Only entries with the same curvatures (read cheaply from their ZMX text) are parsed and
     compared in full, since parsing every entry with Optiland would take seconds. The clear
-    apertures must match too, surface by surface, where the file gives them.
+    apertures must match too, surface by surface, where the file gives them. A rectangular
+    lens (``rectangle_mm``, its width and height in its own x and y) matches an entry with that
+    rectangle instead, and a cylinder only a cylinder (``_same_prescription``); the match is
+    turned by ``rotation_deg`` as the file's lens is (#476).
     """
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
     for part_number, entry in catalog.items():
         if not entry.zmx_text:
             continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
+        if not _same_rectangle(entry.rectangle_mm, rectangle_mm):
+            continue
         if _catalogue_curvature_key(entry.zmx_text) != curvature_key:
             continue
         widest_mm = entry.semi_aperture + SEMI_APERTURE_TOLERANCE_MM
-        if any(aperture > widest_mm for aperture in known_apertures):
+        if rectangle_mm is None and any(aperture > widest_mm for aperture in known_apertures):
             continue  # no surface of the entry is this wide: not worth parsing it
         catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
         for flipped in (False, True):
             oriented = flipped_prescription(catalogue_surfaces) if flipped else catalogue_surfaces
-            if _same_prescription(oriented, surfaces) and _same_apertures(
-                oriented, apertures, entry.semi_aperture
+            if _same_prescription(oriented, surfaces) and (
+                rectangle_mm is not None
+                or _same_apertures(oriented, apertures, entry.semi_aperture)
             ):
                 return PlacedLens(
                     part_number=part_number,
@@ -199,8 +207,22 @@ def match_catalogue(
                     is_negative=entry.is_negative,
                     vendor=entry.vendor,
                     mount_type=entry.mount_type,
+                    rectangle_mm=entry.rectangle_mm,
+                    rotation_deg=rotation_deg,
                 )
     return None
+
+
+def _same_rectangle(
+    entry_mm: tuple[float, float] | None, found_mm: tuple[float, float] | None
+) -> bool:
+    """True if both are round (None), or both rectangles of the same width and height."""
+    if entry_mm is None or found_mm is None:
+        return entry_mm is None and found_mm is None
+    return all(
+        abs(entry - found) <= 2.0 * SEMI_APERTURE_TOLERANCE_MM
+        for entry, found in zip(entry_mm, found_mm)
+    )
 
 
 def _same_apertures(

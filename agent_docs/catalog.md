@@ -142,9 +142,10 @@ files.md Rules).
 - Cylinders (#365, log 261220): Thorlabs' and Edmund's are offered under `CYLINDRICAL_LENSES`,
   Thorlabs' cylindrical achromats (ACY) too, not under Achromats. A catalogue lens is placed at a
   turn of 0 (power in y); `c.replacement.replace_lens` gives a cylindrical or rectangular
-  replacement the old lens's turn. An imported ZMX lens is never matched to a catalogue cylinder
-  unless its faces are cylinders too (`c.zmx_import_catalogue`), and the import matches no
-  cylinder or rectangle to the catalogue at all (it keeps the file's lens).
+  replacement the old lens's turn. An imported ZMX lens is matched to a catalogue cylinder only
+  if its faces are cylinders too, and a rectangular one only to an entry of its rectangle (in
+  its own x, y); the match takes the file's turn (`c.zmx_import_catalogue`, #476). The file
+  holds no coating, so a coated part may come back as its uncoated twin (as round lenses do).
 - Edmund records left out by name (`exclusion_reason`): inked twins, relay lenses, the
   categories not mapped ("Other": what lens-vault could not classify) and the
   aspheres whose file has a wrong thickness (`WRONG_THICKNESS_PARTS`). Balls and half-balls are
