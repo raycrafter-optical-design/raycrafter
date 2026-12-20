@@ -517,3 +517,11 @@ placing (a selected one's stay on the bar). Window (W) and Immersion (I) are but
 Aperture. Saved assemblies are listed under a heading in the custom lens drawer (Rob, 261220).
 W: the singlet designer (behind My parts > New…) could not be found. A separate Assemblies tool
 was floated by Rob as of doubtful use; not built.
+
+### 261220 The parts drawers share one layout
+D: the custom parts drawer is laid out as the cage cube drawer is, from shared code
+(`drawer_page`): title row, the saved parts in a narrow list on the left, the form on the right
+at its natural width, the drawer as wide as that (no wider). Name and Save part end each form.
+Two drawers and two tools stay. Rob's decision.
+W: the stacked layout (a fixed-height list over the form) scrolled the lens form for a few
+pixels and left the mirror's and objective's drawers mostly empty.

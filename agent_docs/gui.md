@@ -375,13 +375,19 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   user part (shows the reason if refused), which is then chosen and follows the pointer like
   any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
   makes a cylinder (#365).
+- `drawer_page`: `DrawerPage`, the layout both parts drawers share (Rob 261220): a printed
+  title with a note at its right (what is chosen), a fixed-width list in the lens list's look
+  (`add_heading`, `add_row`, `add_note`, `chosen_item`, `choose`; rows keep their item in
+  `ITEM_ROLE`) with `list_column` for buttons under it, and `content` on the right.
+  `g.optomech_browser` and `custom_parts_panel` are both `DrawerPage`s.
 - `custom_parts_panel` (#368, Rob 261220): `CustomPartsPanel`, the drawer of the Custom
-  button's tools (held by a second `CatalogueDrawer`, `MW.custom_drawer`, opened by
-  `MW.show_in_bottom_right`): the saved parts of the tool's kind (`show_kind`: lenses with saved
-  assemblies under their own heading, or mirrors), Rename and a red cross, then the kind's
-  design form; `grid_form` lays a form out two pairs to a row so it fits the drawer's height.
-  The objective has no list, only its settings (`OBJECTIVE`). `width_changed` -> the drawer's
-  `refit`, so an open drawer widens to a wider form. `mirror_form`: `MirrorForm`, the
+  button's tools (held by a second `CatalogueDrawer`, `MW.custom_drawer`, share 0: as wide as
+  its content, opened by `MW.show_in_bottom_right`): the saved parts of the tool's kind in the
+  list (`show_kind`: lenses with saved assemblies under their own heading, or mirrors), Rename
+  and a red cross under it, and the kind's design form on the right at its natural width,
+  scrolling only on a short screen; `grid_form` lays a form out two pairs to a row, Name and
+  `save_row` (Save part, at the right) last. The objective has no list, only its settings
+  (`OBJECTIVE`). `width_changed` -> the drawer's `refit`, so an open drawer fits each form. `mirror_form`: `MirrorForm`, the
   custom mirror's form (`c.mirror_design`; K, angle and Collimates enabled only for their face;
   "RFL =" for an OAP).
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts

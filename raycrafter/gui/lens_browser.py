@@ -819,7 +819,8 @@ class CatalogueDrawer(QWidget):
         self, workspace: QWidget, modes: QWidget, browser: QWidget, share: float = DRAWER_SHARE
     ) -> None:
         super().__init__(workspace.window())
-        self.share = share  # of the analysis width
+        # Of the analysis width; never narrower than the content needs, so 0 fits the content.
+        self.share = share
         self.workspace = workspace
         self.modes = modes
         self.browser = browser

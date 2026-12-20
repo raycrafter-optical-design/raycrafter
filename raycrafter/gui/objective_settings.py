@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.objective import AplanaticObjective, FieldLimitType
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
-from raycrafter.gui.custom_parts_panel import grid_form
+from raycrafter.gui.custom_parts_panel import QWIDGETSIZE_MAX, grid_form
 
 NUMBER_BOX_WIDTH_PX = 70
 SIZE_BOX_WIDTH_PX = 108  # holds "1000.00 mm", with room for Linux's wider serif
@@ -158,6 +158,9 @@ class ObjectiveSettings(QWidget):
         self.limits_button.clicked.connect(self.ask_limits)
 
         if in_drawer:  # the Objective tool's, in the custom parts drawer (#368)
+            # A drawer's button, as tall as its others (the bar's slim height clips its text).
+            self.limits_button.setMinimumHeight(0)
+            self.limits_button.setMaximumHeight(QWIDGETSIZE_MAX)
             grid_form(
                 self,
                 [

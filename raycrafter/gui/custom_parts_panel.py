@@ -1,12 +1,13 @@
 """The custom parts drawer: the user's saved parts, and the form that designs a new one (#368).
 
 It slides over the left of Analysis, as the lens catalogue does (``lens_browser.
-CatalogueDrawer``), while a tool of the Custom button is on. At the top, the saved parts of
-the tool's kind (``show_kind``): custom lenses, with any saved assemblies under their own
-heading, or custom mirrors. Choosing one makes its ghost follow the pointer; Rename and the
-red cross act on the one chosen. Below, the form that designs a new part of that kind, saved
-into the list. For the datasheet objective there is no list, only its settings
-(``objective_settings``). This module only displays; ``custom_part_actions`` does the work.
+CatalogueDrawer``), while a tool of the Custom button is on, and is laid out as the cage cube
+drawer is (``drawer_page``): the saved parts of the tool's kind (``show_kind``) in a list on
+the left, custom lenses with any saved assemblies under their own heading, or custom mirrors,
+with Rename and the red cross under it; on the right the form that designs a new part of that
+kind, saved into the list. Choosing a part makes its ghost follow the pointer. For the
+datasheet objective there is no list, only its settings (``objective_settings``). The drawer
+is as wide as what it shows. This module only displays; ``custom_part_actions`` does the work.
 """
 
 from __future__ import annotations
@@ -18,28 +19,29 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from raycrafter.gui.drawer_page import ITEM_ROLE, DrawerPage
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import delete_icon
 
 LENS, MIRROR, OBJECTIVE = "lens", "mirror", "objective"  # what the drawer shows
-LIST_TITLES = {LENS: "Custom lenses", MIRROR: "Custom mirrors"}  # an objective has no list
-FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror", OBJECTIVE: "Datasheet objective"}
+TITLES = {LENS: "Custom lenses", MIRROR: "Custom mirrors", OBJECTIVE: "Datasheet objective"}
+LIST_HEADERS = {LENS: "Saved", MIRROR: "Saved"}  # an objective has no list
+FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror"}  # the objective's title says it
 NO_PARTS = {LENS: "No custom lenses yet", MIRROR: "No custom mirrors yet"}
 ASSEMBLIES_HEADING = "Assemblies"
-LIST_HEIGHT_PX = 84  # about four parts: the form below needs the room more
+LIST_WIDTH_PX = 190  # a part's label, e.g. "N-BK7 f=55 Ø52.4 equi (17.8 mm)", may be elided
+FORM_TITLE_PX = 14
 DELETE_BUTTON_PX = 22
 QWIDGETSIZE_MAX = (1 << 24) - 1  # Qt's largest widget size: no maximum set
 
 
-class CustomPartsPanel(QWidget):
+class CustomPartsPanel(DrawerPage):
     """The saved parts of one kind and the form that designs a new one.
 
     Parameters
@@ -63,14 +65,11 @@ class CustomPartsPanel(QWidget):
     width_changed = pyqtSignal()
 
     def __init__(self, forms: dict[str, QWidget]) -> None:
-        super().__init__()
+        super().__init__(TITLES[LENS], LIST_HEADERS[LENS], LIST_WIDTH_PX)
         self.kind = LENS
         self.forms = forms
-
-        self.list_title = section_label(LIST_TITLES[LENS])
-        self.part_list = QListWidget()
-        self.part_list.setFixedHeight(LIST_HEIGHT_PX)
         self.part_list.currentItemChanged.connect(lambda _now, _before: self._emit_chosen())
+
         self.rename_button = QPushButton("Rename…")
         self.rename_button.setToolTip("Rename the chosen part")
         self.rename_button.clicked.connect(lambda _checked: self._request(self.rename_requested))
@@ -84,16 +83,20 @@ class CustomPartsPanel(QWidget):
         buttons.addWidget(self.rename_button)
         buttons.addStretch(1)
         buttons.addWidget(self.delete_button)
+        self.list_column.addLayout(buttons)
 
-        self.form_title = section_label(FORM_TITLES[LENS])
-        # The forms, one shown at a time; hidden ones take no room, so a short form never
-        # scrolls (a QStackedWidget is as tall as its tallest page).
+        # The forms, one shown at a time, at the top; hidden ones take no room. They scroll
+        # (up and down only) only on a screen too short for them.
+        self.form_title = section_label(FORM_TITLES[LENS], FORM_TITLE_PX)
         self.form_holder = QWidget()
         holder_layout = QVBoxLayout(self.form_holder)
         holder_layout.setContentsMargins(0, 0, 0, 0)
+        holder_layout.setSpacing(6)
+        holder_layout.addWidget(self.form_title)
         for form in forms.values():
             holder_layout.addWidget(form)
-        self.form_scroll = form_scroll = QScrollArea()  # the form keeps its size on a small screen
+        holder_layout.addStretch(1)
+        self.form_scroll = form_scroll = QScrollArea()
         form_scroll.setWidget(self.form_holder)
         form_scroll.setWidgetResizable(True)
         form_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -101,32 +104,27 @@ class CustomPartsPanel(QWidget):
         form_scroll.setStyleSheet(
             "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
         )
-
-        # The saved parts: the objective's drawer has none.
-        self.list_section = QWidget()
-        list_layout = QVBoxLayout(self.list_section)
-        list_layout.setContentsMargins(0, 0, 0, 0)
-        list_layout.addWidget(self.list_title)
-        list_layout.addWidget(self.part_list)
-        list_layout.addLayout(buttons)
-
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.list_section)
-        layout.addWidget(self.form_title)
-        layout.addWidget(form_scroll, 1)
+        self.content.addWidget(form_scroll, stretch=1)
 
     def show_kind(self, kind: str) -> None:
         """Show the saved parts and the form of this kind (``LENS`` or ``MIRROR``), or the
         objective's settings alone (``OBJECTIVE``)."""
         self.kind = kind
-        self.list_section.setVisible(kind in LIST_TITLES)
-        self.list_title.setText(LIST_TITLES.get(kind, ""))
-        self.form_title.setText(FORM_TITLES[kind])
+        self.title_label.setText(TITLES[kind])
+        self.list_section.setVisible(kind in LIST_HEADERS)
+        self.part_list.setHeaderLabels([LIST_HEADERS.get(kind, "")])
+        self.form_title.setVisible(kind in FORM_TITLES)
+        self.form_title.setText(FORM_TITLES.get(kind, ""))
         for form_kind, form in self.forms.items():
             form.setVisible(form_kind == kind)
-        # The drawer is never narrower than the form (it scrolls only up and down).
+        self.note_label.setText((self.chosen_part() or "") if kind in LIST_HEADERS else "")
+        # The drawer is as wide as the list and the form at its natural width, so that no box
+        # is squeezed (the form scrolls only up and down, on a short screen).
         scroll_bar_px = self.form_scroll.verticalScrollBar().sizeHint().width()
-        self.form_scroll.setMinimumWidth(self.forms[kind].minimumSizeHint().width() + scroll_bar_px)
+        self.form_scroll.setMinimumWidth(self.forms[kind].sizeHint().width() + scroll_bar_px)
+        layout = self.layout()
+        if layout is not None:
+            layout.activate()  # the new size now, for the drawer to fit
         self.width_changed.emit()
 
     def shown_form(self) -> QWidget:
@@ -146,48 +144,33 @@ class CustomPartsPanel(QWidget):
         """
         previous_name = chosen_name or self.chosen_part()
         self.part_list.blockSignals(True)
-        self.part_list.clear()
+        self.clear_list()
         for label, name in part_labels:
-            self._add_row(label, name)
+            self.add_row(label, name, tooltip=name)
         if not part_labels:
-            self._add_note(NO_PARTS[self.kind])
+            self.add_note(NO_PARTS[self.kind])
         if assembly_labels:
-            self._add_note(ASSEMBLIES_HEADING, heading=True)
+            self.add_heading(ASSEMBLIES_HEADING)
             for label, name in assembly_labels:
-                self._add_row(label, name)
-        rows = [self.part_list.item(row) for row in range(self.part_list.count())]
-        named = [item for item in rows if item.data(Qt.ItemDataRole.UserRole) is not None]
+                self.add_row(label, name, tooltip=name)
+        named = [row for row in self.rows() if row.data(0, ITEM_ROLE) is not None]
         chosen = next(
-            (item for item in named if item.data(Qt.ItemDataRole.UserRole) == previous_name),
+            (row for row in named if row.data(0, ITEM_ROLE) == previous_name),
             named[0] if named else None,
         )
         self.part_list.setCurrentItem(chosen)
         self.part_list.blockSignals(False)
+        self.note_label.setText(self.chosen_part() or "")
         for button in (self.rename_button, self.delete_button):
             button.setEnabled(bool(named))
 
     def chosen_part(self) -> str | None:
         """The name of the part chosen in the list, or None if none is."""
-        item = self.part_list.currentItem()
-        return None if item is None else item.data(Qt.ItemDataRole.UserRole)
-
-    def _add_row(self, label: str, name: str) -> None:
-        item = QListWidgetItem(label)
-        item.setData(Qt.ItemDataRole.UserRole, name)
-        item.setToolTip(name)
-        self.part_list.addItem(item)
-
-    def _add_note(self, text: str, heading: bool = False) -> None:
-        """A row that cannot be chosen: a heading, or the note that there are no parts."""
-        item = QListWidgetItem(text)
-        item.setFlags(Qt.ItemFlag.NoItemFlags)
-        if heading:
-            font = item.font()
-            font.setBold(True)
-            item.setFont(font)
-        self.part_list.addItem(item)
+        row = self.part_list.currentItem()
+        return None if row is None else row.data(0, ITEM_ROLE)
 
     def _emit_chosen(self) -> None:
+        self.note_label.setText(self.chosen_part() or "")
         self.part_chosen.emit(self.chosen_part())
 
     def _request(self, signal) -> None:
@@ -218,3 +201,13 @@ def grid_form(parent: QWidget, rows: list[list[tuple[str | QLabel, QWidget]]]) -
             layout.addWidget(widget, row, 2 * column + 1, 1, span, alignment)
     layout.setRowStretch(len(rows), 1)
     return layout
+
+
+def save_row(button: QPushButton) -> QWidget:
+    """A form's last row: its "Save part" button at the right, as wide as its text."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 4, 0, 0)
+    layout.addStretch(1)
+    layout.addWidget(button)
+    return row

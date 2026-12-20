@@ -1,6 +1,7 @@
 """GUI tests: the custom parts drawer of the Custom button (#368): its glass singlet form, a
 singlet designed there, saved, chosen and placed, and the same for a custom mirror."""
 
+import pytest
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from raycrafter.core.mirror_design import OFF_AXIS, PARABOLA, MirrorSpec
@@ -91,7 +92,7 @@ def test_a_mirror_is_made_in_the_drawer_listed_apart_from_the_lenses_and_placed(
     assert window.tools.tool == Tool.ADD_CUSTOM_MIRROR
     panel = window.custom_parts_panel
     form = window.mirror_form
-    assert panel.list_title.text() == "Custom mirrors" and panel.chosen_part() is None
+    assert panel.title_label.text() == "Custom mirrors" and panel.chosen_part() is None
     assert panel.shown_form() is form and form.isVisible()
     assert not window.singlet_form.isVisible()
 
@@ -122,7 +123,7 @@ def test_a_mirror_is_made_in_the_drawer_listed_apart_from_the_lenses_and_placed(
     # Back with the lens tool, the lens is listed and the mirror is not.
     palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     assert panel.chosen_part() == "N-BK7 f=50 Ø12.7 best form"
-    rows = [panel.part_list.item(row).text() for row in range(panel.part_list.count())]
+    rows = [row.text(0) for row in panel.rows()]
     assert not any(name in row for row in rows)
     window.close()
 
@@ -143,6 +144,44 @@ def test_each_form_fits_the_drawer_of_a_small_window(application, tmp_path):
         viewport_px = panel.form_scroll.viewport().width()
         assert panel.shown_form().minimumSizeHint().width() <= viewport_px, tool
         assert drawer.geometry().right() < window.width()
+    window.close()
+
+
+@pytest.mark.parametrize("size", [(NARROW_SCREEN_PX, 800), (1440, 900)])
+def test_the_drawer_fits_its_content_without_scrolling_or_squeezing(application, tmp_path, size):
+    """As wide as its list and form need, no wider; the form at its natural width; and on a
+    usual screen no scroll bar."""
+    window = MainWindow(act508_model())
+    window.model.parts_folder = tmp_path
+    window.resize(*size)
+    window.show()
+    panel = window.custom_parts_panel
+    drawer = window.custom_drawer
+    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_OBJECTIVE):
+        window.tool_palette.tool_actions[tool].trigger()
+        drawer.slide.stop()
+        drawer.slide.setCurrentTime(drawer.slide.duration())  # fully in
+        application.processEvents()
+        assert panel.width() == panel.minimumSizeHint().width(), tool  # no room to spare
+        assert panel.shown_form().width() >= panel.shown_form().sizeHint().width(), tool
+        assert not panel.form_scroll.verticalScrollBar().isVisible(), tool
+    window.close()
+
+
+def test_the_drawer_narrows_when_a_narrower_form_is_shown_in_it(application, tmp_path):
+    window = MainWindow(act508_model())
+    window.model.parts_folder = tmp_path
+    window.resize(1440, 900)
+    window.show()
+    panel = window.custom_parts_panel
+    widths = {}
+    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_OBJECTIVE):
+        window.tool_palette.tool_actions[tool].trigger()
+        window.custom_drawer.slide.stop()
+        window.custom_drawer.slide.setCurrentTime(window.custom_drawer.slide.duration())
+        application.processEvents()
+        widths[tool] = panel.width()
+    assert widths[Tool.ADD_OBJECTIVE] < widths[Tool.ADD_CUSTOM_LENS] / 2  # no list, short form
     window.close()
 
 

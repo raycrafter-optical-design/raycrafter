@@ -31,14 +31,9 @@ from PyQt6.QtGui import (
     QResizeEvent,
 )
 from PyQt6.QtWidgets import (
-    QAbstractItemView,
     QHBoxLayout,
-    QLabel,
     QSizePolicy,
     QToolButton,
-    QTreeWidget,
-    QTreeWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -57,12 +52,12 @@ from raycrafter.core.cage_cubes import (
     ROLLS,
 )
 from raycrafter.gui.bar_controls import drop_down, group, number_box
+from raycrafter.gui.drawer_page import DrawerPage
 from raycrafter.gui.lens_shapes import engraving_brush
-from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX, section_label, serif_family
+from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX, serif_family
 from raycrafter.gui.tool_icons import turn_about_beam_icon, turn_about_vertical_icon
 from raycrafter.optomech import DESCRIPTIONS, load_part, part_numbers
 
-PART_ROLE = Qt.ItemDataRole.UserRole  # where a part row keeps its part number
 DRAWER_SHARE = 0.66  # of the analysis width: the list and two pictures side by side
 PICTURE_MIN_PX = 150  # each picture is square, at least this big
 HOLDS_COMBO_WIDTH_PX = 168  # room for "Dichroic, transmitted", with Linux's wider serif
@@ -352,7 +347,7 @@ class CutPicture(_PaperPicture):
         painter.drawLine(QPointF(*start), QPointF(*end))
 
 
-class OptomechBrowser(QWidget):
+class OptomechBrowser(DrawerPage):
     """Choose a cage cube to place: its part, what it holds, and how it is turned.
 
     Signals
@@ -364,7 +359,7 @@ class OptomechBrowser(QWidget):
     cube_chosen = pyqtSignal(object)
 
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__("Cage cubes", "Cube", LIST_WIDTH_PX)
         self.entry_face = "-x"
         self.roll = 1  # turned so that a fold turns the light up, in the side view's plane
         self.quiet = False  # True while showing a placed cube's inputs: no cube_chosen
@@ -377,27 +372,13 @@ class OptomechBrowser(QWidget):
         self.select_part(DEFAULT_PART)
 
     def _build_widgets(self) -> None:
-        self.tree = QTreeWidget()
-        self.tree.setObjectName("lensTree")  # the lens list's look
-        self.tree.setColumnCount(1)
-        self.tree.setHeaderLabels(["Cube"])
-        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.tree.setRootIsDecorated(False)
-        self.tree.setFixedWidth(LIST_WIDTH_PX)
         cages: dict[str, list[str]] = {}
         for part_number in part_numbers():
             cages.setdefault(load_part(part_number).cage, []).append(part_number)
         for cage in sorted(cages, key=lambda name: float(name.split()[0])):
-            heading = QTreeWidgetItem([cage])
-            heading.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            font = heading.font(0)
-            font.setBold(True)
-            heading.setFont(0, font)
-            self.tree.addTopLevelItem(heading)
+            self.add_heading(cage)
             for part_number in cages[cage]:
-                row = QTreeWidgetItem([part_number])
-                row.setData(0, PART_ROLE, part_number)
-                self.tree.addTopLevelItem(row)
+                self.add_row(part_number, part_number)
 
         self.cube_picture = CubePicture()
         self.cut_picture = CutPicture()
@@ -430,26 +411,8 @@ class OptomechBrowser(QWidget):
         controls.addWidget(self.turn_vertical)
         controls.addWidget(self.turn_beam)
 
-        right = QVBoxLayout()
-        right.setSpacing(8)
-        right.addLayout(pictures, stretch=1)
-        right.addLayout(controls)
-        body = QHBoxLayout()
-        body.setSpacing(10)
-        body.addWidget(self.tree)
-        body.addLayout(right, stretch=1)
-        heading = QHBoxLayout()
-        heading.setContentsMargins(8, 0, 10, 0)
-        heading.addWidget(section_label("Cage cubes"))
-        heading.addStretch()
-        self.description_label = QLabel()
-        self.description_label.setObjectName("panelValue")
-        heading.addWidget(self.description_label)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 10)
-        layout.setSpacing(6)
-        layout.addLayout(heading)
-        layout.addLayout(body, stretch=1)
+        self.content.addLayout(pictures, stretch=1)
+        self.content.addLayout(controls)
 
     @staticmethod
     def _medallion(icon, tooltip: str) -> QToolButton:
@@ -462,7 +425,7 @@ class OptomechBrowser(QWidget):
         return button
 
     def _connect_signals(self) -> None:
-        self.tree.itemSelectionChanged.connect(self._on_part_changed)
+        self.part_list.itemSelectionChanged.connect(self._on_part_changed)
         self.holds.currentIndexChanged.connect(self._on_insert_changed)
         self.thickness.valueChanged.connect(self._changed)
         self.turn_beam.clicked.connect(lambda: self._turn("beam"))
@@ -473,8 +436,7 @@ class OptomechBrowser(QWidget):
     @property
     def part_number(self) -> str | None:
         """The chosen cube's part number, or None while none is chosen."""
-        items = self.tree.selectedItems()
-        return items[0].data(0, PART_ROLE) if items else None
+        return self.chosen_item()
 
     @property
     def insert(self) -> str:
@@ -483,11 +445,7 @@ class OptomechBrowser(QWidget):
 
     def select_part(self, part_number: str) -> None:
         """Choose a cube in the list."""
-        for index in range(self.tree.topLevelItemCount()):
-            row = self.tree.topLevelItem(index)
-            if row is not None and row.data(0, PART_ROLE) == part_number:
-                self.tree.setCurrentItem(row)
-                return
+        self.choose(part_number)
 
     def inputs(self) -> dict | None:
         """The chosen cube's inputs for ``cage_cubes.KIND``; None while none is chosen."""
@@ -577,6 +535,6 @@ class OptomechBrowser(QWidget):
                 cage_cubes.turned(part_number, insert, self.entry_face, self.roll, "vertical")
                 != (self.entry_face, self.roll)
             )
-            self.description_label.setText(f"{part_number}: {DESCRIPTIONS.get(part_number, '')}")
+            self.note_label.setText(f"{part_number}: {DESCRIPTIONS.get(part_number, '')}")
         if not self.quiet:
             self.cube_chosen.emit(inputs)

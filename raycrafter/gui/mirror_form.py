@@ -28,7 +28,7 @@ from raycrafter.core.mirror_design import (
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
 from raycrafter.core.state import PlacedMirror
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.custom_parts_panel import grid_form
+from raycrafter.gui.custom_parts_panel import grid_form, save_row
 
 DEFAULT_FOCAL_LENGTH_MM = 100.0
 DEFAULT_DIAMETER_MM = 25.4
@@ -83,11 +83,12 @@ class MirrorForm(QWidget):
         grid_form(
             self,
             [
-                [("Name", self.name_box), ("", self.save_button)],
                 [(self.focal_length_label, self.focal_length_box), ("⌀ =", self.diameter_box)],
                 [("Face", self.face_box), ("K =", self.conic_box)],
                 [("Angle", self.angle_box), ("", self.collimates_box)],
                 [("", self.result_label)],
+                [("Name", self.name_box)],
+                [("", save_row(self.save_button))],
             ],
         )
         for box in (self.focal_length_box, self.diameter_box, self.conic_box, self.angle_box):

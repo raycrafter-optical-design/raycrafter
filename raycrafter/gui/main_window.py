@@ -662,7 +662,10 @@ class MainWindow(QMainWindow):
         self.optomech_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.optomech_browser, OPTOMECH_DRAWER_SHARE
         )
-        self.custom_drawer = CatalogueDrawer(central, self.mode_buttons, self.custom_parts_panel)
+        # As wide as its list and form need (share 0), not a share of the analysis width.
+        self.custom_drawer = CatalogueDrawer(
+            central, self.mode_buttons, self.custom_parts_panel, share=0.0
+        )
         self.custom_parts_panel.width_changed.connect(self.custom_drawer.refit)
 
     def _build_menus(self) -> None:

@@ -42,7 +42,7 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   its entry leg), `r.ray_diagram_figures.draw_cube_cut`, `r.report_linked.cube_row_values`
   (one table row per cube), `r.viewer_3d` layer "Mounts".
 - `g.optomech_browser`: `OptomechBrowser` (in its own `CatalogueDrawer`, share
-  `DRAWER_SHARE`): part list by cage, `CubePicture` (3D) and `CutPicture` (the side view's
+  `DRAWER_SHARE`; a `g.drawer_page.DrawerPage`): part list by cage, `CubePicture` (3D) and `CutPicture` (the side view's
   cut), "holds" drop-down, thickness (room kept), turn medallions; emits `cube_chosen(inputs)`,
   which `ToolActions.on_cube_chosen` makes the ghost of (tool `ADD_CAGE_CUBE`, C) or, with Move
   and a cube selected, hands to `InstrumentActions.change_selected_cube` (thickness steps
@@ -104,7 +104,7 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   refusals never suggest Detach.
 - ZMX files leave the sections out (`without_sections`; their outlines are no Zemax aperture);
   STEP files leave cube bodies out, as planned (mounts come from the vendor's file in CAD;
-  log `cad`). Both say so.
+  the CAD decision log). Both say so.
 
 ## Log
 In `log/optomech.md`.

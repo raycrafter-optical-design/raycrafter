@@ -36,7 +36,7 @@ from raycrafter.core.singlet_design import (
     design_singlet,
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.custom_parts_panel import grid_form
+from raycrafter.gui.custom_parts_panel import grid_form, save_row
 
 AUTO = "Auto"  # what a thickness box shows at 0: set by the rule
 ROUND = "Round"  # what the width box shows at 0: a round lens
@@ -110,7 +110,6 @@ class SingletForm(QWidget):
         grid_form(
             self,
             [
-                [("Name", self.name_box), ("", self.save_button)],
                 [("f =", self.focal_length_box), ("⌀ =", self.diameter_box)],
                 [("Width", self.width_box), ("", self.cylinder_box)],
                 [("Glass", self.glass_box), ("λ =", self.wavelength_box)],
@@ -118,6 +117,8 @@ class SingletForm(QWidget):
                 [("Asphere", self.asphere_box)],
                 [("Min. t", self.min_thickness_box), ("Centre t", self.centre_thickness_box)],
                 [("", self.result_label)],
+                [("Name", self.name_box)],
+                [("", save_row(self.save_button))],
             ],
         )
 
@@ -134,13 +135,15 @@ class SingletForm(QWidget):
         for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
             drop_down.currentIndexChanged.connect(self.update_design)
         self.cylinder_box.toggled.connect(self.update_design)
-        # The drop-downs are no wider than their box, not their longest entry ("Best form
-        # (object at infinity)"), so the form fits the drawer of a small window.
-        for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
+        # The glass and asphere drop-downs are no wider than their box, not their longest
+        # entry, so the form fits the drawer of a small window; the shape's shows its whole
+        # text ("Best form (object at infinity)"), which the drawer has room for.
+        for drop_down in (self.glass_box, self.asphere_box):
             drop_down.setSizeAdjustPolicy(
                 CurrentFirstComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
             )
             drop_down.setMinimumContentsLength(DROP_DOWN_MIN_CHARACTERS)
+        self.shape_box.setSizeAdjustPolicy(CurrentFirstComboBox.SizeAdjustPolicy.AdjustToContents)
         self.update_design()
 
     def spec(self) -> SingletSpec:

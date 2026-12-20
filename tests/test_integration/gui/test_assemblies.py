@@ -82,7 +82,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_custom_drawer(
     window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     panel = window.custom_parts_panel
     assert not window.custom_drawer.isHidden()
-    rows = [panel.part_list.item(row).text() for row in range(panel.part_list.count())]
+    rows = [row.text(0) for row in panel.rows()]
     assert rows[:2] == ["No custom lenses yet", "Assemblies"] and len(rows) == 4
     assert panel.chosen_part() == "first"
 
