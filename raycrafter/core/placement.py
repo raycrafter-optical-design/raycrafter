@@ -544,6 +544,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     _refuse_scanner_if_not_allowed(state, [new_element])
     _append_element(state, new_element)
     scanners.sync_fields(state)
+    _fit_beams_to_scanners(state, [new_element])
 
 
 def _refuse_scanner_if_not_allowed(state: OpticalState, new_elements: list[AnyElement]) -> None:
@@ -723,11 +724,21 @@ def insert_elements(
     assembly_name: str | None = None,
 ) -> list[int]:
     """As ``_insert_elements``, then make the fields of a scanning mirror among them
-    (``scanners.sync_fields``)."""
+    (``scanners.sync_fields``) and, for a catalogue scanner, the beams as wide as it is rated for
+    (``scanner_parts.fit_beams_to_scanners``)."""
     _refuse_scanner_if_not_allowed(state, new_elements)
     new_indices = _insert_elements(state, new_elements, max_image_z, assembly_name)
     scanners.sync_fields(state)
+    _fit_beams_to_scanners(state, new_elements)
     return new_indices
+
+
+def _fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -> None:
+    """Make the beams as wide as the catalogue scanners among the new elements are rated for
+    (``scanner_parts.fit_beams_to_scanners``)."""
+    from raycrafter.core import scanner_parts  # here: scanner_parts imports this module
+
+    scanner_parts.fit_beams_to_scanners(state, new_elements)
 
 
 def _insert_elements(

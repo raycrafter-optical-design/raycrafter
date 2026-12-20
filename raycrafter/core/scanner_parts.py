@@ -425,6 +425,39 @@ def beam_warnings(state: OpticalState) -> list[str]:
     return warnings
 
 
+def fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -> None:
+    """Make every beam as wide as the scanners just placed are rated for (Rob, 261220): narrower
+    or wider, so that a newly placed part is filled as its maker intends. The user may change
+    the width afterwards; this happens only when a catalogue scanner is put on the bench.
+
+    Only scanners the beam meets before anything with power count (``beam_warnings``: behind
+    a lens the beam's size there is not known). With several such parts the beam takes the
+    smallest of their rated diameters. Object points have no width and are left alone.
+    """
+    if state.has_finite_object or not any(
+        isinstance(element, PlacedMirror) and element.scan and element.scan.part
+        for element in new_elements
+    ):
+        return
+    first_power_z = min((element.z for element in state.focusing_elements), default=math.inf)
+    catalogue = scanner_catalogue.load_scanners()
+    rated_mm = [
+        catalogue[mirror.scan.part.part_number].max_beam_diameter_mm
+        for mirror in scanners.scanning_mirrors(state)
+        if mirror.scan is not None
+        and mirror.scan.part is not None
+        and mirror.scan.part.part_number in catalogue
+        and mirror.z < first_power_z
+    ]
+    known_mm = [diameter_mm for diameter_mm in rated_mm if diameter_mm is not None]
+    if not known_mm:
+        return
+    state.fields = [
+        replace(light, diameter_mm=min(known_mm)) if isinstance(light, BeamField) else light
+        for light in state.fields
+    ]
+
+
 def entry_of(mirror: PlacedMirror) -> ScannerEntry | None:
     """The catalogue part a mirror is of, or None for a plain mirror."""
     if mirror.scan is None or mirror.scan.part is None:
