@@ -34,11 +34,17 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   reflected back, so it lines up with the unfolded path), `section_cut` (the whole cut, on the
   front section; None on the others); for the drawer `picture_faces` (painter-ordered
   triangles, cut faces and inked creases and silhouettes, of the half behind the side view's
-  plane), `picture_bounds_mm`, `light_path_mm`, `optic_corners_mm`, `optic_in_view_mm`.
+  plane), `picture_bounds_mm`, `light_path_mm`, `optic_corners_mm`, `optic_in_view_mm`;
+  `edge_polylines_mm` (sharp edges chained, for the 3D views).
+- Elsewhere: `c.scene.cube_object` (kind `MOUNT`: the whole body, faint, edges inked, placed on
+  its entry leg), `r.ray_diagram_figures.draw_cube_cut`, `r.report_linked.cube_row_values`
+  (one table row per cube), `r.viewer_3d` layer "Mounts".
 - `g.optomech_browser`: `OptomechBrowser` (in its own `CatalogueDrawer`, share
   `DRAWER_SHARE`): part list by cage, `CubePicture` (3D) and `CutPicture` (the side view's
   cut), "holds" drop-down, thickness (room kept), turn medallions; emits `cube_chosen(inputs)`,
-  which `ToolActions.on_cube_chosen` makes the ghost of. Tool `ADD_CAGE_CUBE` (C).
+  which `ToolActions.on_cube_chosen` makes the ghost of (tool `ADD_CAGE_CUBE`, C) or, with Move
+  and a cube selected, rebuilds that cube from. Selecting a cube opens the drawer on it
+  (`show_inputs`, quiet); its context-bar page has no input boxes (Rob, 261220: may change).
 - `g.lens_shapes.CubeSectionShape`: the cut in the side view, engraved brass.
 - `c.state.PlacedCubeSection`: part, entry_face, roll, holder, turned, from_mm/to_mm of its
   channel; one flat air surface per opening plane (`c.optic_builder`). Bends nothing

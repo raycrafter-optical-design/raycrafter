@@ -34,6 +34,7 @@ from raycrafter.gui.lens_shapes import (
     OBSTRUCTION_LINE_WIDTH_PX,
     PARAXIAL_LINE_WIDTH_PX,
     VANE_LINE_WIDTH_PX,
+    MetalFill,
     StampLabel,
 )
 from raycrafter.gui.mirror_graphics import LINE_WIDTH_PX as MIRROR_SWING_LINE_WIDTH_PX
@@ -176,6 +177,23 @@ class FoldedSideView(pg.PlotWidget):
         """One element in the side view's colour for it."""
         plot = self.getPlotItem()
         colour = side_view.element_colour(index)
+        if kind == "cube":  # a cage cube's cut: engraved brass, as in the straight view
+            path = QPainterPath()
+            for horizontal, vertical in bodies:
+                path.addPath(pg.arrayToQPath(horizontal, vertical, connect="all"))
+            path.setFillRule(Qt.FillRule.OddEvenFill)
+            fill = MetalFill(path)
+            fill.setPen(pg.mkPen(None))
+            fill.setBrush(pg.mkBrush(palette.TOOL_BRASS))
+            plot.addItem(fill)
+            self.element_items.append(fill)
+            if lines:
+                outline = pg.PlotCurveItem(
+                    *_joined(lines), connect="finite", pen=pg.mkPen(palette.TOOL_INK, width=1.0)
+                )
+                plot.addItem(outline)
+                self.element_items.append(outline)
+            return
         if bodies:
             path = QPainterPath()
             for horizontal, vertical in bodies:

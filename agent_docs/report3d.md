@@ -49,6 +49,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - An obstruction (#374) is drawn alike everywhere from `c.plot_geometry.obstruction_lines_mm`
   (side view, SVG, report, folded view: body thick, vanes thin, out to
   `c.obstructions.drawn_reach_mm`) and in 3D by `c.scene.obstruction_object` (kind `OBSTRUCTION`).
+- A cage cube (#450) is drawn cut, from `c.cage_cube_drawing.section_cut` on its front section
+  only (side view, report: engraved brass), and whole in 3D (`c.scene.cube_object`, kind
+  `MOUNT`, report layer "Mounts"). The report's table gives it one row. See optomech.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),

@@ -26,6 +26,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import FastTrace, trace_fast
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.cage_cube_drawing import section_cut
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import hole_radius_mm
@@ -221,7 +222,8 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
             lines = obstruction_lines_mm(state, element)
             heights += [float(np.abs(line[1]).max()) for line in (lines.body, lines.vanes) if line]
         elif isinstance(element, PlacedCubeSection):
-            continue
+            cut = section_cut(element)
+            heights += [float(np.abs(ring[:, 1]).max()) for ring in cut.rings] if cut else []
         elif not has_no_size(element):
             open_mm = trace.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
             heights.append(aperture_blade_mm(aperture_radius_mm(element, open_mm))[1])
@@ -301,7 +303,8 @@ def _draw_elements(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> 
             parent = assembly_layers[element.assembly_id]
         layer = drawing.layer(element.name, parent)
         if isinstance(element, PlacedCubeSection):
-            continue  # a cage cube's cut is drawn with the cube (#450)
+            _draw_cube_cut(drawing, layer, element)
+            continue
         if isinstance(element, PlacedObstruction):
             _draw_obstruction(drawing, layer, state, element)
             continue
@@ -320,6 +323,21 @@ def _draw_obstruction(
         drawing.path(layer, *lines.vanes, stroke=colour, width_px=1.2)
     if lines.body is not None:
         drawing.path(layer, *lines.body, stroke=colour, width_px=4.0)
+
+
+def _draw_cube_cut(
+    drawing: _Drawing, layer: ElementTree.Element, section: PlacedCubeSection
+) -> None:
+    """A cage cube cut through the middle (#450): brass pieces with an ink outline, drawn on
+    the cube's front section only (``section_cut``). Plain brass, without the side view's
+    engraving, so that the file stays easy to edit."""
+    cut = section_cut(section)
+    if cut is None:
+        return
+    for ring in cut.rings:
+        drawing.path(layer, ring[:, 0], ring[:, 1], fill=palette.TOOL_BRASS)
+    for edge in cut.edges:
+        drawing.path(layer, edge[:, 0], edge[:, 1], stroke=palette.TOOL_INK, width_px=0.8)
 
 
 def _draw_element(

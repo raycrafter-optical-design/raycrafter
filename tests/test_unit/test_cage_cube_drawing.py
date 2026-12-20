@@ -1,13 +1,20 @@
-"""How a cage cube is drawn (#450): its cut on the bench and the drawer's picture of it, and
-the drawer's quarter turns, which reach only orientations the light can pass."""
+"""How a cage cube is drawn (#450): its cut on the bench and in the report, the drawer's picture
+of it, its body in the 3D views, and the drawer's quarter turns, which reach only orientations
+the light can pass."""
 
 import numpy as np
 import pytest
 
+from raycrafter import palette
 from raycrafter.core import cage_cube_drawing as drawing
 from raycrafter.core import cage_cubes
-from raycrafter.core.cage_cubes import DICHROIC_PASSES, INSERTS, MIRROR, NOTHING
+from raycrafter.core.cage_cubes import DICHROIC_PASSES, INSERTS, KIND_NAME, MIRROR, NOTHING
+from raycrafter.core.folded_drawing import folded_drawing
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.scene import MOUNT, build_scene
+from raycrafter.core.svg_export import save_svg
 from raycrafter.optomech import FACES, load_part, part_numbers
+from raycrafter.report import ray_diagram_figures, report_linked
 
 
 def usable_orientations():
@@ -126,3 +133,58 @@ def test_the_summary_says_what_it_holds_and_where_the_light_goes():
     assert summary(part="DFM2", insert=DICHROIC_PASSES, dichroic_thickness_mm=2.0) == (
         "2 mm dichroic, light passes"
     )
+
+
+# ------------------------------------------------------------------ the report and 3D views
+
+
+def bench_with_a_fold_cube() -> OpticalModel:
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    model.add_instrument(KIND_NAME, {"part": "DFM1/M", "insert": MIRROR}, front_z=108.0)
+    return model
+
+
+def test_the_3d_scene_holds_the_whole_cube_once_where_its_light_turns():
+    model = bench_with_a_fold_cube()
+    (cube,) = [item for item in build_scene(model.state).objects if item.kind == MOUNT]
+    assert cube.name == "DFM1/M"
+    vertices = cube.meshes[0].vertices
+    centre = 0.5 * (vertices.min(axis=0) + vertices.max(axis=0))
+    # The light enters along z and the cube's centre, where its mirror is, is 25.4 mm in.
+    assert centre[2] == pytest.approx(108.0 + 25.4, abs=0.5)
+    assert abs(centre[0]) < 0.5 and abs(centre[1]) < 0.5
+    assert 10 < len(cube.lines) < 1000  # chained edges, not thousands of segments
+
+
+def test_the_report_has_one_row_and_one_cut_for_a_cube():
+    model = bench_with_a_fold_cube()
+    table = report_linked.parts_table_html(model.state)
+    assert table.count('class="part-row"') == 2  # the lens and the cube
+    assert "mirror, turns the light up" in table
+    figure = ray_diagram_figures.draw_ray_diagram(model.state, model.trace_fast())
+    hatched = [patch for patch in figure.axes[0].patches if patch.get_hatch() == "////"]
+    assert len(hatched) == 1
+
+
+def test_the_cut_leaves_out_slivers_and_stubs():
+    cut = drawing.cut_on_bench_mm("DFM1/M", "-x", 1, MIRROR, entry_z_mm=0.0)
+    assert all(drawing._area_mm2(ring) >= drawing.MIN_RING_AREA_MM2 for ring in cut.rings)
+    assert all(drawing._length_mm(edge) >= drawing.MIN_EDGE_MM for edge in cut.edges)
+
+
+def test_the_bench_svg_draws_the_cut(tmp_path):
+    model = bench_with_a_fold_cube()
+    written = save_svg(model.state, tmp_path / "bench.svg").read_text()
+    assert written.count(f'fill="{palette.TOOL_BRASS}"') >= 4  # the cut's pieces, either side
+
+
+def test_the_folded_view_draws_the_real_cube_once():
+    model = bench_with_a_fold_cube()
+    drawing_of_bench = folded_drawing(model.state, model.trace_fast().paths)
+    cubes = [element for element in drawing_of_bench.elements if element.kind == "cube"]
+    assert [bool(cube.bodies) for cube in cubes] == [True, False]  # front section only
+    # Not unfolded: the cut is the real cube's, as wide across as it is long.
+    points = np.concatenate([np.column_stack(body) for body in cubes[0].bodies])
+    span = points.max(axis=0) - points.min(axis=0)
+    assert span[0] == pytest.approx(span[1], rel=0.05)

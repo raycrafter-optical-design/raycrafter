@@ -51,7 +51,14 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import fold_path, obstructions, off_axis_parabola, scanners
+from raycrafter.core import (
+    cage_cube_drawing,
+    cage_cubes,
+    fold_path,
+    obstructions,
+    off_axis_parabola,
+    scanners,
+)
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
@@ -99,6 +106,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.optomech import load_part
 
 SCENE_FORMAT = "raycrafter-scene"
 SCENE_VERSION = 1
@@ -111,6 +119,7 @@ APERTURE = "aperture"
 DETECTOR = "detector"
 MIRROR = "mirror"
 OBSTRUCTION = "obstruction"
+MOUNT = "mount"  # a cage cube's body (#450)
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
@@ -122,6 +131,7 @@ APERTURE_OPACITY = 0.35
 DETECTOR_OPACITY = 0.5
 MIRROR_OPACITY = 0.6
 OBSTRUCTION_OPACITY = 0.7
+MOUNT_OPACITY = 0.1  # a cube's many overlapping faces add up: faint, so the light shows through
 MIRROR_THICKNESS_MM = 3.0  # of the plate that stands for a fold mirror, behind its face
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
@@ -163,7 +173,7 @@ class SceneObject:
     name : str
         E.g. a part number, "Field 0" or "image".
     kind : str
-        LENS, APERTURE, MIRROR, OBSTRUCTION, DETECTOR, RAYS, PLANE or AXIS.
+        LENS, APERTURE, MIRROR, OBSTRUCTION, MOUNT, DETECTOR, RAYS, PLANE or AXIS.
     colour : str
         Hex colour of its meshes and lines.
     opacity : float
@@ -508,6 +518,34 @@ def obstruction_object(obstruction: PlacedObstruction, reach_mm: float) -> Scene
         opacity=OBSTRUCTION_OPACITY,
         meshes=tuple(meshes),
         lines=tuple(lines),
+    )
+
+
+def cube_object(state: OpticalState, section: PlacedCubeSection) -> SceneObject:
+    """A cage cube's body (#450), whole, faint, with its sharp edges inked, in the path
+    coordinates of the leg its light enters on (``in_space`` puts it in space: it is rigid,
+    so its exit bore then lies where the folded light leaves)."""
+    part = load_part(section.part_number)
+    rotation = cage_cubes.bench_rotation(section.entry_face, section.roll)
+    centre = np.array(
+        [0.0, 0.0, section.z + cage_cube_drawing.centre_depth_mm(part, section.entry_face)]
+    )
+
+    def placed(points: np.ndarray) -> np.ndarray:
+        return points @ rotation.T + centre
+
+    name = section.name
+    if section.assembly_id is not None:
+        name = state.assembly_names.get(section.assembly_id, name)
+    return SceneObject(
+        name=name,
+        kind=MOUNT,
+        colour=palette.TOOL_HATCH,
+        opacity=MOUNT_OPACITY,
+        meshes=(Mesh(placed(part.body.vertices_mm), part.body.triangles),),
+        lines=tuple(
+            placed(line) for line in cage_cube_drawing.edge_polylines_mm(section.part_number)
+        ),
     )
 
 
@@ -878,7 +916,9 @@ def build_scene(state: OpticalState) -> Scene:
             mirrors_before += 1
             continue
         if isinstance(element, PlacedCubeSection):
-            continue  # a cage cube's cut is drawn with the cube (#450)
+            if element.from_mm == 0.0:  # the whole cube, once, with its front section
+                objects.append(in_space(cube_object(state, element), legs_list, mirrors_before))
+            continue
         if isinstance(element, PlacedObstruction):
             if is_mirror_hole(state, element):
                 continue

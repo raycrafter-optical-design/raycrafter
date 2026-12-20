@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 import math
 
-from raycrafter.core import cage_cubes, obstructions
+from raycrafter.core import cage_cubes, instruments, obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import (
     black_box_side_text,
@@ -108,6 +108,31 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     }
 
 
+def cube_row_values(state: OpticalState, members: list[int]) -> dict[str, str]:
+    """The cells of a cage cube's one row (#450): its name, where it starts, its narrowest
+    opening, its dichroic's glass, and what it holds."""
+    first = state.elements[members[0]]
+    sections = [
+        element
+        for element in (state.elements[index] for index in members)
+        if isinstance(element, PlacedCubeSection)
+    ]
+    diameter = min(cage_cubes.section_clear_diameter_mm(section) for section in sections)
+    name, _, summary = instruments.describe_part(state, members[0]).partition(" \u00b7 ")
+    plate = [
+        state.elements[index] for index in members if isinstance(state.elements[index], PlacedLens)
+    ]
+    return {
+        "name": name,
+        "kind": "cage cube",
+        "z": f"{first.z:.1f}",
+        "diameter": f"{diameter:.4g}",
+        "focal": "",
+        "glass": glass_names(plate[0]) if plate else "",
+        "notes": summary,
+    }
+
+
 def tip_text(values: dict[str, str]) -> str:
     """The line a part shows when the pointer rests on it in a plot."""
     pieces = [values["name"], f"z = {values['z']} mm"]
@@ -128,7 +153,12 @@ def parts_table_html(state: OpticalState) -> str:
     wavelength_nm = state.fields[0].wavelength_nm
     rows = []
     for index, element in enumerate(state.elements):
-        values = row_values(element, wavelength_nm)
+        cube = instruments.single_part_indices(state, index)
+        if cube is not None and index != cube[0]:
+            continue  # a cage cube has one row, its first element's
+        values = (
+            row_values(element, wavelength_nm) if cube is None else cube_row_values(state, cube)
+        )
         cells = "".join(
             f"<td>{html.escape(values[key])}</td>"
             for key in ("name", "kind", "z", "diameter", "focal", "glass", "notes")

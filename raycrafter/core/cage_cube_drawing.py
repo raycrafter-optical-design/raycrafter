@@ -112,6 +112,10 @@ def _clipped(
     return np.array(kept), np.array(on_line)
 
 
+MIN_EDGE_MM = 0.3  # shorter inked edges are left out
+MIN_RING_AREA_MM2 = 0.05  # smaller pieces of a cut are left out
+
+
 def _outline(ring: np.ndarray, on_line: np.ndarray) -> list[np.ndarray]:
     """A closed ring's edges as polylines, leaving out each edge along the clipping line (both
     its ends on it): the metal is not cut there, only the drawing is."""
@@ -133,7 +137,18 @@ def _outline(ring: np.ndarray, on_line: np.ndarray) -> list[np.ndarray]:
             current = []
     if current:
         lines.append(np.array(current))
-    return lines
+    # A stub between two clipped edges (at a corner the clipping line meets) would show as a dot.
+    return [line for line in lines if _length_mm(line) >= MIN_EDGE_MM]
+
+
+def _area_mm2(ring: np.ndarray) -> float:
+    """A closed ring's area (the shoelace formula)."""
+    z, y = ring[:, 0], ring[:, 1]
+    return 0.5 * abs(float(np.dot(z, np.roll(y, -1)) - np.dot(y, np.roll(z, -1))))
+
+
+def _length_mm(line: np.ndarray) -> float:
+    return float(np.linalg.norm(np.diff(line, axis=0), axis=1).sum())
 
 
 @dataclass(frozen=True)
@@ -155,14 +170,18 @@ class CubeCut:
 
 
 @functools.cache
-def _cut_mm(part_number: str, entry_face: str, roll: int, insert: str) -> CubeCut:
-    """The cube's drawn cut in path coordinates (z from the entry face, y), mm; cached."""
+def _cut_mm(
+    part_number: str, entry_face: str, roll: int, insert: str, unfolded: bool = True
+) -> CubeCut:
+    """The cube's drawn cut in path coordinates (z from the entry face, y), mm; cached. With
+    ``unfolded`` False, the real cut through the side view's plane, whole, for a view that
+    draws the path folded."""
     part = load_part(part_number)
     holder, turned = holder_and_turn(insert)
     rotation = bench_rotation(entry_face, roll)
     shapes = _shapes(part, holder != "empty")
     across_view = np.array([1.0, 0.0, 0.0])  # the side view's plane is across bench x
-    if not turned:
+    if not turned or not unfolded:
         pieces = [(np.eye(3), None)]
     else:
         normal = mirror_normal_on_bench(part, rotation)
@@ -185,6 +204,8 @@ def _cut_mm(part_number: str, entry_face: str, roll: int, insert: str) -> CubeCu
                     if clipped is None:
                         continue
                     flat, on_line = clipped
+                if _area_mm2(flat) < MIN_RING_AREA_MM2:
+                    continue  # a sliver where the clipping line grazes a corner: a dot
                 rings.append(flat)
                 edges.extend(_outline(flat, on_line))
     return CubeCut(tuple(rings), tuple(edges))
@@ -198,16 +219,31 @@ def cut_on_bench_mm(
     return _cut_mm(part_number, entry_face, roll, insert).moved(entry_z_mm)
 
 
+def folded_section_cut(section: PlacedCubeSection) -> CubeCut | None:
+    """The real cut through a cube (not unfolded at its mirror), on its entry leg's path
+    coordinates, for the folded side view; on the front section only, as ``section_cut``."""
+    if section.from_mm != 0.0:
+        return None
+    cut = _cut_mm(section.part_number, section.entry_face, section.roll, _insert_of(section), False)
+    return cut.moved(section.z)
+
+
 def section_cut(section: PlacedCubeSection) -> CubeCut | None:
     """What a cube's section draws: the whole cube's cut for its front section (the one at the
     entry face), nothing (None) for the back one, so that the cube is drawn once."""
     if section.from_mm > 0.0:
         return None
+    return cut_on_bench_mm(
+        section.part_number, section.entry_face, section.roll, _insert_of(section), section.z
+    )
+
+
+def _insert_of(section: PlacedCubeSection) -> str:
+    """An insert that gives the section's holder and turn (the metal is the same for both
+    dichroics and the mirror)."""
     if section.holder == EMPTY:
-        insert = NOTHING
-    else:
-        insert = MIRROR if section.turned else DICHROIC_PASSES  # the metal is the same
-    return cut_on_bench_mm(section.part_number, section.entry_face, section.roll, insert, section.z)
+        return NOTHING
+    return MIRROR if section.turned else DICHROIC_PASSES
 
 
 # ------------------------------------------------------------------ the drawer's picture
@@ -444,6 +480,41 @@ def picture_bounds_mm(
     vertices = (bench_rotation(entry_face, roll) @ part.body.vertices_mm.T).T
     page = project_mm(vertices)
     return page.min(axis=0), page.max(axis=0)
+
+
+SHARP_EDGE_DEG = 60.0  # the 3D views ink an edge whose faces turn by more than this
+
+
+@functools.cache
+def edge_polylines_mm(part_number: str) -> tuple[np.ndarray, ...]:
+    """The body's sharp edges and borders (in the part's axes, mm), chained into polylines,
+    for the 3D views: a few hundred lines rather than thousands of segments."""
+    pairs, _sides, turn = _creases(part_number, False)
+    shown = pairs[turn < math.cos(math.radians(SHARP_EDGE_DEG))]
+    neighbours: dict[int, list[int]] = {}
+    for first, second in shown:
+        neighbours.setdefault(int(first), []).append(int(second))
+        neighbours.setdefault(int(second), []).append(int(first))
+    used: set[tuple[int, int]] = set()
+    vertices = load_part(part_number).body.vertices_mm
+    lines = []
+    # Start at the ends of open chains first, then go round the closed loops left.
+    starts = sorted(neighbours, key=lambda vertex: len(neighbours[vertex]) == 2)
+    for start in starts:
+        for following in neighbours[start]:
+            if (min(start, following), max(start, following)) in used:
+                continue
+            chain = [start]
+            here, there = start, following
+            while (min(here, there), max(here, there)) not in used:
+                used.add((min(here, there), max(here, there)))
+                chain.append(there)
+                onward = [vertex for vertex in neighbours[there] if vertex != here]
+                if len(neighbours[there]) != 2 or not onward:
+                    break  # a branch or an end: the chain stops here
+                here, there = there, onward[0]
+            lines.append(vertices[chain])
+    return tuple(lines)
 
 
 def half_size_mm(part_number: str) -> float:

@@ -30,6 +30,7 @@ from raycrafter.core import fold_path
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.cage_cube_drawing import folded_section_cut
 from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_profile
 from raycrafter.core.plot_geometry import (
@@ -74,7 +75,8 @@ class ElementDrawing:
         Its index in ``OpticalState.elements``, so the view can give it the side view's colour.
     kind : str
         "lens", "paraxial", "aperture", "no size" (a back aperture with no size, drawn as a
-        dashed plane), "mirror" or "obstruction" (#374).
+        dashed plane), "mirror", "obstruction" (#374) or "cube" (a cage cube's cut, #450:
+        its bodies are metal, filled even-odd).
     bodies : list of Polyline
         Closed shapes to fill as glass (lenses with glass only).
     lines : list of Polyline
@@ -160,7 +162,14 @@ def folded_drawing(
     mirrors_before = 0
     for index, element in enumerate(state.elements):
         if isinstance(element, PlacedCubeSection):
-            drawn = ElementDrawing(index, "cube")  # its cut is drawn with the cube (#450)
+            # The real cut, not unfolded, drawn once on the front section (#450).
+            cut = folded_section_cut(element)
+            drawn = ElementDrawing(
+                index,
+                "cube",
+                bodies=[] if cut is None else [(ring[:, 0], ring[:, 1]) for ring in cut.rings],
+                lines=[] if cut is None else [(edge[:, 0], edge[:, 1]) for edge in cut.edges],
+            )
         elif isinstance(element, PlacedObstruction):
             lines = obstruction_lines_mm(state, element)
             drawn = ElementDrawing(

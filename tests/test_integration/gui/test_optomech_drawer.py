@@ -146,3 +146,26 @@ def test_the_turn_buttons_turn_the_cube_and_tell_the_tool(application, about):
     assert (browser.entry_face, browser.roll) != before
     assert chosen[-1]["entry_face"] == browser.entry_face
     assert browser.cube_picture.inputs == chosen[-1]
+
+
+def test_a_selected_cube_is_changed_in_the_drawer(application):
+    window = window_with_a_lens(application)
+    place_cube(window, application)
+    members = cube_indices(window)
+    window.side_view.set_selected_element(members[0])
+    application.processEvents()
+    assert not window.optomech_drawer.isHidden()
+    browser = window.optomech_browser
+    assert browser.part_number == "DFM1/M" and browser.insert == MIRROR
+
+    browser.turn_beam.click()  # the fold now turns the light another way
+    application.processEvents()
+    (instrument,) = window.model.state.instruments.values()
+    assert instrument.inputs["roll"] == "180"
+    assert window.side_view.selected_index is not None  # still selected, still in the drawer
+    assert not window.optomech_drawer.isHidden()
+
+    window.side_view.set_selected_element(0)  # the lens
+    application.processEvents()
+    assert window.optomech_drawer.isHidden()
+    window.close()

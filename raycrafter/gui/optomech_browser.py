@@ -14,6 +14,7 @@ this module only paints it.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
@@ -366,6 +367,7 @@ class OptomechBrowser(QWidget):
         super().__init__()
         self.entry_face = "-x"
         self.roll = 1  # turned so that a fold turns the light up, in the side view's plane
+        self.quiet = False  # True while showing a placed cube's inputs: no cube_chosen
         self._build_widgets()
         self._connect_signals()
         self.thickness_group.setVisible(False)  # it holds a mirror at first
@@ -497,6 +499,22 @@ class OptomechBrowser(QWidget):
             "dichroic_thickness_mm": self.thickness.value(),
         }
 
+    def show_inputs(self, inputs: Mapping[str, object]) -> None:
+        """Show a placed cube's inputs (to change it here), without emitting ``cube_chosen``."""
+        self.quiet = True
+        try:
+            self.entry_face = str(inputs["entry_face"])
+            self.roll = ROLLS.index(str(inputs["roll"]))
+            self.thickness.setValue(float(inputs["dichroic_thickness_mm"]))  # type: ignore[arg-type]
+            self.holds.setCurrentIndex(self.holds.findData(inputs["insert"]))
+            self.select_part(str(inputs["part"]))
+            # The part and insert just shown may not have changed: show the rest anyway.
+            self.entry_face = str(inputs["entry_face"])
+            self.roll = ROLLS.index(str(inputs["roll"]))
+            self._changed()
+        finally:
+            self.quiet = False
+
     def _on_part_changed(self) -> None:
         part_number = self.part_number
         if part_number is None:
@@ -547,4 +565,5 @@ class OptomechBrowser(QWidget):
                 != (self.entry_face, self.roll)
             )
             self.description_label.setText(f"{part_number}: {DESCRIPTIONS.get(part_number, '')}")
-        self.cube_chosen.emit(inputs)
+        if not self.quiet:
+            self.cube_chosen.emit(inputs)

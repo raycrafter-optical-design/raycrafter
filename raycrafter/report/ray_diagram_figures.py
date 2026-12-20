@@ -12,12 +12,14 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap, to_rgba
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
+from matplotlib.patches import PathPatch, Rectangle
+from matplotlib.path import Path as MplPath
 
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
+from raycrafter.core.cage_cube_drawing import section_cut
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
@@ -212,6 +214,38 @@ def draw_obstruction(axes, state: OpticalState, element: PlacedObstruction) -> N
         axes.plot(*lines.vanes, color=colour, linewidth=1.0, solid_capstyle="butt", zorder=4)
     if lines.body is not None:
         axes.plot(*lines.body, color=colour, linewidth=3.2, solid_capstyle="butt", zorder=4)
+
+
+def draw_cube_cut(axes, section: PlacedCubeSection) -> None:
+    """A cage cube cut through the middle (#450), as the side view draws it: engraved brass
+    with an ink outline. Drawn on the cube's front section only (``section_cut``)."""
+    cut = section_cut(section)
+    if cut is None:
+        return
+    path = MplPath.make_compound_path(*(MplPath(ring, closed=True) for ring in cut.rings))
+    # The brass, stroked in its own colour so that no seam shows where the halves either side
+    # of a mirror's plane meet; then the engraving over it. Both under the rays.
+    axes.add_patch(
+        PathPatch(
+            path,
+            facecolor=palette.TOOL_BRASS,
+            edgecolor=palette.TOOL_BRASS,
+            linewidth=0.6,
+            zorder=2.6,
+        )
+    )
+    axes.add_patch(
+        PathPatch(
+            path,
+            facecolor="none",
+            edgecolor=palette.TOOL_HATCH,
+            hatch="////",
+            linewidth=0,
+            zorder=2.65,
+        )
+    )
+    for edge in cut.edges:
+        axes.plot(edge[:, 0], edge[:, 1], color=palette.TOOL_INK, linewidth=0.8, zorder=2.7)
 
 
 def draw_element(
@@ -467,7 +501,8 @@ def draw_ray_diagram(
                 draw_obstruction(axes, state, element)
                 continue
             if isinstance(element, PlacedCubeSection):
-                continue  # a cage cube's cut is drawn with the cube (#450)
+                draw_cube_cut(axes, element)  # the whole cube's, on its front section (#450)
+                continue
             draw_element(
                 axes,
                 element,

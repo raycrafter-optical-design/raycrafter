@@ -136,7 +136,9 @@ class InstrumentSettings(QWidget):
         self.inputs_button = None
         self.eyepiece_bar = None
         self.inputs_in_dialog = kind.inputs_in_dialog or len(kind.inputs) > MAX_INPUTS_ON_BAR
-        if self.inputs_in_dialog:
+        if kind.single_part:
+            pass  # a cage cube is changed in its drawer (#450), not on the bar
+        elif self.inputs_in_dialog:
             self.inputs_button = QPushButton("Inputs…")
             self.inputs_button.setToolTip("Change its inputs")
             self.inputs_button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
@@ -151,7 +153,8 @@ class InstrumentSettings(QWidget):
                 box = input_box(spec)
                 self.boxes[spec.name] = box
                 self.inputs_row.addWidget(group(f"{spec.label} =", box))
-        self.rebuild_button.setVisible(not self.inputs_in_dialog)  # the dialog's OK rebuilds
+        # The dialog's OK rebuilds; a cage cube is rebuilt by each change in its drawer.
+        self.rebuild_button.setVisible(not (self.inputs_in_dialog or kind.single_part))
         self.title_label.setFixedWidth(
             WIDE_TITLE_WIDTH_PX if self.inputs_in_dialog else TITLE_WIDTH_PX
         )
