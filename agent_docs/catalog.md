@@ -1,11 +1,12 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection`
+`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection` `l.scanners`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
-`whitebox.json.gz`),
+`whitebox.json.gz`, `scanners.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design`, `scripts/make_catalogs.py`.
-Tests: unit `test_lenscatalog` `test_cylinder_catalogue` (#365: the vendors' cylinders read with
+Tests: unit `test_scanner_catalogue` (#451: loads, roles, angle conversions against datasheet
+figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_cylinder_catalogue` (#365: the vendors' cylinders read with
 their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
 the sections, not matched to a round lens on import, ZMX and project round trips, a replacement
 keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
@@ -104,6 +105,16 @@ gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in t
   `mirror_name`; `save_mirror_part` saves it as a user part (OM `make_mirror_part`), the label
   the part's name. GUI: `g.mirror_form` (Custom button > Add custom mirror). Bench/MCP:
   `make_mirror_part`.
+- `l.scanners` (#451): `load_scanners()` -> `ScannerEntry` (maker, part, `kind` galvo|resonant,
+  `mirrors` in beam order, `pivot_spacing_mm` / `face_spacing_mm` of a pair, `datasheet_angle`,
+  `sources`, `notes`); `ScannerMirror` (`outline`: `MirrorOutline` polygon in the face's u/v axes
+  tied to the shaft, or a free ellipse; thickness, pivot depth, `max_optical_angle_deg` to each side,
+  `default_role`, `turn_deg`); `optical_angle_each_side_deg` (mechanical x 2, peak-to-peak / 2).
+  No Qt, no OCP. Source data: `scripts/data/scanners.json` (datasheet fields by hand; mirrors
+  written by `scripts/measure_scanners.py`, which reads the vendors' STEP files from a folder
+  given on the command line, needs OCP, finds each shaft as the line with the most cylindrical
+  face area and the plate beside it, and prints what it could not find); packaged by
+  `make_catalogs.py --scanners`. Not shipped: STEP files, housings.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts; a singlet or doublet with `SQAP` gets `rectangle_mm`
   and its height as its clear diameter. `--vendor` remakes only the named ones. A tuple
@@ -131,6 +142,16 @@ files.md Rules).
    and reflectances).
 2. Add it to `l.vendors.VENDORS`; run `scripts/make_catalogs.py`.
 3. Update #144 with what it leaves out.
+
+## How to add a scanner
+1. Add the part to `scripts/data/scanners.json`: maker, part number, `kind`, `sources`,
+   `datasheet_angle` (the datasheet's figure, its `convention` from `ANGLE_CONVENTIONS`, `status`
+   and the words) and a `measure` block (`step_file`, `mirror_count`, `beam_order`). A part with no
+   STEP file gets its `mirrors` by hand (`outline_ellipse_mm`, thickness, pivot depth, `turn_deg`).
+2. `uv run python scripts/measure_scanners.py path/to/scanners --part "<part>"`; read what it says
+   it could not find, and add to `notes` anything uncertain.
+3. `uv run python scripts/make_catalogs.py --scanners`; add the part to the extents in
+   `tests/test_unit/test_scanner_catalogue.py`.
 
 ## Rules and pitfalls
 - `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`), and
