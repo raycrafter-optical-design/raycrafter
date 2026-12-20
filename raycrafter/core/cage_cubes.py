@@ -425,10 +425,41 @@ class CubeOpening(BaseAperture):
         raise NotImplementedError("A cube's opening is not scaled")
 
 
-def section_apertures(section: PlacedCubeSection) -> list[tuple[float, CubeOpening]]:
-    """Each opening plane of a section as (distance from its front in mm, Optiland aperture)."""
-    first, second = transverse_on_bench(section)
-    return [(depth, CubeOpening(radii, first, second)) for depth, radii in section_planes(section)]
+def section_apertures(section: PlacedCubeSection) -> tuple[tuple[float, CubeOpening], ...]:
+    """Each opening plane of a section as (distance from its front in mm, Optiland aperture).
+
+    They are made once for each section's part, orientation and extent, and shared between
+    the systems built on every trace (a ``CubeOpening`` never changes once made).
+    """
+    return _section_apertures(
+        section.part_number,
+        section.entry_face,
+        section.roll,
+        section.holder,
+        section.turned,
+        section.from_mm,
+        section.to_mm,
+    )
+
+
+@functools.cache
+def _section_apertures(
+    part_number: str,
+    entry_face: str,
+    roll: int,
+    holder: str,
+    turned: bool,
+    from_mm: float,
+    to_mm: float,
+) -> tuple[tuple[float, CubeOpening], ...]:
+    direction = -np.array(FACES[entry_face], dtype=float)
+    first, second = transverse_axes(direction)
+    rotation = bench_rotation(entry_face, roll)
+    first_on_bench, second_on_bench = (rotation @ first)[:2], (rotation @ second)[:2]
+    return tuple(
+        (depth, CubeOpening(radii, first_on_bench, second_on_bench))
+        for depth, radii in _section_planes(part_number, entry_face, holder, turned, from_mm, to_mm)
+    )
 
 
 def without_sections(state: OpticalState) -> OpticalState:
