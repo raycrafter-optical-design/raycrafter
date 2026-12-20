@@ -143,6 +143,17 @@ def _file_name(part_number: str) -> str:
     return part_number.replace("/", "_") + ".json.gz"
 
 
+# What each part is, in a few words, for the drawer's list (Thorlabs' names for them).
+DESCRIPTIONS = {
+    "C4W": "Cage cube, four open bores; a clip holds a \u00d81\" optic",
+    "DFM05R1": "Kinematic fold cube with DFM05T1 insert",
+    "DFM1/M": "Kinematic fold cube, 25 \u00d7 36 mm optics",
+    "DFM1L/M": "Kinematic fold cube, turning the other way",
+    "DFM2": "Kinematic fold cube, 50.8 \u00d7 72 mm optics",
+    "DFM32R1/M": "Kinematic fold cube, 32 \u00d7 44 mm optics",
+}
+
+
 @functools.cache
 def part_numbers() -> tuple[str, ...]:
     """The part numbers of every packaged part, in the order their files sort."""

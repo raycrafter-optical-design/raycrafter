@@ -241,6 +241,10 @@ class InstrumentKind:
     in_instruments_menu : bool
         False for a kind placed from a window of its own (cage cubes, from the optomechanics
         drawer) rather than from the Instruments menu.
+    single_part : bool
+        True for a kind the user sees as one part, whose elements are only how it is built (a
+        cage cube's openings and optic): it is listed, named and deleted as one, and cannot
+        be detached, since its elements mean nothing apart.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -265,6 +269,7 @@ class InstrumentKind:
     telescope_optics: Callable[[Mapping[str, InstrumentInput]], TelescopeOptics] | None = None
     assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     in_instruments_menu: bool = True
+    single_part: bool = False
 
     def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
         """What an instrument of this kind with these inputs is called on the bench until the

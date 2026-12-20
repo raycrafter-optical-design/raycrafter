@@ -123,7 +123,7 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
-from raycrafter.core.instruments import has_telescope
+from raycrafter.core.instruments import has_telescope, single_part_indices
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import (
@@ -196,6 +196,8 @@ from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.optomech_browser import DRAWER_SHARE as OPTOMECH_DRAWER_SHARE
+from raycrafter.gui.optomech_browser import OptomechBrowser
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.report_actions import ReportActions
@@ -305,6 +307,7 @@ class MainWindow(QMainWindow):
         self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)
+        self.optomech_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
         self._connect_signals()
 
@@ -466,6 +469,7 @@ class MainWindow(QMainWindow):
         # The right pane shows its plots or the editor of the "Add field"
         # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
+        self.optomech_browser = OptomechBrowser()  # the cage cubes (#450)
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
@@ -633,6 +637,9 @@ class MainWindow(QMainWindow):
         self.source_button.button.clicked.connect(self._toggle_source_editor)
         self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right
         self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
+        self.optomech_drawer = CatalogueDrawer(
+            central, self.mode_buttons, self.optomech_browser, OPTOMECH_DRAWER_SHARE
+        )
 
     def _build_menus(self) -> None:
         """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Analyse
@@ -962,7 +969,11 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def delete_element(self, element_index: int) -> None:
-        """Remove one element (a lens, an aperture or a fold mirror), or say why not."""
+        """Remove one element (a lens, an aperture or a fold mirror), or say why not. A cage
+        cube's element removes the whole cube: it is one part to the user."""
+        if single_part_indices(self.model.state, element_index) is not None:
+            self.instruments.remove(element_index)
+            return
         try:
             self.model.delete_element(element_index)
         except ValueError as error:  # it would leave a black box beside water, for example
@@ -1938,8 +1949,9 @@ class MainWindow(QMainWindow):
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
+        self.optomech_drawer.set_open(widget is self.optomech_browser)
         self.source_button.button.setChecked(widget is self.field_editor)
-        if widget is self.lens_browser:
+        if widget in (self.lens_browser, self.optomech_browser):
             widget = self.right_tabs
         if widget is self.field_editor:
             widget = self.editor_scroll

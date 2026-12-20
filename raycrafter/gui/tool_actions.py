@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
-from raycrafter.core import instruments, scanners
+from raycrafter.core import cage_cubes, instruments, scanners
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
@@ -169,6 +169,7 @@ class ToolActions:
         browser.lens_selected.connect(self.on_catalogue_lens_chosen)
         browser.replace_confirmed.connect(self.on_replacement_confirmed)
         browser.replace_cancelled.connect(lambda: self.choose_tool(Tool.MOVE))
+        window.optomech_browser.cube_chosen.connect(self.on_cube_chosen)
 
     @property
     def tool(self) -> Tool:
@@ -198,7 +199,11 @@ class ToolActions:
         else:
             self.bar.show_page(tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
-        panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_editor}
+        panels = {
+            Tool.ADD_CATALOGUE_LENS: window.lens_browser,
+            Tool.ADD_CAGE_CUBE: window.optomech_browser,
+            Tool.ADD_FIELD: window.field_editor,
+        }
         window.show_in_bottom_right(panels.get(tool, window.right_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:
@@ -232,6 +237,8 @@ class ToolActions:
                 [beam.wavelength_nm for beam in window.model.state.fields]
             )
             self.on_catalogue_lens_chosen(window.lens_browser.selected_lens())
+        elif tool == Tool.ADD_CAGE_CUBE:
+            self.on_cube_chosen(window.optomech_browser.inputs())
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
         # The aberrations panel shows the next paraxial lens, or keeps its lens (#323).
@@ -900,6 +907,21 @@ class ToolActions:
         else:
             lens = self.window.model.make_lens(entry.part_number, vendor=entry.vendor)
             self._replace_placement([lens])
+
+    def on_cube_chosen(self, inputs: dict | None) -> None:
+        """A cage cube was chosen or changed in the drawer (#450): its ghost follows the
+        pointer, to go on as a live instrument."""
+        if self.tool != Tool.ADD_CAGE_CUBE:
+            return
+        if inputs is None:
+            self._replace_placement(None)
+            return
+        kind = instruments.kind_of(cage_cubes.KIND_NAME)
+        checked = kind.checked_inputs(inputs)
+        new_elements = instruments.built_elements(kind, checked, 0.0)
+        self._replace_placement(
+            new_elements, kind.default_name(checked), Instrument(kind.name, checked)
+        )
 
     # ------------------------------------------------------------------ replacing
 

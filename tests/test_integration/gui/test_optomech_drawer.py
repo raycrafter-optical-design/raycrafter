@@ -1,0 +1,148 @@
+"""GUI tests: the optomechanics drawer and cage cubes on the bench (#450). A cube is chosen,
+held and turned in the drawer, placed with a click, and is then one part to the user."""
+
+import pytest
+
+from raycrafter.core.cage_cubes import DICHROIC_PASSES, KIND_NAME, MIRROR, NOTHING
+from raycrafter.core.footprint_diagram import footprint_surfaces
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import PlacedCubeSection
+from raycrafter.gui.bench_viewer import element_rows
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.optomech_browser import OptomechBrowser
+from raycrafter.gui.tool_palette import Tool
+
+from .helpers import FakeClick, element_menu_action, scene_point_on_axis
+
+CUBE_Z_MM = 130.0
+
+
+def window_with_a_lens(application) -> MainWindow:
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    window = MainWindow(model)
+    window.show()
+    application.processEvents()
+    return window
+
+
+def place_cube(window: MainWindow, application, **choices) -> None:
+    """Choose the cube tool, make the drawer's choices, and click on the axis."""
+    window.tool_palette.tool_actions[Tool.ADD_CAGE_CUBE].trigger()
+    browser = window.optomech_browser
+    if "part" in choices:
+        browser.select_part(choices["part"])
+    if "insert" in choices:
+        browser.holds.setCurrentIndex(browser.holds.findData(choices["insert"]))
+    side_view = window.side_view
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, CUBE_Z_MM)))
+    window.recompute_and_redraw()
+    application.processEvents()
+
+
+def cube_indices(window: MainWindow) -> list[int]:
+    return [
+        index
+        for index, element in enumerate(window.model.state.elements)
+        if element.assembly_id is not None and index > 0
+    ]
+
+
+def test_the_cube_tool_opens_the_drawer_and_a_ghost(application):
+    window = window_with_a_lens(application)
+    window.tool_palette.tool_actions[Tool.ADD_CAGE_CUBE].trigger()
+    application.processEvents()
+    assert window.optomech_drawer.isVisible()
+    assert not window.catalogue_drawer.isVisible()
+    assert window.side_view.placement is not None
+    assert window.side_view.placement.name == "DFM1/M"
+    window.tools.choose_tool(Tool.MOVE)
+    application.processEvents()
+    assert not window.optomech_drawer.isVisible()
+    window.close()
+
+
+def test_a_click_places_the_cube_as_one_live_instrument(application):
+    window = window_with_a_lens(application)
+    place_cube(window, application, insert=DICHROIC_PASSES)
+    (instrument,) = window.model.state.instruments.values()
+    assert instrument.kind == KIND_NAME
+    assert instrument.inputs["insert"] == DICHROIC_PASSES
+    assert window.tools.tool == Tool.MOVE
+    window.close()
+
+
+def test_the_cube_is_one_part_in_the_window(application):
+    window = window_with_a_lens(application)
+    place_cube(window, application)
+    state = window.model.state
+    members = cube_indices(window)
+    assert len(members) == 3  # its openings either side of the mirror
+
+    rows = [row for row in element_rows(state, {}) if row[1] in members]
+    front_z = state.elements[members[0]].z
+    assert [row[2][1:] for row in rows] == [
+        ["DFM1/M", f"{front_z:.1f} – {front_z + 50.8:.1f}", "mirror, turns the light up"]
+    ]
+    shown_gaps = window.side_view.gap_dimensions
+    assert all(
+        gap.element_index not in members[:-1] for gap in shown_gaps.gaps
+    )  # no "0.00 mm" inside the cube
+    assert not any(
+        isinstance(state.elements[s.element_index], PlacedCubeSection)
+        for s in footprint_surfaces(state)
+        if s.element_index is not None
+    )
+
+    window.side_view.hovered_index = members[0]
+    window.side_view.place_name_tag()
+    assert window.side_view.name_tag.toPlainText() == "DFM1/M · mirror, turns the light up"
+
+    texts = [action.text() for action in window.build_element_menu(members[1]).actions()]
+    assert "Detach instrument" not in texts and "Delete\tDel" in texts
+    element_menu_action(window, members[1], "Delete\tDel").trigger()
+    application.processEvents()
+    assert len(window.model.state.elements) == 1 and not window.model.state.instruments
+    window.close()
+
+
+def test_holding_a_dichroic_shows_its_thickness_without_moving_the_other_controls(application):
+    browser = OptomechBrowser()
+    browser.resize(760, 360)
+    browser.show()
+    application.processEvents()
+    assert not browser.thickness_group.isVisible()
+    before = [
+        widget.geometry() for widget in (browser.holds, browser.turn_beam, browser.turn_vertical)
+    ]
+    browser.holds.setCurrentIndex(browser.holds.findData(DICHROIC_PASSES))
+    application.processEvents()
+    assert browser.thickness_group.isVisible()
+    after = [
+        widget.geometry() for widget in (browser.holds, browser.turn_beam, browser.turn_vertical)
+    ]
+    assert after == before
+
+
+def test_only_a_cube_with_a_clip_can_hold_nothing(application):
+    browser = OptomechBrowser()
+    nothing = browser.holds.findData(NOTHING)
+    browser.select_part("C4W")
+    assert browser.holds.model().item(nothing).isEnabled()
+    browser.holds.setCurrentIndex(nothing)
+    browser.select_part("DFM1/M")
+    assert not browser.holds.model().item(nothing).isEnabled()
+    assert browser.insert == MIRROR  # it falls back to a mirror
+
+
+@pytest.mark.parametrize("about", ["beam", "vertical"])
+def test_the_turn_buttons_turn_the_cube_and_tell_the_tool(application, about):
+    browser = OptomechBrowser()
+    chosen = []
+    browser.cube_chosen.connect(chosen.append)
+    before = (browser.entry_face, browser.roll)
+    button = browser.turn_beam if about == "beam" else browser.turn_vertical
+    button.click()
+    assert (browser.entry_face, browser.roll) != before
+    assert chosen[-1]["entry_face"] == browser.entry_face
+    assert browser.cube_picture.inputs == chosen[-1]

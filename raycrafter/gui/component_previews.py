@@ -1,4 +1,4 @@
-"""Preview pickers for scanner and optomechanical tools (#450, #451).
+"""A preview picker for the scanner tool (#451).
 
 All choices are local examples. Nothing is loaded from a catalogue or placed on the bench.
 """
@@ -20,10 +20,9 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.gui.bar_controls import drop_down
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.tool_icons import optomech_icon, scanner_icon
+from raycrafter.gui.tool_icons import scanner_icon
 
 SCANNER = "Scanner"
-OPTOMECH = "Optomechanical component"
 PAIR = "Close-coupled pair"
 
 
@@ -37,17 +36,10 @@ class ComponentPreview(QDialog):
         self.form = QFormLayout()
         self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         self.form.setVerticalSpacing(10)
-        if kind == SCANNER:
-            self.icon = scanner_icon()
-            self.part = self._choice("Scanner", ("Galvanometer", "Resonant scanner", PAIR))
-            self.axis = self._choice("Axis", ("Fast", "Slow"))
-            self.order = self._choice("Order", ("Fast then slow", "Slow then fast"))
-        else:
-            self.icon = optomech_icon()
-            self.part = self._choice("Component", ("Cage cube", "Filter cube", "Beamsplitter cube"))
-            self.face = self._choice(
-                "Entrance face", ("Front", "Back", "Top", "Bottom", "Left", "Right")
-            )
+        self.icon = scanner_icon()
+        self.part = self._choice("Scanner", ("Galvanometer", "Resonant scanner", PAIR))
+        self.axis = self._choice("Axis", ("Fast", "Slow"))
+        self.order = self._choice("Order", ("Fast then slow", "Slow then fast"))
         self.rotation = self._choice("Rotation", ("0°", "90°", "180°", "270°"))
         self.picture = QLabel()
         self.picture.setFixedSize(190, 148)
@@ -87,13 +79,10 @@ class ComponentPreview(QDialog):
 
     def refresh(self) -> None:
         """Turn the icon with the selected roll and show both mirrors for a pair."""
-        pair = self.kind == SCANNER and self.part.currentData() == PAIR
-        if self.kind == SCANNER:
-            self.axis.setEnabled(not pair)
-            self.order.setEnabled(pair)
-            label = self.order.currentData() if pair else f"{self.axis.currentData()} axis"
-        else:
-            label = f"{self.face.currentData()} entrance"
+        pair = self.part.currentData() == PAIR
+        self.axis.setEnabled(not pair)
+        self.order.setEnabled(pair)
+        label = self.order.currentData() if pair else f"{self.axis.currentData()} axis"
         angle = self.rotation.currentData()
         self.caption.setText(f"{label} · {angle}")
         canvas = QPixmap(360, 268)

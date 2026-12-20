@@ -114,6 +114,53 @@ def bench_rotation(entry_face: str, roll: int) -> np.ndarray:
     return turn @ bench @ own.T
 
 
+def orientation_of(rotation: np.ndarray) -> tuple[str, int]:
+    """The entry face and roll whose ``bench_rotation`` is ``rotation`` (a turn by quarter
+    turns). Raises ValueError for any other."""
+    for face in FACES:
+        for roll in range(len(ROLLS)):
+            if np.allclose(bench_rotation(face, roll), rotation, atol=1e-9):
+                return face, roll
+    raise ValueError("A cube is turned only by quarter turns")
+
+
+def turned(
+    part_number: str, insert: str, entry_face: str, roll: int, about: str
+) -> tuple[str, int]:
+    """The cube's entry face and roll after a quarter turn about the light's axis
+    (``about`` "beam") or the bench's vertical ("vertical"), from +x towards +y and from +z
+    towards +x. Turns on to the next orientation the light can pass (``orientation_problem``).
+    About the vertical, if no quarter turn reaches another such face, the cube is turned to
+    the next face that can take the light, keeping its roll. The same orientation if no
+    other can.
+
+    Raises
+    ------
+    ValueError
+        If ``about`` is neither.
+    """
+    if about not in ("beam", "vertical"):
+        raise ValueError(f'A cube is turned about the "beam" or the "vertical", not {about!r}')
+    quarter = np.array(
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+        if about == "beam"
+        else [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]
+    )
+    rotation = bench_rotation(entry_face, roll)
+    for _turn in range(3):
+        rotation = quarter @ rotation
+        face, new_roll = orientation_of(rotation)
+        if not orientation_problem(part_number, face, insert):
+            return face, new_roll
+    if about == "vertical":
+        # No other face of this ring can take the light (a fold cube rolled on its side):
+        # the next face that can, as it stands.
+        faces = usable_entry_faces(part_number, insert)
+        if entry_face in faces and len(faces) > 1:
+            return faces[(faces.index(entry_face) + 1) % len(faces)], roll
+    return entry_face, roll
+
+
 def holder_and_turn(insert: str) -> tuple[str, bool]:
     """Which channel an insert uses: what it holds (``EMPTY`` or ``OPTIC``) and whether the
     light is turned."""
@@ -310,26 +357,6 @@ class CubeOpening(BaseAperture):
         raise NotImplementedError("A cube's opening is not scaled")
 
 
-def section_side_profile_mm(
-    section: PlacedCubeSection,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The section's openings in the side view's plane (bench y-z): z at each opening plane
-    (mm), and the opening's edge above and below the axis there (y, mm; below is negative)."""
-    first, second = transverse_on_bench(section)
-    planes = section_planes(section)
-    z = np.array([section.z + depth for depth, _radii in planes])
-    edges = []
-    for direction in (1.0, -1.0):
-        angle = math.atan2(direction * second[1], direction * first[1])  # bench +y or -y
-        edges.append(
-            [
-                float(CubeOpening(radii, first, second).radius_at(np.array(angle)))
-                for _depth, radii in planes
-            ]
-        )
-    return z, np.array(edges[0]), -np.array(edges[1])
-
-
 def section_apertures(section: PlacedCubeSection) -> list[tuple[float, CubeOpening]]:
     """Each opening plane of a section as (distance from its front in mm, Optiland aperture)."""
     first, second = transverse_on_bench(section)
@@ -467,6 +494,30 @@ def clear_diameter_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     return 2.0 * channel.narrowest_radius_mm()
 
 
+# Where the light leaves a turning cube, by the fold's turn_deg (the side view is seen from -x).
+_TURN_WORDS = {0: "away", 90: "up", 180: "towards you", 270: "down"}
+
+
+def summary(inputs: Mapping[str, InstrumentInput]) -> str:
+    """What the cube holds and where it sends the light, in a few words for its name tag and
+    list row, e.g. "mirror, turns the light up" or "1 mm dichroic, light passes"."""
+    insert = str(inputs["insert"])
+    if insert == NOTHING:
+        return "empty"
+    if insert == DICHROIC_PASSES:
+        return f"{float(inputs['dichroic_thickness_mm']):g} mm dichroic, light passes"
+    optic_name = "mirror" if insert == MIRROR else "dichroic"
+    holder, turned = holder_and_turn(insert)
+    part_number, face = str(inputs["part"]), str(inputs["entry_face"])
+    rotation = bench_rotation(face, ROLLS.index(str(inputs["roll"])))
+    channel = channel_of(part_number, face, holder, turned)
+    if channel is None:  # inputs that ``checked_inputs`` would refuse
+        return optic_name
+    turn = round(_turn_deg(channel, rotation)) % 360
+    way = _TURN_WORDS.get(turn, f"{turn}\u00b0")
+    return f"{optic_name}, turns the light {way}"
+
+
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     """Its clear diameter and its length along the light."""
     holder, turned = holder_and_turn(str(inputs["insert"]))
@@ -540,6 +591,8 @@ def _kind() -> InstrumentKind:
         results=results,
         assembly_name=assembly_name,
         in_instruments_menu=False,
+        single_part=True,
+        summary=summary,
     )
 
 

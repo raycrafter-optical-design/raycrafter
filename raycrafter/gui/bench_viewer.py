@@ -131,6 +131,15 @@ def assembly_text(state: OpticalState, assembly_id: int) -> str:
     return f"in instrument {name} ({assembly_id}{kind_note})"
 
 
+def single_part_row(state: OpticalState, index: int, members: list[int]) -> list[str]:
+    """The cell texts of a single-part instrument's row (a cage cube): its name, where it
+    runs from and to, and its summary."""
+    first, last = state.elements[members[0]], state.elements[members[-1]]
+    name, _, summary = instruments.describe_part(state, index).partition(" \u00b7 ")
+    position = f"{first.z:.1f} – {last.back_z:.1f}"
+    return [str(index), name, position, summary]
+
+
 def element_rows(
     state: OpticalState, focal_lengths_mm: dict[int, float]
 ) -> list[tuple[str, int, list[str]]]:
@@ -140,6 +149,11 @@ def element_rows(
     """
     rows = []
     for index, element in enumerate(state.elements):
+        cube = instruments.single_part_indices(state, index)
+        if cube is not None:  # a cage cube: one row, from its first element
+            if index == cube[0]:
+                rows.append((ELEMENT, index, single_part_row(state, index, cube)))
+            continue
         details = part_details(element, focal_lengths_mm.get(index))
         if element.is_stop:
             details.append("aperture stop")

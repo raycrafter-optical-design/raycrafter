@@ -152,6 +152,26 @@ def instrument_of(state: OpticalState, element_index: int) -> Instrument:
     return state.instruments[assembly_id]
 
 
+def single_part_indices(state: OpticalState, element_index: int) -> list[int] | None:
+    """The elements of the single-part instrument (``InstrumentKind.single_part``, a cage
+    cube) that this element is in, left to right; None if it is in none."""
+    assembly_id = instrument_id(state, element_index)
+    if assembly_id is None or not kind_of(state.instruments[assembly_id].kind).single_part:
+        return None
+    return assemblies.assembly_indices(state, element_index)
+
+
+def describe_part(state: OpticalState, element_index: int) -> str:
+    """A single-part instrument (a cage cube) in a few words, for its name tag: its name, then
+    its summary, e.g. "DFM1/M · mirror, turns up"."""
+    assembly_id = instrument_id(state, element_index)
+    assert assembly_id is not None
+    instrument = state.instruments[assembly_id]
+    kind = kind_of(instrument.kind)
+    name = instrument_name(state, assembly_id)
+    return name if kind.summary is None else f"{name} \u00b7 {kind.summary(instrument.inputs)}"
+
+
 def instrument_name(state: OpticalState, assembly_id: int) -> str:
     """What the instrument is called: its assembly's name (its kind's title unless renamed)."""
     return state.assembly_names[assembly_id]
@@ -503,11 +523,14 @@ def detach(state: OpticalState, element_index: int) -> None:
     Raises
     ------
     ValueError
-        If the element is in no instrument.
+        If the element is in no instrument, or in a single-part one (a cage cube).
     """
     assembly_id = instrument_id(state, element_index)
     if assembly_id is None:
         raise ValueError(f"Element {element_index} is not part of an instrument")
+    kind = kind_of(state.instruments[assembly_id].kind)
+    if kind.single_part:
+        raise ValueError(f"A {kind.title.lower()} is one part: it cannot be detached")
     del state.instruments[assembly_id]
 
 

@@ -3,8 +3,10 @@
 ## Scope
 `raycrafter.optomech` (packaged parts, `raycrafter/optomech/data/*.json.gz`),
 `scripts/make_optomech.py` (makes them from vendor STEP files), `scripts/optomech_check.py`,
-`c.cage_cubes` (a cube on the bench: a live instrument). `PlacedCubeSection` is in `c.state`.
-Tests: unit `test_optomech`, `test_cage_cubes`.
+`c.cage_cubes` (a cube on the bench: a live instrument), `c.cage_cube_drawing` (its cut and
+the drawer's picture). The drawer, `g.optomech_browser`, is in gui's topic; its map is here. `PlacedCubeSection` is in `c.state`.
+Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
+`test_optomech_drawer`.
 
 ## Map
 - `raycrafter.optomech`: `load_part` -> `OptomechPart` (body `Shape`: mesh + cuts; `clip`, a
@@ -24,7 +26,20 @@ Tests: unit `test_optomech`, `test_cage_cubes`.
   `bench_rotation`, `usable_entry_faces`, `orientation_problem`, `channel_planes` (binned,
   pruned opening planes), `section_planes`, `section_apertures` -> `CubeOpening` (Optiland
   aperture: a radius at each angle), `section_problem` (file check), `section_clear_diameter_mm`,
-  `without_sections` (for ZMX), `cube_count`.
+  `without_sections` (for ZMX), `cube_count`, `turned` (a quarter turn about the beam or the
+  vertical, on to the next orientation the light can pass), `orientation_of`, `summary` (tag
+  and list text).
+- `c.cage_cube_drawing` (no Qt): `cut_on_bench_mm` -> `CubeCut` (rings, filled even-odd, and
+  inked edges; the part behind the mirror's plane is the cut through the reflected plane,
+  reflected back, so it lines up with the unfolded path), `section_cut` (the whole cut, on the
+  front section; None on the others); for the drawer `picture_faces` (painter-ordered
+  triangles, cut faces and inked creases and silhouettes, of the half behind the side view's
+  plane), `picture_bounds_mm`, `light_path_mm`, `optic_corners_mm`, `optic_in_view_mm`.
+- `g.optomech_browser`: `OptomechBrowser` (in its own `CatalogueDrawer`, share
+  `DRAWER_SHARE`): part list by cage, `CubePicture` (3D) and `CutPicture` (the side view's
+  cut), "holds" drop-down, thickness (room kept), turn medallions; emits `cube_chosen(inputs)`,
+  which `ToolActions.on_cube_chosen` makes the ghost of. Tool `ADD_CAGE_CUBE` (C).
+- `g.lens_shapes.CubeSectionShape`: the cut in the side view, engraved brass.
 - `c.state.PlacedCubeSection`: part, entry_face, roll, holder, turned, from_mm/to_mm of its
   channel; one flat air surface per opening plane (`c.optic_builder`). Bends nothing
   (`bends_nothing`); never the stop or back aperture; file type `cube_section`
@@ -47,7 +62,12 @@ Tests: unit `test_optomech`, `test_cage_cubes`.
   orientations offered (Rob, 261219).
 
 - A cube is a live instrument (`c.instruments`, `in_instruments_menu` False): its sections
-  and optic change only through its inputs, so the user edits one thing. Sections keep no
+  and optic change only through its inputs, so the user edits one thing. It is a
+  `single_part` kind (`c.instruments.single_part_indices`): one bench-list row, one name tag,
+  no gap labels inside it, Delete removes it whole, it cannot be detached, and its sections
+  are left out of the footprint list.
+- A section's first Optiland surface is a plain one at its front; its opening planes follow
+  at their depths. Every element's first surface must be at its z: other code counts on it. Sections keep no
   clearance from their neighbours (`gaps.closest_sag_difference_mm`): a curved lens may reach
   into a bore, and a tilted dichroic sits between sections.
 - Opening planes are traced on every drag: `channel_planes` bins a channel into at most

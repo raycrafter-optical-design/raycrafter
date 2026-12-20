@@ -800,7 +800,8 @@ def _children(item: QTreeWidgetItem) -> list[QTreeWidgetItem]:
 
 
 class CatalogueDrawer(QWidget):
-    """Cover only Analysis, leaving the bench available for ghost placement.
+    """Cover only Analysis, leaving the bench available for ghost placement. It holds the lens
+    browser, or the optomechanics drawer's (#450) at a ``share`` of its own.
 
     The drawer lives outside the plots' layout. Its leftmost pixel covers the
     toolbar rule below the bench, joining the browser to the palette.
@@ -808,8 +809,11 @@ class CatalogueDrawer(QWidget):
 
     dismissed = pyqtSignal()
 
-    def __init__(self, workspace: QWidget, modes: QWidget, browser: LensBrowser) -> None:
+    def __init__(
+        self, workspace: QWidget, modes: QWidget, browser: QWidget, share: float = DRAWER_SHARE
+    ) -> None:
         super().__init__(workspace.window())
+        self.share = share  # of the analysis width
         self.workspace = workspace
         self.modes = modes
         self.browser = browser
@@ -853,7 +857,7 @@ class CatalogueDrawer(QWidget):
 
     def _position_browser(self) -> None:
         fraction = self.slide.currentValue() or 0.0
-        wanted = round(self.width() * DRAWER_SHARE)
+        wanted = round(self.width() * self.share)
         width = min(self.width(), max(wanted, self.browser.minimumSizeHint().width()))
         self.browser.setGeometry(round((fraction - 1) * width), 0, width, self.height())
         self.update()

@@ -8,6 +8,7 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter.api import Bench
 from raycrafter.core import cage_cubes, instruments
 from raycrafter.core.cage_cubes import (
     DICHROIC_PASSES,
@@ -152,6 +153,48 @@ def narrower_without_cube(beam_diameter_mm: float) -> OpticalModel:
     return model
 
 
+def focus_behind_lens(cube_inputs: dict | None, mirror_z_mm: float | None = None) -> float:
+    """Where an AC254-100-A at z = 100 mm focuses, with a cube 8 mm behind it, or a bare fold
+    mirror at ``mirror_z_mm``."""
+    bench = Bench()
+    bench.add_lens("AC254-100-A", 100.0)
+    if cube_inputs is not None:
+        bench.add_instrument(KIND_NAME, 108.0, **cube_inputs)
+    if mirror_z_mm is not None:
+        bench.add_mirror(z_mm=mirror_z_mm)
+    return bench.autofocus()
+
+
+def test_the_light_runs_through_a_cube_as_far_as_the_cube_is_long():
+    # Each section starts with a plain surface at its front, so that its opening planes sit
+    # where they are in the cube: they used to start at its front, shortening the light's path.
+    with_cube = focus_behind_lens(
+        {"part": "DFM1/M", "insert": MIRROR, "entry_face": "-x", "roll": "90"}
+    )
+    with_bare_mirror = focus_behind_lens(None, mirror_z_mm=108.0 + 25.4)
+    assert with_cube == pytest.approx(with_bare_mirror, abs=1e-6)
+
+
+def test_a_passing_dichroic_moves_the_focus_as_a_45_degree_plate_does():
+    thickness_mm, n_bk7 = 1.0, 1.5168  # n at 587.6 nm
+    incidence = math.radians(45.0)
+    # A tilted plate lengthens the path to focus by t (1 - cos i / sqrt(n^2 - sin^2 i)).
+    expected_shift_mm = thickness_mm * (
+        1.0 - math.cos(incidence) / math.sqrt(n_bk7**2 - math.sin(incidence) ** 2)
+    )
+    with_dichroic = focus_behind_lens(
+        {
+            "part": "DFM1/M",
+            "insert": DICHROIC_PASSES,
+            "entry_face": "-x",
+            "roll": "90",
+            "dichroic_thickness_mm": thickness_mm,
+        }
+    )
+    without = focus_behind_lens(None)
+    assert with_dichroic - without == pytest.approx(expected_shift_mm, abs=0.02)
+
+
 def test_the_opening_lets_through_what_is_inside_its_outline():
     model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x")
     section = model.state.elements[0]
@@ -209,6 +252,15 @@ def test_changing_the_part_renames_it_unless_the_user_named_it():
 
 def test_it_is_placed_from_the_drawer_not_the_instruments_menu():
     assert not instruments.KINDS[KIND_NAME].in_instruments_menu
+
+
+def test_it_is_one_part_that_cannot_be_detached():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR)
+    assert instruments.single_part_indices(model.state, 1) == [0, 1, 2]
+    with pytest.raises(ValueError, match="one part: it cannot be detached"):
+        model.detach_instrument(1)
+    assert model.state.instruments  # still a cube
+    assert instruments.describe_part(model.state, 0) == "DFM1/M · mirror, turns the light up"
 
 
 def test_removing_it_takes_every_section_away():

@@ -34,7 +34,14 @@ from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, PlaneFootprint, trace_to_surface
 from raycrafter.core.light_guide import point_place
 from raycrafter.core.plot_geometry import detector_fraction_text, field_name, field_position_text
-from raycrafter.core.state import AnyField, ElementRef, OpticalState, PlacedLens, is_fold_mirror
+from raycrafter.core.state import (
+    AnyField,
+    ElementRef,
+    OpticalState,
+    PlacedCubeSection,
+    PlacedLens,
+    is_fold_mirror,
+)
 from raycrafter.core.stop import stop_index, stop_surface_number
 
 IMAGE_PLANE = "image"  # what the ``element`` argument is, to look at the image plane
@@ -187,12 +194,13 @@ def footprint_surfaces(state: OpticalState) -> list[FootprintSurface]:
     """Every surface the footprint diagram can look at, from the source to the image plane.
 
     Each lens has one entry for each of its surfaces; each aperture one. A fold mirror has
-    none: its face is tilted. The element marked as the back aperture or the stop says so in
+    none: its face is tilted; nor has a cage cube's section: its openings are how the cube's
+    bores are modelled, not surfaces of their own. The element marked as the back aperture or the stop says so in
     its label.
     """
     surfaces = []
     for index, element in enumerate(state.elements):
-        if is_fold_mirror(element):
+        if is_fold_mirror(element) or isinstance(element, PlacedCubeSection):
             continue
         count = max(element.surface_count, 1)  # an open aperture has no surface: a plane
         for number in range(count):

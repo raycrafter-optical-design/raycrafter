@@ -30,15 +30,18 @@ from PyQt6.QtGui import (
     QPainterPathStroker,
     QPen,
     QPixmap,
+    QPolygonF,
     QTransform,
 )
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
-from raycrafter.core import cage_cubes, obstructions
+from raycrafter.core import obstructions
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
+from raycrafter.core.cage_cube_drawing import cut_on_bench_mm, section_cut
+from raycrafter.core.cage_cubes import NOTHING
 from raycrafter.core.cylinders import side_section
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -67,6 +70,10 @@ from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 SHELL_FILL_ALPHA = 150  # of a black box's housing
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
+METAL_FILL_ALPHA = (
+    150  # fill opacity of a cage cube's cut metal (#450): brass, a little paper through
+)
+METAL_ENGRAVING_PITCH_PX = 4  # the engraving across cut metal, as the instrument sketches
 FAINT_LINE_ALPHA = 110  # opacity (0-255) of what is behind the view's plane: a far plate rim
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
@@ -413,33 +420,73 @@ class ApertureShape(ElementShape):
         self.outline.setPen(pen)
 
 
+@lru_cache(maxsize=2)
+def engraving_brush(pitch: int) -> QBrush:
+    """Fine diagonal engraving across a cut metal face, as the instrument sketches draw it,
+    ``pitch`` pixels apart."""
+    tile = QPixmap(pitch, pitch)
+    tile.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tile)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(colour_with_alpha(palette.TOOL_HATCH, 150), 0.65))
+    for offset in (-pitch, 0, pitch):
+        painter.drawLine(QPointF(offset, pitch), QPointF(offset + pitch, 0))
+    painter.end()
+    return QBrush(tile)
+
+
+class MetalFill(QGraphicsPathItem):
+    """A cut metal face: brass, engraved at a pitch fixed in screen pixels."""
+
+    def paint(self, painter, option, widget=None) -> None:
+        # Not antialiased, or a faint seam shows where a cube's unfolded halves meet; the
+        # ink outline smooths the edges.
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        super().paint(painter, option, widget)
+        outline = painter.worldTransform().map(self.path())
+        painter.save()
+        painter.setWorldTransform(QTransform())
+        painter.fillPath(outline, engraving_brush(METAL_ENGRAVING_PITCH_PX))
+        painter.restore()
+
+
 class CubeSectionShape(ElementShape):
-    """A cage cube's section (#450): the walls of its bore in the plane of the view, where its
-    openings clip the light."""
+    """A cage cube (#450), drawn by its front section: the cube cut through its centre by the
+    view's plane (``cage_cube_drawing.section_cut``), its metal brass and engraved, outlined
+    in ink. The back section draws nothing: the cube is drawn once."""
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         super().__init__(plot_item)
+        self.fill = MetalFill()
+        self.fill.setPen(pg.mkPen(None))
         self.outline = pg.PlotCurveItem(connect="finite")
-        self.items = [self.outline]
-        plot_item.addItem(self.outline)
+        self.items = [self.fill, self.outline]
+        for item in self.items:
+            plot_item.addItem(item)
 
     def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
-        """Draw the bore's wall above and below the axis, stepping at each opening plane."""
+        """Draw the cube's cut, or nothing for its back section."""
         assert isinstance(element, PlacedCubeSection)
-        z, above, below = cage_cubes.section_side_profile_mm(element)
-        if not len(z):
+        cut = section_cut(element)
+        if cut is None:
+            self.fill.setPath(QPainterPath())
             self.outline.setData([], [])
             return
-        # Each plane's opening holds from it to the next plane (the last to the section's end).
-        ends = np.append(z[1:], element.back_z)
-        step_z = np.column_stack([z, ends]).ravel()
-        walls_z = np.concatenate([step_z, [np.nan], step_z])
-        walls_y = np.concatenate([np.repeat(above, 2), [np.nan], np.repeat(below, 2)])
-        self.outline.setData(walls_z, walls_y)
-        pen = pg.mkPen(colour, width=APERTURE_LINE_WIDTH_PX)
-        if dashed:
-            pen.setStyle(Qt.PenStyle.DotLine)
-        self.outline.setPen(pen)
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.OddEvenFill)  # a ring inside another is a hole
+        for ring in cut.rings:
+            path.addPolygon(QPolygonF([QPointF(z, y) for z, y in ring]))
+            path.closeSubpath()
+        self.fill.setPath(path)
+        alpha = GHOST_FILL_ALPHA if dashed else METAL_FILL_ALPHA
+        self.fill.setBrush(pg.mkBrush(colour_with_alpha(palette.TOOL_BRASS, alpha)))
+        self.outline.setData(*_joined([(edge[:, 0], edge[:, 1]) for edge in cut.edges]))
+        # Ink, as the sketches; the element's colour while it is hovered, blocked or placed.
+        ink = colour in (palette.ASSEMBLY, palette.LENS)
+        line_style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
+        self.outline.setPen(
+            pg.mkPen(palette.TOOL_INK if ink else colour, width=1.1, style=line_style)
+        )
 
 
 class MirrorShapeOnPlot(ElementShape):
@@ -544,8 +591,10 @@ def drawn_half_height_mm(
         body, vanes = obstructions.side_profile_mm(element, obstructions.MINIMUM_REACH_MM)
         return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
     if isinstance(element, PlacedCubeSection):
-        _z, above, below = cage_cubes.section_side_profile_mm(element)
-        return float(max(np.max(above, initial=1.0), -np.min(below, initial=-1.0)))
+        rings = cut_on_bench_mm(
+            element.part_number, element.entry_face, element.roll, NOTHING, 0.0
+        ).rings
+        return max((float(np.abs(ring[:, 1]).max()) for ring in rings), default=1.0)
     if isinstance(element, PlacedLens) and element.is_objective:
         return objective_shape(element).barrel_radius
     if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:

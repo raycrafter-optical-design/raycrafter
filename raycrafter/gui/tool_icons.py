@@ -575,6 +575,54 @@ def focal_sign_icon() -> QIcon:
     return QIcon(_medallion_pixmap(draw))
 
 
+def _turn_arrow(painter: QPainter, centre: QPointF, radii: tuple[float, float]) -> None:
+    """Most of an ellipse about ``centre``, ending in an arrowhead: a turn about an axis."""
+    rect = QRectF(centre.x() - radii[0], centre.y() - radii[1], 2 * radii[0], 2 * radii[1])
+    painter.drawArc(rect, 200 * 16, 290 * 16)  # Qt counts arcs in sixteenths of a degree
+    end = math.radians(200 + 290)
+    tip = QPointF(centre.x() + radii[0] * math.cos(end), centre.y() - radii[1] * math.sin(end))
+    along = QPointF(-radii[0] * math.sin(end), -radii[1] * math.cos(end))  # anticlockwise
+    length = math.hypot(along.x(), along.y())
+    unit = QPointF(along.x() / length, along.y() / length)
+    side = QPointF(-unit.y(), unit.x())
+    painter.setBrush(QColor(palette.TEXT))
+    painter.drawPolygon(
+        _points(
+            (tip.x() + 3.2 * unit.x(), tip.y() + 3.2 * unit.y()),
+            (tip.x() - 2.4 * unit.x() + 2.6 * side.x(), tip.y() - 2.4 * unit.y() + 2.6 * side.y()),
+            (tip.x() - 2.4 * unit.x() - 2.6 * side.x(), tip.y() - 2.4 * unit.y() - 2.6 * side.y()),
+        )
+    )
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+
+def turn_about_beam_icon() -> QIcon:
+    """A beam (an arrow left to right) with a turn about it: turn a cube about the light."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(_pen(palette.TOOL_RAY, 1.8))
+        _line(painter, (9, 24), (39, 24))
+        painter.setBrush(QColor(palette.TOOL_RAY))
+        painter.drawPolygon(_points((40, 24), (35, 21.5), (35, 26.5)))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(_pen(palette.TEXT, 1.5))
+        _turn_arrow(painter, QPointF(23, 24), (5.5, 11.5))
+
+    return QIcon(_medallion_pixmap(draw))
+
+
+def turn_about_vertical_icon() -> QIcon:
+    """An upright axis with a turn about it: turn a cube to face the light with another side."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(_pen(palette.TEXT, 1.8))
+        _line(painter, (24, 9), (24, 39))
+        painter.setPen(_pen(palette.TEXT, 1.5))
+        _turn_arrow(painter, QPointF(24, 24), (12.5, 5.0))
+
+    return QIcon(_medallion_pixmap(draw))
+
+
 def delete_icon(size_px: int = 16) -> QIcon:
     """A small red cross, for a button that deletes what is selected (grey while disabled).
 

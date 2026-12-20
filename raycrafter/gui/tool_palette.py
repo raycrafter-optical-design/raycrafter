@@ -26,7 +26,7 @@ from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QMenu, QToolBar, QToolButton, QWidget
 
 from raycrafter.core.focusing import FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT
-from raycrafter.gui.component_previews import OPTOMECH, SCANNER, ComponentPreview
+from raycrafter.gui.component_previews import SCANNER, ComponentPreview
 from raycrafter.gui.style import TOOL_ICON_SIZE_PX
 from raycrafter.gui.tool_icons import (
     aperture_icon,
@@ -63,6 +63,7 @@ class Tool(Enum):
     ADD_APERTURE = "add aperture"
     ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
+    ADD_CAGE_CUBE = "add cage cube"
     ADD_DETECTOR = "add detector"
     ADD_FIELD = "add field"
 
@@ -105,6 +106,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "B",
     ),
     Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add mirror", "M"),
+    Tool.ADD_CAGE_CUBE: (optomech_icon, "Cube", "Add cage cube", "C"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }
@@ -207,14 +209,8 @@ class ToolPalette(QToolBar):
 
         # Preview actions never enter the exclusive group of placement tools.
         self.scanner_action = self._add_button(scanner_icon(), SCANNER, "Add scanner (preview)")
-        self.optomech_action = self._add_button(
-            optomech_icon(), OPTOMECH, "Add optomechanical component (preview)"
-        )
-        for action, kind in ((self.scanner_action, SCANNER), (self.optomech_action, OPTOMECH)):
-            self.insertAction(self.tool_actions[Tool.ADD_DETECTOR], action)
-            action.triggered.connect(
-                lambda _checked=False, name=kind: self._preview_component(name)
-            )
+        self.insertAction(self.tool_actions[Tool.ADD_DETECTOR], self.scanner_action)
+        self.scanner_action.triggered.connect(lambda: self._preview_component(SCANNER))
 
         self.autofocus_action = QAction(autofocus_icon(with_menu_mark=False), "Spot", self)
         self.autofocus_action.setToolTip("Focus at smallest RMS spot")

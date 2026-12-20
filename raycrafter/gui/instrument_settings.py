@@ -118,10 +118,12 @@ class InstrumentSettings(QWidget):
         self.detach_button.clicked.connect(lambda _checked: self.detach_requested.emit())
         for button in (self.rebuild_button, self.detach_button):
             button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
-        # Hidden for a kind whose inputs are in a dialog; Detach keeps its place.
-        policy = self.rebuild_button.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self.rebuild_button.setSizePolicy(policy)
+        # Rebuild is hidden for a kind whose inputs are in a dialog, Detach for one that is a
+        # single part (a cage cube); each keeps its place.
+        for button in (self.rebuild_button, self.detach_button):
+            policy = button.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            button.setSizePolicy(policy)
         layout.addWidget(group(self.rebuild_button, self.detach_button))
 
     def _make_boxes(self, kind: InstrumentKind) -> None:
@@ -166,6 +168,7 @@ class InstrumentSettings(QWidget):
             self._make_boxes(kind)
         self.title_label.setText(name)
         self.title_label.setToolTip(kind.title)
+        self.detach_button.setVisible(not kind.single_part)  # a cage cube is one part
         for input_name, box in self.boxes.items():
             set_box_value(box, inputs[input_name])
         if self.eyepiece_bar is not None:

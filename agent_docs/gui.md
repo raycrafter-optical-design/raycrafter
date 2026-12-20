@@ -107,7 +107,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`InstrumentDialog._own_inputs`). On the context bar, `EyepieceBar` (#459): eyepiece and view
   drop-downs only (a custom eyepiece listed last while it is on), each choice rebuilding at once
   through `rebuild_requested`; custom focal length and barrel stay in the dialog ("Inputs…").
-  The Scanner and Optomechanical component actions open `component_previews.ComponentPreview`.
+  The Scanner action opens `component_previews.ComponentPreview`. Tool `ADD_CAGE_CUBE` ("C")
+  opens the optomech drawer (`g.optomech_browser`, see optomech).
   Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live

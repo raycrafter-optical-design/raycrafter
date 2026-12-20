@@ -456,9 +456,18 @@ def _add_element_and_image_surfaces(
             continue
 
         if isinstance(element, PlacedCubeSection):
-            # A cage cube's openings (#450): a flat surface in air at each opening plane, which
-            # blocks the rays outside the opening's outline.
+            # A cage cube's openings (#450): a flat surface in air at the section's front (so
+            # that its first surface is where every element's is), then one at each opening
+            # plane, which blocks the rays outside the opening's outline.
             planes = cage_cubes.section_apertures(element)
+            optic.surfaces.add(
+                index=surface_index,
+                radius=np.inf,
+                thickness=planes[0][0] if planes else element.thickness + gap_after,
+                is_stop=False,
+                **medium,
+            )
+            surface_index += 1
             for plane_number, (depth_mm, opening) in enumerate(planes):
                 if plane_number + 1 < len(planes):
                     thickness = planes[plane_number + 1][0] - depth_mm
@@ -468,7 +477,7 @@ def _add_element_and_image_surfaces(
                     index=surface_index,
                     radius=np.inf,
                     thickness=thickness,
-                    is_stop=is_stop and plane_number == 0,
+                    is_stop=False,  # a cube is never the stop
                     aperture=opening,
                     **medium,
                 )

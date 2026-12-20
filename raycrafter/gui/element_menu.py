@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
-from raycrafter.core.instruments import instrument_id
+from raycrafter.core.instruments import instrument_id, single_part_indices
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
@@ -95,9 +95,13 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             flip_action.setToolTip("An assembly that holds a mirror cannot be turned round")
             menu.setToolTipsVisible(True)
 
+    single_part = single_part_indices(window.model.state, element_index) is not None
     name_action = menu.addAction("Name\u2026")
-    name_action.triggered.connect(lambda: ask_element_name(window, element_index))
-    if in_assembly:
+    if single_part:  # a cage cube is named as a whole
+        name_action.triggered.connect(lambda: ask_assembly_name(window, element_index))
+    else:
+        name_action.triggered.connect(lambda: ask_element_name(window, element_index))
+    if in_assembly and not single_part:
         assembly_name_action = menu.addAction(
             "Name instrument\u2026" if in_instrument else "Name assembly\u2026"
         )

@@ -828,10 +828,11 @@ class PlacedCubeSection:
 
     @property
     def surface_count(self) -> int:
-        """How many surfaces it adds to the optical system: one for each opening plane."""
+        """How many surfaces it adds to the optical system: one at its front, then one for
+        each opening plane (``optic_builder``)."""
         from raycrafter.core import cage_cubes  # it reads the packaged part
 
-        return len(cage_cubes.section_planes(self))
+        return 1 + len(cage_cubes.section_planes(self))
 
     @property
     def thickness(self) -> float:

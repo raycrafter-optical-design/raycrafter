@@ -12,7 +12,7 @@ from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
 from raycrafter.core.project_file import project_to_dict
 from raycrafter.core.sct_design import FLAT_PLATE, FLAT_SAME_PRIMARY, FLAT_SLOWER_PRIMARY
 from raycrafter.core.state import PlacedAperture, PlacedLens, PlacedMirror, PlacedObstruction
-from raycrafter.gui.component_previews import OPTOMECH, PAIR, SCANNER, ComponentPreview
+from raycrafter.gui.component_previews import PAIR, SCANNER, ComponentPreview
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
 from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
@@ -63,11 +63,11 @@ def test_the_two_preview_actions_leave_the_bench_and_tool_alone(application, mon
         "Schmidt-Cassegrain telescope…",
         HUBBLE + "…",
     ]
-    for action in (toolbar.scanner_action, toolbar.optomech_action):
-        assert not action.icon().isNull()
-        assert toolbar.widgetForAction(action).isVisible()
-        action.trigger()
-    assert opened == [SCANNER, OPTOMECH]
+    action = toolbar.scanner_action
+    assert not action.icon().isNull()
+    assert toolbar.widgetForAction(action).isVisible()
+    action.trigger()
+    assert opened == [SCANNER]
     assert toolbar.current_tool() == Tool.ADD_FIELD
     assert project_to_dict(window.model.state) == before
     window.close()
@@ -186,17 +186,12 @@ def test_telescope_specific_controls_update_the_section(application):
     assert hubble.sketch.grab().toImage() != original
 
 
-def test_scanner_pair_and_cube_orientation(application):
+def test_scanner_pair(application):
     scanner = ComponentPreview(None, SCANNER)
     select(scanner.part, PAIR)
     assert scanner.order.isEnabled() and not scanner.axis.isEnabled()
     select(scanner.order, "Slow then fast")
     assert "Slow then fast" in scanner.caption.text()
-    cube = ComponentPreview(None, OPTOMECH)
-    original = cube.picture.pixmap().toImage()
-    select(cube.face, "Left")
-    select(cube.rotation, "90°")
-    assert "Left" in cube.caption.text() and cube.picture.pixmap().toImage() != original
 
 
 def test_the_refractor_dialog_shows_the_designed_objective(application):

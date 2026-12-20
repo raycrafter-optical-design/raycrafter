@@ -46,7 +46,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QPainter
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from raycrafter import palette
-from raycrafter.core import moving, obstructions
+from raycrafter.core import instruments, moving, obstructions
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
@@ -61,6 +61,7 @@ from raycrafter.core.gaps import (
     fixed_in_assembly_reason,
 )
 from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
+from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
@@ -538,7 +539,13 @@ class SideView(pg.PlotWidget):
         The source gap is left out while it is locked at 0 mm (the fields are then simply
         defined at the first lens).
         """
-        shown_gaps = self.model.air_gaps()
+        state = self.model.state
+        # The gaps inside a cage cube are how it is built, not distances the user sets.
+        shown_gaps = [
+            gap
+            for gap in self.model.air_gaps()
+            if not (gap.in_assembly and single_part_indices(state, gap.element_index))
+        ]
         source_gap = self.model.source_gap()
         if source_gap is not None and not (source_gap.locked and source_gap.width_mm == 0.0):
             shown_gaps = [source_gap, *shown_gaps]
@@ -785,7 +792,19 @@ class SideView(pg.PlotWidget):
             self.name_tag.hide()
             return
 
-        element = self.model.state.elements[self.hovered_index]
+        state = self.model.state
+        cube = single_part_indices(state, self.hovered_index)
+        if cube is not None:  # a cage cube is named as one part, above the whole of it
+            first, last = state.elements[cube[0]], state.elements[cube[-1]]
+            self._show_name_tag(
+                instruments.describe_part(state, self.hovered_index),
+                drawn_extent_z(first)[0],
+                drawn_extent_z(last)[1],
+                max(self.drawn_half_height_mm(index) for index in cube),
+                self.element_colour(self.hovered_index),
+            )
+            return
+        element = state.elements[self.hovered_index]
         name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
         if element.label and not isinstance(element, PlacedMirror):
             name = f"{element.label} · {element.usual_name}"  # the user's name, then the part

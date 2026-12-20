@@ -385,8 +385,12 @@ class InstrumentActions:
         self.window.request_update()
 
     def add_menu_entries(self, menu: QMenu, element_index: int) -> None:
-        """Add Detach and Remove to the element menu of an instrument's element."""
+        """Add Detach and Remove to the element menu of an instrument's element; only Delete
+        for a single-part one (a cage cube)."""
         menu.addSeparator()
+        if instruments.single_part_indices(self.window.model.state, element_index) is not None:
+            menu.addAction("Delete\tDel").triggered.connect(lambda: self.remove(element_index))
+            return
         menu.addAction("Detach instrument").triggered.connect(lambda: self.detach(element_index))
         menu.addAction("Remove instrument").triggered.connect(lambda: self.remove(element_index))
 
