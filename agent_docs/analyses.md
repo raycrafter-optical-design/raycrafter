@@ -419,7 +419,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `r.star_figures` (`PLOT_KINDS` only, not a card).
 - `c.eyepiece_view` (#417): the eyepiece and the pupil. `eyepiece_setup` (cheap: magnification,
   true and apparent field from the first telescope with an eyepiece), `eyepiece_view_reason`
-  (`availability`'s "eyepiece_view"). `telescope_pupil` traces the on-axis pupil once
+  (`availability`'s "eyepiece_view"; none with a light guide, a cylindrical lens). `telescope_pupil` traces the on-axis pupil once
   (`trace_wavefronts`, 129 across, `vane_shares`, R G B; against a plane wave where
   collimated) -> `TelescopePupil` (amplitudes, errors in waves, `field_at` any wavelength).
 - `c.sky_picture` (#417): `render_stars` -> `SkyPicture` (rows x columns, north up, east left):

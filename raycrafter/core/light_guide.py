@@ -100,6 +100,7 @@ NOT_FOR_LIGHT_GUIDE = (
     "seidel",
     "star_field",
     "star_test",
+    "eyepiece_view",
 )
 
 

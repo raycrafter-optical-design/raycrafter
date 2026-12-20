@@ -32,6 +32,7 @@ from raycrafter.core import eyepieces
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.image_simulation import WHITE_WAVELENGTHS_NM, scene_lighting
 from raycrafter.core.instruments import KINDS
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.seeing import ARCSEC_PER_RADIAN
 from raycrafter.core.state import OpticalState
@@ -103,8 +104,10 @@ def eyepiece_setup(state: OpticalState) -> EyepieceSetup | None:
 
 
 def eyepiece_view_reason(state: OpticalState) -> str:
-    """Why there is no eyepiece view of this design ("" if there is): no telescope, no
-    eyepiece on it, or a cylindrical lens (#365). Cheap: no trace."""
+    """Why there is no eyepiece view of this design ("" if there is): a light guide (#330), no
+    telescope, no eyepiece on it, or a cylindrical lens (#365). Cheap: no trace."""
+    if reason := light_guide_reason(state, "eyepiece_view"):
+        return reason
     if not any(KINDS[instrument.kind].is_telescope for instrument in state.instruments.values()):
         return NO_TELESCOPE_REASON
     if eyepiece_setup(state) is None:
@@ -162,11 +165,12 @@ class TelescopePupil:
 
 def telescope_pupil(state: OpticalState) -> TelescopePupil:
     """The design's pupil (see the module docstring); traced, for the slow path (0.1 to 0.5 s)."""
+    reason = eyepiece_view_reason(state)
     setup = eyepiece_setup(state)
-    if setup is None or cylinder_reason(state, "eyepiece_view"):
+    if reason or setup is None:
         return TelescopePupil(
             setup=EyepieceSetup(1.0, 0.0, 0.0, "", 0.0),
-            unavailable_reason=eyepiece_view_reason(state) or NO_EYEPIECE_REASON,
+            unavailable_reason=reason or NO_EYEPIECE_REASON,
         )
     lit, notes = scene_lighting(state)
     entrance = compute_annotations(lit).plane("entrance_pupil")

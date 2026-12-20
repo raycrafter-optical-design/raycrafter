@@ -23,9 +23,12 @@ from raycrafter.core import (
     refractor,
     sky_picture,
 )
+from raycrafter.core.availability import unavailable_reasons
 from raycrafter.core.double_stars import DOUBLE_STARS
+from raycrafter.core.eyepiece_sky import compute_eyepiece_view
 from raycrafter.core.eyepiece_view import EyepieceSetup, TelescopePupil, telescope_pupil
 from raycrafter.core.image_simulation import to_srgb
+from raycrafter.core.light_guide import LIGHT_GUIDE_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import ARCSEC_PER_RADIAN, Seeing
 from raycrafter.core.sky_picture import SkyPicture, SkyStar, render_stars
@@ -217,6 +220,17 @@ def test_a_bench_with_no_telescope_or_no_eyepiece_has_no_view():
     bare = model_with(newtonian.KIND.name)
     assert eyepiece_view.eyepiece_view_reason(bare.state) == eyepiece_view.NO_EYEPIECE_REASON
     assert telescope_pupil(bare.state).unavailable_reason == eyepiece_view.NO_EYEPIECE_REASON
+
+
+def test_a_light_guide_has_no_eyepiece_view():
+    model = model_with(newtonian.KIND.name, eyepiece="plossl")
+    model.set_light_guide(1.0, 0.15)
+    state = model.state
+
+    assert eyepiece_view.eyepiece_view_reason(state) == LIGHT_GUIDE_REASON
+    assert telescope_pupil(state).unavailable_reason == LIGHT_GUIDE_REASON
+    assert compute_eyepiece_view(state, "albireo", None).unavailable_reason == LIGHT_GUIDE_REASON
+    assert unavailable_reasons(state)["eyepiece_view"] == LIGHT_GUIDE_REASON
 
 
 def test_newtonian_eyepiece_numbers_and_obstruction():

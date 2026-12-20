@@ -183,7 +183,8 @@ def test_plots_by_name_say_why_and_the_spot_is_the_core(guide_model):
     marked.set_light_guide(0.2, 0.22)
     marked.set_back_aperture(0)  # else the pupil plots say that none is marked
     state = marked.state
-    for kind in NOT_FOR_LIGHT_GUIDE:
+    # The eyepiece view is a tab of the window only, with no plot by name.
+    for kind in set(NOT_FOR_LIGHT_GUIDE) - {"eyepiece_view"}:
         said = [  # in a title, or in the middle of the plot
             text
             for axes in figures.draw_named_plot(state, kind).axes
