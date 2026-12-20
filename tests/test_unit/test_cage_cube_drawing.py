@@ -163,8 +163,9 @@ def test_the_report_has_one_row_and_one_cut_for_a_cube():
     assert table.count('class="part-row"') == 2  # the lens and the cube
     assert "mirror, turns the light up" in table
     figure = ray_diagram_figures.draw_ray_diagram(model.state, model.trace_fast())
-    hatched = [patch for patch in figure.axes[0].patches if patch.get_hatch() == "////"]
-    assert len(hatched) == 1
+    engraving = [line for line in figure.axes[0].lines if line.get_zorder() == 2.65]
+    assert len(engraving) > 10  # wavy lines across the cut metal, clipped to it
+    assert all(line.get_clip_path() is not None for line in engraving)
 
 
 def test_the_cut_leaves_out_slivers_and_stubs():
@@ -188,3 +189,46 @@ def test_the_folded_view_draws_the_real_cube_once():
     points = np.concatenate([np.column_stack(body) for body in cubes[0].bodies])
     span = points.max(axis=0) - points.min(axis=0)
     assert span[0] == pytest.approx(span[1], rel=0.05)
+
+
+def test_a_triangle_across_the_side_views_plane_is_clipped_not_dropped():
+    # A long wall triangle with one vertex in front of the plane (x = -1) and two behind it.
+    across = np.array([[[-1.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 4.0, 0.0]]])
+    behind = np.array(
+        [[[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 1.0, 0.0]]]
+    )  # wholly behind, area 0.5
+    in_front = behind - np.array([5.0, 0.0, 0.0])
+    clipped = drawing.triangles_behind_cut(np.concatenate([across, behind, in_front]))
+    assert np.all(clipped[:, :, 0] >= 0.0)
+
+    def area(triangles):
+        sides = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        return 0.5 * np.linalg.norm(sides, axis=1).sum()
+
+    # The across triangle (area 8) loses its corner in front of the plane: a similar triangle
+    # a quarter as wide, so 1/16 of the area. The wholly-behind one (0.5) stays; the one in
+    # front goes.
+    assert area(clipped) == pytest.approx(8 * (1 - 1 / 16) + 0.5)
+    # Winding is kept: normals still point the same way as the original's (+z).
+    normals = np.cross(clipped[:, 1] - clipped[:, 0], clipped[:, 2] - clipped[:, 0])
+    assert np.all(normals[:, 2] > 0)
+
+
+def test_the_footprint_follows_the_cubes_outside_with_its_rounded_corners():
+    cut = drawing.cut_on_bench_mm("DFM1/M", "-x", 1, MIRROR, entry_z_mm=10.0)
+    footprint = cut.footprint()
+    assert np.allclose(footprint[0], footprint[-1])  # closed
+    sides = np.ptp(footprint, axis=0)
+    assert sides[0] == pytest.approx(50.8, abs=0.2)  # DFM1/M is 2 inches across
+    assert sides[1] == pytest.approx(50.8, abs=0.2)
+    assert footprint[:, 0].min() == pytest.approx(10.0, abs=0.1)  # starts at the entry face
+    # The corners are rounded: no outline point is at the bounding square's corner.
+    low, high = footprint.min(axis=0), footprint.max(axis=0)
+    for corner in ([low[0], low[1]], [high[0], low[1]], [high[0], high[1]], [low[0], high[1]]):
+        assert np.linalg.norm(footprint - corner, axis=1).min() > 1.0
+    # Every point of the metal is inside the outline (convex, counter-clockwise).
+    edges = np.diff(footprint, axis=0)
+    for ring in cut.rings:
+        offsets = ring[:, None, :] - footprint[None, :-1, :]
+        crosses = edges[None, :, 0] * offsets[:, :, 1] - edges[None, :, 1] * offsets[:, :, 0]
+        assert crosses.min() > -1e-6

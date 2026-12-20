@@ -25,6 +25,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.spatial import ConvexHull
 
 from raycrafter.core.cage_cubes import (
     DICHROIC_PASSES,
@@ -159,6 +160,14 @@ class CubeCut:
 
     rings: tuple[np.ndarray, ...]
     edges: tuple[np.ndarray, ...]
+
+    def footprint(self) -> np.ndarray:
+        """The cube's base as a closed outline (n, 2) of (z, y) in mm: the convex hull of the
+        whole cut. It follows the cube's real outside, rounded corners included, and is drawn as
+        a light fill under the cut, so that the pieces read as one cube."""
+        points = np.vstack(self.rings)
+        hull = points[ConvexHull(points).vertices]  # counter-clockwise
+        return np.vstack([hull, hull[:1]])
 
     def moved(self, dz_mm: float) -> CubeCut:
         """The same cut moved along z by ``dz_mm``."""
@@ -368,9 +377,7 @@ def picture_faces(
         [(part.clip, True)] if holder != "empty" and part.clip is not None else []
     ):
         vertices = (rotation @ shape.vertices_mm.T).T
-        corners = vertices[shape.triangles]  # (m, 3, 3)
-        kept = corners[:, :, 0].min(axis=1) >= 0.0  # behind the cut plane
-        corners = corners[kept]
+        corners = triangles_behind_cut(vertices[shape.triangles])  # (m, 3, 3)
         normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
         lengths = np.linalg.norm(normals, axis=1)
         usable = lengths > 0
@@ -398,6 +405,28 @@ def picture_faces(
             faces.append((depth_of_cut, PictureFace(project_mm(on_bench), 1.0, True, is_clip)))
     faces.sort(key=lambda item: item[0])
     return tuple(face for _depth, face in faces)
+
+
+def triangles_behind_cut(corners: np.ndarray) -> np.ndarray:
+    """The parts of triangles (m, 3, 3) behind the side view's plane (x >= 0), as triangles.
+
+    A triangle across the plane is clipped there, not dropped: the mesh's flat walls are a few
+    long triangles, and dropping those leaves wedge-shaped holes at rounded corners. Winding
+    (so the outward normal) is kept.
+    """
+    behind = corners[:, :, 0] >= 0.0
+    count = behind.sum(axis=1)
+    pieces = [corners[count == 3]]
+    for triangle in corners[(count == 1) | (count == 2)]:
+        polygon = behind_cut(triangle, minimum_points=3)
+        if polygon is not None:
+            # A convex polygon of 3 or 4 points: a fan of triangles.
+            pieces.append(
+                np.array(
+                    [[polygon[0], polygon[k], polygon[k + 1]] for k in range(1, len(polygon) - 1)]
+                )
+            )
+    return np.concatenate(pieces)
 
 
 def light_path_mm(part_number: str, entry_face: str, roll: int, insert: str) -> np.ndarray:
@@ -432,9 +461,10 @@ def optic_corners_mm(part_number: str, entry_face: str, roll: int) -> np.ndarray
     return (rotation @ np.array(corners).T).T
 
 
-def behind_cut(polygon: np.ndarray) -> np.ndarray | None:
+def behind_cut(polygon: np.ndarray, minimum_points: int = _RING_POINTS) -> np.ndarray | None:
     """The part of a flat polygon (n, 3), in bench axes about the cube's centre, behind the
-    side view's plane as the picture sees it (x >= 0); None if nothing is."""
+    side view's plane as the picture sees it (x >= 0); None if it has fewer than
+    ``minimum_points`` points left (by default, too few to enclose anything)."""
     kept = []
     count = len(polygon)
     for index in range(count):
@@ -444,7 +474,7 @@ def behind_cut(polygon: np.ndarray) -> np.ndarray | None:
         if (here[0] >= 0.0) != (after[0] >= 0.0):
             fraction = here[0] / (here[0] - after[0])
             kept.append(here + fraction * (after - here))
-    return np.array(kept) if len(kept) >= _RING_POINTS else None
+    return np.array(kept) if len(kept) >= minimum_points else None
 
 
 def optic_in_view_mm(part_number: str, entry_face: str, roll: int) -> np.ndarray | None:

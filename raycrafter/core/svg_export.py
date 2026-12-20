@@ -334,6 +334,16 @@ def _draw_cube_cut(
     cut = section_cut(section)
     if cut is None:
         return
+    footprint = cut.footprint()  # the cube's base, a light fill under the metal
+    drawing.path(
+        layer,
+        footprint[:, 0],
+        footprint[:, 1],
+        stroke=palette.CUBE_FOOTPRINT,
+        width_px=0.8,
+        fill=palette.CUBE_FOOTPRINT,
+        fill_alpha=palette.CUBE_FOOTPRINT_FILL_ALPHA,
+    )
     for ring in cut.rings:
         drawing.path(layer, ring[:, 0], ring[:, 1], fill=palette.TOOL_BRASS)
     for edge in cut.edges:

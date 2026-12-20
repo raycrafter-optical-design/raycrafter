@@ -50,7 +50,7 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   (`InstrumentActions.show_cube_in_drawer`, `show_inputs`, quiet; the drawer keeps a file's
   exact thickness while its box shows it rounded); its context-bar page has no input boxes
   (Rob, 261220: may change).
-- `g.lens_shapes.CubeSectionShape`: the cut in the side view, engraved brass.
+- `g.lens_shapes.CubeSectionShape`: the cut in the side view, brass with wavy-line engraving (`lens_shapes.engraving_brush`; the report draws the same waves).
 - `c.state.PlacedCubeSection`: part, entry_face, roll, holder, turned, from_mm/to_mm of its
   channel; one flat air surface at its front and per opening plane, and one at its back if a
   medium follows (`cage_cubes.add_section_surfaces`). Bends nothing

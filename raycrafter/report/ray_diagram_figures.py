@@ -223,6 +223,16 @@ def draw_cube_cut(axes, section: PlacedCubeSection) -> None:
     if cut is None:
         return
     path = MplPath.make_compound_path(*(MplPath(ring, closed=True) for ring in cut.rings))
+    footprint = cut.footprint()  # the cube's base, a light grey fill under the metal
+    axes.fill(
+        footprint[:, 0],
+        footprint[:, 1],
+        facecolor=palette.CUBE_FOOTPRINT,
+        edgecolor=palette.CUBE_FOOTPRINT,
+        alpha=palette.CUBE_FOOTPRINT_FILL_ALPHA,
+        linewidth=0.8,
+        zorder=2.5,
+    )
     # The brass, stroked in its own colour so that no seam shows where the halves either side
     # of a mirror's plane meet; then the engraving over it. Both under the rays.
     axes.add_patch(
@@ -234,16 +244,18 @@ def draw_cube_cut(axes, section: PlacedCubeSection) -> None:
             zorder=2.6,
         )
     )
-    axes.add_patch(
-        PathPatch(
-            path,
-            facecolor="none",
-            edgecolor=palette.TOOL_HATCH,
-            hatch="////",
-            linewidth=0,
-            zorder=2.65,
+    # The engraving: wavy horizontal lines, clipped to the metal (as the window draws them).
+    clip = PathPatch(path, facecolor="none", edgecolor="none")
+    axes.add_patch(clip)
+    all_points = np.vstack(cut.rings)
+    low, high = all_points.min(axis=0), all_points.max(axis=0)
+    along = np.linspace(low[0], high[0], 40 * max(2, int((high[0] - low[0]) / WAVE_LENGTH_MM)))
+    wave = WAVE_HEIGHT_MM * np.sin(2.0 * np.pi * along / WAVE_LENGTH_MM)
+    for line_y in np.arange(low[1], high[1] + WAVE_PITCH_MM, WAVE_PITCH_MM):
+        (line,) = axes.plot(
+            along, line_y + wave, color=palette.TOOL_HATCH, linewidth=0.4, alpha=0.6, zorder=2.65
         )
-    )
+        line.set_clip_path(clip)
     for edge in cut.edges:
         axes.plot(edge[:, 0], edge[:, 1], color=palette.TOOL_INK, linewidth=0.8, zorder=2.7)
 
@@ -323,6 +335,10 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
     return boxes
 
 
+# The wavy engraving of a cube's cut metal (the window's, ``gui.lens_shapes``, scaled to mm).
+WAVE_PITCH_MM = 1.0
+WAVE_LENGTH_MM = 2.6
+WAVE_HEIGHT_MM = 0.28
 LABEL_CLEARANCE_MM = 1.5  # kept clear of the lenses, in z
 
 

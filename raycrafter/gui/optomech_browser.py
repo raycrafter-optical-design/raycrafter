@@ -298,6 +298,12 @@ class CutPicture(PaperPicture):
                 [centre.x() + scale * points[:, 0], centre.y() - scale * points[:, 1]]
             )
 
+        grey = QColor(palette.CUBE_FOOTPRINT)  # the cube's base, a light fill under the cut
+        fill = QColor(grey)
+        fill.setAlphaF(palette.CUBE_FOOTPRINT_FILL_ALPHA)
+        painter.setPen(QPen(grey, 1.0))
+        painter.setBrush(fill)
+        painter.drawPolygon(_polygon(page(cut.footprint())))
         path = QPainterPath()
         path.setFillRule(Qt.FillRule.OddEvenFill)
         for ring in cut.rings:

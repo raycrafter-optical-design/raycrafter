@@ -23,6 +23,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QBrush,
+    QColor,
     QFontMetricsF,
     QLinearGradient,
     QPainter,
@@ -73,7 +74,7 @@ GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 METAL_FILL_ALPHA = (
     150  # fill opacity of a cage cube's cut metal (#450): brass, a little paper through
 )
-METAL_ENGRAVING_PITCH_PX = 4  # the engraving across cut metal, as the instrument sketches
+METAL_ENGRAVING_PITCH_PX = 4  # the line spacing of the wavy engraving across cut metal
 FAINT_LINE_ALPHA = 110  # opacity (0-255) of what is behind the view's plane: a far plate rim
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
@@ -420,17 +421,28 @@ class ApertureShape(ElementShape):
         self.outline.setPen(pen)
 
 
+# The engraving's wave: its wavelength and its height, in line spacings.
+ENGRAVING_WAVELENGTH = 2.6
+ENGRAVING_AMPLITUDE = 0.28
+
+
 @lru_cache(maxsize=2)
 def engraving_brush(pitch: int) -> QBrush:
-    """Fine diagonal engraving across a cut metal face, as the instrument sketches draw it,
-    ``pitch`` pixels apart."""
-    tile = QPixmap(pitch, pitch)
+    """Fine wavy engraving across a cut metal face, as the instrument sketches draw it:
+    horizontal lines ``pitch`` pixels apart, each a sine wave."""
+    wavelength = round(ENGRAVING_WAVELENGTH * pitch * 2)  # whole pixels, so the tile repeats
+    tile = QPixmap(wavelength, pitch)
     tile.fill(Qt.GlobalColor.transparent)
     painter = QPainter(tile)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(colour_with_alpha(palette.TOOL_HATCH, 150), 0.65))
-    for offset in (-pitch, 0, pitch):
-        painter.drawLine(QPointF(offset, pitch), QPointF(offset + pitch, 0))
+    samples = np.linspace(0.0, wavelength, 4 * wavelength + 1)
+    heights = ENGRAVING_AMPLITUDE * pitch * np.sin(2.0 * np.pi * samples / wavelength)
+    # A line a pitch above and below too, so that a wave leaving the tile enters its neighbour.
+    for line in (-pitch, 0, pitch):
+        painter.drawPolyline(
+            QPolygonF([QPointF(x, 0.5 * pitch + line + h) for x, h in zip(samples, heights)])
+        )
     painter.end()
     return QBrush(tile)
 
@@ -457,10 +469,12 @@ class CubeSectionShape(ElementShape):
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         super().__init__(plot_item)
+        self.footprint = QGraphicsPathItem()  # the cube's base, a light fill under the metal
+        self.footprint.setZValue(-10)
         self.fill = MetalFill()
         self.fill.setPen(pg.mkPen(None))
         self.outline = pg.PlotCurveItem(connect="finite")
-        self.items = [self.fill, self.outline]
+        self.items = [self.footprint, self.fill, self.outline]
         for item in self.items:
             plot_item.addItem(item)
 
@@ -471,7 +485,16 @@ class CubeSectionShape(ElementShape):
         if cut is None:
             self.fill.setPath(QPainterPath())
             self.outline.setData([], [])
+            self.footprint.setPath(QPainterPath())
             return
+        base = QPainterPath()
+        base.addPolygon(QPolygonF([QPointF(z, y) for z, y in cut.footprint()]))
+        self.footprint.setPath(base)
+        grey = QColor(palette.CUBE_FOOTPRINT)
+        self.footprint.setPen(pg.mkPen(grey, width=1.0, cosmetic=True))
+        fill = QColor(grey)
+        fill.setAlphaF(palette.CUBE_FOOTPRINT_FILL_ALPHA * (0.4 if dashed else 1.0))
+        self.footprint.setBrush(fill)
         path = QPainterPath()
         path.setFillRule(Qt.FillRule.OddEvenFill)  # a ring inside another is a hole
         for ring in cut.rings:

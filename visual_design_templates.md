@@ -55,6 +55,7 @@ copying its value.
   freed by removing the sign buttons. Keep the sign constraint for same-focal-length replacement.
 - Glass hatching is faint and alternates by 90° across adjacent pieces. Its density tracks
   the magnitude of the piece’s GDD at the selected field wavelength.
+- Cut metal (cage cubes) is brass with faint horizontal wavy lines, not hatching (Rob, 261220).
 
 ## The context bar
 
