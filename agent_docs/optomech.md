@@ -97,6 +97,10 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   `windows.DICHROIC_COATING` (generic AR, 0.5 % a face at every wavelength: a dichroic is
   coated for what it passes; Rob, 261220; not offered for windows). It shifts the beam
   sideways by about a third of its thickness, which the bore behind it may clip.
+- Surfaces are traced in list order, so a tilted dichroic that crosses opening planes makes a
+  ray step back to them: `analysis._skip_planes_out_of_order` keeps those steps out of the
+  drawn paths. The openings still clip where the ray's line meets their plane, which near the
+  plate is off the light by up to its sideways shift.
 - Inside a cube is air: a section's surfaces carry no medium; one behind the cube begins at
   the back section's own exit surface (`PlacedCubeSection.has_exit_surface`).
 - A cube is one part to agents too: `OpticalModel.delete_element` on any of its elements

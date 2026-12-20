@@ -85,6 +85,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedMirror,
     VignettingFactors,
     is_fold_mirror,
@@ -898,10 +899,39 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
         for coordinate in (z_local, x_local, y_local):
             coordinate[surface_index + 1 :, ray_index] = np.nan
 
+    _skip_planes_out_of_order(state, z_local, x_local, y_local)
+
     # Shift z so that the first surface sits at the first lens (or the start of the axis).
     first_vertex_z = first_vertex_local_z(state, optic)
     z_absolute = z_local - first_vertex_z + state.first_surface_z()
     return RayPaths(z=z_absolute, y=y_local, x=x_local)
+
+
+def _skip_planes_out_of_order(
+    state: OpticalState, z: np.ndarray, x: np.ndarray, y: np.ndarray
+) -> None:
+    """Keep drawn rays running forwards past the opening planes of cage cubes, in place.
+
+    A cube's dichroic at 45 degrees reaches along the axis across some of the flat planes of
+    the cube's openings, which Optiland still traces in list order. Where the plate is met
+    beyond the next plane, or behind the last one, the ray steps back to it along its line,
+    and would be drawn as a second, shifted ray beside itself. Such a plane's point is moved
+    onto the plate's point, in the arrays of ``_ray_paths`` (one row per surface).
+    """
+    cube_rows: list[int] = []
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedCubeSection):
+            first, last = state.surface_range(index)
+            cube_rows.extend(range(first, last + 1))
+
+    other_rows = [row for row in range(z.shape[0]) if row not in cube_rows]
+    for row in cube_rows:
+        before = max(other for other in other_rows if other < row)  # at least the object
+        after = min(other for other in other_rows if other > row)  # at least the image
+        for neighbour, out_of_order in ((before, z[row] < z[before]), (after, z[row] > z[after])):
+            # A NaN (the ray is blocked there) compares False: such points stay as they are.
+            for coordinate in (z, x, y):
+                coordinate[row, out_of_order] = coordinate[neighbour, out_of_order]
 
 
 def _aperture_open_diameters(

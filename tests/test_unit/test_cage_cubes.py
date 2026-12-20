@@ -245,6 +245,15 @@ def test_a_passing_dichroic_moves_the_focus_as_a_45_degree_plate_does():
     assert with_dichroic - without == pytest.approx(expected_shift_mm, abs=0.02)
 
 
+@pytest.mark.parametrize("roll", ["90", "270"])
+def test_rays_through_a_passing_dichroic_are_drawn_only_forwards(roll):
+    # The plate at 45 degrees crosses the planes of the openings, which are traced in turn.
+    model = bench_with_cube(beam_diameter_mm=18.0, insert=DICHROIC_PASSES, roll=roll)
+    paths = model.trace_fast().paths[0]
+    assert np.isfinite(paths.z).all()
+    assert (np.diff(paths.z, axis=0) >= 0).all()
+
+
 def test_a_medium_behind_a_cube_begins_at_its_back_face():
     # The gap behind the cube is the user's to fill; the cube itself stays air inside.
     model = bench_with_cube(part="C4W", insert=NOTHING)
