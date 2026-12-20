@@ -173,7 +173,7 @@ def test_seeing_spreads_a_star_and_the_picture_is_scaled_to_its_blur():
     pupil = perfect_pupil()
     width = 10.0
     sharp = draw(pupil, [star()], width, 101)
-    blurred = draw(pupil, [star()], width, 101, Seeing(3, 200.0), frame=0)
+    blurred = draw(pupil, [star()], width, 101, Seeing(2, 200.0), frame=0)
     assert sharp.light.max() == pytest.approx(1.0, abs=0.02)
 
     def spread(picture: SkyPicture) -> float:
@@ -183,7 +183,7 @@ def test_seeing_spreads_a_star_and_the_picture_is_scaled_to_its_blur():
         far = np.hypot(*np.meshgrid(middle, middle)) > 1.0
         return float(light[far].sum() / light.sum())
 
-    assert spread(sharp) < 0.15 and spread(blurred) > 0.6  # 3.5 arcsec seeing
+    assert spread(sharp) < 0.15 and spread(blurred) > 0.6  # 3.5 arcsec seeing (grade 2)
     # 1 is the long exposure's peak, which a frame's speckles, sharper, may pass.
     assert 0.3 < blurred.light.max() < 4.0
 

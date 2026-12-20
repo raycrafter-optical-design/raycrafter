@@ -584,7 +584,10 @@ not settable). Ephemeris from published formulas only (Meeus ch. 43/44, Standish
 Stellarium code. Each star keeps its own colour; the colour of speckles and rings only when the
 brightest star is magnitude 1 or brighter. Jupiter's belts are drawn, not today's; the Great Red
 Spot is drawn where IMCCE's JGRS (JUPOS) says, fetched when Jupiter is shown, with a stored value
-refreshed at releases for no network. Rob decided all of these.
-W: Rob: the eye sees a star's colour even at magnitude 3, but the colour of seeing only on
+refreshed at releases for no network. Pickering grades: each grade's seeing (`c.seeing`) is the
+one below's in a first reading of Pickering's descriptions, 10 half of 9 (0.175″). Rob decided
+all of these.
+W: Rob, from the eyepiece: the first reading was a grade too harsh; at 10 the view stands all but
+still. Rob: the eye sees a star's colour even at magnitude 3, but the colour of seeing only on
 really bright white stars. Rejected: fading all colour by the light reaching the eye; today's
 clouds from downloaded maps (licensing, out of date in weeks).
