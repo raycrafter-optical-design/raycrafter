@@ -604,3 +604,8 @@ W: matches Zemax on the evaluation's six cylinder designs (field curvature to 6e
 not along the ideal grid's, a 4f relay inverting) it gives 200-300 %, where the radial measure is
 right; in a design of revolution the two are equal. Seidel sums assume revolution; image
 simulation would need a 2D field-varying PSF, not worth it for cylinders.
+
+### 261220 The light sheet uses the exact diffraction integral, not Debye's (#439)
+D: `c.light_sheet` takes the wave from the rays on the plane at the last element's back and carries it on by the exact 2D Rayleigh-Sommerfeld kernel (z/r) exp(iknr)/sqrt(r), not as a sum of plane waves (Debye's integral, the first version). Its waist then shows the focal shift of its Fresnel number (towards the lens).
+W: Zemax's POP could not settle two planes of evaluation's `cylinder_pcx` (its 2048 and 4096 samplings differ by 0.035), so a third calculation decided: a hand trace to the lens's flat back and the exact integral, converged to 2e-5. Debye's sum was 0.008-0.034 of the peak out away from the waist (it misses the beam edges' diffraction; an independent Debye sum gave the same); the exact integral is within 0.001. As fast for ordinary designs (the kernel in place). Agreed by Rob (2026-12-20).
+N: needs more rays where planes come close to the lens; the search stops at the last element, and dark Gaussian end rays are left out.
