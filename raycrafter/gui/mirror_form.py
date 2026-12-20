@@ -60,6 +60,7 @@ class MirrorForm(QWidget):
         self.save_button = QPushButton("Save part")
         self.save_button.setToolTip("Save as a custom mirror")
         self.save_button.clicked.connect(lambda _checked: self.save_part())
+        self.name_box.returnPressed.connect(self.save_part)
         self.focal_length_box = _number_box(-1e5, 1e5, DEFAULT_FOCAL_LENGTH_MM, " mm")
         self.focal_length_box.setToolTip("Focal length (negative: convex)")
         self.focal_length_label = QLabel(FOCAL_LENGTH_LABEL[False])  # RFL for an OAP
@@ -119,6 +120,7 @@ class MirrorForm(QWidget):
         except ValueError as error:
             self.mirror = None
             self.result_label.setText(str(error))
+            self.name_box.setPlaceholderText("")
         else:
             self.result_label.setText(mirror_text(self.mirror))
             self.name_box.setPlaceholderText(self.mirror.label)
@@ -126,6 +128,10 @@ class MirrorForm(QWidget):
 
     def save_part(self) -> bool:
         """Save the part and clear the name; else show why not. True if it was saved."""
+        # A number typed but not yet applied (on macOS a clicked button takes no focus, so the
+        # box keeps it and never applies its text) is applied first.
+        for box in self.findChildren(QDoubleSpinBox):
+            box.interpretText()
         try:
             self.save(self.spec(), self.name_box.text().strip() or None)
         except ValueError as error:

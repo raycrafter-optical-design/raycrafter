@@ -45,8 +45,9 @@ def part_label(part: UserPart) -> str:
     details = f"{part.length_mm:.1f} mm"
     if part.instrument is not None:
         details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
-    mirror = part.elements[0]
-    if part_kind(part) == MIRROR and isinstance(mirror, PlacedMirror):
+    if part_kind(part) == MIRROR:
+        mirror = part.elements[0]
+        assert isinstance(mirror, PlacedMirror)
         details = f"⌀ {mirror.diameter_mm:g} mm"
     return f"{part.name}  ({details})"
 
@@ -67,6 +68,8 @@ class CustomPartActions:
         self.panel = self.window.custom_parts_panel
         # The user parts as last read from disk (``read_parts``).
         self.parts_read: list[UserPart] = []
+        # The selected field's wavelength when the singlet form was last given it (nm).
+        self.field_wavelength_nm: float | None = None
         self.panel.part_chosen.connect(lambda _name: self.start_placement())
         self.panel.rename_requested.connect(self.rename_part)
         self.panel.delete_requested.connect(self.delete_part)
@@ -75,8 +78,12 @@ class CustomPartActions:
         """Show the drawer's parts and form of this kind (``LENS`` or ``MIRROR``), and make
         the part chosen follow the pointer."""
         self.panel.show_kind(kind)
+        # The singlet's design wavelength follows the selected field when that changes; one
+        # the user typed is kept otherwise.
         wavelength_nm = self.window.model.state.selected_field.wavelength_nm
-        self.window.singlet_form.set_wavelength_nm(wavelength_nm)
+        if wavelength_nm != self.field_wavelength_nm:
+            self.window.singlet_form.set_wavelength_nm(wavelength_nm)
+            self.field_wavelength_nm = wavelength_nm
         problems = self.read_parts()
         self._fill_list()
         self.start_placement()

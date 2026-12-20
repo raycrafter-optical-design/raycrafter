@@ -2,6 +2,7 @@
 
 import pytest
 from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtGui import QShortcut
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QStyle
 
@@ -122,3 +123,20 @@ def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(pa
         Tool.ADD_APERTURE,
     ]
     assert [tool for tool in visible if tool in order] == order
+
+
+def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
+    """#368: W and I are the buttons' own shortcuts; U and O (in the Custom button's menu)
+    are shortcuts of their own, as a hidden action takes none. Custom mirror has no key."""
+    assert palette.tool_actions[Tool.ADD_WINDOW].shortcut().toString() == "W"
+    assert palette.tool_actions[Tool.ADD_MEDIUM].shortcut().toString() == "I"
+    chosen = []
+    palette.tool_chosen.connect(chosen.append)
+    family_keys = {
+        shortcut.key().toString(): shortcut for shortcut in palette.findChildren(QShortcut)
+    }
+    for key, tool in (("U", Tool.ADD_CUSTOM_LENS), ("O", Tool.ADD_OBJECTIVE)):
+        family_keys[key].activated.emit()
+        assert chosen[-1] == tool
+    assert palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].shortcut().isEmpty()
+    assert "" not in family_keys

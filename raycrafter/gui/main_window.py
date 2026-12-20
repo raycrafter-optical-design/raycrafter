@@ -5,7 +5,7 @@ Laid out like a graphics editor: a palette of tools down the left
 of the active tool (``raycrafter.gui.context_bar``); on macOS the bar sits in the title bar.
 What each tool does is in ``raycrafter.gui.tool_actions``.
 
-- The add tools (paraxial lens, user part, aperture) make a ghost of the new
+- The add tools (paraxial lens, custom lens, aperture) make a ghost of the new
   element follow the pointer along the axis; a click places it and goes back to Move with it
   selected, Escape cancels. The focus lock sits at the left of the status bar.
 - Hover a lens and it turns a darker shade; that is the lens the actions apply to. Drag a
@@ -28,7 +28,7 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
 - Right-click a lens for Flip (F), Delete (Del or Backspace), the replace actions
   (``raycrafter.gui.lens_replacement``), Make Plossl, and the assembly
   actions: Make assembly (from lenses joined by locked gaps), Split assembly, and Save as
-  user part. F flips a whole assembly. "Add user part" places a saved part, as one assembly.
+  user part. F flips a whole assembly. "Add custom lens" places a saved part, as one assembly.
 - The RayCrafter menu has About and Quit. The File menu (``raycrafter.gui.file_actions``) has
   New, Open, Open Recent, Save, Save As, Save Without Original ZMX, Import ZMX and Export (ZMX, STEP, the bench
   as SVG). New, Open, Import and Quit ask first if the design has changed since it was last saved, opened or

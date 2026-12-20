@@ -1,7 +1,8 @@
 """Unit tests for the custom mirror designed from focal length and diameter (#368,
 ``raycrafter.core.mirror_design``): the mirror's numbers, its name, the part's round trip, and
 traced checks on the bench (a paraboloid's perfect focus, a sphere's spherical aberration
-against the exact value, an off-axis parabola's reflected focal length)."""
+against the third-order value, a convex mirror, an off-axis parabola's focus at its reflected
+focal length)."""
 
 import math
 
@@ -143,20 +144,31 @@ def test_a_placed_paraboloid_focuses_a_beam_to_a_point_at_f(tmp_path):
 
 
 def test_a_placed_sphere_shows_the_spherical_aberration_of_a_mirror(tmp_path):
-    """A sphere's marginal ray crosses the axis R (1 / (2 cos theta) - 1/2) in front of the
-    paraxial focus (sin theta = h / R); at the paraxial focus the spot is far from a point."""
+    """Third order, a sphere's ray at height h misses the paraxial focus by h^3 / (2 R^2); over
+    a uniformly filled pupil the RMS of that is half its value at the rim, h^3 / (4 R^2)."""
     model = bench_with_part(tmp_path, MirrorSpec(FOCAL_LENGTH_MM, DIAMETER_MM, SPHERE))
     summary = DesignTools(model).get_summary()
     assert summary["effective_focal_length_mm"] == pytest.approx(FOCAL_LENGTH_MM, abs=1e-6)
     radius = 2 * FOCAL_LENGTH_MM
-    angle = math.asin(DIAMETER_MM / 2 / radius)
-    longitudinal_mm = radius * (1 / (2 * math.cos(angle)) - 0.5)
-    # The marginal ray, at height h on the mirror, reaches the paraxial focus about
-    # h / f x the longitudinal aberration off the axis; the RMS of a filled pupil is a few
-    # times smaller. Bound it between a tenth and the whole of the marginal ray's miss.
-    marginal_um = 1e3 * longitudinal_mm * (DIAMETER_MM / 2) / FOCAL_LENGTH_MM
-    rms_um = summary["spots"][0]["rms_radius_um"]
-    assert 0.1 * marginal_um < rms_um < marginal_um
+    third_order_rms_um = 1e3 * (DIAMETER_MM / 2) ** 3 / (4 * radius**2)
+    assert summary["spots"][0]["rms_radius_um"] == pytest.approx(third_order_rms_um, rel=0.03)
+
+
+def test_a_placed_convex_mirror_diverges_the_beam(tmp_path):
+    model = bench_with_part(tmp_path, MirrorSpec(-FOCAL_LENGTH_MM, DIAMETER_MM, SPHERE))
+    model.state.image_z = MIRROR_Z_MM + 50.0
+    summary = DesignTools(model).get_summary()
+    assert summary["effective_focal_length_mm"] == pytest.approx(-FOCAL_LENGTH_MM, abs=1e-6)
+
+
+def test_a_placed_off_axis_parabola_focuses_at_its_reflected_focal_length(tmp_path):
+    """A collimated beam along the parent's axis comes to a perfect focus at the RFL."""
+    spec = MirrorSpec(50.8, 25.4, OFF_AXIS, off_axis_deg=90.0)
+    model = bench_with_part(tmp_path, spec)
+    model.state.fields = [BeamField(diameter_mm=10.0, wavelength_nm=550.0)]
+    summary = DesignTools(model).get_summary()
+    assert summary["effective_focal_length_mm"] == pytest.approx(50.8, abs=1e-6)
+    assert summary["spots"][0]["rms_radius_um"] < 1e-3
 
 
 def test_bench_and_agent_tool_make_a_mirror_part(tmp_path):

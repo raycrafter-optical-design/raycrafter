@@ -273,7 +273,7 @@ def paraxial_lens_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
+def catalogue_lens_icon() -> QIcon:
     """The logo's biconvex lens and refracted ray."""
 
     def draw(ink: _Drawing) -> None:
@@ -282,10 +282,10 @@ def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
         ink.arrow(33, 36)
         ink.arrow(87, 55, 27)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
-def window_icon(with_menu_mark: bool = False) -> QIcon:
+def window_icon() -> QIcon:
     """A glass plate displacing a ray parallel to itself."""
 
     def draw(ink: _Drawing) -> None:
@@ -293,7 +293,7 @@ def window_icon(with_menu_mark: bool = False) -> QIcon:
         ink.stroke((11, 67), (41, 49), (59, 43), (88, 25.6), width=3.4, colour=palette.TOOL_RAY)
         ink.arrow(83, 28, -31)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
 def objective_icon(with_menu_mark: bool = False) -> QIcon:
@@ -314,7 +314,7 @@ def objective_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
-def immersion_icon(with_menu_mark: bool = False) -> QIcon:
+def immersion_icon() -> QIcon:
     """A liquid drop with a reflected highlight."""
 
     def draw(ink: _Drawing) -> None:
@@ -329,7 +329,7 @@ def immersion_icon(with_menu_mark: bool = False) -> QIcon:
             ink.stroke((x, y), (x + 5, y - 5), width=1.6)
         ink.stroke((60, 44), (64, 53), (64, 59), width=4, colour=palette.TOOL_LIGHT)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
 def user_part_icon(with_menu_mark: bool = False) -> QIcon:

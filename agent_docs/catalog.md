@@ -85,7 +85,7 @@ gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in t
   on-axis spherical aberration. `SingletSpec` -> `design_singlet` -> `SingletDesign` (`lens`: a
   plain `PlacedLens`, so no OS change); `save_singlet_part` saves it as a user part (OM
   `make_singlet_part`). `cylinder` makes the faces cylinders (power in its own y, #365) and
-  `width_mm` a rectangle (`rectangle_mm`); mirrors wait for #373/#376.
+  `width_mm` a rectangle (`rectangle_mm`); curved mirrors: `c.mirror_design`.
   GUI: `g.singlet_form` (in the custom parts drawer, Custom button > Add custom lens). Bench/MCP: `make_singlet_part`.
 - `c.mirror_design` (#368): a curved mirror from f (+ concave, - convex; an OAP's RFL) and
   diameter, face in `FACES` (sphere, paraboloid, other conic, off-axis parabola): `MirrorSpec` ->

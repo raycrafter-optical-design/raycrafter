@@ -26,13 +26,14 @@ Choosing a tool shows its settings in the context bar and starts it:
   a detector on the bench already, the tool starts from that one, and moves it.
 - Add catalogue lens: choose a lens from the left drawer. A click places the ghost
   and leaves the catalogue open for another choice. Escape or V returns to Move.
-- Add window: the same as a mirror, for a window of the
-  diameter, thickness, material and coating in the context bar (``window_settings``).
-- Add objective (from the Custom button's menu): a datasheet objective (#355) of the values in
-  the custom parts drawer (``objective_settings``, #368): otherwise the same as a window. Its principal plane is
-  where the click is; the body is drawn out in front of it to the object's working distance.
-- Immersion: the gap under the pointer is outlined in the
-  colour of the medium chosen in the context bar, and a click fills it with that medium
+- Add window: the same as a mirror, for a window of the diameter, thickness, material and
+  coating in the context bar (``window_settings``).
+- Add objective (from the Custom button's menu): a datasheet objective (#355) of the values
+  in the custom parts drawer (``objective_settings``, #368): otherwise the same as a window.
+  Its principal plane is where the click is; the body is drawn out in front of it to the
+  object's working distance.
+- Immersion: the gap under the pointer is outlined in the colour of the medium chosen in the
+  context bar, and a click fills it with that medium
   (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
   in a row, until Escape, V or another tool ends it. With Move, a click in a filled gap
   selects it, and the bar shows and changes its medium; Delete empties it
@@ -279,12 +280,12 @@ class ToolActions:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
         in the context bar; an element of an instrument shows the instrument's (#377).
 
-        With the catalogue open and nothing to place, selecting an element ends the catalogue
-        tool: a click on the bench is then for that element (#454).
+        With the catalogue or the custom parts drawer open and nothing to place, selecting an
+        element ends the tool: a click on the bench is then for that element (#454, #368).
         """
         side_view = self.window.side_view
         if (
-            self.tool == Tool.ADD_CATALOGUE_LENS
+            self.tool in (Tool.ADD_CATALOGUE_LENS, *CUSTOM_FAMILY)
             and element_index is not None
             and side_view.placement is None
             and not self.window.lens_browser.replacing

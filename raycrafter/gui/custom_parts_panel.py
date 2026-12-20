@@ -11,6 +11,8 @@ into the list. For the datasheet objective there is no list, only its settings
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QGridLayout,
@@ -88,7 +90,7 @@ class CustomPartsPanel(QWidget):
         holder_layout.setContentsMargins(0, 0, 0, 0)
         for form in forms.values():
             holder_layout.addWidget(form)
-        form_scroll = QScrollArea()  # the form keeps its size on a small screen
+        self.form_scroll = form_scroll = QScrollArea()  # the form keeps its size on a small screen
         form_scroll.setWidget(self.form_holder)
         form_scroll.setWidgetResizable(True)
         form_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -119,6 +121,9 @@ class CustomPartsPanel(QWidget):
         self.form_title.setText(FORM_TITLES[kind])
         for form_kind, form in self.forms.items():
             form.setVisible(form_kind == kind)
+        # The drawer is never narrower than the form (it scrolls only up and down).
+        scroll_bar_px = self.form_scroll.verticalScrollBar().sizeHint().width()
+        self.form_scroll.setMinimumWidth(self.forms[kind].minimumSizeHint().width() + scroll_bar_px)
 
     def shown_form(self) -> QWidget:
         """The form shown: that of the kind shown."""
@@ -127,7 +132,7 @@ class CustomPartsPanel(QWidget):
     def set_parts(
         self,
         part_labels: list[tuple[str, str]],
-        assembly_labels: list[tuple[str, str]] = (),  # type: ignore[assignment]
+        assembly_labels: Sequence[tuple[str, str]] = (),
         chosen_name: str | None = None,
     ) -> None:
         """Fill the list with (label, part name) pairs, any assemblies under their own heading.

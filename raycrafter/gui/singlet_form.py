@@ -40,6 +40,7 @@ from raycrafter.gui.custom_parts_panel import grid_form
 
 AUTO = "Auto"  # what a thickness box shows at 0: set by the rule
 ROUND = "Round"  # what the width box shows at 0: a round lens
+DROP_DOWN_MIN_CHARACTERS = 8
 DEFAULT_FOCAL_LENGTH_MM = 100.0
 DEFAULT_DIAMETER_MM = 25.4
 
@@ -104,6 +105,7 @@ class SingletForm(QWidget):
         self.save_button = QPushButton("Save part")
         self.save_button.setToolTip("Save as a custom lens")
         self.save_button.clicked.connect(lambda _checked: self.save_part())
+        self.name_box.returnPressed.connect(self.save_part)
 
         grid_form(
             self,
@@ -132,6 +134,13 @@ class SingletForm(QWidget):
         for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
             drop_down.currentIndexChanged.connect(self.update_design)
         self.cylinder_box.toggled.connect(self.update_design)
+        # The drop-downs are no wider than their box, not their longest entry ("Best form
+        # (object at infinity)"), so the form fits the drawer of a small window.
+        for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
+            drop_down.setSizeAdjustPolicy(
+                CurrentFirstComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            drop_down.setMinimumContentsLength(DROP_DOWN_MIN_CHARACTERS)
         self.update_design()
 
     def spec(self) -> SingletSpec:
@@ -160,6 +169,7 @@ class SingletForm(QWidget):
         except ValueError as error:
             self.design = None
             self.result_label.setText(str(error))
+            self.name_box.setPlaceholderText("")
         else:
             self.result_label.setText(design_text(self.design))
             self.name_box.setPlaceholderText(self.design.name)
@@ -171,6 +181,10 @@ class SingletForm(QWidget):
 
     def save_part(self) -> bool:
         """Save the part and clear the name; else show why not. True if it was saved."""
+        # A number typed but not yet applied (on macOS a clicked button takes no focus, so the
+        # box keeps it and never applies its text) is applied first.
+        for box in self.findChildren(QDoubleSpinBox):
+            box.interpretText()
         try:
             self.save(self.spec(), self.name_box.text().strip() or None)
         except ValueError as error:

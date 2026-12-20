@@ -137,12 +137,12 @@ W: spin-box auto-repeat paid for them at every tick. Counting auto-repeat as a d
 (Rob). The stop check names an element, which a change may remove before it is refreshed.
 X: 261124 "Responsiveness first" (f-number computed at once when nothing is dragged).
 
-### 261202 Windows and immersion share the Lens button (#187)
-D: the Lens button holds three tools (catalogue lens, window, immersion), chosen by its
-right-click menu, each with its own icon and corner triangle. Media are drawn as a wash in
-their gap, following the lens faces; the Immersion tool stays active; a filled gap can be
-selected with Move and edited in the context bar. Rob asked for the menu and the context bar.
-W: three more buttons would crowd the palette; a medium is set per gap, not placed.
+### 261202 Windows and immersion media (#187)
+D: Window and Immersion are tools of their own, each with its own icon (buttons since 261220,
+below; first they shared the Lens button's menu). Media are drawn as a wash in their gap,
+following the lens faces; the Immersion tool stays active; a filled gap can be selected with
+Move and edited in the context bar. W: a medium is set per gap, not placed. Rejected
+(261220): hiding them in the Lens button's menu, where they were not found.
 
 ### 261202 A medium is removed with Delete, not by choosing Air (#187)
 D: neither the bar's drop-down nor the gap menu offers Air; select the gap with Move, then
@@ -472,7 +472,7 @@ D: the inside y-axis name reads bottom to top (`angle=90`, anchored at its end a
 view's chief-ray grid is `palette.FOOTPRINT_GRID`, `FAINT` 10% darker (Rob 261213). The fields' chief-ray rings stay for now.
 
 ### 261213 The datasheet objective's GUI (#355)
-D: one bar page and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
+D: one set of boxes (the bar's for a selected objective; for placing one, the custom parts drawer's since 261220, #368) and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
 D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.
 W: Flip, Aberrations, Replace, Plossl, Save as user part and Aperture stop are left out of its menu, as the core refuses them; F says why in the status bar.
 Tests: `test_objective_gui.py`.

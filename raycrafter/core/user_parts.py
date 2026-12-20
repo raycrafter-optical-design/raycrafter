@@ -374,8 +374,9 @@ def delete_part(name: str, folder: Path) -> None:
 def rename_part(name: str, new_name: str, folder: Path) -> Path:
     """Give a part another name, and its file the name that goes with it; return the file.
 
-    Only the name stored in the file changes: the rest is kept as it was written, in its
-    format version. Assemblies already on a bench keep the name they were inserted with.
+    Only the name stored in the file changes (and the label of a lone mirror labelled with
+    the old name, as a designed mirror is): the rest is kept as it was written, in its format
+    version. Assemblies already on a bench keep the name they were inserted with.
 
     Raises
     ------
@@ -400,6 +401,11 @@ def rename_part(name: str, new_name: str, folder: Path) -> Path:
 
     data = json.loads(old_path.read_text(encoding="utf-8"))
     data["name"] = new_name
+    # A designed mirror is labelled with its part's name (``mirror_design``): the label follows.
+    elements = data.get("lenses")
+    if isinstance(elements, list) and len(elements) == 1 and isinstance(elements[0], dict):
+        if elements[0].get("type") == "fold_mirror" and elements[0].get("label") == name:
+            elements[0]["label"] = new_name
     _write_part_data(data, old_path)
     old_path.replace(new_path)
     return new_path

@@ -809,7 +809,7 @@ class CatalogueDrawer(QWidget):
 
     dismissed = pyqtSignal()
 
-    def __init__(self, workspace: QWidget, modes: QWidget, browser: LensBrowser) -> None:
+    def __init__(self, workspace: QWidget, modes: QWidget, browser: QWidget) -> None:
         super().__init__(workspace.window())
         self.workspace = workspace
         self.modes = modes

@@ -32,16 +32,16 @@ def cylinder_model() -> OpticalModel:
 
 
 def test_the_form_makes_a_rectangular_cylinder(application):
-    dialog = SingletForm(WAVELENGTH_NM, lambda spec, name: None)
-    assert dialog.width_box.text() == "Round" and not dialog.spec().cylinder
-    dialog.focal_length_box.setValue(50.0)
-    dialog.diameter_box.setValue(20.0)
-    dialog.width_box.setValue(30.0)
-    dialog.cylinder_box.setChecked(True)
-    spec = dialog.spec()
+    form = SingletForm(WAVELENGTH_NM, lambda spec, name: None)
+    assert form.width_box.text() == "Round" and not form.spec().cylinder
+    form.focal_length_box.setValue(50.0)
+    form.diameter_box.setValue(20.0)
+    form.width_box.setValue(30.0)
+    form.cylinder_box.setChecked(True)
+    spec = form.spec()
     assert spec.cylinder and spec.width_mm == 30.0
-    assert dialog.name_box.placeholderText().endswith("30x20 best form cylinder")
-    assert "no power in x" in dialog.result_label.text()
+    assert form.name_box.placeholderText().endswith("30x20 best form cylinder")
+    assert "no power in x" in form.result_label.text()
 
 
 def test_the_status_line_gives_both_sections(application):
