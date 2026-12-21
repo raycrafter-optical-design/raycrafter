@@ -18,9 +18,11 @@ from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import (
     BeamField,
     ColourRule,
+    MirrorShape,
     ObjectPoint,
     OpticalState,
     PlacedCubeSection,
+    PlacedMirror,
 )
 from raycrafter.core.zmx_export import file_pivot_z_mm, writes_gaussian_apodization
 from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
@@ -63,6 +65,14 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         # apertures cannot be (``zmx_export.save_zmx``).
         left_out.append(
             "the cage cubes' bores, which clip the light (only their optics are written)"
+        )
+    if any(
+        isinstance(element, PlacedMirror) and element.shape == MirrorShape.POLYGON
+        for element in state.elements
+    ):
+        # (#451) Zemax takes a polygon aperture only from a .uda file, which is not written.
+        left_out.append(
+            "the shape of scanner mirrors' plates (each is written as the rectangle that holds it)"
         )
     if state.fields_fill_stop and state.stop_fill_fraction < 1.0:
         left_out.append(

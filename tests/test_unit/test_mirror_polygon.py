@@ -28,6 +28,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.zmx_export import save_zmx
+from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.lenscatalog.scanners import load_scanners
 
 MIRROR_Z = 60.0
@@ -407,13 +408,21 @@ def test_a_polygon_that_differs_from_the_import_counts_as_modified():
 # ------------------------------------------------------------------------------- ZMX export
 
 
-def test_a_zmx_file_refuses_a_polygon_mirror_and_says_why(tmp_path):
+def test_a_polygon_mirror_is_written_as_the_rectangle_that_holds_it(tmp_path):
+    # Zemax takes a polygon only from a .uda file, which is not written (Rob, 261220).
     state = OpticalState(elements=mirrors_for_files()[:1], image_z=IMAGE_Z, source_gap_locked=False)
     state.fields = [BeamField(diameter_mm=8.0)]
     path = tmp_path / "polygon.zmx"
-    with pytest.raises(ValueError, match=r"Mirror 1 .slow. has a polygon outline.*\.uda"):
-        save_zmx(state, str(path))
-    assert not path.exists()
+    save_zmx(state, str(path))
+    across, along = mirror_outline.half_extents_mm(GVS002_SLOW)
+    rectangles = [
+        tuple(float(word) for word in line.split()[1:3])
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip().startswith("SQAP")
+    ]
+    assert len(rectangles) == 1
+    assert sorted(rectangles[0]) == pytest.approx(sorted((across, along)))
+    assert any("scanner mirrors' plates" in note for note in left_out_of_zmx(state))
 
 
 def test_a_free_ellipse_is_written_as_zemaxs_elliptical_aperture(tmp_path):
