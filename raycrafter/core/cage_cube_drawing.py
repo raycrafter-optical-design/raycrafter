@@ -382,10 +382,14 @@ def picture_faces(
         lengths = np.linalg.norm(normals, axis=1)
         usable = lengths > 0
         corners, normals = corners[usable], normals[usable] / lengths[usable, None]
-        facing = normals @ towards > 0.0  # back faces are hidden by the solid's front
-        corners, normals = corners[facing], normals[facing]
+        # The vendors' STEP files leave faces out (threads, a mirror seat's slot), so the solid
+        # is open there. A back face seen through such a gap is the metal's inside, not the
+        # paper: it is painted first, under everything, and lit as seen from inside (its normal
+        # turned). Where the solid is closed a front face covers it.
+        facing = normals @ towards > 0.0
+        normals = np.where(facing[:, None], normals, -normals)
         brightness = 0.35 + 0.65 * np.clip(normals @ light, 0.0, 1.0)
-        depth = corners.mean(axis=1) @ towards
+        depth = corners.mean(axis=1) @ towards - np.where(facing, 0.0, 1e4)
         page = project_mm(corners.reshape(-1, 3)).reshape(-1, 3, 2)
         for index in range(len(corners)):
             faces.append(
