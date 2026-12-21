@@ -929,6 +929,11 @@ class FieldEditor(QWidget):
         grid.addWidget(self.rays_box, 2, 1, left)
         self.fill_stop_box = QCheckBox("Fields fill the stop")
         self.fill_stop_box.toggled.connect(self.set_fields_fill_stop)
+        # Laid out by its own outline, like "Round across the beam", so that the two line up
+        # with each other and with the labels above them.
+        self.fill_stop_box.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
+        for setting_box in (self.fill_stop_box, self.round_box):
+            setting_box.setObjectName("settingCheck")  # room above it, in style.py
         grid.addWidget(self.fill_stop_box, 3, 0, 1, 3, left)
         grid.addWidget(self.round_box, 5, 0, 1, 3, left)
         grid.addWidget(self.fill_fraction_row, 6, 0, 1, 3)

@@ -226,6 +226,8 @@ QToolBar#contextBar QComboBox#fieldSelector::down-arrow:disabled { image: url($d
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
                                      font-size: 20px; color: $text; min-height: 34px; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
+/* The field editor's two checkboxes under the settings: a little room above each (Rob, 261221). */
+QCheckBox#settingCheck { margin-top: 3px; }
 /* Buttons with words are pills. */
 QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px solid $border;
     border-radius: 11px; background: $panel; padding: 0px 2px; min-height: 20px;
