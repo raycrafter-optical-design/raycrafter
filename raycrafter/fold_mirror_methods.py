@@ -64,8 +64,6 @@ class FoldMirrorMethods:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
-        off_axis_deg: float | None = None,
-        reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
         part_number: str | None = None,
         vendor: str | None = None,
@@ -111,23 +109,16 @@ class FoldMirrorMethods:
             is placed as a lens is; it may be the aperture stop.
         conic : float, optional
             A curved mirror's conic constant: 0 a sphere (the default), -1 a paraboloid.
-        off_axis_deg : float, optional
-            Makes it an off-axis parabola (#376) with this off-axis angle (0.5 to 150; 90 is
-            the usual): round, conic -1, concave, turning the path by this angle towards
-            ``turn_deg``. Its focal length is the reflected focal length.
-        reflected_focal_length_mm : float, optional
-            Of an off-axis parabola: its reflected focal length (RFL, from the face to the
-            focus, as vendors list it), instead of ``radius_mm`` (the parent's radius,
-            RFL (1 + cos angle)).
         collimates : bool, optional
-            True turns an off-axis parabola round: light from its focus leaves collimated
+            True turns a catalogue off-axis parabola round: light from its focus leaves collimated
             along the parent's axis (the second mirror of a pair).
         part_number : str, optional
             A catalogue off-axis parabola (#481), e.g. "MPD129-P01" (find them with
             ``search_lenses``, category "Off-axis parabolas"). Its size, focal length and angle
             are the part's: only ``turn_deg``, ``label`` and ``collimates`` may go with it.
             The element's ``part_number`` and ``vendor`` then name it. Changing its shape with
-            ``set_mirror`` makes it a mirror of no part.
+            ``set_mirror`` can change only those three afterwards: an off-axis parabola is never
+            made by hand (Rob, #481).
         vendor : str, optional
             Only if two vendors use the part number.
 
@@ -154,8 +145,6 @@ class FoldMirrorMethods:
             label,
             radius_mm,
             conic,
-            off_axis_deg,
-            reflected_focal_length_mm,
             collimates,
         )
         settings.update(_part(part_number, vendor))
@@ -177,8 +166,6 @@ class FoldMirrorMethods:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
-        off_axis_deg: float | None = None,
-        reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
         part_number: str | None = None,
         vendor: str | None = None,
@@ -204,8 +191,6 @@ class FoldMirrorMethods:
             label,
             radius_mm,
             conic,
-            off_axis_deg,
-            reflected_focal_length_mm,
             collimates,
         )
         settings.update(_part(part_number, vendor))
@@ -224,8 +209,6 @@ class FoldMirrorMethods:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
-        off_axis_deg: float | None = None,
-        reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
     ) -> ElementInfo:
         """Change a fold mirror's settings and return its snapshot.
@@ -233,9 +216,9 @@ class FoldMirrorMethods:
         The settings left out (None) stay as they are; those are described in ``add_mirror``.
         The sizes of the shapes not in use are kept. A label of "" removes the name. A
         ``radius_mm`` makes a flat mirror curved (round, at incidence 0); a radius of 0 makes a
-        curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given). An
-        ``off_axis_deg`` above 0 makes it an off-axis parabola, keeping its radius (the
-        parent's) unless ``reflected_focal_length_mm`` is given; 0 puts one back on the axis.
+        curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given). A catalogue
+        off-axis parabola can change only its ``turn_deg``, ``collimates`` and ``label``; no
+        other mirror can be made one.
 
         Raises
         ------
@@ -260,8 +243,6 @@ class FoldMirrorMethods:
             label,
             radius_mm,
             conic,
-            off_axis_deg,
-            reflected_focal_length_mm,
             collimates,
         )
         self._call("set_mirror", element=plain_reference(element), **settings)
@@ -376,8 +357,6 @@ def _settings(
     label: str | None,
     radius_mm: float | None = None,
     conic: float | None = None,
-    off_axis_deg: float | None = None,
-    reflected_focal_length_mm: float | None = None,
     collimates: bool | None = None,
 ) -> dict:
     """The mirror settings that were given, in plain Python (None means leave as it is)."""
@@ -389,8 +368,6 @@ def _settings(
         "length_mm": length_mm,
         "radius_mm": radius_mm,
         "conic": conic,
-        "off_axis_deg": off_axis_deg,
-        "reflected_focal_length_mm": reflected_focal_length_mm,
     }
     settings: dict = {name: float(value) for name, value in numbers.items() if value is not None}
     if collimates is not None:

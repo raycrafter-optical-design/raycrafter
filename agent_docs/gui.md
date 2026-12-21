@@ -167,9 +167,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   never offers POLYGON or ELLIPSE_FREE (`READ_ONLY_SHAPES`, #451): such a mirror shows its size in
   `outline_label`, in the drop-down's own slot (`shape_slot`), and also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
-  light turns, free angle, or a curved mirror's R (+ concave) and K, or an off-axis parabola's (#376,
-  "Off-axis parabola", or "Collimating OAP": a face of its own, as the bar has no room for a toggle)
-  RFL, theta and turn (emits theta and the parent radius that keeps the RFL shown); the slot keeps its width, so
+  light turns, free angle, or a curved mirror's R (+ concave) and K, or a catalogue off-axis parabola's (#481: no
+  OAP face is offered; its part number shows in `outline_label`, in the drop-down's slot, its RFL and theta as
+  labels, the diameter box disabled not hidden, and the turn and a "Collimates" check box stay editable); the slot keeps its width, so
   the face changes nothing else's place), then, for a flat mirror, the "Scan +-" check box (makes it
   scan, #375) with the range, and the number of "Angles" (`scan_settings.QuickScanBoxes(with_scans_box=True)`;
   the boxes are greyed out while it stands still). The page is at the 1150 px limit (`test_window`'s narrow-bar
@@ -429,8 +429,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   scrolling only on a short screen; `grid_form` lays a form out two pairs to a row, Name and
   `save_row` (Save part, at the right) last. The objective has no list, only its settings
   (`OBJECTIVE`). `width_changed` -> the drawer's `refit`, so an open drawer fits each form. `mirror_form`: `MirrorForm`, the
-  custom mirror's form (`c.mirror_design`; K, angle and Collimates enabled only for their face;
-  "RFL =" for an OAP).
+  custom mirror's form (`c.mirror_design`; K enabled only for "other conic"; no off-axis parabola face, #481).
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
   (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs;
   `parts_changed`: after an agent's part tool (`g.agent_link` `USER_PART_TOOL_NAMES`) the drawer

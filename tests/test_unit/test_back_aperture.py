@@ -233,15 +233,13 @@ def test_no_mirror_can_be_the_back_aperture(settings):
 
 
 def test_a_mirror_made_flat_gives_up_the_stop(tmp_path):
-    """Made off axis, a curved mirror stays the stop; made flat, it is not, and the fields no
-    longer fill a stop. The design still saves and opens."""
+    """A curved mirror made flat is not the stop, and the fields no longer fill a stop. The
+    design still saves and opens."""
     model = curved_mirror_model()
     model.set_stop(0)
     model.state.fields_fill_stop = True
-    model.set_mirror(0, **fold_mirrors.off_axis_settings(100.0, 90.0))
     mirror = model.state.elements[0]
     assert mirror.is_stop
-    model.set_mirror(0, off_axis_deg=0.0)
     model.set_mirror(0, radius_mm=None)
     assert (mirror.is_stop, model.state.fields_fill_stop) == (False, False)
     save_project(model.state, tmp_path / "flat.raycrafter")

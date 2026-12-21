@@ -4,8 +4,8 @@ A catalogue entry (``lenscatalog.off_axis_parabolas``) becomes the same ``Placed
 Mirror tool makes from those numbers (``fold_mirrors.off_axis_settings``: the reflected focal
 length, the off-axis angle and a round face of the part's diameter), tagged with the part
 (``PlacedMirror.oap_part``) so that it is named after it, listed by ``get_design`` and kept in
-project files. The tag is dropped when the mirror's shape is edited
-(``fold_mirrors.set_mirror``).
+project files. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses): an
+off-axis parabola on the bench is a catalogue part, or one read from a file (Rob, 261221).
 
 The vendors' files give no thickness, and a ``PlacedMirror`` has none. The coating is a name
 only: mirrors reflect perfectly.

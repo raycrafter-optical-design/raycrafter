@@ -339,14 +339,8 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     ``DEFAULT_FOLD_INCIDENCE_DEG``. A mirror made flat stops being the stop
     (``_drop_refused_roles``).
 
-    An off-axis angle (``off_axis_deg`` > 0) makes the mirror an off-axis parabola (a flat one
-    gets ``DEFAULT_CURVED_RADIUS_MM``): conic -1, round, centred, incidence half the angle, the
-    radius (the parent's) kept. An angle of 0 puts an off-axis parabola back on axis, at
-    normal incidence. ``reflected_focal_length_mm`` sets the radius that gives that reflected
-    focal length at the (new or present) off-axis angle (``off_axis_settings``).
-
-    A catalogue off-axis parabola (``PlacedMirror.oap_part``) whose radius, conic, angle, shape
-    or size changes is no longer that part: it loses its ``oap_part`` (unless one is given).
+    An off-axis parabola's geometry is fixed (``_refuse_off_axis_change``): only its turn,
+    ``collimates``, label and place change, and no other mirror may become one (#481).
 
     Raises
     ------
@@ -390,13 +384,17 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     trial = copy.copy(element)
     if scan_given and scan is None:
         trial.scan = None  # so that it may become curved
-    _apply(trial, settings)  # tried on a copy first: a refusal changes nothing
+    try:
+        _apply(trial, settings)  # tried on a copy first: a refusal changes nothing
+    except ValueError:
+        if element.is_off_axis and settings.keys() & OFF_AXIS_SHAPE_SETTINGS:
+            _refuse_off_axis_change(element, None)  # its own, clearer reason
+        raise
+    _refuse_off_axis_change(element, trial)
     if scan_given and scan is None:
         scanners.set_scan(state, element_index, None)  # before it may become curved
     before = copy.copy(element)
     _apply(element, settings)
-    if "oap_part" not in settings and _part_shape(element) != _part_shape(before):
-        element.oap_part = None  # no longer the catalogue part
     if scan_given and scan is not None:
         try:
             scanners.set_scan(state, element_index, scan)
@@ -464,10 +462,9 @@ def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, 
             )
 
 
-def _part_shape(mirror: PlacedMirror) -> tuple:
-    """What makes a mirror the catalogue off-axis parabola it is (``PlacedMirror.oap_part``):
-    its face's radius, conic, angle and size. Changing any of them makes it another mirror; its
-    turn, name and ``collimates`` (which end faces the light) are the user's."""
+def _off_axis_shape(mirror: PlacedMirror) -> tuple:
+    """What makes an off-axis parabola the one it is: its face's radius, conic, angle, shape,
+    size and offset. These cannot be changed on the bench (``_refuse_off_axis_change``)."""
     return (
         mirror.radius_mm,
         mirror.conic,
@@ -475,6 +472,48 @@ def _part_shape(mirror: PlacedMirror) -> tuple:
         mirror.shape,
         mirror.diameter_mm,
         mirror.offset_mm,
+    )
+
+
+# The settings that would reshape an off-axis parabola.
+OFF_AXIS_SHAPE_SETTINGS = frozenset(
+    {
+        "radius_mm",
+        "conic",
+        "off_axis_deg",
+        "shape",
+        "diameter_mm",
+        "offset_mm",
+        "incidence_deg",
+        "reflected_focal_length_mm",
+    }
+)
+
+
+def _refuse_off_axis_change(before: PlacedMirror, after: PlacedMirror | None) -> None:
+    """ValueError if a change would reshape an off-axis parabola, or make another mirror one.
+
+    An off-axis parabola on the bench is a catalogue part (``oap_parts``) or one read from a
+    file (#481, Rob 261221: real systems are built from real parts): its geometry is fixed. Its
+    turn, which way round it is (``collimates``), its name and its place may change.
+    """
+    if after is not None and not before.is_off_axis and not after.is_off_axis:
+        return
+    if (
+        after is not None
+        and before.is_off_axis
+        and _off_axis_shape(before) == _off_axis_shape(after)
+    ):
+        return
+    if before.is_off_axis:
+        if before.oap_part is not None:
+            who = f"{before.oap_part.vendor} {before.oap_part.part_number} is a catalogue part"
+        else:
+            who = f"{before.name} is an off-axis parabola, whose shape is fixed"
+        raise ValueError(f"{who}: only its turn, which way round and name can change")
+    raise ValueError(
+        "A mirror cannot be made an off-axis parabola: place one from the lens catalogue "
+        "(an off-axis parabola is a catalogue part)"
     )
 
 

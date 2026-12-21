@@ -9,7 +9,7 @@
 `c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
-the tag, search, `add_mirror(part_number=)`, editing drops the tag, project and user-part round trips)
+the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
 `test_scanner_catalogue` (#451: loads, pairs, angle conversions against datasheet
 figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_cylinder_catalogue` (#365: the vendors' cylinders read with
 their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
@@ -17,7 +17,7 @@ the sections, not matched to a round lens on import, ZMX and project round trips
 keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
 wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
-best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, OAP parent f, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
+best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
 gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places one). A test checks the catalogue is in the wheel (dev.md).
 
@@ -105,10 +105,14 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `width_mm` a rectangle (`rectangle_mm`); curved mirrors: `c.mirror_design`.
   GUI: `g.singlet_form` (in the custom parts drawer, Custom button > Add custom lens). Bench/MCP: `make_singlet_part`.
 - `c.oap_parts` (#481): `make_catalogue_mirror(entry, z, **settings)`, a catalogue OAP as a `PlacedMirror`
-  tagged with `OapPart(vendor, part_number)`; `part_of`. Editing the tagged mirror's radius, angle,
-  conic, shape, size or offset drops the tag (`fold_mirrors.set_mirror`, `_part_shape`).
+  tagged with `OapPart(vendor, part_number)`; `part_of`. An OAP on the bench is only a catalogue part
+  or one read from a file or an old project (Rob 261221: real systems; hand-made OAPs removed): its
+  geometry is fixed, `fold_mirrors.set_mirror` refuses to change its radius, conic, angle, shape,
+  size or offset, or to make another mirror one (`_refuse_off_axis_change`); only its turn,
+  `collimates`, label and place change. `make_mirror` / `off_axis_settings` stay as internal builders
+  (the catalogue, the OAP scanner relay, tests).
 - `c.mirror_design` (#368): a curved mirror from f (+ concave, - convex; an OAP's RFL) and
-  diameter, face in `FACES` (sphere, paraboloid, other conic, off-axis parabola): `MirrorSpec` ->
+  diameter, face in `FACES` (sphere, paraboloid, other conic; no off-axis parabola, #481): `MirrorSpec` ->
   `design_mirror` -> a plain `PlacedMirror` (`c.fold_mirrors.make_mirror`'s rules), labelled with
   `mirror_name`; `save_mirror_part` saves it as a user part (OM `make_mirror_part`), the label
   the part's name. GUI: `g.mirror_form` (Custom button > Add custom mirror). Bench/MCP:

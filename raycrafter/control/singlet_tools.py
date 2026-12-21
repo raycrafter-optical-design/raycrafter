@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
-from raycrafter.core.mirror_design import DEFAULT_OFF_AXIS_DEG, SPHERE, MirrorSpec, rim_sag_mm
+from raycrafter.core.mirror_design import SPHERE, MirrorSpec, rim_sag_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.singlet_design import (
     BEST_FORM,
@@ -137,8 +137,6 @@ class SingletTools:
         diameter_mm: float,
         face: str = SPHERE,
         conic: float = 0.0,
-        off_axis_deg: float = DEFAULT_OFF_AXIS_DEG,
-        collimates: bool = False,
         name: str | None = None,
         overwrite: bool = False,
     ) -> dict:
@@ -148,19 +146,14 @@ class SingletTools:
         Parameters
         ----------
         focal_length_mm : float
-            Positive for a concave mirror, negative for a convex one (R = 2 f). For an
-            off-axis parabola, its reflected focal length (positive).
+            Positive for a concave mirror, negative for a convex one (R = 2 f).
         diameter_mm : float
             Of the round face.
         face : str
-            "sphere", "parabola", "conic" (give ``conic``) or "off-axis parabola" (give
-            ``off_axis_deg``).
+            "sphere", "parabola" or "conic" (give ``conic``). Off-axis parabolas are catalogue
+            parts only: ``search_lenses`` them and place one with ``add_mirror(part_number=...)``.
         conic : float
             The conic constant of a "conic" face; ignored for the others.
-        off_axis_deg : float
-            The off-axis angle of an off-axis parabola (degrees); 90 by default.
-        collimates : bool
-            For an off-axis parabola: True to collimate light from its focus.
         name : str, optional
             The part's name (and the mirror's label on the bench); by default one from the
             design, e.g. "Concave paraboloid f=100 Ø25.4".
@@ -168,16 +161,13 @@ class SingletTools:
             Replace a part of that name.
 
         The result has ``name``, ``file``, ``mirror`` (radius_mm, conic, focal_length_mm,
-        off_axis_deg, rim_sag_mm: how deep the face is at its rim, 0 for an off-axis
-        parabola) and ``user_parts``.
+        rim_sag_mm: how deep the face is at its rim) and ``user_parts``.
         """
         spec = MirrorSpec(
             focal_length_mm=float(focal_length_mm),
             diameter_mm=float(diameter_mm),
             face=face,
             conic=float(conic),
-            off_axis_deg=float(off_axis_deg),
-            collimates=bool(collimates),
         )
         mirror, part = self.model.make_mirror_part(spec, name, overwrite)
         return {
@@ -187,8 +177,7 @@ class SingletTools:
                 "radius_mm": json_number(mirror.radius_mm or 0.0, 6),  # always curved
                 "conic": json_number(mirror.conic, 6),
                 "focal_length_mm": json_number(mirror.focal_length_mm, 6),
-                "off_axis_deg": json_number(mirror.off_axis_deg, 6),
-                "rim_sag_mm": json_number(0.0 if mirror.is_off_axis else rim_sag_mm(mirror), 6),
+                "rim_sag_mm": json_number(rim_sag_mm(mirror), 6),
             },
             **self.list_user_parts(),
         }

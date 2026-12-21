@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
@@ -29,9 +30,7 @@ from raycrafter.core.fold_mirrors import (
     SIZE_RANGE_MM,
     curved_settings,
     flat_settings,
-    off_axis_settings,
 )
-from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG, parent_focal_length_mm
 from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_size_text, mirror_turn_text
 from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.bar_controls import (
@@ -52,19 +51,14 @@ DIRECTION_BOX_WIDTH_PX = 76  # holds "Other"
 OTHER_DIRECTION = "other"  # the direction drop-down's data for an angle that has no name
 RADIUS_BOX_WIDTH_PX = 112  # holds "-10000.0 mm", with room for Linux's wider serif
 CONIC_BOX_WIDTH_PX = 74
-DEFAULT_OFF_AXIS_DEG = 90.0  # a new off-axis parabola's, the usual one
 # The curved faces in the shape drop-down: its data and text, after the flat shapes. A sphere
 # and a paraboloid set the conic constant; an "other conic" leaves it to the box beside it.
-# An off-axis parabola focuses a collimated beam, or (collimating) collimates light from its
-# focus; the choice is a face of its own, as the bar has no room for another control.
+# There is no off-axis parabola here: those are catalogue parts (#481), shown read-only.
 SPHERE, PARABOLA, OTHER_CONIC = "sphere", "parabola", "conic"
-OFF_AXIS, OFF_AXIS_COLLIMATING = "off_axis", "off_axis_collimating"
 FACE_LABELS = {
     SPHERE: "Sphere",
     PARABOLA: "Parabola",
     OTHER_CONIC: "Other conic",
-    OFF_AXIS: "Off-axis parabola",
-    OFF_AXIS_COLLIMATING: "Collimating OAP",
 }
 FOLD_PAGE, CURVED_PAGE, OFF_AXIS_PAGE = 0, 1, 2  # the pages of the face's settings
 FACE_CONICS = {SPHERE: 0.0, PARABOLA: -1.0}
@@ -128,7 +122,7 @@ class MirrorSettings(QWidget):
         self.outline_label = QLabel()
         self.outline_label.setFixedSize(SHAPE_BOX_WIDTH_PX, BOX_HEIGHT_PX)
         self.outline_label.setAlignment(RIGHT_ALIGNED)
-        self.outline_label.setToolTip("Outline of the face (fixed)")
+        self.outline_label.setToolTip("Outline of the face (fixed)")  # or a catalogue OAP's name
         self.shape_slot = QStackedWidget()
         self.shape_slot.setFixedSize(SHAPE_BOX_WIDTH_PX, BOX_HEIGHT_PX)
         self.shape_slot.addWidget(self.shape_box)
@@ -207,24 +201,23 @@ class MirrorSettings(QWidget):
         return direction_box, angle_box
 
     def _build_off_axis_page(self, row: QHBoxLayout) -> None:
-        """An off-axis parabola's settings: RFL, off-axis angle, direction, way round."""
-        self.reflected_box = number_box(RADIUS_BOX_WIDTH_PX, (0.5, RADIUS_RANGE_MM[1]), 1, " mm")
-        self.reflected_box.setToolTip("Reflected focal length (RFL)")
-        self.reflected_box.valueChanged.connect(lambda _value: self._emit_off_axis())
-        self.off_axis_box = number_box(ANGLE_BOX_WIDTH_PX, OFF_AXIS_RANGE_DEG, 1, "°")
-        self.off_axis_box.setToolTip("Off-axis angle")
-        self.off_axis_box.valueChanged.connect(lambda _value: self._emit_off_axis())
-        row.addWidget(group("RFL =", self.reflected_box))
-        row.addWidget(group("θ =", self.off_axis_box))
+        """A catalogue off-axis parabola's settings: its RFL and angle (read-only: the part's),
+        and what can change, the direction and which way round it is."""
+        self.reflected_label = QLabel()
+        self.reflected_label.setToolTip("Reflected focal length (RFL), the part's")
+        self.off_axis_label = QLabel()
+        self.off_axis_label.setToolTip("Off-axis angle, the part's")
+        row.addWidget(group("RFL =", self.reflected_label))
+        row.addWidget(group("θ =", self.off_axis_label))
         self.off_axis_direction_box, self.off_axis_angle_box = self._direction_boxes()
         row.addWidget(group("to", self.off_axis_direction_box, self.off_axis_angle_box))
+        self.collimates_box = QCheckBox("Collimates")
+        self.collimates_box.setToolTip("Light from the focus leaves collimated")
+        self.collimates_box.toggled.connect(
+            lambda checked: self.settings_changed.emit({"collimates": checked})
+        )
+        row.addWidget(self.collimates_box)
         row.addStretch(1)
-
-    def _emit_off_axis(self) -> None:
-        """The RFL or the off-axis angle: the parent's radius that keeps the RFL shown."""
-        angle_deg = self.off_axis_box.value()
-        parent_mm = parent_focal_length_mm(self.reflected_box.value(), angle_deg)
-        self.settings_changed.emit({"off_axis_deg": angle_deg, "radius_mm": 2.0 * parent_mm})
 
     def _spin_box(
         self, key: str, limits: tuple[float, float], suffix: str, width_px: int
@@ -236,30 +229,14 @@ class MirrorSettings(QWidget):
 
     def _shape_chosen(self, row: int) -> None:
         """A flat shape (a curved mirror becomes flat); or a curved face: a sphere or parabola
-        (its conic constant), or another conic, whose constant the box beside it sets, or an
-        off-axis parabola, focusing or collimating (90 degrees, with the focal length shown, or
-        the default; one already off axis keeps both). A flat mirror made curved gets the
-        default radius."""
+        (its conic constant), or another conic, whose constant the box beside it sets. A flat
+        mirror made curved gets the default radius."""
         choice = self.shape_box.itemData(row)
         page = self.face_settings.currentIndex()
         if isinstance(choice, MirrorShape):
             flat = flat_settings() if page != FOLD_PAGE else {}
             self.settings_changed.emit({**flat, "shape": choice})
             return
-        if choice in (OFF_AXIS, OFF_AXIS_COLLIMATING):
-            reflected_mm = 0.5 * DEFAULT_CURVED_RADIUS_MM
-            angle_deg = DEFAULT_OFF_AXIS_DEG
-            if page == CURVED_PAGE:  # keeps the focal length
-                reflected_mm = 0.5 * self.radius_box.value()
-            elif page == OFF_AXIS_PAGE:  # keeps both: focusing or collimating changes
-                reflected_mm = self.reflected_box.value()
-                angle_deg = self.off_axis_box.value()
-            if reflected_mm <= 0.0:  # a convex mirror: an off-axis parabola is concave
-                reflected_mm = 0.5 * DEFAULT_CURVED_RADIUS_MM
-            collimates = choice == OFF_AXIS_COLLIMATING
-            self.settings_changed.emit(off_axis_settings(reflected_mm, angle_deg, collimates))
-            return
-        # An off-axis parabola keeps its parent's radius as it goes back on the axis.
         is_curved = page != FOLD_PAGE
         radius_mm = self.radius_box.value() if is_curved else DEFAULT_CURVED_RADIUS_MM
         conic = FACE_CONICS.get(choice, self.conic_box.value())
@@ -284,11 +261,19 @@ class MirrorSettings(QWidget):
         """Show a mirror's settings, without emitting ``settings_changed``."""
         self.quick_scan.show_scan(mirror.scan)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
-        is_fixed = mirror.shape in READ_ONLY_SHAPES
+        is_fixed = mirror.shape in READ_ONLY_SHAPES or mirror.is_off_axis
         self.shape_slot.setCurrentWidget(self.outline_label if is_fixed else self.shape_box)
-        if is_fixed:
+        if mirror.is_off_axis:
+            part = mirror.oap_part
+            self.outline_label.setText("Off-axis parabola" if part is None else part.part_number)
+            self.outline_label.setToolTip(
+                "Off-axis parabola" if part is None else mirror.usual_name
+            )
+        elif is_fixed:
             self.outline_label.setText(mirror_size_text(mirror))
-        self.shape_box.setCurrentIndex(self.shape_box.findData(choice))
+            self.outline_label.setToolTip("Outline of the face (fixed)")
+        else:
+            self.shape_box.setCurrentIndex(self.shape_box.findData(choice))
         for key, per_shape in SIZE_CONTROLS:
             shown = mirror.shape in per_shape
             self.size_groups[key].setVisible(shown)
@@ -297,10 +282,15 @@ class MirrorSettings(QWidget):
                 self.size_labels[key].setText(text)
                 self.size_boxes[key].setToolTip(tooltip)
                 self._set_value(self.size_boxes[key], getattr(mirror, key))
+                # Enabled, not hidden, so that nothing moves: an off-axis parabola's is fixed.
+                self.size_boxes[key].setEnabled(not mirror.is_off_axis)
         if mirror.is_off_axis:
             self.face_settings.setCurrentIndex(OFF_AXIS_PAGE)
-            self._set_value(self.reflected_box, mirror.focal_length_mm)
-            self._set_value(self.off_axis_box, mirror.off_axis_deg)
+            self.reflected_label.setText(f"{mirror.focal_length_mm:.4g} mm")
+            self.off_axis_label.setText(f"{mirror.off_axis_deg:g}°")
+            self.collimates_box.blockSignals(True)
+            self.collimates_box.setChecked(mirror.collimates)
+            self.collimates_box.blockSignals(False)
         else:
             self.face_settings.setCurrentIndex(CURVED_PAGE if mirror.is_curved else FOLD_PAGE)
         if mirror.radius_mm is not None:
@@ -330,8 +320,6 @@ class MirrorSettings(QWidget):
 
 
 def face_of(mirror: PlacedMirror) -> str:
-    """The shape drop-down's choice for a curved mirror: sphere (conic 0), parabola (-1),
-    other conic, or off-axis parabola (focusing or collimating)."""
-    if mirror.is_off_axis:
-        return OFF_AXIS_COLLIMATING if mirror.collimates else OFF_AXIS
+    """The shape drop-down's choice for a curved mirror: sphere (conic 0), parabola (-1) or
+    other conic (an off-axis parabola is shown read-only, not chosen)."""
     return next((face for face, conic in FACE_CONICS.items() if mirror.conic == conic), OTHER_CONIC)

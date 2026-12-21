@@ -569,8 +569,7 @@ class PlacedMirror:
         default) if it focuses a collimated beam. Always False for other mirrors.
     oap_part : OapPart or None
         The catalogue off-axis parabola this mirror is (#481), or None for a mirror made by
-        hand. Dropped when its shape is edited (``fold_mirrors.set_mirror``): it is then no
-        longer that part.
+        hand. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses).
     """
 
     z: float

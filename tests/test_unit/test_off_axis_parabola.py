@@ -9,6 +9,8 @@ setting one, the project file, scripts and agents, and the drawings.
 
 from __future__ import annotations
 
+import copy
+import inspect
 import math
 from dataclasses import replace
 
@@ -284,21 +286,44 @@ def _fields(mirror: PlacedMirror) -> dict:
     return {name: getattr(mirror, name) for name in PlacedMirror.__dataclass_fields__}
 
 
-def test_set_mirror_keeps_the_angle_or_the_focal_length():
+def test_an_oaps_geometry_is_fixed_but_its_turn_and_way_round_change():
+    """Off-axis parabolas on the bench are catalogue parts or from files (#481): no edit changes
+    their radius, angle, size or shape, and no other mirror becomes one. Nothing changes on
+    a refusal; what an edit sends back unchanged is allowed (the window does)."""
     model = OpticalModel(empty=True)
-    model.insert_elements([oap(50.8, 90.0, 90.0)])
-    model.set_mirror(0, reflected_focal_length_mm=100.0)
+    model.insert_elements([oap(50.8, 90.0, 90.0)])  # made by hand, as an old file holds one
+    before = copy.deepcopy(model.state.elements[0])
+    for settings in (
+        {"reflected_focal_length_mm": 100.0},
+        {"off_axis_deg": 60.0},
+        {"off_axis_deg": 0.0},
+        {"radius_mm": None},
+        {"radius_mm": 300.0},
+        {"conic": -0.5},
+        {"diameter_mm": 10.0},
+        {"shape": "rectangle"},
+        {"incidence_deg": 20.0},
+    ):
+        with pytest.raises(ValueError, match="only its turn, which way round and name"):
+            model.set_mirror(0, **settings)
+        assert model.state.elements[0] == before, settings
     mirror = model.state.elements[0]
-    assert (mirror.off_axis_deg, mirror.focal_length_mm) == (90.0, pytest.approx(100.0))
-    model.set_mirror(0, off_axis_deg=60.0)  # the same parent (f_p 50 mm), met further off axis
-    mirror = model.state.elements[0]
-    assert (mirror.incidence_deg, mirror.radius_mm) == (30.0, pytest.approx(100.0))
-    assert mirror.focal_length_mm == pytest.approx(100.0 / 1.5)
-    model.set_mirror(0, off_axis_deg=0.0)  # back on axis: a plain paraboloid
-    mirror = model.state.elements[0]
-    assert (mirror.is_off_axis, mirror.incidence_deg, mirror.collimates) == (False, 0.0, False)
-    model.set_mirror(0, radius_mm=None)  # flat
-    assert (model.state.elements[0].off_axis_deg, model.state.elements[0].radius_mm) == (0.0, None)
+    model.set_mirror(
+        0,
+        turn_deg=180.0,
+        collimates=True,
+        label="relay",
+        radius_mm=mirror.radius_mm,
+        off_axis_deg=90.0,
+    )
+    assert (mirror.turn_deg, mirror.collimates, mirror.label) == (180.0, True, "relay")
+    assert mirror.is_off_axis and mirror.focal_length_mm == pytest.approx(50.8)
+
+    plain = OpticalModel(empty=True)
+    plain.add_mirror(radius_mm=200.0)
+    with pytest.raises(ValueError, match="cannot be made an off-axis parabola"):
+        plain.set_mirror(0, off_axis_deg=90.0)
+    assert not plain.state.elements[0].is_off_axis
 
 
 def test_project_file_round_trip(tmp_path):
@@ -320,25 +345,41 @@ def test_a_file_without_the_off_axis_keys_has_an_on_axis_mirror():
     assert (mirror.off_axis_deg, mirror.collimates, mirror.radius_mm) == (0.0, False, 200.0)
 
 
-def test_bench_and_tools_make_and_set_an_oap():
+def test_bench_and_tools_place_an_oap_only_from_the_catalogue():
     bench = Bench(empty=True)
-    mirror = bench.add_mirror(
-        z_mm=100.0, off_axis_deg=90.0, reflected_focal_length_mm=50.8, diameter_mm=25.4
-    )
+    mirror = bench.add_mirror(z_mm=100.0, part_number="MPD129-P01")
     assert (mirror.kind, mirror.off_axis_deg, mirror.collimates) == ("curved_mirror", 90.0, False)
     assert (mirror.focal_length_mm, mirror.radius_mm) == (pytest.approx(50.8), pytest.approx(50.8))
     mirror = bench.set_mirror(mirror.index, collimates=True, turn_deg=180.0)
     assert (mirror.collimates, mirror.turn_deg) == (True, 180.0)
+    with pytest.raises(ValueError, match="only its turn"):
+        bench.set_mirror(mirror.index, diameter_mm=10.0)
 
     tools = DesignTools(OpticalModel(empty=True))
-    tools.add_mirror(off_axis_deg=60.0, reflected_focal_length_mm=100.0)
+    tools.add_mirror(part_number="MPD139-P01")
     element = tools.get_design()["elements"][0]
     assert element["type"] == "curved_mirror"
-    assert (element["off_axis_deg"], element["collimates"]) == (60.0, False)
-    assert element["focal_length_mm"] == pytest.approx(100.0)
-    assert element["parent_focal_length_mm"] == pytest.approx(75.0)  # 100 (1 + cos 60) / 2
+    assert (element["off_axis_deg"], element["collimates"]) == (90.0, False)
+    assert element["focal_length_mm"] == pytest.approx(76.2)
+    assert element["parent_focal_length_mm"] == pytest.approx(38.1)
     with pytest.raises(ValueError):
         tools.set_mirror(0, incidence_deg=10.0)
+
+
+@pytest.mark.parametrize("name", ["off_axis_deg", "reflected_focal_length_mm"])
+def test_scripts_and_agents_cannot_make_an_oap_by_hand(name):
+    """The parameters are gone from Bench and the agent tools (#481, Rob 261221)."""
+    for method in (
+        Bench.add_mirror,
+        Bench.insert_mirror,
+        Bench.set_mirror,
+        DesignTools.add_mirror,
+        DesignTools.insert_mirror,
+        DesignTools.set_mirror,
+    ):
+        assert name not in inspect.signature(method).parameters, method
+    with pytest.raises(TypeError):
+        Bench(empty=True).add_mirror(**{name: 90.0})
 
 
 # ------------------------------------------------------------------------------ drawings

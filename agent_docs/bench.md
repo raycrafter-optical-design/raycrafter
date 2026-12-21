@@ -44,7 +44,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   mirror), `OS.focusing_elements` (what "the first lens" and the "no lens" refusals use).
   Off-axis parabola (#376): `off_axis_deg` (theta, 0.5-150) and `collimates` on a curved mirror;
   `radius_mm` is the parent's 2 f_p, conic -1, incidence theta/2, round, centred (`_check_off_axis`,
-  `off_axis_settings(rfl, theta)`; `set_mirror(reflected_focal_length_mm=...)` keeps theta).
+  `off_axis_settings(rfl, theta)`). Only catalogue parts or files make one; `set_mirror` refuses
+  to reshape it (#481, `c.oap_parts`).
   `focal_length_mm` is RFL (paraxial about the path; Zemax's EFL is the parent f), `parent_focal_length_mm`.
   `oap_part` (#481, `OapPart`) tags a catalogue OAP (`c.oap_parts`, catalog.md): `usual_name` is then
   "Thorlabs MPD129-P01"; `set_mirror` drops it when radius, conic, angle, shape, size or offset change.

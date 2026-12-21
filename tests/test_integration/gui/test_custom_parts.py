@@ -4,7 +4,7 @@ singlet designed there, saved, chosen and placed, and the same for a custom mirr
 import pytest
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
-from raycrafter.core.mirror_design import OFF_AXIS, PARABOLA, SPHERE, MirrorSpec
+from raycrafter.core.mirror_design import PARABOLA, SPHERE, MirrorSpec
 from raycrafter.core.singlet_design import CONIC, MENISCUS, SingletSpec
 from raycrafter.core.state import PlacedMirror
 from raycrafter.gui.agent_link import AgentLink
@@ -102,17 +102,15 @@ def test_a_mirror_is_made_in_the_drawer_listed_apart_from_the_lenses_and_placed(
     assert panel.shown_form() is form and form.isVisible()
     assert not window.singlet_form.isVisible()
 
-    # Only the conic box is for "other conic"; the angle and way round for an OAP. Enabled,
-    # never shown or hidden, and the focal length's label says RFL for an OAP.
-    assert not form.conic_box.isEnabled() and not form.angle_box.isEnabled()
-    form.face_box.setCurrentIndex(form.face_box.findData(OFF_AXIS))
-    assert form.angle_box.isEnabled() and form.collimates_box.isEnabled()
-    assert form.focal_length_label.text() == "RFL ="
-    form.focal_length_box.setValue(-50.0)
-    assert form.mirror is None and "concave" in form.result_label.text()
-    assert not form.save_button.isEnabled()
+    # Only the conic box is for "other conic", enabled and never shown or hidden. There is no
+    # off-axis parabola face (#481).
+    assert not form.conic_box.isEnabled()
+    faces = [form.face_box.itemText(row) for row in range(form.face_box.count())]
+    assert not any("off-axis" in face.lower() for face in faces)
+    assert not hasattr(form, "angle_box") and not hasattr(form, "collimates_box")
     form.face_box.setCurrentIndex(form.face_box.findData(PARABOLA))
-    assert form.focal_length_label.text() == "f ="
+    form.focal_length_box.setValue(-50.0)
+    assert form.mirror is not None and form.save_button.isEnabled()  # a convex mirror is fine
     form.focal_length_box.setValue(100.0)
     assert "R = 200.00 mm, K = -1" in form.result_label.text()
 

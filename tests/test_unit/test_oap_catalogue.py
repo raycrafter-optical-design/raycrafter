@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -193,7 +194,7 @@ def test_bench_and_agent_tools_place_a_part():
         bench.add_mirror(part_number="MPD129-P01", diameter_mm=10.0)
 
 
-# ---------------------------------------------------------------- editing drops the part
+# --------------------------------------------------------------- editing is refused (#481)
 
 
 @pytest.mark.parametrize(
@@ -203,23 +204,36 @@ def test_bench_and_agent_tools_place_a_part():
         {"radius_mm": 120.0},
         {"off_axis_deg": 45.0},
         {"diameter_mm": 20.0},
+        {"conic": -0.5},
+        {"shape": "ellipse"},
+        {"radius_mm": None},
     ],
 )
-def test_editing_the_shape_makes_it_no_part(settings):
+def test_editing_a_catalogue_part_s_shape_is_refused_and_changes_nothing(settings):
     model = OpticalModel(empty=True)
     model.add_mirror("MPD129-P01")
-    model.set_mirror(0, **settings)
-    assert model.state.elements[0].oap_part is None
-    assert model.state.elements[0].usual_name.startswith("Off-axis parabola")
+    before = copy.deepcopy(model.state.elements[0])
+    # Some settings the mirror's own checks refuse first (a conic that is not -1, a flat shape).
+    with pytest.raises(ValueError):
+        model.set_mirror(0, **settings)
+    assert model.state.elements[0] == before
 
 
-def test_changing_its_turn_name_or_what_it_has_already_keeps_the_part():
+def test_the_refusal_names_the_part():
+    model = OpticalModel(empty=True)
+    model.add_mirror("MPD129-P01")
+    with pytest.raises(ValueError, match="Thorlabs MPD129-P01 is a catalogue part: only its turn"):
+        model.set_mirror(0, diameter_mm=20.0)
+
+
+def test_a_part_may_turn_flip_be_named_and_be_sent_back_what_it_has():
     model = OpticalModel(empty=True)
     model.add_mirror("MPD129-P01")
     mirror = model.state.elements[0]
     model.set_mirror(0, turn_deg=180.0, label="x", collimates=True)
     model.set_mirror(0, diameter_mm=25.4, off_axis_deg=90.0, radius_mm=mirror.radius_mm)
     assert mirror.oap_part == OapPart("Thorlabs", "MPD129-P01")
+    assert (mirror.turn_deg, mirror.label, mirror.collimates) == (180.0, "x", True)
 
 
 def test_the_state_as_a_dictionary_keeps_the_part():

@@ -1,8 +1,8 @@
 """Unit tests for the custom mirror designed from focal length and diameter (#368,
 ``raycrafter.core.mirror_design``): the mirror's numbers, its name, the part's round trip, and
 traced checks on the bench (a paraboloid's perfect focus, a sphere's spherical aberration
-against the third-order value, a convex mirror, an off-axis parabola's focus at its reflected
-focal length)."""
+against the third-order value, a convex mirror; and that an off-axis parabola cannot be made
+here: those are catalogue parts, #481)."""
 
 import math
 
@@ -12,13 +12,11 @@ from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.mirror_design import (
     CONIC,
-    OFF_AXIS,
     PARABOLA,
     SPHERE,
     MirrorSpec,
     design_mirror,
     mirror_name,
-    parent_focal_length_mm,
     rim_sag_mm,
 )
 from raycrafter.core.model import OpticalModel
@@ -53,20 +51,11 @@ def test_a_sphere_s_rim_sag_is_the_exact_value():
     assert rim_sag_mm(mirror) == pytest.approx(radius - math.sqrt(radius**2 - height**2))
 
 
-def test_an_off_axis_parabola_has_its_reflected_focal_length_and_parent():
-    """RFL = 2 f_p / (1 + cos theta): at 90 degrees the parent's f is half the RFL."""
-    mirror = design_mirror(MirrorSpec(50.8, 25.4, OFF_AXIS, off_axis_deg=90.0))
-    assert mirror.is_off_axis and mirror.conic == -1.0
-    assert mirror.focal_length_mm == pytest.approx(50.8)
-    assert parent_focal_length_mm(mirror) == pytest.approx(25.4)
-    assert mirror.incidence_deg == 45.0 and not mirror.collimates
-    collimating = design_mirror(
-        MirrorSpec(50.8, 25.4, OFF_AXIS, off_axis_deg=30.0, collimates=True)
-    )
-    assert collimating.collimates
-    assert parent_focal_length_mm(collimating) == pytest.approx(
-        25.4 * (1 + math.cos(math.radians(30)))
-    )
+def test_there_is_no_off_axis_parabola_face_any_more():
+    """Off-axis parabolas are catalogue parts only (#481, Rob 261221)."""
+    with pytest.raises(ValueError, match="face is one of sphere, parabola, conic"):
+        design_mirror(MirrorSpec(50.8, 25.4, "off-axis parabola"))
+    assert not hasattr(MirrorSpec(50.8, 25.4), "off_axis_deg")
 
 
 def test_the_names_say_what_the_mirror_is():
@@ -75,12 +64,6 @@ def test_the_names_say_what_the_mirror_is():
     assert (
         mirror_name(MirrorSpec(100.0, 25.4, CONIC, conic=-2.0)) == "Concave conic K=-2 f=100 Ø25.4"
     )
-    assert (
-        mirror_name(MirrorSpec(50.8, 25.4, OFF_AXIS, off_axis_deg=90.0)) == "OAP 90° RFL=50.8 Ø25.4"
-    )
-    assert mirror_name(
-        MirrorSpec(50.8, 25.4, OFF_AXIS, off_axis_deg=90.0, collimates=True)
-    ).endswith(", collimating")
 
 
 @pytest.mark.parametrize(
@@ -89,9 +72,7 @@ def test_the_names_say_what_the_mirror_is():
         (MirrorSpec(0.0, 25.4), "other than 0"),
         (MirrorSpec(math.nan, 25.4), "other than 0"),
         (MirrorSpec(5.0, 25.4), "does not reach"),  # the rim beyond the centre of curvature
-        (MirrorSpec(-50.0, 25.4, OFF_AXIS), "concave"),
         (MirrorSpec(50.0, 25.4, "ellipse"), "face is one of"),
-        (MirrorSpec(50.0, 25.4, OFF_AXIS, off_axis_deg=170.0), "from 0.5 to 150 degrees"),
         (MirrorSpec(50.0, 0.0), "diameter"),
         (MirrorSpec(50.0, math.nan), "diameter must be above 0"),
         (MirrorSpec(50.0, -10.0), "diameter must be above 0"),
@@ -163,11 +144,16 @@ def test_a_placed_convex_mirror_diverges_the_beam(tmp_path):
     assert summary["effective_focal_length_mm"] == pytest.approx(-FOCAL_LENGTH_MM, abs=1e-6)
 
 
-def test_a_placed_off_axis_parabola_focuses_at_its_reflected_focal_length(tmp_path):
-    """A collimated beam along the parent's axis comes to a perfect focus at the RFL."""
-    spec = MirrorSpec(50.8, 25.4, OFF_AXIS, off_axis_deg=90.0)
-    model = bench_with_part(tmp_path, spec)
-    model.state.fields = [BeamField(diameter_mm=10.0, wavelength_nm=550.0)]
+def test_a_placed_catalogue_off_axis_parabola_focuses_at_its_reflected_focal_length():
+    """A collimated beam along the parent's axis comes to a perfect focus at the RFL (the part
+    replaces the custom mirror's off-axis face, #481)."""
+    model = OpticalModel(empty=True)
+    model.insert_elements([model.make_mirror(MIRROR_Z_MM, "MPD129-P01")])
+    state = model.state
+    state.source_gap_locked = False
+    state.source_z = MIRROR_Z_MM - 50.0
+    state.image_z = MIRROR_Z_MM + 50.8
+    state.fields = [BeamField(diameter_mm=10.0, wavelength_nm=550.0)]
     summary = DesignTools(model).get_summary()
     assert summary["effective_focal_length_mm"] == pytest.approx(50.8, abs=1e-6)
     assert summary["spots"][0]["rms_radius_um"] < 1e-3
@@ -178,11 +164,13 @@ def test_bench_and_agent_tool_make_a_mirror_part(tmp_path):
     bench._tools.model.parts_folder = tmp_path
     name = bench.make_mirror_part(100.0, 25.4, face="parabola")
     assert name == "Concave paraboloid f=100 Ø25.4"
-    result = bench._tools.make_mirror_part(50.8, 25.4, face="off-axis parabola", name="OAP")
+    result = bench._tools.make_mirror_part(50.8, 25.4, face="conic", conic=-2.0, name="Hyper")
     assert result["mirror"]["focal_length_mm"] == pytest.approx(50.8)
-    assert result["mirror"]["off_axis_deg"] == 90.0 and result["mirror"]["rim_sag_mm"] == 0.0
-    assert {part["name"] for part in result["user_parts"]} == {name, "OAP"}
-    (placed,) = bench.insert_user_part("OAP", 50.0)
+    assert result["mirror"]["rim_sag_mm"] > 0.0 and "off_axis_deg" not in result["mirror"]
+    assert {part["name"] for part in result["user_parts"]} == {name, "Hyper"}
+    (placed,) = bench.insert_user_part("Hyper", 50.0)
     assert placed.kind != "lens"
-    with pytest.raises(ValueError, match="concave"):
-        bench.make_mirror_part(-50.0, 25.4, face="off-axis parabola")
+    with pytest.raises(ValueError, match="face is one of"):
+        bench.make_mirror_part(50.0, 25.4, face="off-axis parabola")
+    with pytest.raises(TypeError):
+        bench.make_mirror_part(50.8, 25.4, off_axis_deg=90.0)

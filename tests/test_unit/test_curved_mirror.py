@@ -745,7 +745,11 @@ def test_seidel_of_a_mirror_in_water_is_optilands_for_its_folded_mirror():
 
 def test_seidel_is_refused_with_an_off_axis_parabola():
     model = mirror_bench()
-    model.set_mirror(0, off_axis_deg=30.0)
+    mirror = model.state.elements[0]
+    settings = fold_mirrors.off_axis_settings(0.5 * RADIUS_MM, 30.0)
+    model.state.elements[0] = fold_mirrors.make_mirror(
+        mirror.z, diameter_mm=mirror.diameter_mm, **settings
+    )
     result = compute_seidel(model.state)
     assert "off-axis parabola" in result.unavailable_reason
 

@@ -272,8 +272,6 @@ class AssemblyMethods:
         diameter_mm: float,
         face: str = "sphere",
         conic: float = 0.0,
-        off_axis_deg: float = 90.0,
-        collimates: bool = False,
         name: str | None = None,
         overwrite: bool = False,
     ) -> str:
@@ -285,19 +283,14 @@ class AssemblyMethods:
         Parameters
         ----------
         focal_length_mm : float
-            Positive for a concave mirror, negative for a convex one. For an off-axis
-            parabola, its reflected focal length (positive).
+            Positive for a concave mirror, negative for a convex one.
         diameter_mm : float
             Of the round face.
         face : str
-            "sphere", "parabola", "conic" (give ``conic``) or "off-axis parabola" (give
-            ``off_axis_deg``).
+            "sphere", "parabola" or "conic" (give ``conic``). Off-axis parabolas are catalogue
+            parts: place one with ``add_mirror(part_number=...)``.
         conic : float
             The conic constant of a "conic" face.
-        off_axis_deg : float
-            The off-axis angle of an off-axis parabola (degrees).
-        collimates : bool
-            For an off-axis parabola: True to collimate light from its focus.
         name : str, optional
             The part's name; by default one made from the design.
         overwrite : bool
@@ -321,8 +314,6 @@ class AssemblyMethods:
             diameter_mm=float(diameter_mm),
             face=face,
             conic=float(conic),
-            off_axis_deg=float(off_axis_deg),
-            collimates=bool(collimates),
             name=name,
             overwrite=bool(overwrite),
         )
