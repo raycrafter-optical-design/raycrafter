@@ -233,7 +233,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.instrument_clipping` (#405, #408): `clipping_results`: for a kind with `element_roles`, traces the rim
   (0.999) of every field of the bench and names each element of the instrument that first loses rays
   ("mirror 2 clips the beam", value the share of the rim rays reaching it). Rays lost in front, and designs
-  that cannot be traced, give nothing. ~2 ms.
+  that cannot be traced, give nothing. The rim rays the 1st scanner's face cuts before launch (`scanners.face_window`)
+  count as lost there (`_cut_by_first_face`). ~2 ms.
 - `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`, optionally shown by
   `choice_labels`; `may_be_absent` for an input added after release, which older files lack, opening with `when_absent` if that is not the default (`value_when_absent`); `minimum_text`, e.g. "auto", for a minimum that means something else),
   `InstrumentResult` (`display`: words in place of "label = value"; `warning`: shown first), `InstrumentKind`

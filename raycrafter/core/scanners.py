@@ -131,6 +131,8 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     There is no window (None) where the laser's width at the scanner is not its description: for
     a beam with vergence or an offset, or one met by a lens before the scanner, and for a light
     with no scan angles. Only the first scanner on the path is taken, the one the laser meets.
+    Such a beam is still launched as it is typed (``launch_window``), and the faces clip it in
+    the trace (#494).
     """
     face = face_seen(state, light)
     if face is None or not isinstance(light, BeamField):  # face_seen has made sure it is a beam
@@ -154,9 +156,11 @@ def face_seen(state: OpticalState, light: AnyField) -> FaceSeen | None:
     """The first scanner's face as this beam sees it at its scan angle: across the tilt its
     half width, along the tilt its half length times the cosine of the angle of incidence, which
     the scan turns by half its optical angle. None where the scanner does not shape the beam
-    (``face_window``)."""
+    (``face_window``), and while the fields fill the stop."""
     mirrors = scanning_mirrors(state)
     if not isinstance(light, BeamField) or not mirrors or not light.scan_angles_deg:
+        return None
+    if state.fields_fill_stop:  # the stop sets the beam, not its typed width
         return None
     first = mirrors[0]
     lens_before = any(lens.z < first.z for lens in state.focusing_elements)
@@ -187,13 +191,53 @@ def face_power_share(state: OpticalState, light: AnyField) -> float | None:
     )
 
 
+def launch_window(state: OpticalState, light: AnyField) -> tuple[float, float] | None:
+    """How far a scanned beam's rays reach, in its radii (across, along the first scanner's
+    tilt), and so how its pupil is read (``windowed_pupil``, ``beam_profile.ray_weights``).
+
+    Across the first face as the beam sees it (``face_window``) where that is known; otherwise
+    (vergence, an offset, a lens before the scanner: #494) the beam as it is typed, out to
+    ``GAUSSIAN_CUTOFF_RADII`` of a Gaussian's 1/e^2 radius or a uniform beam's edge, and the
+    faces clip it in the trace. Either way a Gaussian beam's width is its 1/e^2 diameter. None
+    for lights that are not scanned beams, and while the fields fill the stop, which then sets
+    the beam (its edge is the stop's, as without scanners).
+    """
+    if state.fields_fill_stop:
+        return None
+    window = face_window(state, light)
+    if window is not None:
+        return window
+    if not isinstance(light, BeamField) or not light.scan_angles_deg or light.diameter_mm <= 0.0:
+        return None
+    if not scanning_mirrors(state):
+        return None
+    limit = GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
+    return limit, limit
+
+
+def launched_power_share(state: OpticalState, light: AnyField) -> float | None:
+    """The share of a scanned beam's power that its launched rays carry, before any face:
+    what the first face passes where the rays are launched across it (``face_power_share``),
+    else what lies within ``launch_window`` (1 - exp(-2 x 1.5^2) of a Gaussian, all of a
+    uniform beam). None where the scanners do not set the launch."""
+    face_share = face_power_share(state, light)
+    if face_share is not None:
+        return face_share
+    window = launch_window(state, light)
+    if window is None:
+        return None
+    if state.beam_profile != BeamProfile.GAUSSIAN:
+        return 1.0
+    return 1.0 - math.exp(-2.0 * window[0] ** 2)
+
+
 def windowed_pupil(
     state: OpticalState, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Pupil points shrunk to the first scanner's face as the beam sees it (``face_window``):
-    the face is across the tilt of the mirror and along it, which is the mirror's turn
-    direction on the bench. Unchanged where there is no window."""
-    window = face_window(state, light)
+    """Pupil points scaled to the reach of the launch (``launch_window``): across the tilt of
+    the first scanner's mirror and along it, which is the mirror's turn direction on the bench.
+    Unchanged where there is no window."""
+    window = launch_window(state, light)
     if window is None:
         return pupil_x, pupil_y
     across, along = window

@@ -322,12 +322,17 @@ def test_with_f2_twice_f1_the_doubled_second_mirror_takes_the_whole_scan():
 
 
 def test_a_beam_wider_than_the_first_mirror_is_named_first():
-    """A warning, not a refusal; warnings come before the other results."""
+    """A warning, not a refusal; warnings come before the other results, in the light's order.
+
+    The beam is launched across mirror 1's face, so what that face cuts off is counted there
+    (``instrument_clipping._cut_by_first_face``): the rim rays of the 14 mm beam outside the
+    12 mm face. What it passes may still be clipped by mirror 2, seen narrower at its own scan
+    angle in this 1:2 relay (an 11 mm beam loses some there too)."""
     model = model_with_relay(50.0, 100.0, mirror_diameter_mm=12.0)
     model.state.fields = [replace(light, diameter_mm=14.0) for light in model.state.fields]
     results = instruments.instrument_results(model.state, 0)
     assert results[0].text() == "mirror 1 clips the beam"
-    assert not any(result.warning for result in results[1:])  # caught by mirror 1 first
+    assert results[0].value == pytest.approx(0.5, abs=0.15)  # half the rim is outside the face
     assert "mirror 1 clips the beam" in instruments.describe(model.state, 1)
 
 

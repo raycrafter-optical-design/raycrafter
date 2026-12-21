@@ -301,24 +301,22 @@ def _scanner_power_shares(
     state: OpticalState, angles_deg: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """With scanners, the share of the beam's power that comes off them at each angle of the
-    selected beam's sweep: what the first scanner's face passes (``scanners.face_power_share``,
-    #492) and, with two or more, the share of that left past the last (``_share_past_scanners``,
-    #493). Returns what the first face passes, then what comes off them all; both empty without
-    scanners or where the first face does not shape the beam."""
+    selected beam's sweep. Returns what the launched rays carry (``scanners.launched_power_share``:
+    what the first face passes, #492, or the beam within its launch, #494), then what comes off
+    the scanners: that times the traced share left past the last, where the faces clip the rays
+    in the trace (#493, #494). Both empty without scanners, or where they do not set the launch
+    (fields filling the stop)."""
     if not angles_deg.size or not scanners.has_scanners(state):
         return np.empty(0), np.empty(0)
-    shares = [
-        scanners.face_power_share(state, swung_to_angle(state, state.selected_field, angle))
-        for angle in angles_deg
-    ]
-    if any(face_share is None for face_share in shares):
-        return np.empty(0), np.empty(0)
-    first_face = np.array(shares, dtype=float)
-    if len(scanners.scanning_mirrors(state)) == 1:
-        return first_face, first_face
-    # What the other faces clip, from a trace (#493).
     lights = [swung_to_angle(state, state.selected_field, angle) for angle in angles_deg]
-    return first_face, first_face * _share_past_scanners(state, lights)
+    shares = [scanners.launched_power_share(state, light) for light in lights]
+    if any(launched is None for launched in shares):
+        return np.empty(0), np.empty(0)
+    launched = np.array(shares, dtype=float)
+    across_first_face = all(scanners.face_window(state, light) is not None for light in lights)
+    if across_first_face and len(scanners.scanning_mirrors(state)) == 1:
+        return launched, launched  # launched across the only face: nothing more is clipped
+    return launched, launched * _share_past_scanners(state, lights)
 
 
 def _share_past_scanners(state: OpticalState, lights: list[AnyField]) -> np.ndarray:

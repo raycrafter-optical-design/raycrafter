@@ -12,7 +12,7 @@ import pytest
 
 from raycrafter.core import OpticalModel, field_sweep, placement, scanners
 from raycrafter.core.analysis import trace_fast
-from raycrafter.core.beam_profile import ray_weights, set_fill_factor
+from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.state import BeamField
 
 FACE_MM = 4.0
@@ -231,14 +231,14 @@ def test_the_power_plot_gives_the_share_the_face_passes_at_each_angle():
 
 @pytest.mark.parametrize("fill", [1.0, 1.5])
 def test_the_share_the_face_passes_is_what_a_clipped_beam_keeps(fill, monkeypatch):
-    """#492: the old launch (rays across 1.5 of the 1/e^2 width, the face clipping them in the
-    trace) keeps the same share of the beam, within its sampling: the rays it launches hold
-    1 - exp(-2 x 1.5^2) of the whole beam's power."""
+    """#492: a launch across the whole beam (out to 1.5 of its 1/e^2 radii, the face clipping
+    the rays in the trace, as #494 launches a beam whose width at the face is not known) keeps
+    the same share of the beam, within its sampling: its rays hold 1 - exp(-2 x 1.5^2) of the
+    whole beam's power."""
     new = field_sweep.compute_back_aperture(
         scanner_bench(beam_mm=fill * FACE_MM).state, None, 5.0, 5
     ).mirror_share
-    model = scanner_bench(beam_mm=1.5 * fill * FACE_MM)
-    set_fill_factor(model.state, 1.0 / 1.5)
+    model = scanner_bench(beam_mm=fill * FACE_MM)
     monkeypatch.setattr(scanners, "face_window", lambda state, light: None)
     old = field_sweep.compute_back_aperture(model.state, 1, 5.0, 5).share_inside
     within_launch = 1.0 - math.exp(-2.0 * 1.5**2)
@@ -264,7 +264,8 @@ def galvo_pair(fill: float) -> OpticalModel:
 def test_the_second_scanner_of_a_pair_clips_too(monkeypatch):
     """#493: off the scanners is what the 1st face passes times the share of that left past
     the 2nd, which clips the beam in the trace; inside a back aperture that loses nothing more
-    it is the same. The old launch (rays to 1.5 radii, both faces clipping) agrees within 1 %."""
+    it is the same. A launch across the whole beam (rays to 1.5 radii, both faces clipping)
+    agrees within 1 %."""
     state = galvo_pair(1.0).state
     lens = len(state.elements) - 1
     result = field_sweep.compute_back_aperture(state, lens, 5.0, 5)
@@ -273,9 +274,55 @@ def test_the_second_scanner_of_a_pair_clips_too(monkeypatch):
     assert np.all(result.mirror_share < 0.9 * first_face)  # the 2nd face clips 10 % or more
     assert result.share_inside * first_face == pytest.approx(result.mirror_share, abs=1e-9)
 
-    old_launch = galvo_pair(1.5).state
-    set_fill_factor(old_launch, 1.0 / 1.5)
+    old_launch = galvo_pair(1.0).state
     monkeypatch.setattr(scanners, "face_window", lambda state, light: None)
     old = field_sweep.compute_back_aperture(old_launch, lens, 5.0, 5).share_inside
     within_launch = 1.0 - math.exp(-2.0 * 1.5**2)
     assert old * within_launch == pytest.approx(result.mirror_share, abs=0.01)
+
+
+def test_a_beam_expanded_before_the_scanner_is_cut_by_the_face_as_it_meets_it():
+    """#494: a 2x expander (f 10 then f 20) in front of the scanner doubles a beam half as wide
+    as the face, so the face passes 1 - exp(-2) of it, as at a fill of 100 %. The beam is
+    launched as typed (to 1.5 of its 1/e^2 radii) and the face clips it in the trace."""
+    model = scanner_bench(beam_mm=0.5 * FACE_MM)
+    state = model.state
+    state.elements[0].z = 100.0  # the mirror, behind the expander
+    state.elements[1].z, state.elements[2].z = 150.0, 250.0
+    state.image_z = 350.0
+    expander = [
+        placement.make_paraxial_lens(10.0, z=40.0, diameter_mm=20.0),
+        placement.make_paraxial_lens(20.0, z=70.0, diameter_mm=20.0),
+    ]
+    state.elements[:0] = expander
+    scanners.sync_fields(state)
+    light = state.selected_field
+    assert scanners.face_window(state, light) is None
+    assert scanners.launch_window(state, light) == (1.5, 1.5)
+    result = field_sweep.compute_back_aperture(state, 3, SCAN_DEG, 3)
+    assert result.mirror_share[1] == pytest.approx(1.0 - math.exp(-2.0), abs=0.01)
+    assert result.launched_share[1] == pytest.approx(1.0 - math.exp(-2.0 * 1.5**2))
+
+
+def test_a_diverging_beam_is_cut_by_the_face_as_wide_as_it_is_there():
+    """#494: a beam half as wide as the face, diverging so that it is twice as wide at the
+    mirror (h(z) = h (1 - V z / 1000), so V = -1000 / z), meets the face at a fill of 100 %."""
+    state = scanner_bench(beam_mm=0.5 * FACE_MM).state
+    for light in state.fields:
+        light.vergence_dioptres = -1000.0 / (MIRROR_Z - state.source_z)
+    assert scanners.face_window(state, state.selected_field) is None
+    result = field_sweep.compute_back_aperture(state, 1, SCAN_DEG, 3)
+    assert result.mirror_share[1] == pytest.approx(1.0 - math.exp(-2.0), abs=0.01)
+
+
+def test_fields_that_fill_the_stop_are_set_by_the_stop_and_clipped_by_the_face():
+    """#494: the stop sets the beam then, as without scanners; a face narrower than that beam
+    clips it in the trace, which the back aperture's share counts."""
+    model = scanner_bench(beam_mm=FACE_MM)
+    state = model.state
+    model.set_stop(1)  # the first lens of the relay, 60 mm across: a beam far wider than the face
+    model.set_fields_fill_stop(True)
+    assert scanners.launch_window(state, state.selected_field) is None
+    result = field_sweep.compute_back_aperture(state, 2, SCAN_DEG, 3)
+    assert result.mirror_share.size == 0
+    assert result.share_inside[1] < 0.5

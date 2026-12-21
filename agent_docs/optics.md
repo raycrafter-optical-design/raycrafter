@@ -115,7 +115,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   mirror", `field_sweep._scanner_power_shares`, and the bar's "power 86 %"; with 2+ scanners "off the scanners" also times
   the traced share left past the last, `_share_past_scanners`, #493: later faces clip in the trace, so
   `BackApertureResult.launched_share` (the 1st face's) is what `share_inside` is scaled by), `beam_fill`/`BeamFill` (at rest),
-  `beam_width_for_fill` (the scanner page's fill); none with vergence, offset or a lens before the scanner. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
+  `beam_width_for_fill` (the scanner page's fill); none with vergence, offset or a lens before the scanner, or while the
+  fields fill the stop. `launch_window` (#494): the face's window where known, else the typed beam to 1.5 1/e^2 radii (edge
+  for uniform), the faces clipping it in the trace; None with a filled stop (the stop sets the beam). `windowed_pupil`,
+  `ray_weights` and `zmx_export.shaped_by_scanner` read it; `launched_power_share` is the power the rays carry. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
   pivot depth); a laser off the mirror's middle is the fld's offset (#136; the user cannot set it with scanners, #487); fields carry
   `scan_angles_deg` (tuple, one optical angle per scanner in path order,
   `scanning_mirrors`). `scan_points` (one scanner: its angles; 2+: `OS.scan_pattern`, lines and corners,
