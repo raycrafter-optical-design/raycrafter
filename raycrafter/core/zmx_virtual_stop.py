@@ -23,8 +23,13 @@ from dataclasses import replace
 from raycrafter.core.fields import pivoted
 from raycrafter.core.state import BeamField, OpticalState
 
-# The only lines a virtual stop's surface may have: no aperture, glass of its own or shape.
-_PLAIN_LINES = {"TYPE", "STOP", "CURV", "MIRR", "DISZ", "GLAS", "HIDE", "SLAB", "DIAM", "COMM"}
+# The only lines a virtual stop's surface may have: its shape, and what Zemax writes for any
+# surface when it saves a file (a floating aperture is the semi-diameter, which holds the whole
+# pupil at the stop, so it blocks nothing). Never a fixed aperture or obscuration.
+_PLAIN_LINES = {
+    "TYPE", "STOP", "CURV", "CONI", "MIRR", "DISZ", "GLAS", "HIDE", "SLAB", "DIAM", "COMM",
+    "SSID", "FIMP", "MEMA", "POPS", "COAT", "OPDC", "BLNK", "XDAT", "FLAP", "PARM",
+}  # fmt: skip
 
 
 def take_out_virtual_stop(text: str) -> tuple[str, float | None]:
@@ -44,6 +49,8 @@ def take_out_virtual_stop(text: str) -> tuple[str, float | None]:
     words = [lines[number].split() for number in range(*stop_block)]
     if ["STOP"] not in words or any(w and w[0] not in _PLAIN_LINES for w in words[1:]):
         return text, None
+    if any(w[:1] == ["PARM"] and len(w) > 2 and float(w[2]) != 0.0 for w in words):
+        return text, None  # a parameter of a standard surface that is set
     if _value(lines, stop_block, "TYPE") not in (None, "STANDARD"):
         return text, None
     curvature = _value(lines, stop_block, "CURV")
@@ -57,6 +64,15 @@ def take_out_virtual_stop(text: str) -> tuple[str, float | None]:
             indent = lines[number][: len(lines[number]) - len(lines[number].lstrip())]
             lines[number] = f"{indent}DISZ 0"
     return "\n".join(lines), float(thickness)
+
+
+def virtual_stop_not_used(stop_to_source_mm: float) -> list[str]:
+    """The note for a virtual stop whose pivot the beams cannot take (a galvo's beams, or fields
+    that fill a stop): it was read at the plane behind it."""
+    return [
+        f"The file's stop (surface 1) is virtual, {-stop_to_source_mm:.4g} mm behind the plane "
+        "after it; it was read at that plane, as the beams here do not pivot in it."
+    ]
 
 
 def pivot_at_virtual_stop(state: OpticalState, stop_to_source_mm: float) -> list[str]:

@@ -21,9 +21,9 @@ mirror's surface instead (``zmx_off_axis_mirror.stop_on_the_face``, #406). Beams
 anywhere else, all at one place (a stop inside a lens imported with ray aiming off, a mirror
 moved off its pivot, #433), get a virtual stop there: a flat surface in air at the pivot, as
 surface 1, and a thickness back from it to the source plane, negative when the pivot is behind
-it (``virtual_stop_pivot_z``, ``put_stop_at_pivot``). Zemax's paraxial entrance pupil is then
-the pivot, as nothing is in front of the stop. Other pivots are listed as left out
-(``file_pivot_z_mm``, ``zmx_left_out``).
+it (``virtual_stop_pivot_z``, ``put_stop_at_pivot``), so later surfaces are numbered two higher.
+Zemax's paraxial entrance pupil is then the pivot, as nothing is in front of the stop. Other
+pivots are listed as left out (``file_pivot_z_mm``, ``zmx_left_out``).
 
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
@@ -189,8 +189,11 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = separate_spiders(lines)  # a second surface for a spider beside a body
     lines = turn_spiders(lines, straight)  # breaks about z round a spider turned off Zemax's arms
     pivot_z = virtual_stop_pivot_z(straight, stop_on_mirror)
-    if pivot_z is not None:  # in front of every break, so after the folds (#433)
-        lines = put_stop_at_pivot(lines, straight.source_z - pivot_z)
+    if pivot_z is not None and gap_mm is not None:  # in front of every break: after the folds
+        # Back to the surface written for the source plane, which is on the first surface if
+        # an aperture stands in front of the source plane (gap_mm 0, #433).
+        source_surface_z = straight.first_surface_z() - gap_mm
+        lines = put_stop_at_pivot(lines, source_surface_z - pivot_z)
     lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 
@@ -300,7 +303,7 @@ def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) 
         return None
     gap_mm = state.first_surface_z() - state.source_z
     if virtual_stop_pivot_z(state) is not None:
-        return max(gap_mm, 0.0)
+        return max(gap_mm, 0.0)  # an aperture may stand in front of the source plane
     return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None
 
 
@@ -318,7 +321,8 @@ def virtual_stop_pivot_z(state: OpticalState, stop_on_mirror: bool = False) -> f
         return None
     if selected.pivot_z_mm is None or selected.vergence_dioptres != 0.0:
         return None
-    if not any(element.surface_count for element in state.elements):
+    # Fold mirrors are not in the system written (``without_fold_mirrors``).
+    if not any(element.surface_count for element in without_fold_mirrors(state).elements):
         return None
     pivot_z = selected.pivot_z_mm
     if abs(pivot_z - state.source_z) <= SAME_PIVOT_MM:

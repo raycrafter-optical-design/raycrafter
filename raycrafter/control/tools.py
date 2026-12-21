@@ -507,8 +507,9 @@ class DesignTools(
         the last one; ``gap_after_locked`` says whether that gap is locked (see
         ``lock_gap``). A lens's ``vendor`` and ``mount_type`` are null where unknown.
         ``surface_range`` holds the numbers of the element's first and last surface, the
-        object being 0 (null for an open aperture, which has none; an exported ZMX file
-        numbers them one higher if its stop is at the source plane). ``source`` is the
+        object being 0 (null for an open aperture, which has none; an exported ZMX file may
+        number them higher: a surface for a stop at the source plane or at the beams' pivot,
+        fold mirrors' breaks). ``source`` is the
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold

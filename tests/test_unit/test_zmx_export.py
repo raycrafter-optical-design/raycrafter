@@ -16,7 +16,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
-from raycrafter.core.state import BeamField
+from raycrafter.core.state import BeamField, PlacedAperture
 from raycrafter.core.zmx_export import (
     file_pivot_z_mm,
     glass_catalogues,
@@ -488,3 +488,38 @@ def test_only_a_stop_that_leads_back_is_read_as_virtual():
     for thickness, extra in (("12.5", ""), ("-12.5", "  CLAP 0 5"), ("-12.5", "  TYPE EVENASPH")):
         other = text.format(thickness=thickness, extra=extra)
         assert take_out_virtual_stop(other) == (other, None)
+
+
+def test_a_virtual_stop_counts_from_an_aperture_in_front_of_the_source_plane(tmp_path):
+    """An aperture in front of the source plane is the first surface, and the source plane's
+    surface is written on it (gap 0): the virtual stop's thickness leads back to it, not to
+    the source plane, so Zemax's pupil is still the pivot (the review of #433)."""
+    model = _pivoting_act508(40.0, 6.0)
+    state = model.state
+    state.elements.insert(0, PlacedAperture(z=state.source_z - 20.0, diameter_mm=30.0))
+    path = tmp_path / "aperture_in_front.zmx"
+    save_zmx(state, str(path))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    for beam in state.fields:
+        optic.trace_generic(0.0, beam.angle_deg / 4.0, 0.0, 0.0, beam.wavelength_um)
+        ours_mm = _chief_ray_image_y_mm(state, beam)
+        assert float(optic.surfaces.y[-1][0]) == pytest.approx(ours_mm, abs=1e-6)
+
+
+def test_a_virtual_stop_saved_again_by_zemax_is_still_read(tmp_path):
+    """OpticStudio adds its own lines to every surface when it saves (SSID, FIMP, MEMA, POPS,
+    FLAP, a PARM of 0): the stop is still virtual, and the beams keep their pivot."""
+    state = _pivoting_act508(40.0, 6.0).state
+    path = tmp_path / "pivot.zmx"
+    save_zmx(state, str(path))
+    lines = path.read_text().split("\n")
+    stop_at = lines.index("SURF 1")
+    zemax_lines = ["  SSID 0", "  FIMP ", "  MEMA 0 0 0 0 1 \"\"", "  POPS 0 0 0 0 0 0 0 0 1 1 1 1 0 0 0 0",
+                   "  FLAP 0 0 0", "  PARM 1 0"]  # fmt: skip
+    path.write_text("\n".join(lines[: stop_at + 1] + zemax_lines + lines[stop_at + 1 :]))
+    back = load_zmx(str(path), OpticalModel(empty=True).catalog).state
+    lens_z = state.first_surface_z()
+    for beam, read in zip(state.fields, back.fields):
+        assert read.pivot_z_mm - back.first_surface_z() == pytest.approx(beam.pivot_z_mm - lens_z)

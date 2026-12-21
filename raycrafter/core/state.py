@@ -1676,8 +1676,8 @@ class OpticalState:
 
         Surfaces are numbered as in the optical system: the object is surface 0 and the others
         follow from 1, left to right. An open aperture has none, so its last number is one
-        less than its first. An exported ZMX file numbers them one higher if its stop is at
-        the source plane (see ``zmx_export``).
+        less than its first. An exported ZMX file may number them higher (a surface for the
+        stop at the source plane or a virtual stop, fold mirrors' breaks; see ``zmx_export``).
         """
         first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
         return first, first + self.elements[element_index].surface_count - 1

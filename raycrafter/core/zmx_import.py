@@ -174,7 +174,11 @@ from raycrafter.core.zmx_unfold import (
     refuse_surface_tilts,
     unfold_zmx_text,
 )
-from raycrafter.core.zmx_virtual_stop import pivot_at_virtual_stop, take_out_virtual_stop
+from raycrafter.core.zmx_virtual_stop import (
+    pivot_at_virtual_stop,
+    take_out_virtual_stop,
+    virtual_stop_not_used,
+)
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 
@@ -434,8 +438,11 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             placed.medium_after = state.medium_behind(index - 1)
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
-    if virtual_stop_mm is not None and scan is None and not fields_fill_stop:
-        notes += pivot_at_virtual_stop(state, virtual_stop_mm)
+    if virtual_stop_mm is not None:
+        if scan is None and not fields_fill_stop:
+            notes += pivot_at_virtual_stop(state, virtual_stop_mm)
+        else:
+            notes += virtual_stop_not_used(virtual_stop_mm)
     if scan is None:
         set_fill_fraction_to_the_pupil(optic, state, notes, disc[1] if disc else None)
     apply_apodization(text, optic, state, notes, aim_at_pupil)
