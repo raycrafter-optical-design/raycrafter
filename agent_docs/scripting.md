@@ -1,11 +1,11 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
 `raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.plate_tilt_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -51,6 +51,12 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   results, warnings: `c.instruments.instrument_results`, so with the clipping check). Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
   `instrument_kinds`, `add_instrument(kind, front_z_mm, **inputs)`, `set_instrument_inputs(element,
   **inputs)`, `detach_instrument`, `remove_instrument`).
+- `ct.scanner_tools` (#451, Stage 6): `DesignTools` mixin: `list_scanners(maker)` (read-only; the
+  catalogue's parts with mirror sizes, angle caps, rated beam), `add_scanner` / `insert_scanner(part_number,
+  z_mm, light_to, mirror_index)`; `light_to` "+y" "-y" "+x" "-x" as the window's Orientation (-> rotation): `c.scanner_parts` places the tagged mirror(s); reply has
+  `new_element_indices`; an unknown part is a `ValueError`. Roles and caps show in `get_design`'s mirror
+  `scan`. Bench side: `raycrafter.scanner_methods` (`list_scanners`, `add_scanner(part_number, z_mm=None, ...)`
+  and `insert_scanner`, returning the mirrors' `ElementInfo`s). No tool picks the fast axis yet.
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
 - `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),

@@ -38,6 +38,7 @@ from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
+from raycrafter.control.scanner_tools import ScannerTools
 from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
@@ -89,6 +90,7 @@ READ_ONLY_TOOL_NAMES = [
     "list_media",
     "list_window_options",
     "list_instrument_kinds",
+    "list_scanners",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -148,6 +150,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_aperture",
     "add_mirror",
     "insert_mirror",
+    "add_scanner",
+    "insert_scanner",
     "set_mirror",
     "set_mirror_scan",
     "set_scan_pattern",
@@ -433,6 +437,7 @@ class DesignTools(
     CollimationTools,
     DetectorTools,
     FoldMirrorTools,
+    ScannerTools,
     ObstructionTools,
     MirrorTools,
     GlassTools,

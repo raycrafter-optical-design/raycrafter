@@ -123,6 +123,7 @@ from raycrafter.plane_methods import PlaneMethods
 from raycrafter.plate_tilt_methods import PlateTiltMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
+from raycrafter.scanner_methods import ScannerMethods
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
 from raycrafter.tolerance_methods import ToleranceMethods
@@ -425,6 +426,7 @@ class Bench(
     CollimationMethods,
     DetectorMethods,
     FoldMirrorMethods,
+    ScannerMethods,
     ObstructionMethods,
     GapMethods,
     GlassMethods,
