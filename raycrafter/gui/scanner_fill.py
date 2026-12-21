@@ -26,12 +26,13 @@ from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, group, number_box, page_r
 FILL_BOX_WIDTH_PX = 54  # holds "120 %" (the bar's mirror and scanner pages have little room)
 FILL_LIMITS_PERCENT = (5.0, 400.0)
 PICTURE_SIZE_PX = 28
-PROFILE_WIDTH_PX = 22  # the profile beside it: a bell reads well narrower
+PROFILE_WIDTH_PX = 44  # the profile beside it, wider (Rob 261221)
+PROFILE_FACE_SHARE = 0.5  # of its width the face's bar takes: room for the tails each side
 PICTURES_GAP_PX = 2  # the two pictures read as one
 PICTURE_MARGIN_PX = 3
 EDGE_LABEL_WIDTH_PX = 62  # holds "edge 14 %" in the bar's serif
 SPILL_ALPHA = 0.28  # how strongly the light beyond the face is drawn
-PROFILE_REACH = 1.5  # a Gaussian's profile is drawn out to 1.5 of its 1/e^2 widths
+PROFILE_REACH = 1.5  # a Gaussian's profile is drawn out to 1.5 of its 1/e^2 widths, at most
 PROFILE_STEPS = 48  # points along the profile's curve
 PROFILE_BASE_PX = 6  # the face's bar, above the picture's foot
 PROFILE_TICK_PX = 2.5  # half the height of the ticks at the face's edges
@@ -68,8 +69,9 @@ class FillPicture(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         centre = QPointF(self.width() / 2.0, self.height() / 2.0)
         beam_mm = fill.fraction * fill.across_mm
-        # The scale puts the larger of the face and the beam's width just inside the picture.
-        largest_mm = max(fill.across_mm, fill.along_mm, beam_mm)
+        # The face fills the picture whatever the fill, so that a wider beam is seen to spread
+        # past it, flatter over the face (Rob 261221); the beam beyond the picture is not drawn.
+        largest_mm = max(fill.across_mm, fill.along_mm)
         pixels_per_mm = (self.width() / 2.0 - PICTURE_MARGIN_PX) / (largest_mm / 2.0)
         face = QRectF(0.0, 0.0, fill.across_mm * pixels_per_mm, fill.along_mm * pixels_per_mm)
         face.moveCenter(centre)
@@ -132,7 +134,8 @@ class ProfilePicture(QWidget):
         beam_mm = fill.fraction * fill.across_mm
         # A Gaussian beam is drawn out to 1.5 of its 1/e^2 radii (as the scanner's rays go).
         reach_mm = beam_mm * (PROFILE_REACH if fill.gaussian else 1.0)
-        pixels_per_mm = (self.width() - 2.0 * PICTURE_MARGIN_PX) / max(fill.across_mm, reach_mm)
+        # A fixed scale: the face is always the same bar, the beam narrower or wider over it.
+        pixels_per_mm = PROFILE_FACE_SHARE * self.width() / fill.across_mm
         middle = self.width() / 2.0
         base = self.height() - PROFILE_BASE_PX
         height = base - PICTURE_MARGIN_PX
@@ -153,7 +156,7 @@ class ProfilePicture(QWidget):
             path.closeSubpath()
             return path
 
-        reach_px = reach_mm * pixels_per_mm / 2.0
+        reach_px = min(reach_mm * pixels_per_mm / 2.0, middle)  # no further than the picture
         ray = QColor(palette.RAY)
         painter.setPen(Qt.PenStyle.NoPen)
         faint = QColor(ray)

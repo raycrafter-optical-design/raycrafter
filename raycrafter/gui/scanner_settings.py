@@ -1,7 +1,7 @@
 """The context bar's controls for a catalogue scanner, being placed or selected (#451, #487).
 
 The part is chosen in the scanner drawer (``scanner_browser``); the bar names it, in bold where
-other pages have their title (read-only), and has "Light to": the direction the light goes
+other pages have their title (read-only), and has "Orientation": the direction the light goes
 after the unit (+x, +y, -x or -y, which is the unit turned by 0, 90, 180 or 270 degrees, the
 first mirror's ``turn_deg``; not for a close-coupled pair, which is not turned), the
 scan's range and number of plotted angles (``scan_settings.QuickScanBoxes``), how the beam fills
@@ -22,7 +22,8 @@ from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, page_ro
 from raycrafter.gui.scan_settings import PatternBox, QuickScanBoxes
 from raycrafter.gui.scanner_fill import ScannerFillControls
 
-PART_LABEL_WIDTH_PX = 150  # holds "GVS002 mirror 2 alone" in bold, with room for Linux's serif
+PART_LABEL_MAX_WIDTH_PX = 150  # holds "GVS002 mirror 2 alone" in bold, with room for Linux's serif
+PART_LABEL_PAD_PX = 8  # beyond the name, so that the next label does not touch it
 ROTATION_BOX_WIDTH_PX = 64
 
 
@@ -55,7 +56,7 @@ class ScannerSettings(QWidget):
         font = self.part_label.font()
         font.setBold(True)
         self.part_label.setFont(font)
-        self.part_label.setFixedSize(PART_LABEL_WIDTH_PX, BOX_HEIGHT_PX)
+        self.part_label.setFixedHeight(BOX_HEIGHT_PX)
         self.part_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.part_label.setToolTip("Scanner (chosen in the drawer)")
         layout.addWidget(self.part_label)
@@ -69,7 +70,7 @@ class ScannerSettings(QWidget):
             lambda _row: self.rotation_changed.emit(float(self.rotation_box.currentData()))
         )
         # Hidden for a close-coupled pair, which keeps its room
-        self.rotation_group = group("Light to", self.rotation_box)
+        self.rotation_group = group("Orientation", self.rotation_box)
         policy = self.rotation_group.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.rotation_group.setSizePolicy(policy)
@@ -117,6 +118,9 @@ class ScannerSettings(QWidget):
     def _set_choices(self, part_name: str, rotation_deg: float, is_pair: bool) -> None:
         """Show the part's name and the rotation (not for a pair)."""
         self.part_label.setText(part_name)
+        # As wide as the name (no wide gap after a short one), up to the longest's room.
+        name_px = self.part_label.fontMetrics().horizontalAdvance(part_name) + PART_LABEL_PAD_PX
+        self.part_label.setFixedWidth(min(name_px, PART_LABEL_MAX_WIDTH_PX))
         self.rotation_group.setVisible(not is_pair)
         self.rotation_box.blockSignals(True)
         self.rotation_box.setCurrentIndex(self.rotation_box.findData(rotation_deg))

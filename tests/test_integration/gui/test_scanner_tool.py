@@ -459,7 +459,7 @@ def test_the_page_names_the_part_in_bold_and_has_no_scanner_title(application):
     click_at(window, 200.0)
     assert settings.part_label.text() == "QS7X-AG"
     labels = [label.text() for label in settings.findChildren(QLabel)]
-    assert "Scan ±" in labels and "Plotted angles" in labels
+    assert "Scan ±" in labels and "Angles" in labels
     window.close()
 
 
@@ -486,7 +486,13 @@ def test_turned_is_not_shown_for_a_pair_and_nothing_moves(application):
     click_at(window, 200.0)
     application.processEvents()
     assert not settings.rotation_group.isVisible()  # the whole pair selected
-    pair_geometries = [w.geometry() for w in (settings.part_label, settings.quick_scan)]
+
+    # The name's box is as wide as the name, so what is kept is the room after it: the hidden
+    # "Orientation" keeps its place.
+    def after_the_name():
+        return settings.quick_scan.geometry().translated(-settings.part_label.geometry().right(), 0)
+
+    pair_geometry = after_the_name()
     window.tool_palette.tool_actions[Tool.ADD_SCANNER].trigger()
     pick_part(window, "QS7X-AG")
     click_at(window, 400.0)
@@ -494,7 +500,7 @@ def test_turned_is_not_shown_for_a_pair_and_nothing_moves(application):
     window.recompute_and_redraw()
     application.processEvents()
     assert settings.rotation_group.isVisible()  # a single scanner
-    assert [w.geometry() for w in (settings.part_label, settings.quick_scan)] == pair_geometries
+    assert after_the_name() == pair_geometry
     window.close()
 
 
@@ -504,7 +510,7 @@ def test_the_scanner_page_names_the_direction_the_light_goes(application):
     box = settings.rotation_box
     assert [box.itemText(row) for row in range(box.count())] == ["+y", "-y", "+x", "-x"]
     assert [box.itemData(row) for row in range(box.count())] == [90.0, 270.0, 0.0, 180.0]
-    assert "Light to" in [label.text() for label in settings.findChildren(QLabel)]
+    assert "Orientation" in [label.text() for label in settings.findChildren(QLabel)]
     window.close()
 
 

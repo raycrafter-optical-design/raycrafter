@@ -136,10 +136,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Numbers: `c.scanners.beam_fill`.
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
   "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the
-  drawer; no "Scanner" title), a "Light to" drop-down (`rotation_group`: +x/+y/-x/-y = rotation 0/90/180/270,
+  drawer; no "Scanner" title), an "Orientation" drop-down (Rob 261221; was "Light to") (`rotation_group`: +x/+y/-x/-y = rotation 0/90/180/270,
   `scanner_parts.ROTATIONS_DEG`, named by `plot_geometry.mirror_turn_text`; hidden, its room kept, for a whole
   close-coupled pair: `ScannerActions.is_pair_mirror` / `next_is_pair`), the quick scan boxes
-  (`scan_settings.QuickScanBoxes`: "Scan +-" and "Plotted angles", off while placing) and, with 2+ scanners, the
+  (`scan_settings.QuickScanBoxes`: "Scan +-" and "Angles", off while placing) and, with 2+ scanners, the
   pattern drop-down (`scan_settings.PatternBox`, room kept). No pivot depth (a catalogue part's is the part's), no
   fast-axis control anywhere in the GUI (`scanners.fast_number` and `Bench.set_fast_scanner` stay for scripts).
   `show_part` (placing), `show_scanner` (a placed scanner: the mirror's name). `scanner_actions`:

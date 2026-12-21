@@ -79,7 +79,7 @@ class QuickScanBoxes(QWidget):
             layout.addWidget(group("Angles", self.count_box))
         else:
             layout.addWidget(group("Scan \u00b1", self.angle_box))
-            layout.addWidget(group("Plotted angles", self.count_box))
+            layout.addWidget(group("Angles", self.count_box))
         _keep_room(self)
 
     def _changed(self, key: str, value: float) -> None:
