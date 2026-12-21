@@ -75,7 +75,7 @@ def test_everything_loads_and_is_complete():
         assert isinstance(entry, ScannerEntry)
         assert entry.kind in ("galvo", "resonant")
         assert len(entry.mirrors) in (1, 2)
-        assert entry.sources["datasheet_urls"]
+        assert "datasheet_urls" not in entry.sources  # no web links to keep up (Rob, 261221)
         for mirror in entry.mirrors:
             assert mirror.thickness_mm > 0
             assert mirror.max_optical_angle_deg > 0

@@ -8,12 +8,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_GVS001.step",
-    "drawing": "ThorLabs_Scanners/Thor_GVS001_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=GVS001",
-     "https://www.thorlabs.com/catalogpages/Obsolete/2019/GVSM002.pdf",
-     "https://www.thorlabs.com/small-beam-diameter-scanning-galvo-mirror-systems?pn=GVS002"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_GVS001_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 12.5,
@@ -93,12 +88,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_GVS002.step",
-    "drawing": "ThorLabs_Scanners/Thor_GVS002_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=GVS002",
-     "https://www.thorlabs.com/catalogpages/Obsolete/2019/GVSM002.pdf",
-     "https://www.thorlabs.com/small-beam-diameter-scanning-galvo-mirror-systems?pn=GVS002"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_GVS002_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 12.5,
@@ -234,10 +224,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_GVS011_M.step",
-    "drawing": "ThorLabs_Scanners/Thor_GVS011_M_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=GVS011%2FM"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_GVS011_M_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 20.0,
@@ -319,10 +306,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_GVS012_M.step",
-    "drawing": "ThorLabs_Scanners/Thor_GVS012_M_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=GVS012%2FM"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_GVS012_M_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 20.0,
@@ -460,11 +444,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QG4X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QG4X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QG4X-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems?pn=QG5X-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QG4X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 15.0,
@@ -544,11 +524,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QG4Y-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QG4Y-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QG4Y-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems?pn=QG5X-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QG4Y-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 15.0,
@@ -628,11 +604,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QG5X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QG5X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QG5X-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems?pn=QG5X-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QG5X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 20.0,
@@ -712,11 +684,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QG5Y-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QG5Y-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QG5Y-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems?pn=QG5X-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QG5Y-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 20.0,
@@ -796,10 +764,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS7X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS7X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS7X-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS7X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -879,10 +844,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS7Y-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS7Y-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS7Y-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS7Y-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -962,10 +924,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS10X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS10X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS10X-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS10X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -1045,10 +1004,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS10Y-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS10Y-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS10Y-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS10Y-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -1128,11 +1084,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS15X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS15X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS15X-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS15X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -1212,11 +1164,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS20X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS20X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS20X-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS20X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -1296,11 +1244,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS30X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS30X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS30X-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS30X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -1380,11 +1324,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS45X-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS45X-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS45X-AG",
-     "https://www.thorlabs.com/single-axis-vantagepro-r-scanning-galvanometer-systems"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS45X-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -1669,10 +1609,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS7XY-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_QS7XY-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS7XY-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_QS7XY-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -1810,10 +1747,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ScannerMAX_Scanners/EO16039_Saturn1B_3mm_dual_axis.step",
-    "drawing": "ScannerMAX_Scanners/EO16039_Saturn1B_3mm_dual_axis_drawing.pdf",
-    "datasheet_urls": [
-     "https://download.scannermax.com/ (datasheet Saturn1B)"
-    ]
+    "drawing": "ScannerMAX_Scanners/EO16039_Saturn1B_3mm_dual_axis_drawing.pdf"
    },
    "notes": [],
    "measure": {
@@ -1941,10 +1875,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ScannerMAX_Scanners/EO16040_Saturn5B_5mm_dual_axis.step",
-    "drawing": "ScannerMAX_Scanners/EO16040_Saturn5B_5mm_dual_axis_drawing.pdf",
-    "datasheet_urls": [
-     "https://download.scannermax.com/ (datasheet Saturn5B)"
-    ]
+    "drawing": "ScannerMAX_Scanners/EO16040_Saturn5B_5mm_dual_axis_drawing.pdf"
    },
    "notes": [],
    "measure": {
@@ -2080,10 +2011,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ScannerMAX_Scanners/Pangolin_Saturn9B_10mm_dual_axis.step",
-    "drawing": "ScannerMAX_Scanners/Pangolin_Saturn9B_10mm_dual_axis_drawing.pdf",
-    "datasheet_urls": [
-     "https://download.scannermax.com/ (datasheet Saturn9B)"
-    ]
+    "drawing": "ScannerMAX_Scanners/Pangolin_Saturn9B_10mm_dual_axis_drawing.pdf"
    },
    "notes": [
     "The mirror-set drawing CFG-4099XXX_DA10mm tabulates beam size against angle: 8 mm 46/56 deg, 9 mm 45/52 deg, 10 mm 40/40 deg (horizontal/vertical)."
@@ -2206,10 +2134,7 @@
    "resonant_frequency_hz": 3938,
    "sources": {
     "step_file": null,
-    "drawing": null,
-    "datasheet_urls": [
-     "https://novanta.com/precision-manufacturing/product/crs-resonant-scanners/"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 24,
@@ -2243,10 +2168,7 @@
    "resonant_frequency_hz": 7910,
    "sources": {
     "step_file": null,
-    "drawing": null,
-    "datasheet_urls": [
-     "https://novanta.com/precision-manufacturing/product/crs-resonant-scanners/"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 26,
@@ -2280,10 +2202,7 @@
    "resonant_frequency_hz": 12000,
    "sources": {
     "step_file": null,
-    "drawing": null,
-    "datasheet_urls": [
-     "https://novanta.com/precision-manufacturing/product/crs-resonant-scanners/"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 10,
@@ -2316,10 +2235,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS15Y-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS15Y-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -2399,10 +2315,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS20Y-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS20Y-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -2482,10 +2395,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS30Y-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS30Y-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -2565,10 +2475,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS45Y-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS45Y-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -2846,10 +2753,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS10XY-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS10XY-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -2985,10 +2889,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS15XY-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS15XY-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -3124,10 +3025,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS20XY-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS20XY-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -3266,10 +3164,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS30XY-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS30XY-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -3405,10 +3300,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_QS45XY-AG.step",
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=QS45XY-AG"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 22.5,
@@ -3947,10 +3839,7 @@
    "resonant_frequency_hz": 7910,
    "sources": {
     "step_file": "ThorLabs_Scanners/Thor_GRS8-AG.step",
-    "drawing": "ThorLabs_Scanners/Thor_GRS8-AG_drawing.pdf",
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=GRS8-AG"
-    ]
+    "drawing": "ThorLabs_Scanners/Thor_GRS8-AG_drawing.pdf"
    },
    "datasheet_angle": {
     "value": 13.0,
@@ -3983,10 +3872,7 @@
    "kind": "galvo",
    "sources": {
     "step_file": null,
-    "drawing": null,
-    "datasheet_urls": [
-     "https://www.thorlabs.com/thorproduct.cfm?partnumber=LSKGG4%2FM"
-    ]
+    "drawing": null
    },
    "datasheet_angle": {
     "value": 15.0,

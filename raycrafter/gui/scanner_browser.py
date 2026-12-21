@@ -68,7 +68,7 @@ def chosen_text(entry: ScannerEntry, mirror_index: int | None) -> str:
 
 def spec_rows(entry: ScannerEntry, mirror_index: int | None) -> list[tuple[str, str]]:
     """The specification table of a part (or one mirror of it): (name, text) rows, the text
-    in HTML (links in the sources)."""
+    in HTML. No web links: they go stale (Rob, 261221)."""
     numbered = list(enumerate(entry.mirrors))
     shown = numbered if mirror_index is None else [numbered[mirror_index]]
     several = len(shown) > 1
@@ -105,12 +105,6 @@ def spec_rows(entry: ScannerEntry, mirror_index: int | None) -> list[tuple[str, 
         rows.append(("Shaft spacing", f"{entry.pivot_spacing_mm:g} mm"))
     if entry.resonant_frequency_hz is not None:
         rows.append(("Frequency", f"{entry.resonant_frequency_hz / 1000:g} kHz"))
-    links = [
-        f'<a href="{escape(url)}">{number}</a>'
-        for number, url in enumerate(entry.sources.get("datasheet_urls", []), start=1)
-    ]
-    if links:
-        rows.append(("Datasheets", ", ".join(links)))
     if entry.notes:
         rows.append(("Notes", "<br>".join(escape(note) for note in entry.notes)))
     return rows
@@ -269,6 +263,5 @@ class ScannerBrowser(DrawerPage):
             value_label = QLabel(text)
             value_label.setWordWrap(True)
             value_label.setTextFormat(Qt.TextFormat.RichText)
-            value_label.setOpenExternalLinks(True)
             self.specs_grid.addWidget(name_label, row, 0, Qt.AlignmentFlag.AlignTop)
             self.specs_grid.addWidget(value_label, row, 1, Qt.AlignmentFlag.AlignTop)

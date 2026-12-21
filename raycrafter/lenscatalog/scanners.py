@@ -154,7 +154,8 @@ class ScannerEntry:
         range set, worked out by trace (``core.scanner_parts.passing_beam_mm``; Rob 261221).
         ``beam_rating`` keeps where it came from: ``value_mm``, ``status`` and ``text``.
     sources : dict
-        ``step_file``, ``drawing`` (names in the vendors' folder) and ``datasheet_urls``.
+        ``step_file`` and ``drawing`` (names in the vendors' folder). No web links: they go stale
+        and would need maintaining (Rob, 261221).
     notes : tuple of str
         What is missing or uncertain.
     """
