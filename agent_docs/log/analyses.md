@@ -609,3 +609,13 @@ simulation would need a 2D field-varying PSF, not worth it for cylinders.
 D: `c.light_sheet` takes the wave from the rays on the plane at the last element's back and carries it on by the exact 2D Rayleigh-Sommerfeld kernel (z/r) exp(iknr)/sqrt(r), not as a sum of plane waves (Debye's integral, the first version). Its waist then shows the focal shift of its Fresnel number (towards the lens).
 W: Zemax's POP could not settle two planes of evaluation's `cylinder_pcx` (its 2048 and 4096 samplings differ by 0.035), so a third calculation decided: a hand trace to the lens's flat back and the exact integral, converged to 2e-5. Debye's sum was 0.008-0.034 of the peak out away from the waist (it misses the beam edges' diffraction; an independent Debye sum gave the same); the exact integral is within 0.001. As fast for ordinary designs (the kernel in place). Agreed by Rob (2026-12-20).
 N: needs more rays where planes come close to the lens; the search stops at the last element, and dark Gaussian end rays are left out.
+
+### 261220 The alignment card: every design, geometric, GUI only (#448)
+D: (Rob, 261220) the "Card" tab shows the light on a card at a chosen plane (IP, EP, any surface)
+for every design, not only afocal ones; the picture is geometric (no diffraction, said on the
+card); GUI only (no report figure, `Bench` or MCP tool). Beam size as D4-sigma (ISO 11146).
+Not with a tissue phantom (Rob, 261221): the tab is hidden, as the card would show the
+emitters' rays, not the phantom's light.
+W: Rob: a card is as useful for a spot pattern, or a beam going through focus, as for an afocal
+relay; an afocal-only tab would vanish under the user when a lens moved. Diffraction at every
+plane needs a wave calculation too slow for a drag; the PSF tab shows the focus.

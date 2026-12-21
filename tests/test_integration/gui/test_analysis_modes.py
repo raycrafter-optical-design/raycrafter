@@ -43,6 +43,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
         [
             "Field of view",
             "Footprints",
+            "Card",
             "Field curv.",
             "Distortion",
             "Quality",
@@ -63,7 +64,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
         (
             Mode.FIELD,
             [
-                ["Field of view", "Footprints"],
+                ["Field of view", "Footprints", "Card"],
                 ["Field curv.", "Distortion"],
                 ["Quality", "Vignetting", "Back aperture"],
             ],

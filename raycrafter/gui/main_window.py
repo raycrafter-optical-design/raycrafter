@@ -147,6 +147,7 @@ from raycrafter.gui.about_dialog import (
     evaluation_url_with_link,
 )
 from raycrafter.gui.agent_activity import AgentActivity
+from raycrafter.gui.alignment_card_panel import AlignmentCardPanel
 from raycrafter.gui.analysis_modes import (
     MODE_SHORTCUTS,
     MODE_TIPS,
@@ -375,6 +376,7 @@ class MainWindow(QMainWindow):
         self.distortion_panel = DistortionTab()
         self.footprint_panel = FootprintPanel()  # the field of view, with the distortion (#345)
         self.footprint_diagram_panel = FootprintDiagramPanel()
+        self.alignment_card_panel = AlignmentCardPanel()  # #448: drawn live, never faded
         self.quality_panel = QualityVsFieldPanel()  # RMS spot, RMS wavefront or Strehl (#345)
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
@@ -427,6 +429,7 @@ class MainWindow(QMainWindow):
                 "field_of_view": ("Field of view", self.footprint_panel),
                 # Short labels: Summary's middle pane holds six (#345 review).
                 "footprint_diagram": ("Footprints", self.footprint_diagram_panel),
+                "alignment_card": ("Card", self.alignment_card_panel),
                 "field_curvature": ("Field curv.", self.curvature_panel),
                 "distortion": ("Distortion", self.distortion_panel),
                 "quality": ("Quality", self.quality_panel),
@@ -462,6 +465,9 @@ class MainWindow(QMainWindow):
                 self.distortion_panel.reference,
             ),
             self.footprint_diagram_panel: lambda: self.footprint_diagram_panel.refresh(self.model),
+            self.alignment_card_panel: lambda: self.alignment_card_panel.refresh(
+                self.model, self.is_dragging()
+            ),
             self.curvature_panel: self.update_field_curvature,
             self.distortion_panel: self.update_distortion,
             self.quality_panel: lambda: self.quality_panel.refresh(self.model),
@@ -885,6 +891,9 @@ class MainWindow(QMainWindow):
         )
         self.footprint_diagram_panel.choice_changed.connect(
             lambda: self.update_panel_if_shown(self.footprint_diagram_panel)
+        )
+        self.alignment_card_panel.choice_changed.connect(
+            lambda: self.update_panel_if_shown(self.alignment_card_panel)
         )
         for star_panel in (self.star_field_panel, self.star_test_panel, self.eyepiece_view_panel):
             star_panel.settings_changed.connect(
@@ -1620,10 +1629,11 @@ class MainWindow(QMainWindow):
         if live_plots:
             self.update_shown_plots()
         # The ray fan and the focus rays in view follow every change, as the spot does: each
-        # takes about a millisecond (#360).
+        # takes about a millisecond (#360). So does the alignment card (#448), with fewer rays
+        # while dragged: watching the light change as a plane moves is what it is for.
         live_panels = [
             panel
-            for panel in (self.ray_fan_panel, self.focal_rays_panel)
+            for panel in (self.ray_fan_panel, self.focal_rays_panel, self.alignment_card_panel)
             if self.is_in_front(panel)
         ]
         if not live_plots:
@@ -1810,14 +1820,17 @@ class MainWindow(QMainWindow):
         self.shown_plots_ms = (time.perf_counter() - start) * 1000
 
     def show_present_tabs(self) -> None:
-        """Show the star pictures' tabs only with a telescope on the bench, and the Detector
-        tab only with a detector or a tissue phantom (whose photons it draws). Cheap: it only
-        looks at what is there, on every redraw. Quiet: the slow path updates the plots in
-        front (``update_shown_plots``)."""
+        """Show the star pictures' tabs only with a telescope on the bench, the Detector tab
+        only with a detector or a tissue phantom (whose photons it draws), and the Card tab
+        only without a tissue phantom. Cheap: it only looks at what is there, on every redraw.
+        Quiet: the slow path updates the plots in front (``update_shown_plots``)."""
         state = self.model.state
         hidden = set() if has_telescope(state) else set(TELESCOPE_TABS)
         if state.detector is None and state.tissue_phantom is None:
             hidden.add("detector")
+        if state.tissue_phantom is not None:
+            # The card would show the emitters' rays, not the phantom's light (Rob 261221).
+            hidden.add("alignment_card")
         self.panes.set_hidden(frozenset(hidden))
 
     def update_tab_availability(self) -> None:
@@ -1867,6 +1880,7 @@ class MainWindow(QMainWindow):
             self.psf_panel,
             self.footprint_panel,
             self.footprint_diagram_panel,
+            self.alignment_card_panel,
             self.back_aperture_panel,
             self.star_field_panel,
             self.star_test_panel,
