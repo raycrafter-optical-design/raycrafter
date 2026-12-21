@@ -151,15 +151,35 @@ def test_beam_fill_is_the_beam_over_the_face_and_sets_the_width_back():
     assert fill.gaussian and not fill.rectangular
     assert fill.across_mm == pytest.approx(FACE_MM)
     assert fill.along_mm == pytest.approx(FACE_MM)  # a round face is seen round at 45 degrees
-    assert fill.edge_brightness == pytest.approx(math.exp(-2.0 / 0.93**2))
+    # A round face and a Gaussian beam: 1 - exp(-2 / fill^2).
+    assert fill.power_caught == pytest.approx(1.0 - math.exp(-2.0 / 0.93**2), abs=1e-4)
     assert scanners.beam_width_for_fill(model.state, 1.2) == pytest.approx(1.2 * FACE_MM)
 
 
-def test_the_edge_brightness_at_the_fills_you_asked_for():
-    """Rob: about 10 to 15 % at the scanner's edge: a beam 0.93 to 1.03 of the face wide."""
-    for fraction, edge in ((0.9324, 0.10), (1.0, math.exp(-2.0)), (1.0260, 0.15)):
-        fill = scanners.beam_fill(scanner_bench(beam_mm=fraction * FACE_MM).state)
-        assert fill.edge_brightness == pytest.approx(edge, abs=2e-3)
+@pytest.mark.parametrize(
+    ("fill", "gaussian", "along_over_across", "rectangular", "expected"),
+    [
+        (1.0, True, 1.0, False, 1.0 - math.exp(-2.0)),  # round: 86.5 %
+        (1.5, True, 1.0, False, 1.0 - math.exp(-2.0 / 1.5**2)),  # round: 58.9 %
+        # A rectangle: the product of the two directions' shares, erf(sqrt(2) a / w) each.
+        (1.0, True, 1.0, True, math.erf(math.sqrt(2.0)) ** 2),  # 91.1 %
+        (1.0, True, math.sqrt(2.0), True, math.erf(math.sqrt(2.0)) * math.erf(2.0)),  # 95.0 %
+        (1.0, False, 1.0, False, 1.0),  # a uniform beam as wide as a round face: all of it
+        (2.0, False, 1.0, False, 0.25),  # twice as wide: a quarter of its area
+        # A uniform beam over a square: the square's area over the disc's, 4 a^2 / (pi R^2).
+        (2.0, False, 1.0, True, 1.0 / math.pi),
+    ],
+)
+def test_the_power_on_the_face(fill, gaussian, along_over_across, rectangular, expected):
+    half_across_mm = 5.0
+    caught = scanners.power_on_face(
+        fill * half_across_mm,
+        gaussian,
+        half_across_mm,
+        along_over_across * half_across_mm,
+        rectangular,
+    )
+    assert caught == pytest.approx(expected, abs=1e-3)
 
 
 def test_no_fill_without_a_scanner_or_where_the_scanner_does_not_shape_the_beam():

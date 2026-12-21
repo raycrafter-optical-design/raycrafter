@@ -184,9 +184,8 @@ class BeamFill:
         The face as the beam sees it at rest: across the tilt, and along it.
     rectangular : bool
         Whether the face is a rectangle (else an ellipse).
-    edge_brightness : float
-        For a Gaussian beam, how bright it is at the face's edge across the tilt, against its
-        centre (0 to 1): exp(-2 / fraction^2).
+    power_caught : float
+        The share of the beam's power that falls on the face (0 to 1; ``power_on_face``).
     """
 
     fraction: float
@@ -194,7 +193,7 @@ class BeamFill:
     across_mm: float
     along_mm: float
     rectangular: bool
-    edge_brightness: float
+    power_caught: float
 
 
 def beam_fill(state: OpticalState) -> BeamFill | None:
@@ -208,14 +207,53 @@ def beam_fill(state: OpticalState) -> BeamFill | None:
     across_mm = 2.0 * first.half_width_mm
     along_mm = 2.0 * first.half_length_mm * math.cos(math.radians(first.incidence_deg))
     fraction = light.diameter_mm / across_mm
+    gaussian = state.beam_profile == BeamProfile.GAUSSIAN
+    rectangular = first.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE)
     return BeamFill(
         fraction=fraction,
-        gaussian=state.beam_profile == BeamProfile.GAUSSIAN,
+        gaussian=gaussian,
         across_mm=across_mm,
         along_mm=along_mm,
-        rectangular=first.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE),
-        edge_brightness=math.exp(-2.0 / fraction**2),
+        rectangular=rectangular,
+        power_caught=power_on_face(
+            light.diameter_mm / 2.0, gaussian, across_mm / 2.0, along_mm / 2.0, rectangular
+        ),
     )
+
+
+FACE_DIRECTIONS = 720  # directions round the beam's centre in ``power_on_face``
+
+
+def power_on_face(
+    beam_radius_mm: float,
+    gaussian: bool,
+    half_across_mm: float,
+    half_along_mm: float,
+    rectangular: bool,
+) -> float:
+    """The share of a round beam's power that falls on a face centred on it (0 to 1).
+
+    The beam's radius is its 1/e^2 radius w for a Gaussian beam, else the edge of a uniform
+    one. The face is an ellipse or a rectangle with these half-widths. In each direction theta
+    from the centre the face reaches a radius r(theta), and the power out to r in a thin wedge is
+    1 - exp(-2 r^2 / w^2) of the wedge's share for a Gaussian beam (min(r, R)^2 / R^2 for a
+    uniform one), so the share on the face is the mean of that over the directions. For a round
+    face and a Gaussian beam it is 1 - exp(-2 / fill^2): 86.5 % at a fill of 1.
+    """
+    if beam_radius_mm <= 0.0:
+        return 1.0
+    theta = (np.arange(FACE_DIRECTIONS) + 0.5) * 2.0 * math.pi / FACE_DIRECTIONS
+    cosine, sine = np.abs(np.cos(theta)), np.abs(np.sin(theta))
+    if rectangular:  # out to whichever side the direction meets first
+        with np.errstate(divide="ignore"):
+            reach_mm = np.minimum(half_across_mm / cosine, half_along_mm / sine)
+    else:
+        reach_mm = (half_across_mm * half_along_mm) / np.hypot(
+            half_along_mm * cosine, half_across_mm * sine
+        )
+    if gaussian:
+        return float(np.mean(1.0 - np.exp(-2.0 * reach_mm**2 / beam_radius_mm**2)))
+    return float(np.mean(np.minimum(reach_mm, beam_radius_mm) ** 2) / beam_radius_mm**2)
 
 
 def beam_width_for_fill(state: OpticalState, fraction: float) -> float:

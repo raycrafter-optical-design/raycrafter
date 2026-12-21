@@ -534,14 +534,14 @@ def test_the_beam_fill_box_sets_the_beam_width_and_shows_the_edge(application):
     controls.fill_box.editingFinished.emit()
     application.processEvents()
     assert state.selected_field.diameter_mm == pytest.approx(2.0 * mirror.half_width_mm)
-    assert controls.edge_label.text() == "edge 14 %"
+    assert controls.power_label.text().startswith("power ")
     assert controls.picture.fill is not None and controls.picture.fill.fraction == pytest.approx(
         1.0
     )
     assert controls.profile.fill is controls.picture.fill  # the profile beside it shows it too
     window.model.set_beam_profile("uniform")
     window.tools.scanner_tool.show_selected()
-    assert controls.edge_label.text() == ""  # a uniform beam has no soft edge
+    assert controls.power_label.text() == "power 100 %"  # a uniform beam as wide as the face
     window.close()
 
 

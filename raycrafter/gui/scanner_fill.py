@@ -1,8 +1,9 @@
 """How a beam fills the scanner: a box for the fill and a picture of it (scanner page).
 
 The fill is the beam's width over the face's width across the tilt, in per cent: 100 % is a beam
-as wide as the face. A Gaussian beam's width is its 1/e^2 diameter, so at 100 % its edge is 14 %
-(13.5) as bright as its centre, and the bar says how bright it is there. Two pictures follow
+as wide as the face. A Gaussian beam's width is its 1/e^2 diameter, so at 100 % some of it still
+falls beyond the face: the bar says how much of the beam's power falls on it ("power 93 %").
+Two pictures follow
 the box: the face as the beam sees it at rest, with the beam on it, and beside it the beam's
 profile across the face. Light that falls beyond the face is lost, and is drawn faintly in both.
 The numbers are those of ``raycrafter.core.scanners.beam_fill``.
@@ -30,7 +31,7 @@ PROFILE_WIDTH_PX = 44  # the profile beside it, wider (Rob 261221)
 PROFILE_FACE_SHARE = 0.5  # of its width the face's bar takes: room for the tails each side
 PICTURES_GAP_PX = 2  # the two pictures read as one
 PICTURE_MARGIN_PX = 3
-EDGE_LABEL_WIDTH_PX = 62  # holds "edge 14 %" in the bar's serif
+POWER_LABEL_WIDTH_PX = 80  # holds "power 100 %" in the bar's serif
 SPILL_ALPHA = 0.28  # how strongly the light beyond the face is drawn
 PROFILE_REACH = 1.5  # a Gaussian's profile is drawn out to 1.5 of its 1/e^2 widths, at most
 PROFILE_STEPS = 48  # points along the profile's curve
@@ -38,11 +39,12 @@ PROFILE_BASE_PX = 6  # the face's bar, above the picture's foot
 PROFILE_TICK_PX = 2.5  # half the height of the ticks at the face's edges
 
 
-def edge_text(fill: BeamFill | None) -> str:
-    """ "edge 14 %": how bright a Gaussian beam is at the face's edge; empty for any other."""
-    if fill is None or not fill.gaussian:
+def power_text(fill: BeamFill | None) -> str:
+    """ "power 93 %": the share of the beam's power that falls on the face (Rob 261221: more
+    use than the brightness at its edge). Rounded down, so that "100 %" means all of it."""
+    if fill is None:
         return ""
-    return f"edge {100.0 * fill.edge_brightness:.0f} %"
+    return f"power {math.floor(100.0 * fill.power_caught + 1e-9):.0f} %"
 
 
 class FillPicture(QWidget):
@@ -187,7 +189,7 @@ def ray_image(opacity: np.ndarray) -> QImage:
 
 
 class ScannerFillControls(QWidget):
-    """ "Fill [ 100 % ]", the picture of it and, for a Gaussian beam, its edge brightness.
+    """ "Fill [ 100 % ]", the pictures of it and the share of the beam's power on the face.
 
     Signals
     -------
@@ -213,11 +215,11 @@ class ScannerFillControls(QWidget):
         pictures_row.setSpacing(PICTURES_GAP_PX)
         pictures_row.addWidget(self.picture)
         pictures_row.addWidget(self.profile)
-        self.edge_label = QLabel()
-        self.edge_label.setFixedSize(EDGE_LABEL_WIDTH_PX, BOX_HEIGHT_PX)
-        self.edge_label.setToolTip("Brightness at the scanner's edge")
-        self.edge_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        layout.addWidget(group("Fill", self.fill_box, pictures, self.edge_label))
+        self.power_label = QLabel()
+        self.power_label.setFixedSize(POWER_LABEL_WIDTH_PX, BOX_HEIGHT_PX)
+        self.power_label.setToolTip("Beam power on the scanner")
+        self.power_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        layout.addWidget(group("Fill", self.fill_box, pictures, self.power_label))
         # Its size is fixed, and kept while nothing is shown: nothing else on the bar moves.
         self.setFixedSize(self.layout().sizeHint())
         policy = self.sizePolicy()
@@ -234,6 +236,6 @@ class ScannerFillControls(QWidget):
         self.fill_box.blockSignals(True)
         self.fill_box.setValue(100.0 * fill.fraction)
         self.fill_box.blockSignals(False)
-        self.edge_label.setText(edge_text(fill))
+        self.power_label.setText(power_text(fill))
         self.picture.show_fill(fill)
         self.profile.show_fill(fill)

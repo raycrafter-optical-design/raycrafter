@@ -130,7 +130,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `EyepieceBar` there (#459).
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
-- `scanner_fill`: `ScannerFillControls` ("Fill [ 100 % ] (picture) edge 14 %" on the scanner page: the beam's width over the first
+- `scanner_fill`: `ScannerFillControls` ("Fill [ 100 % ] (pictures) power 93 %" on the scanner page: the beam's width over the first
   scanner's, in per cent; `FillPicture` draws the face as the beam sees it with the beam on it (brightness per pixel,
   `ray_image`), `ProfilePicture` beside it the beam's profile across the face (Rob 261221: both, A then B); the group keeps its room when
   hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Numbers: `c.scanners.beam_fill`.
