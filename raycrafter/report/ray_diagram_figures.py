@@ -193,14 +193,26 @@ def draw_fold_mirror(
             alpha=palette.FAINT_MIRROR_ALPHA,
             zorder=4,
         )
+    # The second mirror of a close-coupled pair is a few mm behind the first: its tag goes
+    # below its face, so that the two do not overlap.
+    below = (
+        mirror.scan is not None
+        and mirror.scan.part is not None
+        and mirror.scan.part.mirror_index == 1
+    )
+    tag_y = (
+        max(float(np.nanmin(outline_y)) - 1.0, y_range[0] * 0.95)
+        if below
+        else min(float(np.nanmax(outline_y)) + 1.0, y_range[1] * 0.95)
+    )
     axes.text(
         mirror.z,
-        min(float(np.nanmax(outline_y)) + 1.0, y_range[1] * 0.95),
+        tag_y,
         mirror_tag_text(mirror),
         color="white",
         fontsize=9.0,
         ha="center",
-        va="bottom",
+        va="top" if below else "bottom",
         zorder=6,
         bbox={"boxstyle": "round,pad=0.25", "facecolor": colour, "edgecolor": "none"},
     )
