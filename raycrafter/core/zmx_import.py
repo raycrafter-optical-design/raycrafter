@@ -174,6 +174,7 @@ from raycrafter.core.zmx_unfold import (
     refuse_surface_tilts,
     unfold_zmx_text,
 )
+from raycrafter.core.zmx_virtual_stop import pivot_at_virtual_stop, take_out_virtual_stop
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 
@@ -221,6 +222,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     except OSError as error:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = _decode(content)
+    # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
+    text, virtual_stop_mm = take_out_virtual_stop(text)
     unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
     # A flat plate tilted by SCBD and back is imported, and tilted on the bench (#425).
     plates = refuse_surface_tilts(text) if unfolded is None else unfolded.plates
@@ -231,7 +234,12 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         toroid_free_text, lens_toroids = take_out_lens_toroids(straight_text)
     except ValueError as error:
         raise ZmxImportError(f"{error}.") from error
-    as_written = unfolded is None and image_toroid is None and toroid_free_text == straight_text
+    as_written = (
+        unfolded is None
+        and image_toroid is None
+        and toroid_free_text == straight_text
+        and virtual_stop_mm is None
+    )
     straight_text = toroid_free_text
 
     # Optiland warns about catalogue and glass details that do not matter here, also later
@@ -426,6 +434,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             placed.medium_after = state.medium_behind(index - 1)
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
+    if virtual_stop_mm is not None and scan is None and not fields_fill_stop:
+        notes += pivot_at_virtual_stop(state, virtual_stop_mm)
     if scan is None:
         set_fill_fraction_to_the_pupil(optic, state, notes, disc[1] if disc else None)
     apply_apodization(text, optic, state, notes, aim_at_pupil)

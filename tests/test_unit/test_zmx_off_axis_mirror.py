@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -237,10 +238,12 @@ def test_an_imported_oap_stop_keeps_its_pivot_through_a_round_trip(
 
 
 @pytest.mark.parametrize("change", ["mirror moved", "fold mirror in front"])
-def test_a_pivot_the_file_cannot_hold_is_left_out(tmp_path, change):
+def test_a_pivot_off_the_mirrors_pupil_is_kept_by_a_virtual_stop(tmp_path, change):
     """Moved away from its pivot, the mirror's own pupil is no longer where the beams pivot;
-    behind a fold mirror, the stop on it would be behind a tilt (which the importer refuses).
-    Either way the stop goes to P or the source plane, and Save ZMX says the pivot is lost."""
+    behind a fold mirror, a stop on it would be behind a tilt (which the importer refuses).
+    Either way the file gets a flat virtual stop at the pivot as surface 1, with the distance
+    back to the source plane behind it (#433): read back, the beams pivot there and give the
+    same spot."""
     state = load_zmx(DATA / "thorlabs_MPD129-G01.zmx", CATALOG).state
     if change == "mirror moved":
         state.elements[0].z += 5.0
@@ -252,12 +255,32 @@ def test_a_pivot_the_file_cannot_hold_is_left_out(tmp_path, change):
             state.source_z + 10.0, incidence_deg=45.0, turn_deg=90.0, diameter_mm=40.0
         )
         state.elements.insert(0, fold)
+    pivot_z = state.fields[0].pivot_z_mm
     assert zmx_off_axis_mirror.stop_on_the_face(state) is None
-    assert any("where the beams pivot" in part for part in left_out_of_zmx(state))
+    assert not any("where the beams pivot" in part for part in left_out_of_zmx(state))
     path = tmp_path / "changed.zmx"
     save_zmx(state, path)
-    (stop,) = [surface for surface in _parsed_zmx(path)[0] if surface["stop"]]
-    assert (stop["type"], stop["curv"]) == ("STANDARD", 0.0)  # a flat stop
+    surfaces = _parsed_zmx(path)[0]
+    assert surfaces[1]["stop"] and (surfaces[1]["type"], surfaces[1]["curv"]) == ("STANDARD", 0.0)
+    assert surfaces[1]["disz"] == pytest.approx(state.source_z - pivot_z)
+    back = load_zmx(path, CATALOG).state
+    mirror = next(e for e in state.elements if e.is_off_axis)
+    read = next(e for e in back.elements if e.is_off_axis)
+    assert back.fields[0].pivot_z_mm - read.z == pytest.approx(pivot_z - mirror.z)
+    assert back.first_surface_z() - back.source_z == pytest.approx(
+        state.first_surface_z() - state.source_z
+    )
+    assert bench_spot_um(back, 1.0) == pytest.approx(bench_spot_um(state, 1.0), rel=1e-9)
+
+
+def test_beams_pivoting_in_different_places_lose_their_pivots(tmp_path):
+    """A file has one stop: beams that pivot in two places keep neither, and Save ZMX says so."""
+    state = load_zmx(DATA / "thorlabs_MPD129-G01.zmx", CATALOG).state
+    state.fields.append(replace(state.fields[0], angle_deg=1.0))
+    state.fields[1].pivot_z_mm += 3.0
+    assert any("where the beams pivot" in part for part in left_out_of_zmx(state))
+    path = tmp_path / "two_pivots.zmx"
+    save_zmx(state, path)
     back = load_zmx(path, CATALOG).state
     assert back.fields[0].pivot_z_mm in (None, back.source_z)
 

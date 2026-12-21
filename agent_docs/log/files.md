@@ -346,7 +346,7 @@ from Thorlabs' files) and the OAP the first element, not filled, `off_axis_block
 mirror surface itself (`stop_on_the_face`), as Thorlabs' files do; otherwise a flat STOP disc at P.
 W: Zemax's paraxial trace ignores the decentre, so its pupil (aiming off) is then the vertex plane: the
 pivot, which the stop at the source plane loses (MPD129 1 deg: 145.960 um, Zemax 144.804). Other
-pivots stay listed as left out (a known problem: a virtual stop at the pivot plane).
+pivots get a virtual stop (#433, below).
 N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.
 N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`_clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
 
@@ -358,3 +358,10 @@ N: `c.analysis` 1382 (last logged 1263): the spot results and their refits (`ref
 N: `c.zmx_unfold` 1194 (last logged 1156): the unfolder's folds, galvo, scanner, plate and spider steps keep its state, so they stay methods; splitting the unfolder is the way back under the limit (see the #376 and #151 notes above).
 N: `c.state` 1752 (last logged 1730): the dataclass of every element type, field and instrument with their dict readers (`element_from_dict`, `state_from_dict`), which must live beside them.
 N: the audit of cylindrical lenses (#365, 261220) grew `c.analysis` 1387 -> 1412 (`_rim_sag` for a rectangle's rim in the side view; the plain-grid measure of a cut spot with a shaped lens in `refit_sparse_spots`) and `c.plot_geometry` 1490 -> 1530 (`opening_outline`; each section's collimated beam in `collimation_text`). `c.optic_builder` went back under the limit (983 -> 961): the cylinder workarounds moved to `c.cylinder_optiland`.
+
+### 261221 Save ZMX keeps any single pivot with a virtual stop (#433)
+D: (Rob's proposal in #433, agreed 261221) collimated beams sharing one `pivot_z_mm` off the source
+plane get a flat apertureless STOP as surface 1 at the pivot, DISZ back to the source-plane surface
+(negative behind it). Import takes that DISZ out of the text first (`c.zmx_virtual_stop`) and pivots
+the beams after. W: Zemax's paraxial pupil (aiming off) is then the pivot; the unfolder and RaCr's
+element order refuse a surface behind the one in front. N: `c.zmx_import` 1035 -> 1045.

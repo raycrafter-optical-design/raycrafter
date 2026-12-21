@@ -6,6 +6,7 @@
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
+`c.zmx_virtual_stop`
 `c.zmx_plate_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
@@ -305,7 +306,12 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   edge: not under a scan mirror, not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
-  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
+  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). Beams that all pivot at one
+  `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
+  written even at gap 0, and after the folds and spiders (before `write_scanners`) a virtual STOP
+  goes in as surface 1 at the pivot, DISZ = source z - pivot (negative behind it), flat, no
+  aperture (`virtual_stop_pivot_z`, `put_stop_at_pivot`): Zemax's paraxial pupil is the pivot
+  (nothing in front). `file_pivot_z_mm` returns it. Read back by `c.zmx_virtual_stop`. The system written has no
   fold mirrors (`without_fold_mirrors`); their folds are inserted last (below). Writes to a scratch file
   first, so a refusal leaves no file.
 - `c.zmx_fold_export`: `insert_folds` puts each fold mirror (COORDBRK, MIRROR, COORDBRK) into
@@ -353,7 +359,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   format bump (a new element type).
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208); beams pivoting
-  (`pivot_z_mm`) off `zmx_export.file_pivot_z_mm` are (#406), offsets only beyond their pivot's.
+  (`pivot_z_mm`) off `zmx_export.file_pivot_z_mm` are (#406: only beams pivoting in two places,
+  or with a vergence, since #433), offsets only beyond their pivot's.
+- `c.zmx_virtual_stop` (#433): `take_out_virtual_stop` (text pass at the start of `load_zmx`: a flat
+  plain STOP as surface 1, object at infinity, negative DISZ -> DISZ 0 and the thickness, so the
+  unfolder and the lens grouping see a stop in front of the first lens; the file is then read from the
+  text), `pivot_at_virtual_stop` (after the bench is made, not with a galvo or filled stop: each beam's
+  `pivot_z_mm` = source z - thickness, offset by `fields.pivoted`, a note). A positive DISZ is an
+  ordinary stop in front: the source plane goes on it (same rays, no `pivot_z_mm`).
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
