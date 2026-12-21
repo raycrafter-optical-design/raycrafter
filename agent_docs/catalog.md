@@ -106,7 +106,7 @@ gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in t
   the part's name. GUI: `g.mirror_form` (Custom button > Add custom mirror). Bench/MCP:
   `make_mirror_part`.
 - `l.scanners` (#451): `load_scanners()` -> `ScannerEntry` (maker, part, `kind` galvo|resonant,
-  `mirrors` in beam order, `pivot_spacing_mm` / `face_spacing_mm` of a pair, `max_beam_diameter_mm` (the rated beam; None for CRS; `beam_rating` keeps `value_mm`, `status`, `text`), `datasheet_angle`,
+  `mirrors` in beam order, `pivot_spacing_mm` / `face_spacing_mm` of a pair, `max_beam_diameter_mm` (the maker's rated beam, information only: the bench uses `c.scanner_parts.passing_beam_mm`; None for CRS; `beam_rating` keeps `value_mm`, `status`, `text`), `datasheet_angle`,
   `sources`, `notes`); `ScannerMirror` (`outline`: `MirrorOutline` polygon in the face's u/v axes
   tied to the shaft, or a free ellipse; thickness, pivot depth, `max_optical_angle_deg` to each side,
   `turn_deg`, `travel_sign`: +1/-1, which way along the catalogue's v the light runs over the face, measured for a pair (-1 first, +1 second), -1 for a single, needed by `c.scanner_parts` to write the outline in a bench mirror's axes); `optical_angle_each_side_deg` (mechanical x 2, peak-to-peak / 2).

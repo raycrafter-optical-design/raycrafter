@@ -838,7 +838,7 @@ def test_each_part_has_the_beam_it_is_rated_for():
         "GVS001": 5.0, "GVS002": 5.0, "GVS011/M": 10.0, "GVS012/M": 10.0, "QG4X-AG": 4.0,
         "QG5Y-AG": 5.0, "QS7X-AG": 7.0, "QS7XY-AG": 7.0, "QS10Y-AG": 10.0, "QS15X-AG": 15.0,
         "QS20X-AG": 20.0, "QS30X-AG": 30.0, "QS45X-AG": 45.0, "Saturn 1B-3mm": 3.0,
-        "Saturn 5B-5mm": 5.0, "Saturn 9B-10mm": 10.0, "CRS 4 kHz": 7.5, "CRS 12 kHz": 4.8,
+        "Saturn 5B-5mm": 5.0, "Saturn 9B-10mm": 10.0, "CRS 4 kHz": None, "CRS 12 kHz": None,
         "QS15Y-AG": 15.0, "QS20Y-AG": 20.0, "QS30Y-AG": 30.0, "QS45Y-AG": 45.0,
         "QS10XY-AG": 10.0, "QS15XY-AG": 15.0, "QS20XY-AG": 20.0, "QS30XY-AG": 30.0,
         "QS45XY-AG": 45.0, "GRS8-AG": 5.0, "LSKGG4/M": 4.0,
@@ -849,15 +849,26 @@ def test_each_part_has_the_beam_it_is_rated_for():
         assert entry.beam_rating["status"]  # says how sure it is
 
 
-@pytest.mark.parametrize(("diameter_mm", "warns"), [(6.0, True), (5.0, False), (4.0, False)])
-def test_a_beam_wider_than_the_part_is_rated_for_is_a_warning(diameter_mm, warns):
-    state = scanner_bench("GVS002")
+@pytest.mark.parametrize(("diameter_mm", "warns"), [(6.0, True), (5.7, False), (4.0, False)])
+def test_a_beam_wider_than_the_part_passes_is_a_warning(diameter_mm, warns):
+    state = scanner_bench("GVS002")  # at the default +/-5 deg the GVS002 passes 5.7 mm
     state.fields = [dataclasses.replace(light, diameter_mm=diameter_mm) for light in state.fields]
     warnings = scanner_parts.scanner_warnings(state)
     if warns:
-        assert warnings == ["GVS002: the beam is 6 mm across, more than the 5 mm it is rated for"]
+        assert warnings == [
+            "GVS002: the beam is 6 mm across, more than the 5.7 mm it passes at this scan range"
+        ]
     else:
         assert warnings == []
+
+
+def test_the_widest_beam_follows_the_scan_range():
+    # Rob (261221): realistic for the scan set; at a pair's corners its second mirror is missed
+    assert scanner_parts.passing_beam_mm("GVS002", None, (5.0, 5.0)) == 5.7
+    assert scanner_parts.passing_beam_mm("GVS002", None, (25.0, 25.0)) == 3.3
+    assert scanner_parts.passing_beam_mm("Saturn 9B-10mm", None, (55.0, 55.0)) == 0.0
+    # a 12.7 mm disc at 45 deg turned 6 deg more shows 12.7 cos 51 = 8.0 mm along its tilt
+    assert scanner_parts.passing_beam_mm("CRS 4 kHz", None, (12.0,)) == pytest.approx(7.9, abs=0.1)
 
 
 def test_the_rated_beam_is_not_judged_behind_a_lens():
@@ -870,13 +881,12 @@ def test_the_rated_beam_is_not_judged_behind_a_lens():
 
 def test_the_resonant_scanners_have_their_measured_plates():
     # Rob (261220): the 8 and 12 kHz mirrors are 0.09 in (2.3 mm) thick and the 4 kHz one
-    # 0.56 mm at its edge, each turning about its mid-plane; rated for the face as the beam sees
-    # it at the end of its full scan (the smaller of across, and along x cos(45 + max mechanical
-    # angle)) less 0.5 mm (Rob, 261221: realistic, for the full scan)
+    # 0.56 mm at its edge, each turning about its mid-plane. Novanta rates no beam: the bench
+    # works out what passes (scanner_parts.passing_beam_mm)
     for name, thickness_mm, beam_mm in (
-        ("CRS 4 kHz", 0.56, 7.5),
-        ("CRS 8 kHz", 2.3, 4.4),
-        ("CRS 12 kHz", 2.3, 4.8),
+        ("CRS 4 kHz", 0.56, None),
+        ("CRS 8 kHz", 2.3, None),
+        ("CRS 12 kHz", 2.3, None),
     ):
         entry = find_scanner(name)
         (mirror,) = entry.mirrors
@@ -1017,10 +1027,10 @@ def test_switching_the_light_to_beams_ends_with_one_wavelength():
 def test_the_rated_beam_is_the_smallest_before_any_power():
     assert scanner_parts.rated_beam_mm(OpticalModel(empty=True).state) is None
     state = scanner_bench("GVS002")
-    assert scanner_parts.rated_beam_mm(state) == 5.0
+    assert scanner_parts.rated_beam_mm(state) == 5.7
     model = OpticalModel(empty=True)
     model.insert_scanner("QS7X-AG", 20.0)
     model.insert_scanner("GVS002", 60.0)
-    assert scanner_parts.rated_beam_mm(model.state) == 5.0
+    assert scanner_parts.rated_beam_mm(model.state) == 5.7  # the QS7X-AG passes more
     model.state.elements.insert(0, placement.make_paraxial_lens(50.0, z=5.0, diameter_mm=30.0))
     assert scanner_parts.rated_beam_mm(model.state) is None  # behind a lens: not known

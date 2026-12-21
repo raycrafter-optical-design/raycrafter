@@ -2230,9 +2230,9 @@
     }
    ],
    "beam_rating": {
-    "value_mm": 7.5,
-    "status": "the face as the beam sees it at the end of the full scan (across the tilt, and along it times cos(45 deg + the largest mechanical angle)), the smaller, less 0.5 mm",
-    "text": "Rated beam diameter: the mirror's smaller width as the beam sees it at full scan, less 0.5 mm"
+    "value_mm": null,
+    "status": "no maker's rating",
+    "text": "No rated beam diameter given"
    }
   },
   {
@@ -2267,9 +2267,9 @@
     }
    ],
    "beam_rating": {
-    "value_mm": 4.4,
-    "status": "the face as the beam sees it at the end of the full scan (across the tilt, and along it times cos(45 deg + the largest mechanical angle)), the smaller, less 0.5 mm",
-    "text": "Rated beam diameter: the mirror's smaller width as the beam sees it at full scan, less 0.5 mm"
+    "value_mm": null,
+    "status": "no maker's rating",
+    "text": "No rated beam diameter given"
    }
   },
   {
@@ -2304,9 +2304,9 @@
     }
    ],
    "beam_rating": {
-    "value_mm": 4.8,
-    "status": "the face as the beam sees it at the end of the full scan (across the tilt, and along it times cos(45 deg + the largest mechanical angle)), the smaller, less 0.5 mm",
-    "text": "Rated beam diameter: the mirror's smaller width as the beam sees it at full scan, less 0.5 mm"
+    "value_mm": null,
+    "status": "no maker's rating",
+    "text": "No rated beam diameter given"
    }
   },
   {

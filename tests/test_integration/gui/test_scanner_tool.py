@@ -192,7 +192,10 @@ def test_the_specs_name_the_catalogue_figures(application):
     from raycrafter.lenscatalog import scanners as catalogue
 
     pair = dict(spec_rows(catalogue.find_scanner("GVS002"), None))
-    assert "close-coupled pair" in pair["Kind"] and "5 mm" == pair["Rated beam"]
+    assert (
+        "close-coupled pair" in pair["Kind"]
+        and pair["Widest beam"] == "5.7 mm at \u00b15\u00b0<br>3.3 mm at \u00b125\u00b0"
+    )
     assert "Shaft spacing" in pair
     alone = dict(spec_rows(catalogue.find_scanner("GVS002"), 1))
     assert "Shaft spacing" not in alone and "one mirror of a GVS002 pair" in alone["Kind"]

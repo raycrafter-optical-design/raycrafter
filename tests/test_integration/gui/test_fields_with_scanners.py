@@ -168,14 +168,15 @@ def test_the_width_is_capped_at_the_rated_beam_of_a_catalogue_scanner(applicatio
     editor = window.field_editor
     slider = settings.sliders["diameter_mm"]
     usual_maximum = slider.box.maximum()
-    assert usual_maximum > 5.0
+    assert usual_maximum > 5.7
     window.model.insert_scanner("GVS002", 50.0)
     window.recompute_and_redraw()
     settings.refresh()
     editor.refresh()
-    assert slider.box.maximum() == 5.0 and slider.slider_maximum == 5.0
-    assert editor.value_sliders["diameter_mm"].box.maximum() == 5.0
-    assert slider.box.value() == 5.0  # placing set the beams to the rating
+    # the GVS002 passes 5.7 mm at the default +/-5 deg
+    assert slider.box.maximum() == 5.7 and slider.slider_maximum == 5.7
+    assert editor.value_sliders["diameter_mm"].box.maximum() == 5.7
+    assert slider.box.value() == 5.7  # placing set the beams to it
     window.model.delete_element(1)
     window.model.delete_element(0)
     window.recompute_and_redraw()

@@ -25,7 +25,7 @@ def model_with_beams_mm(diameter_mm: float) -> OpticalModel:
 def test_a_placed_scanner_sets_the_beam_to_its_rated_width(start_mm):
     model = model_with_beams_mm(start_mm)  # a fat beam is narrowed, a thin one widened
     model.insert_scanner("GVS002", 20.0)
-    assert beam_widths_mm(model) == {5.0}
+    assert beam_widths_mm(model) == {5.7}  # what it passes at the default +/-5 deg
 
 
 def test_the_width_may_be_changed_afterwards_and_stays():
@@ -40,7 +40,7 @@ def test_two_scanners_in_front_of_any_lens_take_the_smaller_rating():
     model = model_with_beams_mm(40.0)
     model.insert_scanner("QS10X-AG", 20.0)
     model.insert_scanner("GVS001", 60.0)
-    assert beam_widths_mm(model) == {5.0}
+    assert beam_widths_mm(model) == {6.6}  # the GVS001's; the QS10X-AG passes 13.5 mm
 
 
 def test_a_scanner_behind_a_lens_leaves_the_beam_alone():

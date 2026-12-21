@@ -150,8 +150,9 @@ class ScannerEntry:
         The datasheet's own angle: ``value``, ``convention``, ``status`` and ``text``.
     max_beam_diameter_mm : float or None
         The beam the vendor rates the part for (mm); None where none is stated (the CRS
-        scanners: their clear aperture is in ``notes``). ``beam_rating`` keeps where it came
-        from: ``value_mm``, ``status`` (how sure) and ``text``.
+        scanners). Information only: the bench uses what the part passes unclipped at the scan
+        range set, worked out by trace (``core.scanner_parts.passing_beam_mm``; Rob 261221).
+        ``beam_rating`` keeps where it came from: ``value_mm``, ``status`` and ``text``.
     sources : dict
         ``step_file``, ``drawing`` (names in the vendors' folder) and ``datasheet_urls``.
     notes : tuple of str

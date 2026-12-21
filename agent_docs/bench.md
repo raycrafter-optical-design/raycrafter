@@ -76,7 +76,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (OM wrapper: phantom and light guide off, object points made beams, each beam straight and centred, one per
   width and wavelength; #487), `place_scanner` (behind the last element) /
   `insert_scanner` (at z; `placement.insert_elements`, so the front-of-bench and overlap rules and
-  `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the fields' beam diameter wider than the part's rated beam, judged only while no lens or curved mirror is in front, no trace; surfaced with the
+  `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the fields' beam diameter wider than the part passes at its scan range (`passing_beam_mm`), judged only while no lens or curved mirror is in front; surfaced with the
   black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.
   A pair is a locked assembly named after the part. Orientation and gap: the module docstring (read it
   before touching signs; `test_scanner_parts` fits the plates to the CAD's by a rigid motion, for every
@@ -497,8 +497,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `fields.set_wavelengths` refuses several, `scanners.check_one_wavelength`; `switch_light_to_beams` ends with
   one); when the bench goes from no scanners to some, `scanners.start_scanning_cheaply` (placement and
   `set_scan`) sets `ScanPattern.LINES_AND_CORNERS`, also `OpticalState`'s default and a file's missing key;
-  `scanner_parts.rated_beam_mm(state)` is the smallest rating of the catalogue scanners the beam meets before
-  any power (also what `fit_beams_to_scanners` uses); the window caps the width there.
+  `scanner_parts.rated_beam_mm(state)` is the smallest `passing_beam_mm` of the catalogue scanners the beam meets
+  before any power (also what `fit_beams_to_scanners` uses); the window caps the width there. `passing_beam_mm(part,
+  mirror_index, max_angles_deg)` (Rob 261221: realistic for the scan set, no margin): the part alone on a probe bench,
+  grid of each mirror's ends and centre, `analysis.trace_ray_bundles` with the rim, bisection to 0.05 mm, floored to
+  0.1 mm; lru-cached (20-70 ms a miss: only when a scan range changes). The catalogue's `max_beam_diameter_mm` is the
+  maker's statement, shown nowhere and used by nothing on the bench.
   **The fast axis** (Rob 261220): fast/slow is not a per-mirror property (only inside a close-coupled pair
   is it meaningful, and there the first, smaller mirror is fast). The design has one fast axis, the
   scanner sweeps and "against scan angle" plots turn: `OS.fast_scanner_id` (an `element_id`, None =

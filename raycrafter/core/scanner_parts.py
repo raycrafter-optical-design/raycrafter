@@ -69,6 +69,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import replace
 
@@ -84,6 +85,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedMirror,
     ScannerPart,
+    ScanPattern,
 )
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.scanners import ScannerEntry, ScannerMirror
@@ -399,48 +401,45 @@ def scanner_warnings(state: OpticalState) -> list[str]:
 
 
 def beam_warnings(state: OpticalState) -> list[str]:
-    """A sentence for each catalogue scanner (the first mirror of a pair) that the beam is wider
-    than the part's rated beam diameter.
+    """A sentence for each catalogue scanner (a pair counts once) that the beam is wider than it
+    passes unclipped at the scan range set (``passing_beam_mm``).
 
-    The beam's size at the mirror is not traced (this runs with the other status warnings): it
-    is the diameter the fields describe, which is the beam at the mirror only while nothing with
-    power (a lens or a curved mirror) is in front of it. Behind such an element nothing is
-    said: the beam there is not known without a trace. Object points have no beam diameter.
+    The beam's size at the mirror is not traced here: it is the diameter the fields describe,
+    which is the beam at the mirror only while nothing with power (a lens or a curved mirror)
+    is in front of it. Behind such an element nothing is said: the beam there is not known
+    without a trace. Object points have no beam diameter.
     """
     if state.has_finite_object:
         return []
     diameters_mm = [getattr(light, "diameter_mm", 0.0) for light in state.fields]
     widest_mm = max(diameters_mm, default=0.0)
-    first_power_z = min((element.z for element in state.focusing_elements), default=math.inf)
-    catalogue = scanner_catalogue.load_scanners()
     warnings = []
-    for mirror in scanners.scanning_mirrors(state):
-        part = None if mirror.scan is None else mirror.scan.part
-        if part is None or part.part_number not in catalogue:
-            continue
-        if mirror.assembly_id is not None and part.mirror_index != 0:
-            continue  # the second mirror of a pair sees the beam the first does
-        rated_mm = catalogue[part.part_number].max_beam_diameter_mm
-        if rated_mm is not None and mirror.z < first_power_z and widest_mm > rated_mm:
+    for name, passing_mm in _units_before_power(state):
+        if widest_mm > passing_mm:
             warnings.append(
-                f"{part.part_number}: the beam is {widest_mm:g} mm across, "
-                f"more than the {rated_mm:g} mm it is rated for"
+                f"{name}: the beam is {widest_mm:g} mm across, more than the {passing_mm:g} mm "
+                "it passes at this scan range"
             )
     return warnings
 
 
 def fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -> None:
-    """Make every beam as wide as the scanners just placed are rated for (Rob, 261220): narrower
-    or wider, so that a newly placed part is filled as its maker intends. The user may change
-    the width afterwards; this happens only when a catalogue scanner is put on the bench.
+    """Make every beam as wide as the scanners just placed pass at their scan range
+    (``rated_beam_mm``; Rob, 261220): narrower or wider, so that a newly placed part is filled.
+    The user may change the width afterwards; this happens only when a catalogue scanner is put
+    on the bench.
 
     Only scanners the beam meets before anything with power count (``beam_warnings``: behind
     a lens the beam's size there is not known). With several such parts the beam takes the
-    smallest of their rated diameters. Object points have no width and are left alone.
+    smallest of their diameters. Object points have no width and are left alone.
     """
-    if state.has_finite_object or not any(
-        isinstance(element, PlacedMirror) and element.scan and element.scan.part
-        for element in new_elements
+    if (
+        _probing
+        or state.has_finite_object
+        or not any(
+            isinstance(element, PlacedMirror) and element.scan and element.scan.part
+            for element in new_elements
+        )
     ):
         return
     rated_mm = rated_beam_mm(state)
@@ -453,24 +452,122 @@ def fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -
 
 
 def rated_beam_mm(state: OpticalState) -> float | None:
-    """The widest beam (mm) the catalogue scanners on the bench are rated for: the smallest
-    rated diameter of those the beam meets before anything with power, as for
-    ``fit_beams_to_scanners`` and ``beam_warnings``. None if there is no such scanner, or the
-    light is object points. The window caps the beam's width there; scripts may set wider."""
+    """The widest beam (mm) the catalogue scanners on the bench pass unclipped at the scan ranges
+    set: the smallest ``passing_beam_mm`` of those the beam meets before anything with power,
+    as for ``fit_beams_to_scanners`` and ``beam_warnings``. None if there is no such scanner, or
+    the light is object points. The window caps the beam's width there; scripts may set wider."""
     if state.has_finite_object:
         return None
+    passing = [passing_mm for _name, passing_mm in _units_before_power(state)]
+    return min(passing) if passing else None
+
+
+def _units_before_power(state: OpticalState) -> list[tuple[str, float]]:
+    """Each catalogue scanner the beam meets before anything with power, as a unit (a whole pair
+    still in one assembly, or one mirror), with its name and ``passing_beam_mm`` at the scan
+    range set on its mirrors."""
     first_power_z = min((element.z for element in state.focusing_elements), default=math.inf)
-    catalogue = scanner_catalogue.load_scanners()
-    rated_mm = [
-        catalogue[mirror.scan.part.part_number].max_beam_diameter_mm
-        for mirror in scanners.scanning_mirrors(state)
-        if mirror.scan is not None
-        and mirror.scan.part is not None
-        and mirror.scan.part.part_number in catalogue
-        and mirror.z < first_power_z
+    units: dict[object, list[PlacedMirror]] = {}
+    for mirror in scanners.scanning_mirrors(state):
+        part = None if mirror.scan is None else mirror.scan.part
+        if part is None or scanner_catalogue.load_scanners().get(part.part_number) is None:
+            continue
+        if mirror.z >= first_power_z:
+            continue
+        whole_pair = mirror.assembly_id is not None and _is_whole_pair(state, mirror)
+        key = (part.part_number, mirror.assembly_id) if whole_pair else id(mirror)
+        units.setdefault(key, []).append(mirror)
+    result = []
+    for mirrors in units.values():
+        scans = [mirror.scan for mirror in mirrors if mirror.scan is not None]
+        part = scans[0].part
+        assert part is not None  # only catalogue mirrors were gathered
+        angles = tuple(scan.max_angle_deg for scan in scans)
+        alone: int | None = None if len(mirrors) > 1 else part.mirror_index
+        entry = scanner_catalogue.find_scanner(part.part_number)
+        if len(mirrors) == 1 and not entry.is_pair:
+            alone = None
+        name = part.part_number if alone is None else mirrors[0].name
+        result.append((name, passing_beam_mm(part.part_number, alone, angles)))
+    return result
+
+
+def _is_whole_pair(state: OpticalState, mirror: PlacedMirror) -> bool:
+    """True if ``mirror`` is a mirror of a catalogue pair whose two mirrors share an assembly."""
+    part = mirror.scan.part if mirror.scan is not None else None
+    if part is None or not scanner_catalogue.find_scanner(part.part_number).is_pair:
+        return False
+    partners = [
+        other
+        for other in state.elements
+        if isinstance(other, PlacedMirror)
+        and other.assembly_id == mirror.assembly_id
+        and other.scan is not None
+        and other.scan.part is not None
+        and other.scan.part.part_number == part.part_number
     ]
-    known_mm = [diameter_mm for diameter_mm in rated_mm if diameter_mm is not None]
-    return min(known_mm) if known_mm else None
+    return len(partners) == 2
+
+
+# Searching for the widest beam that passes: to this precision (mm), from a start well above the
+# largest part's mirrors. Each step is one trace of a few fields (~15 ms).
+PASSING_PRECISION_MM = 0.05
+PASSING_SEARCH_LIMIT_MM = 100.0
+_probing = False  # True while a probe bench is built, so that placing it does not fit its beam
+
+
+@functools.lru_cache(maxsize=256)
+def passing_beam_mm(
+    part_number: str, mirror_index: int | None, max_angles_deg: tuple[float, ...]
+) -> float:
+    """The widest beam (mm, rounded down to 0.1 mm) that a catalogue scanner passes with no ray
+    lost, its mirrors scanning to ``max_angles_deg`` (optical, each side; one per mirror placed).
+
+    Rob (261221): a part's rating must be realistic, for the scan it does, so it is worked out
+    by trace, not taken from the datasheet: the part alone on a bench (a whole pair, or the
+    mirror ``mirror_index`` of a pair alone, or a single), a round beam of one wavelength
+    entering on the axis, every combination of each mirror's ends and centre (a grid of three
+    angles each: a pair's corners are where its second mirror is missed first), traced in 3D
+    rings with the rim. The widest beam whose every ray reaches the image plane is found by
+    bisection. No margin is taken off. 0 if not even the thinnest beam passes.
+
+    Cached: it depends only on the part and the angles.
+    """
+    from raycrafter.core.analysis import trace_ray_bundles  # here: analysis imports this
+
+    global _probing
+    entry = scanner_catalogue.find_scanner(part_number)
+    probe = OpticalState(elements=[], fields=[BeamField(diameter_mm=1.0)], image_z=310.0)
+    _probing = True
+    try:
+        insert_scanner(probe, entry, 30.0, mirror_index=mirror_index)
+    finally:
+        _probing = False
+    for index, angle_deg in zip(range(len(probe.elements)), max_angles_deg, strict=True):
+        scanners.change_scan(probe, index, True, {"max_angle_deg": angle_deg, "angle_count": 3})
+    probe.scan_pattern = ScanPattern.GRID
+    scanners.sync_fields(probe)
+
+    def passes(diameter_mm: float) -> bool:
+        probe.fields = [
+            replace(light, diameter_mm=diameter_mm) if isinstance(light, BeamField) else light
+            for light in probe.fields
+        ]
+        return all(
+            np.isfinite(paths.z[-1]).all() and np.isfinite(paths.y[-1]).all()
+            for paths in trace_ray_bundles(probe, PASSING_RINGS)
+        )
+
+    low_mm, high_mm = 0.0, PASSING_SEARCH_LIMIT_MM
+    if not passes(0.1):
+        return 0.0
+    while high_mm - low_mm > PASSING_PRECISION_MM:
+        middle_mm = 0.5 * (low_mm + high_mm)
+        low_mm, high_mm = (middle_mm, high_mm) if passes(middle_mm) else (low_mm, middle_mm)
+    return math.floor(low_mm * 10.0 + 1e-9) / 10.0
+
+
+PASSING_RINGS = 8  # rings of rays across the beam, the rim among them
 
 
 def entry_of(mirror: PlacedMirror) -> ScannerEntry | None:

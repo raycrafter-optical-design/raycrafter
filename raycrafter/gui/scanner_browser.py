@@ -18,6 +18,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QWidget
 
 from raycrafter import palette
+from raycrafter.core import scanner_parts
+from raycrafter.core.scanners import DEFAULT_SCAN
 from raycrafter.gui.bar_controls import drop_down, group
 from raycrafter.gui.drawer_page import ITEM_ROLE, DrawerPage
 from raycrafter.gui.scanner_picture import ScannerPicture, outline_bounds_mm
@@ -94,7 +96,7 @@ def spec_rows(entry: ScannerEntry, mirror_index: int | None) -> list[tuple[str, 
             per_mirror(lambda m: f"\u00b1{m.max_optical_angle_deg:g}\u00b0 optical"),
         ),
         ("Datasheet", f"{sign}{datasheet['value']:g}\u00b0 {words}"),
-        ("Rated beam", _beam_text(entry)),
+        ("Widest beam", _beam_text(entry, mirror_index)),
         ("Face", per_mirror(lambda m: _face_text(m))),
         ("Thickness", per_mirror(lambda m: f"{m.thickness_mm:g} mm")),
         ("Shaft depth", per_mirror(lambda m: f"{m.pivot_depth_mm:g} mm behind the face")),
@@ -114,11 +116,17 @@ def spec_rows(entry: ScannerEntry, mirror_index: int | None) -> list[tuple[str, 
     return rows
 
 
-def _beam_text(entry: ScannerEntry) -> str:
-    """The beam the maker rates the part for, in mm, or what the catalogue says of it."""
-    if entry.max_beam_diameter_mm is not None:
-        return f"{entry.max_beam_diameter_mm:g} mm"
-    return escape(str(entry.beam_rating["text"]))
+def _beam_text(entry: ScannerEntry, mirror_index: int | None) -> str:
+    """The widest beam the part (or the one mirror) passes unclipped, at the default scan range
+    and at its full range (``scanner_parts.passing_beam_mm``, by trace; Rob 261221)."""
+    shown = entry.mirrors if mirror_index is None else [entry.mirrors[mirror_index]]
+    full_deg = min(mirror.max_optical_angle_deg for mirror in shown)
+    texts = []
+    for each_side_deg in sorted({min(DEFAULT_SCAN.max_angle_deg, full_deg), full_deg}):
+        angles = tuple(min(each_side_deg, mirror.max_optical_angle_deg) for mirror in shown)
+        width_mm = scanner_parts.passing_beam_mm(entry.part_number, mirror_index, angles)
+        texts.append(f"{width_mm:g} mm at \u00b1{each_side_deg:g}\u00b0")
+    return "<br>".join(texts)
 
 
 def _face_text(mirror) -> str:
