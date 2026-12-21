@@ -14,10 +14,10 @@ from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox,
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QStackedWidget,
     QWidget,
 )
@@ -211,13 +211,20 @@ class MirrorSettings(QWidget):
         row.addWidget(group("θ =", self.off_axis_label))
         self.off_axis_direction_box, self.off_axis_angle_box = self._direction_boxes()
         row.addWidget(group("to", self.off_axis_direction_box, self.off_axis_angle_box))
-        self.collimates_box = QCheckBox("Collimates")
-        self.collimates_box.setToolTip("Light from the focus leaves collimated")
-        self.collimates_box.toggled.connect(
-            lambda checked: self.settings_changed.emit({"collimates": checked})
-        )
-        row.addWidget(self.collimates_box)
+        # Which leg holds the parabola's true focus (``PlacedMirror.collimates``). The bench marks
+        # a focal point one RFL either side, so a button that swaps the two, with the focal rays
+        # drawn on the bench, says it better than a check box (#495).
+        self.flip_button = QPushButton("Flip orientation")
+        self.flip_button.setToolTip("Swap the sides of the true focus")
+        self.flip_button.clicked.connect(self._flip_orientation)
+        self._collimates = False
+        row.addWidget(self.flip_button)
         row.addStretch(1)
+
+    def _flip_orientation(self) -> None:
+        """Put the off-axis parabola's true focus on its other leg."""
+        self._collimates = not self._collimates
+        self.settings_changed.emit({"collimates": self._collimates})
 
     def _spin_box(
         self, key: str, limits: tuple[float, float], suffix: str, width_px: int
@@ -288,9 +295,7 @@ class MirrorSettings(QWidget):
             self.face_settings.setCurrentIndex(OFF_AXIS_PAGE)
             self.reflected_label.setText(f"{mirror.focal_length_mm:.4g} mm")
             self.off_axis_label.setText(f"{mirror.off_axis_deg:g}°")
-            self.collimates_box.blockSignals(True)
-            self.collimates_box.setChecked(mirror.collimates)
-            self.collimates_box.blockSignals(False)
+            self._collimates = mirror.collimates
         else:
             self.face_settings.setCurrentIndex(CURVED_PAGE if mirror.is_curved else FOLD_PAGE)
         if mirror.radius_mm is not None:

@@ -135,8 +135,12 @@ def test_a_catalogue_off_axis_parabola_is_shown_read_only_but_turns_and_flips(ap
     settings.off_axis_direction_box.setCurrentIndex(settings.off_axis_direction_box.findData(0.0))
     settings.off_axis_direction_box.activated.emit(settings.off_axis_direction_box.currentIndex())
     assert mirror.turn_deg == 0.0
-    settings.collimates_box.setChecked(True)
-    assert mirror.collimates and mirror.oap_part is not None
+    was_collimating = mirror.collimates
+    settings.flip_button.click()
+    assert mirror.collimates != was_collimating and mirror.oap_part is not None
+    settings.flip_button.click()  # the button reads the mirror as it now is
+    assert mirror.collimates == was_collimating
+    settings.flip_button.click()
     window.recompute_and_redraw()
     outline_z, _ = window.side_view.element_graphics[1].shape.outline.getData()
     expected_z, _ = mirror_outline_mm(mirror)

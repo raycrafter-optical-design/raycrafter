@@ -169,7 +169,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
   light turns, free angle, or a curved mirror's R (+ concave) and K, or a catalogue off-axis parabola's (#481: no
   OAP face is offered; its part number shows in `outline_label`, in the drop-down's slot, its RFL and theta as
-  labels, the diameter box disabled not hidden, and the turn and a "Collimates" check box stay editable); the slot keeps its width, so
+  labels, the diameter box disabled not hidden, and the turn and a "Flip orientation" button, which swaps the side of the true focus (`collimates`, #495), stay editable); the slot keeps its width, so
   the face changes nothing else's place), then, for a flat mirror, the "Scan +-" check box (makes it
   scan, #375) with the range, and the number of "Angles" (`scan_settings.QuickScanBoxes(with_scans_box=True)`;
   the boxes are greyed out while it stands still). The page is at the 1150 px limit (`test_window`'s narrow-bar
