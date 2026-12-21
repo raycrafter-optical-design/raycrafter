@@ -2,9 +2,10 @@
 
 The fill is the beam's width over the face's width across the tilt, in per cent: 100 % is a beam
 as wide as the face. A Gaussian beam's width is its 1/e^2 diameter, so at 100 % its edge is 14 %
-(13.5) as bright as its centre, and the bar says how bright it is there. The picture shows the face as
-the beam sees it at rest, with the beam on it: light that falls beyond the face is lost, and is
-drawn faintly. The numbers are those of ``raycrafter.core.scanners.beam_fill``.
+(13.5) as bright as its centre, and the bar says how bright it is there. Two pictures follow
+the box: the face as the beam sees it at rest, with the beam on it, and beside it the beam's
+profile across the face. Light that falls beyond the face is lost, and is drawn faintly in both.
+The numbers are those of ``raycrafter.core.scanners.beam_fill``.
 
 The group keeps its room while nothing is shown, so that nothing else on the bar moves.
 """
@@ -13,9 +14,10 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QRadialGradient
-from PyQt6.QtWidgets import QLabel, QSizePolicy, QWidget
+from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from raycrafter import palette
 from raycrafter.core.scanners import BeamFill
@@ -23,11 +25,16 @@ from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, group, number_box, page_r
 
 FILL_BOX_WIDTH_PX = 54  # holds "120 %" (the bar's mirror and scanner pages have little room)
 FILL_LIMITS_PERCENT = (5.0, 400.0)
-PICTURE_SIZE_PX = 30
+PICTURE_SIZE_PX = 28
+PROFILE_WIDTH_PX = 22  # the profile beside it: a bell reads well narrower
+PICTURES_GAP_PX = 2  # the two pictures read as one
 PICTURE_MARGIN_PX = 3
 EDGE_LABEL_WIDTH_PX = 62  # holds "edge 14 %" in the bar's serif
 SPILL_ALPHA = 0.28  # how strongly the light beyond the face is drawn
-GRADIENT_STEPS = 8
+PROFILE_REACH = 1.5  # a Gaussian's profile is drawn out to 1.5 of its 1/e^2 widths
+PROFILE_STEPS = 48  # points along the profile's curve
+PROFILE_BASE_PX = 6  # the face's bar, above the picture's foot
+PROFILE_TICK_PX = 2.5  # half the height of the ticks at the face's edges
 
 
 def edge_text(fill: BeamFill | None) -> str:
@@ -38,7 +45,9 @@ def edge_text(fill: BeamFill | None) -> str:
 
 
 class FillPicture(QWidget):
-    """The face as the beam sees it, with the beam on it, drawn small."""
+    """The face as the beam sees it, with the beam on it, drawn small: the beam's brightness
+    worked out at each pixel (a Gaussian's smooth fall from its centre, or a uniform disc),
+    faint where it falls beyond the face."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -59,57 +68,119 @@ class FillPicture(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         centre = QPointF(self.width() / 2.0, self.height() / 2.0)
         beam_mm = fill.fraction * fill.across_mm
-        # The scale puts the larger of the face and the beam's 1/e^2 circle just inside the picture.
+        # The scale puts the larger of the face and the beam's width just inside the picture.
         largest_mm = max(fill.across_mm, fill.along_mm, beam_mm)
         pixels_per_mm = (self.width() / 2.0 - PICTURE_MARGIN_PX) / (largest_mm / 2.0)
         face = QRectF(0.0, 0.0, fill.across_mm * pixels_per_mm, fill.along_mm * pixels_per_mm)
         face.moveCenter(centre)
+        painter.drawImage(
+            QRectF(self.rect()), self._beam_image(fill, beam_mm * pixels_per_mm / 2.0, face)
+        )
         face_path = QPainterPath()
         if fill.rectangular:
             face_path.addRect(face)
         else:
             face_path.addEllipse(face)
-        beam_radius = beam_mm * pixels_per_mm / 2.0
-        self._draw_beam(painter, centre, beam_radius, fill.gaussian, face_path)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(QColor(palette.TEXT), 1.2))
         painter.drawPath(face_path)
-        if fill.gaussian:  # the 1/e^2 circle: the width the box gives
-            pen = QPen(QColor(palette.TEXT_SECONDARY), 0.8, Qt.PenStyle.DashLine)
-            painter.setPen(pen)
-            painter.drawEllipse(centre, beam_radius, beam_radius)
 
-    @staticmethod
-    def _draw_beam(
-        painter: QPainter, centre: QPointF, radius: float, gaussian: bool, face: QPainterPath
-    ) -> None:
-        """The beam in the ray colour: faint everywhere, strong where the face is."""
-        ray = QColor(palette.RAY)
-        # A Gaussian beam is drawn out to 1.5 of its 1/e^2 radii (as the scanner's rays go).
-        reach = radius * (1.5 if gaussian else 1.0)
-        if gaussian:
-            gradient = QRadialGradient(centre, reach)
-            for step in range(GRADIENT_STEPS + 1):
-                position = step / GRADIENT_STEPS
-                brightness = math.exp(-2.0 * (position * 1.5) ** 2)
-                colour = QColor(ray)
-                colour.setAlphaF(brightness)
-                gradient.setColorAt(position, colour)
-            brush = QBrush(gradient)
+    def _beam_image(self, fill: BeamFill, radius_px: float, face: QRectF) -> QImage:
+        """The beam in the ray colour, its opacity the beam's brightness at each pixel (at the
+        screen's own resolution), times ``SPILL_ALPHA`` beyond the face."""
+        ratio = self.devicePixelRatioF()
+        size = round(self.width() * ratio)
+        # Pixel centres, in the widget's own (logical) pixels.
+        y_px, x_px = (np.mgrid[0:size, 0:size] + 0.5) / ratio
+        centre = self.width() / 2.0
+        radius_squared = (x_px - centre) ** 2 + (y_px - centre) ** 2
+        if fill.gaussian:  # the 1/e^2 radius is the fill's width
+            brightness = np.exp(-2.0 * radius_squared / max(radius_px, 1e-9) ** 2)
+        else:  # a uniform disc, its edge softened over a pixel
+            brightness = np.clip(radius_px - np.sqrt(radius_squared) + 0.5, 0.0, 1.0)
+        across = (x_px - face.center().x()) / (face.width() / 2.0)
+        along = (y_px - face.center().y()) / (face.height() / 2.0)
+        if fill.rectangular:
+            on_face = (np.abs(across) <= 1.0) & (np.abs(along) <= 1.0)
         else:
-            brush = QBrush(ray)
-        beam = QPainterPath()
-        beam.addEllipse(centre, reach, reach)
+            on_face = across**2 + along**2 <= 1.0
+        return ray_image(brightness * np.where(on_face, 1.0, SPILL_ALPHA))
+
+
+class ProfilePicture(QWidget):
+    """The beam's brightness across the face, beside ``FillPicture``: its profile (a bell for a
+    Gaussian beam, a step for a uniform one) standing on a bar as wide as the face, the part
+    that falls beyond the face's edges drawn faintly. It shows how much of the beam is lost."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fill: BeamFill | None = None
+        self.setFixedSize(PROFILE_WIDTH_PX, PICTURE_SIZE_PX)
+
+    def show_fill(self, fill: BeamFill | None) -> None:
+        """Draw this fill (None: nothing)."""
+        self.fill = fill
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        """Draw the profile, faint everywhere and strong over the face, then the face's bar."""
+        fill = self.fill
+        if fill is None:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        beam_mm = fill.fraction * fill.across_mm
+        # A Gaussian beam is drawn out to 1.5 of its 1/e^2 radii (as the scanner's rays go).
+        reach_mm = beam_mm * (PROFILE_REACH if fill.gaussian else 1.0)
+        pixels_per_mm = (self.width() - 2.0 * PICTURE_MARGIN_PX) / max(fill.across_mm, reach_mm)
+        middle = self.width() / 2.0
+        base = self.height() - PROFILE_BASE_PX
+        height = base - PICTURE_MARGIN_PX
+        radius_px = beam_mm * pixels_per_mm / 2.0
+        half_face = fill.across_mm * pixels_per_mm / 2.0
+
+        def brightness(x: float) -> float:
+            if fill.gaussian:
+                return math.exp(-2.0 * ((x - middle) / radius_px) ** 2)
+            return 1.0 if abs(x - middle) <= radius_px else 0.0
+
+        def profile(left: float, right: float) -> QPainterPath:
+            path = QPainterPath(QPointF(left, base))
+            for step in range(PROFILE_STEPS + 1):
+                x = left + (right - left) * step / PROFILE_STEPS
+                path.lineTo(x, base - height * brightness(x))
+            path.lineTo(right, base)
+            path.closeSubpath()
+            return path
+
+        reach_px = reach_mm * pixels_per_mm / 2.0
+        ray = QColor(palette.RAY)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.save()
-        painter.setOpacity(SPILL_ALPHA)  # all of it, faintly: what falls off the face
-        painter.setBrush(brush)
-        painter.drawPath(beam)
-        painter.restore()
-        painter.setClipPath(face)  # then on the face, as strong as it is
-        painter.setBrush(brush)
-        painter.drawPath(beam)
-        painter.setClipping(False)
+        faint = QColor(ray)
+        faint.setAlphaF(SPILL_ALPHA)
+        painter.setBrush(faint)
+        painter.drawPath(profile(middle - reach_px, middle + reach_px))
+        painter.setBrush(ray)
+        painter.drawPath(
+            profile(middle - min(half_face, reach_px), middle + min(half_face, reach_px))
+        )
+        painter.setPen(QPen(QColor(palette.TEXT), 1.2))
+        painter.drawLine(QPointF(middle - half_face, base), QPointF(middle + half_face, base))
+        for edge in (middle - half_face, middle + half_face):  # the face's edges
+            painter.drawLine(
+                QPointF(edge, base - PROFILE_TICK_PX), QPointF(edge, base + PROFILE_TICK_PX)
+            )
+
+
+def ray_image(opacity: np.ndarray) -> QImage:
+    """A square image in the ray colour with this opacity (0 to 1) at each pixel."""
+    size = opacity.shape[0]
+    ray = QColor(palette.RAY)
+    rgba = np.empty((size, size, 4), dtype=np.uint8)
+    rgba[..., 0], rgba[..., 1], rgba[..., 2] = ray.red(), ray.green(), ray.blue()
+    rgba[..., 3] = np.clip(255.0 * opacity, 0.0, 255.0).astype(np.uint8)
+    # copy(): the image must own its pixels, not borrow the array's.
+    return QImage(rgba.data, size, size, 4 * size, QImage.Format.Format_RGBA8888).copy()
 
 
 class ScannerFillControls(QWidget):
@@ -132,11 +203,18 @@ class ScannerFillControls(QWidget):
             lambda percent: self.fill_changed.emit(float(percent) / 100.0)
         )
         self.picture = FillPicture()
+        self.profile = ProfilePicture()
+        pictures = QWidget()  # side by side, close together
+        pictures_row = QHBoxLayout(pictures)
+        pictures_row.setContentsMargins(0, 0, 0, 0)
+        pictures_row.setSpacing(PICTURES_GAP_PX)
+        pictures_row.addWidget(self.picture)
+        pictures_row.addWidget(self.profile)
         self.edge_label = QLabel()
         self.edge_label.setFixedSize(EDGE_LABEL_WIDTH_PX, BOX_HEIGHT_PX)
         self.edge_label.setToolTip("Brightness at the scanner's edge")
         self.edge_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        layout.addWidget(group("Fill", self.fill_box, self.picture, self.edge_label))
+        layout.addWidget(group("Fill", self.fill_box, pictures, self.edge_label))
         # Its size is fixed, and kept while nothing is shown: nothing else on the bar moves.
         self.setFixedSize(self.layout().sizeHint())
         policy = self.sizePolicy()
@@ -155,3 +233,4 @@ class ScannerFillControls(QWidget):
         self.fill_box.blockSignals(False)
         self.edge_label.setText(edge_text(fill))
         self.picture.show_fill(fill)
+        self.profile.show_fill(fill)

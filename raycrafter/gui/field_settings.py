@@ -184,7 +184,7 @@ class FieldSettings(QWidget):
         self.wavelength_box.setToolTip("Wavelength")
         leave_undo_keys_to_window(self.wavelength_box)
         self.wavelength_box.valueChanged.connect(self.set_wavelength)
-        scanning_row.addWidget(group("wavelength =", self.wavelength_box))
+        scanning_row.addWidget(group("λ =", self.wavelength_box))
         scanning_row.addStretch(1)
         self.beam_slot.addWidget(free_page)
         self.beam_slot.addWidget(scanning_page)
