@@ -1106,10 +1106,11 @@ def power_curves(result: BackApertureResult) -> list[tuple[str, np.ndarray, str,
     curves = []
     from_mirror = result.mirror_share
     if from_mirror.size:
-        curves.append(("off the mirror", 100.0 * from_mirror, palette.MIRROR, True))
+        curves.append((result.mirror_name, 100.0 * from_mirror, palette.MIRROR, True))
     if result.scan_footprints:
         there = "reaching" if result.radius_mm is None else "inside"
-        inside = result.share_inside * (from_mirror if from_mirror.size else 1.0)
+        launched = result.share_of_launched
+        inside = result.share_inside * (launched if launched.size else 1.0)
         name = f"{there} the back aperture"
         curves.append((name, 100.0 * inside, palette.BACK_APERTURE, False))
     return curves

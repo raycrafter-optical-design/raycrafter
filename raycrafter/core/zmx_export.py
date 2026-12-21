@@ -659,8 +659,9 @@ SCANNER_PUPIL_OVER_BEAM = scanners.GAUSSIAN_CUTOFF_RADII
 
 
 def shaped_by_scanner(state: OpticalState) -> bool:
-    """Whether the first scanner's face shapes the selected beam (``scanners.face_window``)."""
-    return scanners.face_window(state, state.selected_field) is not None
+    """Whether the scanners set the selected beam's launch (``scanners.launch_window``): rays to
+    the first face or to 1.5 of the 1/e^2 radii, the faces clipping the rest."""
+    return scanners.launch_window(state, state.selected_field) is not None
 
 
 def beam_width_mm(state: OpticalState) -> float:

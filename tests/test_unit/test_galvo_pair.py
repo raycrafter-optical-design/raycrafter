@@ -144,7 +144,8 @@ def test_the_light_that_fills_the_x_mirror_lands_on_the_y_mirror_at_every_scan_a
 @pytest.mark.parametrize("inputs", DESIGNS)
 def test_a_beam_that_fills_the_x_mirror_stays_on_the_y_mirror_as_built(inputs):
     """The whole beam, not only its edge: a dense grid of rays over a beam as wide as the x
-    mirror. The turned x mirror cuts it at some angles; the y mirror as built (rounded up)
+    mirror. The turned x mirror cuts it at some angles (before launch: the rays start across
+    its face as the beam sees it, ``scanners.face_window``); the y mirror as built (rounded up)
     loses none of what is left, and the clipping check names only the x mirror."""
     model = model_with_pair(**inputs)
     state = filling_beam(model)
@@ -154,7 +155,9 @@ def test_a_beam_that_fills_the_x_mirror_stays_on_the_y_mirror_as_built(inputs):
     lost_at_x, lost_at_y = rays_lost_at(
         state, [(pupil_x[inside], pupil_y[inside])] * len(state.fields)
     )
-    assert lost_at_x > 0 and lost_at_y == 0
+    windows = [scanners.face_window(state, light) for light in state.fields]
+    assert any(window is not None and min(window) < 1.0 for window in windows)  # x cuts it
+    assert lost_at_x == 0 and lost_at_y == 0  # nothing more is lost in the trace
     assert warnings_of(state) == ["x mirror clips the beam"]
 
 

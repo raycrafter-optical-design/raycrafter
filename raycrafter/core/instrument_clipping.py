@@ -12,6 +12,10 @@ those rays that is first lost there. Each element that loses any gives a warning
 A kind is checked only if it names its elements (``InstrumentKind.element_roles``): an element
 that is meant to block light (the shadow of a telescope's diagonal) is not a fault.
 
+A beam on a scanner is launched across the first scanner's face (``scanners.face_window``), so
+the rim rays the face cuts off are never traced: they are counted here as lost at that scanner
+(``_cut_by_first_face``), as if they had been traced to it.
+
 Rays lost in front of the instrument are not counted. A design that cannot be traced gives no
 warning (its trouble is shown elsewhere). It has no Qt code.
 """
@@ -20,6 +24,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.core import scanners
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -27,7 +32,7 @@ from raycrafter.core.ray_launch import (
     launch_fields_reporting,
     trace_rays,
 )
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import BeamField, BeamProfile, OpticalState
 
 RIM_RAY_COUNT = 24  # around the rim of each field's pupil
 # Just inside the rim: a beam exactly as wide as a mirror should pass it, not be called
@@ -58,13 +63,16 @@ def clipping_results(
         return []
     first_surface = state.surface_range(indices[0])[0]
     reaching = alive[first_surface - 1] if first_surface > 0 else alive[0]
-    reaching_count = int(reaching.sum())
+    mirrors = scanners.scanning_mirrors(state)
+    first_scanner = state.elements.index(mirrors[0]) if mirrors else None
+    cut = _cut_by_first_face(state) if first_scanner in indices else 0
+    reaching_count = int(reaching.sum()) + cut
     if reaching_count == 0:
         return []
     warnings = []
     for role, index in zip(kind.element_roles, indices):
         first, last = state.surface_range(index)
-        lost = 0
+        lost = cut if index == first_scanner else 0
         for surface in range(first, last + 1):
             lost += int((alive[surface - 1] & ~alive[surface]).sum())
         if lost:
@@ -79,6 +87,28 @@ def clipping_results(
                 )
             )
     return warnings
+
+
+def _cut_by_first_face(state: OpticalState) -> int:
+    """How many of the fields' rim rays (``RIM_RAY_COUNT`` each, at ``RIM_FRACTION`` of the
+    beam's reach: its edge, or 1.5 of a Gaussian's 1/e^2 radii) fall outside the first scanner's
+    face as each beam sees it, and so are not launched (``scanners.face_window``)."""
+    angles = np.linspace(0.0, 2.0 * np.pi, RIM_RAY_COUNT, endpoint=False)
+    reach = scanners.GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
+    cut = 0
+    for light in state.fields:
+        face = scanners.face_seen(state, light)
+        if face is None or not isinstance(light, BeamField):
+            continue
+        radius_mm = 0.5 * light.diameter_mm * reach * RIM_FRACTION
+        across = radius_mm * np.cos(angles) / face.half_across_mm
+        along = radius_mm * np.sin(angles) / max(face.half_along_mm, 1e-12)
+        if face.rectangular:
+            outside = (np.abs(across) > 1.0) | (np.abs(along) > 1.0)
+        else:
+            outside = across**2 + along**2 > 1.0
+        cut += int(outside.sum())
+    return cut
 
 
 def _rays_alive(state: OpticalState) -> np.ndarray | None:

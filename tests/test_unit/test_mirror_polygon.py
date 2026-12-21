@@ -113,9 +113,12 @@ def trace_aimed(mirror, targets_uv, angle_deg):
     # The beam is collimated along +z, so a ray meets the face at the point's x and y.
     beam = BeamField(diameter_mm=BEAM_DIAMETER_MM, scan_angles_deg=(angle_deg,))
     radius = 0.5 * BEAM_DIAMETER_MM
-    rays = join_rays(
-        launch_fields(state, [beam], optic, points[:, 0] / radius, points[:, 1] / radius)
-    )
+    # The launch reads the pupil through the scanners' window (``scanners.windowed_pupil``, a
+    # linear map): undo it, so that each ray starts where it is aimed.
+    columns = scanners.windowed_pupil(state, beam, np.array([1.0, 0.0]), np.array([0.0, 1.0]))
+    window = np.array(columns)  # window @ pupil = where a pupil point starts, in beam radii
+    pupil = np.linalg.solve(window, (points[:, :2] / radius).T)
+    rays = join_rays(launch_fields(state, [beam], optic, pupil[0], pupil[1]))
     start = np.column_stack([np.array(getattr(rays, name), dtype=float) for name in "xyz"])
     heading = np.column_stack([np.array(getattr(rays, name), dtype=float) for name in "LMN"])
     trace_rays(optic, rays)
