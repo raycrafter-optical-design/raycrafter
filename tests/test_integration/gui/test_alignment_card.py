@@ -1,6 +1,7 @@
 """GUI tests: the "Card" tab (#448), the light on an alignment card at a chosen plane."""
 
 import dataclasses
+import re
 
 import pytest
 
@@ -9,7 +10,7 @@ from raycrafter.core.alignment_card import EVALUATION_PLANE
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
 from raycrafter.core.model import OpticalModel
-from raycrafter.gui.alignment_card_panel import diameter_text, ring_labels
+from raycrafter.gui.alignment_card_panel import diameter_text, length_text, ring_labels
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.main_window import MainWindow
 
@@ -49,7 +50,7 @@ def test_the_card_is_beside_the_footprints_and_shows_the_beam(window):
     assert result.plane.key == IMAGE_PLANE
     assert result.lights and not result.unavailable_reason
     assert panel.property("headingValue") == diameter_text(result)
-    assert panel.property("headingValue").startswith("D4σ ⌀")
+    assert re.fullmatch(r"beam ⌀ \d+\.\d mm", panel.property("headingValue"))
 
 
 def test_the_card_is_offered_for_a_focusing_design_too(application):
@@ -123,3 +124,19 @@ def test_there_is_no_card_with_a_tissue_phantom(window, application):
 
 def test_the_rings_are_every_5_mm_across_up_to_25_mm():
     assert ring_labels() == ["5", "10", "15", "20", "25"]
+
+
+@pytest.mark.parametrize(
+    ("length_mm", "text"),
+    [
+        (12.04, "12.0 mm"),
+        (1.0, "1.0 mm"),
+        (0.99996, "1.0 mm"),  # rounds to 1000.0 µm: given in mm
+        (0.1573, "157.3 µm"),
+        (0.00104, "1.0 µm"),
+        (0.00094, "<1 µm"),
+        (1.57e-7, "<1 µm"),  # a perfect focus: no silly digits
+    ],
+)
+def test_beam_widths_are_given_to_a_tenth_and_not_below_a_micron(length_mm, text):
+    assert length_text(length_mm) == text

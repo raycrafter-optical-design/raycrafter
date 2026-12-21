@@ -7,7 +7,8 @@ drop-down above it (``core.alignment_card.card_planes``: the image plane, the ev
 while it is separate, or any surface), and follows it as it is dragged. The card has a fixed
 size, as a real one does: its rings are 5 to 25 mm across, every 5 mm
 (``core.alignment_card.RING_DIAMETERS_MM``), labelled with their diameters in mm, and the
-card's print is drawn once. The heading gives the selected field's D4-sigma diameter.
+card's print is drawn once. The heading gives the selected field's beam diameter
+(D4-sigma, ``diameter_text``).
 
 ``AlignmentCardPanel.refresh`` computes ``core.alignment_card`` on the model and draws it. The
 main window calls it on every change while the tab is in front, with fewer rays while
@@ -59,15 +60,27 @@ def ring_labels() -> list[str]:
     return [f"{diameter_mm:g}" for diameter_mm in RING_DIAMETERS_MM]
 
 
+def length_text(length_mm: float) -> str:
+    """A beam width for the heading, to 0.1 of its unit: in mm from 1 mm, in µm below, and
+    "<1 µm" below 1 µm, where a geometric width means nothing (diffraction makes it larger)."""
+    length_um = 1000.0 * length_mm
+    if round(length_um, 1) < 1.0:
+        return "<1 µm"
+    if round(length_um, 1) < 1000.0:
+        return f"{length_um:.1f} µm"
+    return f"{length_mm:.1f} mm"
+
+
 def diameter_text(result: AlignmentCardResult) -> str:
-    """The heading's readout: the selected field's D4-sigma diameter, "" with no light."""
+    """The heading's readout: the selected field's beam diameter (D4-sigma, the user docs
+    explain it), "beam ⌀ 12.0 mm", or across x and y where they differ by more than 1 %;
+    "" with no light."""
     x_mm, y_mm = result.diameter_x_mm, result.diameter_y_mm
     if not (math.isfinite(x_mm) and math.isfinite(y_mm)):
         return ""
-    unit, scale = ("µm", 1000.0) if max(x_mm, y_mm) < 1.0 else ("mm", 1.0)
     if abs(x_mm - y_mm) <= 0.01 * max(x_mm, y_mm):
-        return f"D4σ ⌀ {x_mm * scale:.3g} {unit}"
-    return f"D4σ {x_mm * scale:.3g} × {y_mm * scale:.3g} {unit}"
+        return f"beam ⌀ {length_text(max(x_mm, y_mm))}"
+    return f"beam {length_text(x_mm)} × {length_text(y_mm)}"
 
 
 def glowing_picture(result: AlignmentCardResult) -> np.ndarray:
