@@ -28,6 +28,12 @@ While there is a scanner the fields are made here (``make_scan_fields``):
   always there.
 - The fields are every position at every scan point at every wavelength, in that order.
 
+**One wavelength** (Rob, 261220): scanning with several wavelengths at once is confusing, so
+with scanners on the bench the fields have exactly one (``keep_first_wavelength``, run by
+``sync_fields``: placing a scanner or making a mirror scan keeps the first wavelength;
+``check_one_wavelength`` refuses a second). The wavelength itself is changed as ever
+(``fields.set_field_value``, which changes it in every field).
+
 They are made again whenever a scanner, the pattern or the scanners on the bench change
 (``sync_fields``), so a field's scan angles are never typed. A value of a position (its
 diameter, angle, offset, ...) is changed in all its fields at once (``fields_sharing``); fields
@@ -82,7 +88,10 @@ MAX_ANGLE_COUNT = 11
 MAX_FIELD_COUNT = 100
 SCAN_ANGLE_RANGE_DEG = (0.0, 45.0)  # the optical angle each way
 PIVOT_DEPTH_RANGE_MM = (0.0, 50.0)
-DEFAULT_SCAN = MirrorScan(max_angle_deg=5.0, angle_count=3, pivot_depth_mm=0.0)
+# A plain scanning mirror (not a catalogue part) is for trying ideas, not for building: it turns
+# about a shaft 0.5 mm behind its face, with no control for it in the window (Rob, 261221).
+PLAIN_PIVOT_DEPTH_MM = 0.5
+DEFAULT_SCAN = MirrorScan(max_angle_deg=5.0, angle_count=3, pivot_depth_mm=PLAIN_PIVOT_DEPTH_MM)
 SCAN_SETTING_NAMES = ("max_angle_deg", "angle_count", "pivot_depth_mm")
 ANGLE_DECIMALS = 9  # scan angles are rounded to this, so that 0 is exactly 0
 
@@ -164,7 +173,7 @@ def scan_field_count(state: OpticalState) -> int:
     for light in state.fields:
         if _position(light) not in positions:
             positions.append(_position(light))
-    return len(positions) * len(scan_points(state)) * len(_wavelengths(state.fields))
+    return len(positions) * len(scan_points(state))  # one wavelength (``keep_first_wavelength``)
 
 
 def check_field_count(state: OpticalState) -> None:
@@ -174,8 +183,8 @@ def check_field_count(state: OpticalState) -> None:
     count = scan_field_count(state)
     if count > MAX_FIELD_COUNT:
         raise ValueError(
-            f"The scan would make {count} fields (positions x scan points x wavelengths); "
-            f"at most {MAX_FIELD_COUNT}: use fewer angles or wavelengths"
+            f"The scan would make {count} fields (positions x scan points); "
+            f"at most {MAX_FIELD_COUNT}: use fewer angles"
         )
 
 
@@ -206,6 +215,42 @@ def make_scan_fields(state: OpticalState) -> list[AnyField]:
     return made
 
 
+def start_scanning_cheaply(state: OpticalState, had_scanners: bool) -> None:
+    """When the bench goes from no scanners to having some, choose the cheapest scan pattern,
+    ``ScanPattern.LINES_AND_CORNERS`` (Rob, 261220); the user may choose another afterwards."""
+    if has_scanners(state) and not had_scanners:
+        state.scan_pattern = ScanPattern.LINES_AND_CORNERS
+
+
+def keep_first_wavelength(state: OpticalState) -> None:
+    """Drop the fields of every wavelength but the first (in order of appearance) while scanners
+    are on the bench (module docstring: "One wavelength"). The selected field stays selected if
+    it is kept, else the first is."""
+    from raycrafter.core import fields  # here: fields imports this module
+
+    if not has_scanners(state):
+        return
+    first = _wavelengths(state.fields)[0]
+    if all(light.wavelength_nm == first for light in state.fields):
+        return
+    selected = state.selected_field
+    sources = [number for number, light in enumerate(state.fields) if light.wavelength_nm == first]
+    fields.rearrange_set_aside(state, sources)
+    state.fields = [state.fields[number] for number in sources]
+    kept = [light is selected for light in state.fields]
+    state.selected_field_index = kept.index(True) if True in kept else 0
+
+
+def check_one_wavelength(wavelengths_nm: list[float]) -> None:
+    """ValueError if more than one wavelength is asked for while there are scanners (the caller
+    checks that there are)."""
+    if len(wavelengths_nm) > 1:
+        raise ValueError(
+            "With scanning mirrors on the bench the light has one wavelength: change it, "
+            "or take the scanners away to use several"
+        )
+
+
 def sync_fields(state: OpticalState) -> None:
     """Make the fields those of the scanners on the bench now, if they are not (module
     docstring). Fields with angles of scanners no longer there lose them; with no scanner
@@ -216,6 +261,7 @@ def sync_fields(state: OpticalState) -> None:
     from raycrafter.core import scanner_parts  # here: scanner_parts imports this module
 
     scanner_parts.resync_parts(state)
+    keep_first_wavelength(state)
     has_angles = any(light.scan_angles_deg for light in state.fields)
     if not has_scanners(state) and not has_angles:
         return
@@ -399,11 +445,14 @@ def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -
         if scan.part != mirror.scan.part:
             raise ValueError(f"{mirror.name}'s catalogue part cannot be changed")
     old_scan = mirror.scan
+    had_scanners, old_pattern = has_scanners(state), state.scan_pattern
     mirror.scan = scan
+    start_scanning_cheaply(state, had_scanners)
     try:
         check_field_count(state)
     except ValueError:
         mirror.scan = old_scan
+        state.scan_pattern = old_pattern
         raise
     sync_fields(state)
 

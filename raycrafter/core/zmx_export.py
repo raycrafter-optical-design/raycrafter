@@ -106,8 +106,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
 
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
-    that cannot be written (a mirror turning the light in a direction other than up, down,
-    towards or away, a mirror in a medium, a black box, a datasheet objective, or a cylindrical
+    that cannot be written (a mirror turning the light in a direction other than +x, -x, +y
+    or -y, a mirror in a medium, a black box, a datasheet objective, or a cylindrical
     or rectangular lens turned other than by 0 or 90 degrees) raises
     ``ValueError``, and no file is written.
 

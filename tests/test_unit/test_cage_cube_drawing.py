@@ -127,8 +127,8 @@ def test_the_summary_says_what_it_holds_and_where_the_light_goes():
     def summary(**inputs):
         return cage_cubes.summary(cage_cubes.KIND.checked_inputs(inputs))
 
-    assert summary(part="DFM1/M", insert=MIRROR) == "mirror, turns the light up"
-    assert summary(part="DFM1/M", insert=MIRROR, roll="270") == "mirror, turns the light down"
+    assert summary(part="DFM1/M", insert=MIRROR) == "mirror, turns the light to +y"
+    assert summary(part="DFM1/M", insert=MIRROR, roll="270") == "mirror, turns the light to -y"
     assert summary(part="C4W", insert=NOTHING) == "empty"
     assert summary(part="DFM2", insert=DICHROIC_PASSES, dichroic_thickness_mm=2.0) == (
         "2 mm dichroic, light passes"
@@ -161,7 +161,7 @@ def test_the_report_has_one_row_and_one_cut_for_a_cube():
     model = bench_with_a_fold_cube()
     table = report_linked.parts_table_html(model.state)
     assert table.count('class="part-row"') == 2  # the lens and the cube
-    assert "mirror, turns the light up" in table
+    assert "mirror, turns the light to +y" in table
     figure = ray_diagram_figures.draw_ray_diagram(model.state, model.trace_fast())
     engraving = [line for line in figure.axes[0].lines if line.get_zorder() == 2.65]
     assert len(engraving) > 10  # wavy lines across the cut metal, clipped to it

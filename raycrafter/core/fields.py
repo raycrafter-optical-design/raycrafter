@@ -469,6 +469,8 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
         raise ValueError("A wavelength must be a positive number of nanometres")
     if len(set(wavelengths)) != len(wavelengths):
         raise ValueError("A wavelength is given more than once")
+    if scanners.has_scanners(state):
+        scanners.check_one_wavelength(wavelengths)
     check_black_box_wavelengths(state.lenses, wavelengths)
     old_fields, old_selected = state.fields, state.selected_field_index
     old_set_aside = state.set_aside_fields

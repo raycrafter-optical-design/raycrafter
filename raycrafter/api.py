@@ -206,7 +206,7 @@ class ElementInfo:
         turns by 180 minus twice this).
     turn_deg : float or None
         Of a mirror: the direction the light turns towards, seen along the light in front of
-        the mirror: 0 is +x, 90 is up (+y), 180 is -x, 270 is down.
+        the mirror: 0 is +x, 90 is +y, 180 is -x, 270 is -y.
     shape : str or None
         Of a mirror or an obstruction: "round", "ellipse" or "rectangle".
     diameter_mm, width_mm, length_mm : float or None

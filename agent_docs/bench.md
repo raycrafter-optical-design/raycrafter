@@ -492,6 +492,13 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   or add mirrors must reach `sync_fields`.
   A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
   distance between the face points). Splitting a pair's assembly keeps the tags and names.
+  **One wavelength, cheapest pattern, rated beam** (Rob 261220): with scanners the fields have one
+  wavelength (`scanners.keep_first_wavelength`, run by `sync_fields`: a new scanner keeps the first;
+  `fields.set_wavelengths` refuses several, `scanners.check_one_wavelength`; `switch_light_to_beams` ends with
+  one); when the bench goes from no scanners to some, `scanners.start_scanning_cheaply` (placement and
+  `set_scan`) sets `ScanPattern.LINES_AND_CORNERS`, also `OpticalState`'s default and a file's missing key;
+  `scanner_parts.rated_beam_mm(state)` is the smallest rating of the catalogue scanners the beam meets before
+  any power (also what `fit_beams_to_scanners` uses); the window caps the width there.
   **The fast axis** (Rob 261220): fast/slow is not a per-mirror property (only inside a close-coupled pair
   is it meaningful, and there the first, smaller mirror is fast). The design has one fast axis, the
   scanner sweeps and "against scan angle" plots turn: `OS.fast_scanner_id` (an `element_id`, None =

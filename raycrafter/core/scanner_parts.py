@@ -253,7 +253,8 @@ def light_is_beams(state: OpticalState) -> bool:
 def switch_light_to_beams(state: OpticalState) -> None:
     """Make the light beams that scanners can take (#487): take away a tissue phantom and a
     light guide, make object points beams, and make each beam enter straight and centred (the
-    scanners set its angle and offset), one beam for each width and wavelength. Nothing changes
+    scanners set its angle and offset), one beam for each width, all of the first wavelength
+    (scanning has one wavelength, ``scanners.keep_first_wavelength``). Nothing changes
     if the light is beams already.
 
     Rob (261220): the window does this without asking on an empty bench, and asks first on one
@@ -265,8 +266,11 @@ def switch_light_to_beams(state: OpticalState) -> None:
         phantom_settings.clear_tissue_phantom(state)
     fields.set_finite_object(state, False)  # also takes the light guide away
     straight: list[AnyField] = []
+    first_wavelength_nm = state.fields[0].wavelength_nm
     for light in state.fields:
         assert isinstance(light, BeamField)
+        if light.wavelength_nm != first_wavelength_nm:
+            continue
         light = replace(light, angle_deg=0.0, angle_x_deg=0.0, offset_mm=0.0, offset_x_mm=0.0)
         if light not in straight:
             straight.append(light)
@@ -439,6 +443,22 @@ def fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -
         for element in new_elements
     ):
         return
+    rated_mm = rated_beam_mm(state)
+    if rated_mm is None:
+        return
+    state.fields = [
+        replace(light, diameter_mm=rated_mm) if isinstance(light, BeamField) else light
+        for light in state.fields
+    ]
+
+
+def rated_beam_mm(state: OpticalState) -> float | None:
+    """The widest beam (mm) the catalogue scanners on the bench are rated for: the smallest
+    rated diameter of those the beam meets before anything with power, as for
+    ``fit_beams_to_scanners`` and ``beam_warnings``. None if there is no such scanner, or the
+    light is object points. The window caps the beam's width there; scripts may set wider."""
+    if state.has_finite_object:
+        return None
     first_power_z = min((element.z for element in state.focusing_elements), default=math.inf)
     catalogue = scanner_catalogue.load_scanners()
     rated_mm = [
@@ -450,12 +470,7 @@ def fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -
         and mirror.z < first_power_z
     ]
     known_mm = [diameter_mm for diameter_mm in rated_mm if diameter_mm is not None]
-    if not known_mm:
-        return
-    state.fields = [
-        replace(light, diameter_mm=min(known_mm)) if isinstance(light, BeamField) else light
-        for light in state.fields
-    ]
+    return min(known_mm) if known_mm else None
 
 
 def entry_of(mirror: PlacedMirror) -> ScannerEntry | None:

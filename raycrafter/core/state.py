@@ -1568,7 +1568,7 @@ class OpticalState:
     source_medium_before_phantom: str | None = None
     source_gap_tissue: str | None = None
     light_guide: LightGuide | None = None
-    scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE
+    scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS  # the cheapest (Rob, 261220)
     fast_scanner_id: str | None = None
     instruments: dict[int, Instrument] = field(default_factory=dict)
 
@@ -1905,7 +1905,7 @@ def state_from_dict(data: dict) -> OpticalState:
             "imported_from": imported_from,
             "colour_rule": ColourRule(data["colour_rule"]),
             "tolerances": tolerance_set_from_dict(data["tolerances"]),
-            "scan_pattern": ScanPattern(data.get("scan_pattern", ScanPattern.LINES_AND_OUTLINE)),
+            "scan_pattern": ScanPattern(data.get("scan_pattern", ScanPattern.LINES_AND_CORNERS)),
             # JSON turns the assembly ids into text, as for the names.
             "instruments": {
                 int(key): Instrument(**recipe)

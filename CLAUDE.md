@@ -143,6 +143,15 @@ raycrafter/
 - Before committing, run `uv run pre-commit run --all-files`. Then run the tests for the
   modules you changed (and the topics that use them), not the whole suite. Name in the commit
   message which tests were run.
+- **Sub-agents run only the tests for the files they touched**, never the whole suite (a full
+  run takes about a quarter of an hour, and a sub-agent tends to repeat it). The session that
+  delegated the work runs the whole suite once, before committing it.
+- **Delegate large jobs, do small ones yourself** (a soft rule, judged case by case). A
+  sub-agent starts with no context: it reads the docs and the code, and its work must be briefed
+  and reviewed. That pays off for a large, self-contained job (measuring a batch of parts,
+  building a new panel). A small change (a label, moving a control, a few lines in code already
+  read) is usually cheaper and faster done directly. Start a separate sub-agent for a new request
+  rather than adding it to one that is running.
 - **Check at merge time.** When a feature is finished and about to go onto `dev`, the session
   that built it re-reads its own diff for slips while its context is still loaded: a stale doc,
   a missing test, an unhandled case (a medium, a finite object, a mirror, no light). This is a
