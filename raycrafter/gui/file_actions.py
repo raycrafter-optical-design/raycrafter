@@ -122,7 +122,7 @@ class FileActions:
         file_menu.addSeparator()
         add_action("Import ZMX...", self.import_zmx)
         self.reimport_zmx_action = add_action("Re-import Original ZMX...", self.reimport_zmx)
-        add_action("Insert from File...", self.insert_from_file)
+        add_action("Insert custom optics...", self.insert_from_file)
         export_menu = file_menu.addMenu("Export")
         for text, slot in (
             ("Export ZMX...", self.export_zmx),
@@ -403,10 +403,10 @@ class FileActions:
         self._show_status(f"Imported {file_path}")
 
     def insert_from_file(self) -> None:
-        """File > Insert from File: the lenses of a ZMX or Optiland JSON file follow the
+        """File > Insert custom optics: the lenses of a ZMX or Optiland JSON file follow the
         pointer, and a click adds them to the design."""
         file_path, _selected_filter = QFileDialog.getOpenFileName(
-            self.window, "Insert lenses from file", self._start_folder(), INSERT_FILTER
+            self.window, "Insert custom optics", self._start_folder(), INSERT_FILTER
         )
         if not file_path:
             return  # dialog cancelled

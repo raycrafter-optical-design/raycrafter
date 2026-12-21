@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QStackedWidget, QWidget
 
 from raycrafter.core import all_fields, scanners
@@ -123,6 +123,11 @@ class FieldSettings(QWidget):
 
         self.field_box = drop_down(FIELD_BOX_WIDTH_PX)
         self.field_box.setObjectName("fieldSelector")
+        # Left-aligned, its first letter in line with the side view's y axis (Rob, 261221): the
+        # box's left padding is set in style.py to put it there.
+        self.field_box.set_text_alignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         self.field_box.setToolTip("The field to change")
         self.field_box.activated.connect(self._on_field_chosen)
         layout.addWidget(self.field_box)

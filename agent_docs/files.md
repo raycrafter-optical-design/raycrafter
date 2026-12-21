@@ -24,7 +24,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   and New from Example are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
-- `c.zmx_insert` (#479): File > Insert from File, `Bench.insert_from_file`, MCP `insert_from_file`.
+- `c.zmx_insert` (#479): File > Insert custom optics, `Bench.insert_from_file`, MCP `insert_from_file`.
   `part_from_file` runs the ordinary `load_zmx` and returns its elements as a `UserPart` (not
   saved), named after the file; fields, SP and IP are dropped, scanning mirrors refused. An
   Optiland JSON file goes through `c.optiland_json` (Optiland writes it as a ZMX first), which

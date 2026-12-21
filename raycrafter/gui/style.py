@@ -217,7 +217,8 @@ QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_seconda
 /* The min-height is room for the f's tail: where the font lacks the glyph (Linux) another draws
    it, deeper than the label would be, and its foot was cut off. */
 QToolBar#contextBar QComboBox#fieldSelector {
-    font-size: 16px; font-weight: bold; background: transparent; border: none; }
+    font-size: 16px; font-weight: bold; background: transparent; border: none;
+    padding-left: 5px; }  /* the first letter is in line with the side view's y axis */
 QToolBar#contextBar QComboBox#fieldSelector:hover { background: $paper; }
 /* One field: the name stays dark, as a title; only the arrow is greyed. */
 QToolBar#contextBar QComboBox#fieldSelector:disabled { color: $text; background: transparent; }

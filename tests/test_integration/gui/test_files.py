@@ -44,7 +44,7 @@ def test_file_menu_new_save_open_import_and_export(
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
         "Save Without Original ZMX...", "Import ZMX...", "Re-import Original ZMX...",
-        "Insert from File...",
+        "Insert custom optics...",
         "Export",
     ]  # fmt: skip
     export_action = next(action for action in file_menu.actions() if action.text() == "Export")

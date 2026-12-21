@@ -64,6 +64,7 @@ COMPACT_BUTTON_PADDING_PX = 16  # inside the pill, either side of its text toget
 NOT_KEPT_TEXT = "(not kept)"
 KEEP_FIRST_TEXT = "+ Keep design"
 LAYOUT_SPACING_PX = 4
+RIGHT_MARGIN_PX = 5  # keeps the last button off the bar's right edge (Rob, 261221)
 
 
 class DesignDialog(QDialog):
@@ -148,7 +149,7 @@ class DesignBar(QWidget):
         self.compact_button.setMenu(self.compact_menu)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, RIGHT_MARGIN_PX, 0)
         layout.setSpacing(LAYOUT_SPACING_PX)
         for widget in (
             self.label,
@@ -223,7 +224,7 @@ class DesignBar(QWidget):
             max(widget.minimumWidth(), min(widget.sizeHint().width(), widget.maximumWidth()))
             for widget in widgets
         ]
-        return sum(widths) + LAYOUT_SPACING_PX * (len(widths) - 1)
+        return sum(widths) + LAYOUT_SPACING_PX * (len(widths) - 1) + RIGHT_MARGIN_PX
 
     def _widgets_when(self, compact: bool) -> list[QWidget]:
         """The widgets shown, collapsed or not."""

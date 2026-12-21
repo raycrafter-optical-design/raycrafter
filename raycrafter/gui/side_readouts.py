@@ -32,7 +32,7 @@ TIMING_EDGE_GAP_PX = 7  # timings sit this far from the plot's right edge
 TIMING_BOTTOM_GAP_PX = 24  # and this far above its bottom edge, clear of the gap dimensions
 DOCUMENT_NAME_EDGE_GAP_PX = 7  # the document's name sits this far from the plot's right edge
 NAME_ABOVE_GAP_PX = 2  # and this far above its top edge
-NAME_EXTRA_PX = 2  # the name is this much larger than the axis numbers
+NAME_EXTRA_PT = 2.5  # the name is this much larger than the axis numbers (pt)
 CAPTION_ROW_PX = 20  # the height of the row above the plot that holds an instrument's caption
 CAPTION_MARGIN_PX = 16  # cut this much short of the plot's right-hand edge (the text box's margins)
 
@@ -205,9 +205,9 @@ class DocumentNameReadout:
         """Set the text's size from ``font``; the family stays the serif one, in italics."""
         wanted = QFont(serif_family())
         if font.pixelSize() > 0:
-            wanted.setPixelSize(font.pixelSize() + NAME_EXTRA_PX)
+            wanted.setPixelSize(font.pixelSize() + round(NAME_EXTRA_PT / 0.75))  # 1 px = 0.75 pt
         else:
-            wanted.setPointSizeF(font.pointSizeF() + NAME_EXTRA_PX * 0.75)
+            wanted.setPointSizeF(font.pointSizeF() + NAME_EXTRA_PT)
         self.item.setFont(self._italic_font(wanted))
         self.place()
 
