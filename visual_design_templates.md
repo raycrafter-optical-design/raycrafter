@@ -74,8 +74,9 @@ The rules behind them:
 - **Slim and even.** Every number box, drop-down and word button ("Remove", "Rename…") is
   `BOX_HEIGHT_PX` high. The old 28 px boxes looked heavy.
 - **Text on the right.** Numbers and drop-down choices are right-aligned, in every box on
-  every page. A test (`tests/test_integration/gui/test_window.py`) checks every box on every
-  page.
+  every page, except the Fields drop-down, which is left-aligned so that its first letter is
+  under the side view's y axis (Rob, 261221). A test (`tests/test_integration/gui/test_window.py`)
+  checks every box on every page.
 - **A label belongs to the control on its right.** It sits plainly closer to its own box
   than to the control before it: that is what the label gap and the group gap are for. Write
   labels as "width =", "⌀ =", "angle =".

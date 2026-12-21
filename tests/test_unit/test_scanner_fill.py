@@ -1,0 +1,170 @@
+"""A laser that overfills a scanner: the face cuts it as the beam sees it (#491 follow-up).
+
+The beam's rays are launched across the face, as the old scan mirror at the source plane did
+(#79), so rays at the same height in beams of different angles cross at different z before the
+image, as they did in RayCrafter 0.1.0.
+"""
+
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter.core import OpticalModel, placement, scanners
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.state import BeamField
+
+FACE_MM = 4.0
+SCAN_DEG = 5.0
+MIRROR_Z = 40.0
+
+
+def scanner_bench(beam_mm: float = FACE_MM, profile: str = "gaussian") -> OpticalModel:
+    """A beam on a round scanner of ``FACE_MM``, turning the light to +y, with a 4f relay."""
+    model = OpticalModel(empty=True)
+    mirror = model.add_mirror(turn_deg=90.0)
+    mirror.z = MIRROR_Z
+    mirror.diameter_mm = FACE_MM
+    model.set_beam_profile(profile)
+    model.state.fields[0].diameter_mm = beam_mm
+    model.set_mirror_scan(0, max_angle_deg=SCAN_DEG, angle_count=3, pivot_depth_mm=0.0)
+    model.state.elements.extend(
+        [
+            placement.make_paraxial_lens(50.0, z=MIRROR_Z + 50.0, diameter_mm=60.0),
+            placement.make_paraxial_lens(50.0, z=MIRROR_Z + 150.0, diameter_mm=60.0),
+        ]
+    )
+    model.state.image_z = MIRROR_Z + 250.0
+    return model
+
+
+def old_scan_mirror_bench() -> OpticalModel:
+    """The same, with the scan mirror of the source plane (#79) in place of the scanner."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0].diameter_mm = FACE_MM
+    model.set_scan_mirror(
+        True, minor_diameter_mm=FACE_MM, max_scan_angle_deg=SCAN_DEG, angle_count=3
+    )
+    source_z = model.state.source_z
+    model.state.elements.extend(
+        [
+            placement.make_paraxial_lens(50.0, z=source_z + 50.0, diameter_mm=60.0),
+            placement.make_paraxial_lens(50.0, z=source_z + 150.0, diameter_mm=60.0),
+        ]
+    )
+    model.state.image_z = source_z + 250.0
+    return model
+
+
+def crossing_heights_mm(model: OpticalModel, pivot_z_mm: float) -> np.ndarray:
+    """The z (mm, from the pivot at ``pivot_z_mm``) where each ray of the first beam crosses the same-height ray
+    of the middle beam, after the relay: one per ray."""
+    paths = trace_fast(model.state).paths
+
+    def line(path, ray):
+        z0, z1 = path.z[-2, ray], path.z[-1, ray]
+        slope = (path.y[-1, ray] - path.y[-2, ray]) / (z1 - z0)
+        return slope, path.y[-1, ray] - slope * z1
+
+    crossings = []
+    for ray in range(paths[0].z.shape[1]):
+        slope_a, offset_a = line(paths[0], ray)
+        slope_b, offset_b = line(paths[1], ray)
+        crossings.append((offset_b - offset_a) / (slope_a - slope_b) - pivot_z_mm)
+    return np.array(crossings)
+
+
+def test_rays_cross_at_different_z_as_with_the_old_scan_mirror():
+    """A 4 mm Gaussian beam on a 4 mm scanner (the edge 13.5 % as bright): the beam is as wide
+    as the face seen, so it is wider at -5 degrees and narrower at +5, as the old mirror's was."""
+    new = crossing_heights_mm(scanner_bench(), MIRROR_Z)
+    old_bench = old_scan_mirror_bench()
+    old = crossing_heights_mm(old_bench, old_bench.state.source_z)
+    assert np.ptp(old) > 1.5  # not one z (mm): rays at one height cross apart, as in 0.1.0
+    np.testing.assert_allclose(new, old, atol=0.3)
+
+
+def test_a_beam_narrower_than_the_face_is_not_cut():
+    """An underfilled uniform beam keeps its width: every beam crosses at one z."""
+    spread = np.ptp(crossing_heights_mm(scanner_bench(beam_mm=2.0, profile="uniform"), MIRROR_Z))
+    assert spread < 0.2  # against 2.1 mm for a beam as wide as the face
+
+
+def test_the_window_is_the_face_as_the_beam_sees_it():
+    model = scanner_bench()
+    state = model.state
+    first = scanners.scanning_mirrors(state)[0]
+    radius_mm = FACE_MM / 2.0
+    for light in state.fields:
+        across, along = scanners.face_window(state, light)
+        incidence = math.radians(first.incidence_deg + 0.5 * light.scan_angles_deg[0])
+        assert across == pytest.approx(1.0)
+        assert along == pytest.approx(first.half_length_mm * math.cos(incidence) / radius_mm)
+    narrow = next(light for light in state.fields if light.scan_angles_deg == (SCAN_DEG,))
+    wide = next(light for light in state.fields if light.scan_angles_deg == (-SCAN_DEG,))
+    assert scanners.face_window(state, narrow)[1] < 1.0 < scanners.face_window(state, wide)[1]
+
+
+def test_the_gaussian_at_the_face_edge_is_one_over_e_squared_down_by_the_fill():
+    """With the 1/e^2 diameter equal to the face, the edge is exp(-2) = 13.5 % as bright; with
+    the beam 0.93 of the face, 10 %."""
+    for beam_mm, edge in ((FACE_MM, math.exp(-2.0)), (0.9324 * FACE_MM, 0.1)):
+        state = scanner_bench(beam_mm=beam_mm).state
+        rest = next(light for light in state.fields if light.scan_angles_deg == (0.0,))
+        # The pupil point at the window's edge, across the tilt (x for a mirror turning to +y).
+        weights = ray_weights(state, rest, np.array([1.0]), np.array([0.0]))
+        across = scanners.face_window(state, rest)[0]
+        assert weights[0] == pytest.approx(math.exp(-2.0 * across**2), rel=1e-12)
+        assert weights[0] == pytest.approx(edge, abs=2e-3)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda light: setattr(light, "offset_mm", 1.0),
+        lambda light: setattr(light, "vergence_dioptres", 5.0),
+    ],
+)
+def test_an_offset_or_converging_beam_has_no_window(change):
+    state = scanner_bench().state
+    change(state.fields[0])
+    assert scanners.face_window(state, state.fields[0]) is None
+
+
+def test_a_lens_before_the_scanner_means_no_window():
+    state = scanner_bench().state
+    state.elements.append(placement.make_paraxial_lens(50.0, z=10.0, diameter_mm=30.0))
+    state.elements.sort(key=lambda element: element.z)
+    assert scanners.face_window(state, state.fields[0]) is None
+
+
+def test_a_light_without_scan_angles_has_no_window():
+    state = scanner_bench().state
+    assert scanners.face_window(state, BeamField(diameter_mm=4.0)) is None
+
+
+def test_beam_fill_is_the_beam_over_the_face_and_sets_the_width_back():
+    model = scanner_bench(beam_mm=0.93 * FACE_MM)
+    fill = scanners.beam_fill(model.state)
+    assert fill.fraction == pytest.approx(0.93)
+    assert fill.gaussian and not fill.rectangular
+    assert fill.across_mm == pytest.approx(FACE_MM)
+    assert fill.along_mm == pytest.approx(FACE_MM)  # a round face is seen round at 45 degrees
+    assert fill.edge_brightness == pytest.approx(math.exp(-2.0 / 0.93**2))
+    assert scanners.beam_width_for_fill(model.state, 1.2) == pytest.approx(1.2 * FACE_MM)
+
+
+def test_the_edge_brightness_at_the_fills_you_asked_for():
+    """Rob: about 10 to 15 % at the scanner's edge: a beam 0.93 to 1.03 of the face wide."""
+    for fraction, edge in ((0.9324, 0.10), (1.0, math.exp(-2.0)), (1.0260, 0.15)):
+        fill = scanners.beam_fill(scanner_bench(beam_mm=fraction * FACE_MM).state)
+        assert fill.edge_brightness == pytest.approx(edge, abs=2e-3)
+
+
+def test_no_fill_without_a_scanner_or_where_the_scanner_does_not_shape_the_beam():
+    assert scanners.beam_fill(OpticalModel(empty=True).state) is None
+    state = scanner_bench().state
+    for light in state.fields:
+        light.offset_mm = 1.0
+    assert scanners.beam_fill(state) is None

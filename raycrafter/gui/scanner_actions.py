@@ -51,6 +51,7 @@ class ScannerActions:
         settings.rotation_changed.connect(self.on_rotation_chosen)
         settings.scan_changed.connect(lambda scan: tools.on_mirror_changed({"scan": scan}))
         settings.pattern_changed.connect(tools.on_scan_pattern_changed)
+        settings.fill_changed.connect(self.on_fill_chosen)
         self.browser = tools.window.scanner_browser
         settings.show_part(self.next_label, self.next_rotation_deg)
 
@@ -201,6 +202,7 @@ class ScannerActions:
             state.scan_pattern,
             len(scanners.scanning_mirrors(state)),
             self.is_pair_mirror(mirror),
+            scanners.beam_fill(state),
         )
 
     # ------------------------------------------------------------------ choices
@@ -212,6 +214,21 @@ class ScannerActions:
             return
         self.chosen_rotation_deg = None  # each part starts at its own default
         self.start_placement()
+
+    def on_fill_chosen(self, fraction: float) -> None:
+        """The beam fill box: the beam is made as wide as that share of the first scanner."""
+        window = self.tools.window
+        state = window.model.state
+        if not scanners.has_scanners(state):
+            return
+        width_mm = scanners.beam_width_for_fill(state, fraction)
+        try:
+            window.model.set_field_value(state.selected_field_index, "diameter_mm", width_mm)
+        except ValueError as error:
+            window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.show_selected()
+            return
+        window.request_update(undo_merge_key=("scanner beam fill",))
 
     def on_rotation_chosen(self, rotation_deg: float) -> None:
         """The rotation box: the next scanner, or the selected one, is turned."""

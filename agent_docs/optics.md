@@ -106,7 +106,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   out by itself. Angle per ray from `rays.scan_angles_deg` (`SCAN_ANGLES_ATTRIBUTE`: element_id ->
   array), set by `field_launch.give_scan_angles` (in `launch_as_described` and `Aim._rays`) and kept by
   `join_rays`; rays without it (probes) see the mirror at rest. Paraxial: identity (at rest).
-- `c.scanners` (#375): the rules. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
+- `c.scanners` (#375): the rules. A laser wider than the 1st scanner's face is cut by it as the beam sees it: `face_window`
+  (across = face half width, along = half length x cos(incidence + a/2), positive angle narrower; Gaussian: width is the
+  1/e^2 diameter, rays out to `GAUSSIAN_CUTOFF_RADII` = 1.5 radii or the face), `windowed_pupil` (used by
+  `field_launch.launch_beam` and `beam_profile.ray_weights`, weights exp(-2 r^2) in 1/e^2 radii), `beam_fill`/`BeamFill`,
+  `beam_width_for_fill` (the scanner page's fill); none with vergence, offset or a lens before the scanner. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
   pivot depth); a laser off the mirror's middle is the fld's offset (#136; the user cannot set it with scanners, #487); fields carry
   `scan_angles_deg` (tuple, one optical angle per scanner in path order,
   `scanning_mirrors`). `scan_points` (one scanner: its angles; 2+: `OS.scan_pattern`, lines and corners,

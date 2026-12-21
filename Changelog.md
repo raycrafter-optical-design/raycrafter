@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- Scanners: a laser wider than the first scanner's face is now cut by it as the beam sees it, as the old scan mirror's was: the beam is wider at one scan angle and narrower at the other, so rays at the same height in different beams cross at different z, as in 0.1.0. For a Gaussian beam the beam width is its 1/e² diameter, and the new "Fill" box on the scanner page sets it as a percentage of the scanner's width (100 % puts the scanner's edge at 14 % of the peak), with a small picture of the beam on the face.
 - Distortion (#490): beams that pivot away from the source plane (their pivot set in the Fields window, or read from a ZMX file) now keep that pivot across the distortion grid and curves. Each angle used to keep the selected beam's offset, so the beams pivoted elsewhere: for the TWINKLE tube lens, whose beams pivot at the lens 270 mm behind the source, f-tan distortion read -0.024 % instead of Zemax's -0.051 %.
 - Star test (#490): the star off the axis now pivots where the selected beams do, as the image simulation's do; it pivoted at the stop.
 - File > Insert custom optics adds the lenses of a Zemax `.zmx` or Optiland `.json` file to the open design, as one assembly that you place with a click (#479). Also `Bench.insert_from_file` and the `insert_from_file` agent tool.

@@ -40,7 +40,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.special import erf
 
-from raycrafter.core import scan_mirror
+from raycrafter.core import scan_mirror, scanners
 from raycrafter.core.state import AnyField, BeamField, BeamProfile, OpticalState
 from raycrafter.core.stop import aimed_stop
 
@@ -136,6 +136,11 @@ def ray_weights(
     if not isinstance(light, BeamField):
         # A light guide's point: the edge is that of its cone, the edge of the pupil.
         return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
+    # A scanner shapes its laser's beam (``scanners.face_window``): the rays start across its
+    # face, and the beam's width is the Gaussian's own 1/e^2 diameter, with no edge of its own.
+    if scanners.face_window(state, light) is not None:
+        across, along = scanners.windowed_pupil(state, light, pupil_x, pupil_y)
+        return gaussian_intensity(across**2 + along**2, 1.0)
     across, along = pupil_x, pupil_y
     # An underfilled laser's pupil is its own section, whose edge is the Gaussian's.
     overfilled_mirror = state.scan_mirror.enabled and not state.scan_mirror.underfilled

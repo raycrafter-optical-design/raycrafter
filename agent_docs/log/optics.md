@@ -450,3 +450,16 @@ of a ray a remembered map's start left off target. The exact pass on release is 
 W: a filled stop's beam heavily cut by the system has many hopeless probes, each using every step twice (~1.9 s a frame on
 the Nikon CFI75 LWD 16XW). Checked: same rays through and light share on that and both Olympus objectives (0 % lost).
 Rejected: a global switch; capping the exact pass too.
+
+### 261221 A laser on a scanner is cut by the face, as the old scan mirror did
+D: (Rob, 261221) `scanners.face_window`: with a scanner, a beam's rays are launched across the first scanner's face as the beam
+sees it (across: half width; along: half length x cos(incidence + a/2), as #79), not across the typed width with the face
+blocking the rest. For a Gaussian beam the typed width is its 1/e^2 diameter, rays go out to the face or to 1.5 radii (1.1 % as
+bright), and the weights are exp(-2 r^2) in those radii: the design's fill factor F and edge do not apply. The scanner page's
+"Fill" is that width over the scanner's width (100 % puts the edge at 13.5 %; Rob wants 10-15 %).
+W: 0.1.0's scan mirror showed same-height rays of beams at different angles crossing at different z (622-669 mm on the Plossl +
+ACT508 design), because its beam width followed the face seen; the scanners (#375) launched a fixed width and drew 1 z. Checked:
+the crossings equal the old mirror's (test_scanner_fill). A uniform beam is cut the same way.
+X: none. N: not yet done, as known problems: the share of power the face passes (`mirror_power_shares`) and the transmission
+analyses for an overfilled scanner; the 2nd scanner of a pair; stop-filling beams; a beam with an offset, vergence or a lens
+before the scanner keeps the old launch.

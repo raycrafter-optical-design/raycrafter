@@ -3,6 +3,7 @@
 import pytest
 from PyQt6.QtWidgets import QLabel
 
+from raycrafter.core import scanners
 from raycrafter.core.scanners import DEFAULT_SCAN
 from raycrafter.core.state import PlacedMirror, ScanPattern
 from raycrafter.gui.main_window import MainWindow
@@ -504,4 +505,47 @@ def test_the_scanner_page_names_the_direction_the_light_goes(application):
     assert [box.itemText(row) for row in range(box.count())] == ["+y", "-y", "+x", "-x"]
     assert [box.itemData(row) for row in range(box.count())] == [90.0, 270.0, 0.0, 180.0]
     assert "Light to" in [label.text() for label in settings.findChildren(QLabel)]
+    window.close()
+
+
+def test_the_beam_fill_box_sets_the_beam_width_and_shows_the_edge(application):
+    """The scanner page's "Beam fill" (percent of the scanner's width): its picture and, for a
+    Gaussian beam, how bright the beam is at the scanner's edge."""
+    window = window_with_the_scanner_tool(application, "QS7X-AG")
+    controls = window.context_bar.scanner_settings.beam_fill
+    assert not controls.isVisible()  # while placing there is no scanner to fill
+    click_at(window, 100.0)
+    window.model.set_beam_profile("gaussian")
+    window.tools.scanner_tool.show_selected()
+    application.processEvents()
+    state = window.model.state
+    mirror = scanners.scanning_mirrors(state)[0]
+    assert controls.isVisible()
+    assert controls.fill_box.value() == pytest.approx(
+        100.0 * state.fields[0].diameter_mm / (2.0 * mirror.half_width_mm), abs=0.5
+    )
+    controls.fill_box.setValue(100.0)
+    controls.fill_box.editingFinished.emit()
+    application.processEvents()
+    assert state.selected_field.diameter_mm == pytest.approx(2.0 * mirror.half_width_mm)
+    assert controls.edge_label.text() == "edge 14 %"
+    assert controls.picture.fill is not None and controls.picture.fill.fraction == pytest.approx(
+        1.0
+    )
+    window.model.set_beam_profile("uniform")
+    window.tools.scanner_tool.show_selected()
+    assert controls.edge_label.text() == ""  # a uniform beam has no soft edge
+    window.close()
+
+
+def test_the_beam_fill_group_keeps_its_room_when_hidden(application):
+    """Showing or hiding it moves nothing else on the page."""
+    window = window_with_the_scanner_tool(application, "QS7X-AG")
+    settings = window.context_bar.scanner_settings
+    others = (settings.rotation_group, settings.quick_scan)
+    before = [widget.geometry() for widget in others]
+    click_at(window, 100.0)
+    application.processEvents()
+    assert settings.beam_fill.isVisible()
+    assert [widget.geometry() for widget in others] == before
     window.close()

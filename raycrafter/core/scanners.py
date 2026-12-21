@@ -67,7 +67,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -75,6 +75,8 @@ import numpy as np
 from raycrafter.core.mirror_outline import signed_area_mm2
 from raycrafter.core.state import (
     AnyField,
+    BeamField,
+    BeamProfile,
     MirrorScan,
     MirrorShape,
     OpticalState,
@@ -103,6 +105,122 @@ def scanning_mirrors(state: OpticalState) -> list[PlacedMirror]:
         for element in state.elements
         if isinstance(element, PlacedMirror) and element.scan is not None
     ]
+
+
+# A Gaussian laser has no edge: rays are launched out to this many of its 1/e^2 radii (where it
+# is exp(-4.5) = 1.1% as bright) unless the scanner's face cuts it first.
+GAUSSIAN_CUTOFF_RADII = 1.5
+
+
+def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | None:
+    """How far a beam's rays reach on the first scanner's face, as the beam sees it: the
+    (across, along) fractions of the beam's radius; None where the scanner does not shape the beam.
+
+    A laser wider than the face (it overfills the scanner, as a Gaussian one is meant to) is
+    cut by the face as the beam sees it: ``half_width_mm`` across the tilt, and along the tilt
+    the face's half length times the cosine of the angle of incidence, which the scan turns by
+    half its optical angle (a positive angle makes the face seen narrower, as for the scan
+    mirror of #79). The beam that leaves is that, so its rays are launched across it instead
+    of across the laser's whole width, most of which the face would block.
+
+    The beam's width is that of the whole beam when it is uniform, and its 1/e^2 diameter when
+    it is Gaussian (``beam_profile``): the rays then reach out to the face or to
+    ``GAUSSIAN_CUTOFF_RADII`` radii, whichever is nearer, and a face wider than the beam leaves
+    it whole.
+
+    There is no window (None) where the laser's width at the scanner is not its description: for
+    a beam with vergence or an offset, or one met by a lens before the scanner, and for a light
+    with no scan angles. Only the first scanner on the path is taken, the one the laser meets.
+    """
+    mirrors = scanning_mirrors(state)
+    if not isinstance(light, BeamField) or not mirrors or not light.scan_angles_deg:
+        return None
+    first = mirrors[0]
+    lens_before = any(lens.z < first.z for lens in state.focusing_elements)
+    off_centre = light.offset_mm != 0.0 or light.offset_x_mm != 0.0
+    if lens_before or off_centre or light.vergence_dioptres != 0.0 or light.diameter_mm <= 0.0:
+        return None
+    incidence = math.radians(first.incidence_deg + 0.5 * light.scan_angles_deg[0])
+    radius_mm = 0.5 * light.diameter_mm
+    limit = GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
+    across = min(limit, first.half_width_mm / radius_mm)
+    along = min(limit, first.half_length_mm * max(math.cos(incidence), 0.0) / radius_mm)
+    return across, along
+
+
+def windowed_pupil(
+    state: OpticalState, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pupil points shrunk to the first scanner's face as the beam sees it (``face_window``):
+    the face is across the tilt of the mirror and along it, which is the mirror's turn
+    direction on the bench. Unchanged where there is no window."""
+    window = face_window(state, light)
+    if window is None:
+        return pupil_x, pupil_y
+    across, along = window
+    turn = math.radians(scanning_mirrors(state)[0].turn_deg)
+    along_x, along_y = math.cos(turn), math.sin(turn)
+    in_plane = pupil_x * along_x + pupil_y * along_y
+    across_plane = -pupil_x * along_y + pupil_y * along_x
+    in_plane, across_plane = along * in_plane, across * across_plane
+    return (
+        in_plane * along_x - across_plane * along_y,
+        in_plane * along_y + across_plane * along_x,
+    )
+
+
+@dataclass(frozen=True)
+class BeamFill:
+    """How the selected beam lies on the first scanner's face (``beam_fill``).
+
+    Parameters
+    ----------
+    fraction : float
+        The beam's width over the face's width across the tilt: 1 is a beam as wide as the face.
+        For a Gaussian beam the width is its 1/e^2 diameter.
+    gaussian : bool
+        Whether the beam is Gaussian (else it is uniform, with the width as its edge).
+    across_mm, along_mm : float
+        The face as the beam sees it at rest: across the tilt, and along it.
+    rectangular : bool
+        Whether the face is a rectangle (else an ellipse).
+    edge_brightness : float
+        For a Gaussian beam, how bright it is at the face's edge across the tilt, against its
+        centre (0 to 1): exp(-2 / fraction^2).
+    """
+
+    fraction: float
+    gaussian: bool
+    across_mm: float
+    along_mm: float
+    rectangular: bool
+    edge_brightness: float
+
+
+def beam_fill(state: OpticalState) -> BeamFill | None:
+    """How the selected beam lies on the first scanner's face; None without a scanner, or
+    where the scanner does not shape the beam (``face_window``)."""
+    light = state.selected_field
+    mirrors = scanning_mirrors(state)
+    if not mirrors or not isinstance(light, BeamField) or face_window(state, light) is None:
+        return None
+    first = mirrors[0]
+    across_mm = 2.0 * first.half_width_mm
+    along_mm = 2.0 * first.half_length_mm * math.cos(math.radians(first.incidence_deg))
+    fraction = light.diameter_mm / across_mm
+    return BeamFill(
+        fraction=fraction,
+        gaussian=state.beam_profile == BeamProfile.GAUSSIAN,
+        across_mm=across_mm,
+        along_mm=along_mm,
+        rectangular=first.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE),
+        edge_brightness=math.exp(-2.0 / fraction**2),
+    )
+
+
+def beam_width_for_fill(state: OpticalState, fraction: float) -> float:
+    """The beam width (mm) that gives the first scanner this fill (``BeamFill.fraction``)."""
+    return fraction * 2.0 * scanning_mirrors(state)[0].half_width_mm
 
 
 def has_scanners(state: OpticalState) -> bool:

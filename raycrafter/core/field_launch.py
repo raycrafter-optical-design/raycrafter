@@ -210,6 +210,8 @@ def launch_beam(
     """
     vergence_per_mm = beam.vergence_dioptres / 1000.0
     pupil_x, pupil_y = vignetted_pupil(beam, pupil_x, pupil_y)
+    # A laser wider than the first scanner's face is cut by it: launch across what is left.
+    pupil_x, pupil_y = scanners.windowed_pupil(state, beam, pupil_x, pupil_y)
 
     # Where each ray crosses the reference plane, and its slopes there.
     missed_mirror = None  # rays of an underfilled laser that miss the mirror's face

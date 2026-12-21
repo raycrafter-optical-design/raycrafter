@@ -96,6 +96,9 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     window.close()
 
 
+LEFT_ALIGNED = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
+
 def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(application):
     """Every number box and drop-down on every page of the context bar, as Rob chose."""
     window = MainWindow(act508_model())
@@ -106,6 +109,11 @@ def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(
         name = f"{type(box).__name__} {box.toolTip()[:40]!r}"
         assert box.height() == BOX_HEIGHT_PX, name
         alignment = box.alignment() if isinstance(box, QAbstractSpinBox) else box.text_alignment
+        if box.objectName() == "fieldSelector":
+            # Rob, 261221: the Fields drop-down is left-aligned, its first letter under the
+            # side view's y axis.
+            assert alignment == LEFT_ALIGNED, name
+            continue
         assert alignment == RIGHT_ALIGNED, name
 
 
