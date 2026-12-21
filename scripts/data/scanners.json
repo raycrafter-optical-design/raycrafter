@@ -2230,9 +2230,9 @@
     }
    ],
    "beam_rating": {
-    "value_mm": 12.2,
-    "status": "mirror's minor axis less 0.5 mm",
-    "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
+    "value_mm": 8.5,
+    "status": "the face as the beam sees it at 45 degrees (across the tilt, and along it times cos 45), the smaller, less 0.5 mm",
+    "text": "Rated beam diameter: the mirror's smaller width as the beam sees it, less 0.5 mm"
    }
   },
   {
@@ -2268,8 +2268,8 @@
    ],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "mirror's minor axis less 0.5 mm",
-    "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
+    "status": "the face as the beam sees it at 45 degrees (across the tilt, and along it times cos 45), the smaller, less 0.5 mm",
+    "text": "Rated beam diameter: the mirror's smaller width as the beam sees it, less 0.5 mm"
    }
   },
   {
@@ -2305,8 +2305,8 @@
    ],
    "beam_rating": {
     "value_mm": 5.0,
-    "status": "mirror's minor axis less 0.5 mm",
-    "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
+    "status": "the face as the beam sees it at 45 degrees (across the tilt, and along it times cos 45), the smaller, less 0.5 mm",
+    "text": "Rated beam diameter: the mirror's smaller width as the beam sees it, less 0.5 mm"
    }
   },
   {

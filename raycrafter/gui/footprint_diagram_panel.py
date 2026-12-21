@@ -26,6 +26,7 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from raycrafter import palette
+from raycrafter.core import scanners
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.footprint_diagram import (
     IMAGE_PLANE,
@@ -185,6 +186,9 @@ class FootprintDiagramPanel(QWidget):
             )
         colours = field_colours(state)
         several_wavelengths = len(result.wavelengths_nm) > 1
+        # With scanners there is a field per scan point: a legend of them hides the plot (Rob,
+        # 261221), and the points' places say which is which.
+        with_legend = not scanners.has_scanners(state)
         for number, footprint in enumerate(result.footprints):
             colour = colours[footprint.field_index]
             symbol = FIELD_SYMBOLS[footprint.field_index % len(FIELD_SYMBOLS)]
@@ -198,7 +202,8 @@ class FootprintDiagramPanel(QWidget):
                 x=x[inside], y=y[inside], symbol=symbol, size=RAY_SIZE_PX, pen=None, brush=colour
             )
             plot.addItem(drawn)
-            self.legend.addItem(drawn, legend_label(state, footprint, several_wavelengths))
+            if with_legend:
+                self.legend.addItem(drawn, legend_label(state, footprint, several_wavelengths))
             cut_off = ~inside
             if cut_off.any():  # hollow: the surface stops these
                 plot.addItem(
