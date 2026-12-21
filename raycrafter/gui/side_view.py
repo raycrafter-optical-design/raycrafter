@@ -73,6 +73,7 @@ from raycrafter.core.plot_geometry import (
     lens_label_text,
     mirror_text,
     ray_polylines,
+    scanner_hover_text,
     source_caption,
 )
 from raycrafter.core.section_view import Y_SECTION, drawn_state
@@ -837,6 +838,8 @@ class SideView(pg.PlotWidget):
             if element.provenance:  # a datasheet objective: how far to trust it (#355)
                 name = f"{element.provenance}, {name}"
         assembly_name = self.model.assembly_name(self.hovered_index)
+        if isinstance(element, PlacedMirror) and element.scan is not None:
+            name, assembly_name = scanner_hover_text(element), None  # short, so not clipped
         text = name if assembly_name is None else f"{name} · {assembly_name}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
             text += f" · {black_box_side_text(element)}"

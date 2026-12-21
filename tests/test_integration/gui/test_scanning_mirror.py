@@ -1,24 +1,20 @@
-"""GUI tests: a scanning mirror part way along the path (#375): the mirror bar's "Scan" popup,
+"""GUI tests: a scanning mirror part way along the path (#375): the mirror bar's "Scans" box,
 the fields it makes and the pattern of two scanners."""
 
 from PyQt6.QtCore import Qt
 
-from raycrafter.core.state import ScanPattern
-from raycrafter.gui.tool_palette import Tool
-
-from .helpers import FakeClick, scene_point_on_axis
 from .test_fold_mirrors import mirror_of, window_with_a_placed_mirror
 
 
-def test_the_scan_popup_makes_the_mirror_scan_and_the_fields_follow(application):
+def test_the_scans_box_makes_the_mirror_scan_and_the_fields_follow(application):
     window = window_with_a_placed_mirror(application)
     settings = window.context_bar.mirror_settings
     beams = len(window.model.state.fields)
     application.processEvents()
-    button_geometry = settings.scan_button.geometry()
-    settings.scan_button.click()
-    assert settings.scan_settings.isVisible()
-    settings.scan_settings.scanning_box.setChecked(True)
+    scans_box = settings.quick_scan.scans_box
+    box_geometry = scans_box.geometry()
+    assert not settings.quick_scan.count_box.isEnabled()  # the boxes wait for it to scan
+    scans_box.setChecked(True)
     window.recompute_and_redraw()
     application.processEvents()
     assert mirror_of(window).scan is not None
@@ -27,40 +23,18 @@ def test_the_scan_popup_makes_the_mirror_scan_and_the_fields_follow(application)
     scanner_name = mirror_of(window).name
     assert names[0].endswith(f"scan {scanner_name} -5°")
     assert names[-1].endswith(f"scan {scanner_name} 5°")
-    assert settings.quick_scan.isVisible()  # the boxes show that it scans
-    assert settings.scan_button.geometry() == button_geometry  # nothing moves
+    assert settings.quick_scan.count_box.isEnabled()  # the boxes show that it scans
+    assert scans_box.geometry() == box_geometry  # nothing moves
     assert not window.field_editor.add_button.isEnabled()
 
-    settings.scan_settings.count_box.setValue(5)
+    settings.quick_scan.count_box.setValue(5)
     window.recompute_and_redraw()
     assert len(window.model.state.fields) == 5 * beams
 
-    settings.scan_settings.scanning_box.setChecked(False)
+    scans_box.setChecked(False)
     window.recompute_and_redraw()
     assert mirror_of(window).scan is None
     assert len(window.model.state.fields) == beams
-    window.close()
-
-
-def test_two_scanners_offer_the_pattern(application):
-    window = window_with_a_placed_mirror(application, 200.0)
-    model = window.model
-    model.set_mirror_scan(1)
-    window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
-    side_view = window.side_view
-    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 230.0)))
-    window.recompute_and_redraw()
-    settings = window.context_bar.mirror_settings
-    popup = settings.scan_settings
-    assert not popup.pattern_box.isEnabled()  # only one mirror scans
-    popup.scanning_box.setChecked(True)
-    window.recompute_and_redraw()
-    application.processEvents()
-    assert popup.pattern_box.isEnabled()
-    popup.pattern_box.setCurrentIndex(popup.pattern_box.findData(ScanPattern.GRID))
-    popup.pattern_box.activated.emit(popup.pattern_box.currentIndex())
-    window.recompute_and_redraw()
-    assert model.state.scan_pattern == ScanPattern.GRID
     window.close()
 
 

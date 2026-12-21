@@ -2,8 +2,10 @@
 
 What it holds follows the kind of light:
 
-- beams: a drop-down of the fields, then width, angle and offset (the angle and offset are
-  greyed out while scanners set them, #487);
+- beams: a drop-down of the fields, then width, angle and offset. With scanners on the bench
+  (which set the angle and offset, and allow one wavelength: #487) the angle and offset are
+  not shown: a wavelength box takes their place (they share one slot, as wide as the wider, so
+  that nothing moves), and the width ends at the scanners' rated beam;
 - object points: the drop-down, then height y and NA;
 - a light guide: the profile (Gaussian or uniform), what it draws (cones or beams), then core
   diameter and NA;
@@ -20,7 +22,7 @@ import math
 from typing import Any
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QWidget
+from PyQt6.QtWidgets import QDoubleSpinBox, QStackedWidget, QWidget
 
 from raycrafter.core import all_fields, scanners
 from raycrafter.core.analysis import StopSetValues
@@ -44,8 +46,10 @@ from raycrafter.gui.field_editor import (
     OBJECT_POINT_CONTROLS,
     PROFILES,
     STOP_SET_ATTRIBUTES,
+    WAVELENGTH_CONTROL,
     ValueControl,
     show_slider_value,
+    width_cap,
 )
 from raycrafter.gui.phantom_editor import (
     EMITTER_VALUES,
@@ -64,6 +68,7 @@ PROFILE_BOX_WIDTH_PX = 100
 RAYS_BOX_WIDTH_PX = 84  # holds "Cones" and "Beams"
 SLIDER_WIDTH_PX = 80
 VALUE_BOX_WIDTH_PX = 104  # holds "-100.00 mm", with room for Linux's wider serif
+WAVELENGTH_BOX_WIDTH_PX = 84  # holds "2000 nm"
 PHANTOM_BOX_WIDTH_PX = 112  # holds "5000.00 µm", in Linux's wider serif too
 
 # Each value's attribute, the label before it on the bar, and the unit in its box
@@ -74,6 +79,7 @@ GUIDE_VALUES = [("guide_diameter_mm", "core ⌀ =", " mm"), ("guide_numerical_ap
 CONTROLS: dict[str, ValueControl] = {
     control.attribute: control for control in BEAM_CONTROLS + OBJECT_POINT_CONTROLS + GUIDE_CONTROLS
 }
+SCAN_SET_BOXES = ("angle_deg", "offset_mm")  # the beam values the scanners set
 MIRROR_TIP = "The scan mirror sets the beams"
 SCANNERS_TIP = "Set by the scanners"
 STOP_TIP = "Set by the aperture stop, which the fields fill"
@@ -144,14 +150,41 @@ class FieldSettings(QWidget):
         ):
             for attribute, label, suffix in values:
                 slider = self._build_slider(attribute, suffix)
+                if kind == "beams" and attribute in SCAN_SET_BOXES:
+                    continue  # in the beams' own slot, below
                 holder = group(label, slider)
                 self.groups[kind].append(holder)
                 layout.addWidget(holder)
+        self._build_beam_slot(layout)
         self.groups["phantom"] = self._build_phantom_groups()
         for holder in self.groups["phantom"]:
             layout.addWidget(holder)
 
     # ------------------------------------------------------------------ building
+
+    def _build_beam_slot(self, layout) -> None:
+        """The slot after a beam's width: its angle and offset, or with scanners (which set
+        those) the wavelength. A stack is as wide as its wider page, so changing page moves
+        nothing."""
+        self.beam_slot = QStackedWidget()
+        free_page, scanning_page = QWidget(), QWidget()
+        free_row, scanning_row = page_row(free_page), page_row(scanning_page)
+        for attribute, label, _suffix in BEAM_VALUES:
+            if attribute in SCAN_SET_BOXES:
+                free_row.addWidget(group(label, self.sliders[attribute]))
+        free_row.addStretch(1)
+        low, high = WAVELENGTH_CONTROL.box_range
+        self.wavelength_box = number_box(WAVELENGTH_BOX_WIDTH_PX, (low, high), 0, " nm")
+        self.wavelength_box.setSingleStep(WAVELENGTH_CONTROL.step)
+        self.wavelength_box.setToolTip("Wavelength")
+        leave_undo_keys_to_window(self.wavelength_box)
+        self.wavelength_box.valueChanged.connect(self.set_wavelength)
+        scanning_row.addWidget(group("wavelength =", self.wavelength_box))
+        scanning_row.addStretch(1)
+        self.beam_slot.addWidget(free_page)
+        self.beam_slot.addWidget(scanning_page)
+        self.groups["beams"].append(self.beam_slot)
+        layout.addWidget(self.beam_slot)
 
     def _build_slider(self, attribute: str, suffix: str) -> ScaledSlider:
         control = CONTROLS[attribute]
@@ -233,6 +266,12 @@ class FieldSettings(QWidget):
             return
         self._list_fields()
         light = state.selected_field
+        scanning = kind == "beams" and scanners.has_scanners(state)
+        self.beam_slot.setCurrentIndex(1 if scanning else 0)
+        if scanning:
+            self.wavelength_box.blockSignals(True)
+            self.wavelength_box.setValue(light.wavelength_nm)
+            self.wavelength_box.blockSignals(False)
         for attribute, _label, _suffix in BEAM_VALUES if kind == "beams" else POINT_VALUES:
             mirrored = state.scan_mirror.enabled
             scanned = scanners.sets_value(state, attribute)  # greyed out, with its room kept
@@ -245,17 +284,17 @@ class FieldSettings(QWidget):
                 value = all_fields.shown_value(state, attribute, self._spread(attribute))
             else:
                 value = getattr(light, attribute)
-            self._show(attribute, value)
+            self._show(attribute, value, width_cap(attribute, state))
             slider = self.sliders[attribute]
             slider.setEnabled(not mirrored and not scanned and calculated is None)
             tip = MIRROR_TIP if mirrored else SCANNERS_TIP if scanned else ""
             tip = tip or (STOP_TIP if calculated is not None else "")
             slider.setToolTip(tip)
 
-    def _show(self, attribute: str, value: float) -> None:
+    def _show(self, attribute: str, value: float, cap: float | None = None) -> None:
         slider = self.sliders[attribute]
         if not slider.is_dragging():  # the handle stays where the mouse has it
-            show_slider_value(slider, CONTROLS[attribute], value)
+            show_slider_value(slider, CONTROLS[attribute], value, cap)
 
     def _list_fields(self) -> None:
         state = self.model.state
@@ -320,6 +359,17 @@ class FieldSettings(QWidget):
             self.refused.emit(str(error))
             return
         self.changed.emit(key)
+
+    def set_wavelength(self, value: float) -> None:
+        """The wavelength box (with scanners): the light's one wavelength changes."""
+        index = self.model.state.selected_field_index
+        try:
+            self.model.set_field_value(index, "wavelength_nm", value)  # all fields share it
+        except ValueError as error:
+            self.refresh()
+            self.refused.emit(str(error))
+            return
+        self.changed.emit(("field", "wavelength"))
 
     def set_phantom_value(self, attribute: str, value: float) -> None:
         """One of the phantom's boxes changed."""

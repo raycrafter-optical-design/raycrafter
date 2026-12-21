@@ -45,8 +45,8 @@ DESIGNS = [
 def model_with_pair(pattern: ScanPattern = ScanPattern.GRID, **inputs) -> OpticalModel:
     """An empty bench with a galvo pair; every combination of the scans' angles is a field."""
     model = OpticalModel(empty=True)
-    model.state.scan_pattern = pattern
     model.add_instrument(PAIR, inputs)
+    model.set_scan_pattern(pattern.value)  # after: new scanners start with the cheapest pattern
     return model
 
 

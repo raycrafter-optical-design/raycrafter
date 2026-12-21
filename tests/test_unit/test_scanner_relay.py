@@ -242,6 +242,7 @@ def test_a_fractional_number_of_angles_is_refused():
 
 def test_a_rebuild_makes_the_scan_fields_again():
     model = model_with_relay()
+    model.set_scan_pattern("lines_and_outline")
     model.set_instrument_inputs(0, {"scanner_1_angle_count": 5.0})
     # Lines and outline of 5 x 3 angles: every point of the 5 x 3 grid is on one or the other.
     assert len(model.state.fields) == len(scanners.scan_points(model.state)) == 15

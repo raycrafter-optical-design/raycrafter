@@ -80,7 +80,7 @@ def test_the_ghost_is_the_mirror_in_its_own_colour_and_follows_the_bar(applicati
     assert isinstance(placement.ghosts[0], MirrorShapeOnPlot)
     pen = placement.ghosts[0].outline.opts["pen"]
     assert pen.color().name() == palette.FOLD_MIRROR
-    assert side_view.name_tag.toPlainText() == "Fold mirror: 45°, turns light up"
+    assert side_view.name_tag.toPlainText() == "Fold mirror: 45°, turns light to +y"
 
     bar.mirror_settings.direction_box.setCurrentIndex(
         bar.mirror_settings.direction_box.findData(180.0)
@@ -91,7 +91,7 @@ def test_the_ghost_is_the_mirror_in_its_own_colour_and_follows_the_bar(applicati
     assert placement.elements[0].turn_deg == 180.0  # the same ghost, redrawn
     assert side_view.placement is placement
     assert placement.elements[0].z == pytest.approx(220.0, abs=1.0)
-    assert "towards the viewer" in side_view.name_tag.toPlainText()
+    assert "turns light to -x" in side_view.name_tag.toPlainText()
 
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 220.0)))
     assert mirror_of(window).turn_deg == 180.0  # what the bar showed is what was placed
@@ -256,7 +256,7 @@ def test_hover_names_a_mirror_and_nothing_is_drawn_on_it_permanently(application
     window = window_with_a_placed_mirror(application)
     side_view = window.side_view
     side_view.set_hovered_element(1)
-    assert side_view.name_tag.toPlainText() == "Fold mirror: 45°, turns light up"
+    assert side_view.name_tag.toPlainText() == "Fold mirror: 45°, turns light to +y"
     window.close()
 
 
@@ -274,7 +274,7 @@ def test_a_mirror_can_be_named_from_its_menu(application, monkeypatch):
     assert asked == [""]
     assert mirror_of(window).name == "Turning mirror"
     window.side_view.set_hovered_element(1)
-    assert window.side_view.name_tag.toPlainText() == "Turning mirror: 45°, turns light up"
+    assert window.side_view.name_tag.toPlainText() == "Turning mirror: 45°, turns light to +y"
     window.open_bench_viewer()
     row = window.bench_viewer.element_section.child(1)
     assert row.text(1) == "Turning mirror"
@@ -292,10 +292,10 @@ def test_the_bench_viewer_lists_a_mirror_with_what_the_drawing_leaves_out(applic
     window.open_bench_viewer()
     row = window.bench_viewer.element_section.child(1)
     assert row.text(1) == "Fold mirror"
-    assert row.text(3) == "ellipse, Ø25.4 mm minor, 45°, turns light up"
+    assert row.text(3) == "ellipse, Ø25.4 mm minor, 45°, turns light to +y"
     window.model.set_mirror(1, shape="rectangle", width_mm=20.0, length_mm=30.0, turn_deg=0.0)
     window.recompute_and_redraw()
-    assert row.text(3) == "rectangle, 20 x 30 mm, 45°, turns light away from the viewer"
+    assert row.text(3) == "rectangle, 20 x 30 mm, 45°, turns light to +x"
     window.close()
 
 
@@ -486,7 +486,7 @@ def test_the_report_draws_the_mirror_with_its_tag(application):
 
     figure = draw_ray_diagram(window.model.state, window.model.trace_fast())
     texts = [text.get_text() for text in figure.axes[0].texts]
-    assert "fold, turns up" in texts
+    assert "fold, to +y" in texts
     window.close()
 
 

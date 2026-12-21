@@ -115,6 +115,10 @@ class FieldRowDelegate(QStyledItemDelegate):
             )
         )
         texts = [index.data(), f"{shown(field.wavelength_nm)} nm", *cells]
+        if scanners.has_scanners(self.table.model_of_bench.state) and not isinstance(
+            field, ObjectPoint
+        ):
+            texts[3] = ""  # the angle column: the scanners set the angle, so none is shown
         # What the stop sets is shown as calculated, not as stored, and greyed.
         stop_set_columns = []
         calculated = self.table.stop_set_values(index.row())

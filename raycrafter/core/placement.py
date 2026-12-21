@@ -542,7 +542,9 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     """Put an element just to the right of the rightmost one (``_append_element``), and make
     the fields of a scanning mirror among them (``scanners.sync_fields``)."""
     _refuse_scanner_if_not_allowed(state, [new_element])
+    had_scanners = scanners.has_scanners(state)
     _append_element(state, new_element)
+    scanners.start_scanning_cheaply(state, had_scanners)
     scanners.sync_fields(state)
     _fit_beams_to_scanners(state, [new_element])
 
@@ -727,7 +729,9 @@ def insert_elements(
     (``scanners.sync_fields``) and, for a catalogue scanner, the beams as wide as it is rated for
     (``scanner_parts.fit_beams_to_scanners``)."""
     _refuse_scanner_if_not_allowed(state, new_elements)
+    had_scanners = scanners.has_scanners(state)
     new_indices = _insert_elements(state, new_elements, max_image_z, assembly_name)
+    scanners.start_scanning_cheaply(state, had_scanners)
     scanners.sync_fields(state)
     _fit_beams_to_scanners(state, new_elements)
     return new_indices

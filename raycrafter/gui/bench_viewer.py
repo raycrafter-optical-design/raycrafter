@@ -88,7 +88,7 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         return [
             f"{mirror_size_text(element)}, {element.off_axis_deg:g}\u00b0 off axis, "
             f"parent f {element.parent_focal_length_mm:.4g} mm",
-            f"turns light {mirror_turn_text(element.turn_deg)}"
+            f"turns light to {mirror_turn_text(element.turn_deg)}"
             + (", collimates" if element.collimates else ""),
         ]
     if isinstance(element, PlacedMirror) and element.is_curved:
@@ -101,7 +101,7 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         turns = (
             "0\u00b0, sends light back"
             if element.is_normal_incidence
-            else f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}"
+            else f"{element.incidence_deg:g}\u00b0, turns light to {mirror_turn_text(element.turn_deg)}"
         )
         return [
             f"{element.shape.value}, {mirror_size_text(element)}",

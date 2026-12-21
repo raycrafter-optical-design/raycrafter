@@ -5,18 +5,18 @@ A drop-down of the flat shapes and the curved faces (a sphere, paraboloid or oth
 either a flat fold mirror's angle of incidence and the direction it turns the light, or a
 curved mirror's radius and conic constant, or an off-axis parabola's reflected focal length
 (RFL), off-axis angle, direction and way round. The three sets share one slot (a stack as wide
-as the widest), so changing the face moves nothing else. A flat mirror's "Scan" button opens
-its scan (``scan_settings``, #375). The limits are those of ``raycrafter.core.fold_mirrors``.
+as the widest), so changing the face moves nothing else. A flat mirror has a "Scan ±" box
+(#375) that makes it scan, with the range and the number of angles beside it (``scan_settings``). The limits are
+those of ``raycrafter.core.fold_mirrors``.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QPoint, pyqtSignal
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QStackedWidget,
     QWidget,
 )
@@ -33,7 +33,7 @@ from raycrafter.core.fold_mirrors import (
 )
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG, parent_focal_length_mm
 from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_size_text, mirror_turn_text
-from raycrafter.core.state import MirrorShape, PlacedMirror, ScanPattern
+from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.bar_controls import (
     BOX_HEIGHT_PX,
     RIGHT_ALIGNED,
@@ -43,16 +43,15 @@ from raycrafter.gui.bar_controls import (
     page_row,
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.scan_settings import FastAxisChoice, QuickScanBoxes, ScanSettings
+from raycrafter.gui.scan_settings import QuickScanBoxes
 
 SHAPE_BOX_WIDTH_PX = 130
 SIZE_BOX_WIDTH_PX = 106  # holds "1000.0 mm", with room for Linux's wider serif
-ANGLE_BOX_WIDTH_PX = 74  # holds "359.9°", with room for Linux's wider serif
-DIRECTION_BOX_WIDTH_PX = 116
+ANGLE_BOX_WIDTH_PX = 70  # holds "359.9°", with room for Linux's wider serif
+DIRECTION_BOX_WIDTH_PX = 76  # holds "Other"
 OTHER_DIRECTION = "other"  # the direction drop-down's data for an angle that has no name
 RADIUS_BOX_WIDTH_PX = 112  # holds "-10000.0 mm", with room for Linux's wider serif
 CONIC_BOX_WIDTH_PX = 74
-SCAN_BUTTON_WIDTH_PX = 62  # holds "Scan" (the boxes beside it show that the mirror scans)
 DEFAULT_OFF_AXIS_DEG = 90.0  # a new off-axis parabola's, the usual one
 # The curved faces in the shape drop-down: its data and text, after the flat shapes. A sphere
 # and a paraboloid set the conic constant; an "other conic" leaves it to the box beside it.
@@ -109,15 +108,9 @@ class MirrorSettings(QWidget):
     settings_changed(dict)
         The user changed a setting: keyword arguments for ``OpticalModel.set_mirror`` (a scan
         is ``{"scan": MirrorScan or None}``).
-    pattern_changed(str)
-        The user chose another scan pattern for two or more scanners (a ``ScanPattern`` value).
-    fast_changed(object)
-        The user chose the design's fast axis: an element index, or None for automatic.
     """
 
     settings_changed = pyqtSignal(dict)
-    pattern_changed = pyqtSignal(str)
-    fast_changed = pyqtSignal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -184,37 +177,27 @@ class MirrorSettings(QWidget):
         fold_row.addWidget(group("angle =", self.incidence_box))
 
         self.direction_box, self.direction_angle_box = self._direction_boxes()
-        fold_row.addWidget(group("turns", self.direction_box, self.direction_angle_box))
+        fold_row.addWidget(group("to", self.direction_box, self.direction_angle_box))
 
-        # A scanning mirror (#375): the range and number of angles here (#487, shown while the
-        # mirror scans, its room kept), the rest in a popup.
-        self.quick_scan = QuickScanBoxes()
+        # A scanning mirror (#375): the "Scan ±" check box and the range and number of angles.
+        # The page has no room for more (it must fit a 1150 px window): a plain mirror's pivot
+        # depth and the scan pattern are not here (``scanner_settings`` has the pattern).
+        self.quick_scan = QuickScanBoxes(with_scans_box=True)
         self.quick_scan.scan_changed.connect(
             lambda scan: self.settings_changed.emit({"scan": scan})
         )
-        self.quick_scan.setVisible(False)
+        self.quick_scan.show_scan(None)
         fold_row.addWidget(self.quick_scan)
-        self.scan_button = QPushButton("Scan")
-        self.scan_button.setFixedSize(SCAN_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
-        self.scan_button.setToolTip("Scanning mirror settings")
-        self.scan_settings = ScanSettings(self)
-        self.scan_settings.scan_changed.connect(
-            lambda scan: self.settings_changed.emit({"scan": scan})
-        )
-        self.scan_settings.pattern_changed.connect(self.pattern_changed)
-        self.scan_settings.fast_changed.connect(self.fast_changed)
-        self.scan_button.clicked.connect(self._open_scan_settings)
-        fold_row.addWidget(self.scan_button)
         fold_row.addStretch(1)
 
     def _direction_boxes(self) -> tuple[CurrentFirstComboBox, QDoubleSpinBox]:
         """The drop-down of the directions the light may turn to, and the box of its angle."""
         direction_box = drop_down(DIRECTION_BOX_WIDTH_PX)
         for angle_deg, _name in TURN_DIRECTIONS:
-            text = mirror_turn_text(angle_deg, short=True).capitalize()
+            text = mirror_turn_text(angle_deg)
             direction_box.addItem(text, angle_deg)
-        direction_box.addItem("Other angle", OTHER_DIRECTION)
-        direction_box.setToolTip("Direction the light turns")
+        direction_box.addItem("Other", OTHER_DIRECTION)
+        direction_box.setToolTip("Direction the light goes after the mirror")
         angle_box = self._spin_box("turn_deg", (0.0, 359.9), "°", ANGLE_BOX_WIDTH_PX)
         angle_box.setWrapping(True)
         angle_box.setToolTip("Turn direction (0° away, 90° up)")
@@ -234,7 +217,7 @@ class MirrorSettings(QWidget):
         row.addWidget(group("RFL =", self.reflected_box))
         row.addWidget(group("θ =", self.off_axis_box))
         self.off_axis_direction_box, self.off_axis_angle_box = self._direction_boxes()
-        row.addWidget(group("turns", self.off_axis_direction_box, self.off_axis_angle_box))
+        row.addWidget(group("to", self.off_axis_direction_box, self.off_axis_angle_box))
         row.addStretch(1)
 
     def _emit_off_axis(self) -> None:
@@ -287,31 +270,19 @@ class MirrorSettings(QWidget):
     def _direction_chosen(
         self, row: int, direction_box: CurrentFirstComboBox, angle_box: QDoubleSpinBox
     ) -> None:
-        """A named direction sets its angle; "Other angle" leaves it to the box beside it."""
+        """A named direction sets its angle; "Other" leaves it to the box beside it."""
         angle_deg = direction_box.itemData(row)
         if angle_deg != OTHER_DIRECTION:
             self.settings_changed.emit({"turn_deg": angle_deg})
         else:
             angle_box.setFocus()
 
-    def _open_scan_settings(self) -> None:
-        """Open the scan's popup under the "Scan" button."""
-        corner = self.scan_button.mapToGlobal(QPoint(0, self.scan_button.height()))
-        self.scan_settings.move(corner)
-        self.scan_settings.show()
-
     def show_mirror(
         self,
         mirror: PlacedMirror,
-        scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE,
-        scanner_count: int = 0,
-        fast: FastAxisChoice | None = None,
     ) -> None:
-        """Show a mirror's settings, without emitting ``settings_changed``; ``scan_pattern``,
-        ``scanner_count`` and ``fast`` are the design's, for the scan's popup."""
-        self.scan_settings.show_scan(mirror.scan, scan_pattern, scanner_count, fast)
+        """Show a mirror's settings, without emitting ``settings_changed``."""
         self.quick_scan.show_scan(mirror.scan)
-        self.quick_scan.setVisible(mirror.scan is not None)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
         is_fixed = mirror.shape in READ_ONLY_SHAPES
         self.shape_slot.setCurrentWidget(self.outline_label if is_fixed else self.shape_box)

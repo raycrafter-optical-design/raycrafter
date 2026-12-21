@@ -9,7 +9,7 @@ light, a mirror changes no distance or result (but its edge blocks light that mi
 rules and limits are those of ``raycrafter.core.fold_mirrors``.
 
 Light turns towards ``turn_deg`` seen along the light in front of the mirror: 0 is +x, 90 is
-up (+y), 180 is -x and 270 is down. The angle of incidence is the angle between the light and
++y, 180 is -x and 270 is -y. The angle of incidence is the angle between the light and
 the mirror's normal: at 45 degrees the path turns by 90 degrees.
 
 A curved mirror has a ``radius_mm`` (positive concave, so it focuses: focal length radius / 2)
@@ -22,7 +22,7 @@ it sends the light back, and the design goes on straight behind it.
 >>> mirror = bench.add_mirror(incidence_deg=45.0, turn_deg=90.0, z_mm=150.0)
 >>> mirror.kind, mirror.index, mirror.front_z_mm
 ('fold_mirror', 1, 150.0)
->>> bench.position_in_space(200.0)  # 50 mm past the mirror, which has turned the light up
+>>> bench.position_in_space(200.0)  # 50 mm past the mirror, which has turned the light to +y
 (0.0, 50.0, 150.0)
 """
 
@@ -90,7 +90,7 @@ class FoldMirrorMethods:
             then round and centred, cannot scan, and ``turn_deg`` has no effect.
         turn_deg : float, optional
             The direction the light turns towards, seen along the light in front of the
-            mirror: 0 is +x, 90 is up (+y, the default), 180 is -x, 270 is down. After a
+            mirror: 0 is +x, 90 is +y (the default), 180 is -x, 270 is -y. After a
             mirror the axes are those of the new direction, so a later mirror's ``turn_deg``
             is measured in those.
         shape : str, optional
@@ -335,7 +335,7 @@ class FoldMirrorMethods:
         Example
         -------
         >>> bench = Bench(empty=True)
-        >>> _ = bench.add_mirror(z_mm=100.0, turn_deg=90.0)  # folds the light up
+        >>> _ = bench.add_mirror(z_mm=100.0, turn_deg=90.0)  # folds the light to +y
         >>> bench.position_in_space(130.0)
         (0.0, 30.0, 100.0)
         """

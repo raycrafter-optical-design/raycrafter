@@ -991,3 +991,34 @@ def test_switching_the_light_to_beams_makes_straight_centred_beams():
     model.switch_light_to_beams()
     assert model.state.light_guide is None
     model.insert_scanner("QS7X-AG", 20.0)  # now allowed
+
+
+def test_a_scanner_placed_on_three_wavelengths_keeps_the_first():
+    model = OpticalModel(empty=True)
+    model.set_field_wavelengths([488.0, 561.0, 640.0])
+    model.insert_scanner("GVS002", 20.0)
+    assert {light.wavelength_nm for light in model.state.fields} == {488.0}
+    with pytest.raises(ValueError, match="one wavelength"):
+        model.set_field_wavelengths([488.0, 561.0])
+    with pytest.raises(ValueError, match="scanning mirrors make the fields"):
+        model.add_field()
+
+
+def test_switching_the_light_to_beams_ends_with_one_wavelength():
+    model = OpticalModel(empty=True)
+    model.set_field_wavelengths([488.0, 561.0])
+    model.set_finite_object(True)
+    model.switch_light_to_beams()
+    assert {light.wavelength_nm for light in model.state.fields} == {488.0}
+
+
+def test_the_rated_beam_is_the_smallest_before_any_power():
+    assert scanner_parts.rated_beam_mm(OpticalModel(empty=True).state) is None
+    state = scanner_bench("GVS002")
+    assert scanner_parts.rated_beam_mm(state) == 5.0
+    model = OpticalModel(empty=True)
+    model.insert_scanner("QS7X-AG", 20.0)
+    model.insert_scanner("GVS002", 60.0)
+    assert scanner_parts.rated_beam_mm(model.state) == 5.0
+    model.state.elements.insert(0, placement.make_paraxial_lens(50.0, z=5.0, diameter_mm=30.0))
+    assert scanner_parts.rated_beam_mm(model.state) is None  # behind a lens: not known

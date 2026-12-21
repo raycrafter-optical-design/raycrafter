@@ -174,7 +174,7 @@ def rename_single_part(state: OpticalState, element_index: int, name: str) -> No
 
 def describe_part(state: OpticalState, element_index: int) -> str:
     """A single-part instrument (a cage cube) in a few words, for its name tag: its name, then
-    its summary, e.g. "DFM1/M · mirror, turns up"."""
+    its summary, e.g. "DFM1/M · mirror, turns the light to +y"."""
     assembly_id = instrument_id(state, element_index)
     assert assembly_id is not None
     instrument = state.instruments[assembly_id]
