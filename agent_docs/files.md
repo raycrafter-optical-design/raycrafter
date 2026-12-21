@@ -131,7 +131,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   1-degree spots. With RAIM real (a vendor-style stop on the mirror, no disc), Zemax aims at the
   parent's vertex, off the mirror (#463, Zemax-checked): not copied; beams pivot on the mirror, with
   a note (`zmx_import_fields.aiming_notes`). Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
-  vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it
+  vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path (a collimating OAP behind an odd
+  number of mirrors with the parent's axes turned 180 deg about x, CURV > 0: #367, log); a stop on it
   (`WrittenStop`, `zmx_fold_export._written_stop`) is a flat STOP surface at P in front (DIAM fixed:
   the disc the flds fill, `c.off_axis_parabola.stop_radius_mm`, else the mirror's), read back onto the
   mirror (`kept_lines`, keeping the disc's DIAM in `ZmxOffAxisMirror.stop_disc_radius_mm`; a backward

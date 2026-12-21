@@ -365,3 +365,13 @@ plane get a flat apertureless STOP as surface 1 at the pivot, DISZ back to the s
 (negative behind it). Import takes that DISZ out of the text first (`c.zmx_virtual_stop`) and pivots
 the beams after. W: Zemax's paraxial pupil (aiming off) is then the pivot; the unfolder and RaCr's
 element order refuse a surface behind the one in front. N: `c.zmx_import` 1035 -> 1045.
+
+### 261221 Save ZMX reverses a collimating OAP's axis behind an odd number of mirrors (#367)
+D: (Rob agreed the probe plan, 261221) `zmx_off_axis_mirror.off_axis_blocks` turns the parent's axes 180 deg about
+x (y and z reversed, CURV > 0: the same mirror) for a collimating OAP behind an odd number of mirrors. W: light from
+the focus meets the paraboloid twice, from opposite sides of the surface; Zemax picks by the side the light comes
+from, the other side after an odd number of mirrors, so it met the parabola behind the ray and stopped every ray.
+Evaluation's Zemax probes (2026-12-21): the lone collimating OAP, traced right, lost all rays with a fold in front;
+with the axes reversed it and parabolic_scan_engine trace right. A focusing OAP meets light along its axis once.
+A: a flat surface at P to start the ray there (no help: Zemax still took the far point), P put at -y (a half turn
+about the axis: the same surface), Zemax's off-axis conic freeform (`OFFAXISCF`) as converted, a 1e-3 deg tilt.

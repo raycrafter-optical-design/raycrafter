@@ -179,26 +179,26 @@ def test_round_trip(tmp_path, mirrors):
 
 
 @pytest.mark.parametrize("turn_deg", [0.0, 90.0, 180.0, 270.0])
-@pytest.mark.parametrize("mirrors_in_front", [0, 1])
-def test_a_collimating_oap_is_written_with_its_face_at_negative_y(
+@pytest.mark.parametrize("mirrors_in_front", [0, 1, 2])
+def test_a_collimating_oap_behind_an_odd_number_of_mirrors_has_its_axis_reversed(
     tmp_path, turn_deg, mirrors_in_front
 ):
-    # Light from the focus runs parallel to the parent's vertex plane and meets the paraboloid
-    # at y = +-2 f. Zemax took the wrong point from the focus (#367): the file starts the ray
-    # at the face, on a flat surface, and puts the face at negative y, where Zemax met it.
-    placed = [oap(50.8, 90.0, 90.0, z=50.8)] if mirrors_in_front else []
-    placed.append(oap(50.8, 90.0, turn_deg, z=200.0, collimates=True))
-    state = oap_bench(*placed, image_z=300.0)
+    # Light from the focus meets the paraboloid twice, from opposite sides of the surface.
+    # Behind an odd number of mirrors Zemax took the point behind the ray and stopped every ray
+    # (#367); with the parent's axes turned half a turn about x (the curvature's sign changed)
+    # it meets the face. Zemax's probes in evaluation, 2026-12-21.
+    placed = [oap(50.8, 90.0, 90.0, z=50.8 + 150.0 * n) for n in range(mirrors_in_front)]
+    placed.append(oap(50.8, 90.0, turn_deg, z=400.0, collimates=True))
+    state = oap_bench(*placed, image_z=500.0)
     path = tmp_path / "oap.zmx"
     save_zmx(state, path)
-    decentres = [
-        line.split()[1:]
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip().startswith("OBDC")
-    ]
-    x_mm, y_mm = (float(word) for word in decentres[-1])
-    assert (x_mm, y_mm) == pytest.approx((0.0, -50.8), abs=1e-9)
-    assert "COMM at the face" in path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    curvatures = [float(line.split()[1]) for line in text.splitlines() if line.startswith("  CURV")]
+    reversed_axis = mirrors_in_front % 2 == 1
+    assert [value for value in curvatures if value][-1] == pytest.approx(
+        (1.0 if reversed_axis else -1.0) / 50.8  # 1 / (2 f_parent), f_parent = 25.4 mm
+    )
+    assert "COMM at the face" not in text
 
 
 def test_a_turn_that_is_not_a_right_angle_is_refused(tmp_path):
