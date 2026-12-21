@@ -838,7 +838,7 @@ def test_each_part_has_the_beam_it_is_rated_for():
         "GVS001": 5.0, "GVS002": 5.0, "GVS011/M": 10.0, "GVS012/M": 10.0, "QG4X-AG": 4.0,
         "QG5Y-AG": 5.0, "QS7X-AG": 7.0, "QS7XY-AG": 7.0, "QS10Y-AG": 10.0, "QS15X-AG": 15.0,
         "QS20X-AG": 20.0, "QS30X-AG": 30.0, "QS45X-AG": 45.0, "Saturn 1B-3mm": 3.0,
-        "Saturn 5B-5mm": 5.0, "Saturn 9B-10mm": 10.0, "CRS 4 kHz": 8.5, "CRS 12 kHz": 5.0,
+        "Saturn 5B-5mm": 5.0, "Saturn 9B-10mm": 10.0, "CRS 4 kHz": 7.5, "CRS 12 kHz": 4.8,
         "QS15Y-AG": 15.0, "QS20Y-AG": 20.0, "QS30Y-AG": 30.0, "QS45Y-AG": 45.0,
         "QS10XY-AG": 10.0, "QS15XY-AG": 15.0, "QS20XY-AG": 20.0, "QS30XY-AG": 30.0,
         "QS45XY-AG": 45.0, "GRS8-AG": 5.0, "LSKGG4/M": 4.0,
@@ -871,11 +871,12 @@ def test_the_rated_beam_is_not_judged_behind_a_lens():
 def test_the_resonant_scanners_have_their_measured_plates():
     # Rob (261220): the 8 and 12 kHz mirrors are 0.09 in (2.3 mm) thick and the 4 kHz one
     # 0.56 mm at its edge, each turning about its mid-plane; rated for the face as the beam sees
-    # it at 45 degrees (the smaller of across and along x cos 45) less 0.5 mm (Rob, 261221)
+    # it at the end of its full scan (the smaller of across, and along x cos(45 + max mechanical
+    # angle)) less 0.5 mm (Rob, 261221: realistic, for the full scan)
     for name, thickness_mm, beam_mm in (
-        ("CRS 4 kHz", 0.56, 8.5),
-        ("CRS 8 kHz", 2.3, 5.0),
-        ("CRS 12 kHz", 2.3, 5.0),
+        ("CRS 4 kHz", 0.56, 7.5),
+        ("CRS 8 kHz", 2.3, 4.4),
+        ("CRS 12 kHz", 2.3, 4.8),
     ):
         entry = find_scanner(name)
         (mirror,) = entry.mirrors
