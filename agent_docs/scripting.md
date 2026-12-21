@@ -56,7 +56,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   z_mm, light_to, mirror_index)`; `light_to` "+y" "-y" "+x" "-x" as the window's Orientation (-> rotation): `c.scanner_parts` places the tagged mirror(s); reply has
   `new_element_indices`; an unknown part is a `ValueError`. Roles and caps show in `get_design`'s mirror
   `scan`. Bench side: `raycrafter.scanner_methods` (`list_scanners`, `add_scanner(part_number, z_mm=None, ...)`
-  and `insert_scanner`, returning the mirrors' `ElementInfo`s). No tool picks the fast axis yet.
+  and `insert_scanner`, returning the mirrors' `ElementInfo`s). `set_fast_scanner(element=None)` (both sides;
+  None: automatic) sets the design's fast axis (`c.scanners.set_fast_scanner`).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
 - `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),

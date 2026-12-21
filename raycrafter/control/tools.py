@@ -155,6 +155,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_mirror",
     "set_mirror_scan",
     "set_scan_pattern",
+    "set_fast_scanner",
     "add_obstruction",
     "insert_obstruction",
     "set_obstruction",

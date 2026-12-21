@@ -123,3 +123,25 @@ class ScannerMethods:
         """Put a catalogue scanner where its first face meets the axis at ``z_mm``; as
         ``add_scanner(part_number, z_mm=...)``, which see."""
         return self.add_scanner(part_number, z_mm, light_to, mirror_index)
+
+    def set_fast_scanner(self, element: int | str | None = None) -> None:
+        """Choose which scanning mirror is the design's fast axis, the one sweeps and plots
+        "against scan angle" turn; ``None`` goes back to the automatic choice (a resonant
+        scanner, the first mirror of a close-coupled pair, a much smaller galvo, else the first
+        on the path).
+
+        Parameters
+        ----------
+        element : int or str, optional
+            The scanning mirror's index or id.
+
+        Example
+        -------
+        >>> bench = Bench(empty=True)
+        >>> fast, slow = bench.add_scanner("GVS002")
+        >>> bench.set_fast_scanner(slow.index)
+        """
+        if element is None:
+            self._call("set_fast_scanner")
+        else:
+            self._call("set_fast_scanner", element=element)

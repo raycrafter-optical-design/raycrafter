@@ -1,4 +1,5 @@
-"""The agent tools for catalogue scanners (#451): list them, and place one on the bench.
+"""The agent tools for catalogue scanners (#451): list them, place one on the bench, and choose
+the design's fast axis.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits it. The rules are those of
 ``raycrafter.core.scanner_parts``; a refused request raises its ``ValueError``.
@@ -28,6 +29,8 @@ class ScannerTools:
     if TYPE_CHECKING:  # provided by DesignTools
 
         def get_design(self) -> dict: ...
+
+        def _element_index(self, element: int | str) -> int: ...
 
     def list_scanners(self, maker: str | None = None) -> dict:
         """The catalogue scanners ``add_scanner`` can place: galvos, close-coupled galvo pairs
@@ -93,6 +96,16 @@ class ScannerTools:
             part_number, z_mm, _rotation_deg(light_to), mirror_index=mirror_index
         )
         return {**self.get_design(), "new_element_indices": new_indices}
+
+    def set_fast_scanner(self, element: int | str | None = None) -> dict:
+        """Choose which scanning mirror is the design's fast axis: the one sweeps and plots
+        "against scan angle" turn (``get_design``'s ``fast_scanner``). ``element`` is its index
+        or id; leave it out (null) to go back to the automatic choice: a resonant scanner, the
+        first mirror of a close-coupled pair, a much smaller galvo, else the first on the path.
+        Only a scanning mirror can be chosen. It changes no optics."""
+        index = None if element is None else self._element_index(element)
+        self.model.set_fast_scanner(index)
+        return self.get_design()
 
 
 def _rotation_deg(light_to: str | None) -> float | None:

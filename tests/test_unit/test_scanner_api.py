@@ -101,3 +101,23 @@ def test_new_scanner_is_in_get_design_and_agrees_with_the_model() -> None:
     assert scan["angle_limit_deg"] == pytest.approx(
         scanner_catalogue.find_scanner("GVS002").mirrors[0].max_optical_angle_deg
     )
+
+
+def test_set_fast_scanner_chooses_the_fast_axis_and_none_goes_back_to_automatic() -> None:
+    assert "set_fast_scanner" in EDITING_TOOL_NAMES
+    bench = Bench(empty=True)
+    fast, slow = bench.add_scanner("GVS002")
+    assert bench._call("get_design")["fast_scanner"] == fast.label  # a pair's first, automatically
+
+    bench.set_fast_scanner(slow.id)
+    assert bench._call("get_design")["fast_scanner"] == slow.label
+    bench.set_fast_scanner()
+    assert bench._call("get_design")["fast_scanner"] == fast.label
+
+
+def test_set_fast_scanner_refuses_a_mirror_that_does_not_scan() -> None:
+    bench = Bench(empty=True)
+    bench.add_scanner("GVS001")
+    mirror = bench.add_mirror()
+    with pytest.raises(ValueError, match="not a scanning mirror"):
+        bench.set_fast_scanner(mirror.index)
