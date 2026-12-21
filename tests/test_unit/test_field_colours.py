@@ -126,3 +126,44 @@ def test_a_bad_rule_in_a_project_is_refused(model, rule):
 def test_every_picked_hue_is_dark_enough_to_read_on_white(hue):
     luminance = palette.relative_luminance(palette.hue_colour(hue))
     assert (1.05 / (luminance + 0.05)) >= 2.3  # contrast against white
+
+
+def scanned_model(*turns_deg: float):
+    """An empty bench with one beam and a scanning mirror per turn (3 angles, +-5 deg each)."""
+    from raycrafter.core import OpticalModel
+
+    model = OpticalModel(empty=True)
+    for turn_deg in turns_deg:
+        mirror = model.add_mirror(turn_deg=turn_deg)
+        model.set_mirror_scan(model.state.elements.index(mirror))
+    return model
+
+
+def test_one_scanner_is_coloured_by_its_angle():
+    """With a scanner every field has the same typed angle: the colours follow the scan angle
+    (the automatic rule too, as the bench has one wavelength)."""
+    from raycrafter.core.field_colours import field_colours
+
+    model = scanned_model(90.0)
+    assert model.state.colour_rule == "angle"
+    assert len(set(field_colours(model.state))) == 3
+    model.set_colour_rule("wavelength")
+    assert len(set(field_colours(model.state))) == 1
+    model.set_colour_rule("angle")
+    assert len(set(field_colours(model.state))) == 3
+
+
+def test_two_scanners_are_coloured_by_the_fast_one_and_carried_along_the_other():
+    """The view shows one axis, so the colours follow the fast scanner's angle; fields that
+    differ only in the other scanner's angle share a colour."""
+    from raycrafter.core import scanners
+    from raycrafter.core.field_colours import field_colours
+
+    model = scanned_model(90.0, 0.0)
+    state = model.state
+    fast = scanners.fast_number(state)
+    colours = field_colours(state)
+    colour_of_fast_angle: dict[float, str] = {}
+    for light, colour in zip(state.fields, colours, strict=True):
+        assert colour_of_fast_angle.setdefault(light.scan_angles_deg[fast], colour) == colour
+    assert len(set(colours)) == len(colour_of_fast_angle) == 3

@@ -46,6 +46,8 @@ D: `OS.colour_rule`: wavelength, angle/position, offset, custom (chosen automati
 files with a hand-picked colour open as custom. ZMX with several angles -> angle rule, one angle -> wavelength. Rob agreed.
 W: colours follow values as they change; first-appearance order keeps them still during a drag.
 Colouring a one-angle ZMX by angle would make all its fields alike (departs from the issue).
+Scanners (261221): the angle rule also uses the fast scanner's angle, as every field has the same typed
+angle; the view shows one axis, so a 2nd scanner's angle is left out and its colours carry along. Rob's choice.
 
 ### 261128 Fields fill the stop by aiming every ray (#83)
 D: the stop is a role on one aperture or lens; a design-wide setting makes every fld fill it,

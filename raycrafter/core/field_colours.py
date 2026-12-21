@@ -4,7 +4,8 @@ The rule is ``OpticalState.colour_rule``:
 
 - wavelength (the default): each field is the colour of its wavelength;
 - angle: fields at different beam angles (or, for object points, positions) take different
-  colours from ``palette.FIELD_COLOURS``, and equal ones share a colour;
+  colours from ``palette.FIELD_COLOURS``, and equal ones share a colour; with scanners, the
+  fast scanner's angle counts too (``_ruled_values``);
 - offset: the same by beam offset; not for object points, which have none;
 - custom ("My choice" in the window): each field's own ``colour``, or its wavelength's.
 
@@ -27,7 +28,8 @@ of both (a ZMX import, an example) keeps the rule it was made with (``start_auto
 from __future__ import annotations
 
 from raycrafter import palette
-from raycrafter.core.state import AnyField, BeamField, ColourRule, OpticalState
+from raycrafter.core import scanners
+from raycrafter.core.state import BeamField, ColourRule, OpticalState
 
 # What ``set_colour_rule`` is given to switch automatic colouring on (not a ``ColourRule``).
 AUTOMATIC = "auto"
@@ -47,7 +49,7 @@ def field_colours(state: OpticalState) -> list[str]:
             else palette.wavelength_colour(light.wavelength_nm)
             for light in state.fields
         ]
-    values = [_ruled_value(light, state.colour_rule) for light in state.fields]
+    values = _ruled_values(state, state.colour_rule)
     distinct_values = list(dict.fromkeys(values))  # in the order they first appear
     return [palette.field_colour(distinct_values.index(value)) for value in values]
 
@@ -96,7 +98,7 @@ def start_automatic_rule(state: OpticalState) -> None:
 def _several_wavelengths_and_angles(state: OpticalState) -> tuple[bool, bool]:
     """Whether the fields have several wavelengths, and several angles (or positions)."""
     wavelengths = {round(light.wavelength_nm, EQUAL_VALUE_DECIMALS) for light in state.fields}
-    angles = {_ruled_value(light, ColourRule.ANGLE) for light in state.fields}
+    angles = set(_ruled_values(state, ColourRule.ANGLE))
     return len(wavelengths) > 1, len(angles) > 1
 
 
@@ -165,16 +167,27 @@ def set_field_colour(state: OpticalState, field_index: int, colour: str | None) 
     state.fields[field_index].colour = colour
 
 
-def _ruled_value(light: AnyField, rule: ColourRule) -> tuple[float, ...]:
-    """The value of a field that the "angle" or "offset" rule colours it by."""
-    values: tuple[float, ...]
-    if not isinstance(light, BeamField):
-        values = (light.height_x_mm, light.height_y_mm)  # "angle" means position here
-    elif rule == ColourRule.OFFSET:
-        values = (light.offset_mm, light.offset_x_mm)
-    else:
-        values = (light.angle_deg, light.angle_x_deg)
-    return tuple(round(value, EQUAL_VALUE_DECIMALS) for value in values)
+def _ruled_values(state: OpticalState, rule: ColourRule) -> list[tuple[float, ...]]:
+    """The value of each field that the "angle" or "offset" rule colours it by.
+
+    With scanners on the bench, "angle" adds the fast scanner's angle (``scanners.fast_number``):
+    the view shows one axis, and the colours follow it. A second scanner's angle is left out, so
+    fields that differ only in it share a colour, which carries the colours along the other axis.
+    """
+    fast = scanners.fast_number(state) if scanners.has_scanners(state) else None
+    values = []
+    for light in state.fields:
+        value: tuple[float, ...]
+        if not isinstance(light, BeamField):
+            value = (light.height_x_mm, light.height_y_mm)  # "angle" means position here
+        elif rule == ColourRule.OFFSET:
+            value = (light.offset_mm, light.offset_x_mm)
+        else:
+            value = (light.angle_deg, light.angle_x_deg)
+        if fast is not None and rule == ColourRule.ANGLE and light.scan_angles_deg:
+            value += (light.scan_angles_deg[fast],)
+        values.append(tuple(round(each, EQUAL_VALUE_DECIMALS) for each in value))
+    return values
 
 
 def wavelength_colours(state: OpticalState) -> dict[float, str]:

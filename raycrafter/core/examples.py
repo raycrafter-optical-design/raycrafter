@@ -344,6 +344,7 @@ def parabolic_scan_engine() -> OpticalState:
     state = OpticalState(
         fields=[BeamField(diameter_mm=PSE_BEAM_DIAMETER_MM, wavelength_nm=PSE_WAVELENGTH_NM)],
         source_gap_locked=False,  # the source plane stays in front of the first scanner
+        colour_rule=ColourRule.ANGLE,  # the scan points, as the automatic rule does (scanners)
     )
     instruments.add_instrument(
         state,

@@ -428,7 +428,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the
   flds (angle/position if one wavelength and several angles, else wavelength; both several: wavelength,
-  off for good; `start_automatic_rule` for imports/examples keeps their rule then);
+  off for good; `start_automatic_rule` for imports/examples keeps their rule then); with scanners the angle
+  rule adds the fast scanner's angle (`_ruled_values`), so colours follow the scan, not the typed angle;
   `set_colour_rule(state, "auto")` (`AUTOMATIC`) turns it back on. Palette and hue
   picking: `raycrafter.palette` (gui.md).
 
