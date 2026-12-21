@@ -30,7 +30,7 @@ from scipy.special import j1
 from raycrafter.core import image_simulation, star_field, star_test
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import LensAberrations, ObjectPoint
+from raycrafter.core.state import BeamField, LensAberrations, ObjectPoint
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_obstruction_analyses import (  # noqa: E402
@@ -361,3 +361,31 @@ def test_an_off_axis_star_gets_its_own_row():
     on_axis, off_axis = (row[2].intensity.max() for row in result.rows)
     assert on_axis == pytest.approx(1.0, abs=2e-3)
     assert off_axis < 0.95  # coma
+
+
+def test_the_star_off_the_axis_pivots_where_the_beams_do(monkeypatch):
+    # #490: a beam that pivots 20 mm in front of the lens keeps that pivot when the star test
+    # turns it to its angle, as the image simulation's beams do; it used to keep offset 0.
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    lens_z = model.state.elements[0].z
+    model.state.source_z = lens_z - 50.0
+    model.state.image_z = lens_z + 97.1
+    model.state.fields = [
+        BeamField(diameter_mm=5.0, angle_deg=3.0, offset_mm=0.0, pivot_z_mm=lens_z - 20.0)
+    ]
+    traced = []
+    original = star_test.trace_wavefronts
+
+    def recording(lit, stars, samples):
+        traced.append((lit, stars))
+        return original(lit, stars, samples)
+
+    monkeypatch.setattr(star_test, "trace_wavefronts", recording)
+    star_test.compute_star_test(model.state)
+
+    lit, stars = traced[0]
+    off_axis = stars[1]
+    assert off_axis.angle_deg == 3.0
+    reach_mm = (lens_z - 20.0) - lit.source_z
+    assert off_axis.offset_mm == pytest.approx(-reach_mm * math.tan(math.radians(3.0)), abs=1e-8)
