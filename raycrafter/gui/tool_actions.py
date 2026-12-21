@@ -59,7 +59,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from raycrafter.core import cage_cubes, instruments, scanners
+from raycrafter.core import cage_cubes, instruments
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
@@ -83,7 +83,6 @@ from raycrafter.core.windows import is_window
 from raycrafter.gui.custom_part_actions import CustomPartActions
 from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR, OBJECTIVE
 from raycrafter.gui.medium_settings import FILLING_MEDIA
-from raycrafter.gui.scan_settings import fast_axis_choice
 from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from raycrafter.gui.window_settings import window_settings_of
@@ -147,8 +146,6 @@ class ToolActions:
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
-        self.bar.mirror_settings.pattern_changed.connect(self.on_scan_pattern_changed)
-        self.bar.mirror_settings.fast_changed.connect(self.scanner_tool.on_fast_axis_chosen)
         self.bar.obstruction_settings.settings_changed.connect(self.on_obstruction_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
@@ -444,9 +441,7 @@ class ToolActions:
             state = self.window.model.state
             mirror = state.elements[index]
             assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
-            count = len(scanners.scanning_mirrors(state))
-            fast = fast_axis_choice(state)
-            self.bar.mirror_settings.show_mirror(mirror, state.scan_pattern, count, fast)
+            self.bar.mirror_settings.show_mirror(mirror)
 
     def on_mirror_changed(self, settings: dict) -> None:
         """The context bar's shape, size or angle: change the mirror being placed, or the
@@ -477,7 +472,7 @@ class ToolActions:
         self.window.request_update(undo_merge_key=("mirror", index, *settings))
 
     def on_scan_pattern_changed(self, pattern: str) -> None:
-        """The scan's popup chose another pattern for two or more scanners (#375)."""
+        """The pattern drop-down chose another pattern for two or more scanners (#375)."""
         try:
             self.window.model.set_scan_pattern(pattern)
         except ValueError as error:

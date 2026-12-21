@@ -2,7 +2,7 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
-Tests (#375): gui `test_scanning_mirror` (the Scan popup, flds and list, pattern of two).
+Tests (#375): gui `test_scanning_mirror` (the Scan box, flds and list).
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
@@ -131,25 +131,27 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
-  "S"): the part's name (`part_label`, read-only: the part is chosen in the drawer), a rotation drop-down
-  (0/90/180/270, `scanner_parts.ROTATIONS_DEG`), the quick scan boxes (`scan_settings.QuickScanBoxes`: range
-  +- and number of angles, off while placing; the same widget sits in `mirror_settings`' flat-mirror row, shown
-  while the mirror scans, its room kept) and the "Scan" pill opening `ScanSettings` (pattern, fast axis, pivot
-  depth). `show_part` (placing), `show_scanner` (a placed scanner: the mirror's name). `scanner_actions`:
+  "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the
+  drawer; no "Scanner" title), a "Light to" drop-down (`rotation_group`: +x/+y/-x/-y = rotation 0/90/180/270,
+  `scanner_parts.ROTATIONS_DEG`, named by `plot_geometry.mirror_turn_text`; hidden, its room kept, for a whole
+  close-coupled pair: `ScannerActions.is_pair_mirror` / `next_is_pair`), the quick scan boxes
+  (`scan_settings.QuickScanBoxes`: "Scan +-" and "Plotted angles", off while placing) and, with 2+ scanners, the
+  pattern drop-down (`scan_settings.PatternBox`, room kept). No pivot depth (a catalogue part's is the part's), no
+  fast-axis control anywhere in the GUI (`scanners.fast_number` and `Bench.set_fast_scanner` stay for scripts).
+  `show_part` (placing), `show_scanner` (a placed scanner: the mirror's name). `scanner_actions`:
   `ScannerActions` (`scanner_tool` of `ToolActions`): `start_placement` (ghost = `scanner_parts.make_scanner` for the
   drawer's choice `(part_number, mirror_index)`; a whole pair is an assembly named by the part; the click, snapping
   and refusals are the side view's, as for any assembly: no Bench path of its own), `on_scanner_chosen` (the
   drawer: a new ghost), rotation choices (placing: a new ghost; placed: the unit's first mirror's
-  `turn_deg` via `set_mirror`, one undo step, merged by key), `show_selected`, `on_fast_axis_chosen`
-  (`set_fast_scanner`, one undo step); `light_ready` (Rob 261220: the Scanner tool, or a mirror's scan, on light
-  that is not beams: an empty bench is switched to beams without asking, else `ask_to_switch` asks "Switch to
-  beams" / "Don't place"; declining chooses Move). A selected mirror with a `ScannerPart` shows this page
-  (`ToolActions.on_element_selected`, `show_selected_mirror`); other mirrors keep `mirror_settings`.
-  A placed pair is split by the element menu's "Split into two scanners" (the assembly split; each mirror then
-  turns on its own, names stay).
-  Fast axis: `scan_settings.fast_axis_choice(state)` fills the popup's "Fast axis" drop-down ("Automatic
-  (<name>)" then each scanner by element name; data -1 = automatic, else the element index), shown with 2+
-  scanners with its room kept (both pages' popups). Tests: `test_scanner_tool`.
+  `turn_deg` via `set_mirror`, one undo step, merged by key), `show_selected`; `light_ready` (Rob 261220: the
+  Scanner tool, or a mirror's scan, on light that is not beams: an empty bench is switched to beams without asking,
+  else `ask_to_switch` asks "Switch to beams" / "Don't place"; declining chooses Move). A selected mirror with a
+  `ScannerPart` shows this page (`ToolActions.on_element_selected`, `show_selected_mirror`); other mirrors keep
+  `mirror_settings`. A placed pair is split by the element menu's "Split into two scanners" (the assembly split;
+  each mirror then turns on its own, names stay). Tests: `test_scanner_tool`.
+  Scan patterns (shown in the 3D view): lines and corners = each scanner swept alone through the centre, plus the
+  corners of the scan square (cheapest, the default when scanners are first added); lines and outline = those lines
+  plus the whole edge of the square; grid = every combination of the angles.
 - `scanner_browser` (#487): `ScannerBrowser`, the scanner drawer (`DrawerPage`; `MW.scanner_drawer`, share 0.82, opened
   by the Scanner tool): list by maker (headings) with a `maker_filter` drop-down under it; a pair is a row and
   under it "mirror 1 alone" / "mirror 2 alone" (rows' item = `(part_number, mirror_index or None)`; `chosen`,
@@ -164,11 +166,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   light turns, free angle, or a curved mirror's R (+ concave) and K, or an off-axis parabola's (#376,
   "Off-axis parabola", or "Collimating OAP": a face of its own, as the bar has no room for a toggle)
   RFL, theta and turn (emits theta and the parent radius that keeps the RFL shown); the slot keeps its width, so
-  the face changes nothing else's place), then a fixed-width "Scan" pill ("Scanning" while it
-  scans, #375) opening `g.scan_settings.ScanSettings` (a popup: the bar has no room at 1150 px):
-  Scans box, max optical angle, count, pivot depth, and the design's pattern (enabled with 2+
-  scanners; `pattern_changed` -> `ToolActions.on_scan_pattern_changed`); limits are
-  `c.fold_mirrors`' and `c.scanners`' (never repeat them). The field list names a scan field
+  the face changes nothing else's place), then, for a flat mirror, the "Scan +-" check box (makes it
+  scan, #375) with the range, and the number of "Angles" (`scan_settings.QuickScanBoxes(with_scans_box=True)`;
+  the boxes are greyed out while it stands still). The page is at the 1150 px limit (`test_window`'s narrow-bar
+  test): the scan pattern is not on this page (the scanner page; scripts: `set_scan_pattern`). A plain scanning
+  mirror's pivot is fixed at `c.scanners.PLAIN_PIVOT_DEPTH_MM` (0.5 mm; Rob 261221: a part for trying ideas;
+  scripts may still set it, `Bench.set_mirror_scan`); limits are
+  `c.fold_mirrors`' and `c.scanners`' (never repeat them). The direction drop-down names where the light goes
+  after the mirror: "+x", "+y", "-x", "-y" (`plot_geometry.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
   "Field n  scan <mirror name> a°, <name> b°" (`field_editor._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
@@ -461,7 +466,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
   tab and the field of view).
   `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
-- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset; points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
+- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
 - `field_editor` (the illumination panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values take their layout's height; `MW.showEvent` gives the pane the editor's least height; the editor's least width is measured in `__init__` after its nested layouts are invalidated (stale, it pushed the pane out of the heading row). "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own boxes `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an

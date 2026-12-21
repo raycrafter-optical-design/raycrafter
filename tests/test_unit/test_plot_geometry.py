@@ -15,6 +15,7 @@ from raycrafter.core.plot_geometry import (
     mirror_tag_text,
     mirror_text,
     mirror_turn_text,
+    scanner_hover_text,
 )
 from raycrafter.core.state import MirrorShape, OpticalState
 
@@ -72,26 +73,25 @@ def test_the_mirror_outline_is_the_face_seen_from_the_side():
 
 
 @pytest.mark.parametrize(
-    ("turn_deg", "long_text", "short_text"),
+    ("turn_deg", "text"),
     [
-        (90.0, "up", "up"),
-        (270.0, "down", "down"),
-        (0.0, "away from the viewer", "away"),
-        (180.0, "towards the viewer", "towards you"),
-        (-90.0, "down", "down"),
-        (450.0, "up", "up"),
-        (30.0, "30°", "30°"),
+        (90.0, "+y"),
+        (270.0, "-y"),
+        (0.0, "+x"),
+        (180.0, "-x"),
+        (-90.0, "-y"),
+        (450.0, "+y"),
+        (30.0, "30° from +x"),
     ],
 )
-def test_turn_directions_are_named_as_the_side_view_is_seen(turn_deg, long_text, short_text):
-    assert mirror_turn_text(turn_deg) == long_text
-    assert mirror_turn_text(turn_deg, short=True) == short_text
+def test_turn_directions_are_named_by_where_the_light_goes(turn_deg, text):
+    assert mirror_turn_text(turn_deg) == text
 
 
 def test_mirror_texts_say_it_is_drawn_unfolded():
     mirror = OpticalModel().make_mirror(50.0, turn_deg=0.0, incidence_deg=30.0)
-    assert mirror_text(mirror) == "Fold mirror: 30°, turns light away from the viewer"
-    assert mirror_tag_text(mirror) == "fold, turns away"
+    assert mirror_text(mirror) == "Fold mirror: 30°, turns light to +x"
+    assert mirror_tag_text(mirror) == "fold, to +x"
     mirror.label = "M1"
     assert mirror_text(mirror).startswith("M1: ")
     sizes = {
@@ -102,6 +102,23 @@ def test_mirror_texts_say_it_is_drawn_unfolded():
     for shape, text in sizes.items():
         mirror.shape = MirrorShape(shape)
         assert mirror_size_text(mirror) == text
+
+
+def test_a_scanner_is_named_by_its_part_and_the_axis_it_scans_in():
+    model = OpticalModel()
+    model.add_scanner("GVS002")
+    mirror = next(
+        element for element in model.state.elements if getattr(element, "scan", None) is not None
+    )
+    for turn_deg, text in [
+        (90.0, "GVS002: scans in y"),
+        (270.0, "GVS002: scans in y"),
+        (0.0, "GVS002: scans in x"),
+        (180.0, "GVS002: scans in x"),
+        (30.0, "GVS002: scans at 30° from +x"),
+    ]:
+        mirror.turn_deg = turn_deg
+        assert scanner_hover_text(mirror) == text
 
 
 def test_a_closely_fitted_view_ends_just_beyond_the_image():

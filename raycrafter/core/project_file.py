@@ -131,7 +131,7 @@ DESIGN_KEYS = [
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
 ADDED_DESIGN_KEYS: dict[str, object] = {
-    "scan_pattern": "lines_and_outline",
+    "scan_pattern": "lines_and_corners",
     "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
 }

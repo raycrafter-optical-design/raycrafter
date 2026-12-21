@@ -353,7 +353,7 @@ def test_it_is_one_part_that_cannot_be_detached():
     with pytest.raises(ValueError, match="one part: it cannot be detached"):
         model.detach_instrument(1)
     assert model.state.instruments  # still a cube
-    assert instruments.describe_part(model.state, 0) == "DFM1/M · mirror, turns the light up"
+    assert instruments.describe_part(model.state, 0) == "DFM1/M · mirror, turns the light to +y"
 
 
 def test_scripts_and_agents_delete_and_name_it_as_one_part():

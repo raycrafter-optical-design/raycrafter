@@ -5,7 +5,9 @@ import pytest
 from PyQt6.QtWidgets import QCheckBox
 
 from raycrafter.core import scanners
+from raycrafter.core.model import OpticalModel
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 
 from .test_fold_mirrors import window_with_a_placed_mirror
@@ -95,15 +97,93 @@ def test_the_angle_and_offsets_are_greyed_out_and_nothing_moves(window, applicat
     assert not editor.field_list.may_edit(ANGLE_COLUMN)
 
 
-def test_the_context_bar_greys_out_the_angle_and_y_offset(window):
+def bar_geometries(settings) -> dict[str, tuple]:
+    """Where the field bar's controls are (x, y, width, height), relative to the bar's page."""
+    found = {}
+    for name, widget in {
+        "field": settings.field_box,
+        "width": settings.sliders["diameter_mm"],
+        "slot": settings.beam_slot,
+    }.items():
+        corner = widget.mapTo(settings, widget.rect().topLeft())
+        found[name] = (corner.x(), corner.y(), widget.width(), widget.height())
+    return found
+
+
+def test_the_context_bar_swaps_angle_and_offset_for_the_wavelength_and_nothing_moves(
+    window, application
+):
     window.tools.escape()
+    window.resize(1150, 700)
     settings = window.context_bar.field_settings
+    settings.refresh()
+    application.processEvents()
+    before = bar_geometries(settings)
+    assert settings.sliders["angle_deg"].isVisibleTo(settings)
+    assert not settings.wavelength_box.isVisibleTo(settings)
     place_scanner(window)
     settings.refresh()
-    assert not settings.sliders["angle_deg"].isEnabled()
-    assert not settings.sliders["offset_mm"].isEnabled()
+    application.processEvents()
+    assert bar_geometries(settings) == before
+    # No angle or offset at all, not even greyed out; a wavelength box in their place.
+    assert not settings.sliders["angle_deg"].isVisibleTo(settings)
+    assert not settings.sliders["offset_mm"].isVisibleTo(settings)
+    assert settings.wavelength_box.isVisibleTo(settings)
     assert settings.sliders["diameter_mm"].isEnabled()
-    assert not settings.sliders["angle_deg"].isHidden()  # the room stays
+    settings.wavelength_box.setValue(640.0)
+    assert {light.wavelength_nm for light in window.model.state.fields} == {640.0}
+    window.model.set_mirror_scan(1, False)
+    window.recompute_and_redraw()
+    settings.refresh()
+    assert settings.sliders["angle_deg"].isVisibleTo(settings)
+    assert not settings.wavelength_box.isVisibleTo(settings)
+    assert bar_geometries(settings) == before
+
+
+def test_the_fields_window_hides_the_angle_and_offsets_and_keeps_their_room(window, application):
+    editor = window.field_editor
+    before = geometries(editor)
+    assert editor.column_labels[ANGLE_COLUMN].text() == "Angle"
+    place_scanner(window)
+    application.processEvents()
+    assert editor.column_labels[ANGLE_COLUMN].text() == ""
+    assert not editor.value_sliders["offset_mm"].isVisibleTo(editor)
+    assert geometries(editor) == before
+    assert not editor.wavelengths_button.isEnabled()  # one wavelength while scanning
+    assert not editor.add_button.isEnabled()
+    window.model.set_mirror_scan(1, False)
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert editor.column_labels[ANGLE_COLUMN].text() == "Angle"
+    assert editor.wavelengths_button.isEnabled()
+    assert geometries(editor) == before
+
+
+def test_the_width_is_capped_at_the_rated_beam_of_a_catalogue_scanner(application):
+    window = MainWindow(OpticalModel(empty=True))  # no lens in front of the scanner
+    window.resize(1150, 700)
+    window.show()
+    application.processEvents()
+    settings = window.context_bar.field_settings
+    editor = window.field_editor
+    slider = settings.sliders["diameter_mm"]
+    usual_maximum = slider.box.maximum()
+    assert usual_maximum > 5.0
+    window.model.insert_scanner("GVS002", 50.0)
+    window.recompute_and_redraw()
+    settings.refresh()
+    editor.refresh()
+    assert slider.box.maximum() == 5.0 and slider.slider_maximum == 5.0
+    assert editor.value_sliders["diameter_mm"].box.maximum() == 5.0
+    assert slider.box.value() == 5.0  # placing set the beams to the rating
+    window.model.delete_element(1)
+    window.model.delete_element(0)
+    window.recompute_and_redraw()
+    settings.refresh()
+    editor.refresh()
+    assert slider.box.maximum() == usual_maximum
+    assert slider.slider_maximum == 50.0
+    window.close()
 
 
 def test_there_is_no_scan_mirror_box(window):

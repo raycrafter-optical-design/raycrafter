@@ -97,12 +97,12 @@ def face_name(face: str) -> str:
 
 
 def direction_text(direction: np.ndarray) -> str:
-    """Where the light leaves a cube, in a word: "on", "up", "down", "towards you", "away"."""
+    """Where the light leaves a cube: "+x", "-x", "+y", "-y" or "on" (along the bench)."""
     axis = int(np.argmax(np.abs(direction)))
     sign = direction[axis] > 0
     return {
-        0: "away" if sign else "towards you",  # the side view is seen from -x
-        1: "up" if sign else "down",
+        0: "+x" if sign else "-x",
+        1: "+y" if sign else "-y",
         2: "on",
     }[axis]
 

@@ -600,12 +600,12 @@ def clear_diameter_mm(inputs: Mapping[str, InstrumentInput]) -> float:
 
 
 # Where the light leaves a turning cube, by the fold's turn_deg (the side view is seen from -x).
-_TURN_WORDS = {0: "away", 90: "up", 180: "towards you", 270: "down"}
+_TURN_WORDS = {0: "+x", 90: "+y", 180: "-x", 270: "-y"}
 
 
 def summary(inputs: Mapping[str, InstrumentInput]) -> str:
     """What the cube holds and where it sends the light, in a few words for its name tag and
-    list row, e.g. "mirror, turns the light up" or "1 mm dichroic, light passes"."""
+    list row, e.g. "mirror, turns the light to +y" or "1 mm dichroic, light passes"."""
     insert = str(inputs["insert"])
     if insert == NOTHING:
         return "empty"
@@ -620,7 +620,7 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
         return optic_name
     turn = round(_turn_deg(channel, rotation)) % 360
     way = _TURN_WORDS.get(turn, f"{turn}\u00b0")
-    return f"{optic_name}, turns the light {way}"
+    return f"{optic_name}, turns the light to {way}"
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:

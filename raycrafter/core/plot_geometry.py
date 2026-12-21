@@ -667,14 +667,15 @@ def aperture_blade_mm(opening_radius_mm: float) -> tuple[float, float]:
     return opening_radius_mm, opening_radius_mm + length_mm
 
 
-# Where a fold mirror turns the light, as the side view is seen: the light path's x axis runs
-# away from the viewer (the viewer looks along +x, with z to the right and y up), so 0 degrees
-# is into the screen and 180 degrees out of it. First, the four named directions.
+# Where a fold mirror turns the light, named by the direction the light goes after it, in the
+# axes just in front of the mirror (Rob, 261220): ``turn_deg`` 0 is +x, 90 is +y, 180 is -x and
+# 270 is -y. (In the side view +x runs away from the viewer and +y is up.) First, the four
+# named directions.
 TURN_DIRECTIONS: tuple[tuple[float, str], ...] = (
-    (90.0, "up"),
-    (270.0, "down"),
-    (0.0, "away from the viewer"),
-    (180.0, "towards the viewer"),
+    (90.0, "+y"),
+    (270.0, "-y"),
+    (0.0, "+x"),
+    (180.0, "-x"),
 )
 
 
@@ -728,18 +729,14 @@ def obstruction_lines_mm(state: OpticalState, obstruction: PlacedObstruction) ->
     )
 
 
-def mirror_turn_text(turn_deg: float, short: bool = False) -> str:
-    """Which way a fold mirror turns the light, in words: "up", "down", "away from the
-    viewer", "towards the viewer", or for another direction its angle ("30\u00b0", counted from
-    away from the viewer towards up). ``short`` gives "away" and "towards you" for a tag."""
+def mirror_turn_text(turn_deg: float) -> str:
+    """The direction a fold mirror turns the light to: "+x", "+y", "-x" or "-y" (the direction
+    the light goes after it, in the axes in front of it), or for another direction its angle
+    from +x towards +y ("30\u00b0 from +x")."""
     for angle_deg, name in TURN_DIRECTIONS:
         if abs((turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
-            if short:
-                name = name.replace("away from the viewer", "away").replace(
-                    "towards the viewer", "towards you"
-                )
             return name
-    return f"{turn_deg % 360.0:g}\u00b0"
+    return f"{turn_deg % 360.0:g}\u00b0 from +x"
 
 
 def mirror_size_text(mirror: PlacedMirror) -> str:
@@ -759,17 +756,17 @@ def mirror_size_text(mirror: PlacedMirror) -> str:
 
 def mirror_text(mirror: PlacedMirror) -> str:
     """A mirror's name and what the unfolded drawing leaves out, e.g.
-    "Fold mirror: 45\u00b0, turns light up" (with ", offset 2.73 mm" for a face off centre; a flat
+    "Fold mirror: 45\u00b0, turns light to +y" (with ", offset 2.73 mm" for a face off centre; a flat
     mirror at normal incidence "Flat mirror: 0\u00b0, sends light back"),
     or for a curved one "Concave mirror f 100 mm: R 200 mm, sends light back", or for an
     off-axis parabola "Off-axis parabola 90\u00b0 RFL 50.8 mm: parent f 25.4 mm, turns light
-    down"."""
+    to -y"."""
     if mirror.is_off_axis:
         turns = mirror_turn_text(mirror.turn_deg)
         way = ", collimates" if mirror.collimates else ""
         return (
             f"{mirror.name}: parent f {mirror.parent_focal_length_mm:.4g} mm{way}, "
-            f"turns light {turns}"
+            f"turns light to {turns}"
         )
     if mirror.is_curved:
         conic = f", K {mirror.conic:g}" if mirror.conic != 0.0 else ""
@@ -778,18 +775,38 @@ def mirror_text(mirror: PlacedMirror) -> str:
         return f"{mirror.name}: 0\u00b0, sends light back"
     offset = f", offset {mirror.offset_mm:.3g} mm" if mirror.offset_mm != 0.0 else ""
     turns = mirror_turn_text(mirror.turn_deg)
-    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {turns}{offset}"
+    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light to {turns}{offset}"
+
+
+def scanner_hover_text(mirror: PlacedMirror) -> str:
+    """What the side view's name tag says of a scanning mirror, e.g. "GVS002: scans in y".
+
+    The side view shows the y-z plane: a mirror turning the light to +y or -y scans in y, one
+    turning it to +x or -x scans in x. Another direction gives its angle, as
+    ``mirror_turn_text`` does. A catalogue scanner is named by its part number.
+    """
+    assert mirror.scan is not None
+    part = mirror.scan.part
+    name = part.part_number if part is not None else mirror.name
+    turn = mirror_turn_text(mirror.turn_deg)
+    if turn in ("+y", "-y"):
+        axis = "in y"
+    elif turn in ("+x", "-x"):
+        axis = "in x"
+    else:
+        axis = f"at {turn}"
+    return f"{name}: scans {axis}"
 
 
 def mirror_tag_text(mirror: PlacedMirror) -> str:
     """The short tag the side view puts by a mirror to say that the path is drawn straight past
-    it, e.g. "fold, turns up", or "mirror, light back" for a curved one ("OAP, turns up" for an
+    it, e.g. "fold, to +y", or "mirror, light back" for a curved one ("OAP, to +y" for an
     off-axis parabola)."""
     if mirror.is_off_axis:
-        return f"OAP, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
+        return f"OAP, to {mirror_turn_text(mirror.turn_deg)}"
     if mirror.is_curved:
         return "mirror, light back"
-    return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
+    return f"fold, to {mirror_turn_text(mirror.turn_deg)}"
 
 
 def ray_polylines(paths: RayPaths, along: str = "y") -> list[tuple[np.ndarray, np.ndarray]]:

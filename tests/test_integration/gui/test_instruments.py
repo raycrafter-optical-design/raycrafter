@@ -476,7 +476,7 @@ def test_the_scanner_relay_page_fits_and_its_rebuild_makes_the_scan_fields(
 
     monkeypatch.setattr(InstrumentDialog, "exec", accept_with_five_angles)
     settings.inputs_button.click()
-    assert len(model.state.fields) == 15
+    assert len(model.state.fields) == 11  # lines and corners (the default) of 5 x 3 angles
     window.recompute_and_redraw()
     window.close()
 

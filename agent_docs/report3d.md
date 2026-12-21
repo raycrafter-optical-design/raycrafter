@@ -22,7 +22,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   a central hole (an obstruction on the face: `c.fold_mirrors.hole_radius_mm`, `is_mirror_hole`,
   #456) leaves a gap, and the obstruction is not drawn,
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
-  `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
+  `TURN_DIRECTIONS` (named by where the light goes: 0 deg is +x, 90 +y, 180 -x, 270 -y). The report draws a
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
 - `c.svg_export`: the side view's rail as an SVG to edit in Affinity (`OM.save_svg`; the window's File > Export > Export SVG reaches it through `r.svg_figures`): its
   own writer over `plot_geometry`, a named group per field, element (assemblies nested) and plane, in mm,

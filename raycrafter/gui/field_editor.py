@@ -84,7 +84,7 @@ from PyQt6.QtWidgets import (
     QWidgetAction,
 )
 
-from raycrafter.core import scanners
+from raycrafter.core import scanner_parts, scanners
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import (
@@ -385,13 +385,30 @@ def colour_swatch(colour: str) -> QIcon:
     return QIcon(pixmap)
 
 
-def show_slider_value(slider: ScaledSlider, control: ValueControl, value: float) -> None:
-    """Show a value without it counting as an edit, widening the box's range to hold it."""
+def show_slider_value(
+    slider: ScaledSlider, control: ValueControl, value: float, cap: float | None = None
+) -> None:
+    """Show a value without it counting as an edit, widening the box's range to hold it.
+
+    ``cap`` (the beam width, with catalogue scanners: ``scanner_parts.rated_beam_mm``) ends the
+    slider and the box's range there, so that the slider's travel is useful; a value beyond it
+    (a script's) is still shown, and the box then takes it. None: the control's usual range.
+    """
     minimum, maximum = control.box_range
+    slider_maximum = control.slider_range[1]
+    if cap is not None and cap > minimum:
+        maximum, slider_maximum = cap, min(slider_maximum, cap)
+    slider.slider_maximum = slider_maximum
     slider.box.blockSignals(True)
     slider.box.setRange(min(minimum, value), max(maximum, value))
     slider.box.blockSignals(False)
     slider.set_value(value)
+
+
+def width_cap(attribute: str, state: OpticalState) -> float | None:
+    """The cap on a beam's width box and slider (``show_slider_value``): the width the
+    catalogue scanners are rated for; None for any other value, or without such scanners."""
+    return scanner_parts.rated_beam_mm(state) if attribute == "diameter_mm" else None
 
 
 def _size_box(box: QSpinBox | QDoubleSpinBox) -> None:
@@ -964,15 +981,40 @@ class FieldEditor(QWidget):
                 self.form.setRowVisible(slider, attribute in shown_attributes and not in_table)
         for attribute, (row_name, _text) in PAIRED_ROWS.items():
             self.form.setRowVisible(self.paired_rows[row_name], attribute in shown_attributes)
+        self._hide_scan_set_rows(shown_attributes)
         for control in shown:
             slider = self.value_sliders[control.attribute]
-            show_slider_value(slider, control, control_value(control, light, state))
+            cap = width_cap(control.attribute, state)
+            show_slider_value(slider, control, control_value(control, light, state), cap)
         self.show_colours()
         self.show_profile()
         self.show_field_rows()
         self.show_guide()
         self.fit_list_height()
         self._arrange()
+
+    def _hide_scan_set_rows(self, shown_attributes: set[str]) -> None:
+        """With scanners (which set the angle and offset) the offset row is not shown, but it
+        keeps its room, so that nothing else moves: its row stays in the form, and what is in
+        it (the label, the "x" and "y" and the boxes) is hidden with its size kept. (A hidden row
+        widget would be dropped from the form's sizes.) Without scanners it is as ``fill_form``
+        left it."""
+        scanning = scanners.has_scanners(self.model.state)
+        row = self.paired_rows["offset"]
+        form_label = self.form.labelForField(row)
+        assert isinstance(form_label, QLabel)
+        contents = [
+            form_label,
+            *row.findChildren(QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly),
+            self.value_sliders["offset_x_mm"],
+            self.value_sliders["offset_mm"],
+        ]
+        for widget in contents:
+            policy = widget.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)  # harmless while it is shown
+            widget.setSizePolicy(policy)
+            widget.setVisible(not scanning)
+        self.form.invalidate()  # or it would keep the sizes it worked out before
 
     def show_guide(self) -> None:
         """With a light guide, its drawing below the ray controls, its wavelengths in place of the
@@ -1088,7 +1130,8 @@ class FieldEditor(QWidget):
         else:
             headings = BEAM_HEADINGS
         for label, heading in zip(self.column_labels, headings, strict=True):
-            label.setText(heading)
+            # The scanners set the angle: no column to show (it keeps its room)
+            label.setText("" if heading == "Angle" and scanners.has_scanners(state) else heading)
         self.field_list.viewport().update()
         self.field_sketch.show_field(state.has_finite_object, colours[state.selected_field_index])
         self.colour_rule_box.blockSignals(True)
@@ -1181,6 +1224,13 @@ class FieldEditor(QWidget):
         )
         self.remove_button.setToolTip(
             "Remove the selected wavelengths" if guide else "Remove the selected fields"
+        )
+        # One wavelength while scanning: it is changed in the table, not chosen as a list
+        self.wavelengths_button.setEnabled(not scanners.has_scanners(state))
+        self.wavelengths_button.setToolTip(
+            "One wavelength while scanning: change it in the table"
+            if scanners.has_scanners(state)
+            else "Choose the wavelengths: every angle (or object point) is traced at each"
         )
         self.update_remove_button()
         self._arrange()

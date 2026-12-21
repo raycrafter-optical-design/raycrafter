@@ -83,7 +83,7 @@ def test_the_cube_is_one_part_in_the_window(application):
     rows = [row for row in element_rows(state, {}) if row[1] in members]
     front_z = state.elements[members[0]].z
     assert [row[2][1:] for row in rows] == [
-        ["DFM1/M", f"{front_z:.1f} – {front_z + 50.8:.1f}", "mirror, turns the light up"]
+        ["DFM1/M", f"{front_z:.1f} – {front_z + 50.8:.1f}", "mirror, turns the light to +y"]
     ]
     shown_gaps = window.side_view.gap_dimensions
     assert all(
@@ -97,7 +97,7 @@ def test_the_cube_is_one_part_in_the_window(application):
 
     window.side_view.hovered_index = members[0]
     window.side_view.place_name_tag()
-    assert window.side_view.name_tag.toPlainText() == "DFM1/M · mirror, turns the light up"
+    assert window.side_view.name_tag.toPlainText() == "DFM1/M · mirror, turns the light to +y"
 
     texts = [action.text() for action in window.build_element_menu(members[1]).actions()]
     assert "Detach instrument" not in texts and "Delete\tDel" in texts

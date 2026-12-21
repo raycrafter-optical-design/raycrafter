@@ -1,9 +1,10 @@
 """GUI tests: the Scanner tool, its context bar page and the fast-axis choice (#451 stage 5)."""
 
 import pytest
+from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core.scanners import DEFAULT_SCAN
-from raycrafter.core.state import PlacedMirror
+from raycrafter.core.state import PlacedMirror, ScanPattern
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import Tool
@@ -232,13 +233,13 @@ def test_rotating_while_the_second_mirror_is_selected_turns_the_unit(application
     window.close()
 
 
-def test_the_scan_popup_caps_the_angle_at_the_parts_limit(application):
+def test_the_bar_caps_the_angle_at_the_parts_limit(application):
     window = window_with_the_scanner_tool(application)
     click_at(window, 200.0)
     settings = window.context_bar.scanner_settings
-    popup = settings.scan_settings
+    popup = settings.quick_scan
     scan_before = mirrors_of(window)[0].scan
-    assert not popup.depth_box.isEnabled()  # the pivot depth is the part's
+    assert not hasattr(settings, "pivot_depth")  # the pivot depth is the part's: not shown
     popup.angle_box.setValue(30.0)  # above the GVS002's 25 degrees
     application.processEvents()
     assert mirrors_of(window)[0].scan == scan_before
@@ -250,49 +251,32 @@ def test_the_scan_popup_caps_the_angle_at_the_parts_limit(application):
     window.close()
 
 
-def test_the_fast_axis_box_appears_with_two_scanners_and_moves_nothing(application):
+def test_the_pattern_box_appears_with_two_scanners_and_moves_nothing(application):
     window = window_with_the_scanner_tool(application, "QS7X-AG")
+    window.resize(1150, 700)
+    window.show()
     click_at(window, 200.0)
     settings = window.context_bar.scanner_settings
-    popup = settings.scan_settings
-    popup.show()
     application.processEvents()
-    assert not popup.fast_box.isVisible()  # one scanner
-    geometries = {
-        widget: widget.geometry()
-        for widget in (popup.angle_box, popup.count_box, popup.pattern_box, popup.scanning_box)
-    }
+    assert not settings.pattern.isVisible()  # one scanner
+    others = (settings.part_label, settings.rotation_box, settings.quick_scan.angle_box)
+    geometries = [widget.geometry() for widget in others]
     # A second scanner, placed behind the first.
     window.tool_palette.tool_actions[Tool.ADD_SCANNER].trigger()
     pick_part(window, "QS10X-AG")
     click_at(window, 400.0)
     window.side_view.set_selected_element(1)
     window.recompute_and_redraw()
-    popup.show()
     application.processEvents()
-    assert popup.fast_box.isVisible()
-    for widget, geometry in geometries.items():
-        assert widget.geometry() == geometry
-    assert popup.fast_box.itemText(0).startswith("Automatic (")
-    assert [popup.fast_box.itemText(row) for row in (1, 2)] == ["QS7X-AG", "QS10X-AG"]
-    model = window.model
-    assert model.state.fast_scanner_id is None
-
-    popup.fast_box.setCurrentIndex(2)
-    popup.fast_box.activated.emit(2)
+    assert settings.pattern.isVisible()
+    assert [widget.geometry() for widget in others] == geometries
+    box = settings.pattern.pattern_box
+    box.setCurrentIndex(box.findData(ScanPattern.GRID))
+    box.activated.emit(box.currentIndex())
     window.recompute_and_redraw()
-    chosen = model.state.elements[popup.fast_box.itemData(2)]
-    assert model.state.fast_scanner_id == chosen.element_id
-    assert popup.fast_box.currentIndex() == 2
-
-    popup.fast_box.setCurrentIndex(0)
-    popup.fast_box.activated.emit(0)
-    window.recompute_and_redraw()
-    assert model.state.fast_scanner_id is None
-
-    window.undo()  # back to the choice of the first scanner
-    window.recompute_and_redraw()
-    assert model.state.fast_scanner_id == chosen.element_id
+    assert window.model.state.scan_pattern == ScanPattern.GRID
+    window.undo()  # one undo step
+    assert window.model.state.scan_pattern == ScanPattern.LINES_AND_CORNERS
     window.close()
 
 
@@ -388,11 +372,11 @@ def test_the_plain_mirror_page_has_the_boxes_for_a_scanning_mirror_and_moves_not
     window.side_view.set_selected_element(1)
     application.processEvents()
     settings = window.context_bar.mirror_settings
-    assert not settings.quick_scan.isVisible()  # it does not scan
+    assert not settings.quick_scan.count_box.isEnabled()  # it does not scan
     others = [
         settings.incidence_box,
         settings.direction_box,
-        settings.scan_button,
+        settings.quick_scan.scans_box,
         settings.shape_box,
     ]
     geometries = [widget.geometry() for widget in others]
@@ -402,7 +386,7 @@ def test_the_plain_mirror_page_has_the_boxes_for_a_scanning_mirror_and_moves_not
     window.side_view.set_selected_element(None)
     window.side_view.set_selected_element(1)
     application.processEvents()
-    assert settings.quick_scan.isVisible()
+    assert settings.quick_scan.count_box.isEnabled()
     assert [widget.geometry() for widget in others] == geometries
     settings.quick_scan.count_box.setValue(9)
     window.recompute_and_redraw()
@@ -456,4 +440,65 @@ def test_a_bench_with_elements_asks_before_switching_to_beams(application, monke
     if agree:
         click_at(window, 200.0)
         assert len(mirrors_of(window)) == 2
+    window.close()
+
+
+# ------------------------------------------------------------------ the page's layout (Rob, 261220)
+
+
+def test_the_page_names_the_part_in_bold_and_has_no_scanner_title(application):
+    window = window_with_the_scanner_tool(application, "QS7X-AG")
+    settings = window.context_bar.scanner_settings
+    assert settings.part_label.font().bold()
+    assert settings.part_label.text() == "QS7X-AG"  # while placing, the part's name
+    assert "Scanner" not in [label.text() for label in settings.findChildren(QLabel)]
+    click_at(window, 200.0)
+    assert settings.part_label.text() == "QS7X-AG"
+    labels = [label.text() for label in settings.findChildren(QLabel)]
+    assert "Scan ±" in labels and "Plotted angles" in labels
+    window.close()
+
+
+@pytest.mark.parametrize("part_number", ["GVS002", "QS7X-AG"])
+def test_the_page_has_no_pivot_depth_or_fast_axis_for_a_catalogue_part(application, part_number):
+    window = window_with_the_scanner_tool(application, part_number)
+    click_at(window, 200.0)
+    settings = window.context_bar.scanner_settings
+    assert not hasattr(settings, "pivot_depth") and not hasattr(settings, "scan_settings")
+    texts = [
+        widget.text()
+        for widget in settings.findChildren(QLabel)
+        if widget is not settings.part_label
+    ]
+    assert not any("ivot" in text or "ast axis" in text for text in texts)
+    window.close()
+
+
+def test_turned_is_not_shown_for_a_pair_and_nothing_moves(application):
+    window = window_with_the_scanner_tool(application, "GVS002")
+    settings = window.context_bar.scanner_settings
+    application.processEvents()
+    assert not settings.rotation_group.isVisible()  # a pair being placed
+    click_at(window, 200.0)
+    application.processEvents()
+    assert not settings.rotation_group.isVisible()  # the whole pair selected
+    pair_geometries = [w.geometry() for w in (settings.part_label, settings.quick_scan)]
+    window.tool_palette.tool_actions[Tool.ADD_SCANNER].trigger()
+    pick_part(window, "QS7X-AG")
+    click_at(window, 400.0)
+    window.side_view.set_selected_element(3)
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert settings.rotation_group.isVisible()  # a single scanner
+    assert [w.geometry() for w in (settings.part_label, settings.quick_scan)] == pair_geometries
+    window.close()
+
+
+def test_the_scanner_page_names_the_direction_the_light_goes(application):
+    window = window_with_the_scanner_tool(application, "QS7X-AG")
+    settings = window.context_bar.scanner_settings
+    box = settings.rotation_box
+    assert [box.itemText(row) for row in range(box.count())] == ["+x", "+y", "-x", "-y"]
+    assert [box.itemData(row) for row in range(box.count())] == [0.0, 90.0, 180.0, 270.0]
+    assert "Light to" in [label.text() for label in settings.findChildren(QLabel)]
     window.close()
