@@ -612,10 +612,11 @@ N: needs more rays where planes come close to the lens; the search stops at the 
 
 ### 261220 The alignment card: every design, geometric, GUI only (#448)
 D: (Rob, 261220) the "Card" tab shows the light on a card at a chosen plane (IP, EP, any surface)
-for every design, not only afocal ones; the picture is geometric (no diffraction, said on the
-card); GUI only (no report figure, `Bench` or MCP tool). Beam size as D4-sigma (ISO 11146).
+for every design, not only afocal ones; the picture is geometric (no diffraction; said in the
+user docs, not on the card, Rob 261221); GUI only (no report figure, `Bench` or MCP tool). Beam size as D4-sigma (ISO 11146).
 Not with a tissue phantom (Rob, 261221): the tab is hidden, as the card would show the
-emitters' rays, not the phantom's light.
+emitters' rays, not the phantom's light. The card has a fixed size, rings 5 to 25 mm across
+(Rob, 261221): it first scaled with the beam, which no real card does.
 W: Rob: a card is as useful for a spot pattern, or a beam going through focus, as for an afocal
 relay; an afocal-only tab would vanish under the user when a lens moved. Diffraction at every
 plane needs a wave calculation too slow for a drag; the PSF tab shows the focus.

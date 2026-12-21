@@ -4,13 +4,15 @@ A matte black card with a crosshair and rings printed on it, and on it the light
 field, glowing in its wavelength's colour: brighter where more light falls, whitening where
 it is brightest, as a laser spot on a card does. The card is held at the plane chosen in the
 drop-down above it (``core.alignment_card.card_planes``: the image plane, the evaluation plane
-while it is separate, or any surface), and follows it as it is dragged. The rings are labelled
-with their radius; the heading gives the selected field's D4-sigma diameter.
+while it is separate, or any surface), and follows it as it is dragged. The card has a fixed
+size, as a real one does: its rings are 5 to 25 mm across, every 5 mm
+(``core.alignment_card.RING_DIAMETERS_MM``), labelled with their diameters in mm, and the
+card's print is drawn once. The heading gives the selected field's D4-sigma diameter.
 
 ``AlignmentCardPanel.refresh`` computes ``core.alignment_card`` on the model and draws it. The
 main window calls it on every change while the tab is in front, with fewer rays while
-something is dragged (``core.alignment_card.DRAG_TOTAL_RAYS``). The picture is geometric (no diffraction), which a line
-on the card says.
+something is dragged (``core.alignment_card.DRAG_TOTAL_RAYS``). The picture is geometric (no
+diffraction): the user docs say so, the card does not (Rob, 261221).
 """
 
 from __future__ import annotations
@@ -25,8 +27,9 @@ from PyQt6.QtWidgets import QGraphicsPathItem, QHBoxLayout, QSizePolicy, QVBoxLa
 
 from raycrafter import palette
 from raycrafter.core.alignment_card import (
+    CARD_HALF_WIDTH_MM,
     DRAG_TOTAL_RAYS,
-    RING_COUNT,
+    RING_DIAMETERS_MM,
     SETTLED_TOTAL_RAYS,
     AlignmentCardResult,
     card_planes,
@@ -38,9 +41,8 @@ from raycrafter.core.plot_geometry import circle_outline
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import colour_with_alpha, style_plot
 
-CARD_MARGIN = 1.12  # the card reaches this far past the outer ring, in rings' radii
-VIEW_MARGIN = 1.18  # and the view a little further, so the card's corners show
-CORNER_SHARE = 0.08  # the card's corners are rounded by this share of its half width
+VIEW_MARGIN = 1.05  # the view reaches a little past the card, so its corners show
+CORNER_MM = 1.5  # the radius of the card's corners
 # How the light glows: a pixel of irradiance n (1 the brightest) is lit 1 - exp(-GLOW_GAIN n),
 # scaled to 1 at n = 1, and whitens above WHITEN_FROM, at most by WHITEN_MOST, as a bright
 # spot on a card burns white in the middle.
@@ -51,24 +53,10 @@ PRINT_ALPHA = 200  # of the printed lines, so that the light shows through them
 RING_LABEL_PT = 8
 
 
-def ring_unit(ring_spacing_mm: float) -> tuple[str, float]:
-    """The unit the rings' radii are printed in, and how many of it make a mm: µm on a card
-    under 1 mm across the rings, else mm."""
-    return ("µm", 1000.0) if RING_COUNT * ring_spacing_mm < 1.0 else ("mm", 1.0)
-
-
-def ring_labels(ring_spacing_mm: float) -> list[str]:
-    """The rings' radii as printed on the card, from the inside out, as bare numbers in
-    ``ring_unit``, so that they fit between the rings."""
-    _unit, scale = ring_unit(ring_spacing_mm)
-    return [f"{number * ring_spacing_mm * scale:g}" for number in range(1, RING_COUNT + 1)]
-
-
-def note_text(ring_spacing_mm: float) -> str:
-    """The line at the foot of the card: the rings' spacing and its unit, and that the
-    picture has no diffraction."""
-    unit, scale = ring_unit(ring_spacing_mm)
-    return f"rings every {ring_spacing_mm * scale:g} {unit} · geometric: no diffraction"
+def ring_labels() -> list[str]:
+    """The rings' diameters as printed on the card, from the inside out: bare numbers of mm,
+    so that they fit between the rings."""
+    return [f"{diameter_mm:g}" for diameter_mm in RING_DIAMETERS_MM]
 
 
 def diameter_text(result: AlignmentCardResult) -> str:
@@ -99,6 +87,16 @@ def glowing_picture(result: AlignmentCardResult) -> np.ndarray:
     lit = np.clip(card + light, 0.0, 1.0)
     whiten = WHITEN_MOST * np.clip((total - WHITEN_FROM) / (1.0 - WHITEN_FROM), 0.0, 1.0) ** 2
     return lit * (1.0 - whiten[..., None]) + whiten[..., None]
+
+
+def on_card(pixels: int) -> np.ndarray:
+    """True for each pixel of the card's square picture (``pixels`` across) that is on the
+    card, False for those beyond its rounded corners (``CORNER_MM``)."""
+    pixel_mm = 2.0 * CARD_HALF_WIDTH_MM / pixels
+    centres_mm = (np.arange(pixels) + 0.5) * pixel_mm - CARD_HALF_WIDTH_MM
+    # How far each pixel is inside the square the corners' circles are centred on.
+    past = np.clip(np.abs(centres_mm) - (CARD_HALF_WIDTH_MM - CORNER_MM), 0.0, None)
+    return past[:, None] ** 2 + past[None, :] ** 2 <= CORNER_MM**2
 
 
 class AlignmentCardPanel(QWidget):
@@ -136,20 +134,22 @@ class AlignmentCardPanel(QWidget):
         self.card.setBrush(pg.mkBrush(palette.CARD))
         self.card.setPen(pg.mkPen(None))
         self.card.setZValue(-10)
+        half = CARD_HALF_WIDTH_MM
+        outline = QPainterPath()
+        outline.addRoundedRect(QRectF(-half, -half, 2 * half, 2 * half), CORNER_MM, CORNER_MM)
+        self.card.setPath(outline)
         plot.addItem(self.card)
         self.picture = pg.ImageItem(axisOrder="row-major")
         plot.addItem(self.picture)
-        print_colour = colour_with_alpha(palette.CARD_PRINT, PRINT_ALPHA)
-        self.print_pen = pg.mkPen(print_colour, width=1)
-        self.printed: list[pg.GraphicsObject] = []  # the crosshair, rings and their labels
+        self.printed = self._print()  # the crosshair, rings and their labels
         self.plane_text = pg.TextItem(color=palette.CARD_PRINT, anchor=(0, 0), fill=palette.CARD)
-        self.note_text = pg.TextItem(color=palette.CARD_PRINT, anchor=(0, 1), fill=palette.CARD)
-        for text in (self.plane_text, self.note_text):
+        self.plane_text.setPos(-0.95 * half, 0.97 * half)
+        self.empty_text = pg.TextItem(color=palette.CARD_PRINT, anchor=(0.5, 0.5))
+        for text in (self.plane_text, self.empty_text):
             text.setZValue(10)
             plot.addItem(text)
-        self.empty_text = pg.TextItem(color=palette.CARD_PRINT, anchor=(0.5, 0.5))
-        self.empty_text.setZValue(10)
-        plot.addItem(self.empty_text)
+        view = VIEW_MARGIN * half
+        plot.setRange(xRange=(-view, view), yRange=(-view, view), padding=0)
         self.plots = (self.plot_widget,)
         # A plot widget asks for ~480 px of height, which squeezed the side view away (#288).
         self.plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
@@ -186,56 +186,42 @@ class AlignmentCardPanel(QWidget):
         self.show_result(model.compute_alignment_card(shown, rays))
 
     def show_result(self, result: AlignmentCardResult) -> None:
-        """Draw the card, the light on it, its print and the readout."""
+        """Draw the light on the card, the plane's name and the readout."""
         self.result = result
-        plot = self.plot_widget.getPlotItem()
-        half_width = result.half_width_mm
-        card_half = CARD_MARGIN * half_width
-        outline = QPainterPath()
-        corner = CORNER_SHARE * card_half
-        outline.addRoundedRect(
-            QRectF(-card_half, -card_half, 2 * card_half, 2 * card_half), corner, corner
-        )
-        self.card.setPath(outline)
-
         if result.unavailable_reason:
             self.picture.clear()
             self.empty_text.setText(result.unavailable_reason)
-            self.empty_text.setPos(0.0, 0.0)
         else:
             self.empty_text.setText("")
-            rgb = (255 * glowing_picture(result)).astype(np.uint8)
-            self.picture.setImage(rgb, levels=(0, 255))
-            self.picture.setRect(QRectF(-half_width, -half_width, 2 * half_width, 2 * half_width))
-        self._print(result)
+            rgb = glowing_picture(result)
+            alpha = on_card(rgb.shape[0])[..., None].astype(float)
+            rgba = (255 * np.concatenate([rgb, alpha], axis=2)).astype(np.uint8)
+            self.picture.setImage(rgba, levels=(0, 255))
+            # After the image: before it has one, pyqtgraph does not keep the rect.
+            half = CARD_HALF_WIDTH_MM
+            self.picture.setRect(QRectF(-half, -half, 2 * half, 2 * half))
         self.plane_text.setText(f"{result.plane.label} · z = {result.z_mm:.1f} mm")
-        self.plane_text.setPos(-card_half * 0.95, card_half * 0.97)
-        self.note_text.setText(note_text(result.ring_spacing_mm))
-        self.note_text.setPos(-card_half * 0.95, -card_half * 0.97)
-        view = VIEW_MARGIN * half_width
-        plot.setRange(xRange=(-view, view), yRange=(-view, view), padding=0)
         self.setProperty("headingValue", diameter_text(result))
 
-    def _print(self, result: AlignmentCardResult) -> None:
-        """The crosshair across the card, and the rings with their radii beside them."""
+    def _print(self) -> list[pg.GraphicsObject]:
+        """Print the crosshair across the card, and the rings with their diameters just inside
+        them, above the horizontal line; the items printed."""
         plot = self.plot_widget.getPlotItem()
-        for item in self.printed:
-            plot.removeItem(item)
-        self.printed = []
-        card_half = CARD_MARGIN * result.half_width_mm
-        for x, y in (([-card_half, card_half], [0, 0]), ([0, 0], [-card_half, card_half])):
-            self.printed.append(plot.plot(x, y, pen=self.print_pen))
-        for number, text in enumerate(ring_labels(result.ring_spacing_mm), start=1):
-            radius_mm = number * result.ring_spacing_mm
-            self.printed.append(plot.plot(*circle_outline(radius_mm), pen=self.print_pen))
-            # Just inside the ring, above the horizontal line, so the outer one stays on the card.
+        pen = pg.mkPen(colour_with_alpha(palette.CARD_PRINT, PRINT_ALPHA), width=1)
+        half = CARD_HALF_WIDTH_MM
+        printed = [
+            plot.plot(x, y, pen=pen) for x, y in (([-half, half], [0, 0]), ([0, 0], [-half, half]))
+        ]
+        for diameter_mm, text in zip(RING_DIAMETERS_MM, ring_labels()):
+            printed.append(plot.plot(*circle_outline(diameter_mm / 2), pen=pen))
             label = pg.TextItem(color=palette.CARD_PRINT, anchor=(1, 1))
             label.setHtml(f'<span style="font-size: {RING_LABEL_PT}pt">{text}</span>')
-            label.setPos(radius_mm, 0.0)
+            label.setPos(diameter_mm / 2, 0.0)
             plot.addItem(label)
-            self.printed.append(label)
-        for item in self.printed:
+            printed.append(label)
+        for item in printed:
             item.setZValue(5)
+        return printed
 
     def _on_plane_chosen(self, position: int) -> None:
         key = self.plane_box.itemData(position, Qt.ItemDataRole.UserRole)

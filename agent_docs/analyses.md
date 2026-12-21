@@ -257,10 +257,12 @@ choose, as Zemax's plot, else -1 to 1) and
   `AlignmentCardResult`: the light of every fld on a card at a plane (`card_planes`: IP, EP while
   separate, every `footprint_surfaces` surface; `default_card_plane` EP else IP), one irradiance
   picture per wavelength (`CardLight`, brightest pixel 1), the selected fld's D4-sigma diameters
-  and centroid, ring spacing (`ring_spacing_for`: 1-2-5 steps, `MIN_RING_SPACING_MM`). Rays by
+  and centroid. The card has a fixed size (Rob 261221: `CARD_HALF_WIDTH_MM`, rings
+  `RING_DIAMETERS_MM` 5 to 25 mm across); light beyond it spills off. Rays by
   `field_sweep.trace_to_surface` weighted by `beam_profile`; geometric, no diffraction. Each ray
-  shared bilinearly between 4 pixels, then smoothed by 1.5 ray spacings round each beam only
-  (`_irradiance`): binning whole rays gave a ~10 % moire. Ray budget shared by the flds
+  shared bilinearly between 4 pixels on a canvas wider than the card, then smoothed by 1.5 ray
+  spacings round each beam only and cut to the card (`_irradiance`): binning whole rays gave a
+  ~10 % moire; smoothing only the card dimmed its edge by half under a wide beam. Ray budget shared by the flds
   (`rays_per_field`: `SETTLED_TOTAL_RAYS`, `DRAG_TOTAL_RAYS`). Checks: a 2x relay's 12 mm disc,
   a Gaussian's D4-sigma = its 1/e^2 diameter, the picture within 2 % of the true Gaussian.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS

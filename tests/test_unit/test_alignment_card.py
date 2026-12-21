@@ -3,7 +3,8 @@
 The physics check is a 6 mm beam through an afocal relay of two paraxial lenses (f 50 and
 100 mm, 2x): on the card behind it the beam is 12 mm across (D4-sigma of an even disc is its
 full diameter), and a Gaussian beam of fill factor 0.4 (its 1/e^2 diameter 2.4 mm, cut far
-out in its wings) is 2 x 2.4 = 4.8 mm, its D4-sigma being its 1/e^2 diameter.
+out in its wings) is 2 x 2.4 = 4.8 mm, its D4-sigma being its 1/e^2 diameter. The card has a
+fixed size, as a real one does (Rob, 261221).
 """
 
 import numpy as np
@@ -11,11 +12,12 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core.alignment_card import (
+    CARD_HALF_WIDTH_MM,
     EVALUATION_PLANE,
+    PIXELS,
     card_planes,
     compute_alignment_card,
     default_card_plane,
-    ring_spacing_for,
 )
 from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
@@ -55,7 +57,7 @@ def test_a_gaussian_beam_is_drawn_with_its_true_profile():
     # Fill factor 1: on the card the 1/e^2 radius is 6 mm (2 x 6 mm / 2), cut there.
     result = compute_alignment_card(relay("gaussian", 1.0))
     picture = result.lights[0].irradiance
-    pixel_mm = 2 * result.half_width_mm / picture.shape[0]
+    pixel_mm = 2 * CARD_HALF_WIDTH_MM / picture.shape[0]
     rows, columns = np.indices(picture.shape)
     centre = (picture.shape[0] - 1) / 2
     radius_squared = ((rows - centre) ** 2 + (columns - centre) ** 2) * pixel_mm**2
@@ -68,7 +70,7 @@ def test_a_gaussian_beam_is_drawn_with_its_true_profile():
 def test_an_even_beam_is_flat():
     even = compute_alignment_card(relay()).lights[0].irradiance
     centre = even.shape[0] // 2
-    # Across the middle of the 12 mm disc (pixels of 0.1 mm on a 20 mm card), within 3 %.
+    # Across the middle of the 12 mm disc (pixels of 0.1 mm), within 3 %.
     across = even[centre, centre - 40 : centre + 41]
     assert across.min() > 0.97 * across.max()
 
@@ -82,18 +84,26 @@ def test_the_light_is_centred_on_the_card():
     assert (columns * picture).sum() / total == pytest.approx(centre, abs=0.05)
 
 
-def test_the_card_holds_the_beam_inside_its_rings():
-    result = compute_alignment_card(relay())
-    assert result.half_width_mm == pytest.approx(5 * result.ring_spacing_mm)
-    assert result.half_width_mm > MAGNIFICATION * BEAM_MM / 2
+def test_the_card_does_not_scale_with_the_beam():
+    state = relay()
+    behind = compute_alignment_card(state)  # the 12 mm beam behind the relay
+    first_lens = next(plane for plane in card_planes(state) if plane.key != IMAGE_PLANE)
+    in_front = compute_alignment_card(state, first_lens.key)  # the 6 mm beam going in
+    pixel_mm = 2 * CARD_HALF_WIDTH_MM / PIXELS
+    for result, diameter_mm in ((behind, 12.0), (in_front, BEAM_MM)):
+        picture = result.lights[0].irradiance
+        assert picture.shape == (PIXELS, PIXELS)
+        lit_across = (picture[PIXELS // 2] > 0.5 * picture.max()).sum() * pixel_mm
+        assert lit_across == pytest.approx(diameter_mm, abs=3 * pixel_mm)
 
 
-@pytest.mark.parametrize(
-    ("reach_mm", "spacing_mm"),
-    [(6.0, 2.0), (3.9, 1.0), (4.1, 2.0), (0.03, 0.01), (30.0, 10.0), (0.0, 0.01)],
-)
-def test_rings_step_by_one_two_five(reach_mm, spacing_mm):
-    assert ring_spacing_for(reach_mm) == pytest.approx(spacing_mm)
+def test_a_beam_wider_than_the_card_spills_off_it():
+    state = relay()
+    state.fields[0].diameter_mm = 20.0  # 40 mm behind the relay, on a 32 mm card
+    result = compute_alignment_card(state)
+    picture = result.lights[0].irradiance
+    assert result.diameter_x_mm == pytest.approx(40.0, rel=1e-3)  # measured on every ray
+    assert picture[PIXELS // 2, 0] > 0.9 * picture.max()  # lit out to the card's edge
 
 
 def test_the_planes_are_the_image_the_evaluation_plane_and_every_surface():
@@ -140,7 +150,10 @@ def test_a_focusing_beam_closes_to_a_spot_at_its_focus():
     bench.set_image_z(200.0)  # the focus
     at_focus = compute_alignment_card(bench._state(None))
     assert at_focus.diameter_x_mm < 1e-3
-    assert at_focus.ring_spacing_mm == pytest.approx(0.01)  # a dot, not a card zoomed on it
+    picture = at_focus.lights[0].irradiance
+    brightest = np.unravel_index(picture.argmax(), picture.shape)
+    assert brightest == (PIXELS // 2, PIXELS // 2)  # a dot in the middle of the card
+    assert (picture > 0.1).sum() < 25  # a few pixels of 0.1 mm
     bench.set_image_z(250.0)  # half the focal length past it: half the beam
     past_focus = compute_alignment_card(bench._state(None))
     assert past_focus.diameter_x_mm == pytest.approx(BEAM_MM / 2, rel=1e-3)

@@ -9,7 +9,7 @@ from raycrafter.core.alignment_card import EVALUATION_PLANE
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
 from raycrafter.core.model import OpticalModel
-from raycrafter.gui.alignment_card_panel import diameter_text, note_text, ring_labels
+from raycrafter.gui.alignment_card_panel import diameter_text, ring_labels
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.main_window import MainWindow
 
@@ -121,8 +121,5 @@ def test_there_is_no_card_with_a_tissue_phantom(window, application):
     assert window.tabs_holding(panel) is not None
 
 
-def test_the_rings_are_numbered_and_the_unit_is_on_the_note():
-    assert ring_labels(5.0) == ["5", "10", "15", "20", "25"]
-    assert ring_labels(0.01) == ["10", "20", "30", "40", "50"]
-    assert note_text(0.01).startswith("rings every 10 µm")
-    assert "no diffraction" in note_text(2.0)
+def test_the_rings_are_every_5_mm_across_up_to_25_mm():
+    assert ring_labels() == ["5", "10", "15", "20", "25"]

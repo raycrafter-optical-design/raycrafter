@@ -16,10 +16,14 @@ rays spread evenly over each field's pupil, each weighed by the beam profile
 
 The irradiance is geometric: each ray carries an equal share of the pupil's area times its
 weight, the rays are shared out over a grid of pixels and smoothed by about a ray spacing so
-that the picture is smooth, not speckled (``_irradiance``). There is no diffraction: near a focus the picture
-is the geometric spot, smaller than the light's true spot where that is diffraction-limited
+that the picture is smooth, not speckled (``_irradiance``). There is no diffraction: near a
+focus the picture is the geometric spot, smaller than the light's true spot where that is diffraction-limited
 (the PSF tab shows that); away from a focus, and for the collimated beams of an afocal
 system, it is what a card shows.
+
+The card has a fixed size, as a real one does (Rob, 261221): ``CARD_HALF_WIDTH_MM`` from its
+centre to its edges, with rings ``RING_DIAMETERS_MM`` across. A beam wider than the card
+spills off it; a focus is a dot.
 
 The beam's size is given as its D4-sigma diameter (ISO 11146, four times the standard
 deviation of the light across it): the 1/e^2 diameter of a Gaussian beam and the full diameter
@@ -59,17 +63,11 @@ CARD_RAYS = 3000  # over each field's pupil, at most
 SETTLED_TOTAL_RAYS = 30000
 DRAG_TOTAL_RAYS = 4000
 MIN_FIELD_RAYS = 200
-PIXELS = 201  # across the card's picture, odd so that the axis is a pixel's centre
-RING_COUNT = 5  # rings from the centre to the edge of the card's picture
-# The rings are never closer than this, so that a geometric point (a perfect lens's focus)
-# is a dot on a card 0.1 mm across, not a card zoomed without end.
-MIN_RING_SPACING_MM = 0.01
-# The beam (its farthest ray from the centre) reaches no further than this share of the card,
-# so that its edge is seen against the card.
-BEAM_SHARE_OF_CARD = 0.8
-# Of its D4-sigma diameter, how far from its centroid a beam is seen to reach: 1.5 times the
-# 1/e^2 radius of a Gaussian beam, past which there is 1 % of its peak.
-VISIBLE_SHARE_OF_D4_SIGMA = 0.75
+# The card: a fixed size, its rings every 5 mm across to 25 mm (Rob, 261221), the picture of the
+# light covering the whole card in pixels of 0.1 mm.
+RING_DIAMETERS_MM = (5.0, 10.0, 15.0, 20.0, 25.0)
+CARD_HALF_WIDTH_MM = 16.0  # from the card's centre to its edges
+PIXELS = 321  # across the card, odd so that the axis is a pixel's centre
 # The picture is smoothed by this many times the spacing between rays, and at least this many
 # pixels (``_irradiance``).
 SMOOTHING_SPACINGS = 1.5
@@ -109,8 +107,6 @@ class AlignmentCardResult:
 
     plane: CardPlane
     z_mm: float  # where the plane is along the axis (its vertex)
-    half_width_mm: float  # from the centre of the picture to its edge, in x and y
-    ring_spacing_mm: float  # between the card's rings
     lights: list[CardLight] = field(default_factory=list)  # shortest wavelength first
     diameter_x_mm: float = float("nan")  # D4-sigma of the selected field's light, along x
     diameter_y_mm: float = float("nan")
@@ -183,15 +179,12 @@ def compute_alignment_card(
     ]
     if not lit:
         return AlignmentCardResult(
-            target, z_mm, 1.0, 0.2, unavailable_reason=NO_LIGHT_REASON.format(target.label)
+            target, z_mm, unavailable_reason=NO_LIGHT_REASON.format(target.label)
         )
 
-    reach_mm = max(_reach_mm(footprint) for _light, footprint in lit)
-    ring_spacing_mm = ring_spacing_for(reach_mm)
-    half_width_mm = RING_COUNT * ring_spacing_mm
     by_wavelength: dict[float, np.ndarray] = {}
     for light, footprint in lit:
-        picture = _irradiance(footprint, half_width_mm, rays)
+        picture = _irradiance(footprint, rays)
         wavelength = float(light.wavelength_nm)
         by_wavelength[wavelength] = by_wavelength.get(wavelength, 0.0) + picture
     peak = max(float(picture.max()) for picture in by_wavelength.values())
@@ -199,7 +192,7 @@ def compute_alignment_card(
         CardLight(wavelength, picture / peak if peak > 0 else picture)
         for wavelength, picture in sorted(by_wavelength.items())
     ]
-    result = AlignmentCardResult(target, z_mm, half_width_mm, ring_spacing_mm, lights)
+    result = AlignmentCardResult(target, z_mm, lights)
     selected = footprints[traced_state.selected_field_index]
     if selected.x.size:
         result.diameter_x_mm, result.diameter_y_mm = d4_sigma_mm(selected)
@@ -214,32 +207,6 @@ def rays_per_field(field_count: int, total_rays: int) -> int:
     return int(min(max(share, MIN_FIELD_RAYS), CARD_RAYS))
 
 
-def ring_spacing_for(reach_mm: float) -> float:
-    """The spacing (mm) of the card's rings for a beam that reaches ``reach_mm`` from the
-    centre: 1, 2 or 5 times a power of ten, the least for which ``RING_COUNT`` rings hold the
-    beam within ``BEAM_SHARE_OF_CARD`` of the card, and no less than ``MIN_RING_SPACING_MM``.
-    Steps, not a smooth scale, so that the card
-    stays put while the beam changes a little."""
-    needed_mm = max(reach_mm / (BEAM_SHARE_OF_CARD * RING_COUNT), MIN_RING_SPACING_MM)
-    power = 10.0 ** math.floor(math.log10(needed_mm))
-    for step in (1.0, 2.0, 5.0, 10.0):
-        if step * power >= needed_mm * (1 - 1e-9):
-            return step * power
-    return 10.0 * power  # not reached: 10 times the power is always enough
-
-
-def _reach_mm(plane: PlaneFootprint) -> float:
-    """How far from the centre of the card a field's light is seen to reach: its farthest
-    ray, or for a beam whose edge is faint (an overfilled Gaussian) its centroid's distance
-    plus ``VISIBLE_SHARE_OF_D4_SIGMA`` of its D4-sigma diameter, whichever is less."""
-    farthest_mm = float(np.hypot(plane.x, plane.y).max())
-    centre_x, centre_y = plane.centre
-    visible_mm = math.hypot(centre_x, centre_y) + VISIBLE_SHARE_OF_D4_SIGMA * max(
-        d4_sigma_mm(plane)
-    )
-    return min(farthest_mm, visible_mm)
-
-
 def d4_sigma_mm(plane: PlaneFootprint) -> tuple[float, float]:
     """The D4-sigma diameters (mm) of a field's light on a plane, along x and y: four times
     the weighted standard deviation of its rays about their centroid."""
@@ -252,7 +219,7 @@ def d4_sigma_mm(plane: PlaneFootprint) -> tuple[float, float]:
     return diameters[0], diameters[1]
 
 
-def _irradiance(plane: PlaneFootprint, half_width_mm: float, rays: int) -> np.ndarray:
+def _irradiance(plane: PlaneFootprint, rays: int) -> np.ndarray:
     """One field's light on the card's pixels, in the units of its rays' weights per pixel.
 
     Each ray stands for the same share of the pupil (they are spread evenly over it), so the
@@ -266,47 +233,54 @@ def _irradiance(plane: PlaneFootprint, half_width_mm: float, rays: int) -> np.nd
 
     Only the patch of pixels round the field's light is smoothed (the smoothing's reach,
     ``SMOOTHING_REACH`` sigmas, past its farthest ray): with many small beams on the card,
-    smoothing the whole picture for each was most of the time taken.
+    smoothing the whole picture for each was most of the time taken. The rays are spread over
+    a canvas wider than the card by that reach and the card cut out of it after smoothing, so
+    that a beam wider than the card stays bright to the card's edge (smoothing only the card
+    took the dark beyond it for no light, and dimmed its edge by half).
     """
-    pixel_mm = 2.0 * half_width_mm / PIXELS
-    picture = _spread_over_pixels(plane.x, plane.y, plane.weight, half_width_mm)
+    pixel_mm = 2.0 * CARD_HALF_WIDTH_MM / PIXELS
     covered_mm2 = 4.0 * math.pi * float(np.std(plane.x)) * float(np.std(plane.y))
     spacing_mm = math.sqrt(covered_mm2 / max(rays, 1))
     sigma_px = max(SMOOTHING_SPACINGS * spacing_mm / pixel_mm, MIN_SMOOTHING_PX)
     reach_px = int(math.ceil(SMOOTHING_REACH * sigma_px)) + 2  # and the pixels round each ray
-    rows, columns = np.nonzero(picture)
+    canvas = _spread_over_pixels(plane.x, plane.y, plane.weight, reach_px)
+    card = (slice(reach_px, reach_px + PIXELS),) * 2
+    rows, columns = np.nonzero(canvas)
     if rows.size == 0:
-        return picture
+        return canvas[card]
+    size = canvas.shape[0]
     patch = (
-        slice(max(rows.min() - reach_px, 0), min(rows.max() + reach_px + 1, PIXELS)),
-        slice(max(columns.min() - reach_px, 0), min(columns.max() + reach_px + 1, PIXELS)),
+        slice(max(rows.min() - reach_px, 0), min(rows.max() + reach_px + 1, size)),
+        slice(max(columns.min() - reach_px, 0), min(columns.max() + reach_px + 1, size)),
     )
-    picture[patch] = gaussian_filter(picture[patch], sigma=sigma_px, mode="constant")
-    return picture
+    canvas[patch] = gaussian_filter(canvas[patch], sigma=sigma_px, mode="constant")
+    return canvas[card]
 
 
 def _spread_over_pixels(
-    x_mm: np.ndarray, y_mm: np.ndarray, weights: np.ndarray, half_width_mm: float
+    x_mm: np.ndarray, y_mm: np.ndarray, weights: np.ndarray, border_px: int
 ) -> np.ndarray:
-    """The rays' weights on the card's pixels, each shared between the four pixel centres
-    round it (bilinearly); rows along y. Rays off the card are left out."""
-    pixel_mm = 2.0 * half_width_mm / PIXELS
-    # Positions in pixels, 0 at the first pixel's centre.
-    column = (x_mm + half_width_mm) / pixel_mm - 0.5
-    row = (y_mm + half_width_mm) / pixel_mm - 0.5
+    """The rays' weights on a canvas of the card's pixels and ``border_px`` more round it,
+    each shared between the four pixel centres round it (bilinearly); rows along y. Rays off
+    the canvas are left out."""
+    pixel_mm = 2.0 * CARD_HALF_WIDTH_MM / PIXELS
+    size = PIXELS + 2 * border_px
+    # Positions in pixels, 0 at the canvas's first pixel's centre.
+    column = (x_mm + CARD_HALF_WIDTH_MM) / pixel_mm - 0.5 + border_px
+    row = (y_mm + CARD_HALF_WIDTH_MM) / pixel_mm - 0.5 + border_px
     first_column, first_row = np.floor(column).astype(int), np.floor(row).astype(int)
     column_share, row_share = column - first_column, row - first_row
-    picture = np.zeros((PIXELS, PIXELS))
+    canvas = np.zeros((size, size))
     for column_step, across in ((0, 1.0 - column_share), (1, column_share)):
         for row_step, along in ((0, 1.0 - row_share), (1, row_share)):
             columns, rows = first_column + column_step, first_row + row_step
-            on_card = (columns >= 0) & (columns < PIXELS) & (rows >= 0) & (rows < PIXELS)
+            on_canvas = (columns >= 0) & (columns < size) & (rows >= 0) & (rows < size)
             np.add.at(
-                picture,
-                (rows[on_card], columns[on_card]),
-                (weights * across * along)[on_card],
+                canvas,
+                (rows[on_canvas], columns[on_canvas]),
+                (weights * across * along)[on_canvas],
             )
-    return picture
+    return canvas
 
 
 def _resolve_plane(state: OpticalState, plane: CardPlane | str | None) -> CardPlane:

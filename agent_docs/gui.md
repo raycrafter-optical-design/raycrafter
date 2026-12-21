@@ -441,8 +441,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   stage): a `CurrentFirstComboBox` of `c.alignment_card.card_planes`, the light on a matte black
   card (`palette.CARD`, print `palette.CARD_PRINT`, no vendor branding) glowing in each
   wavelength's `palette.spectral_rgb` and whitening where brightest (`glowing_picture`), crosshair,
-  5 rings numbered (`ring_labels`), the unit and "geometric: no diffraction" on the foot line
-  (`note_text`), D4-sigma in the heading (`diameter_text`). Offered for every design (Rob 261220)
+  rings 5 to 25 mm across numbered by diameter (`ring_labels`), the print drawn once (fixed
+  card); the picture transparent past the rounded corners (`on_card`); no foot line (Rob 261221:
+  the user docs say it is geometric); D4-sigma in the heading (`diameter_text`). Offered for every design (Rob 261220)
   but one with a tissue phantom, whose light it would not show: hidden (`MW.show_present_tabs`, Rob 261221).
   Live: in `MW._recompute_and_redraw`'s `live_panels` while in front, with `DRAG_TOTAL_RAYS` while
   dragging; never faded. Tests `test_alignment_card`.
