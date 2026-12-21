@@ -460,6 +460,7 @@ bright), and the weights are exp(-2 r^2) in those radii: the design's fill facto
 W: 0.1.0's scan mirror showed same-height rays of beams at different angles crossing at different z (622-669 mm on the Plossl +
 ACT508 design), because its beam width followed the face seen; the scanners (#375) launched a fixed width and drew 1 z. Checked:
 the crossings equal the old mirror's (test_scanner_fill). A uniform beam is cut the same way.
-X: none. N: not yet done, as known problems: the share of power the face passes (`mirror_power_shares`) and the transmission
+N: the ZMX export of a Gaussian beam on a scanner writes ENPD 1.5 x the 1/e^2 width and GFAC 2.25 (not the fill factor), so Zemax's rays go as far as ours and the face cuts them (`zmx_export.set_entrance_pupil_diameter`).
+X: none. N: not yet done, as known problems (#492, #493, #494): the share of power the face passes (`mirror_power_shares`) and the transmission
 analyses for an overfilled scanner; the 2nd scanner of a pair; stop-filling beams; a beam with an offset, vergence or a lens
 before the scanner keeps the old launch.

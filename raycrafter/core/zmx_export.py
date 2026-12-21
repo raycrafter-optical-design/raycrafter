@@ -66,7 +66,7 @@ from optiland.fileio import save_zemax_file
 from optiland.geometries import EvenAsphere, Plane
 from optiland.optic import Optic
 
-from raycrafter.core import cage_cubes, field_launch
+from raycrafter.core import cage_cubes, field_launch, scanners
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.glass_catalogues import find_glass
@@ -175,7 +175,15 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
     lines = write_vignetting_factors(lines, straight)
     if writes_gaussian_apodization(straight):
-        lines = set_gaussian_apodization(lines, straight.gaussian_fill_factor)
+        fill_factor = straight.gaussian_fill_factor
+        if shaped_by_scanner(state):
+            # The scanner's face cuts the beam, not an edge of its own: the file's pupil is wide
+            # enough for the face to do it, and the apodization keeps the beam's 1/e^2 width.
+            lines = set_entrance_pupil_diameter(
+                lines, SCANNER_PUPIL_OVER_BEAM * beam_width_mm(state)
+            )
+            fill_factor = 1.0 / SCANNER_PUPIL_OVER_BEAM
+        lines = set_gaussian_apodization(lines, fill_factor)
     if has_afocal_output(straight):
         lines = set_afocal_image_space(lines)
     gap_mm = source_plane_stop_gap_mm(straight, stop_on_mirror)
@@ -643,6 +651,28 @@ def writes_gaussian_apodization(state: OpticalState) -> bool:
     if not is_gaussian(state):
         return False
     return not (state.scan_mirror.enabled and filled_stop(state) is None)
+
+
+# A Gaussian beam on a scanner is launched to the face or out to this many 1/e^2 radii
+# (``scanners.GAUSSIAN_CUTOFF_RADII``), so the file's entrance pupil is that much wider than the beam.
+SCANNER_PUPIL_OVER_BEAM = scanners.GAUSSIAN_CUTOFF_RADII
+
+
+def shaped_by_scanner(state: OpticalState) -> bool:
+    """Whether the first scanner's face shapes the selected beam (``scanners.face_window``)."""
+    return scanners.face_window(state, state.selected_field) is not None
+
+
+def beam_width_mm(state: OpticalState) -> float:
+    """The selected beam's width (mm): its 1/e^2 diameter if Gaussian."""
+    beam = state.selected_field
+    assert isinstance(beam, BeamField)
+    return beam.diameter_mm
+
+
+def set_entrance_pupil_diameter(lines: list[str], diameter_mm: float) -> list[str]:
+    """Write the file's entrance pupil diameter (``ENPD``, mm)."""
+    return [f"ENPD {diameter_mm:.16E}" if line.startswith("ENPD ") else line for line in lines]
 
 
 # Zemax's own RAIM lines: word 2 is the aiming (0 off, 2 real); the others are as its files have them.

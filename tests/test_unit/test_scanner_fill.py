@@ -168,3 +168,27 @@ def test_no_fill_without_a_scanner_or_where_the_scanner_does_not_shape_the_beam(
     for light in state.fields:
         light.offset_mm = 1.0
     assert scanners.beam_fill(state) is None
+
+
+def header_values(file_path, keyword: str) -> list[str]:
+    """The numbers after ``keyword`` on its line of a ZMX file's header."""
+    with open(file_path, encoding="utf-8") as file:
+        for line in file:
+            if line.startswith(keyword + " "):
+                return line.split()[1:]
+    raise AssertionError(f"no {keyword} line")
+
+
+def test_the_zmx_export_gives_a_gaussian_beam_on_a_scanner_a_pupil_the_face_can_cut(tmp_path):
+    """The file's pupil is 1.5 times the beam's 1/e^2 width and its apodization keeps that width
+    (G = 2.25), so Zemax's rays go out as far as RayCrafter's and the scanner's face cuts them."""
+    path = tmp_path / "gaussian.zmx"
+    scanner_bench().save_zmx(str(path))
+    assert float(header_values(path, "ENPD")[0]) == pytest.approx(1.5 * FACE_MM)
+    assert float(header_values(path, "GFAC")[0]) == pytest.approx(2.25)
+
+
+def test_the_zmx_export_of_a_uniform_beam_on_a_scanner_is_as_before(tmp_path):
+    path = tmp_path / "uniform.zmx"
+    scanner_bench(profile="uniform").save_zmx(str(path))
+    assert float(header_values(path, "ENPD")[0]) == pytest.approx(FACE_MM)
