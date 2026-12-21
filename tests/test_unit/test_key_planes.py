@@ -533,3 +533,64 @@ def test_a_dragged_pair_puts_its_midpoint_or_partner_on_a_lens_focal_point():
     )
     assert (anchor.name, target.label) == ("its pair's midpoint", "F of Paraxial f=+50 mm")
     assert snapped_z + 0.5 * gap_mm == pytest.approx(50.0)
+
+
+# ------------------------------------------------- off-axis parabolas (#495): a relay by hand
+
+OAP_PART = "MPD249-P01"  # 90 degrees, RFL 101.6 mm
+OAP_RFL_MM = 101.6
+
+
+def test_an_off_axis_parabola_has_its_focal_points_one_rfl_either_side():
+    """Paraxially about the path an OAP is a thin lens of focal length RFL, whichever way round
+    it is used: its parent focus is F when it collimates, F′ when it focuses."""
+    for collimates in (False, True):
+        model = OpticalModel(empty=True)
+        model.insert_element(model.make_mirror(200.0, OAP_PART, collimates=collimates))
+        planes = key_planes.all_focal_planes(model.state)
+        front, rear = (
+            plane(planes, key_planes.FRONT_FOCAL, 0),
+            plane(planes, key_planes.REAR_FOCAL, 0),
+        )
+        assert (front.z_mm, rear.z_mm) == pytest.approx((200.0 - OAP_RFL_MM, 200.0 + OAP_RFL_MM))
+        assert front.distance_mm == rear.distance_mm == pytest.approx(OAP_RFL_MM)
+        assert rear.label == "F′ of Thorlabs MPD249-P01"
+        anchors = {each.name: each.offset_mm for each in key_planes.anchors(model.state, 0)}
+        assert anchors == pytest.approx({"itself": 0.0, "its F": -OAP_RFL_MM, "its F′": OAP_RFL_MM})
+
+
+def test_a_parabolic_scan_engine_is_laid_out_by_snapping_alone():
+    """Scanner, OAP, OAP, scanner, each dropped a little off and snapped: OAP 1's F onto the
+    first scanner, OAP 2's F onto OAP 1's F′, the second scanner onto OAP 2's F′. That is the
+    PSE's 1, 2, 2, 1 RFL layout (``test_hand_built_oap_relays``). The beam's traced focus
+    behind OAP 1 is offered too, 0.12 mm in front of its F′ (the OAP's aberrations, used the
+    reversed way round): the one nearer the pointer is taken."""
+    model = OpticalModel(empty=True)
+    model.insert_scanner("QS7X-AG", 60.0, rotation_deg=0.0)
+    state = model.state
+
+    def drop(new_element, near_z: float, anchor_name: str, plane_label: str) -> float:
+        own = key_planes.new_element_anchors(state, new_element)
+        snapped_z, anchor, target = key_planes.snap(near_z, own, key_planes.targets(state), 2.0)
+        assert (anchor.name, target.label) == (anchor_name, plane_label)
+        return snapped_z
+
+    first_z = drop(
+        model.make_mirror(0.0, OAP_PART, collimates=True),
+        60.0 + OAP_RFL_MM + 1.3,
+        "its F",
+        "the QS7X-AG",
+    )
+    assert first_z == pytest.approx(60.0 + OAP_RFL_MM)
+    model.insert_element(model.make_mirror(first_z, OAP_PART, collimates=True))
+    second_z = drop(
+        model.make_mirror(0.0, OAP_PART, turn_deg=270.0),
+        60.0 + 3.0 * OAP_RFL_MM + 0.5,
+        "its F",
+        "F′ of Thorlabs MPD249-P01",
+    )
+    assert second_z == pytest.approx(60.0 + 3.0 * OAP_RFL_MM)
+    model.insert_element(model.make_mirror(second_z, OAP_PART, turn_deg=270.0))
+    iris = model.make_aperture(0.0)  # anything put by itself: a scanner's anchor is itself
+    last_z = drop(iris, 60.0 + 4.0 * OAP_RFL_MM + 0.8, "itself", "F′ of Thorlabs MPD249-P01")
+    assert last_z == pytest.approx(60.0 + 4.0 * OAP_RFL_MM)

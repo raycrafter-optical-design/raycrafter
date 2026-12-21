@@ -156,11 +156,14 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   "..., x line"); with a cylinder in a lens or asm, the focal points of each section (#404:
   `KeyPlane.section` "y"/"x", symbol "F′ (x-z)"; the x-z ones from `cylinders.x_section_state`; a
   section with no power has none); `one_section` (y-z, else x-z) for callers wanting one pair
-  (`focal_links`, `beam_crossing`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
+  (`focal_links`, `beam_crossing`); an off-axis parabola's own F and F′ one RFL either side
+  (`off_axis_focal_planes`, #495: in `all_focal_planes` and its anchors, not in `lens_unit`, so
+  `focal_links` and `beam_crossing` see lenses only; `own_focal_planes`: an element's lens unit's or
+  OAP's); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
   the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
   at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
   (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
-  lens's focal points go on it. `scanner_planes` (#483): each scanning mirror's z and a close-coupled pair's midpoint, for a lens's focal points only (`takes`); a pair's mirror anchors also "its partner" and "its pair's midpoint" (`_pair_anchors`, from the catalogue gap). `placement.source_gap_holds`: with no lens the lock holds only where
+  lens's focal points go on it. `scanner_planes` (#483): each scanning mirror's z and a close-coupled pair's midpoint, for focal points only (a lens's or an OAP's, `takes`); a pair's mirror anchors also "its partner" and "its pair's midpoint" (`_pair_anchors`, from the catalogue gap). `placement.source_gap_holds`: with no lens the lock holds only where
   `fields.source_plane_is_placeless` (collimated beams at one angle, no scanner; #300).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);

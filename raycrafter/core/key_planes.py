@@ -9,13 +9,17 @@ Three kinds of plane are found:
   each marked with its section (``KeyPlane.section``); a section with no power has none. A telescope's
   eyepiece and eye are optics of their own, apart from the telescope (#459). An assembly that
   is nearly afocal (``is_nearly_afocal``: an afocal telescope at a wavelength other than its
-  design's) has none, rather than points kilometres away.
+  design's) has none, rather than points kilometres away. An off-axis parabola (#495) has
+  its own pair, one reflected focal length (RFL) either side of where the axis meets it
+  along the path (``off_axis_focal_planes``): paraxially about the path it is a thin lens of
+  focal length RFL, whichever way round it is used, so a relay of OAPs is laid out as a 4f
+  relay of lenses is, and its scanners snap onto the OAPs' foci.
 - The **source plane**, where it is a thing to build on: the scan mirror, the object plane
   (#260) or the pivot of beams at several angles (#286). Only a lens's focal points go on it,
   and only while it stays where it is.
 - The **scanners** part way along the path (#483): each scanning mirror, and the midpoint
   between the two mirrors of a close-coupled pair (a catalogue part, #451), where a relay's
-  lens puts its focal point. As on the source plane, only a lens's focal points go on them.
+  lens puts its focal point. As on the source plane, only focal points go on them.
   Dragged, a pair's mirror can put its partner or the pair's midpoint on a plane too.
 - The **foci** of the selected field: in each air space after a lens or aperture, where its
   traced rays come to their smallest spot, if they do come to one there.
@@ -260,10 +264,42 @@ def is_nearly_afocal(
     return abs(focal_length_mm) >= NEARLY_AFOCAL_RATIO * strongest_mm
 
 
+def off_axis_focal_planes(state: OpticalState, element_index: int) -> list[KeyPlane]:
+    """The focal points of an off-axis parabola (#495): F one RFL in front of where the axis
+    meets it, F′ one RFL behind, along the path (times the index of the medium on that side);
+    empty for any other element. Paraxially about the path an OAP is a thin lens of focal
+    length RFL (``PlacedMirror.focal_length_mm``), focusing or collimating, so its parent
+    focus is F (``collimates``) or F′ (focusing): where a scanner goes in a relay."""
+    mirror = state.elements[element_index]
+    if not isinstance(mirror, PlacedMirror) or not mirror.is_off_axis:
+        return []
+    wavelength_nm = state.selected_field.wavelength_nm
+    rfl_mm = mirror.focal_length_mm
+    front_mm = medium_index(state.medium_behind(element_index - 1), wavelength_nm) * rfl_mm
+    rear_mm = medium_index(mirror.medium_after, wavelength_nm) * rfl_mm
+    return [
+        KeyPlane(mirror.z - front_mm, FRONT_FOCAL, (element_index,), mirror.name, front_mm),
+        KeyPlane(mirror.z + rear_mm, REAR_FOCAL, (element_index,), mirror.name, rear_mm),
+    ]
+
+
+def own_focal_planes(state: OpticalState, element_index: int) -> list[KeyPlane]:
+    """The focal points an element is held by: its lens's or assembly's (``lens_unit``), or an
+    off-axis parabola's own (``off_axis_focal_planes``)."""
+    return off_axis_focal_planes(state, element_index) or focal_planes(
+        state, lens_unit(state, element_index)
+    )
+
+
 def all_focal_planes(state: OpticalState) -> list[KeyPlane]:
-    """The focal points of every lens outside an assembly and of every assembly."""
+    """The focal points of every lens outside an assembly, of every assembly and of every
+    off-axis parabola."""
     units = dict.fromkeys(lens_unit(state, index) for index in range(len(state.elements)))
-    return [plane for unit in units for plane in focal_planes(state, unit)]
+    return [plane for unit in units for plane in focal_planes(state, unit)] + [
+        plane
+        for index in range(len(state.elements))
+        for plane in off_axis_focal_planes(state, index)
+    ]
 
 
 def foci(state: OpticalState) -> list[KeyPlane]:
@@ -436,10 +472,7 @@ def moving_with(state: OpticalState, element_index: int) -> tuple[int, ...]:
 
 def anchors(state: OpticalState, element_index: int) -> list[Anchor]:
     """The anchors of an element on the bench."""
-    return _anchors_of(
-        state.elements[element_index],
-        focal_planes(state, lens_unit(state, element_index)),
-    )
+    return _anchors_of(state.elements[element_index], own_focal_planes(state, element_index))
 
 
 def new_element_anchors(
@@ -452,25 +485,28 @@ def new_element_anchors(
 
 def new_element_focal_planes(state: OpticalState, new_element: AnyElement) -> list[KeyPlane]:
     """The focal points of an element not yet on the bench, taken by itself, where it is now;
-    empty for anything but a lens."""
-    if not isinstance(new_element, PlacedLens):
+    empty for anything but a lens or an off-axis parabola."""
+    is_off_axis = isinstance(new_element, PlacedMirror) and new_element.is_off_axis
+    if not isinstance(new_element, PlacedLens) and not is_off_axis:
         return []
     trial = replace(state, elements=[copy.copy(new_element)], assembly_names={})
     trial.elements[0].assembly_id = None
-    return focal_planes(trial, (0,))
+    return own_focal_planes(trial, 0)
 
 
 def _anchors_of(
     element: AnyElement, own_planes: list[KeyPlane], paired: bool | None = None
 ) -> list[Anchor]:
-    """Itself, for an aperture, a thin lens or a mirror; then a lens's (or its assembly's) F
-    and F′, or a close-coupled scanner pair's partner and midpoint. ``paired``: whether a
+    """Itself, for an aperture, a thin lens or a mirror; then a lens's (or its assembly's) or
+    an off-axis parabola's F and F′, or a close-coupled scanner pair's partner and midpoint. ``paired``: whether a
     scanner's mirror is part of a pair; by default, whether it is in an assembly (a mirror of a
     split pair is a single scanner)."""
     found = []
     if element.thickness == 0.0:
         found.append(Anchor(0.0, ITSELF))
-    if isinstance(element, PlacedLens):
+    if isinstance(element, PlacedLens) or (
+        isinstance(element, PlacedMirror) and element.is_off_axis
+    ):
         found += [Anchor(plane.z_mm - element.z, f"its {plane.symbol}") for plane in own_planes]
     if paired is None:
         paired = element.assembly_id is not None
@@ -524,7 +560,8 @@ def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[K
 
 def scanner_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
     """Each scanning mirror part way along the path, and the midpoint between the two mirrors
-    of each close-coupled pair (#483), as planes to put a lens's focal point on; leaving out
+    of each close-coupled pair (#483), as planes to put a lens's (or an off-axis parabola's)
+    focal point on; leaving out
     those that move with ``moving_indices``. A scanner's plane is where the path's axis meets
     its face (its ``z``)."""
     found = []

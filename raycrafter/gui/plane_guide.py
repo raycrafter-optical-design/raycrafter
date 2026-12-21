@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import QApplication
 from raycrafter import palette
 from raycrafter.core import key_planes
 from raycrafter.core.key_planes import FOCUS, SCANNER, SOURCE, Anchor, KeyPlane
-from raycrafter.core.state import AnyElement, PlacedLens
+from raycrafter.core.state import AnyElement, is_focusing
 from raycrafter.gui.tag_labels import TagLabel
 
 if TYPE_CHECKING:
@@ -92,9 +92,9 @@ class PlaneGuide:
             key="element",
             anchors=key_planes.anchors(state, element_index),
             planes=key_planes.targets(state, moving_indices),
-            changes_foci=any(isinstance(state.elements[i], PlacedLens) for i in moving_indices),
+            changes_foci=any(is_focusing(state.elements[i]) for i in moving_indices),
             leader=state.elements[element_index],
-            own_planes=key_planes.focal_planes(state, key_planes.lens_unit(state, element_index)),
+            own_planes=key_planes.own_focal_planes(state, element_index),
             start_z=state.elements[element_index].z,
         )
 
@@ -107,7 +107,7 @@ class PlaneGuide:
                 state, new_elements[0], paired=len(new_elements) > 1
             ),
             planes=key_planes.targets(state),
-            changes_foci=any(isinstance(element, PlacedLens) for element in new_elements),
+            changes_foci=any(is_focusing(element) for element in new_elements),
             leader=new_elements[0],
             own_planes=key_planes.new_element_focal_planes(state, new_elements[0]),
             start_z=new_elements[0].z,
@@ -206,7 +206,7 @@ class PlaneGuide:
         index = view.hovered_index if view.hovered_index is not None else view.selected_index
         planes: list[KeyPlane] = []
         if index is not None and index < len(state.elements):
-            planes = key_planes.focal_planes(state, key_planes.lens_unit(state, index))
+            planes = key_planes.own_focal_planes(state, index)
         self.snap_curve.setData([], [])
         self.snap_tag.hide()
         self._draw(planes, measured=planes)
