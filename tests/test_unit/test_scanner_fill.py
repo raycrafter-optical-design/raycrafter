@@ -10,9 +10,9 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, placement, scanners
+from raycrafter.core import OpticalModel, field_sweep, placement, scanners
 from raycrafter.core.analysis import trace_fast
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.beam_profile import ray_weights, set_fill_factor
 from raycrafter.core.state import BeamField
 
 FACE_MM = 4.0
@@ -212,3 +212,34 @@ def test_the_zmx_export_of_a_uniform_beam_on_a_scanner_is_as_before(tmp_path):
     path = tmp_path / "uniform.zmx"
     scanner_bench(profile="uniform").save_zmx(str(path))
     assert float(header_values(path, "ENPD")[0]) == pytest.approx(FACE_MM)
+
+
+def test_the_power_plot_gives_the_share_the_face_passes_at_each_angle():
+    """#492: at a fill of 100 % on a round face, 1 - exp(-2) = 86.5 % at rest, less where a
+    positive angle makes the face seen narrower; a uniform beam as wide as the face loses
+    nothing at rest."""
+    result = field_sweep.compute_back_aperture(scanner_bench().state, None, 5.0, 5)
+    assert result.mirror_angles_deg == pytest.approx([-5.0, -2.5, 0.0, 2.5, 5.0])
+    assert result.mirror_share[2] == pytest.approx(1.0 - math.exp(-2.0), abs=1e-4)
+    assert np.all(np.diff(result.mirror_share) < 0.0)
+    uniform = field_sweep.compute_back_aperture(
+        scanner_bench(profile="uniform").state, None, 5.0, 5
+    )
+    assert uniform.mirror_share[:3] == pytest.approx([1.0, 1.0, 1.0])
+    assert uniform.mirror_share[4] < 0.97
+
+
+@pytest.mark.parametrize("fill", [1.0, 1.5])
+def test_the_share_the_face_passes_is_what_a_clipped_beam_keeps(fill, monkeypatch):
+    """#492: the old launch (rays across 1.5 of the 1/e^2 width, the face clipping them in the
+    trace) keeps the same share of the beam, within its sampling: the rays it launches hold
+    1 - exp(-2 x 1.5^2) of the whole beam's power."""
+    new = field_sweep.compute_back_aperture(
+        scanner_bench(beam_mm=fill * FACE_MM).state, None, 5.0, 5
+    ).mirror_share
+    model = scanner_bench(beam_mm=1.5 * fill * FACE_MM)
+    set_fill_factor(model.state, 1.0 / 1.5)
+    monkeypatch.setattr(scanners, "face_window", lambda state, light: None)
+    old = field_sweep.compute_back_aperture(model.state, 1, 5.0, 5).share_inside
+    within_launch = 1.0 - math.exp(-2.0 * 1.5**2)
+    assert old * within_launch == pytest.approx(new, abs=0.01)

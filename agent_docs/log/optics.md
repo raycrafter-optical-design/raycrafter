@@ -461,6 +461,8 @@ W: 0.1.0's scan mirror showed same-height rays of beams at different angles cros
 ACT508 design), because its beam width followed the face seen; the scanners (#375) launched a fixed width and drew 1 z. Checked:
 the crossings equal the old mirror's (test_scanner_fill). A uniform beam is cut the same way.
 N: the ZMX export of a Gaussian beam on a scanner writes ENPD 1.5 x the 1/e^2 width and GFAC 2.25 (not the fill factor), so Zemax's rays go as far as ours and the face cuts them (`zmx_export.set_entrance_pupil_diameter`).
-X: none. N: not yet done, as known problems (#492, #493, #494): the share of power the face passes (`mirror_power_shares`) and the transmission
-analyses for an overfilled scanner; the 2nd scanner of a pair; stop-filling beams; a beam with an offset, vergence or a lens
-before the scanner keeps the old launch.
+X: none. N: the share of power the face passes is `scanners.face_power_share` (#492): the true Gaussian (or uniform beam) on the
+face as seen at each angle, not cut at 1.5 radii; the back-aperture power plot multiplies it in. Checked against the old launch
+(rays to 1.5 radii, the face clipping them in the trace) within 1 %. The launch takes a rectangular face as the ellipse inside
+it, so its corners' light is not traced (the power share counts it). Not yet done, as known problems (#493, #494): the 2nd
+scanner of a pair; stop-filling beams; a beam with an offset, vergence or a lens before the scanner keeps the old launch.

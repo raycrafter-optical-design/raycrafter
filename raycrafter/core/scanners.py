@@ -132,6 +132,29 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     a beam with vergence or an offset, or one met by a lens before the scanner, and for a light
     with no scan angles. Only the first scanner on the path is taken, the one the laser meets.
     """
+    face = face_seen(state, light)
+    if face is None or not isinstance(light, BeamField):  # face_seen has made sure it is a beam
+        return None
+    radius_mm = 0.5 * light.diameter_mm
+    limit = GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
+    return min(limit, face.half_across_mm / radius_mm), min(limit, face.half_along_mm / radius_mm)
+
+
+@dataclass(frozen=True)
+class FaceSeen:
+    """The first scanner's face as a beam sees it (``face_seen``): its half widths across the
+    tilt and along it (mm), and whether it is a rectangle (else an ellipse)."""
+
+    half_across_mm: float
+    half_along_mm: float
+    rectangular: bool
+
+
+def face_seen(state: OpticalState, light: AnyField) -> FaceSeen | None:
+    """The first scanner's face as this beam sees it at its scan angle: across the tilt its
+    half width, along the tilt its half length times the cosine of the angle of incidence, which
+    the scan turns by half its optical angle. None where the scanner does not shape the beam
+    (``face_window``)."""
     mirrors = scanning_mirrors(state)
     if not isinstance(light, BeamField) or not mirrors or not light.scan_angles_deg:
         return None
@@ -141,11 +164,27 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     if lens_before or off_centre or light.vergence_dioptres != 0.0 or light.diameter_mm <= 0.0:
         return None
     incidence = math.radians(first.incidence_deg + 0.5 * light.scan_angles_deg[0])
-    radius_mm = 0.5 * light.diameter_mm
-    limit = GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
-    across = min(limit, first.half_width_mm / radius_mm)
-    along = min(limit, first.half_length_mm * max(math.cos(incidence), 0.0) / radius_mm)
-    return across, along
+    return FaceSeen(
+        half_across_mm=first.half_width_mm,
+        half_along_mm=first.half_length_mm * max(math.cos(incidence), 0.0),
+        rectangular=first.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE),
+    )
+
+
+def face_power_share(state: OpticalState, light: AnyField) -> float | None:
+    """The share (0 to 1) of a beam's power that falls on the first scanner's face as the beam
+    sees it at its scan angle (``face_seen``, ``power_on_face``): what the face passes on, before
+    any loss further along. None where the scanner does not shape the beam."""
+    face = face_seen(state, light)
+    if face is None or not isinstance(light, BeamField):  # face_seen has made sure it is a beam
+        return None
+    return power_on_face(
+        0.5 * light.diameter_mm,
+        state.beam_profile == BeamProfile.GAUSSIAN,
+        face.half_across_mm,
+        face.half_along_mm,
+        face.rectangular,
+    )
 
 
 def windowed_pupil(
@@ -197,27 +236,24 @@ class BeamFill:
 
 
 def beam_fill(state: OpticalState) -> BeamFill | None:
-    """How the selected beam lies on the first scanner's face; None without a scanner, or
-    where the scanner does not shape the beam (``face_window``)."""
+    """How the selected beam lies on the first scanner's face, at rest; None without a scanner,
+    or where the scanner does not shape the beam (``face_window``)."""
     light = state.selected_field
-    mirrors = scanning_mirrors(state)
-    if not mirrors or not isinstance(light, BeamField) or face_window(state, light) is None:
+    if not isinstance(light, BeamField) or not light.scan_angles_deg:
         return None
-    first = mirrors[0]
-    across_mm = 2.0 * first.half_width_mm
-    along_mm = 2.0 * first.half_length_mm * math.cos(math.radians(first.incidence_deg))
-    fraction = light.diameter_mm / across_mm
-    gaussian = state.beam_profile == BeamProfile.GAUSSIAN
-    rectangular = first.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE)
+    at_rest = replace(light, scan_angles_deg=(0.0,) * len(light.scan_angles_deg))
+    face = face_seen(state, at_rest)
+    power = face_power_share(state, at_rest)
+    if face is None or power is None:
+        return None
+    across_mm = 2.0 * face.half_across_mm
     return BeamFill(
-        fraction=fraction,
-        gaussian=gaussian,
+        fraction=light.diameter_mm / across_mm,
+        gaussian=state.beam_profile == BeamProfile.GAUSSIAN,
         across_mm=across_mm,
-        along_mm=along_mm,
-        rectangular=rectangular,
-        power_caught=power_on_face(
-            light.diameter_mm / 2.0, gaussian, across_mm / 2.0, along_mm / 2.0, rectangular
-        ),
+        along_mm=2.0 * face.half_along_mm,
+        rectangular=face.rectangular,
+        power_caught=power,
     )
 
 

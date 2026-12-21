@@ -109,7 +109,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.scanners` (#375): the rules. A laser wider than the 1st scanner's face is cut by it as the beam sees it: `face_window`
   (across = face half width, along = half length x cos(incidence + a/2), positive angle narrower; Gaussian: width is the
   1/e^2 diameter, rays out to `GAUSSIAN_CUTOFF_RADII` = 1.5 radii or the face), `windowed_pupil` (used by
-  `field_launch.launch_beam` and `beam_profile.ray_weights`, weights exp(-2 r^2) in 1/e^2 radii), `beam_fill`/`BeamFill`,
+  `field_launch.launch_beam` and `beam_profile.ray_weights`, weights exp(-2 r^2) in 1/e^2 radii); `face_seen` (`FaceSeen`: the
+  face's half sizes as the beam sees it at its angle, rectangle or ellipse; `face_window` divides them by the beam's radius),
+  `face_power_share` (#492: the power on that face, `power_on_face`, a polar mean; the back-aperture power plot's "off the
+  mirror", `field_sweep._scanner_power_shares`, and the bar's "power 86 %"), `beam_fill`/`BeamFill` (at rest),
   `beam_width_for_fill` (the scanner page's fill); none with vergence, offset or a lens before the scanner. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
   pivot depth); a laser off the mirror's middle is the fld's offset (#136; the user cannot set it with scanners, #487); fields carry
   `scan_angles_deg` (tuple, one optical angle per scanner in path order,

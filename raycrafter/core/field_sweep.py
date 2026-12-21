@@ -219,7 +219,8 @@ class BackApertureResult:
     # place of ``radius_mm`` (``back_aperture.clear_rectangle_half_sides_mm``).
     rectangle_half_sides_mm: tuple[float, float] | None = None
     # The share of the whole laser that comes off the scan mirror at each of these angles
-    # (``beam_profile.mirror_power_shares``): empty without a mirror and a Gaussian beam.
+    # (``beam_profile.mirror_power_shares``), or off the first scanner's face (#492): empty
+    # without either, or (scan mirror) without a Gaussian beam.
     # It needs no back aperture.
     mirror_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
     mirror_share: np.ndarray = field(default_factory=lambda: np.empty(0))
@@ -283,6 +284,21 @@ def checked_max_angle(state: OpticalState, max_angle_deg: float | None, points: 
             f"The largest angle must be above 0 and below 90 degrees, not {max_angle_deg!r}"
         )
     return float(max_angle_deg)
+
+
+def _scanner_power_shares(state: OpticalState, angles_deg: np.ndarray) -> np.ndarray:
+    """With scanners, the share of the beam's power the first scanner's face passes at each
+    angle of the selected beam's sweep (``scanners.face_power_share``, #492); empty without
+    scanners or where the face does not shape the beam."""
+    if not angles_deg.size or not scanners.has_scanners(state):
+        return np.empty(0)
+    shares = [
+        scanners.face_power_share(state, swung_to_angle(state, state.selected_field, angle))
+        for angle in angles_deg
+    ]
+    if any(share is None for share in shares):
+        return np.empty(0)
+    return np.array(shares, dtype=float)
 
 
 def why_no_sweep(state: OpticalState) -> str:
@@ -629,7 +645,9 @@ def compute_back_aperture(
     # A light guide has no field to scan: its points are not swung (#331).
     reason = light_guide_reason(state, "pupil_walk") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
-    mirror_share = mirror_power_shares(state, angles)
+    mirror_share = _scanner_power_shares(state, angles)
+    if not mirror_share.size:
+        mirror_share = mirror_power_shares(state, angles)
     mirror_angles = angles if mirror_share.size else np.empty(0)
     if element_index is None:
         return BackApertureResult(
