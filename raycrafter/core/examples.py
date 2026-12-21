@@ -20,6 +20,7 @@ from raycrafter.core import (
     gap_optimisation,
     gaps,
     instruments,
+    key_planes,
     light_guide,
     oap_parts,
     oap_scanner_relay,
@@ -33,6 +34,7 @@ from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.state import (
+    AnyElement,
     AnyField,
     BeamField,
     ColourRule,
@@ -438,6 +440,121 @@ def parabolic_scan_engine_catalogue() -> OpticalState:
     return state
 
 
+# The lens relays built from catalogue parts: a close-coupled galvo pair with a scan lens and a
+# tube lens (``galvo_pair_scan_tube_catalogue``), and a 4f relay between two single galvos
+# (``relay_4f_galvos_catalogue``), both held to the scanner relay instrument by
+# ``tests/test_unit/test_hand_built_lens_relays.py``.
+PAIR_PART = "GVS002"  # Thorlabs close-coupled pair, 10 mm mirrors, 5.7 mm beam at 5 degrees
+# 2 in. lenses: the scan's corner (f tan 5 degrees = 8.7 mm on both axes) and the beam
+# (5.7 mm, 17 mm behind the tube lens) cut the rim of a 1 in. one.
+PAIR_SCAN_LENS = "AC508-100-A"  # f 100 mm
+PAIR_TUBE_LENS = "ACT508-300-A"  # f 300 mm: magnifies the beam 3 times
+PAIR_BACK_APERTURE_MM = 25.0  # an objective's back aperture, holding the 17 mm beam and its walk
+
+RELAY_SCANNERS = ("QS7X-AG", "QS10Y-AG")  # first (x) and second (y) single galvo
+RELAY_LENSES = ("AC254-075-A", "AC508-150-A")  # f 75 and 150 mm: a 4f relay magnifying 2 times
+RELAY_BEAM_MM = 3.5  # on the first galvo; 7 mm on the second, which the 10 mm QS10Y-AG passes
+RELAY_SCAN_DEG = 5.0
+RELAY_BACK_APERTURE_GAP_MM = 15.0  # behind the second galvo
+RELAY_BACK_APERTURE_MM = 15.0
+
+
+def _front_z_with(
+    state: OpticalState, new_element: AnyElement, anchor_name: str, plane_label_start: str
+) -> float:
+    """The front z (mm) that puts an anchor of an element not yet on the bench ("its F",
+    "itself") on the key plane of the bench whose label starts with ``plane_label_start``: what
+    dropping the element near that plane snaps to (``key_planes.snap``)."""
+    (anchor,) = [
+        each
+        for each in key_planes.new_element_anchors(state, new_element)
+        if each.name == anchor_name
+    ]
+    (plane,) = [
+        each for each in key_planes.targets(state) if each.label.startswith(plane_label_start)
+    ]
+    return plane.z_mm - anchor.offset_mm
+
+
+def _put_lens_on_plane(
+    state: OpticalState,
+    part_number: str,
+    anchor_name: str,
+    plane_label_start: str,
+    flipped: bool = False,
+) -> None:
+    """Put a catalogue lens on the bench with its focal point on a key plane. ``flipped``
+    turns it round (before the planes are looked up: its focal points move a little)."""
+    lens = _catalogue_lens(part_number, flipped)
+    lens.z = _front_z_with(state, lens, anchor_name, plane_label_start)
+    placement.insert_elements(state, [lens])
+
+
+def galvo_pair_scan_tube_catalogue() -> OpticalState:
+    """A Thorlabs GVS002 close-coupled galvo pair, a scan lens and a tube lens, as a laser
+    scanning microscope has them, built by hand from catalogue parts.
+
+    The pair scans the default 5 degrees (3 x 3 scan points) a 5.7 mm beam of 555 nm. The scan
+    lens (AC508-100-A, f 100 mm) has its front focal point on the pair's midpoint, the tube lens
+    (ACT508-300-A, f 300 mm) its front focal point on the scan lens's back one (a 4f relay
+    magnifying 3 times), and the back aperture, 25 mm across, stands on the tube lens's back
+    focal plane: where the pair's midpoint is imaged, as an objective's back aperture is. The
+    mirrors, 9.8 mm apart, cannot both be imaged there, so each walks the beam on it by half
+    the gap times tan(angle) times the magnification: 1.3 mm at 5 degrees
+    (``tests/test_unit/test_hand_built_lens_relays.py``).
+    """
+    state = OpticalState(fields=[BeamField()], colour_rule=ColourRule.ANGLE)
+    scanner_parts.insert_scanner(state, scanner_catalogue.find_scanner(PAIR_PART), FIRST_LENS_Z_MM)
+    scanners.set_scan_pattern(state, ScanPattern.GRID.value)
+    _put_lens_on_plane(state, PAIR_SCAN_LENS, "its F", "the midpoint of")
+    # The tube lens takes the light from the focus and sends it out collimated: curved face to
+    # the collimated side, so flipped.
+    _put_lens_on_plane(state, PAIR_TUBE_LENS, "its F", f"F′ of {PAIR_SCAN_LENS}", flipped=True)
+    aperture = apertures.make_aperture(0.0, PAIR_BACK_APERTURE_MM)
+    aperture.z = _front_z_with(state, aperture, "itself", f"F′ of {PAIR_TUBE_LENS}")
+    placement.insert_elements(state, [aperture])
+    set_back_aperture(state, len(state.elements) - 1)
+    state.image_z = aperture.z + gaps.MIN_IMAGE_GAP_MM
+    return state
+
+
+def relay_4f_galvos_catalogue() -> OpticalState:
+    """A 4f relay of two catalogue achromats between two single galvos, built by hand.
+
+    A QS7X-AG scans 5 degrees across the plane, a QS10Y-AG in it, a 3.5 mm beam of 555 nm. The
+    relay is an AC254-075-A and an AC508-150-A (f 75 and 150 mm): the first galvo's face on
+    the first lens's front focal point, the second lens's front focal point on the first's back
+    one, the second galvo's face on the second lens's back focal point. So the first galvo's
+    face is imaged onto the second's and the beam does not walk on it, to within the lenses'
+    aberration and the galvos' pivot depth; the beam is 7 mm there and the scan angle half as
+    large (``tests/test_unit/test_hand_built_lens_relays.py``). A back aperture 15 mm behind
+    the second galvo stands for what follows.
+    """
+    state = OpticalState(fields=[BeamField()], colour_rule=ColourRule.ANGLE)
+    first_entry, second_entry = (scanner_catalogue.find_scanner(each) for each in RELAY_SCANNERS)
+    scanner_parts.insert_scanner(state, first_entry, FIRST_LENS_Z_MM, rotation_deg=0.0)
+    _put_lens_on_plane(state, RELAY_LENSES[0], "its F", f"the {RELAY_SCANNERS[0]}")
+    # The second lens takes the light from the focus and sends it out collimated: flipped.
+    _put_lens_on_plane(state, RELAY_LENSES[1], "its F", f"F′ of {RELAY_LENSES[0]}", flipped=True)
+    last_mirror = scanner_parts.make_scanner(second_entry, 0.0, 90.0, mirrors_before=1)[0]
+    last_mirror.z = _front_z_with(state, last_mirror, "itself", f"F′ of {RELAY_LENSES[1]}")
+    placement.insert_elements(state, [last_mirror])
+    for index in (0, len(state.elements) - 1):
+        scanners.change_scan(
+            state, index, True, {"max_angle_deg": RELAY_SCAN_DEG, "angle_count": 3}
+        )
+    scanners.set_scan_pattern(state, ScanPattern.GRID.value)
+    # Placing a scanner made the beam as wide as it is rated for.
+    all_fields.set_all_fields(state, "diameter_mm", RELAY_BEAM_MM)
+    aperture = apertures.make_aperture(
+        last_mirror.z + RELAY_BACK_APERTURE_GAP_MM, RELAY_BACK_APERTURE_MM
+    )
+    placement.insert_elements(state, [aperture])
+    set_back_aperture(state, len(state.elements) - 1)
+    state.image_z = aperture.z + gaps.MIN_IMAGE_GAP_MM
+    return state
+
+
 def _catalogue_lens(part_number: str, flipped: bool = False) -> PlacedLens:
     """A catalogue lens at FIRST_LENS_Z_MM, turned round if ``flipped``."""
     lens = make_lens(thorlabs.load_lenses()[part_number], FIRST_LENS_Z_MM)
@@ -477,6 +594,8 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "4f scan system": scan_relay,
     "Parabolic scan engine (OAP relay)": parabolic_scan_engine,
     "Parabolic scan engine (catalogue parts)": parabolic_scan_engine_catalogue,
+    "Galvo pair, scan and tube lens (catalogue parts)": galvo_pair_scan_tube_catalogue,
+    "4f relay between two galvos (catalogue parts)": relay_4f_galvos_catalogue,
     "Basic microscope": basic_microscope,
     "Relay imaging a tissue phantom": phantom_relay,
     "Relay imaging an optical fibre": light_guide_relay,
