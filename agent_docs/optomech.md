@@ -35,7 +35,7 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   reflected back, so it lines up with the unfolded path), `section_cut` (the whole cut, on the
   front section; None on the others); for the drawer `picture_faces` (painter-ordered
   triangles, cut faces and inked creases and silhouettes, of the half behind the side view's
-  plane), `picture_bounds_mm`, `light_path_mm`, `optic_corners_mm`, `optic_in_view_mm`;
+  plane; back faces first, under all, since the vendor STEP solids are open), `picture_bounds_mm`, `light_path_mm`, `optic_corners_mm`, `optic_in_view_mm`;
   `edge_polylines_mm` (sharp edges chained), `placed_body` (mesh and edges on the bench, for
   the 3D views).
 - Elsewhere: `c.scene.cube_object` (kind `MOUNT`: the whole body, faint, edges inked, placed on

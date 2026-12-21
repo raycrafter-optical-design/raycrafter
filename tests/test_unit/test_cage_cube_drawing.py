@@ -79,6 +79,45 @@ def test_the_picture_keeps_only_what_is_behind_the_side_views_plane(insert):
     assert np.all(high > low)
 
 
+def test_a_face_the_step_file_leaves_out_shows_the_metals_inside_not_the_paper():
+    # The DFM1/M's STEP file has no face along its mirror seat's slot; through that gap only
+    # back faces lie behind the cut. They are painted (first), so no paper shows through.
+    from matplotlib.path import Path
+
+    faces = drawing.picture_faces("DFM1/M", "-x", 1, MIRROR)
+    painted = [face.corners for face in faces if not (face.is_edge or face.is_cut)]
+    for point in [(-6.0, 3.0), (-8.0, 1.0), (-4.0, 6.0)]:  # on the slot, page millimetres
+        assert any(Path(corners).contains_point(point) for corners in painted)
+    first = next(face for face in faces if not face.is_edge)
+    assert not first.is_cut
+
+
+@pytest.mark.parametrize("part", [name for name in part_numbers() if name != "C4W"])
+def test_every_dfm_picture_has_no_gap_where_the_step_file_leaves_a_face_out(part):
+    # Painted faces, rasterised: what is enclosed by paint but unpainted is a gap. Before the
+    # back faces were painted there were 3 to 18 such gaps in a view; the one that remains
+    # is a bore seen straight through the cube.
+    from PIL import Image, ImageDraw
+    from scipy import ndimage
+
+    scale = 4  # pixels per mm
+    for face in FACES:
+        for roll in range(4):
+            if cage_cubes.orientation_problem(part, face, MIRROR):
+                continue
+            image = Image.new("L", (400, 400), 0)
+            canvas = ImageDraw.Draw(image)
+            for picture_face in drawing.picture_faces(part, face, roll, MIRROR):
+                if not picture_face.is_edge:
+                    points = [(200 + scale * x, 200 - scale * y) for x, y in picture_face.corners]
+                    canvas.polygon(points, fill=255)
+            painted = np.array(image) > 0
+            gaps = ndimage.binary_fill_holes(painted) & ~painted
+            labels, count = ndimage.label(gaps)
+            sizes = ndimage.sum(gaps, labels, range(1, count + 1)) if count else []
+            assert sum(size > 10 for size in sizes) <= 1, (face, roll)
+
+
 @pytest.mark.parametrize("part, insert, face, roll", ORIENTATIONS[::5])
 @pytest.mark.parametrize("about", ["beam", "vertical"])
 def test_a_quarter_turn_reaches_only_orientations_the_light_can_pass(
