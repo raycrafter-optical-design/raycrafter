@@ -136,7 +136,19 @@ choose, as Zemax's plot, else -1 to 1) and
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
   `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); the pupil's amplitude is
   `PupilWave.cosine_amplitude` (energy conserving, #236); `limit_tangential` /
-  `limit_sagittal` are the same pupil with no phase. Empty with an `unavailable_reason` (no light,
+  `limit_sagittal` are the same pupil with no phase. `trace_mtf_waves` (also `c.polychromatic`,
+  #480): `MTF_PUPIL_SAMPLES` (129) across, traced again finer where an obstruction leaves the
+  light under `FEWEST_SAMPLES_ACROSS_LIGHT` (40) samples wide (`light_width_samples`: 2 area /
+  perimeter, a ring's R - r; wide vanes count too; at most `MOST_MTF_PUPIL_SAMPLES` 385, 0.4 s a
+  wavelength); then `with_pupil_edge`: a pupil with no ray stopped (`rays_stopped` False) gets
+  `PupilWave.edge`, `EDGE_RAYS_PER_SAMPLE` x samples rays traced at radius 1 (`trace_pupil_points`
+  with the wave's chief), added to `_resampled_pupil`'s interpolation (`_edge_samples`: amplitude
+  scaled as the nearest grid ray's). Without, the pupil stopped at the grid's outer rays: a strip
+  lost round the rim, its width set by where the circle fell among them, so the MTF went up and
+  down with the grid (annulus eps 0.66: 0.0056 off at 129, 0.0076 at 167, 0.0027 at 191; perfect
+  lens 0.0028 at 129, now 0.0010 at any grid). A pupil a rim cuts keeps the grid's edge.
+  Zemax's FFT MTF (S_256x256) loses such a strip too: 0.0029 off the exact curve of a perfect
+  lens, its cutoff 0.7 % short, so ours is ~0.001 further from it than before #480. Empty with an `unavailable_reason` (no light,
   collimated output, no image, too steep, too little light).
 - `c.height_colours` (#360): "Colour by height", a view of one fld: `HEIGHT_RAY_COUNT` (7) drawn rays
   (`trace_fast(ray_count=)`, OS's `rays_per_field` untouched), class = |height| step (`fan_ray_classes`); spot
@@ -176,8 +188,10 @@ choose, as Zemax's plot, else -1 to 1) and
   effect on MTF within 0.002 of an exact mask (0.0003 beyond the first steps), EE within 0.001; a
   spike blurred by the cell's sinc far out (0.7 of its intensity at 50 um on the 65 grid). Annulus
   MTF at 129 rays (`test_obstruction_analyses`): 0.0042 off at eps 0.5, 0.0031 at 0.3 (0.0070 and
-  0.0046 as a staircase), against 0.0028 unobstructed (the outer rim); the rest is the kink at
-  (1 - eps)/2 rounded over a cell. EE is ~0.005 off at any grid, obstructed or not.
+  0.0046 as a staircase), against 0.0028 unobstructed: those were before #480, most of it the
+  outer rim's lost strip. With the pupil's edge traced: 0.0010 unobstructed, at 129 rays 0.0020 at
+  eps 0.5, 0.0034 at 0.66; the rest is the shadow's edge rounded over a cell, hence the finer grid
+  for a thin ring (0.0019 to 0.0022 for eps 0.5 to 0.75). EE is ~0.005 off at any grid, obstructed or not.
 - `c.ray_fan_vanes` (#394): a ray fan along a spider vane (within `ANGLE_TOLERANCE_DEG`, inside its
   width, found by tracing the fans within `obstructions_recorded`) is moved across the pupil just
   past the vane's edge (`fan_offsets`), along the pupil's chord there (`FanOffsets.pupil_points`); `RayFanResult.note` says so (GUI panel, report figure). No
@@ -590,7 +604,7 @@ strips, Strehl 1 (normalised to the same pupil unaberrated), peak per watt launc
   lit; with an obstruction's hole, the PSF of the pupil as lit (vignetting, apodisation) unaberrated.
 - `c.image_simulation` refuses unless every obstruction is a centred disc with no vanes
   (`obstructions.image_simulation_reason`); `c.star_field` traces each star and needs no such
-  rule. The PSF tab's grid (65 rays across) and the MTF's (129) weigh thin vanes into their cells
+  rule. The PSF tab's grid (65 rays across) and the MTF's (129, finer for a thin ring) weigh thin vanes into their cells
   (`c.vane_shares`, #413); the PSF picture (5 Airy radii) is too narrow for the spikes
   (`wavefront.VANES_PSF_NOTE` points to the Star test); `c.star_test` traces 401. A ray fan along a vane runs just beside it
   (`c.ray_fan_vanes`, #394).

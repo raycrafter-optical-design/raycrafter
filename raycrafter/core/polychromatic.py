@@ -43,7 +43,7 @@ from raycrafter.core.image_surface import (
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
-from raycrafter.core.mtf import MTF_PUPIL_SAMPLES, checked_field, mtf_of_waves
+from raycrafter.core.mtf import checked_field, mtf_of_waves, trace_mtf_waves
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -52,7 +52,6 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
-from raycrafter.core.wavefront import trace_wavefronts
 
 FOCAL_SHIFT_POINTS = 21  # wavelengths along the focus shift curve
 MOST_FOCAL_SHIFT_POINTS = 201
@@ -257,7 +256,7 @@ def compute_polychromatic_mtf(
         return PolychromaticMtfResult(field_index, unavailable_reason=reason)
     wavelengths = _design_wavelengths(state)
     lights = _at_wavelengths(state, field_index, wavelengths)
-    traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES, vane_shares=True)
+    traced = trace_mtf_waves(state, lights)
     together = mtf_of_waves(traced, obstructions.has_obstructions(state))
     if together.unavailable_reason:
         return PolychromaticMtfResult(field_index, unavailable_reason=together.unavailable_reason)

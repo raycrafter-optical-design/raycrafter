@@ -274,6 +274,10 @@ class PupilWave:
     # resampled pupil falls to nothing across a cell at a body's edge, not at a step (#395).
     # None: no such ray.
     shaded: PupilWave | None = None
+    # For the MTF of a pupil no rim cuts: the same field traced on the pupil's edge
+    # (``mtf.with_pupil_edge``), so that the MTF's resampled pupil reaches the edge and does not
+    # stop at the grid's outer rays (#480). None: not traced.
+    edge: PupilWave | None = None
     # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
     # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
     # grid, for an RMS wavefront that does not depend on the grid's staircase (#271).
@@ -335,6 +339,7 @@ class PupilWave:
             image_index=1.0,  # the perfect lens focuses in air
             tilt_in_pupil=True,
             rim=None if self.rim is None else self.rim.against_plane_wave(),
+            edge=None if self.edge is None else self.edge.against_plane_wave(),
             quadrature=None if self.quadrature is None else self.quadrature.against_plane_wave(),
         )
 
@@ -775,12 +780,17 @@ def _mark_collimated_off_axis(
 
 
 def trace_pupil_points(
-    state: OpticalState, lights: list[AnyField], pupil_x: np.ndarray, pupil_y: np.ndarray
+    state: OpticalState,
+    lights: list[AnyField],
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    chiefs: list[ChiefRay | None] | None = None,
 ) -> list[PupilWave]:
     """The pupil waves of fields traced through only the given points of the unit pupil
     (as ``trace_wavefronts``, but with no grid and no fitting to the light that gets
     through): for fans of rays across the pupil. Each ray's ``row`` and ``column`` are its
-    number in ``pupil_x``."""
+    number in ``pupil_x``. Given ``chiefs`` (``PupilWave.chief``, one for each field), the
+    phases share those waves' reference."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.focusing_elements:
         return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
@@ -794,6 +804,7 @@ def trace_pupil_points(
         numbers,
         numbers,
         _exit_pupil_to_image_mm(state),
+        chiefs=chiefs,
     )
 
 

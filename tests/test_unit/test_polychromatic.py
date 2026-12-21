@@ -7,7 +7,6 @@ from optiland.materials import Material
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf as mtf_module
-from raycrafter.core import polychromatic
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mtf import compute_mtf
@@ -17,6 +16,7 @@ from raycrafter.core.polychromatic import (
     compute_polychromatic_mtf,
     compute_polychromatic_spot,
 )
+from raycrafter.core.wavefront import trace_wavefronts
 from raycrafter.report import build_report_html
 
 F_LINE_NM, D_LINE_NM, C_LINE_NM = 486.1, 587.6, 656.3
@@ -141,7 +141,7 @@ def test_two_wavelengths_landing_apart_cancel_where_their_fringes_are_out_of_ste
     """Lateral colour: two equal patterns a distance d apart have |cos(pi f d)| times the
     contrast of one."""
     state = colour_bench("AC254-100-A", 4.0, wavelengths=(D_LINE_NM,)).state()
-    (wave,) = polychromatic.trace_wavefronts(state, [state.selected_field], 129)
+    (wave,) = trace_wavefronts(state, [state.selected_field], 129)
     apart_mm = 0.02
     frequency = np.linspace(0.0, 40.0, mtf_module.MTF_FREQUENCIES)
     here = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1]).phasor

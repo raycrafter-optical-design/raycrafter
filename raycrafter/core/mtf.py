@@ -10,7 +10,8 @@ own profile over sqrt(J), J being how far the rays of its even grid spread in (l
 even in (l, m) for a system with constant J, and it is not for an ideal lens at high NA. All
 phases refer to one point of the image plane, so OTFs of several wavelengths add as complex
 numbers, with their lateral colour (``polychromatic.compute_polychromatic_mtf``, which shares
-the code here). The MTF is the size of the OTF; the diffraction limit is the same pupil
+the code here). Where no rim cuts the pupil, rays traced on its edge take the pupil out to it
+(``with_pupil_edge``, #480). The MTF is the size of the OTF; the diffraction limit is the same pupil
 without any phase.
 
 This is not in ``analysis`` because it asks ``availability``, which uses ``analysis``, whether
@@ -25,7 +26,7 @@ from typing import NamedTuple
 
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator
-from scipy.spatial import QhullError
+from scipy.spatial import QhullError, cKDTree
 
 from raycrafter.core import obstructions
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
@@ -39,16 +40,30 @@ from raycrafter.core.cylinder_wavefront import (
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.wavefront import (
     FOCUS_SHRINK,
     LARGEST_PHASE_STEP_WAVES,
     NO_IMAGE_REASON,
     PupilWave,
+    trace_pupil_points,
     trace_wavefronts,
 )
 
 MTF_PUPIL_SAMPLES = 129  # rays across the pupil
+# Where an obstruction's shadow leaves the light a thin ring (#480), the interpolated pupil
+# rounds the shadow's edge over a cell, which matters more the fewer samples the ring is wide:
+# the grid is then traced again finer, for at least this many samples across the light
+# (``light_width_samples``), and at most MOST_MTF_PUPIL_SAMPLES across the pupil. Against the
+# annulus's exact MTF on a perfect lens (with the pupil's edge traced, ``with_pupil_edge``), at
+# 129 samples: 0.0020 off at eps 0.5, 0.0034 at 0.66, 0.0046 at 0.75; so: 0.0019, 0.0021, 0.0022.
+# Spider vanes a cell or more wide narrow the light too, and may call for it.
+FEWEST_SAMPLES_ACROSS_LIGHT = 40
+MOST_MTF_PUPIL_SAMPLES = 385  # 0.4 s for one wavelength, against 0.05 s at 129
+# Rays traced on the edge of a pupil no rim cuts, for each sample across it (``with_pupil_edge``):
+# some 0.8 of a grid step apart.
+EDGE_RAYS_PER_SAMPLE = 4
+EDGE_RADIUS = 1.0 - 1e-9  # of the pupil: just inside, so that the stop's own rim lets them by
 MTF_FREQUENCIES = 101  # from 0 to the highest cutoff
 # With a cylindrical lens the pupil seen from the image may be far narrower one way than the
 # other (near a telecentric section, ``cylinder_wavefront``): the resampled grid is then made finer
@@ -101,12 +116,89 @@ def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResul
     reason = light_guide_reason(state, "mtf")
     if reason:
         return MtfResult(unavailable_reason=reason)
-    (wave,) = trace_wavefronts(
-        state, [state.fields[field_index]], MTF_PUPIL_SAMPLES, vane_shares=True
-    )
+    (wave,) = trace_mtf_waves(state, [state.fields[field_index]])
     if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
         return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)
     return mtf_of_waves([wave], obstructions.has_obstructions(state))
+
+
+def trace_mtf_waves(state: OpticalState, lights: list[AnyField]) -> list[PupilWave]:
+    """The waves of the MTF, of one field at one or more wavelengths: traced on a grid of
+    ``MTF_PUPIL_SAMPLES`` across the pupil, and again on a finer one where an obstruction
+    leaves the light fewer than ``FEWEST_SAMPLES_ACROSS_LIGHT`` samples wide; with the rays
+    on the edge of a pupil no rim cuts (``with_pupil_edge``; #480)."""
+    traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES, vane_shares=True)
+    samples = _samples_for_thin_light(state, traced)
+    if samples > MTF_PUPIL_SAMPLES:
+        traced = trace_wavefronts(state, lights, samples, vane_shares=True)
+    return with_pupil_edge(state, lights, traced, samples)
+
+
+def _samples_for_thin_light(state: OpticalState, traced: list[PupilWave]) -> int:
+    """The rays across the pupil the MTF's grid needs, given its waves traced on a grid of
+    ``MTF_PUPIL_SAMPLES``: that, or more where an obstruction leaves the light fewer than
+    ``FEWEST_SAMPLES_ACROSS_LIGHT`` samples wide."""
+    if not obstructions.has_obstructions(state):
+        return MTF_PUPIL_SAMPLES
+    widths = [
+        light_width_samples(wave.row, wave.column)
+        for wave in traced
+        if not wave.unavailable_reason and wave.row.size
+    ]
+    if not widths or min(widths) >= FEWEST_SAMPLES_ACROSS_LIGHT:
+        return MTF_PUPIL_SAMPLES
+    wanted = math.ceil(MTF_PUPIL_SAMPLES * FEWEST_SAMPLES_ACROSS_LIGHT / max(min(widths), 1.0))
+    wanted += 1 - wanted % 2  # odd, so that a ray lies on the pupil's centre
+    return min(wanted, MOST_MTF_PUPIL_SAMPLES)
+
+
+def with_pupil_edge(
+    state: OpticalState, lights: list[AnyField], waves: list[PupilWave], samples_across: int
+) -> list[PupilWave]:
+    """``waves`` (of ``lights``, traced ``samples_across`` rays across), each whose pupil no
+    rim or aperture cuts with the same field traced on the pupil's edge (``PupilWave.edge``,
+    ``EDGE_RAYS_PER_SAMPLE`` times ``samples_across`` rays round it, one trace for all). The
+    light fills the pupil to that edge, but the grid's outer rays lie up to a cell inside it, so
+    the interpolated pupil lost a strip of light round the rim, by how much depending on where
+    the circle falls among the rays: the MTF of an annulus went up and down by 0.005 as the
+    grid changed by a few rays, and a perfect lens's was 0.0028 off at 129 rays (0.0010 with
+    the edge; #480). A pupil a rim cuts keeps its grid's edge. The waves are changed and
+    returned."""
+    chosen = [
+        number
+        for number, wave in enumerate(waves)
+        if not wave.unavailable_reason and not wave.rays_stopped and wave.chief is not None
+    ]
+    if not chosen:
+        return waves
+    count = EDGE_RAYS_PER_SAMPLE * samples_across
+    angle = 2.0 * np.pi * np.arange(count) / count
+    edges = trace_pupil_points(
+        state,
+        [lights[number] for number in chosen],
+        EDGE_RADIUS * np.cos(angle),
+        EDGE_RADIUS * np.sin(angle),
+        chiefs=[waves[number].chief for number in chosen],
+    )
+    for number, edge in zip(chosen, edges):
+        # Kept only with its cosines of the same kind as the grid's: both laid on the reference
+        # sphere (a cylindrical lens, ``cylinder_wavefront``) or neither.
+        same_kind = edge.laid_on_sphere == waves[number].laid_on_sphere
+        if not edge.unavailable_reason and edge.phase_mm.size and same_kind:
+            waves[number].edge = edge
+    return waves
+
+
+def light_width_samples(row: np.ndarray, column: np.ndarray) -> float:
+    """How many samples wide the light is, given the grid places of the rays that get through:
+    twice its area over its perimeter. That is the radius of a disc, and the width R - r of an
+    annulus, whose MTF the interpolation gets wrong as it narrows (#480). The perimeter is the
+    count of sides between lit and unlit places, times pi / 4 (what a staircase round a
+    circle has over its circumference)."""
+    lit = np.zeros((int(row.max()) + 3, int(column.max()) + 3), dtype=bool)
+    lit[row + 1, column + 1] = True  # a border of unlit places all round
+    sides = np.sum(lit[1:, :] != lit[:-1, :]) + np.sum(lit[:, 1:] != lit[:, :-1])
+    return float(8.0 * np.sum(lit) / (np.pi * sides))
 
 
 def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult:
@@ -255,15 +347,20 @@ def _resampled_pupil(
     # cells at a body's edge the pupil falls from each ray's open share to nothing, so its
     # integral is the open area, not a staircase of whole cells.
     shaded = wave.shaded if wave.shaded is not None else PupilWave(wave.wavelength_nm)
-    cosine_l, cosine_m, phase_mm, row, column = (
-        np.concatenate([getattr(wave, name), getattr(shaded, name)])
-        for name in ("cosine_l", "cosine_m", "phase_mm", "row", "column")
+    edge, edge_amplitude, edge_row, edge_column = _edge_samples(wave)
+    cosine_l, cosine_m, phase_mm = (
+        np.concatenate([getattr(wave, name), getattr(shaded, name), getattr(edge, name)])
+        for name in ("cosine_l", "cosine_m", "phase_mm")
     )
+    row = np.concatenate([wave.row, shaded.row, edge_row])
+    column = np.concatenate([wave.column, shaded.column, edge_column])
     phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
     # On the reference sphere (a cylindrical lens) the phase's quadratic part, many waves of
     # defocus or astigmatism, is put back exactly; only the rest is interpolated.
     quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.has_cylinder)
-    amplitude = np.concatenate([wave.cosine_amplitude, np.zeros(shaded.phase_mm.size)])
+    amplitude = np.concatenate(
+        [wave.cosine_amplitude, np.zeros(shaded.phase_mm.size), edge_amplitude]
+    )
     interpolate = LinearNDInterpolator(
         np.column_stack([cosine_l, cosine_m]),
         np.column_stack([phase_mm - quadratic(cosine_l, cosine_m), amplitude, row, column]),
@@ -304,6 +401,27 @@ def _resampled_pupil(
     shortfall = np.sum(light * wave.open_share) / np.sum(light * wave.open_share**2)
     power = float(np.sum(np.abs(phasor) ** 2) * shortfall)
     return ResampledPupil(phasor, power, phase_waves, inside, finer)
+
+
+def _edge_samples(wave: PupilWave) -> tuple[PupilWave, np.ndarray, np.ndarray, np.ndarray]:
+    """The rays on the pupil's edge (``PupilWave.edge``; none if not traced), each with the
+    amplitude the MTF's pupil has there and the grid place of the nearest ray of the grid.
+    The amplitude is the edge ray's own times what the nearest ray's is multiplied by
+    (``PupilWave.cosine_amplitude``: how its rays spread in (l, m), and the share of its cell
+    the vanes leave open), as neither can be worked out from rays round the edge alone."""
+    edge = wave.edge
+    if edge is None or not wave.cosine_l.size:
+        empty = np.empty(0, dtype=int)
+        return PupilWave(wave.wavelength_nm), np.empty(0), empty, empty
+    grid = cKDTree(np.column_stack([wave.cosine_l, wave.cosine_m]))
+    _, nearest = grid.query(np.column_stack([edge.cosine_l, edge.cosine_m]))
+    factor = np.divide(
+        wave.cosine_amplitude,
+        wave.amplitude,
+        out=np.zeros(wave.amplitude.size),
+        where=wave.amplitude > 0.0,
+    )
+    return edge, edge.amplitude * factor[nearest], wave.row[nearest], wave.column[nearest]
 
 
 def _finer(width: float, spacing: float) -> int:
