@@ -184,7 +184,8 @@ def test_a_collimating_oap_is_written_with_its_face_at_negative_y(
     tmp_path, turn_deg, mirrors_in_front
 ):
     # Light from the focus runs parallel to the parent's vertex plane and meets the paraboloid
-    # at y = +-2 f; Zemax takes the point at negative y (#367), so the face must be there.
+    # at y = +-2 f. Zemax took the wrong point from the focus (#367): the file starts the ray
+    # at the face, on a flat surface, and puts the face at negative y, where Zemax met it.
     placed = [oap(50.8, 90.0, 90.0, z=50.8)] if mirrors_in_front else []
     placed.append(oap(50.8, 90.0, turn_deg, z=200.0, collimates=True))
     state = oap_bench(*placed, image_z=300.0)
@@ -197,6 +198,7 @@ def test_a_collimating_oap_is_written_with_its_face_at_negative_y(
     ]
     x_mm, y_mm = (float(word) for word in decentres[-1])
     assert (x_mm, y_mm) == pytest.approx((0.0, -50.8), abs=1e-9)
+    assert "COMM at the face" in path.read_text(encoding="utf-8")
 
 
 def test_a_turn_that_is_not_a_right_angle_is_refused(tmp_path):

@@ -21,8 +21,9 @@ Optiland reads too (it ignores ``SCBD``)::
                thickness to P's plane
     COORDBRK   decentre to P and tilt onto the reflected path's axes, then the thickness on
 
-A collimating OAP (light from its focus) is written with P at negative y in the parent's axes,
-where Zemax meets it (#367). The thickness of the surface in front is lengthened (or
+A collimating OAP (light from its focus) is written with a flat surface at P in front of the
+first break, and with P at negative y in the parent's axes: started at the focus, Zemax met
+the paraboloid at the wrong point (#367). The thickness of the surface in front is lengthened (or
 shortened) by the path distance from P to the vertex's plane. A stop on the mirror is written
 one of two ways (#406):
 
@@ -153,9 +154,11 @@ def off_axis_blocks(
     if mirror.collimates and hit[1] > 0.0:
         # Light from the focus of a 90 degree OAP runs parallel to the parent's vertex plane,
         # so it meets the paraboloid at two points the same depth from that plane (y = +-2 f).
-        # Zemax takes the one at negative y (#367: with P at +y it stopped every ray of the
-        # parabolic scan engine; with P at -y, oap_collimating_90deg passes). The parent's
-        # axes are turned half a turn about its axis, which leaves the paraboloid as it is.
+        # Started at the focus, Zemax took the one at negative y (#367: the parabolic scan
+        # engine, P at +y, lost every ray; oap_collimating_90deg, P at -y, passes). The ray
+        # now starts at P (below), and P is put at -y too, in case Zemax breaks the tie the
+        # same way. The parent's axes are turned half a turn about its axis, which leaves the
+        # paraboloid as it is.
         at_mirror = at_mirror @ np.diag([-1.0, -1.0, 1.0])
         hit = at_mirror.T @ (-vertex)
     normal = off_axis_parabola.tangent_normal(mirror)
@@ -191,6 +194,13 @@ def off_axis_blocks(
         radius = _number(stop.radius_mm)
         flat = ["SURF 0", "  COMM stop", "  TYPE STANDARD", "  CURV 0.0", "  STOP", "  MIRR 2 0"]
         blocks.insert(0, [*flat, f"  DISZ {_number(in_front_mm)}", f'  DIAM {radius} 1 0 0 1 ""'])
+        in_front_mm = 0.0
+    elif mirror.collimates:
+        # Started at the focus, Zemax took the wrong one of the two meeting points (above).
+        # Started at P (a plain flat surface there, stepping back to the focus), it takes P:
+        # oap_stop_filled_collimating, whose stop disc is at P, passes with P at +y (#367).
+        flat = ["SURF 0", "  COMM at the face", "  TYPE STANDARD", "  CURV 0.0", "  MIRR 2 0"]
+        blocks.insert(0, [*flat, f"  DISZ {_number(in_front_mm)}"])
         in_front_mm = 0.0
     return WrittenMirror(blocks, in_front_mm)
 
