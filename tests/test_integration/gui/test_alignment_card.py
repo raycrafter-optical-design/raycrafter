@@ -6,7 +6,11 @@ import re
 import pytest
 
 from raycrafter.core import alignment_card
-from raycrafter.core.alignment_card import EVALUATION_PLANE
+from raycrafter.core.alignment_card import (
+    EVALUATION_PLANE,
+    AlignmentCardResult,
+    default_card_plane,
+)
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
 from raycrafter.core.model import OpticalModel
@@ -140,3 +144,29 @@ def test_the_rings_are_every_5_mm_across_up_to_25_mm():
 )
 def test_beam_widths_are_given_to_a_tenth_and_not_below_a_micron(length_mm, text):
     assert length_text(length_mm) == text
+
+
+def width_reading(x_mm: float, y_mm: float) -> str:
+    """The heading of a card whose selected field's beam is this wide along x and y."""
+    result = AlignmentCardResult(default_card_plane(galilean_state()), 0.0)
+    result.diameter_x_mm, result.diameter_y_mm = x_mm, y_mm
+    return diameter_text(result)
+
+
+def galilean_state():
+    return EXAMPLES["Galilean beam expander"]()
+
+
+@pytest.mark.parametrize(
+    ("x_mm", "y_mm", "text"),
+    [
+        (1.57e-7, 3.2e-8, "beam ⌀ <1 µm"),  # a paraxial lens's focus: not "<1 µm × <1 µm"
+        (0.15732, 0.15738, "beam ⌀ 157.4 µm"),
+        (12.04, 12.06, "beam ⌀ 12.1 mm"),  # within 1 %: one number, the larger
+        (12.0, 9.8, "beam 12.0 × 9.8 mm"),
+        (1.2, 0.5, "beam 1.2 mm × 500.0 µm"),
+        (0.0004, 0.005, "beam <1 µm × 5.0 µm"),
+    ],
+)
+def test_a_round_beam_has_one_width(x_mm, y_mm, text):
+    assert width_reading(x_mm, y_mm) == text
