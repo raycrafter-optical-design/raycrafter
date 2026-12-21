@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from raycrafter import palette
 from raycrafter.core import (
+    all_fields,
     apertures,
     assemblies,
     focusing,
@@ -20,9 +21,12 @@ from raycrafter.core import (
     gaps,
     instruments,
     light_guide,
+    oap_parts,
     oap_scanner_relay,
     phantom_settings,
+    placement,
     plossl,
+    scanner_parts,
     scanners,
 )
 from raycrafter.core.back_aperture import set_back_aperture
@@ -37,7 +41,8 @@ from raycrafter.core.state import (
     PlacedLens,
     ScanPattern,
 )
-from raycrafter.lenscatalog import thorlabs
+from raycrafter.lenscatalog import off_axis_parabolas, thorlabs
+from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 OBJECT_Z_MM = 20.0  # where an example's object sits, leaving room in front of it
 FIRST_LENS_Z_MM = 60.0  # front of an example's first lens, leaving room to see the beams arrive
@@ -374,6 +379,65 @@ def parabolic_scan_engine() -> OpticalState:
     return state
 
 
+# The parabolic scan engine built from catalogue parts (``parabolic_scan_engine_catalogue``).
+PSE_CATALOGUE_OAP = "MPD249-P01"  # Thorlabs 90 degree OAP: RFL 101.6 mm, 2 in. across
+PSE_CATALOGUE_SCANNERS = ("QS7X-AG", "QS7Y-AG")  # first (x) and second (y) galvo, 7 mm beams
+PSE_SCAN_ANGLE_COUNT = 5
+
+
+def parabolic_scan_engine_catalogue() -> OpticalState:
+    """The parabolic scan engine of ``parabolic_scan_engine`` built by hand from catalogue
+    parts, as a user would: two Thorlabs MPD249-P01 off-axis parabolas (90 degrees, RFL
+    101.6 mm, 2 in. across) between a QS7X-AG and a QS7Y-AG galvo.
+
+    The light, the scan (10 degrees optical each way, 5 angles, the grid of 25 points) and the
+    back aperture are those of ``parabolic_scan_engine``. The galvos are real parts: their
+    mirrors turn about an axis 0.5 mm behind the face. Each face is where the plain mirror
+    of the instrument is, on its parabola's parent focus: the beam meets the face where the
+    axis through the pivot does, so the pivot's depth moves the chief rays by under 5 um over the
+    whole scan (``tests/test_unit/test_hand_built_oap_relays.py``).
+    """
+    state = OpticalState(
+        fields=[BeamField(diameter_mm=PSE_BEAM_DIAMETER_MM, wavelength_nm=PSE_WAVELENGTH_NM)],
+        source_gap_locked=False,  # the source plane stays in front of the first scanner
+        colour_rule=ColourRule.ANGLE,
+    )
+    parabola = off_axis_parabolas.find(PSE_CATALOGUE_OAP)
+    rfl_mm = parabola.focal_length
+    # Scanner, OAP 1, OAP 2, scanner: 1, 2, 2 and 1 RFL apart, the instrument's places.
+    first_scanner_z = FIRST_LENS_Z_MM
+    for part_number, rotation_deg, z in (
+        (PSE_CATALOGUE_SCANNERS[0], 0.0, first_scanner_z),  # scans across the OAPs' plane
+        (None, 90.0, first_scanner_z + rfl_mm),  # OAP 1: turns the light up, collimates
+        (None, 270.0, first_scanner_z + 3.0 * rfl_mm),  # OAP 2: the other way (a U), focuses
+        (PSE_CATALOGUE_SCANNERS[1], 90.0, first_scanner_z + 4.0 * rfl_mm),  # scans in the plane
+    ):
+        if part_number is not None:
+            scanner = scanner_catalogue.find_scanner(part_number)
+            scanner_parts.insert_scanner(state, scanner, z, rotation_deg)
+            continue
+        mirror = oap_parts.make_catalogue_mirror(
+            parabola, z, turn_deg=rotation_deg, collimates=rotation_deg == 90.0
+        )
+        placement.insert_elements(state, [mirror])
+    for index in (0, 3):
+        scanners.change_scan(
+            state,
+            index,
+            True,
+            {"max_angle_deg": PSE_SCAN_DEG, "angle_count": PSE_SCAN_ANGLE_COUNT},
+        )
+    scanners.set_scan_pattern(state, ScanPattern.GRID.value)
+    # Placing a scanner made the beam as wide as it is rated for; the paper's is 5 mm.
+    all_fields.set_all_fields(state, "diameter_mm", PSE_BEAM_DIAMETER_MM)
+    state.source_z = first_scanner_z - 40.0
+    aperture_z = state.elements[-1].z + PSE_BACK_APERTURE_GAP_MM
+    state.elements.append(apertures.make_aperture(aperture_z, PSE_BACK_APERTURE_MM))
+    set_back_aperture(state, len(state.elements) - 1)
+    state.image_z = aperture_z + gaps.MIN_IMAGE_GAP_MM
+    return state
+
+
 def _catalogue_lens(part_number: str, flipped: bool = False) -> PlacedLens:
     """A catalogue lens at FIRST_LENS_Z_MM, turned round if ``flipped``."""
     lens = make_lens(thorlabs.load_lenses()[part_number], FIRST_LENS_Z_MM)
@@ -412,6 +476,7 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Keplerian telescope": keplerian_telescope,
     "4f scan system": scan_relay,
     "Parabolic scan engine (OAP relay)": parabolic_scan_engine,
+    "Parabolic scan engine (catalogue parts)": parabolic_scan_engine_catalogue,
     "Basic microscope": basic_microscope,
     "Relay imaging a tissue phantom": phantom_relay,
     "Relay imaging an optical fibre": light_guide_relay,
