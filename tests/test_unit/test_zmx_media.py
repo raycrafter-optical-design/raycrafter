@@ -17,6 +17,7 @@ from raycrafter.core import OpticalModel, focusing, mtf
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import (
+    AIR,
     CARGILLE_FF,
     CARGILLE_LDF,
     DIAMOND,
@@ -44,6 +45,7 @@ from raycrafter.core.zmx_media import (
     model_glass_for,
 )
 from raycrafter.lenscatalog.catalog import UNCOATED
+from tests.act508 import act508_model
 
 CHAMBER_FILE = Path(__file__).parent.parent / "data" / "zemax" / "excitation_chamber.zmx"
 CHAMBER_GLASS = model_glass_name(1.56, 64.167336, partial_offset=-9e-4)  # the block's model glass
@@ -542,6 +544,60 @@ def test_a_microscope_in_water_keeps_its_object_medium_and_na(tmp_path):
     assert state.fields[0].numerical_aperture == pytest.approx(
         original.fields[0].numerical_aperture, rel=1e-4
     )
+
+
+def _chief_ray_image_y_mm(state: OpticalState, beam: BeamField) -> float:
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, trace_rays
+
+    system = build_optic(state)
+    rays = launch_rays(state, beam, system, np.zeros(1), np.zeros(1))
+    trace_rays(system, rays)
+    return float(system.surfaces.y[-1][0])
+
+
+@pytest.mark.parametrize("medium", [WATER, GLYCEROL])
+@pytest.mark.parametrize("source_gap_mm", [0.0, 40.0])
+def test_collimated_beams_that_start_in_a_medium_survive_save_and_load(
+    medium, source_gap_mm, tmp_path
+):
+    """#489: the beams' angles are angles in the source medium, as Zemax's field angles are in
+    object space; read back in air, the 2 degree chief ray reached the image 2.6 mm lower."""
+    original = act508_model().state
+    original.source_z = original.first_surface_z() - source_gap_mm
+    set_gap_medium(original, SOURCE_GAP_INDEX, medium)
+    original.fields = [
+        BeamField(diameter_mm=10.0, angle_deg=angle, wavelength_nm=587.6) for angle in (0, 2, 4)
+    ]
+    path = tmp_path / "in_medium.zmx"
+    save_zmx(original, str(path))
+
+    imported = load(str(path))
+    state = imported.state
+
+    assert state.source_medium == medium
+    assert not any("put it in air" in note for note in imported.notes)
+    for beam, read in zip(original.fields, state.fields):
+        assert _chief_ray_image_y_mm(state, read) == pytest.approx(
+            _chief_ray_image_y_mm(original, beam), abs=1e-6
+        )
+
+
+def test_an_object_at_infinity_in_a_catalogue_glass_is_put_in_air(tmp_path):
+    """A catalogue glass cannot fill a gap: beams from infinity in one start in air, with a
+    note (#489)."""
+    original = act508_model().state
+    path = tmp_path / "plain.zmx"
+    save_zmx(original, str(path))
+    lines = path.read_text().split("\n")
+    object_end = lines.index("SURF 1")
+    lines.insert(object_end, "  GLAS N-BK7 0 0 0 0 0 0 0 0 0 0")
+    path.write_text("\n".join(lines))
+
+    imported = load(str(path))
+
+    assert imported.state.source_medium == AIR
+    assert any("put it in air" in note for note in imported.notes)
 
 
 def test_a_diamond_window_and_a_custom_medium_come_back_by_name(tmp_path):

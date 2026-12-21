@@ -264,7 +264,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
   model glass followed by glass is a lens layer; behind a paraxial surface and surface 0 always): behind a
   lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
-  `MediumFace` -> an aperture holding it; an object's -> `source_medium`. So an image in a model
+  `MediumFace` -> an aperture holding it; an object's -> `source_medium`, at infinity too (#489:
+  beam angles are in the source medium, as Zemax's are in object space; a catalogue glass at
+  infinity -> air, note; `_source_medium`). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
   Glass that cannot be a medium up to the image (catalogue glass, or a curved front) still gets
   a flat face at the image (#178; gap 0, an edit that moves that lens restores

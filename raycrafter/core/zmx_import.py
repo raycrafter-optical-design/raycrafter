@@ -16,7 +16,7 @@ built-in medium's numbers, glass that runs to the image, and an object's glass c
 (``_medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
 of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
 (a chamber's wall) it is held by an aperture there, sized to the file's aperture or to pass the
-file's rays; the glass of a finite object's surface 0 is the source medium. So an image inside a
+file's rays; the glass of surface 0 is the source medium (also for an object at infinity, #489). So an image inside a
 model glass, from a flat face or after a lens, is an image in a medium, and the analyses that need
 a focus behind the last element work. Glass that cannot be a medium (a catalogue glass such as
 N-BK7) and runs right up to the image surface is still given a flat back face at the image plane,
@@ -871,11 +871,12 @@ def _source_medium(
     notes: list[str],
     catalogues: tuple[str, ...] = (),
 ) -> str:
-    """The medium a finite object is in: the glass of surface 0, if RayCrafter can hold it as one.
+    """The medium the object is in: the glass of surface 0, if RayCrafter can hold it as one.
 
-    An object at infinity is always in air here: its beams are defined by angles in air, which
-    a glass on surface 0 would change in a way not checked against Zemax (the file's glass is
-    left out, with a note).
+    An object at infinity in a medium gives beams that start in it: Zemax's field angles are
+    angles in object space, in its medium, as a RayCrafter beam's angle is in the source medium
+    (#489). An object at infinity in a catalogue glass, which cannot fill a gap, is put in air
+    with a note.
 
     Raises
     ------
@@ -883,18 +884,16 @@ def _source_medium(
         If a finite object is in a glass that cannot be a medium (a catalogue glass).
     """
     object_surface = optic.surfaces.surfaces[0]
-    if not has_finite_object(optic):
-        index = float(np.asarray(object_surface.material_post.n(0.555)).ravel()[0])
-        if abs(index - 1.0) > 1e-6:
-            notes.append(
-                "The object (surface 0) is in a glass at infinity. RayCrafter put it in air: "
-                "the angles of its beams are angles in air."
-            )
-        return AIR
     glass = material_name(object_surface, extras, file_number, [], catalogues)
     if glass == AIR:
         return AIR
     medium = medium_for_glass(glass)
+    if medium is None and not has_finite_object(optic):
+        notes.append(
+            f"The object (surface 0) is at infinity in a glass ({glass}) that RayCrafter cannot "
+            "hold as a medium. RayCrafter put it in air: the angles of its beams are angles in air."
+        )
+        return AIR
     if medium is None:
         raise ZmxImportError(
             f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium (only "
