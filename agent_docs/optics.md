@@ -112,7 +112,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `field_launch.launch_beam` and `beam_profile.ray_weights`, weights exp(-2 r^2) in 1/e^2 radii); `face_seen` (`FaceSeen`: the
   face's half sizes as the beam sees it at its angle, rectangle or ellipse; `face_window` divides them by the beam's radius),
   `face_power_share` (#492: the power on that face, `power_on_face`, a polar mean; the back-aperture power plot's "off the
-  mirror", `field_sweep._scanner_power_shares`, and the bar's "power 86 %"), `beam_fill`/`BeamFill` (at rest),
+  mirror", `field_sweep._scanner_power_shares`, and the bar's "power 86 %"; with 2+ scanners "off the scanners" also times
+  the traced share left past the last, `_share_past_scanners`, #493: later faces clip in the trace, so
+  `BackApertureResult.launched_share` (the 1st face's) is what `share_inside` is scaled by), `beam_fill`/`BeamFill` (at rest),
   `beam_width_for_fill` (the scanner page's fill); none with vergence, offset or a lens before the scanner. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
   pivot depth); a laser off the mirror's middle is the fld's offset (#136; the user cannot set it with scanners, #487); fields carry
   `scan_angles_deg` (tuple, one optical angle per scanner in path order,

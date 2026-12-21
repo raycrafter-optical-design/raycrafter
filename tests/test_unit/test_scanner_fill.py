@@ -243,3 +243,39 @@ def test_the_share_the_face_passes_is_what_a_clipped_beam_keeps(fill, monkeypatc
     old = field_sweep.compute_back_aperture(model.state, 1, 5.0, 5).share_inside
     within_launch = 1.0 - math.exp(-2.0 * 1.5**2)
     assert old * within_launch == pytest.approx(new, abs=0.01)
+
+
+def galvo_pair(fill: float) -> OpticalModel:
+    """A Gaussian beam on a GVS002 pair (its 2nd mirror, 8.5 mm long at 45 degrees, is seen
+    6.0 mm wide: narrower than the 1st's 9.2 mm), with a wide lens behind it."""
+    model = OpticalModel(empty=True)
+    model.set_beam_profile("gaussian")
+    model.add_scanner("GVS002")
+    state = model.state
+    first = scanners.scanning_mirrors(state)[0]
+    behind = max(element.z for element in state.elements) + 50.0
+    state.elements.append(placement.make_paraxial_lens(50.0, z=behind, diameter_mm=80.0))
+    state.image_z = behind + 50.0
+    for light in state.fields:
+        light.diameter_mm = fill * 2.0 * first.half_width_mm
+    return model
+
+
+def test_the_second_scanner_of_a_pair_clips_too(monkeypatch):
+    """#493: off the scanners is what the 1st face passes times the share of that left past
+    the 2nd, which clips the beam in the trace; inside a back aperture that loses nothing more
+    it is the same. The old launch (rays to 1.5 radii, both faces clipping) agrees within 1 %."""
+    state = galvo_pair(1.0).state
+    lens = len(state.elements) - 1
+    result = field_sweep.compute_back_aperture(state, lens, 5.0, 5)
+    assert result.mirror_name == "off the scanners"
+    first_face = result.launched_share
+    assert np.all(result.mirror_share < 0.9 * first_face)  # the 2nd face clips 10 % or more
+    assert result.share_inside * first_face == pytest.approx(result.mirror_share, abs=1e-9)
+
+    old_launch = galvo_pair(1.5).state
+    set_fill_factor(old_launch, 1.0 / 1.5)
+    monkeypatch.setattr(scanners, "face_window", lambda state, light: None)
+    old = field_sweep.compute_back_aperture(old_launch, lens, 5.0, 5).share_inside
+    within_launch = 1.0 - math.exp(-2.0 * 1.5**2)
+    assert old * within_launch == pytest.approx(result.mirror_share, abs=0.01)

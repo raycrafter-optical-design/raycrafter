@@ -224,6 +224,17 @@ class BackApertureResult:
     # It needs no back aperture.
     mirror_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
     mirror_share: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The share of the laser's power that the launched rays carry, at the same angles: with
+    # scanners what the first face passes (the rays are launched across it; later scanners clip
+    # them in the trace, so ``share_inside`` counts those already); else ``mirror_share``.
+    launched_share: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The name of ``mirror_share``'s curve: off the scan mirror, or off two or more scanners.
+    mirror_name: str = "off the mirror"
+
+    @property
+    def share_of_launched(self) -> np.ndarray:
+        """What each ray's share of the laser's power is scaled by (``launched_share``)."""
+        return self.launched_share if self.launched_share.size else self.mirror_share
 
     @property
     def share_inside(self) -> np.ndarray:
@@ -286,19 +297,57 @@ def checked_max_angle(state: OpticalState, max_angle_deg: float | None, points: 
     return float(max_angle_deg)
 
 
-def _scanner_power_shares(state: OpticalState, angles_deg: np.ndarray) -> np.ndarray:
-    """With scanners, the share of the beam's power the first scanner's face passes at each
-    angle of the selected beam's sweep (``scanners.face_power_share``, #492); empty without
-    scanners or where the face does not shape the beam."""
+def _scanner_power_shares(
+    state: OpticalState, angles_deg: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """With scanners, the share of the beam's power that comes off them at each angle of the
+    selected beam's sweep: what the first scanner's face passes (``scanners.face_power_share``,
+    #492) and, with two or more, the share of that left past the last (``_share_past_scanners``,
+    #493). Returns what the first face passes, then what comes off them all; both empty without
+    scanners or where the first face does not shape the beam."""
     if not angles_deg.size or not scanners.has_scanners(state):
-        return np.empty(0)
+        return np.empty(0), np.empty(0)
     shares = [
         scanners.face_power_share(state, swung_to_angle(state, state.selected_field, angle))
         for angle in angles_deg
     ]
-    if any(share is None for share in shares):
-        return np.empty(0)
-    return np.array(shares, dtype=float)
+    if any(face_share is None for face_share in shares):
+        return np.empty(0), np.empty(0)
+    first_face = np.array(shares, dtype=float)
+    if len(scanners.scanning_mirrors(state)) == 1:
+        return first_face, first_face
+    # What the other faces clip, from a trace (#493).
+    lights = [swung_to_angle(state, state.selected_field, angle) for angle in angles_deg]
+    return first_face, first_face * _share_past_scanners(state, lights)
+
+
+def _share_past_scanners(state: OpticalState, lights: list[AnyField]) -> np.ndarray:
+    """For each light, the share of its launched power still there past the last scanner.
+
+    The rays are launched across the first scanner's face (``scanners.face_window``), whose
+    loss ``scanners.face_power_share`` counts; a later scanner (the second of a pair, met off its
+    centre by a beam the first has turned, its face seen at its own angle) clips them in the
+    trace (``scanner_optiland``), as does anything between them (#493).
+    """
+    optic = build_optic(state)
+    # The rays ``trace_to_surface`` spreads over the pupil's area, so that a back aperture that
+    # loses nothing more has exactly this share inside.
+    half_x, half_y = detector.pupil_points(BACK_APERTURE_RAYS // 2)
+    pupil_x, pupil_y = np.concatenate([half_x, -half_x]), np.concatenate([half_y, -half_y])
+    launched, _unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    trace_rays(optic, join_rays(launched))
+    last = state.elements.index(scanners.scanning_mirrors(state)[-1])
+    surface = state.surface_range(last)[1]
+    still_there = np.asarray(optic.surfaces.intensity, dtype=float)[surface] > 0.0
+    return np.array(
+        [
+            share(
+                still_there[number * pupil_x.size : (number + 1) * pupil_x.size],
+                ray_weights(state, light, pupil_x, pupil_y),
+            )
+            for number, light in enumerate(lights)
+        ]
+    )
 
 
 def why_no_sweep(state: OpticalState) -> str:
@@ -645,14 +694,18 @@ def compute_back_aperture(
     # A light guide has no field to scan: its points are not swung (#331).
     reason = light_guide_reason(state, "pupil_walk") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
-    mirror_share = _scanner_power_shares(state, angles)
+    launched_share, mirror_share = _scanner_power_shares(state, angles)
     if not mirror_share.size:
         mirror_share = mirror_power_shares(state, angles)
     mirror_angles = angles if mirror_share.size else np.empty(0)
+    several = len(scanners.scanning_mirrors(state)) > 1 and launched_share.size > 0
+    mirror_name = "off the scanners" if several else "off the mirror"
     if element_index is None:
         return BackApertureResult(
             mirror_angles_deg=mirror_angles,
             mirror_share=mirror_share,
+            launched_share=launched_share,
+            mirror_name=mirror_name,
             element_index=None,
             element_name="",
             z_mm=float("nan"),
@@ -671,6 +724,8 @@ def compute_back_aperture(
     return BackApertureResult(
         mirror_angles_deg=mirror_angles,
         mirror_share=mirror_share,
+        launched_share=launched_share,
+        mirror_name=mirror_name,
         element_index=element_index,
         element_name=element.name,
         z_mm=element.z,
