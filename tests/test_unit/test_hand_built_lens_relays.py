@@ -50,10 +50,9 @@ from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.wavefront import trace_wavefronts
 from raycrafter.lenscatalog import scanners as scanner_catalogue
-from tests.test_unit.test_scanner_relay import _scan_and_tube_lens
 
 PAIR = "GVS002"
 SCAN_LENS, TUBE_LENS = "AC508-100-A", "ACT508-300-A"
@@ -223,7 +222,7 @@ def wavefront_rms_waves(state: OpticalState) -> list[float]:
 def paraxial_reference(model: OpticalModel) -> OpticalState:
     """The bench with each lens made an ideal thin lens of its real focal length, its front
     focal point where the real lens's is (the instrument tests' lenses,
-    ``test_scanner_relay._scan_and_tube_lens``)."""
+    ``ideal_scan_and_tube_lens``)."""
     state = copy.deepcopy(model.state)
     scan_mm = focal_length_mm(model, SCAN_LENS)
     tube_mm = focal_length_mm(model, TUBE_LENS)
@@ -235,6 +234,21 @@ def paraxial_reference(model: OpticalModel) -> OpticalState:
         PlacedAperture(z=tube_z + tube_mm, diameter_mm=40.0),
     ]
     return state
+
+
+def ideal_scan_and_tube_lens(state: OpticalState, scan_mm: float, tube_mm: float) -> int:
+    """Put ideal scan and tube lenses (f ``scan_mm``, ``tube_mm``) behind the last element as a
+    4f relay with its front focal plane on it, and an aperture on its back focal plane (as
+    ``test_scanner_relay`` does for the instrument); return the aperture's index."""
+    last_z = state.elements[-1].z
+    tube_z = last_z + 2.0 * scan_mm + tube_mm
+    state.elements += [
+        placement.make_paraxial_lens(scan_mm, z=last_z + scan_mm, diameter_mm=100.0),
+        placement.make_paraxial_lens(tube_mm, z=tube_z, diameter_mm=100.0),
+        PlacedAperture(z=tube_z + tube_mm, diameter_mm=40.0),
+    ]
+    state.image_z = tube_z + tube_mm + 30.0
+    return len(state.elements) - 1
 
 
 def lone_galvo_bench(pair_model: OpticalModel) -> OpticalModel:
@@ -342,8 +356,8 @@ def test_the_real_lenses_move_the_chief_rays_as_they_do_for_a_lone_galvo():
 def test_with_the_focal_point_on_the_second_mirror_the_walk_is_the_instruments_d_tan_a_m():
     """The instrument test's layout: the scan lens's front focal point on the last mirror. The
     first mirror walks the beam by M d tan(a) at the back aperture, twice the midpoint's (2.58
-    mm), the second not at all. The instrument test's own helper (ideal lenses behind the
-    pair's two mirrors) gives that to 5 um; the real lenses add the lone galvo's 0.52 mm to
+    mm), the second not at all. Ideal lenses behind the pair's two mirrors
+    (``ideal_scan_and_tube_lens``) gives that to 5 um; the real lenses add the lone galvo's 0.52 mm to
     each (0.52 mm is the whole of the second mirror's walk)."""
     model = pair_bench("the GVS002 slow")
     state = model.state
@@ -355,7 +369,7 @@ def test_with_the_focal_point_on_the_second_mirror_the_walk_is_the_instruments_d
     instrument = OpticalModel(empty=True)
     instrument.insert_scanner(PAIR, FIRST_Z_MM)
     instrument.set_scan_pattern("grid")
-    aperture_index = _scan_and_tube_lens(instrument.state, scan_mm, tube_mm)
+    aperture_index = ideal_scan_and_tube_lens(instrument.state, scan_mm, tube_mm)
     instrument.state.selected_field_index = field_at(instrument.state, 5.0, 0.0)
     swept = compute_back_aperture(instrument.state, aperture_index)
     assert swept.max_walk_mm == pytest.approx(expected_mm, abs=0.005)
