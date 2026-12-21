@@ -21,8 +21,10 @@ Optiland reads too (it ignores ``SCBD``)::
                thickness to P's plane
     COORDBRK   decentre to P and tilt onto the reflected path's axes, then the thickness on
 
-The thickness of the surface in front is lengthened (or shortened) by the path distance from
-P to the vertex's plane. A stop on the mirror is written one of two ways (#406):
+A collimating OAP (light from its focus) is written with P at negative y in the parent's axes,
+where Zemax meets it (#367). The thickness of the surface in front is lengthened (or
+shortened) by the path distance from P to the vertex's plane. A stop on the mirror is written
+one of two ways (#406):
 
 - On a flat surface at P, in front of the first break, a disc across the path of the stop's
   radius (``off_axis_parabola.stop_radius_mm``), which RayCrafter's fields fill when they fill
@@ -148,6 +150,14 @@ def off_axis_blocks(
     # that they are a turn of Zemax's axes in front (and the paraboloid is the same).
     at_mirror = np.column_stack([sign * frame.axes[0], frame.axes[1], frame.axes[2]])
     hit = at_mirror.T @ (-vertex)  # P in the mirror's axes
+    if mirror.collimates and hit[1] > 0.0:
+        # Light from the focus of a 90 degree OAP runs parallel to the parent's vertex plane,
+        # so it meets the paraboloid at two points the same depth from that plane (y = +-2 f).
+        # Zemax takes the one at negative y (#367: with P at +y it stopped every ray of the
+        # parabolic scan engine; with P at -y, oap_collimating_90deg passes). The parent's
+        # axes are turned half a turn about its axis, which leaves the paraboloid as it is.
+        at_mirror = at_mirror @ np.diag([-1.0, -1.0, 1.0])
+        hit = at_mirror.T @ (-vertex)
     normal = off_axis_parabola.tangent_normal(mirror)
     behind = _reflected(np.eye(3), normal) @ np.diag([1.0, 1.0, -sign])
     focal_mm = mirror.parent_focal_length_mm

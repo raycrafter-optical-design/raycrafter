@@ -178,6 +178,27 @@ def test_round_trip(tmp_path, mirrors):
     assert bench_spot_um(back, 0.5) == pytest.approx(bench_spot_um(state, 0.5), rel=1e-9)
 
 
+@pytest.mark.parametrize("turn_deg", [0.0, 90.0, 180.0, 270.0])
+@pytest.mark.parametrize("mirrors_in_front", [0, 1])
+def test_a_collimating_oap_is_written_with_its_face_at_negative_y(
+    tmp_path, turn_deg, mirrors_in_front
+):
+    # Light from the focus runs parallel to the parent's vertex plane and meets the paraboloid
+    # at y = +-2 f; Zemax takes the point at negative y (#367), so the face must be there.
+    placed = [oap(50.8, 90.0, 90.0, z=50.8)] if mirrors_in_front else []
+    placed.append(oap(50.8, 90.0, turn_deg, z=200.0, collimates=True))
+    state = oap_bench(*placed, image_z=300.0)
+    path = tmp_path / "oap.zmx"
+    save_zmx(state, path)
+    decentres = [
+        line.split()[1:]
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip().startswith("OBDC")
+    ]
+    x_mm, y_mm = (float(word) for word in decentres[-1])
+    assert (x_mm, y_mm) == pytest.approx((0.0, -50.8), abs=1e-9)
+
+
 def test_a_turn_that_is_not_a_right_angle_is_refused(tmp_path):
     state = oap_bench(oap(50.8, 90.0, 45.0, z=50.8), image_z=101.6)
     with pytest.raises(ValueError, match="0, 90, 180 or 270"):
