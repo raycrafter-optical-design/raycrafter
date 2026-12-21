@@ -263,7 +263,11 @@ choose, as Zemax's plot, else -1 to 1) and
   shared bilinearly between 4 pixels on a canvas wider than the card, then smoothed by 1.5 ray
   spacings round each beam only and cut to the card (`_irradiance`): binning whole rays gave a
   ~10 % moire; smoothing only the card dimmed its edge by half under a wide beam. Ray budget shared by the flds
-  (`rays_per_field`: `SETTLED_TOTAL_RAYS`, `DRAG_TOTAL_RAYS`). Checks: a 2x relay's 12 mm disc,
+  (`rays_per_field`: `SETTLED_TOTAL_RAYS`, `DRAG_TOTAL_RAYS`). A light guide's core is drawn
+  from `GUIDE_POINTS` (100) points over it per wavelength (`_sources`; its own 3 points lie along
+  y), merged into one light (`_merged`) smoothed by at least the points' spacing on the plane, so
+  an imaged core is a disc not dots; rays per point `guide_point_rays` (40 dragging, else up to
+  400: 40 left x and y 2 % apart). Check: sqrt(b^2 + (4r)^2) behind a collimating lens. Checks: a 2x relay's 12 mm disc,
   a Gaussian's D4-sigma = its 1/e^2 diameter, the picture within 2 % of the true Gaussian.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output

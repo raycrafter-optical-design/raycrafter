@@ -7,6 +7,8 @@ out in its wings) is 2 x 2.4 = 4.8 mm, its D4-sigma being its 1/e^2 diameter. Th
 fixed size, as a real one does (Rob, 261221).
 """
 
+import math
+
 import numpy as np
 import pytest
 
@@ -21,6 +23,7 @@ from raycrafter.core.alignment_card import (
 )
 from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
+from raycrafter.core.light_guide import set_light_guide
 from raycrafter.core.state import OpticalState
 
 BEAM_MM = 6.0
@@ -157,3 +160,40 @@ def test_a_focusing_beam_closes_to_a_spot_at_its_focus():
     bench.set_image_z(250.0)  # half the focal length past it: half the beam
     past_focus = compute_alignment_card(bench._state(None))
     assert past_focus.diameter_x_mm == pytest.approx(BEAM_MM / 2, rel=1e-3)
+
+
+def fibre(diameter_mm: float, image_z_mm: float) -> OpticalState:
+    """A light guide's end (NA 0.1) 50 mm in front of a paraxial lens of f 50 mm, the card
+    ``image_z_mm`` behind the source."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, 100.0)
+    state = bench._state(None)
+    set_light_guide(state, diameter_mm=diameter_mm, numerical_aperture=0.1)
+    state.image_z = image_z_mm
+    return state
+
+
+@pytest.mark.parametrize("core_mm", [0.5, 2.0])
+def test_a_light_guides_core_is_round_on_the_card_and_widens_both_ways(core_mm):
+    # Collimated by the lens. 150 mm behind it, the beam of a point h off the axis is centred
+    # 2h the other side (it crossed the axis at the lens's back focus, 50 mm behind it). The
+    # core's points, even over radius r, so spread the beams by sigma r along x and along y,
+    # which adds in quadrature to one point's own D4-sigma b: sqrt(b^2 + (4 r)^2).
+    point = compute_alignment_card(fibre(0.001, 250.0)).diameter_x_mm
+    expected_mm = math.hypot(point, 4 * core_mm / 2)
+    result = compute_alignment_card(fibre(core_mm, 250.0))
+    assert result.diameter_x_mm == pytest.approx(expected_mm, rel=0.01)
+    assert result.diameter_y_mm == pytest.approx(expected_mm, rel=0.01)
+
+
+def test_a_light_guides_core_imaged_is_a_disc_not_dots():
+    # The source 100 mm in front of the lens of f 50: imaged 1:1, 100 mm behind it.
+    state = fibre(4.0, 0.0)
+    state.source_z = 0.0
+    state.image_z = 200.0
+    result = compute_alignment_card(state)
+    assert result.diameter_x_mm == pytest.approx(4.0, rel=0.05)  # D4-sigma of an even disc
+    picture = result.lights[0].irradiance
+    middle = PIXELS // 2
+    inside = picture[middle - 12 : middle + 13, middle - 12 : middle + 13]  # 2.5 mm square
+    assert inside.min() > 0.6 * inside.max()  # no dark gaps between the core's points

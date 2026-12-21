@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
+from raycrafter.core.collection import disc_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import PlaneFootprint, trace_to_surface
 from raycrafter.core.footprint_diagram import (
@@ -52,7 +53,7 @@ from raycrafter.core.footprint_diagram import (
     footprint_surfaces,
     vertex_z_mm,
 )
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
 
 EVALUATION_PLANE = "evaluation"  # the key of the evaluation plane
 EVALUATION_PLANE_LABEL = "Evaluation plane"
@@ -63,6 +64,14 @@ CARD_RAYS = 3000  # over each field's pupil, at most
 SETTLED_TOTAL_RAYS = 30000
 DRAG_TOTAL_RAYS = 4000
 MIN_FIELD_RAYS = 200
+# A light guide's core is drawn from GUIDE_POINTS points spread evenly over it, at each
+# wavelength, the rays shared between them (``guide_point_rays``): its own points (the centre
+# and two on the rim, along y) would draw it as a line along y. Every point has the same
+# pattern of rays over its pupil, so too few rays leave that pattern's asymmetry in the
+# width: 40 each gave x and y 2 % apart, 400 each 0.1 %.
+GUIDE_POINTS = 100
+MIN_GUIDE_POINT_RAYS = 40
+MAX_GUIDE_POINT_RAYS = 400
 # The card: a fixed size, its rings every 5 mm across to 25 mm (Rob, 261221), the picture of the
 # light covering the whole card in pixels of 0.1 mm.
 RING_DIAMETERS_MM = (5.0, 10.0, 15.0, 20.0, 25.0)
@@ -140,7 +149,9 @@ def default_card_plane(state: OpticalState) -> CardPlane:
 
 
 def compute_alignment_card(
-    state: OpticalState, plane: CardPlane | str | None = None, rays: int = CARD_RAYS
+    state: OpticalState,
+    plane: CardPlane | str | None = None,
+    total_rays: int = SETTLED_TOTAL_RAYS,
 ) -> AlignmentCardResult:
     """The light of every field on a card held at ``plane``.
 
@@ -151,8 +162,9 @@ def compute_alignment_card(
     plane : CardPlane or str, optional
         The plane, or its key (``CardPlane.key``); the default (``default_card_plane``) if
         left out.
-    rays : int
-        Rays over each field's pupil.
+    total_rays : int
+        Rays over all the fields together (``rays_per_field``), or over a light guide's core
+        (``guide_point_rays``).
 
     Raises
     ------
@@ -169,35 +181,126 @@ def compute_alignment_card(
         traced_state = state
         element_index, surface_number = surface.element_index, surface.surface_number
         z_mm = vertex_z_mm(state, surface)
+    sources = _sources(traced_state, total_rays)
+    lights = [light for source in sources for light in source.lights]
     footprints, _unaimable = trace_to_surface(
-        traced_state, element_index, list(traced_state.fields), surface_number, area_rays=rays
+        traced_state, element_index, lights, surface_number, area_rays=sources[0].rays
     )
-    lit = [
-        (light, footprint)
-        for light, footprint in zip(traced_state.fields, footprints)
-        if footprint.x.size
-    ]
-    if not lit:
+    by_wavelength: dict[float, np.ndarray] = {}
+    measured: list[PlaneFootprint | None] = []
+    start = 0
+    for source in sources:
+        own = footprints[start : start + len(source.lights)]
+        start += len(source.lights)
+        light, spacing_mm = _merged(own)
+        measured.append(light)
+        if light is None:
+            continue
+        picture = _irradiance(light, light.x.size, spacing_mm)
+        by_wavelength[source.wavelength_nm] = by_wavelength.get(source.wavelength_nm, 0.0) + picture
+    if not by_wavelength:
         return AlignmentCardResult(
             target, z_mm, unavailable_reason=NO_LIGHT_REASON.format(target.label)
         )
 
-    by_wavelength: dict[float, np.ndarray] = {}
-    for light, footprint in lit:
-        picture = _irradiance(footprint, rays)
-        wavelength = float(light.wavelength_nm)
-        by_wavelength[wavelength] = by_wavelength.get(wavelength, 0.0) + picture
     peak = max(float(picture.max()) for picture in by_wavelength.values())
-    lights = [
-        CardLight(wavelength, picture / peak if peak > 0 else picture)
-        for wavelength, picture in sorted(by_wavelength.items())
-    ]
-    result = AlignmentCardResult(target, z_mm, lights)
-    selected = footprints[traced_state.selected_field_index]
-    if selected.x.size:
+    result = AlignmentCardResult(
+        target,
+        z_mm,
+        [
+            CardLight(wavelength, picture / peak if peak > 0 else picture)
+            for wavelength, picture in sorted(by_wavelength.items())
+        ],
+    )
+    selected = measured[_selected_source(traced_state, sources)]
+    if selected is not None:
         result.diameter_x_mm, result.diameter_y_mm = d4_sigma_mm(selected)
         result.centre_mm = selected.centre
     return result
+
+
+@dataclass
+class _Source:
+    """What is traced and drawn as one light: a field, or a light guide's core at one
+    wavelength (points over it, ``rays`` rays each)."""
+
+    lights: list[AnyField]
+    wavelength_nm: float
+    rays: int
+
+
+def _sources(state: OpticalState, total_rays: int) -> list[_Source]:
+    """The lights drawn on the card: each field, or with a light guide its core at each
+    wavelength. All have the same rays over each pupil (``trace_to_surface`` takes one count)."""
+    guide = state.light_guide
+    if guide is None:
+        rays = rays_per_field(len(state.fields), total_rays)
+        return [_Source([light], float(light.wavelength_nm), rays) for light in state.fields]
+    wavelengths = list(dict.fromkeys(float(light.wavelength_nm) for light in state.fields))
+    x_mm, y_mm = disc_points(guide.diameter_mm / 2.0, GUIDE_POINTS, 0.0)
+    return [
+        _Source(
+            [
+                ObjectPoint(
+                    height_x_mm=float(x),
+                    height_y_mm=float(y),
+                    numerical_aperture=guide.numerical_aperture,
+                    wavelength_nm=wavelength,
+                )
+                for x, y in zip(x_mm, y_mm, strict=True)
+            ],
+            wavelength,
+            guide_point_rays(len(wavelengths), total_rays),
+        )
+        for wavelength in wavelengths
+    ]
+
+
+def _selected_source(state: OpticalState, sources: list[_Source]) -> int:
+    """Which source is measured for the readout: the selected field, or with a light guide its
+    core at the selected field's wavelength."""
+    if state.light_guide is None:
+        return state.selected_field_index
+    wavelength = float(state.selected_field.wavelength_nm)
+    return next(
+        (number for number, source in enumerate(sources) if source.wavelength_nm == wavelength), 0
+    )
+
+
+def guide_point_rays(wavelength_count: int, total_rays: int) -> int:
+    """Rays over each pupil of a light guide's core points: ``total_rays`` shared between its
+    ``GUIDE_POINTS`` points at each wavelength, from ``MIN_GUIDE_POINT_RAYS`` to
+    ``MAX_GUIDE_POINT_RAYS``."""
+    share = total_rays // (max(wavelength_count, 1) * GUIDE_POINTS)
+    return int(min(max(share, MIN_GUIDE_POINT_RAYS), MAX_GUIDE_POINT_RAYS))
+
+
+def _merged(footprints: list[PlaneFootprint]) -> tuple[PlaneFootprint | None, float]:
+    """The rays of one source's footprints as one light (None if none reaches the plane), and
+    the spacing (mm) between its points' light on the plane, 0 for a single point.
+
+    The points of a light guide's core each stand for the same share of it, so their rays add
+    as they are. Where the core is imaged, each point's rays land together, so the picture is
+    smoothed by at least the spacing between the points' centroids (``_irradiance``), or it
+    would be a sunflower of dots, not the core's disc.
+    """
+    lit = [each for each in footprints if each.x.size]
+    if not lit:
+        return None, 0.0
+    if len(footprints) == 1:
+        return lit[0], 0.0
+    light = PlaneFootprint(
+        x=np.concatenate([each.x for each in lit]),
+        y=np.concatenate([each.y for each in lit]),
+        rim_x=np.empty(0),
+        rim_y=np.empty(0),
+        chief_ray_point=(float("nan"), float("nan")),
+        fraction_inside=float(np.mean([each.fraction_inside for each in footprints])),
+        weight=np.concatenate([each.weight for each in lit]),
+    )
+    centres = np.array([each.centre for each in lit])
+    covered_mm2 = 4.0 * math.pi * float(np.std(centres[:, 0])) * float(np.std(centres[:, 1]))
+    return light, math.sqrt(covered_mm2 / len(lit))
 
 
 def rays_per_field(field_count: int, total_rays: int) -> int:
@@ -219,7 +322,7 @@ def d4_sigma_mm(plane: PlaneFootprint) -> tuple[float, float]:
     return diameters[0], diameters[1]
 
 
-def _irradiance(plane: PlaneFootprint, rays: int) -> np.ndarray:
+def _irradiance(plane: PlaneFootprint, rays: int, min_spacing_mm: float = 0.0) -> np.ndarray:
     """One field's light on the card's pixels, in the units of its rays' weights per pixel.
 
     Each ray stands for the same share of the pupil (they are spread evenly over it), so the
@@ -229,7 +332,8 @@ def _irradiance(plane: PlaneFootprint, rays: int) -> np.ndarray:
     against the pixels, some 10 % deep. The picture is then smoothed by ``SMOOTHING_SPACINGS``
     times the spacing between the rays on the plane, which the area they cover and their number
     give (an even disc of radius R has a standard deviation R/2 along x and y, area
-    4 pi sx sy). On a Gaussian beam of 3000 rays it is then within 1 % of the true profile.
+    4 pi sx sy), or by ``min_spacing_mm`` if more (a light guide's points, ``_merged``). On a
+    Gaussian beam of 3000 rays it is then within 1 % of the true profile.
 
     Only the patch of pixels round the field's light is smoothed (the smoothing's reach,
     ``SMOOTHING_REACH`` sigmas, past its farthest ray): with many small beams on the card,
@@ -240,7 +344,7 @@ def _irradiance(plane: PlaneFootprint, rays: int) -> np.ndarray:
     """
     pixel_mm = 2.0 * CARD_HALF_WIDTH_MM / PIXELS
     covered_mm2 = 4.0 * math.pi * float(np.std(plane.x)) * float(np.std(plane.y))
-    spacing_mm = math.sqrt(covered_mm2 / max(rays, 1))
+    spacing_mm = max(math.sqrt(covered_mm2 / max(rays, 1)), min_spacing_mm)
     sigma_px = max(SMOOTHING_SPACINGS * spacing_mm / pixel_mm, MIN_SMOOTHING_PX)
     reach_px = int(math.ceil(SMOOTHING_REACH * sigma_px)) + 2  # and the pixels round each ray
     canvas = _spread_over_pixels(plane.x, plane.y, plane.weight, reach_px)

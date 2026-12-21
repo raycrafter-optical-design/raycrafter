@@ -1337,10 +1337,10 @@ class OpticalModel:
         )
 
     def compute_alignment_card(
-        self, plane: str | None = None, rays: int = alignment_card.CARD_RAYS
+        self, plane: str | None = None, total_rays: int = alignment_card.SETTLED_TOTAL_RAYS
     ) -> alignment_card.AlignmentCardResult:
         """The light on an alignment card held at a plane (``alignment_card``)."""
-        return alignment_card.compute_alignment_card(self.state, plane, rays)
+        return alignment_card.compute_alignment_card(self.state, plane, total_rays)
 
     def compute_footprint(
         self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS

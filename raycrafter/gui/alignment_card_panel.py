@@ -35,7 +35,6 @@ from raycrafter.core.alignment_card import (
     AlignmentCardResult,
     card_planes,
     default_card_plane,
-    rays_per_field,
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline
@@ -163,12 +162,6 @@ class AlignmentCardPanel(QWidget):
         self.picture = pg.ImageItem(axisOrder="row-major")
         plot.addItem(self.picture)
         self.printed = self._print()  # the crosshair, rings and their labels
-        self.plane_text = pg.TextItem(color=palette.CARD_PRINT, anchor=(0, 0), fill=palette.CARD)
-        self.plane_text.setPos(-0.95 * half, 0.97 * half)
-        self.empty_text = pg.TextItem(color=palette.CARD_PRINT, anchor=(0.5, 0.5))
-        for text in (self.plane_text, self.empty_text):
-            text.setZValue(10)
-            plot.addItem(text)
         view = VIEW_MARGIN * half
         plot.setRange(xRange=(-view, view), yRange=(-view, view), padding=0)
         self.plots = (self.plot_widget,)
@@ -203,25 +196,25 @@ class AlignmentCardPanel(QWidget):
         self.plane_box.blockSignals(False)
         self.heading_controls.setToolTip(self.plane_box.currentText())
         total_rays = DRAG_TOTAL_RAYS if dragging else SETTLED_TOTAL_RAYS
-        rays = rays_per_field(len(state.fields), total_rays)
-        self.show_result(model.compute_alignment_card(shown, rays))
+        self.show_result(model.compute_alignment_card(shown, total_rays))
 
     def show_result(self, result: AlignmentCardResult) -> None:
-        """Draw the light on the card, the plane's name and the readout."""
+        """Draw the light on the card and give the readout. Nothing but the light changes on
+        the card (Rob, 261221): with none, the heading says so and the plot's tooltip why."""
         self.result = result
         if result.unavailable_reason:
             self.picture.clear()
-            self.empty_text.setText(result.unavailable_reason)
-        else:
-            self.empty_text.setText("")
-            rgb = glowing_picture(result)
-            alpha = on_card(rgb.shape[0])[..., None].astype(float)
-            rgba = (255 * np.concatenate([rgb, alpha], axis=2)).astype(np.uint8)
-            self.picture.setImage(rgba, levels=(0, 255))
-            # After the image: before it has one, pyqtgraph does not keep the rect.
-            half = CARD_HALF_WIDTH_MM
-            self.picture.setRect(QRectF(-half, -half, 2 * half, 2 * half))
-        self.plane_text.setText(f"{result.plane.label} · z = {result.z_mm:.1f} mm")
+            self.setProperty("headingValue", "no light")
+            self.plot_widget.setToolTip(result.unavailable_reason)
+            return
+        rgb = glowing_picture(result)
+        alpha = on_card(rgb.shape[0])[..., None].astype(float)
+        rgba = (255 * np.concatenate([rgb, alpha], axis=2)).astype(np.uint8)
+        self.picture.setImage(rgba, levels=(0, 255))
+        # After the image: before it has one, pyqtgraph does not keep the rect.
+        half = CARD_HALF_WIDTH_MM
+        self.picture.setRect(QRectF(-half, -half, 2 * half, 2 * half))
+        self.plot_widget.setToolTip("")
         self.setProperty("headingValue", diameter_text(result))
 
     def _print(self) -> list[pg.GraphicsObject]:

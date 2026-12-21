@@ -442,8 +442,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   card (`palette.CARD`, print `palette.CARD_PRINT`, no vendor branding) glowing in each
   wavelength's `palette.spectral_rgb` and whitening where brightest (`glowing_picture`), crosshair,
   rings 5 to 25 mm across numbered by diameter (`ring_labels`), the print drawn once (fixed
-  card); the picture transparent past the rounded corners (`on_card`); no foot line (Rob 261221:
-  the user docs say it is geometric); the beam's D4-sigma in the heading as "beam ⌀ 12.0 mm", to 0.1, "<1 µm" below 1 µm
+  card); the picture transparent past the rounded corners (`on_card`); no text on the card but
+  its print (Rob 261221: no foot line, no plane or z; with no light the heading says "no light",
+  the plot's tooltip why); the beam's D4-sigma in the heading as "beam ⌀ 12.0 mm", to 0.1, "<1 µm" below 1 µm
   (`diameter_text`, `length_text`, Rob 261221). Offered for every design (Rob 261220)
   but one with a tissue phantom, whose light it would not show: hidden (`MW.show_present_tabs`, Rob 261221).
   Live: in `MW._recompute_and_redraw`'s `live_panels` while in front, with `DRAG_TOTAL_RAYS` while

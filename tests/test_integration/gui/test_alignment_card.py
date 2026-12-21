@@ -3,6 +3,7 @@
 import dataclasses
 import re
 
+import pyqtgraph as pg
 import pytest
 
 from raycrafter.core import alignment_card
@@ -109,8 +110,9 @@ def test_the_card_follows_a_drag_with_fewer_rays(window, application, monkeypatc
     window.recompute_and_redraw()
     assert panel.result.z_mm == pytest.approx(window.model.state.image_z)
     fields = len(window.model.state.fields)
-    assert asked[-1] == alignment_card.rays_per_field(fields, alignment_card.DRAG_TOTAL_RAYS)
-    assert asked[-1] < alignment_card.rays_per_field(fields, alignment_card.SETTLED_TOTAL_RAYS)
+    assert asked[-1] == alignment_card.DRAG_TOTAL_RAYS
+    per_field = alignment_card.rays_per_field
+    assert per_field(fields, asked[-1]) < per_field(fields, alignment_card.SETTLED_TOTAL_RAYS)
     window.slow_timer.stop()
 
 
@@ -170,3 +172,10 @@ def galilean_state():
 )
 def test_a_round_beam_has_one_width(x_mm, y_mm, text):
     assert width_reading(x_mm, y_mm) == text
+
+
+def test_the_card_has_no_text_but_its_ring_numbers(window):
+    """Rob, 261221: nothing written on the card changes; the plane is in the drop-down."""
+    items = window.alignment_card_panel.plot_widget.getPlotItem().items
+    texts = sorted(item.textItem.toPlainText() for item in items if isinstance(item, pg.TextItem))
+    assert texts == sorted(ring_labels())
