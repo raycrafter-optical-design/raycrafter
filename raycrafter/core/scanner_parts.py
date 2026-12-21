@@ -76,6 +76,8 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import fields, fold_mirrors, phantom_settings, placement, scanners
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.scan_fold_plane import fold_plane_warnings
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -396,31 +398,73 @@ def insert_scanner(
 
 def scanner_warnings(state: OpticalState) -> list[str]:
     """What is odd about the scanners on the bench (not wrong): a beam wider than a part is rated
-    for (``beam_warnings``)."""
-    return beam_warnings(state)
+    for (``beam_warnings``), and a scan in the plane the off-axis parabolas behind it fold in
+    (``scan_fold_plane.fold_plane_warnings``)."""
+    return beam_warnings(state) + fold_plane_warnings(state)
 
 
 def beam_warnings(state: OpticalState) -> list[str]:
     """A sentence for each catalogue scanner (a pair counts once) that the beam is wider than it
     passes unclipped at the scan range set (``passing_beam_mm``).
 
-    The beam's size at the mirror is not traced here: it is the diameter the fields describe,
-    which is the beam at the mirror only while nothing with power (a lens or a curved mirror)
-    is in front of it. Behind such an element nothing is said: the beam there is not known
-    without a trace. Object points have no beam diameter.
+    In front of anything with power (a lens or a curved mirror) the beam's width is the widest
+    diameter the fields describe. Behind one it is that width scaled by the paraxial marginal
+    ray (``beam_width_behind_power_mm``, #485): the light at rest, on the axis, so a beam that
+    the field angle or the scan moves across the face is not counted wider. Object points
+    have no beam diameter.
     """
     if state.has_finite_object:
         return []
     diameters_mm = [getattr(light, "diameter_mm", 0.0) for light in state.fields]
     widest_mm = max(diameters_mm, default=0.0)
+    if widest_mm <= 0.0:
+        return []
+    first_power_z = min((element.z for element in state.focusing_elements), default=math.inf)
+    marginal_heights = None  # traced only if a scanner is behind something with power
     warnings = []
-    for name, passing_mm in _units_before_power(state):
-        if widest_mm > passing_mm:
+    for name, passing_mm, mirror in _scanner_units(state):
+        if mirror.z < first_power_z:
+            width_mm, width_text = widest_mm, f"{widest_mm:g}"
+        else:
+            if marginal_heights is None:
+                marginal_heights = _marginal_ray_heights(state)
+            width_mm = _beam_width_behind_power_mm(state, mirror, widest_mm, marginal_heights)
+            width_text = f"about {width_mm:.3g}"
+        if width_mm > passing_mm:
             warnings.append(
-                f"{name}: the beam is {widest_mm:g} mm across, more than the {passing_mm:g} mm "
+                f"{name}: the beam is {width_text} mm across, more than the {passing_mm:g} mm "
                 "it passes at this scan range"
             )
     return warnings
+
+
+def _marginal_ray_heights(state: OpticalState) -> np.ndarray | None:
+    """The paraxial marginal ray's height (mm) at each surface of the built design, and the
+    entrance pupil's radius as the first entry; None where Optiland cannot trace it.
+
+    Only a warning rests on it, which must not stop the window: a design Optiland's paraxial
+    trace refuses (a black box, an object point) is passed over, as before #485.
+    """
+    try:
+        optic = build_optic(state)
+        if optic.aperture.ap_type != "EPD":
+            return None
+        heights, _ = optic.paraxial.marginal_ray()
+    except Exception:  # noqa: BLE001 (see the docstring)
+        return None
+    return np.concatenate([[optic.aperture.value / 2.0], np.ravel(heights)])
+
+
+def _beam_width_behind_power_mm(
+    state: OpticalState, mirror: PlacedMirror, widest_mm: float, heights: np.ndarray | None
+) -> float:
+    """The widest beam's width (mm) at a mirror behind a lens or curved mirror: its width in
+    front, scaled by the paraxial marginal ray's height at the mirror over the entrance pupil's
+    radius (``_marginal_ray_heights``); 0 (no warning) where that is not known."""
+    if heights is None or heights[0] <= 0.0:
+        return 0.0
+    first_surface = state.surface_range(state.elements.index(mirror))[0]
+    return widest_mm * abs(float(heights[1 + first_surface])) / float(heights[0])
 
 
 def fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -> None:
@@ -454,25 +498,27 @@ def fit_beams_to_scanners(state: OpticalState, new_elements: list[AnyElement]) -
 def rated_beam_mm(state: OpticalState) -> float | None:
     """The widest beam (mm) the catalogue scanners on the bench pass unclipped at the scan ranges
     set: the smallest ``passing_beam_mm`` of those the beam meets before anything with power,
-    as for ``fit_beams_to_scanners`` and ``beam_warnings``. None if there is no such scanner, or
+    for ``fit_beams_to_scanners``. None if there is no such scanner, or
     the light is object points. The window caps the beam's width there; scripts may set wider."""
     if state.has_finite_object:
         return None
-    passing = [passing_mm for _name, passing_mm in _units_before_power(state)]
+    first_power_z = min((element.z for element in state.focusing_elements), default=math.inf)
+    passing = [
+        passing_mm
+        for _name, passing_mm, mirror in _scanner_units(state)
+        if mirror.z < first_power_z
+    ]
     return min(passing) if passing else None
 
 
-def _units_before_power(state: OpticalState) -> list[tuple[str, float]]:
-    """Each catalogue scanner the beam meets before anything with power, as a unit (a whole pair
-    still in one assembly, or one mirror), with its name and ``passing_beam_mm`` at the scan
-    range set on its mirrors."""
-    first_power_z = min((element.z for element in state.focusing_elements), default=math.inf)
+def _scanner_units(state: OpticalState) -> list[tuple[str, float, PlacedMirror]]:
+    """Each catalogue scanner on the bench as a unit (a whole pair still in one assembly, or one
+    mirror): its name, ``passing_beam_mm`` at the scan range set on its mirrors, and the mirror
+    the beam meets first."""
     units: dict[object, list[PlacedMirror]] = {}
     for mirror in scanners.scanning_mirrors(state):
         part = None if mirror.scan is None else mirror.scan.part
         if part is None or scanner_catalogue.load_scanners().get(part.part_number) is None:
-            continue
-        if mirror.z >= first_power_z:
             continue
         whole_pair = mirror.assembly_id is not None and _is_whole_pair(state, mirror)
         key = (part.part_number, mirror.assembly_id) if whole_pair else id(mirror)
@@ -488,7 +534,8 @@ def _units_before_power(state: OpticalState) -> list[tuple[str, float]]:
         if len(mirrors) == 1 and not entry.is_pair:
             alone = None
         name = part.part_number if alone is None else mirrors[0].name
-        result.append((name, passing_beam_mm(part.part_number, alone, angles)))
+        first = min(mirrors, key=lambda mirror: mirror.z)
+        result.append((name, passing_beam_mm(part.part_number, alone, angles), first))
     return result
 
 

@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners, held to the instrument) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to the scanner relay instrument) `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -79,12 +79,19 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (OM wrapper: phantom and light guide off, object points made beams, each beam straight and centred, one per
   width and wavelength; #487), `place_scanner` (behind the last element) /
   `insert_scanner` (at z; `placement.insert_elements`, so the front-of-bench and overlap rules and
-  `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the fields' beam diameter wider than the part passes at its scan range (`passing_beam_mm`), judged only while no lens or curved mirror is in front; surfaced with the
+  `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the beam wider than the part passes at its scan range (`passing_beam_mm`): the fields' widest diameter
+  in front of any power; behind a lens or curved mirror that width scaled by Optiland's paraxial marginal ray (#485;
+  on axis, at rest; one `build_optic`, ~1-50 ms, only when a catalogue scanner is behind power); plus
+  `c.scan_fold_plane.fold_plane_warnings` (#495); all surfaced with the
   black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.
   A pair is a locked assembly named after the part. Orientation and gap: the module docstring (read it
   before touching signs; `test_scanner_parts` fits the plates to the CAD's by a rigid motion, for every
   pair, with 0-2 mirrors in front). OM `add_scanner`, `insert_scanner` (both take `mirror_index`),
   `set_fast_scanner`.
+- `c.scan_fold_plane` (#495): `fold_plane_warnings(state)`: a scanning mirror whose turn direction (= its scan
+  direction, unfolded) is nearer the turn of each of the next two OAPs behind it than across it
+  (`scans_in_plane`) is warned about: a PSE or Z relay corrects only a scan across the OAPs' plane. The hand-built
+  counterpart of `oap_scanner_relay.scan_in_fold_plane_warning`.
   Rules elsewhere: `scanners.check_part_limit` / `part_limit_deg` (the cap, in `make_scan` and
   `set_scan`; a tagged mirror's range is the part's), `scanners.fast_number` / `automatic_fast_number` / `set_fast_scanner` (the design's fast axis,
   below), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
