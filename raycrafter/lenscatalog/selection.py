@@ -63,6 +63,9 @@ class LensFilter:
     wavelengths_nm : tuple of float or None
         Show only lenses whose coating suits all these wavelengths (see
         ``CatalogEntry.suits_wavelengths``); None shows every coating.
+    lenses_only : bool
+        Leave out the off-axis parabolas, which are mirrors (#481): for choosing a lens to
+        replace another.
     """
 
     coating: str | None = None
@@ -73,6 +76,7 @@ class LensFilter:
     search_text: str = ""
     wavelengths_nm: tuple[float, ...] | None = None
     vendor: str | None = None
+    lenses_only: bool = False
 
     def matches(
         self, entry: CatalogEntry, check_focal_length: bool = True, check_diameter: bool = True
@@ -84,6 +88,8 @@ class LensFilter:
         ``check_diameter=False``.
         """
         if self.vendor is not None and entry.vendor != self.vendor:
+            return False
+        if self.lenses_only and entry.is_mirror:
             return False
         if self.coating is not None and entry.coating != self.coating:
             return False

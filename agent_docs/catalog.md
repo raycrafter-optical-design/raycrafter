@@ -2,10 +2,15 @@
 
 ## Scope
 `l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection` `l.scanners`
+`l.off_axis_parabolas`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
-`whitebox.json.gz`, `scanners.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
-`c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design`, `scripts/make_catalogs.py`.
-Tests: unit `test_scanner_catalogue` (#451: loads, pairs, angle conversions against datasheet
+`whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
+`scripts/make_oap_catalogue.py`,
+`c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+Tests: unit `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
+MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
+the tag, search, `add_mirror(part_number=)`, editing drops the tag, project and user-part round trips)
+`test_scanner_catalogue` (#451: loads, pairs, angle conversions against datasheet
 figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_cylinder_catalogue` (#365: the vendors' cylinders read with
 their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
 the sections, not matched to a round lens on import, ZMX and project round trips, a replacement
@@ -14,7 +19,7 @@ wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
 best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, OAP parent f, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
-gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in the wheel (dev.md).
+gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places one). A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
@@ -99,12 +104,30 @@ gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in t
   `make_singlet_part`). `cylinder` makes the faces cylinders (power in its own y, #365) and
   `width_mm` a rectangle (`rectangle_mm`); curved mirrors: `c.mirror_design`.
   GUI: `g.singlet_form` (in the custom parts drawer, Custom button > Add custom lens). Bench/MCP: `make_singlet_part`.
+- `c.oap_parts` (#481): `make_catalogue_mirror(entry, z, **settings)`, a catalogue OAP as a `PlacedMirror`
+  tagged with `OapPart(vendor, part_number)`; `part_of`. Editing the tagged mirror's radius, angle,
+  conic, shape, size or offset drops the tag (`fold_mirrors.set_mirror`, `_part_shape`).
 - `c.mirror_design` (#368): a curved mirror from f (+ concave, - convex; an OAP's RFL) and
   diameter, face in `FACES` (sphere, paraboloid, other conic, off-axis parabola): `MirrorSpec` ->
   `design_mirror` -> a plain `PlacedMirror` (`c.fold_mirrors.make_mirror`'s rules), labelled with
   `mirror_name`; `save_mirror_part` saves it as a user part (OM `make_mirror_part`), the label
   the part's name. GUI: `g.mirror_form` (Custom button > Add custom mirror). Bench/MCP:
   `make_mirror_part`.
+- `l.off_axis_parabolas` (#481): catalogue off-axis parabolas (Thorlabs MPD, Edmund), 90 degree parts
+  only, as `CatalogEntry` with `off_axis` (`OffAxisData`: parent f, angle, sources) set, `zmx_text`
+  empty, `focal_length` = RFL, category `OFF_AXIS_PARABOLAS` (grouped by diameter like lenses),
+  `coating` a name only (mirrors reflect perfectly; `suits_wavelengths` is always true for them).
+  `load_off_axis_parabolas()`, `find`; `l.vendors.load_catalog` lists them after the lenses, so the
+  drawer, `search_catalog` and `search_lenses` find them (`is_mirror`; `LensFilter.lenses_only`
+  leaves them out when choosing a lens to replace). Placing is `c.oap_parts.make_catalogue_mirror`
+  (the Mirror tool's mirror from the same numbers, tagged `PlacedMirror.oap_part`; only `turn_deg`,
+  `label`, `collimates` may go with it); `OM.make_catalogue_part` is what the drawer places (a lens
+  or a mirror), `OM.make_mirror/add_mirror(part_number, vendor)` what Bench and MCP call; `make_lens`
+  / `add_lens` refuse an OAP's number. Not in the files: thickness (a `PlacedMirror` has none).
+  Source: the vendors' ZMX files (not shipped), read by `scripts/make_oap_catalogue.py FOLDER` (own
+  small reader of CURV, CLAP, OBDC: `zmx_import` refuses EO 36599, whose break is 0.1 mm off; checks
+  the vendor's stated size and stops if it differs). Edmund's stated size ("25.4 X 50.8") is the
+  parent f: the file's decentre (the RFL) is twice it. EO 36591 has only a ZDA: entered by hand.
 - `l.scanners` (#451): `load_scanners()` -> `ScannerEntry` (maker, part, `kind` galvo|resonant,
   `mirrors` in beam order, `pivot_spacing_mm` / `face_spacing_mm` of a pair, `max_beam_diameter_mm` (the maker's rated beam, information only: the bench uses `c.scanner_parts.passing_beam_mm`; None for CRS; `beam_rating` keeps `value_mm`, `status`, `text`), `datasheet_angle`,
   `sources` (vendor-folder file names only; no web links, Rob 261221: they go stale), `notes`); `ScannerMirror` (`outline`: `MirrorOutline` polygon in the face's u/v axes
@@ -142,6 +165,12 @@ files.md Rules).
    and reflectances).
 2. Add it to `l.vendors.VENDORS`; run `scripts/make_catalogs.py`.
 3. Update #144 with what it leaves out.
+
+## How to add an off-axis parabola
+Put the vendor's `.zmx` (and `.step`, named as a source only) in the OAPs folder, add a rule to
+`scripts/make_oap_catalogue.py` if the vendor is new (what states the size and coating), run
+`uv run python scripts/make_oap_catalogue.py path/to/OAPs`, and add the part to `test_oap_catalogue`
+if its numbers are not covered by the parametrised checks. A part with no ZMX goes in `HAND_ENTERED`.
 
 ## How to add a scanner
 1. Add the part to `scripts/data/scanners.json`: maker, part number, `kind`, `sources`,

@@ -67,6 +67,8 @@ class FoldMirrorMethods:
         off_axis_deg: float | None = None,
         reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
+        part_number: str | None = None,
+        vendor: str | None = None,
     ) -> ElementInfo:
         """Put a mirror on the bench (a flat fold mirror, or a curved one with ``radius_mm``) and
         return its snapshot.
@@ -120,6 +122,14 @@ class FoldMirrorMethods:
         collimates : bool, optional
             True turns an off-axis parabola round: light from its focus leaves collimated
             along the parent's axis (the second mirror of a pair).
+        part_number : str, optional
+            A catalogue off-axis parabola (#481), e.g. "MPD129-P01" (find them with
+            ``search_lenses``, category "Off-axis parabolas"). Its size, focal length and angle
+            are the part's: only ``turn_deg``, ``label`` and ``collimates`` may go with it.
+            The element's ``part_number`` and ``vendor`` then name it. Changing its shape with
+            ``set_mirror`` makes it a mirror of no part.
+        vendor : str, optional
+            Only if two vendors use the part number.
 
         Raises
         ------
@@ -148,6 +158,7 @@ class FoldMirrorMethods:
             reflected_focal_length_mm,
             collimates,
         )
+        settings.update(_part(part_number, vendor))
         if z_mm is None:
             result = self._call("add_mirror", **settings)
         else:
@@ -169,6 +180,8 @@ class FoldMirrorMethods:
         off_axis_deg: float | None = None,
         reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
+        part_number: str | None = None,
+        vendor: str | None = None,
     ) -> ElementInfo:
         """Put a flat fold mirror where the axis meets its face at ``z_mm``, along the light.
 
@@ -195,6 +208,7 @@ class FoldMirrorMethods:
             reflected_focal_length_mm,
             collimates,
         )
+        settings.update(_part(part_number, vendor))
         result = self._call("insert_mirror", z_mm=float(z_mm), **settings)
         return self.elements[result["new_element_index"]]
 
@@ -343,6 +357,13 @@ class FoldMirrorMethods:
             "get_position_in_space", z_mm=float(z_mm), x_mm=float(x_mm), y_mm=float(y_mm)
         )
         return result["x_mm"], result["y_mm"], result["z_mm"]
+
+
+def _part(part_number: str | None, vendor: str | None) -> dict:
+    """The catalogue part's keys, if one was given."""
+    if part_number is None:
+        return {}
+    return {"part_number": str(part_number), **({} if vendor is None else {"vendor": str(vendor)})}
 
 
 def _settings(

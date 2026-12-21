@@ -431,6 +431,20 @@ class ScannerPart:
 
 
 @dataclass(frozen=True)
+class OapPart:
+    """Which catalogue off-axis parabola a mirror is (#481).
+
+    Attributes
+    ----------
+    vendor, part_number : str
+        The part, as ``vendors.load_catalog().find(part_number, vendor)`` finds it.
+    """
+
+    vendor: str
+    part_number: str
+
+
+@dataclass(frozen=True)
 class MirrorScan:
     """How a flat fold mirror scans: a galvo or resonant scanner part way along the path (#375).
 
@@ -553,6 +567,10 @@ class PlacedMirror:
         For an off-axis parabola: True if its parent focus is on the side the light comes
         from, so it collimates light from there (the second mirror of a pair); False (the
         default) if it focuses a collimated beam. Always False for other mirrors.
+    oap_part : OapPart or None
+        The catalogue off-axis parabola this mirror is (#481), or None for a mirror made by
+        hand. Dropped when its shape is edited (``fold_mirrors.set_mirror``): it is then no
+        longer that part.
     """
 
     z: float
@@ -576,6 +594,7 @@ class PlacedMirror:
     outline_mm: tuple[tuple[float, float], ...] | None = None
     off_axis_deg: float = 0.0
     collimates: bool = False
+    oap_part: OapPart | None = None
 
     @property
     def name(self) -> str:
@@ -588,7 +607,10 @@ class PlacedMirror:
         """What the mirror is called when the user has not named it: "Fold mirror" ("Scanning
         mirror" if it scans, "Flat mirror" at normal incidence), or for a
         curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"; an off-axis
-        parabola its angle and reflected focal length, e.g. "Off-axis parabola 90° RFL 50.8 mm"."""
+        parabola its angle and reflected focal length, e.g. "Off-axis parabola 90° RFL 50.8 mm",
+        or, if it is a catalogue part, its vendor and number, e.g. "Thorlabs MPD129-P01"."""
+        if self.oap_part is not None:
+            return f"{self.oap_part.vendor} {self.oap_part.part_number}"
         if self.radius_mm is None:
             if self.scan is not None:
                 return "Scanning mirror"
@@ -1797,9 +1819,11 @@ def _element_from_dict(data: dict) -> AnyElement:
         outline = data.get("outline_mm")
         if scan is not None and scan.get("part") is not None:
             scan = {**scan, "part": ScannerPart(**scan["part"])}
+        oap_part = data.get("oap_part")
         return PlacedMirror(
             **{
                 **data,
+                "oap_part": None if oap_part is None else OapPart(**oap_part),
                 "shape": MirrorShape(data["shape"]),
                 "scan": None if scan is None else MirrorScan(**scan),
                 "outline_mm": None if outline is None else tuple(tuple(pair) for pair in outline),

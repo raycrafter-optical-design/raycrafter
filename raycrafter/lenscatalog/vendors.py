@@ -1,4 +1,5 @@
-"""The vendors whose lenses RayCrafter ships, and the combined catalogue.
+"""The vendors whose lenses RayCrafter ships, and the combined catalogue (which also lists the
+catalogue off-axis parabolas, ``off_axis_parabolas``, after the lenses).
 
 Each vendor has a module in this package with ``VENDOR_NAME``, ``CATALOG_FILE_NAME`` (its
 packaged data), ``BUILD_INPUT_PATH`` (where ``scripts/make_catalogs.py`` finds its full
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import functools
 
-from raycrafter.lenscatalog import edmund_optics, other, thorlabs, whitebox
+from raycrafter.lenscatalog import edmund_optics, off_axis_parabolas, other, thorlabs, whitebox
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 VENDORS = (thorlabs, edmund_optics, other, whitebox)  # the order lenses are listed and matched in
@@ -44,4 +45,5 @@ def load_catalog() -> LensCatalog:
     >>> vendors.load_catalog()["ACT508-200-A"].focal_length
     200.0
     """
-    return LensCatalog(entry for vendor in VENDORS for entry in vendor.load_lenses().values())
+    lenses = [entry for vendor in VENDORS for entry in vendor.load_lenses().values()]
+    return LensCatalog([*lenses, *off_axis_parabolas.load_off_axis_parabolas()])

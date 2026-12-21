@@ -22,7 +22,14 @@ from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.lens_support import unsupported_feature
 from raycrafter.gui.lens_browser import provenance_line
-from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors, whitebox
+from raycrafter.lenscatalog import (
+    edmund_optics,
+    off_axis_parabolas,
+    other,
+    thorlabs,
+    vendors,
+    whitebox,
+)
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     CATEGORY_ORDER,
@@ -419,7 +426,9 @@ def test_a_zemax_file_of_an_edmund_lens_is_recognised(tmp_path):
 def test_the_combined_catalogue_holds_every_vendors_lenses():
     catalog = vendors.load_catalog()
 
-    assert len(catalog) == sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
+    lens_count = sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
+    # The off-axis parabolas (#481) are listed after the vendors' lenses.
+    assert len(catalog) == lens_count + len(off_axis_parabolas.load_off_axis_parabolas())
     assert catalog.find("LA1509", "thorlabs").vendor == "Thorlabs"  # case does not matter
 
 

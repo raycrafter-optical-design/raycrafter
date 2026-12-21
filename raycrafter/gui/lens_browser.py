@@ -463,6 +463,7 @@ class LensBrowser(QWidget):
             (self.focal_length_range.low, self.focal_length_range.high),
         )
         self.replacing = True
+        self.lens_filter.lenses_only = True  # a lens cannot be replaced by a mirror
         self.expanded_group_keys.clear()
         if focal_length_mm is None:
             self._set_filters("", False, False, (None, None))
@@ -488,6 +489,7 @@ class LensBrowser(QWidget):
         if not self.replacing:
             return
         self.replacing = False
+        self.lens_filter.lenses_only = False
         self.open_every_group = False
         self._show_replace_buttons(False)
         if self.filters_before_replacing is not None:

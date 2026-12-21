@@ -52,6 +52,7 @@ from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
 from raycrafter.core.state import (
     MirrorScan,
     MirrorShape,
+    OapPart,
     ObstructionShape,
     OpticalState,
     PlacedMirror,
@@ -344,6 +345,9 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     normal incidence. ``reflected_focal_length_mm`` sets the radius that gives that reflected
     focal length at the (new or present) off-axis angle (``off_axis_settings``).
 
+    A catalogue off-axis parabola (``PlacedMirror.oap_part``) whose radius, conic, angle, shape
+    or size changes is no longer that part: it loses its ``oap_part`` (unless one is given).
+
     Raises
     ------
     IndexError
@@ -391,6 +395,8 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
         scanners.set_scan(state, element_index, None)  # before it may become curved
     before = copy.copy(element)
     _apply(element, settings)
+    if "oap_part" not in settings and _part_shape(element) != _part_shape(before):
+        element.oap_part = None  # no longer the catalogue part
     if scan_given and scan is not None:
         try:
             scanners.set_scan(state, element_index, scan)
@@ -458,6 +464,20 @@ def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, 
             )
 
 
+def _part_shape(mirror: PlacedMirror) -> tuple:
+    """What makes a mirror the catalogue off-axis parabola it is (``PlacedMirror.oap_part``):
+    its face's radius, conic, angle and size. Changing any of them makes it another mirror; its
+    turn, name and ``collimates`` (which end faces the light) are the user's."""
+    return (
+        mirror.radius_mm,
+        mirror.conic,
+        mirror.off_axis_deg,
+        mirror.shape,
+        mirror.diameter_mm,
+        mirror.offset_mm,
+    )
+
+
 def _drop_refused_roles(state: OpticalState, mirror: PlacedMirror) -> None:
     """Take from a mirror the role its new settings refuse (#385): made flat, it is no longer
     the stop (and the fields stop filling one, ``stop.set_stop``)."""
@@ -502,6 +522,10 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
             if value is not None and not isinstance(value, MirrorScan):
                 raise ValueError(f"A mirror's scan is a MirrorScan or None, not {value!r}")
             mirror.scan = value
+        elif name == "oap_part":  # an ``OapPart`` or None (``oap_parts`` sets it)
+            if value is not None and not isinstance(value, OapPart):
+                raise ValueError(f"A mirror's oap_part is an OapPart or None, not {value!r}")
+            mirror.oap_part = value
         elif name == "collimates":
             if not isinstance(value, (bool, np.bool_)):
                 raise ValueError(f"A mirror's collimates is True or False, not {value!r}")

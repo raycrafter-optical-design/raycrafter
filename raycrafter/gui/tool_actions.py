@@ -825,14 +825,15 @@ class ToolActions:
             self.show_unselected_page()
 
     def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:
-        """A lens was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
+        """A part was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
         if self.tool != Tool.ADD_CATALOGUE_LENS or self.window.lens_browser.replacing:
             return
         if entry is None:
             self._replace_placement(None)
         else:
-            lens = self.window.model.make_lens(entry.part_number, vendor=entry.vendor)
-            self._replace_placement([lens])
+            # A lens, or for an off-axis parabola a mirror (#481)
+            part = self.window.model.make_catalogue_part(entry.part_number, vendor=entry.vendor)
+            self._replace_placement([part])
 
     def on_cube_chosen(self, inputs: dict | None) -> None:
         """A cage cube was chosen or changed in the drawer (#450). With the cube tool, its ghost

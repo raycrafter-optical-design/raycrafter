@@ -34,6 +34,7 @@ EYEPIECES = "Eyepieces"
 COMA_CORRECTORS = "Coma correctors"  # placed behind a telescope's paraboloid (#397)
 CAMERA_LENSES = "Camera lenses"
 SCAN_LENSES = "Scan lenses"
+OFF_AXIS_PARABOLAS = "Off-axis parabolas"  # mirrors, not lenses: placed as a mirror (#481)
 CATEGORY_ORDER = [
     SPHERICAL_LENSES,
     ACHROMATS,
@@ -49,6 +50,7 @@ CATEGORY_ORDER = [
     COMA_CORRECTORS,
     CAMERA_LENSES,
     SCAN_LENSES,
+    OFF_AXIS_PARABOLAS,
 ]
 # Complete designs rather than single parts. Hardly any two share a diameter, so the lens
 # picker lists them without diameter groups.
@@ -98,6 +100,27 @@ PROVENANCE_MEANINGS = {
 # What a coating reflects at one surface: ((shortest, longest wavelength in nm),
 # reflectance from 0 to 1), one pair for each band the vendor gives a value for.
 ReflectanceBands = tuple[tuple[tuple[float, float], float], ...]
+
+
+@dataclass(frozen=True)
+class OffAxisData:
+    """What an off-axis parabola's catalogue entry says beyond a lens's (#481).
+
+    Attributes
+    ----------
+    parent_focal_length_mm : float
+        The focal length of the parent paraboloid. The entry's ``focal_length`` is the reflected
+        focal length 2 f_p / (1 + cos theta), measured from the face to the focus.
+    off_axis_deg : float
+        The angle between the parent's axis and the light it sends to its focus (90 for all the
+        parts catalogued so far).
+    sources : tuple of str
+        The vendor's files it was read from (names only, no web links).
+    """
+
+    parent_focal_length_mm: float
+    off_axis_deg: float
+    sources: tuple[str, ...] = ()
 
 
 @dataclass
@@ -170,6 +193,10 @@ class CatalogEntry:
         cylinder: along its axis, and across it in its power section), as its file's ``SQAP``
         gives them; None for a round lens. Worked out when the catalogue is built
         (``scripts/make_catalogs.py``).
+    off_axis : OffAxisData or None
+        Set for an off-axis parabola (#481), a mirror: ``zmx_text`` is then empty, ``focal_length``
+        is its reflected focal length, ``semi_aperture`` is its face's radius, and the
+        ``coating`` is a name only (mirrors stay perfectly reflecting). None for a lens.
     """
 
     part_number: str
@@ -195,6 +222,7 @@ class CatalogEntry:
     notes: str = ""
     provenance: str = ""
     rectangle_mm: tuple[float, float] | None = None
+    off_axis: OffAxisData | None = None
 
     def __post_init__(self) -> None:
         if self.provenance and self.provenance not in PROVENANCE_MEANINGS:
@@ -230,15 +258,21 @@ class CatalogEntry:
         """True for a diverging lens."""
         return self.focal_length < 0
 
+    @property
+    def is_mirror(self) -> bool:
+        """True for an off-axis parabola (#481): placed as a mirror, not a lens."""
+        return self.off_axis is not None
+
     def suits_wavelengths(self, wavelengths_nm: Iterable[float]) -> bool:
         """True if the lens can be used at every one of these wavelengths (nm).
 
         An uncoated lens suits any wavelength: it only reflects a little more light. A coated
         lens suits the wavelengths inside its coating's range; outside it, the coating can
         reflect more than bare glass. A coating with no known range suits none, so that it
-        is never offered as suitable without reason.
+        is never offered as suitable without reason. A mirror suits any wavelength: it reflects
+        all of them perfectly, whatever its coating's name says.
         """
-        if self.coating == UNCOATED:
+        if self.coating == UNCOATED or self.is_mirror:
             return True
         if self.coating_range_nm is None:
             return False

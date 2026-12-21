@@ -43,6 +43,7 @@ from raycrafter.core.state import (
     AnyElement,
     LensAberrations,
     MirrorScan,
+    OapPart,
     PlacedAperture,
     PlacedCubeSection,
     PlacedLens,
@@ -50,8 +51,8 @@ from raycrafter.core.state import (
     PlacedObstruction,
     ScannerPart,
 )
+from raycrafter.lenscatalog import off_axis_parabolas, whitebox
 from raycrafter.lenscatalog import scanners as scanner_catalogue
-from raycrafter.lenscatalog import whitebox
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 # An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
@@ -161,6 +162,7 @@ FOLD_MIRROR_KEYS = [
     "off_axis_deg",
     "collimates",
     "outline_mm",
+    "oap_part",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
 MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm", "part"]
@@ -180,7 +182,9 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "off_axis_deg": 0.0,  # an off-axis parabola (#376)
     "collimates": False,  # (#376)
     "outline_mm": None,  # the corners of a polygon face: null, or a list of [u, v] (#451)
+    "oap_part": None,  # the catalogue off-axis parabola: null, or {vendor, part_number} (#481)
 }
+OAP_PART_KEYS = ["vendor", "part_number"]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
 # which hands it on only to a design that has none (``placement.insert_elements``, #308)
 ROLE_KEYS = ["is_stop", "is_back_aperture"]
@@ -259,6 +263,11 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
                 None if element.outline_mm is None else [list(pair) for pair in element.outline_mm]
             ),
             "scan": None if element.scan is None else _scan_to_dict(element.scan),
+            "oap_part": (
+                None
+                if element.oap_part is None
+                else {key: getattr(element.oap_part, key) for key in OAP_PART_KEYS}
+            ),
         }
     elif element.objective is not None:
         data = {
@@ -586,6 +595,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
                 for pair in outline_data
             ]
         scan = None if scan_data is None else _scan_from_dict(scan_data, where)
+        oap_part = _oap_part_from_dict(data["oap_part"], where)
         return fold_mirrors.make_mirror(
             read_number(data["front_z_mm"], f"{where} front_z_mm"),
             shape=read_text(data["shape"], f"{where} shape"),
@@ -593,10 +603,32 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
             scan=scan,
             collimates=collimates,
             outline_mm=outline,
+            oap_part=oap_part,
             **numbers,
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _oap_part_from_dict(part_data: object, where: str) -> OapPart | None:
+    """The ``OapPart`` of a mirror's ``oap_part`` (null: a mirror made by hand); ValueError
+    says what is wrong, e.g. a part this RayCrafter's catalogue lacks."""
+    if part_data is None:
+        return None
+    if not isinstance(part_data, dict):
+        raise ValueError("its oap_part is not a JSON object")
+    check_keys(part_data, OAP_PART_KEYS, f"{where} oap_part")
+    part = OapPart(
+        read_text(part_data["vendor"], f"{where} oap_part vendor"),
+        read_text(part_data["part_number"], f"{where} oap_part part_number"),
+    )
+    try:
+        off_axis_parabolas.find(part.part_number, part.vendor)
+    except KeyError as error:
+        raise ValueError(
+            f"the off-axis parabola {part.vendor} {part.part_number} is not in the catalogue"
+        ) from error
+    return part
 
 
 def _lens_from_dict(data: dict, where: str) -> PlacedLens:

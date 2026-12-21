@@ -46,6 +46,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `radius_mm` is the parent's 2 f_p, conic -1, incidence theta/2, round, centred (`_check_off_axis`,
   `off_axis_settings(rfl, theta)`; `set_mirror(reflected_focal_length_mm=...)` keeps theta).
   `focal_length_mm` is RFL (paraxial about the path; Zemax's EFL is the parent f), `parent_focal_length_mm`.
+  `oap_part` (#481, `OapPart`) tags a catalogue OAP (`c.oap_parts`, catalog.md): `usual_name` is then
+  "Thorlabs MPD129-P01"; `set_mirror` drops it when radius, conic, angle, shape, size or offset change.
   `rim_points` is the unfolded true rim.
   Outlines (`MirrorShape`): ROUND, RECTANGLE, ELLIPSE (diameter = width across the tilt, length
   = that x sqrt 2, for 45 deg), ELLIPSE_FREE (#451: its own `width_mm` x `length_mm`; chosen over an

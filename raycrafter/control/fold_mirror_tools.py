@@ -44,6 +44,8 @@ class FoldMirrorTools:
         off_axis_deg: float | None = None,
         reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
+        part_number: str | None = None,
+        vendor: str | None = None,
     ) -> dict:
         """Put a mirror (flat, or curved with ``radius_mm``) after the last element; see insert_mirror.
 
@@ -89,6 +91,12 @@ class FoldMirrorTools:
         focal length in ``get_design``; ``parent_focal_length_mm`` is listed too). It is round
         (``diameter_mm``), conic -1, concave. ``collimates`` true turns it round: light from
         its focus leaves along its parent's axis, collimated (the second OAP of a pair).
+
+        A catalogue off-axis parabola (#481): give ``part_number`` (find them with
+        ``search_lenses``, category "Off-axis parabolas"; ``vendor`` only if two vendors use
+        the number). Its size, focal length and angle are the part's, so only ``turn_deg``,
+        ``label`` and ``collimates`` may go with it; ``get_design`` names the part. Changing its
+        shape later with ``set_mirror`` makes it a mirror of no part.
         """
         settings = _given(
             incidence_deg=incidence_deg,
@@ -104,7 +112,7 @@ class FoldMirrorTools:
             reflected_focal_length_mm=reflected_focal_length_mm,
             collimates=collimates,
         )
-        self.model.add_mirror(**settings)
+        self.model.add_mirror(part_number, vendor, **settings)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
 
     def insert_mirror(
@@ -122,13 +130,16 @@ class FoldMirrorTools:
         off_axis_deg: float | None = None,
         reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
+        part_number: str | None = None,
+        vendor: str | None = None,
     ) -> dict:
         """Put a flat fold mirror where the axis meets its face at ``z_mm``, along the light.
 
         It goes into the free position nearest ``z_mm`` (it may be in front of or between
         lenses, and into a locked gap or an assembly, moving nothing). All the settings are as
         for ``add_mirror``, which see: the design stays straight, positions stay distances
-        along the path, and 0 is +x and 90 up for ``turn_deg``. The result includes
+        along the path, and 0 is +x and 90 up for ``turn_deg``. ``part_number`` (and ``vendor``)
+        place a catalogue off-axis parabola, as for ``add_mirror``. The result includes
         ``new_element_index``.
         """
         settings = _given(
@@ -145,7 +156,7 @@ class FoldMirrorTools:
             reflected_focal_length_mm=reflected_focal_length_mm,
             collimates=collimates,
         )
-        new_mirror = self.model.make_mirror(z_mm, **settings)
+        new_mirror = self.model.make_mirror(z_mm, part_number, vendor, **settings)
         return self._place(new_mirror, float(z_mm), "A fold mirror does not fit anywhere")
 
     def set_mirror(

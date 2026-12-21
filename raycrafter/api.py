@@ -161,7 +161,8 @@ class ElementInfo:
     part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
-        part is called e.g. ``"Imported lens 1"``. None for an aperture or a mirror.
+        part is called e.g. ``"Imported lens 1"``. None for an aperture or a mirror, except a
+        catalogue off-axis parabola (#481), whose ``vendor`` and ``part_number`` name it.
     front_z_mm, back_z_mm : float
         z of the front and back vertices (the same for an aperture or a mirror: for a mirror, where
         the axis meets its face).
@@ -609,13 +610,16 @@ class Bench(
             ``"Cylindrical lenses"`` (power in y only, until turned with
             ``set_lens_rotation``; a rectangular one has ``rectangle_mm``), or for complete
             designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
-            ``"Camera lenses"``.
+            ``"Camera lenses"``, or ``"Off-axis parabolas"`` (mirrors, #481: ``focal_length``
+            is the reflected focal length and ``entry.is_mirror`` is true; place one with
+            ``add_mirror(part_number=...)``, not ``add_lens``).
 
         Returns
         -------
         list of CatalogEntry
             Each has ``part_number``, ``focal_length``, ``clear_diameter_mm``, ``category``,
-            ``family`` and ``coating``.
+            ``family`` and ``coating``; an off-axis parabola also ``off_axis`` (its parent
+            focal length, angle and sources).
 
         Example
         -------
@@ -1093,12 +1097,12 @@ class Bench(
         if isinstance(element, PlacedMirror):
             return ElementInfo(
                 kind="curved_mirror" if element.is_curved else "fold_mirror",
-                part_number=None,
+                part_number=None if element.oap_part is None else element.oap_part.part_number,
                 clear_diameter_mm=None,
                 focal_length_mm=element.focal_length_mm if element.is_curved else None,
                 flipped=False,
                 is_paraxial=False,
-                vendor=None,
+                vendor=None if element.oap_part is None else element.oap_part.vendor,
                 mount_type=None,
                 incidence_deg=float(element.incidence_deg),
                 turn_deg=float(element.turn_deg),

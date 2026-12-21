@@ -97,6 +97,7 @@ from raycrafter.core import (
     moving,
     mtf,
     named_designs,
+    oap_parts,
     obstructions,
     overlays,
     phantom_settings,
@@ -304,7 +305,19 @@ class OpticalModel:
         before ``insert_element`` puts it on the bench. Raises ValueError for a part number
         that is unknown, or that two vendors use while ``vendor`` is not given.
         """
-        return placement.make_lens(self.catalog.find(part_number, vendor), front_z)
+        entry = self.catalog.find(part_number, vendor)
+        if entry.is_mirror:
+            raise ValueError(f"{part_number} is an off-axis parabola, a mirror: use add_mirror")
+        return placement.make_lens(entry, front_z)
+
+    def make_catalogue_part(
+        self, part_number: str, front_z: float = INITIAL_LENS_Z, vendor: str | None = None
+    ) -> PlacedLens | PlacedMirror:
+        """What a catalogue part is on the bench, not yet placed: a lens (``make_lens``) or, for
+        an off-axis parabola, a mirror (``make_mirror``). The lens browser places both."""
+        if self.catalog.find(part_number, vendor).is_mirror:
+            return self.make_mirror(front_z, part_number, vendor)
+        return self.make_lens(part_number, front_z, vendor)
 
     @staticmethod
     def make_paraxial_lens(
@@ -475,15 +488,32 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- fold mirrors
 
-    def make_mirror(self, z: float, **settings: Any) -> PlacedMirror:
-        """A fold mirror not yet on the bench (see ``fold_mirrors.make_mirror``)."""
-        return fold_mirrors.make_mirror(z, **settings)
+    def make_mirror(
+        self, z: float, part_number: str | None = None, vendor: str | None = None, **settings: Any
+    ) -> PlacedMirror:
+        """A mirror not yet on the bench (see ``fold_mirrors.make_mirror``); with a
+        ``part_number``, the catalogue off-axis parabola (``oap_parts.make_catalogue_mirror``)."""
+        if part_number is None:
+            return fold_mirrors.make_mirror(z, **settings)
+        return oap_parts.make_catalogue_mirror(
+            self._catalogue_mirror(part_number, vendor), z, **settings
+        )
+
+    def _catalogue_mirror(self, part_number: str, vendor: str | None) -> CatalogEntry:
+        """The catalogue's off-axis parabola of this number; ValueError if it is a lens or none."""
+        entry = self.catalog.find(part_number, vendor)
+        if not entry.is_mirror:
+            raise ValueError(f"{part_number} is a lens, not an off-axis parabola: use add_lens")
+        return entry
 
     @_edits_fields
     @_keeps_instruments
-    def add_mirror(self, **settings: Any) -> PlacedMirror:
-        """Put a fold mirror just behind the last element (see ``placement.append_element``)."""
-        new_mirror = fold_mirrors.make_mirror(0.0, **settings)
+    def add_mirror(
+        self, part_number: str | None = None, vendor: str | None = None, **settings: Any
+    ) -> PlacedMirror:
+        """Put a mirror (or a catalogue off-axis parabola) just behind the last element (see
+        ``placement.append_element``)."""
+        new_mirror = self.make_mirror(0.0, part_number, vendor, **settings)
         placement.append_element(self.state, new_mirror)
         return new_mirror
 

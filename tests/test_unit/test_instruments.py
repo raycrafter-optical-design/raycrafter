@@ -411,8 +411,8 @@ UNGUARDED_METHODS = {
     ),
     # It makes an element that is not yet on the bench.
     **dict.fromkeys(
-        ["make_aperture", "make_lens", "make_mirror", "make_objective", "make_obstruction",
-         "make_paraxial_lens", "make_window"],
+        ["make_aperture", "make_catalogue_part", "make_lens", "make_mirror", "make_objective",
+         "make_obstruction", "make_paraxial_lens", "make_window"],
         "not on the bench",
     ),
     # It changes the fields, light, planes, detector, phantom or tolerances: no element.
