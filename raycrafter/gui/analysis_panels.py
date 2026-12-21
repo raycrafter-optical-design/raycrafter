@@ -85,6 +85,18 @@ def _preview(key: str, checked: bool) -> QIcon:
                 painter.drawEllipse(QPoint(x, 36), radius, radius)
         painter.setBrush(QColor(palette.ACCENT_DARK))
         painter.drawEllipse(QPoint(36, 36), 3, 3)
+    elif key == "alignment_card":  # a card with its crosshair and rings, and a spot on it
+        painter.setBrush(QColor(palette.CARD))
+        painter.drawRoundedRect(8, 8, 56, 56, 6, 6)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(palette.CARD_PRINT), 1))
+        painter.drawLine(8, 36, 64, 36)
+        painter.drawLine(36, 8, 36, 64)
+        for radius in (8, 16, 24):
+            painter.drawEllipse(QPoint(36, 36), radius, radius)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(palette.wavelength_colour(633.0)))
+        painter.drawEllipse(QPoint(36, 36), 9, 9)
     elif key == "eyepiece_view":  # the round field with a double star in it
         painter.drawEllipse(QPoint(36, 36), 28, 28)
         painter.setBrush(QColor(palette.ACCENT_DARK))

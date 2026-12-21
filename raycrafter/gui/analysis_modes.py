@@ -70,7 +70,7 @@ MODE_SHORTCUTS = {mode: f"Ctrl+{number}" for number, mode in enumerate(Mode, sta
 STAGE_PANES: dict[Mode, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     Mode.RAYS: (("spot", "detector"), ("ray_fan",), ("through_focus", "focal_rays")),
     Mode.FIELD: (
-        ("field_of_view", "footprint_diagram"),
+        ("field_of_view", "footprint_diagram", "alignment_card"),
         ("field_curvature", "distortion"),
         ("quality", "vignetting", "back_aperture"),
     ),

@@ -382,7 +382,7 @@ def compute_footprint_diagram(
     footprints = [each for each in footprints if each.ray_count]
     result = FootprintDiagramResult(
         surface=target,
-        z_mm=_vertex_z_mm(state, target),
+        z_mm=vertex_z_mm(state, target),
         radius_mm=radius_mm,
         rectangle_half_sides_mm=rectangle_half_sides_mm,
         footprints=footprints,
@@ -400,7 +400,7 @@ def _radius_mm(state: OpticalState, target: FootprintSurface) -> float | None:
     return clear_radius_mm(state.elements[target.element_index], target.surface_number)
 
 
-def _vertex_z_mm(state: OpticalState, target: FootprintSurface) -> float:
+def vertex_z_mm(state: OpticalState, target: FootprintSurface) -> float:
     """Where along the axis the surface's vertex is."""
     if target.element_index is None:
         return state.image_z

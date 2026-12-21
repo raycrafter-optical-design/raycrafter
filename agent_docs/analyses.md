@@ -5,7 +5,7 @@
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
-`c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
+`c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
@@ -13,7 +13,7 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_scan_analyses`
-`test_wavefront_map` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -253,6 +253,16 @@ choose, as Zemax's plot, else -1 to 1) and
   plot (`LEGEND_LAYOUTS`) until it clears the summary and the right edge (tested with 1-30 fields,
   one or three wavelengths). Fields are coloured by the design's rule (`c.field_colours`; default
   by wavelength, so one wavelength draws all in one colour, told apart by `FIELD_MARKERS`).
+- `c.alignment_card` (#448, GUI only): `compute_alignment_card(state, plane, rays)` ->
+  `AlignmentCardResult`: the light of every fld on a card at a plane (`card_planes`: IP, EP while
+  separate, every `footprint_surfaces` surface; `default_card_plane` EP else IP), one irradiance
+  picture per wavelength (`CardLight`, brightest pixel 1), the selected fld's D4-sigma diameters
+  and centroid, ring spacing (`ring_spacing_for`: 1-2-5 steps, `MIN_RING_SPACING_MM`). Rays by
+  `field_sweep.trace_to_surface` weighted by `beam_profile`; geometric, no diffraction. Each ray
+  shared bilinearly between 4 pixels, then smoothed by 1.5 ray spacings round each beam only
+  (`_irradiance`): binning whole rays gave a ~10 % moire. Ray budget shared by the flds
+  (`rays_per_field`: `SETTLED_TOTAL_RAYS`, `DRAG_TOTAL_RAYS`). Checks: a 2x relay's 12 mm disc,
+  a Gaussian's D4-sigma = its 1/e^2 diameter, the picture within 2 % of the true Gaussian.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).

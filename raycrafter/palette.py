@@ -21,6 +21,8 @@ HOVER = "#ddc89f"  # a flat button under the pointer
 PRESSED = "#d1b887"  # a flat button that is latched on
 TEXT = "#3b2f22"  # sepia ink
 ON_DARK = "#ffffff"  # lettering over a black picture (the PSF's axis names)
+CARD = "#1f1d1c"  # the alignment card's matte black (#448)
+CARD_PRINT = "#e6e0d4"  # the lines and lettering printed on the alignment card
 TEXT_SECONDARY = "#66553f"  # labels beside controls
 TEXT_MUTED = "#8c7961"  # hints, unselected tabs
 TEXT_DISABLED = "#b3a185"
@@ -236,6 +238,22 @@ def curve_colours(wavelengths_nm: list[float]) -> list[str]:
     return colours
 
 
+def spectral_rgb(wavelength_nm: float) -> tuple[float, float, float]:
+    """The approximate colour of light of this wavelength at full brightness: red, green and
+    blue from 0 to 1, interpolated between ``_SPECTRUM_STOPS``."""
+    stop_wavelengths = [stop_wavelength for stop_wavelength, _rgb in _SPECTRUM_STOPS]
+    red, green, blue = (
+        # np.interp holds the end values beyond either end of the spectrum.
+        float(
+            np.interp(
+                wavelength_nm, stop_wavelengths, [rgb[channel] for _w, rgb in _SPECTRUM_STOPS]
+            )
+        )
+        for channel in range(3)
+    )
+    return red, green, blue
+
+
 def wavelength_colour(wavelength_nm: float) -> str:
     """An approximate colour for light of the given wavelength, as a hex string.
 
@@ -249,12 +267,7 @@ def wavelength_colour(wavelength_nm: float) -> str:
     str
         A colour such as ``"#83cc00"`` (for 555 nm), darkened by BEAM_COLOUR_BRIGHTNESS.
     """
-    stop_wavelengths = [stop_wavelength for stop_wavelength, _rgb in _SPECTRUM_STOPS]
-    channels = []
-    for channel in range(3):  # red, green, blue
-        channel_values = [stop_rgb[channel] for _wavelength, stop_rgb in _SPECTRUM_STOPS]
-        # np.interp holds the end values beyond either end of the spectrum.
-        value = float(np.interp(wavelength_nm, stop_wavelengths, channel_values))
-        channels.append(round(255 * BEAM_COLOUR_BRIGHTNESS * value))
-    red, green, blue = channels
+    red, green, blue = (
+        round(255 * BEAM_COLOUR_BRIGHTNESS * value) for value in spectral_rgb(wavelength_nm)
+    )
     return f"#{red:02x}{green:02x}{blue:02x}"

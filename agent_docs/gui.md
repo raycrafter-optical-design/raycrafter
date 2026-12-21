@@ -432,6 +432,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
   plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
+- `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field
+  stage): a `CurrentFirstComboBox` of `c.alignment_card.card_planes`, the light on a matte black
+  card (`palette.CARD`, print `palette.CARD_PRINT`, no vendor branding) glowing in each
+  wavelength's `palette.spectral_rgb` and whitening where brightest (`glowing_picture`), crosshair,
+  5 rings numbered (`ring_labels`), the unit and "geometric: no diffraction" on the foot line
+  (`note_text`), D4-sigma in the heading (`diameter_text`). Offered for every design (Rob 261220)
+  but one with a tissue phantom, whose light it would not show: hidden (`MW.show_present_tabs`, Rob 261221).
+  Live: in `MW._recompute_and_redraw`'s `live_panels` while in front, with `DRAG_TOTAL_RAYS` while
+  dragging; never faded. Tests `test_alignment_card`.
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprints" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
   every fld, aperture circle, legend over the plot (Rob 261214; `fit_legend`: columns by height,

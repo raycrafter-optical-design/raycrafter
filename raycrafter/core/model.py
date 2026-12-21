@@ -56,6 +56,7 @@ import numpy as np
 
 from raycrafter.core import (
     aberrated_lens_fit,
+    alignment_card,
     all_fields,
     analysis,
     apertures,
@@ -1334,6 +1335,12 @@ class OpticalModel:
         return footprint_diagram.compute_footprint_diagram(
             self.state, element, surface, fields, wavelengths_nm
         )
+
+    def compute_alignment_card(
+        self, plane: str | None = None, rays: int = alignment_card.CARD_RAYS
+    ) -> alignment_card.AlignmentCardResult:
+        """The light on an alignment card held at a plane (``alignment_card``)."""
+        return alignment_card.compute_alignment_card(self.state, plane, rays)
 
     def compute_footprint(
         self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS
