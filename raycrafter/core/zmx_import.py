@@ -16,11 +16,12 @@ built-in medium's numbers, glass that runs to the image, and an object's glass c
 (``_medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
 of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
 (a chamber's wall) it is held by an aperture there, sized to the file's aperture or to pass the
-file's rays; the glass of surface 0 is the source medium (also for an object at infinity, #489). So an image inside a
-model glass, from a flat face or after a lens, is an image in a medium, and the analyses that need
-a focus behind the last element work. Glass that cannot be a medium (a catalogue glass such as
-N-BK7) and runs right up to the image surface is still given a flat back face at the image plane,
-as RayCrafter's image is in air (#178), with a note; elsewhere it is part of a lens, as before.
+file's rays; the glass of surface 0 is the source medium (also for an object at infinity, #489).
+So an image inside a model glass, from a flat face or after a lens, is an image in a medium, and
+the analyses that need a focus behind the last element work. Glass that cannot be a medium (a
+catalogue glass such as N-BK7) and runs right up to the image surface is still given a flat back
+face at the image plane, as RayCrafter's image is in air (#178), with a note; elsewhere it is
+part of a lens, as before.
 
 Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
 ``PlacedMirror`` among the lenses, in path order. ``zmx_unfold`` takes the folds out of the
@@ -277,7 +278,15 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             {mirror.surface_number: mirror for mirror in curved_mirrors},
             lens_toroids,
         )
-        source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes, catalogues)
+        first_front = grouping.first_element()
+        source_medium = _source_medium(
+            optic,
+            surface_extras[0],
+            file_numbers,
+            notes,
+            catalogues,
+            None if first_front is None else first_front[1],
+        )
         shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
         surface_z = surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
@@ -867,39 +876,83 @@ def _lenses_from_surfaces(
 def _source_medium(
     optic: Optic,
     extras: SurfaceExtras,
-    file_number: int,
+    file_numbers: list[int],
     notes: list[str],
     catalogues: tuple[str, ...] = (),
+    first_element_surface: int | None = None,
 ) -> str:
     """The medium the object is in: the glass of surface 0, if RayCrafter can hold it as one.
 
     An object at infinity in a medium gives beams that start in it: Zemax's field angles are
     angles in object space, in its medium, as a RayCrafter beam's angle is in the source medium
-    (#489). An object at infinity in a catalogue glass, which cannot fill a gap, is put in air
-    with a note.
+    (#489). That needs the medium to reach the first lens or curved mirror
+    (``first_element_surface``): RayCrafter leaves out a flat face in front of it, so the beams
+    could not cross one out of the medium. Where it does not, or the glass is one RayCrafter
+    cannot hold as a medium or cannot find, the beams start in air, with a note, as before #489.
 
     Raises
     ------
     ZmxImportError
         If a finite object is in a glass that cannot be a medium (a catalogue glass).
     """
-    object_surface = optic.surfaces.surfaces[0]
-    glass = material_name(object_surface, extras, file_number, [], catalogues)
+    surfaces = optic.surfaces.surfaces
+    object_surface = surfaces[0]
+    if not has_finite_object(optic):
+        return _medium_at_infinity(
+            optic, extras, file_numbers, notes, catalogues, first_element_surface
+        )
+    glass = material_name(object_surface, extras, file_numbers[0], [], catalogues)
     if glass == AIR:
         return AIR
     medium = medium_for_glass(glass)
-    if medium is None and not has_finite_object(optic):
-        notes.append(
-            f"The object (surface 0) is at infinity in a glass ({glass}) that RayCrafter cannot "
-            "hold as a medium. RayCrafter put it in air: the angles of its beams are angles in air."
-        )
-        return AIR
     if medium is None:
         raise ZmxImportError(
             f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium (only "
             "a model glass, or water, can fill a gap)."
         )
-    _note_medium(notes, file_number, medium)
+    _note_medium(notes, file_numbers[0], medium)
+    return medium
+
+
+def _medium_at_infinity(
+    optic: Optic,
+    extras: SurfaceExtras,
+    file_numbers: list[int],
+    notes: list[str],
+    catalogues: tuple[str, ...],
+    first_element_surface: int | None,
+) -> str:
+    """The source medium for an object at infinity (``_source_medium``)."""
+    surfaces = optic.surfaces.surfaces
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+
+    def index_behind(number: int) -> float:
+        return float(np.asarray(surfaces[number].material_post.n(wavelength_um)).ravel()[0])
+
+    object_index = index_behind(0)
+    if abs(object_index - 1.0) <= 1e-6:
+        return AIR
+    in_air = "RayCrafter put it in air: the angles of its beams are angles in air."
+    try:
+        glass = material_name(surfaces[0], extras, file_numbers[0], [], catalogues)
+    except ZmxImportError:
+        glass = None
+    medium = None if glass is None else medium_for_glass(glass)
+    if medium is None:
+        notes.append(
+            "The object (surface 0) is at infinity in a glass that RayCrafter cannot hold as a "
+            f"medium. {in_air}"
+        )
+        return AIR
+    last_in_front = first_element_surface if first_element_surface is not None else 1
+    for number in range(1, last_in_front):
+        if abs(index_behind(number) - object_index) > 1e-9:
+            notes.append(
+                f"The object (surface 0) is at infinity in {medium_name_in_text(medium)}, which "
+                f"ends at surface {file_numbers[number]}, in front of the first element. {in_air}"
+            )
+            return AIR
+    _note_medium(notes, file_numbers[0], medium)
     return medium
 
 

@@ -600,6 +600,44 @@ def test_an_object_at_infinity_in_a_catalogue_glass_is_put_in_air(tmp_path):
     assert any("put it in air" in note for note in imported.notes)
 
 
+def _object_in(tmp_path: Path, object_glass: str, *surfaces: str) -> str:
+    """A file whose object, at infinity, is in ``object_glass`` (a GLAS line's words)."""
+    path = write_zmx(tmp_path, *surfaces)
+    text = Path(path).read_text().replace("SURF 1\n", f"  GLAS {object_glass}\nSURF 1\n", 1)
+    Path(path).write_text(text)
+    return path
+
+
+def test_beams_from_infinity_in_a_medium_that_ends_before_the_lens_start_in_air(tmp_path):
+    """A flat face out of the medium in front of the first lens is left out, so the beams
+    cannot start in the medium: they start in air, with a note, as before #489 (its review)."""
+    wall_out = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n"
+    loaded = load(
+        _object_in(tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0", wall_out, LENS_FRONT, LENS_BACK_AIR)
+    )
+
+    assert loaded.state.source_medium == AIR
+    assert any("which ends at surface 1, in front of the first element" in n for n in loaded.notes)
+
+
+@pytest.mark.parametrize(
+    "object_glass", ["S-BSL7 0 0 1.5 64 0 0 0 0 0 0", "___BLANK 1 0 1.4 0 0 0 0 0 0 0"]
+)
+def test_beams_from_infinity_in_a_glass_raycrafter_cannot_read_still_load_in_air(
+    object_glass, tmp_path
+):
+    """A glass on surface 0 that the file's catalogues lack, or a model glass with no Abbe
+    number, loads in air with a note, as before #489 (its review)."""
+    path = _object_in(tmp_path, object_glass, LENS_FRONT, LENS_BACK_AIR)
+    text = Path(path).read_text().replace("GCAT SCHOTT MISC INFRARED", "GCAT SCHOTT")
+    Path(path).write_text(text)
+
+    loaded = load(path)
+
+    assert loaded.state.source_medium == AIR
+    assert any("put it in air" in note for note in loaded.notes)
+
+
 def test_a_diamond_window_and_a_custom_medium_come_back_by_name(tmp_path):
     """Diamond is written as a model glass; it must come back as diamond, not a custom glass."""
     model = OpticalModel(empty=True)
