@@ -194,3 +194,13 @@ def test_plus_and_minus_add_and_remove_the_guides_wavelengths(application, monke
     listed.item(0).setSelected(True)
     assert not editor.remove_button.isEnabled()  # one always remains
     window.close()
+
+
+def test_the_offset_label_is_not_drawn_over_the_guides_row(application):
+    """The offset row's own label was shown again on a guide, on top of "Core ⌀ (mm)"."""
+    window, editor = editor_of_a_new_window(application)
+    choose_light(window, GUIDE_LIGHT)
+    settle(window, application)
+    offset_label = editor.form.labelForField(editor.paired_rows["offset"])
+    assert not offset_label.isVisibleTo(editor)
+    window.close()

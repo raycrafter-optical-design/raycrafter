@@ -1000,6 +1000,9 @@ class FieldEditor(QWidget):
         widget would be dropped from the form's sizes.) Without scanners it is as ``fill_form``
         left it."""
         scanning = scanners.has_scanners(self.model.state)
+        # A light with no offset (a light guide, object points) has the whole row hidden: its
+        # label must not be shown again here, or it lands on top of the next row's.
+        row_shown = "offset_mm" in shown_attributes
         row = self.paired_rows["offset"]
         form_label = self.form.labelForField(row)
         assert isinstance(form_label, QLabel)
@@ -1013,7 +1016,7 @@ class FieldEditor(QWidget):
             policy = widget.sizePolicy()
             policy.setRetainSizeWhenHidden(True)  # harmless while it is shown
             widget.setSizePolicy(policy)
-            widget.setVisible(not scanning)
+            widget.setVisible(row_shown and not scanning)
         self.form.invalidate()  # or it would keep the sizes it worked out before
 
     def show_guide(self) -> None:
