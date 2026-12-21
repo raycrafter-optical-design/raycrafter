@@ -501,7 +501,7 @@ def test_the_scanner_page_names_the_direction_the_light_goes(application):
     window = window_with_the_scanner_tool(application, "QS7X-AG")
     settings = window.context_bar.scanner_settings
     box = settings.rotation_box
-    assert [box.itemText(row) for row in range(box.count())] == ["+x", "+y", "-x", "-y"]
-    assert [box.itemData(row) for row in range(box.count())] == [0.0, 90.0, 180.0, 270.0]
+    assert [box.itemText(row) for row in range(box.count())] == ["+y", "-y", "+x", "-x"]
+    assert [box.itemData(row) for row in range(box.count())] == [90.0, 270.0, 0.0, 180.0]
     assert "Light to" in [label.text() for label in settings.findChildren(QLabel)]
     window.close()

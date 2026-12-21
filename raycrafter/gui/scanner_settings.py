@@ -14,8 +14,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QLabel, QWidget
 
-from raycrafter.core.plot_geometry import mirror_turn_text
-from raycrafter.core.scanner_parts import ROTATIONS_DEG
+from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.core.state import MirrorScan, ScanPattern
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, page_row
 from raycrafter.gui.scan_settings import PatternBox, QuickScanBoxes
@@ -56,7 +55,8 @@ class ScannerSettings(QWidget):
         layout.addWidget(self.part_label)
 
         self.rotation_box = drop_down(ROTATION_BOX_WIDTH_PX)
-        for rotation_deg in ROTATIONS_DEG:
+        # The order the fold mirrors use: +y, -y, +x, -x (not interleaving x and y).
+        for rotation_deg, _name in TURN_DIRECTIONS:
             self.rotation_box.addItem(mirror_turn_text(rotation_deg), rotation_deg)
         self.rotation_box.setToolTip("Direction the light goes after the scanner")
         self.rotation_box.activated.connect(
