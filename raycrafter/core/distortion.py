@@ -63,6 +63,7 @@ from raycrafter.core.cylinders import cylinder_reason, has_cylinders
 from raycrafter.core.fields import (
     field_height_mm,
     largest_field_angle_deg,
+    pivoted,
     source_to_lens_mm,
 )
 from raycrafter.core.light_guide import light_guide_reason
@@ -222,7 +223,8 @@ def compute_distortion(
     """Image a square grid of object points, or of beam angles, and measure its distortion.
 
     The selected field gives the wavelength, the NA used for centroids, and for beams the
-    width and offset (so they pivot where they cross the source plane, or at a filled stop).
+    width and pivot: they pivot where the selected beam does (``BeamField.pivot_z_mm``, #490),
+    else where they cross the source plane, or at a filled stop.
     All the points are traced together, one ray each for chief rays and a spot's worth each
     for centroids.
 
@@ -324,7 +326,8 @@ def _beam_distortion(
         u_direction, v_direction = (0.0, 1.0), (1.0, 0.0)  # u is the angle in y, v in x
 
         def beam_at(u: float, v: float) -> AnyField:
-            return replace(selected, angle_deg=u, angle_x_deg=v)
+            # Each angle gets the offset that keeps the selected beam's pivot (#490).
+            return pivoted(state, replace(selected, angle_deg=u, angle_x_deg=v))
 
     else:
         max_angle_deg = scan_grid.max_angles_deg[0]
