@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- The example "Parabolic scan engine (catalogue parts)" ends in a scan lens (an Edmund 49390 achromat) with its focal point on the second galvo, and the image at its focus.
 - Catalogue scanners on the bench (#451): the Scanner tool (S) opens a drawer of 34 real scanners, Thorlabs and ScannerMAX galvos, close-coupled pairs and CRS resonant scanners, placed with their measured mirror outlines, pivot depths and angle caps. A pair is one locked assembly ("<part> fast" and "<part> slow"). The scanner page turns it (the light's direction after it) and sets its scan; the bench warns when the beam is wider than a scanner passes at its scan range, also behind a lens or curved mirror (#485). With a scanner on the bench the light is beams of one wavelength.
 - Building a scan relay by hand (#495): an off-axis parabola's "Collimates" box is now a "Flip orientation" button, and View > Focus guides draws dotted rays from each off-axis parabola's true focus, so it shows which side of an OAP holds the focus. The bench warns when a scanner scans in the plane that the off-axis parabolas behind it fold in, where a parabolic scan engine does not correct the scan.
 - The bench list and the 3D view are no longer separate windows (#499): the Bench and 3D buttons beside Summary, Rays, Field and Wavefront (or the View menu) show them in place of the two right-hand plots; click again for the plots.

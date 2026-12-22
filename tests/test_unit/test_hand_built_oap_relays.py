@@ -16,7 +16,7 @@ The benches here are made only through the model's public editing calls (``hand_
   (``test_a_real_galvo_barely_moves_the_chief_rays``) and the PSE is as good as with plain
   mirrors. Putting the pivot rather than the face on the focus is *worse*
   (``test_the_face_not_the_pivot_belongs_on_the_focus``).
-- The example ``parabolic_scan_engine_catalogue`` is the PSE of this kind.
+- The example ``parabolic_scan_engine_catalogue`` is the PSE of this kind, with a scan lens.
 
 The light is the paper's (``test_parabolic_scan_engine_paper``): 5 mm beams at 790 nm, 40 mm in
 front of the first scanner, a 25-point grid of +/-10 degrees optical (5 angles each), and a 20 mm
@@ -25,15 +25,16 @@ back aperture 15 mm behind the second scanner.
 
 from __future__ import annotations
 
+import copy
 import math
 
 import numpy as np
 import pytest
 
-from raycrafter.core import examples
+from raycrafter.core import examples, key_planes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
-from raycrafter.core.state import OpticalState, PlacedMirror
+from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.wavefront import trace_wavefronts
 from tests.test_unit.test_parabolic_scan_engine_paper import (
     DIFFRACTION_LIMIT_WAVES,
@@ -209,12 +210,14 @@ def test_real_galvos_in_the_z_walk_as_plain_mirrors_do():
 # ------------------------------------------------------------------------ the example
 
 
-def test_the_catalogue_example_is_the_hand_built_pse_with_real_galvos():
+def test_the_catalogue_example_is_the_hand_built_pse_with_real_galvos_and_a_scan_lens():
     """``parabolic_scan_engine_catalogue``: the same four parts as the hand-built PSE with
-    galvos, at the same places and turns (its parts named), the paper's light and scan, a back
-    aperture, 25 scan points each 0.0069 waves, nothing cut."""
+    galvos, at the same places and turns (its parts named), the paper's light and scan; then a
+    scan lens (Edmund 49390, flipped, as Rob placed it, 261222) with its front focal point on
+    the second galvo, the back aperture, and the image plane at its focus. The second galvo
+    sends the light to -y (Rob, 261222)."""
     state = examples.parabolic_scan_engine_catalogue()
-    by_hand = hand_built(*PSE, galvos=True)
+    by_hand = hand_built(*PSE, galvos=True, scanner_turns_deg=(0.0, 270.0))  # Rob, 261222
     mirrors = [e for e in state.elements if isinstance(e, PlacedMirror)]
     expected = [e for e in by_hand.elements if isinstance(e, PlacedMirror)]
     for mine, theirs in zip(mirrors, expected):
@@ -225,16 +228,31 @@ def test_the_catalogue_example_is_the_hand_built_pse_with_real_galvos():
         assert mine.scan == theirs.scan
     assert [m.label for m in mirrors] == ["QS7X-AG", "", "", "QS7Y-AG"]
     assert [m.oap_part.part_number for m in mirrors[1:3]] == [PART, PART]
-    assert sum(1 for e in state.elements if getattr(e, "is_back_aperture", False)) == 1
     assert [light.scan_angles_deg for light in state.fields] == [
         light.scan_angles_deg for light in by_hand.fields
     ]
     assert {(light.diameter_mm, light.wavelength_nm) for light in state.fields} == {(5.0, 790.0)}
     assert state.source_z == pytest.approx(FIRST_SCANNER_Z_MM - 40.0)
-    rms, cut = wavefronts(state)
+    assert arriving_miss_mm(state).max() < 0.005
+
+    lens = state.elements[-1]
+    assert isinstance(lens, PlacedLens)
+    assert (lens.part_number, lens.vendor, lens.flipped) == ("49390", "Edmund Optics", True)
+    assert [e for e in state.elements if getattr(e, "is_back_aperture", False)] == [lens]
+    front, rear = key_planes.focal_planes(state, (len(state.elements) - 1,))
+    assert front.z_mm == pytest.approx(mirrors[-1].z)
+    assert state.image_z == pytest.approx(rear.z_mm, abs=0.1)  # traced focus, near F′
+    rms, _cut = wavefronts(state)
+    assert rms[12] < 0.01  # on axis
+    assert max(rms) == pytest.approx(0.906, abs=0.01)  # the scan's corners, the lens's field
+
+    # The relay alone, to just behind the second galvo, is as the hand-built one.
+    relay = copy.deepcopy(state)
+    relay.elements = relay.elements[:4]
+    relay.image_z = relay.elements[-1].z + 15.0
+    rms, cut = wavefronts(relay)
     assert not any(cut)
     assert rms == pytest.approx([0.00694] * 25, abs=1e-4)
-    assert arriving_miss_mm(state).max() < 0.005
     assert examples.EXAMPLES["Parabolic scan engine (catalogue parts)"] is (
         examples.parabolic_scan_engine_catalogue
     )

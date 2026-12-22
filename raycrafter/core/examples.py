@@ -42,7 +42,7 @@ from raycrafter.core.state import (
     PlacedLens,
     ScanPattern,
 )
-from raycrafter.lenscatalog import off_axis_parabolas, thorlabs
+from raycrafter.lenscatalog import off_axis_parabolas, vendors
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 OBJECT_Z_MM = 20.0  # where an example's object sits, leaving room in front of it
@@ -331,6 +331,10 @@ PSE_SCAN_DEG = 10.0  # optical, each way: the mirrors turn 5 degrees
 PSE_SCAN_ANGLE_COUNT = 5
 PSE_BACK_APERTURE_MM = 20.0
 PSE_BACK_APERTURE_GAP_MM = 15.0  # behind the second scanner
+# The catalogue PSE's scan lens: Edmund 49390, f 100 mm, 50 mm across, its flatter face to the
+# scanner (flipped), as Rob placed it (261222): 0.91 waves rms at the scan's corners against 1.08
+# the other way round, 0.005 against 0.010 on axis.
+PSE_SCAN_LENS = "49390"
 
 
 def parabolic_scan_engine() -> OpticalState:
@@ -356,10 +360,14 @@ def parabolic_scan_engine() -> OpticalState:
 
 def parabolic_scan_engine_catalogue() -> OpticalState:
     """The parabolic scan engine of ``parabolic_scan_engine`` with a QS7X-AG and a QS7Y-AG
-    galvo in place of the plain scanning mirrors, as a user would build it from catalogue parts.
+    galvo in place of the plain scanning mirrors and a scan lens behind them, as a user would
+    build it from catalogue parts.
 
-    The light, the scan (10 degrees optical each way, 5 angles, the grid of 25 points) and the
-    back aperture are those of ``parabolic_scan_engine``. The galvos are real parts: their
+    The light and the scan (10 degrees optical each way, 5 angles, the grid of 25 points) are
+    those of ``parabolic_scan_engine``; the second galvo sends the light on to -y, back the way
+    OAP 2 turned it, not +y. In place of its aperture, a scan lens (Edmund 49390, an
+    achromat of f 100 mm, flipped) has its front focal point on the second galvo and is the back
+    aperture; the image plane is at its focus. The galvos are real parts: their
     mirrors turn about an axis 0.5 mm behind the face. Each face is where the plain mirror
     is, on its parabola's parent focus: the beam meets the face where the axis through the
     pivot does, so the pivot's depth moves the chief rays by under 5 um over the whole scan
@@ -383,7 +391,8 @@ def _parabolic_scan_engine(galvos: bool) -> OpticalState:
         (0, 0.0, first_scanner_z),  # scans across the OAPs' plane
         (None, 90.0, first_scanner_z + rfl_mm),  # OAP 1: turns the light up, collimates
         (None, 270.0, first_scanner_z + 3.0 * rfl_mm),  # OAP 2: the other way (a U), focuses
-        (1, 90.0, first_scanner_z + 4.0 * rfl_mm),  # scans in the plane
+        # Scans in the plane; the catalogue PSE sends its light on to -y (Rob, 261222).
+        (1, 270.0 if galvos else 90.0, first_scanner_z + 4.0 * rfl_mm),
     ):
         if scanner_number is None:
             mirror = oap_parts.make_catalogue_mirror(
@@ -407,6 +416,14 @@ def _parabolic_scan_engine(galvos: bool) -> OpticalState:
     # Placing a galvo made the beam as wide as it is rated for; the paper's is 5 mm.
     all_fields.set_all_fields(state, "diameter_mm", PSE_BEAM_DIAMETER_MM)
     state.source_z = first_scanner_z - 40.0
+    if galvos:
+        _put_lens_on_plane(
+            state, PSE_SCAN_LENS, "its F", f"the {PSE_GALVOS[1]}", True, "Edmund Optics"
+        )
+        set_back_aperture(state, len(state.elements) - 1)
+        state.image_z = state.elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM
+        state.image_z = focusing.autofocus(state)
+        return state
     aperture_z = state.elements[-1].z + PSE_BACK_APERTURE_GAP_MM
     state.elements.append(apertures.make_aperture(aperture_z, PSE_BACK_APERTURE_MM))
     set_back_aperture(state, len(state.elements) - 1)
@@ -456,10 +473,11 @@ def _put_lens_on_plane(
     anchor_name: str,
     plane_label_start: str,
     flipped: bool = False,
+    vendor: str = "Thorlabs",
 ) -> None:
     """Put a catalogue lens on the bench with its focal point on a key plane. ``flipped``
     turns it round (before the planes are looked up: its focal points move a little)."""
-    lens = _catalogue_lens(part_number, flipped)
+    lens = _catalogue_lens(part_number, flipped, vendor)
     lens.z = _front_z_with(state, lens, anchor_name, plane_label_start)
     placement.insert_elements(state, [lens])
 
@@ -529,9 +547,11 @@ def relay_4f_galvos_catalogue() -> OpticalState:
     return state
 
 
-def _catalogue_lens(part_number: str, flipped: bool = False) -> PlacedLens:
+def _catalogue_lens(
+    part_number: str, flipped: bool = False, vendor: str = "Thorlabs"
+) -> PlacedLens:
     """A catalogue lens at FIRST_LENS_Z_MM, turned round if ``flipped``."""
-    lens = make_lens(thorlabs.load_lenses()[part_number], FIRST_LENS_Z_MM)
+    lens = make_lens(vendors.load_catalog().find(part_number, vendor), FIRST_LENS_Z_MM)
     if flipped:
         bench = OpticalState(elements=[lens])
         assemblies.flip_lens(bench, 0)
