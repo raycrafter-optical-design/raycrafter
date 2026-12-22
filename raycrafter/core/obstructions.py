@@ -169,14 +169,6 @@ def has_spider_vanes(state: OpticalState) -> bool:
     )
 
 
-# Why the image simulation, which traces one radius of the scene and turns it round the axis,
-# refuses an obstruction that is not the same all round it.
-IMAGE_SIMULATION_REASON = (
-    "An obstruction with vanes, off the axis or not round is not the same all round the axis, "
-    "and a picture is made from one radius of the scene turned round it: not yet with one"
-)
-
-
 def is_round_about_axis(obstruction: PlacedObstruction) -> bool:
     """True if the obstruction is the same all round the axis: a centred disc with no vanes (or
     one that blocks nothing)."""
@@ -190,16 +182,15 @@ def is_round_about_axis(obstruction: PlacedObstruction) -> bool:
     )
 
 
-def image_simulation_reason(state: OpticalState) -> str:
-    """``IMAGE_SIMULATION_REASON`` if an obstruction on the bench is not the same all round the
-    axis (``is_round_about_axis``), else ""."""
-    if all(
+def all_round_about_axis(state: OpticalState) -> bool:
+    """True if every obstruction on the bench is the same all round the axis
+    (``is_round_about_axis``), so that the design is rotationally symmetric for all that they
+    block: the image simulation then needs no ``image_shadows``."""
+    return all(
         is_round_about_axis(element)
         for element in state.elements
         if isinstance(element, PlacedObstruction)
-    ):
-        return ""
-    return IMAGE_SIMULATION_REASON
+    )
 
 
 # ------------------------------------------------------------------------------- geometry
