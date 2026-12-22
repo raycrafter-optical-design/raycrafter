@@ -1112,7 +1112,10 @@ class DesignTools(
             new_indices = self.model.insert_instrument(
                 part.instrument, new_elements, assembly_name=part.name
             )
-        return {**self.get_design(), "new_element_indices": new_indices}
+        placed = {**self.get_design(), "new_element_indices": new_indices}
+        if part.note:  # e.g. saved from an instrument RayCrafter no longer has (#453)
+            placed["notes"] = [part.note]
+        return placed
 
     # ------------------------------------------------------------------ editing fields, image
 

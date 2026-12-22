@@ -468,8 +468,10 @@ class ToolActions:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             self._restore_mirror_settings()
             return
-        # A run of small steps (arrow presses) in one box is one undo step.
-        self.window.request_update(undo_merge_key=("mirror", index, *settings))
+        # A run of small steps (arrow presses) in one box is one undo step; each flip of an
+        # off-axis parabola is one of its own (two merged would undo to the state shown).
+        merge_key = None if "collimates" in settings else ("mirror", index, *settings)
+        self.window.request_update(undo_merge_key=merge_key)
 
     def on_scan_pattern_changed(self, pattern: str) -> None:
         """The pattern drop-down chose another pattern for two or more scanners (#375)."""

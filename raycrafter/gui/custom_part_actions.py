@@ -120,6 +120,8 @@ class CustomPartActions:
             return
         part = parts[name]
         self.tools._replace_placement(part.elements_at(0.0), name, part.instrument)
+        if part.note:  # e.g. saved from an instrument RayCrafter no longer has (#453)
+            self.window.statusBar().showMessage(part.note, STATUS_MESSAGE_MS)
 
     def rename_part(self, name: str) -> None:
         """Ask for a new name for a saved part, and rename it."""

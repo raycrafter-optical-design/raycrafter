@@ -148,3 +148,17 @@ def test_delete_in_the_docked_bench_list_deletes_its_selection(application):
     application.processEvents()
     assert len(window.model.state.fields) == 1
     window.close()
+
+
+def test_the_bench_list_comes_back_after_the_plots(application):
+    # Bench, then the plots, then Bench again: the list was left hidden, a blank area.
+    window = shown_window(application)
+
+    window.docked.show_view(DockedView.BENCH)
+    window.docked.show_view(DockedView.PLOTS)
+    window.docked.show_view(DockedView.BENCH)
+    application.processEvents()
+
+    assert window.docked.area.isVisible()
+    assert window.docked.bench_viewer.isVisible()
+    window.close()

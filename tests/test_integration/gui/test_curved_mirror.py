@@ -178,3 +178,22 @@ def test_the_menu_of_a_curved_mirror_offers_the_stop_but_never_the_back_aperture
     texts = [action.text() for action in window.build_element_menu(1).actions()]
     assert "Aperture stop" in texts and "Back aperture" not in texts
     window.close()
+
+
+def test_each_flip_of_an_off_axis_parabola_is_its_own_undo_step(application):
+    # Two flips merged into one step undid to the state already shown (review, 261222).
+    window = window_with_a_placed_oap(application)
+    settings = window.context_bar.mirror_settings
+    window.model.clear_undo_history()
+    window.recompute_and_redraw()
+    first = window.model.state.elements[1].collimates
+    for _ in range(2):
+        settings.flip_button.click()
+        window.recompute_and_redraw()
+    assert window.model.state.elements[1].collimates == first
+
+    window.undo()
+    window.recompute_and_redraw()
+
+    assert window.model.state.elements[1].collimates != first
+    window.close()

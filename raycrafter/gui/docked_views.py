@@ -185,7 +185,11 @@ class DockedViews(QObject):
             self.bench_viewer.hide()  # its hideEvent takes the highlight off the side view
         self.shown = view
         if view is not DockedView.PLOTS:
-            self.area.setCurrentWidget(self._view_widget(view))
+            widget = self._view_widget(view)
+            self.area.setCurrentWidget(widget)
+            # Shown again by hand: hidden above when it was left, and already the stack's
+            # current widget if nothing else was shown since, it would stay hidden.
+            widget.show()
         self.arrange()
         self._show_choice()
         analysis_modes.window_settings().setValue(SHOWN_KEY, view.value)

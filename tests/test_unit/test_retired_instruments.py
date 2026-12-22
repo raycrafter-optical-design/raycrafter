@@ -61,3 +61,21 @@ def test_a_project_with_an_unknown_kind_is_still_refused(tmp_path):
     path.write_text(text)
     with pytest.raises(Exception, match="no instrument kind"):
         OpticalModel(empty=True).load_project(path)
+
+
+def test_placing_a_part_saved_from_a_retired_instrument_says_why_it_is_plain(tmp_path):
+    # The note was set on the part but shown nowhere (review, 261222).
+    import shutil
+
+    from raycrafter.control.tools import DesignTools
+
+    shutil.copy(DATA / "scanner_relay.raycrafter-part", tmp_path)
+    model = OpticalModel(empty=True)
+    model.parts_folder = tmp_path
+    name = model.user_parts()[0].name
+
+    placed = DesignTools(model).insert_user_part(name, 50.0)
+
+    assert placed["new_element_indices"]
+    assert placed["notes"] == [model.user_part(name).note]
+    assert "no longer has" in placed["notes"][0]
