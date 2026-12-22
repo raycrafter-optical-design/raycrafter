@@ -139,11 +139,136 @@ def test_a_narrower_neighbour_is_kept_clear_of_the_face_beyond_its_rim():
     assert rim_reach_mm(plate, neighbour.semi_aperture) == pytest.approx(reach_mm)
 
 
-def test_a_rectangular_plate_is_not_tilted_yet():
-    model = plate_bench()
-    model.state.elements[0].rectangle_mm = (30.0, 10.0)
-    with pytest.raises(ValueError, match="round plate"):
-        set_plate_tilt(model.state, 0, 10.0, 0.0)
+# ------------------------------------------------------------------- rectangular plates (#438)
+
+
+def rectangle_bench(width_mm, height_mm, rotation_deg=0.0, neighbour_gap_mm=None):
+    """``plate_bench`` with the first plate made a rectangle."""
+    model = plate_bench(neighbour_gap_mm)
+    plate = model.state.elements[0]
+    plate.rectangle_mm = (width_mm, height_mm)
+    plate.semi_aperture = height_mm / 2
+    plate.rotation_deg = rotation_deg
+    return model
+
+
+def turned_corners(width_mm, height_mm, rotation_deg, tilt_x_deg, tilt_y_deg):
+    """The plate's eight corners about its centre, turned by explicit matrices: (8, 3)."""
+    a, b, r = (math.radians(value) for value in (tilt_x_deg, tilt_y_deg, rotation_deg))
+    about_x = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
+    about_y = np.array([[math.cos(b), 0, math.sin(b)], [0, 1, 0], [-math.sin(b), 0, math.cos(b)]])
+    about_z = np.array([[math.cos(r), -math.sin(r), 0], [math.sin(r), math.cos(r), 0], [0, 0, 1]])
+    corners = np.array(
+        [
+            [x, y, z]
+            for x in (-width_mm / 2, width_mm / 2)
+            for y in (-height_mm / 2, height_mm / 2)
+            for z in (-THICKNESS_MM / 2, THICKNESS_MM / 2)
+        ]
+    )
+    return corners @ (about_y @ about_x @ about_z).T
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 30.0, 90.0])
+@pytest.mark.parametrize("tilt", [(30.0, 0.0), (0.0, 30.0), (0.0, -30.0)])
+def test_a_rectangles_rim_reaches_as_far_as_its_furthest_corner(rotation_deg, tilt):
+    plate = tilted(rectangle_bench(30.0, 10.0, rotation_deg), *tilt)
+    corners = turned_corners(30.0, 10.0, rotation_deg, *tilt)
+    assert rim_reach_mm(plate) == pytest.approx(corners[:, 2].max() - THICKNESS_MM / 2)
+
+
+def test_a_wide_rectangle_is_kept_clear_by_its_width_as_far_as_its_neighbour_goes():
+    """40 x 4 mm, tilted about y: the reach towards a 25 mm round neighbour is that of the
+    face 12.5 mm from the axis, not of 2 mm (half the height)."""
+    model = rectangle_bench(40.0, 4.0, neighbour_gap_mm=20.0)
+    plate = tilted(model, 0.0, 30.0)
+    angle, half = math.radians(30.0), THICKNESS_MM / 2
+    along_face = (DIAMETER_MM / 2 + half * math.sin(angle)) / math.cos(angle)
+    reach = along_face * math.sin(angle) - half * (1.0 - math.cos(angle))
+    assert gaps.closest_sag_difference_mm(*model.state.elements) == pytest.approx(-reach)
+    assert plate.tilt_y_deg == 30.0
+
+    cramped = rectangle_bench(40.0, 4.0, neighbour_gap_mm=3.0)
+    with pytest.raises(ValueError, match="no room"):
+        set_plate_tilt(cramped.state, 0, 0.0, 30.0)
+    set_plate_tilt(cramped.state, 0, 30.0, 0.0)  # across its height there is room
+
+
+def test_a_rectangular_neighbour_bounds_the_reach_by_its_extent_along_the_tilt():
+    model = plate_bench(neighbour_gap_mm=20.0)
+    neighbour = model.state.elements[1]
+    neighbour.rectangle_mm, neighbour.semi_aperture = (20.0, 6.0), 3.0
+    plate = tilted(model, 0.0, 30.0)  # across the neighbour's width: 10 mm either side
+    assert gaps.closest_sag_difference_mm(plate, neighbour) == pytest.approx(
+        -rim_reach_mm(plate, 10.0)
+    )
+    set_plate_tilt(model.state, 0, 30.0, 0.0)  # across its height: 3 mm
+    assert gaps.closest_sag_difference_mm(plate, neighbour) == pytest.approx(
+        -rim_reach_mm(plate, 3.0)
+    )
+
+
+def test_turning_a_tilted_rectangle_is_refused_where_its_corners_would_reach_a_neighbour():
+    model = rectangle_bench(40.0, 4.0, neighbour_gap_mm=3.0)
+    set_plate_tilt(model.state, 0, 30.0, 0.0)
+    with pytest.raises(ValueError, match="no room"):
+        model.set_lens_rotation(0, 90.0)
+    assert model.state.elements[0].rotation_deg == 0.0
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 30.0, 90.0])
+def test_a_rectangle_tilted_about_x_is_drawn_as_its_cut_through_the_centre(rotation_deg):
+    plate = tilted(rectangle_bench(30.0, 10.0, rotation_deg), 30.0, 0.0)
+    z_values, y_values = lens_outline(plate).bodies[0]
+    # Where x = 0 leaves the turned rectangle: its long sides (0 deg: top), or its short ones
+    half = {0.0: 5.0, 30.0: 5.0 / math.cos(math.radians(30.0)), 90.0: 15.0}[rotation_deg]
+    angle = math.radians(30.0)
+    assert y_values.max() == pytest.approx(
+        half * math.cos(angle) + THICKNESS_MM / 2 * math.sin(angle)
+    )
+    assert z_values.max() - (PLATE_Z + THICKNESS_MM / 2) == pytest.approx(
+        half * math.sin(angle) + THICKNESS_MM / 2 * math.cos(angle)
+    )
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 30.0, 90.0])
+def test_a_rectangle_tilted_about_y_has_its_turned_outline_split_at_the_views_plane(rotation_deg):
+    plate = tilted(rectangle_bench(30.0, 10.0, rotation_deg), 0.0, 30.0)
+    section = plate_section(plate)
+    corners = turned_corners(30.0, 10.0, rotation_deg, 0.0, 30.0)
+    centre_z = PLATE_Z + THICKNESS_MM / 2
+    front, back = corners[::2], corners[1::2]
+    for face, near, far in zip((front, back), section.near_rims, section.far_rims):
+        for (z, y), wanted in ((near, face[:, 0] < 0), (far, face[:, 0] > 0)):
+            # The half holds that side's corners, and runs from x = 0 to x = 0: on the face,
+            # z = (face's z - x sin) ..., so at x = 0 it is at the face's depth / cos 30
+            for corner in face[wanted]:
+                assert np.min(np.hypot(z - centre_z - corner[2], y - corner[1])) < 1e-9
+            for corner in face[~wanted]:
+                assert np.min(np.hypot(z - centre_z - corner[2], y - corner[1])) > 1e-3
+            cut_z = np.sign(np.mean(face[:, 2])) * THICKNESS_MM / 2 / math.cos(math.radians(30.0))
+            for end in (0, -1):
+                assert z[end] - centre_z == pytest.approx(cut_z)
+
+
+def test_a_round_plates_far_rim_is_the_half_away_from_the_viewer():
+    plate = tilted(plate_bench(), 0.0, 30.0)
+    section = plate_section(plate)
+    centre_z = PLATE_Z + THICKNESS_MM / 2
+    # Turned about y, x > 0 (away from the viewer) goes towards -z
+    for z, _ in section.far_rims:
+        assert z.mean() < centre_z - 1.0
+    for z, _ in section.near_rims:
+        assert z.mean() > centre_z + 1.0
+
+
+@pytest.mark.parametrize("rotation_deg", [30.0, 90.0])
+def test_the_3d_scene_turns_a_rectangle_once(rotation_deg):
+    plate = tilted(rectangle_bench(30.0, 10.0, rotation_deg), 0.0, 30.0)
+    vertices = np.concatenate([mesh.vertices for mesh in scene.lens_object(plate).meshes])
+    vertices = vertices - [0.0, 0.0, PLATE_Z + THICKNESS_MM / 2]
+    for corner in turned_corners(30.0, 10.0, rotation_deg, 0.0, 30.0):
+        assert np.min(np.linalg.norm(vertices - corner, axis=1)) < 1e-9
 
 
 def test_a_window_keeps_its_tilt_when_its_settings_change():

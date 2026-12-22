@@ -7,6 +7,7 @@ Each release also has a release message on
 ## Unreleased
 
 - Help > Connect to Codex and `raycrafter connect-codex` connect RayCrafter to OpenAI's Codex (CLI, IDE extension and ChatGPT desktop app) by editing its `config.toml`, leaving the rest of the file alone ([#512](https://github.com/raycrafter-optical-design/raycrafter/issues/512)).
+- Rectangular flat plates can be tilted (#438), as round ones can, with the tilt beside the turn when one is selected.
 - Optiland 0.7.0 (was 0.6.3). Workarounds for the Optiland bugs it fixes are gone; a ZMX file Optiland 0.7.0 saves (UTF-16) is read as one saved by OpticStudio.
 - Two lens designs from Optiland's gallery in Help > Examples and File > New from Example: "Cooke triplet (Optiland)", the 50 mm f/5 triplet of its through-focus spot diagram, and "Reverse telephoto (Optiland)", the six-lens wide-angle lens with much distortion of its image simulation, scaled up from Optiland's 2 mm focal length to 50 mm so that it can be seen on the bench. Each is Optiland's own sample lens, imported as an Optiland file is, with each lens sized to its light; the chief rays land where Optiland puts them.
 - Image simulation: the image is shown the same way up as the picture, as Optiland shows it; an image that lands upside down is turned round. The image fills its frame (the black border round it is gone), and has no axes: its title gives its size on the image plane.

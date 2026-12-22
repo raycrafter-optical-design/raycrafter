@@ -581,6 +581,36 @@ def test_a_tilted_plate_is_turned_about_its_centre(empty_model, tmp_path, tilt_x
     assert volume_mm3(shape) == pytest.approx(math.pi * radius_mm**2 * thickness_mm, rel=1e-6)
 
 
+@pytest.mark.parametrize("rotation_deg", [30.0, 90.0])
+@pytest.mark.parametrize("tilt", [(30.0, 0.0), (0.0, -30.0)])
+@pytest.mark.parametrize("mirrors", [[], [40.0], [30.0, 50.0]])
+def test_a_tilted_rectangular_plate_stands_as_the_3d_view_draws_it(
+    empty_model, tmp_path, rotation_deg, tilt, mirrors
+):
+    """#438: after no, one (a left-handed leg) and two fold mirrors, every point of the 3D
+    view's mesh lies on the STEP solid: the turn about the axis is made once."""
+    state = empty_model.state
+    for z in mirrors:
+        empty_model.insert_element(fold_mirrors.make_mirror(z, incidence_deg=45.0))
+    empty_model.insert_element(empty_model.make_window(diameter_mm=25.0, thickness_mm=2.0, z=80.0))
+    plate = state.elements[-1]
+    plate.rectangle_mm, plate.semi_aperture = (16.0, 6.0), 3.0
+    plate.rotation_deg = rotation_deg
+    state.image_z = 150.0
+    empty_model.set_plate_tilt(len(mirrors), *tilt)
+    shape = read_back(empty_model.save_step(tmp_path / "plate.step").file_path)
+    (drawn,) = [item for item in build_scene(state).objects if item.name == plate.part_number]
+    points = np.concatenate([mesh.vertices for mesh in drawn.meshes])
+    for point in points[:: max(1, len(points) // 60)]:
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(value) for value in point))).Vertex()
+        assert BRepExtrema_DistShapeShape(vertex, shape).Value() < 1e-3
+    explorer, volumes = TopExp_Explorer(shape, TopAbs_SOLID), []
+    while explorer.More():
+        volumes.append(volume_mm3(TopoDS.Solid(explorer.Current())))
+        explorer.Next()
+    assert min(abs(volume - 16.0 * 6.0 * 2.0) for volume in volumes) < 1e-3
+
+
 # ------------------------------------------------------------------ curved mirrors (#385)
 # A curved mirror is a solid with its real face: its volume is worked out here from the face's
 # formula, and the real rays' hit points in space, traced apart from the CAD kernel, lie on it.

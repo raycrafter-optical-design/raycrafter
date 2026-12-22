@@ -25,7 +25,7 @@ enters and leaves through open bores; Rob, 261219): ``orientation_problem`` says
 refused.
 
 **Approximations.** A dichroic the light passes is a round plate as wide as the optic is long
-(only round plates tilt, #425); the cube's holder clips the light before the plate's edge
+(#425); the cube's holder clips the light before the plate's edge
 would. Its two faces lie either side of the cube's centre, so the openings within half its
 thickness of the centre are left out. The optic's face lies through the cube's centre. The
 plate is N-BK7 with a generic anti-reflection coating (``windows.DICHROIC_COATING``, 0.5 %

@@ -36,7 +36,7 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
   `c.scene` (leg by element order, `c.fold_path`). Each lens part's origin is its front vertex,
   placed by `Part.origin_mm` + `Part.rotation`: OCC refuses a reflection, and a left-handed leg
   is one, so a lens gets the proper rotation with the same z axis (`_lens_placement`; a tilted plate,
-  #425: `_tilted_placement`, turned about its centre by `plate_tilt.own_turn`: y turned
+  #425: `_tilted_placement`, tilted about its centre by `plate_tilt.rotation_xy`, a rectangle's turn added as for any shaped lens: y turned
   over; a lens is symmetric about its axis). A cylindrical or rectangular lens (#475) is made in
   its own axes and turned by `rotation_deg` in its placement, between the two turns of y over
   (`_own_turn_about_axis`), so that it stands as `c.scene` draws it (test: the 3D mesh lies on

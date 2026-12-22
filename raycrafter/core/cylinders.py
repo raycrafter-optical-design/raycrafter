@@ -35,6 +35,7 @@ It has no Qt code and does not use Optiland.
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 
@@ -130,12 +131,24 @@ def set_lens_rotation(state: OpticalState, index: int, rotation_deg: float) -> N
         If there is no element ``index``.
     ValueError
         If the element is not a lens that is cylindrical or rectangular (a round lens of
-        revolution looks the same however it is turned), or the angle is not 0 or 90 degrees.
+        revolution looks the same however it is turned), or the angle is not 0 or 90 degrees,
+        or a tilted rectangular plate, turned, would reach a neighbour (#438; nothing
+        changes).
     """
     element = state.elements[index]
     if not isinstance(element, PlacedLens) or not is_shaped(element):
         raise ValueError("Only a cylindrical or rectangular lens can be turned about the axis")
-    element.rotation_deg = checked_rotation_deg(rotation_deg)
+    turn_deg = checked_rotation_deg(rotation_deg)
+    before = copy.copy(element)
+    element.rotation_deg = turn_deg
+    if element.is_tilted:  # turned, its rim reaches further along the axis, or less far
+        from raycrafter.core import gaps  # gaps needs what needs this module
+
+        if gaps.turning_reaches_a_neighbour(state, index, before):
+            element.rotation_deg = before.rotation_deg
+            raise ValueError(
+                "There is no room to turn the tilted plate: its rim would reach a neighbour"
+            )
 
 
 def _section_surface(surface: LensSurface, along_own_y: bool) -> LensSurface:
