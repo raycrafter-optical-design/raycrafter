@@ -75,12 +75,17 @@ class UserPart:
         The file the part was read from or saved to.
     instrument : Instrument or None
         The recipe of the live instrument the elements are (#398), or None for plain elements.
+    note : str
+        What was put right as the part was read: a part saved from an instrument of a kind
+        that has been retired (``instruments.RETIRED_KINDS``) is its elements, plain. Empty
+        if nothing.
     """
 
     name: str
     elements: list[AnyElement] = field(default_factory=list)
     file_path: Path | None = None
     instrument: Instrument | None = None
+    note: str = ""
 
     @property
     def length_mm(self) -> float:
@@ -315,12 +320,18 @@ def _rebuild_instrument(part: UserPart, recipe_data: object) -> None:
     Building again, rather than keeping the saved elements, makes the part the instrument its
     inputs give, so changing an input after placing it never makes it jump.
 
+    A recipe of a retired kind (``instruments.RETIRED_KINDS``) is dropped, with a note: the
+    part is its saved elements, plain.
+
     Raises
     ------
     UserPartError
         If this RayCrafter cannot build the recipe.
     """
     assert part.file_path is not None  # it was read from a file
+    if isinstance(recipe_data, dict) and recipe_data.get("kind") in instruments.RETIRED_KINDS:
+        part.note = instruments.retired_note(recipe_data["kind"], f"part {part.name!r}")
+        return  # its saved elements are the part, plain
     try:
         part.instrument = instruments.recipe_from_file(recipe_data)
         kind = instruments.kind_of(part.instrument.kind)

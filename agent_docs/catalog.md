@@ -110,7 +110,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   geometry is fixed, `fold_mirrors.set_mirror` refuses to change its radius, conic, angle, shape,
   size or offset, or to make another mirror one (`_refuse_off_axis_change`); only its turn,
   `collimates`, label and place change. `make_mirror` / `off_axis_settings` stay as internal builders
-  (the catalogue, the OAP scanner relay, tests).
+  (the catalogue, tests).
 - `c.mirror_design` (#368): a curved mirror from f (+ concave, - convex; an OAP's RFL) and
   diameter, face in `FACES` (sphere, paraboloid, other conic; no off-axis parabola, #481): `MirrorSpec` ->
   `design_mirror` -> a plain `PlacedMirror` (`c.fold_mirrors.make_mirror`'s rules), labelled with

@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners, held to the instrument) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to the scanner relay instrument) `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -91,7 +91,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.scan_fold_plane` (#495): `fold_plane_warnings(state)`: a scanning mirror whose turn direction (= its scan
   direction, unfolded) is nearer the turn of each of the next two OAPs behind it than across it
   (`scans_in_plane`) is warned about: a PSE or Z relay corrects only a scan across the OAPs' plane. The hand-built
-  counterpart of `oap_scanner_relay.scan_in_fold_plane_warning`.
+  warning for a relay built by hand.
   Rules elsewhere: `scanners.check_part_limit` / `part_limit_deg` (the cap, in `make_scan` and
   `set_scan`; a tagged mirror's range is the part's), `scanners.fast_number` / `automatic_fast_number` / `set_fast_scanner` (the design's fast axis,
   below), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
@@ -230,28 +230,19 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
   `front_z`, asm named after the kind), `insert_instrument` (elements a recipe built, placed live: how
   `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
-  `instrument_results` (the kind's results plus `c.instrument_clipping`'s warnings, warnings first; traces: not for
-  the fast path), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
-  `instruments_from_file` (files.md), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
+  `instrument_results` (the kind's results, warnings first), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
+  `instruments_from_file` (files.md; a kind in `RETIRED_KINDS`, #453, is left out of the instruments with a note: its assembly stays plain), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
   Save ZMX writes plain elements and lists the recipe as left out (`c.zmx_left_out`). Rules in its docstring. A kind's `stop_index` element becomes the
   stop (filled) when placed on a bench with none; with `focus_behind_mm` the IP goes to its focus when it
   is placed last, and a rebuild of the last instrument keeps the IP's distance from that focus (unless
   the IP gap is locked).
-  Scanning mirrors in a kind (#366): `add_instrument` and `set_inputs` run
-  `scanners.check_design_may_scan` and `check_field_count` (`_check_scanners`); both remake the scan
-  fields (`scanners.sync_fields`).
   A gap inside an instrument is refused with `gaps.fixed_in_assembly_reason` (its inputs or Detach, not
   "split it", #398).
-- `c.instrument_clipping` (#405, #408): `clipping_results`: for a kind with `element_roles`, traces the rim
-  (0.999) of every field of the bench and names each element of the instrument that first loses rays
-  ("mirror 2 clips the beam", value the share of the rim rays reaching it). Rays lost in front, and designs
-  that cannot be traced, give nothing. The rim rays the 1st scanner's face cuts before launch (`scanners.face_window`)
-  count as lost there (`_cut_by_first_face`). ~2 ms.
 - `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`, optionally shown by
-  `choice_labels`; `may_be_absent` for an input added after release, which older files lack, opening with `when_absent` if that is not the default (`value_when_absent`); `minimum_text`, e.g. "auto", for a minimum that means something else),
+  `choice_labels`; `may_be_absent` for an input added after release, which older files lack, opening with its default; `minimum_text`, e.g. "auto", for a minimum that means something else),
   `InstrumentResult` (`display`: words in place of "label = value"; `warning`: shown first), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
-  `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check), `is_telescope` (the window shows the star
+  `focus_behind_mm`, `is_telescope` (the window shows the star
   tabs while one is on the bench: `instruments.has_telescope`), `assembly_name(inputs)` (its name follows
   its inputs until renamed: a cage cube's part number, `default_name`), `in_instruments_menu` (False: placed
   from a window of its own, the optomech drawer, #450), `single_part` (True: the user sees one
@@ -348,62 +339,6 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   rebuilding a telescope kind: the fields become on axis + edge (`edge_field_deg`: half the visible
   field, capped by `lit_field_mm`), each at every wavelength the fields had; the user's fields are
   replaced. Object points, scanners, light guide: left alone. Tests `test_telescope_fields`.
-- `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
-  ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
-  Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"
-  (`mirror_input`), mirror 2 auto-sized (`second_mirror_diameter_mm`: mirror 1 x f2/f1, up to a 0.5 mm
-  step, never smaller than mirror 1; #405, Rob 261216); scan axis x/y = `turn_deg` 0/90
-  (`TURN_BY_AXIS_DEG`), so one axis twice folds in a Z.
-  Lenses auto-sized (`lens_diameter_mm`: 1.1 (2 f1 tan a + mirror max(1, f2/f1))). Results: beam
-  f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), mirror 2 ⌀, lens ⌀; elements that
-  clip the beams (`element_roles`, `c.instrument_clipping`): a warning, not a refusal. Mirror 1 defaults to
-  `DEFAULT_MIRROR_MM` (12): the smallest round size with no clip of the empty bench's 10 mm beam at the 5 degree
-  scan in both relays (the scan tilts the face against the beam; 10 clips, 11 clips the OAP relay's mirror 2, 11.5 just holds it). Ideal lenses only
-  (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
-  (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
-  close-coupled d tan a for contrast; with f2 = 2 f1 the doubled mirror 2 loses nothing where one the
-  size of mirror 1 clips). `make_scanner`, `scanner_inputs`, `mirror_input` and
-  `second_mirror_diameter_mm` are shared with `c.oap_scanner_relay`; `make_scanner`,
-  `scanner_inputs`, `DEFAULT_MIRROR_MM` and `rounded_up_mm` with `c.galvo_pair`.
-- `c.oap_scanner_relay` (#367): `KIND` "oap_scanner_relay", the scanner relay with two OAPs
-  (`fold_mirrors.off_axis_settings`) where the lenses were, RFL as f: scanner 1 (0), OAP 1
-  (RFL1), OAP 2 (2 RFL1 + RFL2), scanner 2 (2 RFL1 + 2 RFL2). Input `layout` (Rob 261216):
-  `AT_FOCI` (default), the parabolic scan engine (PSE) of Holdsworth et al. 2011 (doi
-  10.1117/12.903430): scanners at the parent foci, OAP 1 `collimates`, OAP 2 focuses; every
-  chief ray meets the scanner 2 pivot exactly; in the U the parents share one axis, so a scan
-  across the OAPs' plane (scanner 1 x) leaves the beam unchanged; in their plane or in a Z it is
-  aberrated. `ON_AXES` (the relay as first built, the paper's Fig. 9): scanners RFL out along the
-  parent axes, OAP 1 focuses, OAP 2 `collimates`; walks. Files and parts without `layout` open `ON_AXES`
-  (`when_absent`). Other inputs: the scanners' (as `c.scanner_relay`), RFL1, RFL2 (152.4: MPD269,
-  f/15 for the empty bench's 10 mm beam; at 50.8 the PSE is 1.4 waves and clips), OAP angle (90),
-  OAP ⌀ (50.8, both), `arrangement` Z (OAP 2 the same `turn_deg` as OAP 1, `OAP_TURN_DEG` 90) or
-  U (+180, default). Results: beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, mirror 2 ⌀
-  (RFL2/RFL1, as the lens relay), OAP ⌀ needed (2 `chief_ray_offset_mm` + beam; no room added; a
-  warning when more than the OAP ⌀, #408; the chief rays traced to the paraboloid), parent f's,
-  and in the PSE a warning when scanner 1 scans in the OAPs' plane (`scan_in_fold_plane_warning`);
-  clipping as the lens relay. A new kind
-  rather than a choice on "scanner_relay", whose inputs and files stay as they were. Physics
-  tests: `test_oap_scanner_relay` (on the axes: on axis perfect in both (the U's beam a few %
-  out of round: pupil distortion); scanned, the Z's walk grows as a^3 and its WFE as a^2, the
-  U's as a^2 and a (Z cancels coma and linear astigmatism); slopes -(RFL1/RFL2) tan a near the
-  axis; no chromatic shift; the old file) and `test_oap_scanner_relay_paper` (against the
-  paper and an independent trace: one pivot, Fig. 9's walk, single-OAP Figs. 5 and 6, Fig. 10
-  diffraction limited). ZMX export: `test_zmx_off_axis_mirror`.
-- `c.galvo_pair` (#428): `KIND` "galvo_pair", "X-Y galvo pair": close-coupled scanners, no relay.
-  Unfolded: x mirror (scanner 1, elliptical, `turn_deg` 0; z = 0), y mirror (scanner 2, RECTANGLE,
-  90) the input `gap_mm` (pivot to pivot) behind; axes fixed (`FIXED_AXES`), pivots on the faces.
-  Input `mirror_diameter_mm` ("x mirror ⌀") is bought; y is sized from it (Rob 261216, log) by
-  `needed_second_mirror_mm` in real folded 3D space (`_Face`), not the unfolded trace: the edge of
-  what the turned x face reflects of a round axial beam D wide (`_edge_of_reflected_beam`), at
-  `SIZING_ANGLE_COUNT` angles of each scan, on the turned y face: width 2 max|u|, length 2 max|v|,
-  each rounded up to 0.5 mm (`second_mirror_size_mm`). At rest D x D sqrt 2; defaults 12 mm, 15 mm
-  gap, 5 deg: 14.72 x 17.76 -> 15 x 18. `room_problems` (warnings, first): faces crossing (edge
-  crossings) or y in the incoming beam (grid over y; clear past d ~ D / sqrt 2); faces only, no
-  thickness. Results: y width, y length, walk d tan(a_x) (`walk_mm`, along y's turning axis);
-  clipping as the relays (`element_roles` "x mirror", "y mirror"). Results ~11 ms (slow path only).
-  Physics tests in `test_galvo_pair` (the unfolded Optiland trace over the grid of both scans: edge
-  rays all pass y at the needed size + 1e-4, some lost 1e-4 narrower or shorter; chief rays d tan(a)
-  on y; room thresholds).
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
@@ -446,7 +381,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   in OS. The one on the bench (`OM.current_design`) takes its changes only when left or saved
   (`keep_bench`); a comparison reads `OM.designs_as_shown` (`with_bench`) (#81).
 - `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
-  `parabolic_scan_engine` (a live OAP scanner relay, the paper's PSE), `parabolic_scan_engine_catalogue` (the PSE by hand: 2 x MPD249-P01 between a QS7X-AG and a QS7Y-AG, faces on the foci; goes with #453's removal of the instrument one), `galvo_pair_scan_tube_catalogue` (GVS002, AC508-100-A, ACT508-300-A flipped, back aperture; lenses placed by `_put_lens_on_plane`: focal point on a key plane) and `relay_4f_galvos_catalogue` (QS7X-AG, AC254-075-A, AC508-150-A flipped, QS10Y-AG: the lens relay by hand; both go with #453), `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
+  `parabolic_scan_engine` (the paper's PSE by hand, #453: 2 x MPD249-P01, RFL 101.6 mm, the catalogue's nearest to the paper's 100, between two plain 7 mm scanning mirrors on the foci; the PSE of Holdsworth et al. 2011, doi 10.1117/12.903430) and `parabolic_scan_engine_catalogue` (the same with a QS7X-AG and a QS7Y-AG; both are `_parabolic_scan_engine(galvos)`), `galvo_pair_scan_tube_catalogue` (GVS002, AC508-100-A, ACT508-300-A flipped, back aperture; lenses placed by `_put_lens_on_plane`: focal point on a key plane) and `relay_4f_galvos_catalogue` (QS7X-AG, AC254-075-A, AC508-150-A flipped, QS10Y-AG: the lens relay by hand), `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
   the Zinter phantom or a fibre, `_relay_4f`), parts on the bench with no teaching text; Help > Examples and File >
   New from Example. Collimating gaps are solved when built, then locked.
 
@@ -486,8 +421,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 4. A telescope: set `telescope_optics`, then wrap the kind: `KIND = eyepieces.with_eyepiece(InstrumentKind(...))`.
    Optional: `inputs_in_dialog=True` (inputs behind "Inputs…" even if few; the refractor's dialog
    shows its design), `is_telescope=True` (shows the "Stars" and "Star test" tabs), `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
-   own: the IP is put there), `InputSpec.minimum_text`, `element_roles` (names its elements; the results
-   then warn of any that clips the bench's beams: only for a kind none of whose elements should block light).
+   own: the IP is put there), `InputSpec.minimum_text`.
 
 ## Rules and pitfalls
 - Scanner parts (#451): rigid hardware. A tagged mirror's outline and a pair's second `turn_deg` are

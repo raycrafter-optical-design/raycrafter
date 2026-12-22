@@ -367,7 +367,7 @@ def test_a_file_with_a_fold_mirror_between_two_media_is_joined(tmp_path):
     assert any("one medium" in note for note in notes)
 
 
-@pytest.mark.parametrize("kind", ["scanner_relay", "newtonian"])
+@pytest.mark.parametrize("kind", ["newtonian"])
 def test_an_instrument_mirror_is_never_between_two_media(kind):
     """#432: an instrument's inside is air, so its end mirror cannot border a medium."""
     model = OpticalModel(empty=True)

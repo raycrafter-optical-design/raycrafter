@@ -35,6 +35,7 @@ from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_left_out import left_out_of_zmx
+from tests.test_unit.test_parabolic_scan_engine_paper import ON_AXES, hand_built
 
 DATA = Path(__file__).parents[1] / "data" / "zemax"
 CATALOG = OpticalModel(empty=True).catalog
@@ -632,28 +633,16 @@ def trace_written_file(
 
 @pytest.mark.parametrize("arrangement", ["Z", "U"])
 def test_a_scanner_right_behind_an_oap_is_written(tmp_path, arrangement):
-    """The OAP scanner relay (#367): its second scanner is in the gap right behind OAP 2. The
+    """A relay of two OAPs on their axes between two plain scanning mirrors (the paper's Fig.
+    4a, built as ``hand_built`` does): its second scanner is in the gap right behind OAP 2. The
     written file, traced independently configuration by configuration, walks the chief ray on
     the second scanner as the bench does and spreads each beam's directions as the bench does.
     The chief rays leave in the bench's directions: the file's axes are the bench's turned
     (and perhaps mirrored) once for all, so the angle between the chief rays of every two
     configurations is the bench's. Read back, it is the same bench."""
-    model = OpticalModel(empty=True)
-    model.add_instrument(
-        "oap_scanner_relay",
-        {
-            "arrangement": arrangement,
-            "scanner_1_max_angle_deg": 8.0,
-            "rfl2_mm": 101.6,
-            # The relay as it was before the PSE became the default (#367): it walks.
-            "layout": "on_axes",
-            "rfl1_mm": 50.8,
-            "oap_diameter_mm": 25.4,
-        },
-    )
-    state = model.state
-    state.source_gap_locked = False
-    state.source_z = state.elements[0].z - 40.0  # the stop in front of the first scanner
+    # On the axes the beam walks. RFL 50.8 and 101.6 mm, 1 in. across (MPD129-P01, MPD149-P01).
+    state = hand_built(ON_AXES, arrangement, parts=("MPD129-P01", "MPD149-P01"), max_angle_deg=8.0)
+    del state.elements[-1]  # the back aperture: not part of this relay
     path = tmp_path / "oap_relay.zmx"
     save_zmx(state, path)
 

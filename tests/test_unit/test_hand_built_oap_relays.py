@@ -1,14 +1,14 @@
 """The parabolic scan engine (PSE) and the Z relay built by hand from catalogue parts (#495, stage
-3 of #483), as a user would, and held against the OAP scanner relay instrument (#367).
+3 of #483), as a user would, checked against the paper and the chief rays.
 
-The benches here are made only through the model's public editing calls (``make_mirror`` with a
-catalogue part number, ``insert_element``, ``insert_scanner``, ``set_mirror_scan``, scan pattern,
-fields), never through ``oap_scanner_relay.build``:
+The benches here are made only through the model's public editing calls (``hand_built`` in
+``test_parabolic_scan_engine_paper``: ``make_mirror`` with a catalogue part number,
+``insert_element``, ``insert_scanner``, ``set_mirror_scan``, scan pattern, fields):
 
 - Two Thorlabs MPD249-P01 (90 degrees, RFL 101.6 mm, parent focal length 50.8 mm, 2 in. across)
-  and two plain scanning mirrors (pivot on the face, 7 mm ellipses, as the instrument's) are the
-  instrument's relay part for part, with the same chief-ray misses and the same RMS wavefront:
-  the PSE (scanners at the OAPs' foci, a U) and the Z on the axes.
+  and two plain scanning mirrors (pivot on the face, 7 mm ellipses): the PSE (scanners at the
+  OAPs' foci, a U), with every chief ray on the second pivot and 0.0069 waves RMS, and the Z on
+  the axes, whose beam walks.
 - The same with the catalogue's real galvos, a QS7X-AG in front and a QS7Y-AG behind, whose
   mirrors turn about an axis 0.5 mm behind the face. Each is placed with its face where the
   plain mirror was, the way ``insert_scanner`` does it. A pivot behind the face moves the beam
@@ -18,7 +18,7 @@ fields), never through ``oap_scanner_relay.build``:
   (``test_the_face_not_the_pivot_belongs_on_the_focus``).
 - The example ``parabolic_scan_engine_catalogue`` is the PSE of this kind.
 
-The light is the paper's (``test_oap_scanner_relay_paper``): 5 mm beams at 790 nm, 40 mm in
+The light is the paper's (``test_parabolic_scan_engine_paper``): 5 mm beams at 790 nm, 40 mm in
 front of the first scanner, a 25-point grid of +/-10 degrees optical (5 angles each), and a 20 mm
 back aperture 15 mm behind the second scanner.
 """
@@ -31,106 +31,24 @@ import numpy as np
 import pytest
 
 from raycrafter.core import examples
-from raycrafter.core import oap_scanner_relay as relay
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import OpticalState, PlacedMirror
 from raycrafter.core.wavefront import trace_wavefronts
-from tests.test_unit.test_oap_scanner_relay_paper import (
+from tests.test_unit.test_parabolic_scan_engine_paper import (
     DIFFRACTION_LIMIT_WAVES,
+    FIRST_SCANNER_Z_MM,
+    PART,
+    PSE,
     SECOND_SCANNER,
     WAVEFRONT_SAMPLES,
-    example_with,
+    Z_RELAY,
     field_at,
+    hand_built,
     misses_mm,
 )
 
-PART = "MPD249-P01"
-RFL_MM = 101.6
-FIRST_SCANNER_Z_MM = 60.0
-MIRROR_MM = 7.0  # the instrument's scanning mirrors (the paper example's)
-SCAN_DEG = 10.0
 PIVOT_DEPTH_MM = 0.5  # QS7X-AG and QS7Y-AG
-GALVOS = ("QS7X-AG", "QS7Y-AG")
-
-# (layout, arrangement): the PSE, and the Z of the paper's Fig. 4a.
-PSE = (relay.AT_FOCI, "U")
-Z_RELAY = (relay.ON_AXES, "Z")
-
-
-def hand_built(
-    layout: str,
-    arrangement: str,
-    galvos: bool = False,
-    first_face_shift_mm: float = 0.0,
-    second_face_shift_mm: float = 0.0,
-) -> OpticalState:
-    """The relay put together from parts through the model, as a user would.
-
-    Along the path (z, mm): scanner 1 at ``FIRST_SCANNER_Z_MM``, OAP 1 one RFL on, OAP 2 three,
-    scanner 2 four (each face's middle is where the axis meets it; the OAP's parent focus is one
-    RFL from its face's middle along the light). Which way each OAP turns the light sets the
-    arrangement: both to +y (turn 90) is a Z, the second turned the other way (270) a U. In the
-    PSE (``at_foci``) OAP 1 ``collimates``, OAP 2 does not; on the axes it is the other way
-    round. The scanners are plain mirrors (7 mm, pivot depth 0) or the catalogue's galvos,
-    scanner 1 turning about the light's own axis ("x", turn 0) and scanner 2 in the plane ("y",
-    turn 90). ``..._face_shift_mm`` moves a scanner's face along the path from where it was.
-    """
-    model = OpticalModel(empty=True)
-    at_foci = layout == relay.AT_FOCI
-    second_turn_deg = 270.0 if arrangement == "U" else 90.0
-    first_z = FIRST_SCANNER_Z_MM + first_face_shift_mm
-    last_z = FIRST_SCANNER_Z_MM + 4.0 * RFL_MM + second_face_shift_mm
-    if galvos:
-        model.insert_scanner(GALVOS[0], first_z, rotation_deg=0.0)
-    else:
-        model.insert_element(model.make_mirror(first_z, turn_deg=0.0, diameter_mm=MIRROR_MM))
-    model.insert_element(
-        model.make_mirror(FIRST_SCANNER_Z_MM + RFL_MM, PART, turn_deg=90.0, collimates=at_foci)
-    )
-    model.insert_element(
-        model.make_mirror(
-            FIRST_SCANNER_Z_MM + 3.0 * RFL_MM,
-            PART,
-            turn_deg=second_turn_deg,
-            collimates=not at_foci,
-        )
-    )
-    if galvos:
-        model.insert_scanner(GALVOS[1], last_z, rotation_deg=90.0)
-    else:
-        model.insert_element(model.make_mirror(last_z, turn_deg=90.0, diameter_mm=MIRROR_MM))
-    for index in (0, 3):
-        model.set_mirror_scan(
-            index,
-            True,
-            max_angle_deg=SCAN_DEG,
-            angle_count=5,
-            **({} if galvos else {"pivot_depth_mm": 0.0}),
-        )
-    model.set_scan_pattern("grid")
-    # A galvo's placing fits the beam to what it passes (7.6 mm here): the paper's is 5 mm.
-    model.set_all_fields("diameter_mm", 5.0)
-    model.set_all_fields("wavelength_nm", 790.0)
-    model.set_source_gap_locked(False)
-    model.set_source_z(FIRST_SCANNER_Z_MM - 40.0)
-    aperture = model.make_aperture(last_z + 15.0, 20.0)
-    model.insert_element(aperture)
-    model.set_back_aperture(4)
-    model.set_gap(4, 1.0)
-    return model.state
-
-
-def instrument_relay(layout: str, arrangement: str) -> OpticalState:
-    """The instrument with the hand-built relay's parts (its example's light and scan)."""
-    return example_with(
-        layout=layout,
-        arrangement=arrangement,
-        rfl1_mm=RFL_MM,
-        rfl2_mm=RFL_MM,
-        oap_diameter_mm=50.8,
-    )
 
 
 def wavefronts(state: OpticalState) -> tuple[list[float], list[bool]]:
@@ -158,7 +76,7 @@ def arriving_miss_mm(state: OpticalState) -> np.ndarray:
     """How far each field's chief ray, as it arrives at the second scanner, passes from where
     the field at rest meets that scanner's face (mm), square to the ray.
 
-    ``test_oap_scanner_relay_paper.misses_mm`` measures the point where the ray meets the
+    ``test_parabolic_scan_engine_paper.misses_mm`` measures the point where the ray meets the
     *turned* face, which a scanner with its pivot off the face (and the Z's walk) puts off the
     arriving ray; this is the ray itself, from the surface before.
     """
@@ -187,45 +105,7 @@ def leaving_spread_mm(state: OpticalState) -> float:
     )
 
 
-# ----------------------------------------------------------- the instrument, part for part
-
-
-@pytest.mark.parametrize("layout, arrangement", [PSE, Z_RELAY])
-def test_the_hand_built_relay_is_the_instruments_part_for_part(layout, arrangement):
-    """Two MPD249-P01 and two plain scanning mirrors, put on the bench by hand, are the
-    instrument's four mirrors (position, turn, which way round, radius of curvature, size,
-    scan), and the instrument's scan points, chief-ray misses (nil in the PSE, 1.28 mm in the Z
-    at its worst) and RMS wavefront errors (0.0069 waves in the PSE, up to 0.75 in the Z, whose
-    outer points the 7 mm mirrors cut)."""
-    by_hand, by_instrument = hand_built(layout, arrangement), instrument_relay(layout, arrangement)
-    mirrors = [e for e in by_hand.elements if isinstance(e, PlacedMirror)]
-    expected = [e for e in by_instrument.elements if isinstance(e, PlacedMirror)]
-    assert len(mirrors) == len(expected) == 4
-    for mine, theirs in zip(mirrors, expected):
-        for name in (
-            "z",
-            "turn_deg",
-            "collimates",
-            "radius_mm",
-            "conic",
-            "off_axis_deg",
-            "incidence_deg",
-            "shape",
-            "diameter_mm",
-            "scan",
-        ):
-            assert getattr(mine, name) == pytest.approx(getattr(theirs, name)), name
-    assert [m.oap_part is not None for m in mirrors] == [False, True, True, False]
-    assert [light.scan_angles_deg for light in by_hand.fields] == [
-        light.scan_angles_deg for light in by_instrument.fields
-    ]
-    assert len(by_hand.fields) == 25
-    assert misses_mm(by_hand) == pytest.approx(misses_mm(by_instrument), abs=1e-9)
-    assert arriving_miss_mm(by_hand) == pytest.approx(arriving_miss_mm(by_instrument), abs=1e-9)
-    rms_by_hand, cut_by_hand = wavefronts(by_hand)
-    rms_by_instrument, cut_by_instrument = wavefronts(by_instrument)
-    assert rms_by_hand == pytest.approx(rms_by_instrument, abs=1e-6)
-    assert cut_by_hand == cut_by_instrument
+# ------------------------------------------------------------------ plain mirrors
 
 
 def test_the_hand_built_pse_is_diffraction_limited_with_every_chief_ray_on_the_pivot():
@@ -240,7 +120,7 @@ def test_the_hand_built_pse_is_diffraction_limited_with_every_chief_ray_on_the_p
     assert max(rms) < DIFFRACTION_LIMIT_WAVES
 
 
-def test_the_hand_built_z_walks_as_the_instruments_does():
+def test_the_hand_built_z_walks():
     """The Z on the axes (Fig. 9): the chief ray misses the second pivot by 1.20 mm at 10 degrees
     of the first scanner, and by 0.139 mm at 5 (8.6 times less: about the cube of the angle)."""
     state = hand_built(*Z_RELAY)

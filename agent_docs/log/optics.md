@@ -455,7 +455,6 @@ file) it is launched as typed, out to 1.5 of its 1/e^2 radii, and the faces clip
 width is a Gaussian's 1/e^2 diameter in every case. W: a window there needs the beam's width at the face, a trace on every
 launch (the fast path). X: the cost is rays: at a fill of 150 % about 60 % of them reach past the face, at 300 % about 20 %.
 With fields filling the stop the stop sets the beam, as without scanners, and the faces clip it in the trace.
-`instrument_clipping` counts the rim rays the first face cuts before launch as lost at that scanner.
 
 ### 261222 The source-plane scan mirror is removed (#482)
 D: (Rob, 261220) `c.scan_mirror`, `ScanMirror`, `OS.scan_mirror`, `LightBeforeGuide.scan_mirror_enabled`, `set_scan_mirror` (OM, `Bench`, MCP, `get_design["scan_mirror"]`), its drawings (side view, folded, 3D, SVG, report) and

@@ -412,21 +412,6 @@ cannot be made curved between two media. Rob, 261216.
 W: rejected: refusing every edit that would part them (moves and deletions then fail for a medium
 rule); one stored medium per joined run (changes `OpticalState`).
 
-### 261216 The OAP scanner relay is a parabolic scan engine by default; old ones stay as saved (#367)
-D: a `layout` input: "at_foci" (the PSE of Holdsworth et al. 2011, scanners at the OAPs' foci: one
-pivot, exactly) is the default; "on_axes" (the relay as first built, its beam walking on scanner 2)
-stays for comparison. A file or user part without `layout` opens "on_axes" (`InputSpec.when_absent`).
-New defaults: U (only the U undoes OAP 1's coma), RFL 152.4 and 50.8 mm OAPs (MPD269: at 50.8 mm
-the PSE clips mirror 2 and leaves 1.4 waves). PSE in-plane scan (~4 waves) warns. Rob, 261216.
-
-### 261216 The x-y galvo pair's y mirror is sized from the x mirror, a rectangle each way (#428)
-D: in the close-coupled "galvo_pair" the user buys the x mirror (scanner 1, fixed x then y); the y
-mirror is the smallest rectangle (width along the walk, length along the tilt, each rounded up to
-0.5 mm) on which a round beam as wide as the x mirror, clipped by it, never spills at any designed
-angle of both scans. Analyses sweep scanner 1. Rob, 261216.
-W: as real units are specified (a beam aperture; y long along its shaft). Rejected: the whole tilted
-x face's outline (over-sizes by up to ~1.4 mm at 20 deg), an ellipse (wastes length).
-
 ### 261217 The Newtonian's diagonal is exact and its spider fixed (#444)
 D: no inputs for stock or exact size (always exact), vane count (4) or width (1 mm); the offset stays
 an input. A kind lists such dropped names (`retired_inputs`), so files holding them still open. Rob, 261217.
@@ -517,3 +502,14 @@ refused, and is not to be built (Rob, 261220). ZMX import of one with `SQAP` mak
 a note.
 W: no need for one. It would need its own outline control, a rim not at one sag (rim points, side
 profile, clearance at the corner), a non-revolved 3D and STEP solid and a rule for the stop.
+
+### 261222 The scanner instruments are removed (#453)
+D: (Rob, 261218) the kinds `scanner_relay` (#366), `oap_scanner_relay` (#367) and `galvo_pair`
+(#428) are gone, with what only they used: `instrument_clipping`, `InstrumentKind.element_roles`,
+`InputSpec.when_absent`, and the scan checks of `add_instrument` / `set_inputs`. Bench scanners
+(#375, #451) and relays built by hand from catalogue parts replace them: the examples
+`parabolic_scan_engine` (plain mirrors; OAPs are catalogue parts since #481, so RFL 101.6 mm, not
+the paper's 100) and `..._catalogue` (galvos), and the hand-built lens relays. A file or part
+that holds one opens with its elements and assembly, detached, with a note (`RETIRED_KINDS`).
+W: keeping them: three builders to maintain beside the hand-built way, and a relay built by hand
+shows what the real parts do (a galvo's pivot, a clip) which an instrument's mirrors did not.

@@ -19,9 +19,6 @@ INPUTS = {
     "refractor": {"objective": "ed_doublet", "aperture_in": 3.5, "focal_ratio": 6.5},
     "sct": {"aperture_in": 11.0, "focal_ratio": 12.0, "secondary": "flat_slower_primary"},
     "hubble": {"mirror": "corrected"},
-    "scanner_relay": {"f1_mm": 40.0, "f2_mm": 80.0, "scanner_1_angle_count": 2.0},
-    "oap_scanner_relay": {"rfl1_mm": 50.8, "rfl2_mm": 101.6, "arrangement": "U"},
-    "galvo_pair": {"mirror_diameter_mm": 8.0, "gap_mm": 11.0, "scanner_2_angle_count": 2.0},
     "cage_cube": {
         "part": "DFM2",
         "insert": "dichroic_passes",
@@ -228,23 +225,6 @@ def test_reading_a_part_builds_its_elements_from_the_recipe(tmp_path):
     file_path.write_text(json.dumps(data))
     part = user_parts.load_part(file_path)
     assert part.elements[1].z - part.elements[0].z == pytest.approx(40.0 + 120.0)
-
-
-def test_an_oap_relay_part_saved_before_the_layout_input_opens_with_the_scanners_on_the_axes(
-    tmp_path,
-):
-    """A part saved before the OAP relay had ``layout`` (#367) opens as it was built then, with
-    the scanners on the OAP axes (OAP 1 focusing), not as the new default, the PSE."""
-    model = new_model(tmp_path)
-    model.add_instrument("oap_scanner_relay", {**INPUTS["oap_scanner_relay"], "layout": "on_axes"})
-    file_path = model.save_user_part(0, "old relay")
-    data = json.loads(file_path.read_text())
-    del data["instrument"]["inputs"]["layout"]
-    file_path.write_text(json.dumps(data))
-    part = user_parts.load_part(file_path)
-    assert part.instrument.inputs["layout"] == "on_axes"
-    assert part.elements[1].collimates is False  # OAP 1 focuses the collimated beam
-    assert part.elements[2].collimates is True
 
 
 # ------------------------------------------------------------------ media around it

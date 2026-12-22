@@ -318,8 +318,6 @@ D: an `InputSpec` with `may_be_absent` may be missing from a file and takes its 
 missing input, and any unknown one, is refused. Rob, 261216.
 W: rejected: defaults for every missing input (a truncated file would load silently, its inputs at
 odds with its stored elements); a format bump (files stay readable without re-saving).
-N: an input whose meaning changed may set `when_absent`, the value a file without it opens with
-(the OAP relay's `layout`, "on_axes", #367; bench log).
 
 ### 261216 A plate tilted by coordinate breaks is the same plate as an SCBD one (#151)
 D: COORDBRK (tilt about x or y, no thickness), a flat glass face, a flat air face of no thickness, and a

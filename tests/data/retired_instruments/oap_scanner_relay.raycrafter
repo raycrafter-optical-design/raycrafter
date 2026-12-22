@@ -1,0 +1,412 @@
+{
+  "format": "raycrafter-project",
+  "format_version": 35,
+  "written_by": "RayCrafter 0.0.16.dev546+g4bf68754f",
+  "elements": [
+    {
+      "type": "fold_mirror",
+      "front_z_mm": 100.0,
+      "incidence_deg": 45.0,
+      "turn_deg": 0.0,
+      "shape": "ellipse",
+      "diameter_mm": 12.0,
+      "width_mm": 25.4,
+      "length_mm": 36.0,
+      "radius_mm": null,
+      "conic": 0.0,
+      "offset_mm": 0.0,
+      "off_axis_deg": 0.0,
+      "collimates": false,
+      "outline_mm": null,
+      "scan": {
+        "max_angle_deg": 5.0,
+        "angle_count": 3,
+        "pivot_depth_mm": 0.0,
+        "part": null
+      },
+      "oap_part": null,
+      "medium_after": "air",
+      "label": "",
+      "assembly": 1,
+      "locked_to_next": true,
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "fold_mirror",
+      "front_z_mm": 252.4,
+      "incidence_deg": 45.0,
+      "turn_deg": 90.0,
+      "shape": "round",
+      "diameter_mm": 50.8,
+      "width_mm": 25.4,
+      "length_mm": 36.0,
+      "radius_mm": 152.4,
+      "conic": -1.0,
+      "offset_mm": 0.0,
+      "off_axis_deg": 90.0,
+      "collimates": true,
+      "outline_mm": null,
+      "scan": null,
+      "oap_part": null,
+      "medium_after": "air",
+      "label": "",
+      "assembly": 1,
+      "locked_to_next": true,
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "fold_mirror",
+      "front_z_mm": 557.2,
+      "incidence_deg": 45.0,
+      "turn_deg": 270.0,
+      "shape": "round",
+      "diameter_mm": 50.8,
+      "width_mm": 25.4,
+      "length_mm": 36.0,
+      "radius_mm": 152.4,
+      "conic": -1.0,
+      "offset_mm": 0.0,
+      "off_axis_deg": 90.0,
+      "collimates": false,
+      "outline_mm": null,
+      "scan": null,
+      "oap_part": null,
+      "medium_after": "air",
+      "label": "",
+      "assembly": 1,
+      "locked_to_next": true,
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "fold_mirror",
+      "front_z_mm": 709.6,
+      "incidence_deg": 45.0,
+      "turn_deg": 90.0,
+      "shape": "ellipse",
+      "diameter_mm": 12.0,
+      "width_mm": 25.4,
+      "length_mm": 36.0,
+      "radius_mm": null,
+      "conic": 0.0,
+      "offset_mm": 0.0,
+      "off_axis_deg": 0.0,
+      "collimates": false,
+      "outline_mm": null,
+      "scan": {
+        "max_angle_deg": 5.0,
+        "angle_count": 3,
+        "pivot_depth_mm": 0.0,
+        "part": null
+      },
+      "oap_part": null,
+      "medium_after": "air",
+      "label": "",
+      "assembly": 1,
+      "locked_to_next": false,
+      "is_stop": false,
+      "is_back_aperture": false
+    }
+  ],
+  "assemblies": [
+    {
+      "id": 1,
+      "name": "OAP scanner relay"
+    }
+  ],
+  "next_assembly": 2,
+  "fields": [
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        -5.0,
+        -5.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        -5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        -5.0,
+        5.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        0.0,
+        -5.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        0.0,
+        5.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        5.0,
+        -5.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "beam",
+      "diameter_mm": 10.0,
+      "angle_deg": 0.0,
+      "vergence_dioptres": 0.0,
+      "offset_mm": 0.0,
+      "wavelength_nm": 555.0,
+      "colour": null,
+      "round_across_beam": false,
+      "angle_x_deg": 0.0,
+      "offset_x_mm": 0.0,
+      "vignetting": {
+        "decenter_x": 0.0,
+        "decenter_y": 0.0,
+        "compress_x": 0.0,
+        "compress_y": 0.0,
+        "angle_deg": 0.0
+      },
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        5.0,
+        5.0
+      ]
+    }
+  ],
+  "selected_field": 4,
+  "image_z_mm": 759.6,
+  "image_tangential_radius_mm": null,
+  "image_sagittal_radius_mm": null,
+  "image_semi_aperture_mm": null,
+  "image_gap_locked": false,
+  "source_z_mm": 0.0,
+  "source_gap_locked": false,
+  "rays_per_field": 5,
+  "colour_rule": "angle",
+  "colour_rule_automatic": true,
+  "detector": null,
+  "fields_fill_stop": false,
+  "stop_fill_fraction": 1.0,
+  "beam_profile": "uniform",
+  "gaussian_fill_factor": 1.0,
+  "source_medium": "air",
+  "evaluation_plane_separate": false,
+  "evaluation_z_mm": null,
+  "tolerances": {
+    "decentre_mm": 0.05,
+    "tilt_deg": 0.05,
+    "gap_mm": 0.05,
+    "elements": [],
+    "compensator_gaps": [],
+    "auto_pick_gap": true,
+    "included": [
+      "decentre_mm",
+      "tilt_deg",
+      "gap_mm",
+      "focal_length_percent",
+      "centre_thickness_mm",
+      "wedge_deg",
+      "turn_deg",
+      "source"
+    ],
+    "monte_carlo_builds": 500,
+    "seed": 1,
+    "wavelengths_nm": [],
+    "strehl_drop": 0.02,
+    "source_decentre_mm": 0.1,
+    "source_tilt_deg": 0.08333333333333333,
+    "source_gap_mm": 0.5
+  },
+  "tissue_phantom": null,
+  "emitter": null,
+  "source_medium_before_phantom": null,
+  "source_gap_tissue": null,
+  "light_guide": null,
+  "scan_pattern": "lines_and_corners",
+  "fast_scanner": null,
+  "instruments": [
+    {
+      "assembly": 1,
+      "kind": "oap_scanner_relay",
+      "inputs": {
+        "scanner_1_axis": "x",
+        "scanner_1_max_angle_deg": 5.0,
+        "scanner_1_angle_count": 3.0,
+        "scanner_2_axis": "y",
+        "scanner_2_max_angle_deg": 5.0,
+        "scanner_2_angle_count": 3.0,
+        "mirror_diameter_mm": 12.0,
+        "rfl1_mm": 152.4,
+        "rfl2_mm": 152.4,
+        "off_axis_deg": 90.0,
+        "oap_diameter_mm": 50.8,
+        "arrangement": "U",
+        "layout": "at_foci"
+      }
+    }
+  ],
+  "imported_from": null,
+  "named_designs": []
+}

@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 STATUS_MESSAGE_MS = 5000
 DESCRIPTION_WIDTH_PX = 320
 SUMMARY_LINES = 8  # the longest summary, with a line or two wrapped
-RESULTS_LINES = 8  # the most results a kind with no summary has (7, the OAP relay), and one wrapped
+RESULTS_LINES = 3  # the most results a kind with no summary has (2, the 4f relay), and one wrapped
 
 
 class InstrumentDialog(QDialog):
@@ -317,9 +317,8 @@ class InstrumentActions:
 
     def refresh_results(self) -> None:
         """Show the warnings of every instrument on the bench above the side view
-        (``side_readouts.InstrumentCaption``); its row only while there is one. They depend on
-        the bench's beams too (an element that clips them), so this is called once changes
-        have settled."""
+        (``side_readouts.InstrumentCaption``); its row only while there is one. Called once
+        changes have settled."""
         state = self.window.model.state
         firsts: dict[int, int] = {}  # instrument id -> its first element
         for index in range(len(state.elements)):

@@ -549,7 +549,9 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
     _read_scanners(state, data["scan_pattern"], data["fast_scanner"], prefix)
     try:
-        state.instruments = instruments_from_file(data["instruments"], state.assembly_names)
+        state.instruments = instruments_from_file(
+            data["instruments"], state.assembly_names, notes, prefix
+        )
     except ValueError as error:
         raise ProjectFileError(f"{prefix}instruments: {error}.") from error
     _drop_fold_mirror_stop(state, prefix, notes)

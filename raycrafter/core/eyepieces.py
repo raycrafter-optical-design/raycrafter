@@ -595,7 +595,7 @@ def with_eyepiece(
         return _assemble(kind, dict(key), focus_problem)
 
     def assembled_for(inputs: Mapping[str, InstrumentInput]) -> _Assembled:
-        full = {spec.name: spec.value_when_absent for spec in inputs_added}
+        full = {spec.name: spec.default for spec in inputs_added}
         full.update(inputs)
         return assembled(tuple(sorted(full.items())))
 

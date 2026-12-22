@@ -1,12 +1,10 @@
 """GUI tests: the Instruments menu and a live instrument's context bar page (#377)."""
 
-from dataclasses import replace
-
 import numpy as np
 import pytest
 from PyQt6.QtWidgets import QDialog, QMessageBox
 
-from raycrafter.core import galvo_pair, newtonian, relay_4f, scanner_relay, user_parts
+from raycrafter.core import newtonian, relay_4f, user_parts
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.instruments import instrument_id, instrument_results
@@ -423,65 +421,6 @@ def test_refused_inputs_reopen_the_dialog_with_the_users_values(
     window.close()
 
 
-# ------------------------------------------------------------------ the scanner relay (#366)
-
-
-def window_with_scanner_relay(application, title: str = "Scanner relay") -> MainWindow:
-    """A window with an empty bench and a scanner relay (or the kind ``title``) placed from
-    the Instruments menu."""
-    window = MainWindow(OpticalModel(empty=True))
-    window.resize(NARROW_SCREEN_PX, 800)
-    window.show()
-    application.processEvents()
-    menu = next(
-        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
-    )
-    [action] = [action for action in menu.actions() if action.text() == f"{title}…"]
-    action.trigger()
-    window.recompute_and_redraw()
-    return window
-
-
-def test_the_scanner_relay_dialog_fits(application):
-    dialog = InstrumentDialog(None, scanner_relay.KIND)
-    size = dialog.sizeHint()
-    assert size.width() < NARROW_SCREEN_PX and size.height() < 700
-    assert dialog.input_values()["scanner_2_axis"] == "y"
-
-
-def test_the_scanner_relay_page_fits_and_its_rebuild_makes_the_scan_fields(
-    application, accept_dialogs, monkeypatch
-):
-    window = window_with_scanner_relay(application)
-    bar, model = window.context_bar, window.model
-    assert [type(element).__name__ for element in model.state.elements] == [
-        "PlacedMirror",
-        "PlacedLens",
-        "PlacedLens",
-        "PlacedMirror",
-    ]
-    assert len(model.state.fields) == 9  # the two scanners' 3 x 3 angles
-    settings = bar.instrument_settings
-    assert settings.inputs_in_dialog
-    # The default 12 mm mirrors hold the 10 mm beam over the 5 degree scan: no warning (#405).
-    assert results_text(window).startswith("beam × = 1, scan 1 at mirror 2 = 5 °")
-    assert caption_text(window) == ""
-    application.processEvents()
-    assert settings.inputs_button.isVisible()
-    assert window.design_bar.isVisible()  # the page fits a small laptop's bar
-    assert window.width() <= NARROW_SCREEN_PX
-
-    def accept_with_five_angles(dialog):
-        dialog.boxes["scanner_1_angle_count"].setValue(5)
-        return QDialog.DialogCode.Accepted
-
-    monkeypatch.setattr(InstrumentDialog, "exec", accept_with_five_angles)
-    settings.inputs_button.click()
-    assert len(model.state.fields) == 11  # lines and corners (the default) of 5 x 3 angles
-    window.recompute_and_redraw()
-    window.close()
-
-
 def test_the_newtonian_dialog_offers_the_coma_corrector(application, accept_dialogs, monkeypatch):
     """#411: a drop-down of none and the catalogue's correctors, labelled with their design
     focal ratio; choosing one rebuilds the telescope with it, and the page still fits."""
@@ -509,25 +448,6 @@ def test_the_newtonian_dialog_offers_the_coma_corrector(application, accept_dial
     application.processEvents()
     assert window.context_bar.pages.isVisible()
     assert window.width() <= NARROW_SCREEN_PX
-    window.close()
-
-
-def test_the_results_warn_of_clipping_and_follow_the_beam(application, accept_dialogs):
-    """#405: an element that clips the beam is named first, in the warning colour; the
-    results are worked out again once a change of the beam has settled."""
-    window = window_with_scanner_relay(application)
-    model = window.model
-    assert results_text(window).startswith("beam × = 1")
-    assert caption_text(window) == ""
-
-    model.state.fields = [replace(light, diameter_mm=14.0) for light in model.state.fields]
-    window.update_slow_plots()
-    assert results_text(window).startswith("mirror 1 clips the beam")  # wider than the 12 mm mirror
-    assert caption_text(window).startswith("mirror 1 clips the beam")
-
-    model.state.fields = [replace(light, diameter_mm=10.0) for light in model.state.fields]
-    window.update_slow_plots()
-    assert caption_text(window) == ""
     window.close()
 
 
@@ -559,47 +479,6 @@ def test_the_aberrations_panel_is_greyed_for_an_instruments_lens(application, ac
     panel.enabled_box.setChecked(True)
     assert window.model.state.elements[0].aberrations is not None
     assert all(slider.isEnabled() for slider in panel.sliders.values())
-    window.close()
-
-
-@pytest.mark.parametrize("title", ["Scanner relay", "OAP scanner relay"])
-def test_the_default_relays_place_with_no_warning(application, accept_dialogs, title):
-    window = window_with_scanner_relay(application, title)
-    assert results_text(window).startswith("beam × = 1")
-    assert "clips" not in results_text(window)
-    assert caption_text(window) == ""
-    window.close()
-
-
-def test_the_galvo_pair_places_from_the_menu_and_shows_the_y_mirror_and_walk(
-    application, accept_dialogs, monkeypatch
-):
-    """#428: its six inputs are in the dialog, which fits; its results give the y mirror's width
-    and length and the walk, with no warning for the default pair; a wider gap rebuilds a wider
-    y mirror."""
-    dialog = InstrumentDialog(None, galvo_pair.KIND)
-    size = dialog.sizeHint()
-    assert size.width() < NARROW_SCREEN_PX and size.height() < 700
-
-    window = window_with_scanner_relay(application, "X-Y galvo pair")
-    model, settings = window.model, window.context_bar.instrument_settings
-    assert [element.turn_deg for element in model.state.elements] == [0.0, 90.0]
-    assert settings.inputs_in_dialog
-    assert results_text(window) == (
-        "y mirror width = 15 mm, y mirror length = 18 mm, walk on y mirror = ±1.312 mm"
-    )
-    assert caption_text(window) == ""
-
-    def accept_with_a_wider_gap(dialog):
-        dialog.boxes["gap_mm"].setValue(30.0)
-        return QDialog.DialogCode.Accepted
-
-    monkeypatch.setattr(InstrumentDialog, "exec", accept_with_a_wider_gap)
-    settings.inputs_button.click()
-    assert model.state.elements[1].z - model.state.elements[0].z == 30.0
-    assert (model.state.elements[1].width_mm, model.state.elements[1].length_mm) == (17.5, 18.0)
-    application.processEvents()
-    assert window.width() <= NARROW_SCREEN_PX
     window.close()
 
 
@@ -733,20 +612,29 @@ def test_only_warnings_are_above_the_side_view_and_their_row_moves_nothing(
 ):
     """#459: the row above the plot holds the instruments' warnings alone, cut to the plot's
     width; it is kept while an instrument is on the bench, so a warning moves nothing, and goes
-    with the last instrument."""
-    window = window_with_scanner_relay(application)
-    model, caption = window.model, window.side_view.instrument_caption
+    with the last instrument. The SCT warns when its focus is inside the tube."""
+    model = OpticalModel(empty=True)
+    model.add_instrument("sct", {})
+    window = MainWindow(model)
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    application.processEvents()
+    caption = window.side_view.instrument_caption
     view_box = window.side_view.getPlotItem().vb
     window.update_slow_plots()  # as once the placing has settled
     application.processEvents()
     assert caption.text == "" and caption.label.isVisible()
     geometry = view_box.sceneBoundingRect()
 
-    model.state.fields = [replace(light, diameter_mm=14.0) for light in model.state.fields]
+    window.side_view.set_selected_element(0)
+    window.instruments.rebuild_selected(
+        {"back_focus_mm": 0.0, "primary_ratio": 1.5, "focal_ratio": 6.0}
+    )
+    window.recompute_and_redraw()
     window.update_slow_plots()
     application.processEvents()
-    assert caption.text.startswith("mirror 1 clips the beam")
-    assert "beam ×" not in caption.text  # its other results are in its dialog
+    assert caption.text.startswith("focus")
+    assert "f-ratio" not in caption.text  # its other results are in its dialog
     assert caption.label.toolTip() == caption.text
     assert caption.label.item.boundingRect().width() <= view_box.width()
     assert view_box.sceneBoundingRect() == geometry
@@ -759,10 +647,10 @@ def test_only_warnings_are_above_the_side_view_and_their_row_moves_nothing(
 
 
 def test_a_dialog_with_no_summary_lists_the_results_live(application):
-    """#459: the scanner relay's results are in its dialog, following its inputs."""
-    dialog = InstrumentDialog(None, scanner_relay.KIND)
+    """#459: the 4f relay's results are in its dialog, following its inputs."""
+    dialog = InstrumentDialog(None, relay_4f.KIND)
     assert dialog.results is not None
-    assert dialog.results.text().startswith("beam × = 1\nscan 1 at mirror 2 = 5 °")
-    dialog.boxes["f2_mm"].setValue(100.0)
-    assert dialog.results.text().startswith("beam × = 2")
+    first = dialog.results.text()
+    dialog.boxes["f2_mm"].setValue(dialog.boxes["f2_mm"].value() + 50.0)
+    assert dialog.results.text() != first
     dialog.close()

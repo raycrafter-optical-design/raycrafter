@@ -1,9 +1,9 @@
 """The two lens relays built by hand from catalogue parts (#483, stage 3), as a user would, and
-held against the scanner relay instrument (``test_scanner_relay``).
+held against ideal-lens relays of the same focal lengths (the scanner relay instrument they were
+first held to, #366, was removed in #453).
 
 The benches are made through the model's editing calls and the key planes' snapping
-(``key_planes.snap``: each part dropped a little off, as dragging it near a plane does), never
-through ``scanner_relay.build``:
+(``key_planes.snap``: each part dropped a little off, as dragging it near a plane does):
 
 - **A close-coupled pair, a scan lens and a tube lens**: a Thorlabs GVS002 (mirrors 9.83 mm
   apart along the beam), an AC508-100-A (f 100 mm) with its front focal point on the pair's
@@ -11,12 +11,12 @@ through ``scanner_relay.build``:
   on the tube lens's back focal plane, where a microscope objective's back aperture goes. Two
   mirrors cannot both be imaged there, so each walks the beam by (the distance from its pivot
   to the plane the scan lens has its focal point on) x tan(angle) x the magnification: the
-  instrument's d tan(a) M with the focal point on the second mirror
+  d tan(a) M with the focal point on the second mirror
   (``test_close_coupled_scanners_walk_the_beam_d_tan_a_where_the_relay_gives_none``), half of
   that for each mirror with it on the midpoint. 2 in. lenses, because the scan's corner (f tan
   5 degrees = 8.7 mm on both axes) and the beam cut the rim of a 1 in. one.
 - **A 4f relay between two single galvos** (a QS7X-AG, an AC254-075-A, an AC508-150-A and a
-  QS10Y-AG): the instrument's relay with the lenses' real focal lengths. The beam does not walk
+  QS10Y-AG): an ideal 4f relay with the lenses' real focal lengths. The beam does not walk
   on the second galvo, the slopes are scaled by f1/f2 and the beam by f2/f1, up to what the
   real lenses do (their distortion and the aberration of the pupil, which grow as the cube of
   the angle) and the galvos' pivots (which hardly matter).
@@ -221,8 +221,7 @@ def wavefront_rms_waves(state: OpticalState) -> list[float]:
 
 def paraxial_reference(model: OpticalModel) -> OpticalState:
     """The bench with each lens made an ideal thin lens of its real focal length, its front
-    focal point where the real lens's is (the instrument tests' lenses,
-    ``ideal_scan_and_tube_lens``)."""
+    focal point where the real lens's is (``ideal_scan_and_tube_lens``)."""
     state = copy.deepcopy(model.state)
     scan_mm = focal_length_mm(model, SCAN_LENS)
     tube_mm = focal_length_mm(model, TUBE_LENS)
@@ -238,8 +237,8 @@ def paraxial_reference(model: OpticalModel) -> OpticalState:
 
 def ideal_scan_and_tube_lens(state: OpticalState, scan_mm: float, tube_mm: float) -> int:
     """Put ideal scan and tube lenses (f ``scan_mm``, ``tube_mm``) behind the last element as a
-    4f relay with its front focal plane on it, and an aperture on its back focal plane (as
-    ``test_scanner_relay`` does for the instrument); return the aperture's index."""
+    4f relay with its front focal plane on it, and an aperture on its back focal plane; return the
+    aperture's index."""
     last_z = state.elements[-1].z
     tube_z = last_z + 2.0 * scan_mm + tube_mm
     state.elements += [
@@ -353,8 +352,8 @@ def test_the_real_lenses_move_the_chief_rays_as_they_do_for_a_lone_galvo():
     assert residual_mm / walks_mm(half, last)[field_at(half, 2.5)] == pytest.approx(8.0, rel=0.15)
 
 
-def test_with_the_focal_point_on_the_second_mirror_the_walk_is_the_instruments_d_tan_a_m():
-    """The instrument test's layout: the scan lens's front focal point on the last mirror. The
+def test_with_the_focal_point_on_the_second_mirror_the_walk_is_d_tan_a_m():
+    """The textbook layout: the scan lens's front focal point on the last mirror. The
     first mirror walks the beam by M d tan(a) at the back aperture, twice the midpoint's (2.58
     mm), the second not at all. Ideal lenses behind the pair's two mirrors
     (``ideal_scan_and_tube_lens``) gives that to 5 um; the real lenses add the lone galvo's 0.52 mm to
@@ -366,12 +365,12 @@ def test_with_the_focal_point_on_the_second_mirror_the_walk_is_the_instruments_d
     expected_mm = (tube_mm / scan_mm) * gap_mm * math.tan(math.radians(SCAN_DEG))
     assert expected_mm == pytest.approx(2.58, abs=0.01)
 
-    instrument = OpticalModel(empty=True)
-    instrument.insert_scanner(PAIR, FIRST_Z_MM)
-    instrument.set_scan_pattern("grid")
-    aperture_index = ideal_scan_and_tube_lens(instrument.state, scan_mm, tube_mm)
-    instrument.state.selected_field_index = field_at(instrument.state, 5.0, 0.0)
-    swept = compute_back_aperture(instrument.state, aperture_index)
+    ideal = OpticalModel(empty=True)
+    ideal.insert_scanner(PAIR, FIRST_Z_MM)
+    ideal.set_scan_pattern("grid")
+    aperture_index = ideal_scan_and_tube_lens(ideal.state, scan_mm, tube_mm)
+    ideal.state.selected_field_index = field_at(ideal.state, 5.0, 0.0)
+    swept = compute_back_aperture(ideal.state, aperture_index)
     assert swept.max_walk_mm == pytest.approx(expected_mm, abs=0.005)
 
     real = walks_mm(state, len(state.elements) - 1)
@@ -416,19 +415,25 @@ def test_the_pair_leaves_a_collimated_beam_the_scan_lens_aberrates_at_the_edge_o
 # ------------------------------------------------------ the 4f relay between two galvos
 
 
-def instrument_relay(first_mm: float, second_mm: float) -> OpticalState:
-    """The scanner relay instrument with these focal lengths and the hand-built relay's scan
-    (5 degrees, 3 angles): ideal lenses."""
+def ideal_relay(first_mm: float, second_mm: float) -> OpticalState:
+    """A 4f relay of two ideal lenses of these focal lengths between two plain scanning mirrors
+    (x then y, 10 mm, pivot on the face): mirror, f1, lens 1, f1 + f2, lens 2, f2, mirror. The
+    hand-built relay's scan (5 degrees, 3 angles)."""
     model = OpticalModel(empty=True)
-    model.add_instrument(
-        "scanner_relay",
-        {
-            "f1_mm": first_mm,
-            "f2_mm": second_mm,
-            "scanner_1_max_angle_deg": SCAN_DEG,
-            "scanner_2_max_angle_deg": SCAN_DEG,
-        },
+    second_lens_z = FIRST_Z_MM + 2.0 * first_mm + second_mm
+    model.insert_element(model.make_mirror(FIRST_Z_MM, turn_deg=0.0, diameter_mm=10.0))
+    model.insert_element(
+        model.make_paraxial_lens(first_mm, z=FIRST_Z_MM + first_mm, diameter_mm=100.0)
     )
+    model.insert_element(model.make_paraxial_lens(second_mm, z=second_lens_z, diameter_mm=100.0))
+    model.insert_element(
+        model.make_mirror(second_lens_z + second_mm, turn_deg=90.0, diameter_mm=10.0)
+    )
+    for index in (0, 3):
+        model.set_mirror_scan(
+            index, True, max_angle_deg=SCAN_DEG, angle_count=3, pivot_depth_mm=0.0
+        )
+    model.set_scan_pattern("grid")
     return model.state
 
 
@@ -446,7 +451,7 @@ def misses_mm(state: OpticalState, element_index: int) -> np.ndarray:
 
 def test_the_relay_is_laid_out_on_focal_planes_by_snapping_alone():
     """Galvo 1 on lens 1's F, lens 2's F on lens 1's F′, galvo 2 on lens 2's F′, from drops
-    about a millimetre off. The instrument's layout is galvo, f1, f1 + f2, f2; with thick
+    about a millimetre off. The ideal layout is galvo, f1, f1 + f2, f2; with thick
     lenses each focal length is measured from a principal plane, so the galvos are 2 (f1 + f2)
     plus the two lenses' principal planes' separation (4 and 8 mm) apart."""
     model = relay_bench()
@@ -458,7 +463,7 @@ def test_the_relay_is_laid_out_on_focal_planes_by_snapping_alone():
         planes[f"F of {RELAY_LENSES[1]}"], abs=1e-9
     )
     assert second.z == pytest.approx(planes[f"F′ of {RELAY_LENSES[1]}"], abs=1e-9)
-    assert (first.turn_deg, second.turn_deg) == (0.0, 90.0)  # x then y, as the instrument's
+    assert (first.turn_deg, second.turn_deg) == (0.0, 90.0)  # x then y
     assert (lens_1.flipped, lens_2.flipped) == (False, True)
     first_mm, second_mm = (focal_length_mm(model, part) for part in RELAY_LENSES)
     assert (first_mm, second_mm) == pytest.approx((74.87, 148.78), abs=0.01)
@@ -484,7 +489,7 @@ def test_the_relay_example_is_the_snapped_bench():
 
 
 def test_the_chief_rays_meet_the_second_galvo_within_a_third_of_a_millimetre():
-    """The instrument's relay (ideal lenses of the same focal lengths): every chief ray meets
+    """An ideal relay (lenses of the same focal lengths): every chief ray meets
     the second scanner on its pivot, to 1e-9 mm. The hand-built relay's are 0.29 mm off at 5
     degrees on galvo 1: 3 % of the 10 mm face and 4 % of the beam on it. It is all the real
     lenses (the pivots: next test): the aberration of the pupil is an a^3 effect, 0.0023 mm at
@@ -493,7 +498,7 @@ def test_the_chief_rays_meet_the_second_galvo_within_a_third_of_a_millimetre():
     model = relay_bench()
     state = model.state
     first_mm, second_mm = (focal_length_mm(model, part) for part in RELAY_LENSES)
-    assert misses_mm(instrument_relay(first_mm, second_mm), 3).max() < 1e-9
+    assert misses_mm(ideal_relay(first_mm, second_mm), 3).max() < 1e-9
 
     misses = misses_mm(state, SECOND_GALVO)
     assert misses[field_at(state, 5.0, 0.0)] == pytest.approx(0.288, abs=0.003)
@@ -531,20 +536,20 @@ def test_the_pivots_hardly_matter_to_the_relay():
 
 def test_the_slopes_reach_the_second_galvo_scaled_by_f1_over_f2_and_the_beam_by_f2_over_f1():
     """A scan angle a of galvo 1 reaches galvo 2 at atan((f1/f2) tan a): 2.5210 degrees at 5
-    for these lenses' own focal lengths (74.87 and 148.78 mm, the instrument), 2.4961 for the
+    for these lenses' own focal lengths (74.87 and 148.78 mm, ideal lenses), 2.4961 for the
     hand-built relay with its real lenses (1 % less: their distortion; at 1 degree the ratio
     is the focal lengths', 0.5031 against 0.5032). The beam is 7 mm there, 3.5 mm x f2/f1."""
     model = relay_bench()
     state = model.state
     first_mm, second_mm = (focal_length_mm(model, part) for part in RELAY_LENSES)
-    instrument = instrument_relay(first_mm, second_mm)
+    ideal_state = ideal_relay(first_mm, second_mm)
     _p, hand = chief_ray(state, SECOND_GALVO)
-    _p, ideal = chief_ray(instrument, 3)
+    _p, ideal = chief_ray(ideal_state, 3)
 
     def angle_deg(direction: np.ndarray) -> float:
         return math.degrees(math.atan(direction[0] / direction[2]))
 
-    ideal_deg = angle_deg(ideal[field_at(instrument, 5.0, 0.0)])
+    ideal_deg = angle_deg(ideal[field_at(ideal_state, 5.0, 0.0)])
     expected_deg = math.degrees(math.atan(first_mm / second_mm * math.tan(math.radians(5.0))))
     assert ideal_deg == pytest.approx(-expected_deg, abs=1e-9)  # the lens turns the slope over
     assert angle_deg(hand[field_at(state, 5.0, 0.0)]) == pytest.approx(-2.4961, abs=0.002)
