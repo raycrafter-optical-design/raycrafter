@@ -419,9 +419,10 @@ UNGUARDED_METHODS = {
     **dict.fromkeys(
         [
             "add_field", "remove_fields", "select_field", "set_all_fields", "set_field_value",
-            "set_fields_value",
+            "set_fields_value", "set_field_values",
             "set_field_wavelengths", "set_field_colour", "set_colour_rule", "set_rays_per_field",
             "set_finite_object", "set_beam_profile", "set_gaussian_fill_factor",
+            "set_profile_and_fill_factor",
             "set_scan_pattern", "set_fast_scanner", "set_light_guide", "clear_light_guide",
             "switch_light_to_beams",
             "set_fields_fill_stop", "set_stop_fill_fraction", "set_detector", "place_detector",
@@ -452,7 +453,8 @@ UNGUARDED_METHODS = {
         ],
         "whole design or none",
     ),
-    # The instrument framework itself: these are the edits that may change its elements.
+    # The instrument framework itself: these are the edits that may change its elements
+    # (``_edits_instruments`` joins the gap media after them, as ``_keeps_instruments`` does).
     # ``delete_element`` removes a cage cube whole, by ``remove_instrument``, and anything else
     # by the guarded ``_delete_one_element``.
     **dict.fromkeys(
@@ -516,3 +518,20 @@ def test_only_a_live_telescope_counts_as_one():
     model.redo()
     model.detach_instrument(0)  # the Newtonian's first element
     assert not instruments.has_telescope(model.state)
+
+
+def test_removing_an_instrument_joins_the_media_across_an_open_aperture():
+    # The open aperture behind the relay was once left between the air in front and water
+    # behind: the design said air, the trace used water.
+    from raycrafter.core.materials import WATER
+
+    model = OpticalModel(empty=True)
+    model.add_instrument(RELAY)
+    model.add_aperture()
+    model.set_gap_medium(2, WATER)
+    assert model.state.medium_behind(1) == WATER  # the aperture joins the gaps either side
+    model.remove_instrument(0)
+    aperture_index = len(model.state.elements) - 1
+    assert model.state.medium_behind(aperture_index) == model.state.medium_behind(
+        aperture_index - 1
+    )

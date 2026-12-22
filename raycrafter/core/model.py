@@ -170,14 +170,39 @@ def _keeps_instruments(method: _Edit) -> _Edit:
             self.state
         )
         if problem is not None:
-            # In place, so that whatever holds the state object sees it as it was.
-            for state_field in dataclass_fields(before):
-                setattr(self.state, state_field.name, getattr(before, state_field.name))
+            _put_back(self.state, before)
             raise ValueError(problem)
         return result
 
     edit_then_check.keeps_instruments = True  # type: ignore[attr-defined]  # (a test checks)
     return edit_then_check  # type: ignore[return-value]
+
+
+def _edits_instruments(method: _Edit) -> _Edit:
+    """Mark a model method that adds, rebuilds, detaches or removes an instrument: as
+    ``_keeps_instruments`` (whose instrument check such an edit would fail), it is followed by
+    ``media.join_gap_media``, and refused, the bench put back, if it would leave a mirror
+    between two media (``media.edge_mirror_problem``)."""
+
+    @functools.wraps(method)
+    def edit_then_join_media(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
+        before = copy.deepcopy(self.state)
+        result = method(self, *args, **kwargs)
+        media.join_gap_media(self.state)
+        problem = media.edge_mirror_problem(self.state)
+        if problem is not None:
+            _put_back(self.state, before)
+            raise ValueError(problem)
+        return result
+
+    return edit_then_join_media  # type: ignore[return-value]
+
+
+def _put_back(state: OpticalState, before: OpticalState) -> None:
+    """Put the state back as it was, in place, so that whatever holds the state object sees
+    it as it was."""
+    for state_field in dataclass_fields(before):
+        setattr(state, state_field.name, getattr(before, state_field.name))
 
 
 # The design every new ``OpticalModel`` starts with (unless told to start empty).
@@ -709,6 +734,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     # ---------------------------------------------------------------- instruments
 
     @_edits_fields
+    @_edits_instruments
     def add_instrument(
         self,
         kind_name: str,
@@ -734,15 +760,18 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         )
 
     @_edits_fields
+    @_edits_instruments
     def set_instrument_inputs(self, element_index: int, changes: Mapping[str, object]) -> None:
         """Change an instrument's inputs and rebuild it in place (``instruments.set_inputs``)."""
         instruments.set_inputs(self.state, element_index, changes)
 
+    @_edits_instruments
     def detach_instrument(self, element_index: int) -> None:
         """Make an instrument a plain assembly that no longer rebuilds (``instruments.detach``)."""
         instruments.detach(self.state, element_index)
 
     @_edits_fields
+    @_edits_instruments
     def remove_instrument(self, element_index: int) -> None:
         """Take a whole instrument off the bench (``instruments.remove_instrument``)."""
         instruments.remove_instrument(self.state, element_index)
