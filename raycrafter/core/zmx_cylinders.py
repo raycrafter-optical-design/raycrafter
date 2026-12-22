@@ -8,8 +8,8 @@ flat y-z curve and the cylinder's radius as its radius of rotation. That holds a
 ``TOROIDAL`` has no conic or polynomial terms for its x-z section, so an acylinder (a conic or
 aspheric terms) turned by 90 degrees is refused (``check_writable``, ``ValueError`` before
 anything is written). Writing it would need coordinate breaks about the lens, which the file's
-surface numbers would then not match. The lines are written by ``zmx_toroid.write_lens_toroids``,
-as Optiland 0.6.3 writes a toroid's radius of rotation wrongly (``zmx_toroid``). The surfaces
+surface numbers would then not match. The lines are written by ``zmx_toroid.write_lens_toroids``
+(``zmx_toroid`` says why). The surfaces
 are written unturned (``take_out_turns``), so that Optiland writes no coordinate breaks of its
 own. A rectangular lens is clipped by Zemax's rectangular aperture, ``SQAP`` (half its width in
 x and its height in y, swapped when turned by 90).

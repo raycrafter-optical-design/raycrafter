@@ -1,16 +1,13 @@
 """A curved image surface (#191), against geometry worked out by hand."""
 
 import math
-import warnings
 
 import numpy as np
 import pytest
-from optiland.fileio.zemax import save_zemax_file
 
 from raycrafter.core import OpticalModel, analysis
 from raycrafter.core.beam_crossing import compute_beam_crossing
 from raycrafter.core.image_surface import ImageShape, image_sag_mm, image_shape, set_image_radius
-from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.scene import build_scene
 from raycrafter.core.spots import rms_through_focus
@@ -267,21 +264,6 @@ def test_zmx_export_and_import_keep_a_toroid(tmp_path, radii, fold):
     parameter = float(image.split("PARM 1 ")[1].split()[0])
     written = 0.0 if math.isinf(radii[1]) else radii[1] * (-1 if fold else 1)
     assert parameter == pytest.approx(written)
-
-
-def test_optiland_still_needs_the_toroid_workaround(tmp_path):
-    """Fails once Optiland writes PARM 1 as a radius (its PR 1181): delete ``zmx_toroid``."""
-    optic = build_optic(ideal_lens().state)
-    optic.surfaces.add(
-        index=len(optic.surfaces.surfaces), surface_type="toroidal", radius_x=-50.0, radius_y=-80.0
-    )
-    path = tmp_path / "optiland.zmx"
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        save_zemax_file(optic, str(path))
-
-    toroid = path.read_text().split("TYPE TOROIDAL")[1]
-    assert float(toroid.split("PARM 1 ")[1].split()[0]) == pytest.approx(1.0 / -50.0)
 
 
 def test_a_toroid_is_drawn_in_3d_with_both_radii():

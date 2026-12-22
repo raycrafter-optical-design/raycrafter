@@ -13,19 +13,18 @@ from __future__ import annotations
 import os
 import tempfile
 import warnings
-from pathlib import Path
 
 import numpy as np
 from optiland.fileio import load_optiland_file, save_zemax_file
-from optiland.materials import Material
 from optiland.optic import Optic
 
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import import ZmxImport, load_zmx
 from raycrafter.lenscatalog.catalog import LensCatalog
 
-# Optiland workaround (Optiland 0.6.3): its Zemax writer writes a rectangle as a circle, and
-# leaves out other apertures, with no error or warning; see optiland_fix.md.
+# Optiland workaround (Optiland 0.6.3): its Zemax writer wrote a rectangle as a circle, and
+# left out other apertures, with no error or warning. 0.7.0 writes rectangles and ellipses, but
+# RayCrafter's import of them from such a file is not yet checked; see optiland_fix.md.
 WRITTEN_APERTURES = ("RadialAperture", "OffsetRadialAperture")
 # Glasses given by numbers, not by name: the writer names them "MODEL", which says nothing.
 NAMELESS_GLASSES = ("IdealMaterial", "AbbeMaterial", "AbbeMaterialE")
@@ -49,8 +48,7 @@ def read_optiland_json(json_path: str) -> Optic:
 
 
 def write_zmx_from_optic(optic: Optic, zmx_path: str) -> None:
-    """Write an Optiland system as a ZMX file. The glasses found by name alone are given the
-    catalogue Optiland found them in (``_name_glass_catalogues``), which changes nothing else.
+    """Write an Optiland system as a ZMX file.
 
     Raises
     ------
@@ -61,7 +59,6 @@ def write_zmx_from_optic(optic: Optic, zmx_path: str) -> None:
         warnings.simplefilter("ignore")
         for number, surface in enumerate(optic.surfaces.surfaces):
             _refuse_what_would_be_lost(number, surface)
-        _name_glass_catalogues(optic)
         try:
             save_zemax_file(optic, zmx_path)
         except Exception as error:
@@ -135,19 +132,3 @@ def _refuse_what_would_be_lost(number: int, surface) -> None:
                 f"Surface {number} has a glass given by its index (n = {index:.4f}), not a "
                 "catalogue glass. Choose a catalogue glass in Optiland."
             )
-
-
-def _name_glass_catalogues(optic: Optic) -> None:
-    """Give each glass found by its name alone the catalogue Optiland found it in.
-
-    Optiland workaround (Optiland 0.6.3; evaluation#18, see optiland_fix.md, "Zemax writer:
-    semi-diameters, glass catalogues, ideal-lens OPD mode"): the Zemax writer lists in ``GCAT``
-    only the catalogues of glasses made with an explicit reference, such as ("SF15",
-    "hikari"). A glass made as "N-SK10" then has no catalogue in the file, and the import finds
-    none. Optiland's data file for a glass lies in a folder named after its catalogue. The
-    reference only names the catalogue: the glass's data are already read.
-    """
-    for surface in optic.surfaces.surfaces:
-        material = surface.material_post
-        if isinstance(material, Material) and not material.reference and material.filename:
-            material.reference = Path(material.filename).parent.name

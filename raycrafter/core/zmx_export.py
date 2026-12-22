@@ -63,7 +63,7 @@ from pathlib import Path
 
 import numpy as np
 from optiland.fileio import save_zemax_file
-from optiland.geometries import EvenAsphere, Plane
+from optiland.geometries import Plane
 from optiland.optic import Optic
 
 from raycrafter.core import cage_cubes, field_launch, scanners
@@ -83,6 +83,7 @@ from raycrafter.core.optic_builder import (
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
+from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_fold_mirrors
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
@@ -155,10 +156,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             # is expected.
             warnings.simplefilter("ignore")
             save_zemax_file(optic, str(scratch))
-        lines = scratch.read_text(encoding="utf-8").split("\n")
+        lines = read_zmx_text(scratch).split("\n")  # UTF-16 from Optiland 0.7.0
     lines = mark_plates(lines, straight)
-    # First, as it numbers the surfaces as the optic does.
-    lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
     named_glasses = named_model_glasses(optic)
     lines = write_model_glasses(lines, {**model_glasses(optic), **named_glasses})
     lines = mark_materials(lines, named_materials(optic))
@@ -171,7 +170,6 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_rectangles(lines, rectangles)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
-    lines = set_paraxial_opd_mode(lines)
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
     lines = write_vignetting_factors(lines, straight)
     if is_gaussian(straight):
@@ -419,47 +417,6 @@ def _with_stop_after_object(
     return header + [line for surface in surfaces for line in surface]
 
 
-def aspheric_coefficients(optic: Optic) -> dict[int, list[float]]:
-    """The aspheric coefficients of the optic's even aspheres, by surface number."""
-    return {
-        number: [float(value) for value in surface.geometry.coefficients]
-        for number, surface in enumerate(optic.surfaces.surfaces)
-        if isinstance(surface.geometry, EvenAsphere)
-    }
-
-
-def write_aspheric_coefficients(
-    lines: list[str], coefficients_by_surface: dict[int, list[float]]
-) -> list[str]:
-    """Write every aspheric coefficient of each ``EVENASPH`` surface, however small.
-
-    Optiland 0.6.3 leaves out a ``PARM`` of 1e-16 or less, but the coefficients of high
-    powers of h are often smaller than that, and matter: 1e-19 h^16 is 0.2 um at h = 12 mm,
-    and far more on a larger lens. ``PARM n`` is the coefficient of h^(2n); a missing one is
-    zero. Upstream: https://github.com/optiland/optiland/issues/1356 (fix in PR #1358).
-
-    Parameters
-    ----------
-    lines : list of str
-        The file as written.
-    coefficients_by_surface : dict of int to list of float
-        The coefficients, from h^2 upwards, of each surface that has them.
-    """
-    corrected: list[str] = []
-    # The first block is the file's header, so block n + 1 is surface n.
-    for number, block in enumerate(_surface_blocks(lines), start=-1):
-        if number in coefficients_by_surface:
-            block = [line for line in block if not line.startswith("  PARM ")]
-            position = block.index("  TYPE EVENASPH") + 1
-            block[position:position] = [
-                f"  PARM {term} {value:.16E}"
-                for term, value in enumerate(coefficients_by_surface[number], start=1)
-                if value != 0.0
-            ]
-        corrected += block
-    return corrected
-
-
 def model_glasses(optic: Optic) -> dict[int, tuple[float, float, float]]:
     """The index, Abbe number and partial dispersion offset of the optic's model glasses, by
     the number of the surface each follows."""
@@ -475,7 +432,7 @@ def write_model_glasses(
 ) -> list[str]:
     """Write each model glass as Zemax writes one: ``GLAS ___BLANK 1 0 nd Vd dPgF ...``.
 
-    Optiland 0.6.3 names it ``MODEL``, and gives the index and Abbe number it computes at
+    Optiland (0.6.3 and 0.7.0) names it ``MODEL``, and gives the index and Abbe number it computes at
     the primary wavelength rather than the glass's own.
     """
     corrected: list[str] = []
@@ -551,9 +508,9 @@ def write_image_aperture(lines: list[str], semi_aperture_mm: float | None) -> li
 def fix_semi_diameters(lines: list[str]) -> list[str]:
     """Give every surface with a round aperture a fixed semi-diameter of the same size.
 
-    Optiland 0.6.3 writes no ``DIAM`` for such a surface, so Zemax sizes it to the rays.
+    Optiland (0.7.0) writes no ``DIAM`` for such a surface, so Zemax sizes it to the rays.
     Where it does write one (the stop, when the fields fill it), it is ``DIAM <value>`` alone,
-    which Zemax reads as automatic, and the value is the stop's diameter. Zemax needs
+    which Zemax reads as automatic. Zemax needs
     ``DIAM <radius> 1 0 0 1 ""``, the 1 marking it as fixed, and takes the mechanical
     semi-diameter from ``MEMA``. The aperture (``CLAP``) stays: it is what blocks rays.
     Surfaces without one (object, image), and a closed iris (outer radius 0), are left to
@@ -613,30 +570,13 @@ def _lens_glass_catalogues(lens: PlacedLens) -> list[str]:
 def set_glass_catalogues(lines: list[str], catalogues: list[str]) -> list[str]:
     """Name the glass catalogues (``GCAT``) in the file's header.
 
-    Optiland 0.6.3 names only the catalogues of glasses made with an explicit reference,
-    which RayCrafter's are not. Old glass names, such as BK7 and SF2, are in catalogues
+    Optiland (0.7.0) names only the catalogues of glasses made with an explicit reference or
+    loaded from its database, which RayCrafter's are not. Old glass names, such as BK7 and SF2, are in catalogues
     Zemax may not search unless told to.
     """
     first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
     header = [line for line in lines[:first_surface] if not line.startswith("GCAT ")]
     return [*header, "GCAT " + " ".join(catalogues), *lines[first_surface:]]
-
-
-def set_paraxial_opd_mode(lines: list[str]) -> list[str]:
-    """Ask Zemax to treat every ``PARAXIAL`` surface as a perfect lens in optical path too.
-
-    Optiland 0.6.3 writes only the focal length (``PARM 1``). ``PARM 2`` is Zemax's OPD
-    mode, and 1 is what Zemax's own files carry. It changes wavefront results, not rays.
-    """
-    corrected: list[str] = []
-    for block in _surface_blocks(lines):
-        if "  TYPE PARAXIAL" in block:
-            position = next(
-                number for number, line in enumerate(block) if line.startswith("  PARM 1 ")
-            )
-            block = [*block[: position + 1], "  PARM 2 1", *block[position + 1 :]]
-        corrected += block
-    return corrected
 
 
 # A Gaussian beam on a scanner is launched to the face or out to this many 1/e^2 radii
@@ -689,7 +629,8 @@ def set_gaussian_apodization(lines: list[str], fill_factor: float = 1.0) -> list
     Zemax's amplitude across the pupil is exp(-G rho^2) (rho the normalised pupil radius), so
     its intensity is exp(-2 G rho^2). RayCrafter's is exp(-2 rho^2 / F^2) for a fill factor F
     (``beam_profile``), so G = 1 / F^2: 1 where the edge is the 1/e^2 radius.
-    Optiland 0.6.3 writes no apodization, so Zemax would analyse uniform light.
+    Optiland (0.7.0) reads ``GFAC`` but writes no apodization, so Zemax would analyse uniform
+    light.
 
     ``GFAC`` is the factor and then the type (0 none, 1 Gaussian) of the system apodization:
     OpticStudio reads ``GFAC 0.25 1`` as Gaussian with factor 0.25 (the ``evaluation`` design

@@ -6,18 +6,15 @@ import warnings
 
 import numpy as np
 import pytest
-from optiland.fileio import save_zemax_file
-from optiland.geometries import EvenAsphere
 from optiland.rays import RealRays
 
 from raycrafter.api import Bench
-from raycrafter.core import gaps, optic_builder
+from raycrafter.core import gaps
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import (
     LensSurface,
     flipped_prescription,
-    prescription_from_zmx_text,
     surface_sag,
     unsupported_asphere_reason,
 )
@@ -27,7 +24,6 @@ from raycrafter.core.project_file import (
     project_to_dict,
 )
 from raycrafter.core.state import state_from_dict, state_to_dict
-from raycrafter.core.zmx_export import write_aspheric_coefficients
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
 # Thorlabs' 25 mm, f = 50 mm precision asphere; a conic condenser; and an Edmund f/0.75 lens
@@ -210,71 +206,6 @@ def test_no_ray_gets_through_an_asphere_without_meeting_it(part_number):
         assert np.all(surface_misses_mm(optic) < 1e-5)
 
 
-def test_optiland_still_needs_the_asphere_intersection_workaround():
-    """Fails once Optiland drops rays it cannot place on an asphere: then remove ours."""
-    model = bench_with("ACL7560U")
-    lens = model.state.elements[0]
-    optic = build_optic(model.state)
-    for surface in optic.surfaces.surfaces[1:-1]:
-        geometry = surface.geometry
-        if isinstance(geometry, EvenAsphere):  # Optiland's own, in place of RayCrafter's
-            surface.geometry = EvenAsphere(
-                geometry.cs, geometry.radius, geometry.k, coefficients=geometry.coefficients
-            )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        optic.surfaces.trace(steep_rays(lens.z, lens.semi_aperture, 15.0))
-
-    assert np.any(surface_misses_mm(optic) > 1.0)
-
-
-def traced_through(part_number: str, angle_deg: float):
-    """Optiland's surface group after tracing ``steep_rays`` through one lens."""
-    model = bench_with(part_number)
-    lens = model.state.elements[0]
-    optic = build_optic(model.state)
-    optic.surfaces.trace(steep_rays(lens.z, lens.semi_aperture, angle_deg))
-    return optic.surfaces
-
-
-@pytest.mark.parametrize("part_number", ["ACL2520U-A", "85301"])
-def test_rays_that_miss_an_asphere_do_not_hold_the_others_in_the_iteration(
-    part_number, monkeypatch
-):
-    """#161: only the rays still on their way are iterated past the first few steps."""
-    from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
-
-    solve = NewtonRaphsonGeometry._solve_distance_primal
-    passes = []  # (rays, steps taken) for each pass of the iteration
-
-    def counted(self, rays, aperture=None):
-        result = solve(self, rays, aperture=aperture)
-        passes.append((np.size(rays.x), result.iterations))
-        return result
-
-    monkeypatch.setattr(NewtonRaphsonGeometry, "_solve_distance_primal", counted)
-    traced_through(part_number, 24.0)
-
-    all_rays = max(rays for rays, _ in passes)
-    first_pass = optic_builder._FIRST_PASS_STEPS
-    # Some rays miss, so all of them would have gone to the last step in one pass (#161).
-    assert any(rays == all_rays and steps == first_pass for rays, steps in passes)
-    assert all(rays < 0.1 * all_rays for rays, steps in passes if steps > first_pass)
-
-
-@pytest.mark.parametrize("angle_deg", [0.0, 15.0, 24.0, 35.0])
-@pytest.mark.parametrize("part_number", ["ACL2520U-A", "85301"])
-def test_the_asphere_iteration_in_passes_gives_the_rays_of_one_pass(
-    part_number, angle_deg, monkeypatch
-):
-    in_passes = traced_through(part_number, angle_deg)
-    monkeypatch.setattr(optic_builder, "_FIRST_PASS_STEPS", 10**6)  # one pass of max_iter
-    in_one_pass = traced_through(part_number, angle_deg)
-
-    for name in ("x", "y", "z", "L", "M", "N", "intensity"):
-        np.testing.assert_array_equal(getattr(in_passes, name), getattr(in_one_pass, name))
-
-
 def test_facing_aspheres_are_not_allowed_to_overlap():
     model = bench_with(CONDENSER)  # its back is a plane
     model.add_lens(PRECISION)
@@ -368,42 +299,3 @@ def test_a_file_with_an_r_squared_term_is_refused(tmp_path):
 
     with pytest.raises(ZmxImportError, match="r\\^2"):
         load_zmx(str(zmx_path), model.catalog)
-
-
-def test_coefficients_are_written_to_the_surface_they_belong_to():
-    lines = ["VERS 1", "SURF 0", "SURF 1", "  TYPE EVENASPH", "  PARM 2 1.0", "SURF 2"]
-
-    written = write_aspheric_coefficients(lines, {1: [0.0, 2.0, 1e-20]})
-
-    assert written == [
-        "VERS 1",
-        "SURF 0",
-        "SURF 1",
-        "  TYPE EVENASPH",
-        "  PARM 2 2.0000000000000000E+00",
-        "  PARM 3 9.9999999999999995E-21",
-        "SURF 2",
-    ]
-
-
-def test_optiland_still_needs_the_coefficient_workaround(tmp_path):
-    """Fails once Optiland writes small coefficients itself: then remove the workaround."""
-    model = bench_with("AL7560")  # its terms from h^10 up add 0.3 mm of sag at the rim
-    coefficients = model.state.elements[0].surfaces[0].aspheric_coefficients
-    assert any(0.0 < abs(value) <= 1e-16 for value in coefficients)
-    zmx_path = tmp_path / "optiland.zmx"
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        save_zemax_file(build_optic(model.state), str(zmx_path))
-
-    assert len(zemax_terms(zmx_path)) < sum(value != 0.0 for value in coefficients)
-
-
-def test_the_vendor_file_of_an_asphere_is_read_with_all_its_terms():
-    entry = OpticalModel().catalog[PRECISION]
-
-    front, back = prescription_from_zmx_text(entry.zmx_text)
-
-    assert front.conic == pytest.approx(-1.0009837558294441)
-    assert front.aspheric_coefficients[1] == pytest.approx(3.0407882245942841e-06)
-    assert back.is_flat

@@ -104,6 +104,7 @@ from raycrafter.core.zmx_curved_mirror import (
     stop_disc,
 )
 from raycrafter.core.zmx_cylinders import cylinder_turn_deg
+from raycrafter.core.zmx_errors import decode_zmx
 from raycrafter.core.zmx_folds import (
     in_path_order,
     mirror_faces,
@@ -162,6 +163,7 @@ from raycrafter.core.zmx_media import (
     window_from_plate,
 )
 from raycrafter.core.zmx_obstructions import obstructions_from_air
+from raycrafter.core.zmx_optiland_text import for_optiland, raycrafter_glasses
 from raycrafter.core.zmx_plate import tilt_imported_plates
 from raycrafter.core.zmx_scanner import apply_scanners
 from raycrafter.core.zmx_toroid import (
@@ -228,32 +230,28 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         content = Path(file_path).read_bytes()
     except OSError as error:
         raise ZmxImportError(f"The file could not be read: {error}") from error
-    text = _decode(content)
+    text = decode_zmx(content)
     # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
     text, virtual_stop_mm = take_out_virtual_stop(text)
     unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
-    # A flat plate tilted by SCBD and back is imported, and tilted on the bench (#425).
-    plates = refuse_surface_tilts(text) if unfolded is None else unfolded.plates
+    # A flat plate tilted by SCBD and back is imported untilted, and tilted on the bench (#425).
+    if unfolded is None:
+        straight_text, plates = refuse_surface_tilts(text)
+    else:
+        straight_text, plates = unfolded.text, unfolded.plates
     folds = unfolded.folds if unfolded else []
-    straight_text = unfolded.text if unfolded else text
     straight_text, image_toroid = take_out_image_toroid(straight_text)
     try:  # cylindrical lens surfaces (#403), read as surfaces of revolution and marked after
         toroid_free_text, lens_toroids = take_out_lens_toroids(straight_text)
     except ValueError as error:
         raise ZmxImportError(f"{error}.") from error
-    as_written = (
-        unfolded is None
-        and image_toroid is None
-        and toroid_free_text == straight_text
-        and virtual_stop_mm is None
-    )
     straight_text = toroid_free_text
 
     # Optiland warns about catalogue and glass details that do not matter here, also later
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = _read_optic(file_path) if as_written else _read_optic_of_text(straight_text)
+        optic = _read_optic(straight_text)
         curved_mirrors = unfolded.curved_mirrors if unfolded is not None else []
         give_power(optic, curved_mirrors)  # before anything traces the system
 
@@ -482,13 +480,6 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 # ----------------------------------------------------------------- reading the file
 
 
-def _decode(content: bytes) -> str:
-    """The file's text. Zemax writes UTF-16 with a byte-order mark; older files and
-    RayCrafter's are UTF-8."""
-    is_utf16 = content[:2] in (b"\xff\xfe", b"\xfe\xff")
-    return content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
-
-
 def _check_galvo_beam(optic) -> None:
     """Refuse a scanning mirror whose beam is not set by an entrance pupil diameter: with any
     other aperture (e.g. "float by stop size") the beam would be aimed through the stop rather
@@ -630,36 +621,37 @@ def _file_surface_numbers(unfolded: UnfoldedZmx | None, surface_count: int) -> l
     return unfolded.file_surface_numbers
 
 
-def _read_optic_of_text(text: str) -> Optic:
-    """The text as an Optiland system (it can only read a file, so a temporary one is made
-    and always deleted)."""
-    handle, temporary_path = tempfile.mkstemp(suffix=".zmx")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            file.write(text)
-        return _read_optic(temporary_path)
-    finally:
-        os.unlink(temporary_path)
+def _read_optic(text: str) -> Optic:
+    """The text of a ZMX file as an Optiland system, with RayCrafter's own glasses.
 
-
-def _read_optic(file_path: str) -> Optic:
-    """The file as an Optiland system, with the size of a floating stop put right.
-
-    Optiland workaround (Optiland 0.6.3): where the system aperture is the stop's size
-    (FLOA), the reader takes the stop's semi-diameter (DIAM) as its diameter, so the stop
-    comes out half as wide. Fixed on Optiland main, not yet released; see optiland_fix.md.
+    Optiland reads the text as ``zmx_optiland_text.for_optiland`` gives it (its glasses with
+    RayCrafter's n_d and V_d, no pickups, no fixed semi-diameters), and each surface is then
+    given RayCrafter's material of its glass, the bench's, and paraxial ray aiming. Optiland can
+    only read a file, so a temporary one is made (UTF-16, the encoding Optiland tries first) and always deleted.
 
     Raises
     ------
     ZmxImportError
-        If Optiland cannot read the file.
+        If Optiland cannot read the file, or a model glass is no glass.
     """
+    glasses = raycrafter_glasses(text)
+    handle, temporary_path = tempfile.mkstemp(suffix=".zmx")
     try:
-        optic = load_zemax_file(file_path)
+        with os.fdopen(handle, "w", encoding="utf-16") as file:
+            file.write(for_optiland(text))
+        optic = load_zemax_file(temporary_path)
     except Exception as error:  # Optiland raises many kinds of error for a bad file
         raise ZmxImportError(f"Optiland could not read the file: {error}") from error
-    if optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size":
-        optic.set_aperture("float_by_stop_size", 2.0 * float(optic.aperture.value))
+    finally:
+        os.unlink(temporary_path)
+    surfaces = optic.surfaces.surfaces
+    for place, material in glasses.items():
+        if place < len(surfaces):
+            surfaces[place].material_post = material
+    # From 0.7.0 Optiland aims rays itself where the file asks for real aiming (RAIM). The import
+    # reads RAIM itself and aims the beams as Zemax does (#204, ``zmx_import_fields``); its
+    # traces of Optiland's system are of rays aimed paraxially, as before.
+    optic.ray_tracer.set_aiming("paraxial")
     return optic
 
 

@@ -301,9 +301,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
   paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` has
   `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):
-  every single paraxial number is the y-z section's. The same function gives the face
-  `_SeededToroid` (OL workaround): a ray that misses the sphere OL's toroid iteration starts on
-  (corners of a steep rectangle, hypot(x, y) > |R|) is started again from the vertex plane.
+  every single paraxial number is the y-z section's. A ray that misses the sphere OL's toroid
+  iteration starts on (corners of a steep rectangle) OL starts again from the vertex plane (0.7.0).
   `c.cylinders.x_section_state` (every shaped lens turned a quarter turn more, `quarter_turned`,
   so the rectangles turn too), `section_summaries` -> `SectionSummaries` (`y`, `x`: EFL, BFL,
   magnification; `y_f_number`, `x_f_number`: `compute_f_number` of each, the beam width along
@@ -423,7 +422,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.black_box_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
   interaction models (evaluation#119). `use_black_box_paraxial(optic)` gives a system holding
   a box `BlackBoxParaxial` (box's 2x2 matrix; reversed `[[d, b], [c, a]]`); others keep OL's.
-  `trace_generic` is a copy of OL 0.6.3's plus one branch.
+  `trace_generic` is a copy of OL 0.7.0's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the

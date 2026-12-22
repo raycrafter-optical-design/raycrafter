@@ -429,16 +429,20 @@ def _has_surface_tilt(surface: _Surface) -> bool:
     return has_tilt(surface)
 
 
-def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
+def refuse_surface_tilts(text: str) -> tuple[str, list[ZmxTiltedPlate]]:
     """Refuse a file with a surface tilted or decentred by SCBD (#163), except a flat plate
-    tilted and tilted back (#206), which is returned.
+    tilted and tilted back (#206), which is returned, with the text it is untilted in.
 
-    Optiland does not read SCBD, and would load such a surface straight without saying so;
-    for a plate that is what is wanted (the plate untilted). This is for a file that needs
-    no unfolding; ``unfold_zmx_text`` refuses it itself.
+    Optiland reads SCBD (from 0.7.0), but a plate is tilted on the bench, not in Optiland's
+    system: Optiland reads the text without the plates' tilt lines (``take_off_tilt_lines``),
+    as ``unfold_zmx_text`` gives it for a folded file. Any other tilt is refused here, before
+    Optiland reads the file, naming the SCBD line. This is for a file that needs no unfolding;
+    ``unfold_zmx_text`` refuses it itself.
 
     Returns
     -------
+    str
+        The text, the plates' tilt lines taken off (as given if it has no plate).
     list of ZmxTiltedPlate
         The plates found (the caller tilts them: ``zmx_plate.tilt_imported_plates``).
 
@@ -448,8 +452,8 @@ def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
         Naming the first other surface with a tilt.
     """
     if _HAS_SURFACE_TILT_LINE.search(text) is None:
-        return []
-    surfaces = _split_file(text)[1]
+        return text, []
+    header, surfaces, tail = _split_file(text)
     for surface in surfaces:
         surface.thickness_mm = _file_thickness(surface)
     plates: list[ZmxTiltedPlate] = []
@@ -459,10 +463,14 @@ def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
             plate = read_tilted_plate(surfaces, index, mirrors_passed=0)
             if plate is None:
                 raise _surface_tilt_error(surfaces[index])
+            take_off_tilt_lines(surfaces, index)
             plates.append(plate)
             index += 1  # its back face carries the tilt back, and is a plate's, not another
         index += 1
-    return plates
+    if not plates:
+        return text, []
+    lines = [line for surface in surfaces for line in surface.lines]
+    return "\n".join([*header, *lines, *tail]), plates
 
 
 def _backward_error(surface: _Surface, thickness: float, mirrors_passed: int) -> ZmxImportError:

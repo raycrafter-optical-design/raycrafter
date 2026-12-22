@@ -282,7 +282,7 @@ def test_a_steep_rectangular_cylinder_passes_light_at_its_corners(catalog, rotat
     """A beam wider than the rectangle: what gets through is the rectangle's share of it. Its
     corners are further from the axis than the face's radius (12.9 mm against a half-diagonal of
     14.9 mm), where Optiland's toroid lost rays at turn 0 (59.8 % through, not 62.2 %;
-    ``cylinder_optiland._SeededToroid``)."""
+    Optiland 0.6.3 without RayCrafter's seed; 0.7.0 seeds such a ray on the vertex plane)."""
     from raycrafter.core.analysis import transmitted
     from raycrafter.core.detector import pupil_points
     from raycrafter.core.optic_builder import build_optic

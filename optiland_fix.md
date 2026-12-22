@@ -14,8 +14,8 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-14 (v0.6.3 is still the latest; release check for v0.1.0)
-(0.6.3 is still the latest).
+Pinned version: **0.7.0** (`pyproject.toml`). Last checked for a newer release: 2026-12-22
+(0.7.0, released 2026-12-20, is the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
 workaround is written; when an upstream fix is released, remove the workaround and move its
@@ -23,6 +23,49 @@ entry to "Retired".
 
 
 ## Active workarounds
+
+### An even asphere warns of the rays that miss it
+- **Tracked in:** not yet in the evaluation repo (found in the move to 0.7.0, 2026-12-22).
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
+  (`_QuietEvenAsphere`), put on every surface with aspheric terms.
+- **Problem (0.7.0):** for a ray beyond the rim of an even asphere's base conic, the iteration
+  takes the square root of a negative number in `EvenAsphere._base_terms`: the ray is rightly
+  lost (NaN), but NumPy warns "invalid value encountered in sqrt" (a beam of 80 mm on ACL2520U-A
+  at 25 deg). A sphere's trace says nothing of the rays that miss it.
+- **Workaround:** the asphere's `distance` runs in `np.errstate(invalid="ignore", over="ignore")`.
+  Being a subclass, it keeps the trace off Optiland's compiled trace (exact types only), as
+  RayCrafter's other subclasses already do.
+- **Upstream status:** not reported; a small report could ask for the asphere's distance to be
+  quiet, as the sphere's is.
+- **Remove when:** a release traces an asphere quietly:
+  `test_a_beam_wider_than_an_asphere_is_clipped_without_trouble` (`test_aspheres.py`) then
+  passes with Optiland's own `EvenAsphere`.
+
+
+### Zemax reader (0.7.0): glasses, pickups and fixed semi-diameters
+- **Tracked in:** [evaluation#95](https://github.com/raycrafter-optical-design/evaluation/issues/95)
+  (glasses); the pickups and fixed semi-diameters are Optiland reading more of a file than
+  0.6.3 did, not bugs.
+- **Where:** `raycrafter/core/zmx_optiland_text.py` (`for_optiland`, `raycrafter_glasses`),
+  used by `zmx_import._read_optic` and `prescription.prescription_from_zmx_text`.
+- **Problem (0.7.0):** the reader looks a catalogue glass up by its exact name in the file's
+  `GCAT` catalogues, but its database lacks many of Zemax's glasses (SILICA, LightPath's BD2 and
+  VIG06, GERMANIUM, Schott's old K50 and BASF2). With no n_d and V_d on the `GLAS` line, as in
+  the vendors' files, it refuses the file; with OpticStudio's placeholder (1.5, 40) it makes a
+  model glass of n_d 1.5 (K50, BASF2: evaluation#95, worse than 0.6.3's nearest name). It also
+  now applies pickups, which point at the file's surface numbers (RayCrafter's unfolding
+  renumbers the surfaces), and gives any fixed `DIAM` between two different media a round
+  aperture (a wall into water too, where RayCrafter decides itself, #223).
+- **Workaround:** before Optiland reads the text, each `GLAS` line of a glass RayCrafter has gets
+  RayCrafter's n_d and V_d (an infrared glass whose data miss the visible: its index at the first
+  of 1, 2, 4, 10 um, V_d 0), each pickup is taken out (the file holds the solved values), and
+  each fixed semi-diameter is made automatic; then each surface is given RayCrafter's own
+  material of its glass, and the rays are aimed paraxially (RayCrafter aims the beams itself).
+- **Upstream status:** #95 drafted in evaluation (not filed). Glass data: not reported.
+- **Remove when:** the reader takes Zemax's glasses by name (it has their data, or reads a
+  file's AGF), after which `with_glass_numbers` can go; the pickup and semi-diameter steps stay
+  while RayCrafter unfolds files and decides floating apertures itself.
+
 
 ### The Zemax writer silently loses non-round apertures
 - **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479);
@@ -39,13 +82,16 @@ entry to "Retired".
 - **Remove when:** on upgrading past #954, accept rectangular and elliptical apertures (and check
   the importer reads them back); keep refusing the rest until the writer writes them or says it
   cannot.
+- **0.7.0 (2026-12-22):** #954 is released (the writer has `SQAP` and `ELAP`), but RayCrafter
+  still refuses them: accepting them is a RayCrafter change (the import of an `ELAP` aperture and
+  of a rectangle on any surface to be checked), not made in the move to 0.7.0.
 
 ### The paraxial trace of a cylinder (toroid) uses its sphere seed
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
   (stage 0 findings).
 - **Where:** `raycrafter/core/cylinder_optiland.py`, `give_cylinder_face` (its module docstring,
   "The paraxial section").
-- **Problem (0.6.3):** the paraxial trace (`surface_group.radii`) reads only a surface's
+- **Problem (0.6.3, still 0.7.0):** the paraxial trace (`surface_group.radii`) reads only a surface's
   `geometry.radius`; for a `ToroidalGeometry` that is `radius_y`, whatever `rz` turns it by, and
   `radius_x` is never used. So a turned cylinder had the paraxial power of an unturned one.
 - **Workaround:** set each cylinder's `geometry.radius` to the radius of its section in the y-z
@@ -57,83 +103,46 @@ entry to "Retired".
 - **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
   (`test_cylinders.py` checks each section's paraxial focus against real rays at 0 and 90 deg).
 
-### A toroid's ray intersection starts on the sphere of its y radius
-- **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
-  (audit of 2026-12-20).
-- **Where:** `raycrafter/core/cylinder_optiland.py`, `_SeededToroid` (module docstring, "Where a
-  ray meets the face").
-- **Problem (0.6.3):** `NewtonRaphsonGeometry._solve_distance_primal` seeds Newton's method with
-  the ray's meeting point on the sphere of `geometry.radius` (`StandardGeometry.distance`). A ray
-  further than `|radius|` from the axis misses that sphere, the seed is NaN, and the ray is lost,
-  though a cylinder (flat in x) is defined there for `|y| < |radius|`. A 30 mm beam on LJ1075L1-A
-  (R = 12.86 mm, 22 x 20 mm) at turn 0: 59.8 % through instead of 62.2 %.
-- **Workaround:** rays whose distance is NaN are traced again with `radius` set to infinity for
-  the call (the seed is the vertex plane), then `radius` is put back (the paraxial trace reads it).
-- **Upstream status:** fixed on `master`, not released: a ray that misses the base conic is
-  seeded on the vertex plane (`NewtonRaphsonGeometry._solve_distance_primal`, `no_seed`), from
-  [#935](https://github.com/optiland/optiland/pull/935) (merged 2026-10-13). Checked 2026-12-20
-  with a ray at (11, 8) mm on a cylinder of radius_y 12.86 mm: NaN on 0.6.3, the right
-  distance on `master` 275821c. No report needed.
-- **Remove when:** a release contains #935: then
-  `test_cylinder_catalogue.py::test_a_steep_rectangular_cylinder_passes_light_at_its_corners`
-  passes without `_SeededToroid` (give the face the plain toroid).
-
 ### The paraxial trace ignores a surface's interaction model (black boxes)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
   RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
 - **Where:** `raycrafter/core/black_box_paraxial.py` (the whole module), installed on a system
   only if it holds a black box (`use_black_box_paraxial`).
-- **Problem (0.6.3):** `ParaxialRayTracer.trace_generic` and `Paraxial._interaction_matrix`
+- **Problem (0.6.3, still 0.7.0):** `ParaxialRayTracer.trace_generic` and `Paraxial._interaction_matrix`
   use radius and indices (or an Optiland "paraxial" surface's f), never the surface's
   interaction model, so a black box has no power in focal lengths, focal points, pupils,
   f-number, Seidel sums or the wavefront's reference sphere (the evaluation's
   LSM54-850-in-system: OPD off by up to 1.25 waves).
-- **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.6.3's `trace_generic` with one
-  branch) and matrices use the box's own 2x2 matrix; reversed traces its inverse.
+- **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.7.0's `trace_generic` with one
+  branch; 0.7.0's propagates through each medium's `paraxial_transfer`, which the copy now does
+  too) and matrices use the box's own 2x2 matrix; reversed traces its inverse.
 - **Upstream status:** not filed yet (drafted for Rob in evaluation#119); same on `main` 2dfdd34.
 - **Remove when:** a release uses interaction models in the paraxial trace:
   `test_optiland_still_needs_the_workaround` (`test_black_box.py`) then fails.
 
-### Seidel sums ignore an even asphere's r^4 term
-- **Tracked in:** [evaluation#91](https://github.com/raycrafter-optical-design/evaluation/issues/91);
-  RayCrafter [#237](https://github.com/raycrafter-optical-design/raycrafter/issues/237).
-- **Where:** `raycrafter/core/seidel.py` (`_asphere_terms`, `_quartic_coefficient`).
-- **Problem (0.6.3, same on `main` cd0a7569):** `ThirdOrderAberrations._get_conic_term` uses only
-  the conic constant of an even asphere, so S1, S2, S3 and S5 miss the whole r^4 term.
-- **Workaround:** we add 8 A4 (n' - n) h^p hbar^q to those four sums (the conic term with
-  K C^3 -> K C^3 + 8 A4), checked against Zemax's Seidel table on the evaluation's asphere designs.
-- **Upstream status:** patch in the evaluation (`upstream/patches/seidel_asphere_terms.*.patch`),
-  not filed by us yet.
-- **Remove when:** a release counts A4 itself; then `_asphere_terms` would double-count, and
-  `test_an_asphere_matches_zemaxs_seidel_table_surface_by_surface` (`test_seidel.py`) fails.
-
-### Zemax reader ignores SQAP, COMM and non-stop DIAM
+### Zemax reader ignores COMM (and, before 0.7.0, SQAP and non-stop DIAM)
 - **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
 - **Where:** `raycrafter/core/zmx_import_surfaces.py`
   (`SurfaceExtras`, `read_surface_extras`, and their callers).
 - **Problem (0.6.3):** the reader drops rectangular apertures (`SQAP`), surface comments
   (`COMM`, evaluation issue 4), and the semi-diameter (`DIAM`) of every surface except the
   stop. We read them from the file text.
-- **Upstream status:** fixed on Optiland `main`, **not yet released** (after 0.6.3):
-  - SQAP and ELAP: issue [#931](https://github.com/optiland/optiland/issues/931), PR
-    [#954](https://github.com/optiland/optiland/pull/954) (merged 2026-10-24).
-  - DIAM as a radius and fixed semi-diameters: issue
-    [#928](https://github.com/optiland/optiland/issues/928), PR
-    [#929](https://github.com/optiland/optiland/pull/929), refined by
-    [#1017](https://github.com/optiland/optiland/pull/1017).
-  - Also on `main`: `OBSC` ([#953](https://github.com/optiland/optiland/pull/953)) and `SPID`
-    ([#1015](https://github.com/optiland/optiland/pull/1015)).
-  - `COMM`: our issue [#1249](https://github.com/optiland/optiland/issues/1249), open; still
-    dropped on `main` (checked 2026-12-01).
-- **Remove when:** a release contains #954 and #929/#1017. Check that Optiland's imported
-  apertures match `SurfaceExtras` before deleting the parser.
+- **0.7.0:** SQAP, ELAP, OBSC, SPID and every DIAM are read (#954, #929/#1017); `COMM` is still
+  dropped (our issue [#1249](https://github.com/optiland/optiland/issues/1249), open). The parser
+  stays: besides COMM, RayCrafter needs whether a semi-diameter is fixed, which Optiland turns
+  into an aperture of its own wherever the media differ (taken out first, see "Zemax reader
+  (0.7.0): glasses, pickups and fixed semi-diameters"), and reads every aperture the same way
+  for folded and straight files. The import's results on 157 ZMX files (RayCrafter's tests and
+  the evaluation's designs) are the same as on 0.6.3 but for the changes explained in the move.
+- **Remove when:** a release keeps `COMM`; then only the COMM part of the parser could go
+  (the rest is RayCrafter's own reading).
 
 ### Ideal-lens OPD error off axis
 - **Tracked in:** [evaluation#12](https://github.com/raycrafter-optical-design/evaluation/issues/12).
 - **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in
   `core/wavefront.py`, `trace_wavefronts`. It corrects the traced rays' optical paths; it does
   not change Optiland.
-- **Problem (0.6.3):** the path added at an ideal lens is right only for the light from or to the
+- **Problem (0.6.3, still 0.7.0):** the path added at an ideal lens is right only for the light from or to the
   on-axis point one focal length away: evaluation issue 3. RayCrafter adds the path that follows
   from the bending (the line integral of the change in direction cosines; Zemax's OPD mode 1,
   matched to 0.02 waves on its per-ray OPD of telescopes, #217; with a polynomial of converged degree, #233: on an F/0.6 lens behind an aberrated singlet 0.0001 waves on axis, 0.03 and 0.24 at 5 and 10 deg, where the line it integrates along matters; Zemax's own lens-plane numbers (run 5) confirm the bending and the gradient but not its path, #233) in place of Optiland's.
@@ -160,11 +169,12 @@ entry to "Retired".
 - **Where:** `raycrafter/core/glass_catalogues.py` (resolver and `_CatalogueGlass`),
   `raycrafter/core/material_data/zemax_glass/*.json` (made by `scripts/make_zemax_glass_data.py`),
   `optic_builder._load_glass`.
-- **Problem (0.6.3):** `Material(name)` takes the nearest name when there is no exact one (SF3
-  became LASF35, n_d 2.02 for 1.74; BK7 became N-BK7; K50 something else), and its database lacks
-  many old Schott, Sumita and Hoya names. Its B270 is a table of eight indices to four digits,
-  8e-5 from Zemax's formula. Optiland's own ZMX reader has the same nearest-name fault for
-  files naming such glasses.
+- **Problem (0.6.3, still 0.7.0):** `Material(name)` takes the nearest name when there is no
+  exact one (SF3 becomes LASF35, n_d 2.02 for 1.74; SK55 n_d 1.589 for Schott's 1.620), and its
+  database lacks many old Schott, Sumita and Hoya names. (0.7.0 fixed its B270, which was a table
+  of eight indices to four digits, evaluation#80.) Optiland's own ZMX reader looks names up
+  exactly from 0.7.0, but lacks many glasses: see "Zemax reader (0.7.0): glasses, pickups and
+  fixed semi-diameters".
 - **Workaround:** glasses are found by exact name in the catalogues a file lists (`GCAT`), as
   Zemax does, and refused when no catalogue has the name. Data are Optiland's database where its
   entry equals Zemax's (to 1e-9, checked), else Zemax's AGF coefficients shipped by RayCrafter
@@ -184,11 +194,12 @@ entry to "Retired".
   object to `surfaces.add`. A shared material's index cache then grows with every new set of
   wavelengths, and there is no public way to empty it, so we clear the private `_n_cache` and
   `_k_cache`.
-- **Upstream status:** open, issue
-  [#1250](https://github.com/optiland/optiland/issues/1250); PR
-  [#1256](https://github.com/optiland/optiland/pull/1256) by another user, open (2026-12-01).
-- **Remove when:** a release caches the lookup itself, so that giving a name costs no more
-  than giving the object.
+- **0.7.0:** the lookup is cached (`Material("N-BK7")` again: 0.2 ms), but RayCrafter makes its
+  catalogue glasses itself (`glass_catalogues`) and still shares each one between systems; the
+  index caches are still unbounded and private (same names, checked 2026-12-22).
+- **Upstream status:** lookup fixed in 0.7.0 ([#1250](https://github.com/optiland/optiland/issues/1250)).
+- **Remove when:** a release bounds a material's index cache or offers a public way to empty
+  it; then the clearing in `glass` can go.
 
 
 ### No public way to ask what data a glass has
@@ -197,7 +208,7 @@ entry to "Retired".
   `has_dispersion_formula`;
   `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
   printed (`_k_warning_printed`).
-- **Problem (0.6.3):** nothing public says what data a material has, and asking a material
+- **Problem (0.6.3, still 0.7.0):** nothing public says what data a material has, and asking a material
   without absorption data for `k`, as every trace does, prints to standard output, which the
   MCP server talks to agents on: evaluation issue 11. We read the private `_k`,
   `_k_wavelength`, `_formula_wavelength_range` and `_n_formula`.
@@ -205,7 +216,173 @@ entry to "Retired".
 - **Remove when:** a release offers these publicly.
 
 
+### Zemax writer: semi-diameters, glass catalogues, apodization
+- **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
+- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote;
+  `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
+  and mirror surfaces), as Optiland's writer has no way to write a fold.
+- **Problem (0.6.3, still 0.7.0 unless said):** each of these has its own function there.
+  - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
+    `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
+    in Zemax). (0.6.3 also wrote a filled stop's diameter there; 0.7.0 writes its radius.)
+  - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference or loaded
+    from Optiland's database; RayCrafter's are neither.
+  - `set_gaussian_apodization`: no apodization line (`GFAC`), whatever the optic's
+    `apodization` (#140; OpticStudio reads the syntax written). The reader reads `GFAC` from
+    0.7.0; `zmx_import_fields.apply_apodization` still reads it from the text (#199), as the
+    import takes the beam itself.
+- **0.7.0 fixed:** `PARM 2 1` on a `PARAXIAL` surface (`set_paraxial_opd_mode` deleted; the
+  export test checks it is written once), and the catalogue of a glass loaded by name alone
+  from Optiland's database (`optiland_json._name_glass_catalogues` deleted; the reverse
+  telephoto example and the JSON insert test pass without it).
+- **Upstream status:** the missing `DIAM` flag is not filed (drafted for Rob). `GFAC` writing:
+  not drafted.
+- **Remove when:** per function, a release writes the same.
+
+
+### Zemax writer: model glasses
+- **Tracked in:** [evaluation#47](https://github.com/raycrafter-optical-design/evaluation/issues/47).
+- **Where:** `raycrafter/core/zmx_export.py`, `write_model_glasses`.
+- **Problem (0.6.3, still 0.7.0):** a glass known only by index and Abbe number is written as `GLAS MODEL`
+  with numbers computed at the primary wavelength; Zemax writes `GLAS ___BLANK` with nd and Vd.
+- **Upstream status:** `MODEL` still on `master` (2dfdd340, 2026-12-01). Not filed.
+- **Remove when:** a release writes `___BLANK` with the material's own numbers.
+
+
+### A ray that starts just beyond a sphere meets its far side (lens rims that overlap)
+- **Tracked in:** [evaluation#87](https://github.com/raycrafter-optical-design/evaluation/issues/87)
+  (raycrafter#226).
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's sphere where lens rims
+  overlap" (`_ConicNearestVertexPlane`, put on every sphere or conic lens surface by
+  `_meet_overlapping_surfaces`).
+- **Problem (0.6.3, still 0.7.0):** where a lens surface reaches past the vertex plane of the next one (rims
+  that touch or overlap), a ray leaves it a little beyond the next surface. `StandardGeometry`
+  accepts only a root ahead of the ray, so it takes the far side of the sphere and the ray is
+  lost at the aperture; Zemax meets the point nearest the vertex plane, a short way back, and
+  passes it (US08964096-2, 9 of 331 rays of the 16 degree field).
+- **Upstream status:** not filed (draft in evaluation#87 for Rob). The code is the same on
+  `master` (checked 2026-12-03).
+- **Remove when:** a release takes the backward root there:
+  `test_optiland_still_needs_the_overlapping_rims_workaround`
+  (`tests/test_unit/test_overlapping_surfaces.py`) then fails.
+
+
+## Waiting for a release
+
+Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits for).
+
+### Paraxial trace ignores an asphere's r^2 term
+- **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
+- **Where:** `raycrafter/core/prescription.py`, `unsupported_asphere_reason`, which refuses a
+  surface with a non-zero r^2 coefficient (no catalogue lens has one).
+- **Problem (0.6.3):** the paraxial trace uses only the base radius, so focal lengths and
+  principal planes would ignore the term.
+- **Upstream status:** released in 0.7.0 (PR [#1131](https://github.com/optiland/optiland/pull/1131));
+  its Seidel sums count the term too. RayCrafter still refuses it (2026-12-22).
+- **Allow when:** RayCrafter's own uses of 1 / radius as the vertex curvature (sags, gaps, the
+  curved-mirror and Seidel rows of its own) take the term too: a RayCrafter change, not yet
+  planned (no catalogue lens has an r^2 term).
+
+
+### Zemax reader turns coordinate breaks in the wrong order (tests of OAP files only)
+- **Tracked in:** [evaluation#202](https://github.com/raycrafter-optical-design/evaluation/issues/202);
+  RayCrafter [#407](https://github.com/raycrafter-optical-design/raycrafter/issues/407).
+- **Where:** no workaround in RayCrafter's code: its own ZMX import reads coordinate breaks
+  itself. Only tests that read an exported off-axis parabola file with Optiland's own reader
+  meet it; they use focusing OAPs turned by right angles only
+  (`tests/test_unit/test_zmx_off_axis_mirror.py`). Collimating OAPs are checked by round trip.
+- **Problem (0.6.3, still 0.7.0):** `ZemaxToOpticConverter._consume_coordinate_break` gives a break's tilts
+  to `CoordinateSystem`, which turns by Rz.Ry.Rx; Zemax's order-0 break turns by Rx.Ry.Rz
+  (confirmed in Zemax: evaluation `coordbrk_tilt_order`, to 6e-16). They differ for a break
+  tilted about more than one axis: a collimating OAP gives NaN, a focusing OAP turned 45 deg
+  misses its focus by 1.2e5 um. Our files are right: Zemax collimates `oap_collimating_90deg`
+  to 5e-8 urad.
+- **Upstream status:** not yet reported; the draft and a ~25-line fix (suggested as a PR) are
+  in evaluation#202, for Rob to file. Same on Optiland `master` ba55d86a.
+- **When released:** collimating and 45 deg OAPs may join those tests' native traces.
+
+
+### A decentred first surface moves the entrance pupil with it (tests of OAP stop files only)
+- **Tracked in:** RayCrafter [#406](https://github.com/raycrafter-optical-design/raycrafter/issues/406)
+  (a note: no upstream report drafted, as Optiland documents it as intended).
+- **Where:** no workaround in RayCrafter's code: its own ZMX import finds the pupil itself
+  (`zmx_curved_mirror.pivot_at_zemax_pupil`). Only Optiland's native trace of a file with the stop
+  on a decentred mirror meets it, which no test makes: such files are checked by round trip
+  (`tests/test_unit/test_zmx_off_axis_mirror.py`).
+- **Problem (0.6.3, still 0.7.0):** with the first physical surface decentred (an off-axis parabola's mirror,
+  behind a COORDBRK that moves its vertex off the path, the stop on it, as Thorlabs' files and
+  Save ZMX write it where the beams pivot in the parent's vertex plane), `SurfaceGroup._entry_frame`
+  anchors the object-space axis at that vertex, so the beam is launched centred on the decentred
+  stop. Zemax (ray aiming off) keeps the object-space axis and puts the paraxial pupil on it,
+  ignoring the decentre. Reproduction: `load_zemax_file` of evaluation
+  `designs/from_raycrafter/oap_stop_pivot_MPD129/oap_stop_pivot_MPD129.zmx` and an on-axis
+  trace: the rays start at y -62.1 to -39.5 mm (centred on the vertex at -50.8), not -11.4 to
+  11.4, and miss the face (a spot of about 54 mm; Zemax: a point). The docstring of
+  `_entry_frame` says this is meant ("a decentered first vertex shifts the pupil line with it"),
+  for a system moved off the z axis as a whole.
+- **Upstream status:** not reported. A Zemax file differs from such a system: only the mirror is
+  decentred. Rob may raise it as a question (an option to keep Zemax's object-space axis).
+- **When changed:** a native-trace test of `oap_stop_pivot_MPD129` may join the OAP tests.
+
+
+## Retired
+
+### Zemax reader traces ignored surfaces
+- **Retired 2026-12-22**, Optiland 0.7.0: the reader leaves them out. Nothing to remove: `zmx_unfold` drops them itself before Optiland reads the text, as it needs the file's surface numbers (#182).
+- **Tracked in:** [evaluation#48](https://github.com/raycrafter-optical-design/evaluation/issues/48).
+- **Where:** `raycrafter/core/zmx_unfold.py`, which drops them from the text (raycrafter#182).
+- **Problem (0.6.3):** a surface Zemax is set to ignore (sixth number of `HIDE`, confirmed in
+  OpticStudio) is traced.
+- **Upstream status:** not tried on `master`. Not filed.
+- **Remove when:** a release leaves such surfaces out; RayCrafter still needs the file's
+  surface numbers then.
+
+### Zemax reader ignores SCBD
+- **Retired 2026-12-22**, Optiland 0.7.0: the reader reads `SCBD` (#1253). `refuse_surface_tilts` stays as RayCrafter's own check: the bench cannot hold a tilted or decentred surface (but a plate tilted and tilted back, #206), so the file is refused with the SCBD line named; it now also takes the plates' tilt lines out of the text Optiland reads, as Optiland would tilt them.
+- **Temporary:** remove this patch once the upstream fix is released.
+- **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
+- **Where:** `raycrafter/core/zmx_unfold.py`, `refuse_surface_tilts`, called by
+  `zmx_import.load_zmx` for a file that needs no unfolding (RayCrafter#163).
+- **Problem (0.6.3):** a surface tilted or decentred by `SCBD` is loaded straight, without a
+  warning. We find it in the file text and refuse the file.
+- **Upstream status:** open, issue [#1253](https://github.com/optiland/optiland/issues/1253).
+- **Remove when:** a release reads `SCBD`. Delete `refuse_surface_tilts` and its pattern, and
+  check with the tests of #163 in `test_zmx_unfold` that `zmx_import`'s own refusal of tilted
+  surfaces (from Optiland's geometry) then catches such files, tilted and decentred. Folded
+  files keep their check in `zmx_unfold`, which reads the text before Optiland does.
+
+### Thin lens sends back a ray travelling towards -z (tests of folded files only)
+- **Retired 2026-12-22**, Optiland 0.7.0: released (#1109). Nothing to remove; an ideal lens behind one mirror may now join the benches of `test_zmx_scanner.py` (not done).
+- **Tracked in:** [evaluation#21](https://github.com/raycrafter-optical-design/evaluation/issues/21).
+- **Where:** no workaround in RayCrafter's code: it never traces a folded system in Optiland.
+  Only tests that read an exported folded file with Optiland's own reader meet it; they keep
+  ideal (PARAXIAL) lenses behind an even number of mirrors (`tests/test_unit/test_zmx_scanner.py`).
+- **Problem (0.6.3):** `ThinLensInteractionModel` reverses a ray travelling towards -z (behind an
+  odd number of mirrors), so an ideal lens there traces wrongly (2.9 mm at the image in a plain
+  fold test). The exported file is right: Zemax agrees with RayCrafter (`fold_SMOD45`, 4e-15 mm).
+- **Upstream status:** fixed on `main` by PR [#1109](https://github.com/optiland/optiland/pull/1109),
+  **not yet released**.
+- **When released:** an ideal lens behind one mirror may join those tests' benches.
+
+### Material index lookups and paraxial path rebuilds are slow (speed only)
+- **Retired 2026-12-22**, Optiland 0.7.0: released (#938, #939, #951). `trace_fast` of the default ACT508-200-A bench: 2.09 ms (median 2.14), against 2.47 ms (2.53) on 0.6.3. 0.7.0 also has a compiled (Numba) trace for exact Optiland types only; RayCrafter's subclasses (`_ConicNearestVertexPlane` on every sphere, `_InclusiveRadial` apertures, `_QuietEvenAsphere`) keep every trace off it. With plain types the real trace of 64 rays takes 2.6 ms instead of 4.6 ms on the default bench (3.3 against 5.8 ms for AC254-100-A with LA1509-A): worth a RayCrafter issue.
+- **Tracked in:** RayCrafter [#478](https://github.com/raycrafter-optical-design/raycrafter/issues/478)
+  (a profile of a cage cube's cost per trace).
+- **Where:** every trace: no workaround in RayCrafter.
+- **Problem (0.6.3):** each lookup of n or k, even of a constant material such as air,
+  fingerprints the material's state and builds a cache key from the wavelength array, at
+  several times the cost of the index itself; and the paraxial path is rebuilt several times
+  per trace. About 20 % of a trace (ACT508-200-A bench: 2.05 ms on 0.6.3, 1.65 ms on `master`
+  275821c) and 40 % of a cage cube's added cost.
+- **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
+  fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
+  [#939](https://github.com/optiland/optiland/pull/939) and
+  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
+  13-14 October, after 0.6.3).
+- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
+
 ### A name in several catalogues gets a different glass on different machines
+- **Retired 2026-12-22**, Optiland 0.7.0: the search sorts stably. Nothing to delete: RayCrafter no longer calls Optiland's search (#216), and takes the first catalogue in the file's GCAT order that has the exact name.
 - **Tracked in:** [evaluation#60](https://github.com/raycrafter-optical-design/evaluation/issues/60).
 - **Where:** `raycrafter/core/glass_catalogues.py` (`find_glass`, `_CatalogueGlass`), used by
   `optic_builder._load_glass`. Since #216 RayCrafter no longer calls Optiland's search at all, so
@@ -213,11 +390,13 @@ entry to "Retired".
 - **Problem (0.6.3):** `Material(name)` sorts its candidates with pandas' default, unstable
   sort, so where several match equally (F2 is Schott's and CDGM's) the one taken depends on the
   machine. We take the first catalogue (Zemax's `GCAT` order) that has the exact name.
-- **Upstream status:** not yet reported (draft in evaluation#60); still unstable on `main`.
-- **Remove when:** a release sorts stably (`kind="stable"` in
-  `optiland/materials/_material_matching.py`) and the workaround below is gone too.
+- **Upstream status:** fixed in 0.7.0 (`sort_values(..., kind="stable")` in
+  `optiland/materials/_material_matching.py`). The entry stays only while RayCrafter's own
+  resolver (the entry above) does: it is that resolver, not a workaround of its own.
+- **Remove when:** with the entry above.
 
 ### SF5, SF10 and SF11 load the data of their N- successors
+- **Retired 2026-12-22**, Optiland 0.7.0: `Material("SF5")` loads Schott's SF5 (n_d 1.672697, against Zemax's 1.672693, so RayCrafter still ships Zemax's data for it, as for any glass whose data differ: see "A glass name is taken for the nearest name"). Nothing to delete: the exact-name resolver and its data are that entry's. The reader's refusal of SF5 without an index (this entry's warning) is handled by `zmx_optiland_text`.
 - **Tracked in:** [evaluation#16](https://github.com/raycrafter-optical-design/evaluation/issues/16).
 - **Where:** `raycrafter/core/glass_catalogues.py` (exact names, Schott's old glasses shipped
   in `material_data/zemax_glass/SCHOTT.json`), see "A glass name is taken for the nearest name".
@@ -235,64 +414,62 @@ entry to "Retired".
   `test_optiland_still_needs_the_glass_lookup_workaround` (`tests/test_unit/test_glass_names.py`)
   then fails.
 
+### A toroid's ray intersection starts on the sphere of its y radius
+- **Retired 2026-12-22**, Optiland 0.7.0: a ray that misses the seed sphere is seeded on the vertex plane (#935). `_SeededToroid` is deleted; `test_a_steep_rectangular_cylinder_passes_light_at_its_corners` passes with Optiland's toroid.
+- **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
+  (audit of 2026-12-20).
+- **Where:** `raycrafter/core/cylinder_optiland.py`, `_SeededToroid` (module docstring, "Where a
+  ray meets the face").
+- **Problem (0.6.3):** `NewtonRaphsonGeometry._solve_distance_primal` seeds Newton's method with
+  the ray's meeting point on the sphere of `geometry.radius` (`StandardGeometry.distance`). A ray
+  further than `|radius|` from the axis misses that sphere, the seed is NaN, and the ray is lost,
+  though a cylinder (flat in x) is defined there for `|y| < |radius|`. A 30 mm beam on LJ1075L1-A
+  (R = 12.86 mm, 22 x 20 mm) at turn 0: 59.8 % through instead of 62.2 %.
+- **Workaround:** rays whose distance is NaN are traced again with `radius` set to infinity for
+  the call (the seed is the vertex plane), then `radius` is put back (the paraxial trace reads it).
+- **Upstream status:** fixed on `master`, not released: a ray that misses the base conic is
+  seeded on the vertex plane (`NewtonRaphsonGeometry._solve_distance_primal`, `no_seed`), from
+  [#935](https://github.com/optiland/optiland/pull/935) (merged 2026-10-13). Checked 2026-12-20
+  with a ray at (11, 8) mm on a cylinder of radius_y 12.86 mm: NaN on 0.6.3, the right
+  distance on `master` 275821c. No report needed.
+- **Remove when:** a release contains #935: then
+  `test_cylinder_catalogue.py::test_a_steep_rectangular_cylinder_passes_light_at_its_corners`
+  passes without `_SeededToroid` (give the face the plain toroid).
 
-### Zemax reader halves a floating stop
-- **Tracked in:** [evaluation#17](https://github.com/raycrafter-optical-design/evaluation/issues/17).
-- **Where:** `raycrafter/core/zmx_import.py`, `_read_optic`.
-- **Problem (0.6.3):** with the aperture set by the stop's size (`FLOA`), the reader takes the
-  stop's `DIAM`, a semi-diameter, as its diameter: evaluation issue 16. The writer has the
-  matching mistake, which `c.zmx_export.fix_semi_diameters` corrects.
-- **Upstream status:** reader and writer are fixed on Optiland `main`, **not yet released**
-  (checked 2026-12-01).
-- **Remove when:** a release contains the fix. Delete the doubling at the same upgrade, or the
-  stop comes out twice as wide (`test_zmx_export.py` then fails).
+### Zemax TOROIDAL radius of rotation read and written wrongly
+- **Retired 2026-12-22**, Optiland 0.7.0: the writer writes the radius of rotation as `PARM 1` and the reader reads it (checked: a toroid of radii -50 and -80 mm round trip). `zmx_toroid` stays as RayCrafter's own reading and writing of toroids (a cylinder turned by 90 degrees, cylinders read as RayCrafter's lens surfaces); only the "still needs" test is deleted.
+- **Temporary:** remove this patch once the upstream fix is released.
+- **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
+- **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
+  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), by `save_zmx` for a
+  cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365), and by `load_zmx` for them
+  (`take_out_lens_toroids`, RayCrafter#403: each read as a surface of revolution of its curve,
+  then marked a cylinder).
+- **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
+  the reader takes the radius from the wrong parameter.
+- **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
+  (merged 2026-11-20), **not yet released**.
+- **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
+  (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
+  Optiland's `ToroidalGeometry` (image and lens faces), and check with the toroid tests there
+  and the cylinder round trips (`tests/test_unit/test_cylinder_files.py`).
 
-
-### Zemax writer: semi-diameters, glass catalogues, ideal-lens OPD mode
-- **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
-- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote;
-  `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
-  and mirror surfaces), as Optiland's writer has no way to write a fold. For the catalogues
-  also `raycrafter/core/optiland_json.py`, `_name_glass_catalogues`: an Optiland system
-  imported (an Optiland JSON file, or the examples built from Optiland's samples) has its
-  glasses without a catalogue given the one Optiland found them in, before Optiland writes it.
-- **Problem (0.6.3):** each of these has its own function there.
-  - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
-    `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
-    in Zemax). On a stop the fields fill, that value is the diameter, not the radius.
-  - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference.
-  - `set_paraxial_opd_mode`: no `PARM 2` on a `PARAXIAL` surface.
-  - `set_gaussian_apodization`: no apodization line (`GFAC`), whatever the optic's
-    `apodization` (#140; OpticStudio reads the syntax written). Its reader ignores `GFAC` too:
-    `zmx_import_fields.apply_apodization` reads it (#199). Not yet drafted upstream.
-- **Upstream status:** on Optiland `main`, **not yet released** (checked 2026-12-01): the stop's
-  `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
-  unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.
-- **Remove when:** per function, a release writes the same. For the catalogues, check that old
-  names (BK7, SF2) still get theirs, and that the reverse telephoto example (N-SK10 beside
-  Hikari's SF15) builds without `_name_glass_catalogues`.
-
-
-### Zemax writer: model glasses
-- **Tracked in:** [evaluation#47](https://github.com/raycrafter-optical-design/evaluation/issues/47).
-- **Where:** `raycrafter/core/zmx_export.py`, `write_model_glasses`.
-- **Problem (0.6.3):** a glass known only by index and Abbe number is written as `GLAS MODEL`
-  with numbers computed at the primary wavelength; Zemax writes `GLAS ___BLANK` with nd and Vd.
-- **Upstream status:** `MODEL` still on `master` (2dfdd340, 2026-12-01). Not filed.
-- **Remove when:** a release writes `___BLANK` with the material's own numbers.
-
-
-### Zemax reader traces ignored surfaces
-- **Tracked in:** [evaluation#48](https://github.com/raycrafter-optical-design/evaluation/issues/48).
-- **Where:** `raycrafter/core/zmx_unfold.py`, which drops them from the text (raycrafter#182).
-- **Problem (0.6.3):** a surface Zemax is set to ignore (sixth number of `HIDE`, confirmed in
-  OpticStudio) is traced.
-- **Upstream status:** not tried on `master`. Not filed.
-- **Remove when:** a release leaves such surfaces out; RayCrafter still needs the file's
-  surface numbers then.
-
+### Zemax writer leaves out small aspheric coefficients
+- **Retired 2026-12-22**, Optiland 0.7.0: the writer writes every non-zero `PARM` to 17 digits; `write_aspheric_coefficients` is deleted (`test_an_exported_asphere_loads_back_as_the_same_lens` checks every term, to 1e-15).
+- **Tracked in:** [evaluation#9](https://github.com/raycrafter-optical-design/evaluation/issues/9).
+- **Where:** `raycrafter/core/zmx_export.py`, `write_aspheric_coefficients`.
+- **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
+  coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
+  rim.
+- **Upstream status:** filed 2026-12-14 as
+  [optiland#1356](https://github.com/optiland/optiland/issues/1356), with our fix in
+  [PR #1358](https://github.com/optiland/optiland/pull/1358) (open).
+- **Remove when:** a release writes every non-zero `PARM`:
+  `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
+  then fails.
 
 ### A ray that cannot be placed on an even asphere counts as transmitted
+- **Retired 2026-12-22**, Optiland 0.7.0: the iteration drops a ray it cannot place on the surface and stops iterating rays that have missed. `_CheckedEvenAsphere` (and its two passes) is deleted: `trace_fast` with 30 mm beams to 24 deg takes 27 ms (ACL2520U-A) and 43 ms (Edmund 85301), against 48 and 123 ms on 0.6.3 with the workaround (16 and 26 ms with it on 0.7.0, not worth keeping a copy of Optiland's iteration). A NumPy warning for the rays that miss is left: see "An even asphere warns of the rays that miss it".
 - **Tracked in:** [evaluation#8](https://github.com/raycrafter-optical-design/evaluation/issues/8).
 - **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
   (`_CheckedEvenAsphere`), put on every surface with aspheric terms.
@@ -311,158 +488,32 @@ entry to "Retired".
   `test_optiland_still_needs_the_asphere_intersection_workaround`
   (`tests/test_unit/test_aspheres.py`) then fails.
 
+### Seidel sums ignore an even asphere's r^4 term
+- **Retired 2026-12-22**, Optiland 0.7.0: Optiland's `third_order` counts the r^4 term (its own `_quartic_coefficient`, which also leaves out the odd asphere); `_asphere_terms` and RayCrafter's `_quartic_coefficient` are deleted, and Zemax's tables still match (`test_seidel.py`).
+- **Tracked in:** [evaluation#91](https://github.com/raycrafter-optical-design/evaluation/issues/91);
+  RayCrafter [#237](https://github.com/raycrafter-optical-design/raycrafter/issues/237).
+- **Where:** `raycrafter/core/seidel.py` (`_asphere_terms`, `_quartic_coefficient`).
+- **Problem (0.6.3, same on `main` cd0a7569):** `ThirdOrderAberrations._get_conic_term` uses only
+  the conic constant of an even asphere, so S1, S2, S3 and S5 miss the whole r^4 term.
+- **Workaround:** we add 8 A4 (n' - n) h^p hbar^q to those four sums (the conic term with
+  K C^3 -> K C^3 + 8 A4), checked against Zemax's Seidel table on the evaluation's asphere designs.
+- **Upstream status:** patch in the evaluation (`upstream/patches/seidel_asphere_terms.*.patch`),
+  not filed by us yet.
+- **Remove when:** a release counts A4 itself; then `_asphere_terms` would double-count, and
+  `test_an_asphere_matches_zemaxs_seidel_table_surface_by_surface` (`test_seidel.py`) fails.
 
-### A ray that starts just beyond a sphere meets its far side (lens rims that overlap)
-- **Tracked in:** [evaluation#87](https://github.com/raycrafter-optical-design/evaluation/issues/87)
-  (raycrafter#226).
-- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's sphere where lens rims
-  overlap" (`_ConicNearestVertexPlane`, put on every sphere or conic lens surface by
-  `_meet_overlapping_surfaces`).
-- **Problem (0.6.3):** where a lens surface reaches past the vertex plane of the next one (rims
-  that touch or overlap), a ray leaves it a little beyond the next surface. `StandardGeometry`
-  accepts only a root ahead of the ray, so it takes the far side of the sphere and the ray is
-  lost at the aperture; Zemax meets the point nearest the vertex plane, a short way back, and
-  passes it (US08964096-2, 9 of 331 rays of the 16 degree field).
-- **Upstream status:** not filed (draft in evaluation#87 for Rob). The code is the same on
-  `master` (checked 2026-12-03).
-- **Remove when:** a release takes the backward root there:
-  `test_optiland_still_needs_the_overlapping_rims_workaround`
-  (`tests/test_unit/test_overlapping_surfaces.py`) then fails.
-
-
-### Zemax writer leaves out small aspheric coefficients
-- **Tracked in:** [evaluation#9](https://github.com/raycrafter-optical-design/evaluation/issues/9).
-- **Where:** `raycrafter/core/zmx_export.py`, `write_aspheric_coefficients`.
-- **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
-  coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
-  rim.
-- **Upstream status:** filed 2026-12-14 as
-  [optiland#1356](https://github.com/optiland/optiland/issues/1356), with our fix in
-  [PR #1358](https://github.com/optiland/optiland/pull/1358) (open).
-- **Remove when:** a release writes every non-zero `PARM`:
-  `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
-  then fails.
-
-
-### Zemax TOROIDAL radius of rotation read and written wrongly
-- **Temporary:** remove this patch once the upstream fix is released.
-- **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
-- **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
-  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), by `save_zmx` for a
-  cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365), and by `load_zmx` for them
-  (`take_out_lens_toroids`, RayCrafter#403: each read as a surface of revolution of its curve,
-  then marked a cylinder).
-- **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
-  the reader takes the radius from the wrong parameter.
-- **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
-  (merged 2026-11-20), **not yet released**.
-- **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
-  (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
-  Optiland's `ToroidalGeometry` (image and lens faces), and check with the toroid tests there
-  and the cylinder round trips (`tests/test_unit/test_cylinder_files.py`).
-
-
-## Waiting for a release
-
-Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits for).
-
-### Material index lookups and paraxial path rebuilds are slow (speed only)
-- **Tracked in:** RayCrafter [#478](https://github.com/raycrafter-optical-design/raycrafter/issues/478)
-  (a profile of a cage cube's cost per trace).
-- **Where:** every trace: no workaround in RayCrafter.
-- **Problem (0.6.3):** each lookup of n or k, even of a constant material such as air,
-  fingerprints the material's state and builds a cache key from the wavelength array, at
-  several times the cost of the index itself; and the paraxial path is rebuilt several times
-  per trace. About 20 % of a trace (ACT508-200-A bench: 2.05 ms on 0.6.3, 1.65 ms on `master`
-  275821c) and 40 % of a cage cube's added cost.
-- **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
-  fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
-  [#939](https://github.com/optiland/optiland/pull/939) and
-  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
-  13-14 October, after 0.6.3).
-- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
-
-### Paraxial trace ignores an asphere's r^2 term
-- **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
-- **Where:** `raycrafter/core/prescription.py`, `unsupported_asphere_reason`, which refuses a
-  surface with a non-zero r^2 coefficient (no catalogue lens has one).
-- **Problem (0.6.3):** the paraxial trace uses only the base radius, so focal lengths and
-  principal planes would ignore the term.
-- **Upstream status:** fixed on `main`, **not yet released**: PR
-  [#1131](https://github.com/optiland/optiland/pull/1131).
-- **Allow when:** a release contains #1131. RayCrafter's own uses of 1 / radius as the vertex
-  curvature then need the term too.
-
-
-### Thin lens sends back a ray travelling towards -z (tests of folded files only)
-- **Tracked in:** [evaluation#21](https://github.com/raycrafter-optical-design/evaluation/issues/21).
-- **Where:** no workaround in RayCrafter's code: it never traces a folded system in Optiland.
-  Only tests that read an exported folded file with Optiland's own reader meet it; they keep
-  ideal (PARAXIAL) lenses behind an even number of mirrors (`tests/test_unit/test_zmx_scanner.py`).
-- **Problem (0.6.3):** `ThinLensInteractionModel` reverses a ray travelling towards -z (behind an
-  odd number of mirrors), so an ideal lens there traces wrongly (2.9 mm at the image in a plain
-  fold test). The exported file is right: Zemax agrees with RayCrafter (`fold_SMOD45`, 4e-15 mm).
-- **Upstream status:** fixed on `main` by PR [#1109](https://github.com/optiland/optiland/pull/1109),
-  **not yet released**.
-- **When released:** an ideal lens behind one mirror may join those tests' benches.
-
-
-### Zemax reader turns coordinate breaks in the wrong order (tests of OAP files only)
-- **Tracked in:** [evaluation#202](https://github.com/raycrafter-optical-design/evaluation/issues/202);
-  RayCrafter [#407](https://github.com/raycrafter-optical-design/raycrafter/issues/407).
-- **Where:** no workaround in RayCrafter's code: its own ZMX import reads coordinate breaks
-  itself. Only tests that read an exported off-axis parabola file with Optiland's own reader
-  meet it; they use focusing OAPs turned by right angles only
-  (`tests/test_unit/test_zmx_off_axis_mirror.py`). Collimating OAPs are checked by round trip.
-- **Problem (0.6.3):** `ZemaxToOpticConverter._consume_coordinate_break` gives a break's tilts
-  to `CoordinateSystem`, which turns by Rz.Ry.Rx; Zemax's order-0 break turns by Rx.Ry.Rz
-  (confirmed in Zemax: evaluation `coordbrk_tilt_order`, to 6e-16). They differ for a break
-  tilted about more than one axis: a collimating OAP gives NaN, a focusing OAP turned 45 deg
-  misses its focus by 1.2e5 um. Our files are right: Zemax collimates `oap_collimating_90deg`
-  to 5e-8 urad.
-- **Upstream status:** not yet reported; the draft and a ~25-line fix (suggested as a PR) are
-  in evaluation#202, for Rob to file. Same on Optiland `master` ba55d86a.
-- **When released:** collimating and 45 deg OAPs may join those tests' native traces.
-
-
-### A decentred first surface moves the entrance pupil with it (tests of OAP stop files only)
-- **Tracked in:** RayCrafter [#406](https://github.com/raycrafter-optical-design/raycrafter/issues/406)
-  (a note: no upstream report drafted, as Optiland documents it as intended).
-- **Where:** no workaround in RayCrafter's code: its own ZMX import finds the pupil itself
-  (`zmx_curved_mirror.pivot_at_zemax_pupil`). Only Optiland's native trace of a file with the stop
-  on a decentred mirror meets it, which no test makes: such files are checked by round trip
-  (`tests/test_unit/test_zmx_off_axis_mirror.py`).
-- **Problem (0.6.3):** with the first physical surface decentred (an off-axis parabola's mirror,
-  behind a COORDBRK that moves its vertex off the path, the stop on it, as Thorlabs' files and
-  Save ZMX write it where the beams pivot in the parent's vertex plane), `SurfaceGroup._entry_frame`
-  anchors the object-space axis at that vertex, so the beam is launched centred on the decentred
-  stop. Zemax (ray aiming off) keeps the object-space axis and puts the paraxial pupil on it,
-  ignoring the decentre. Reproduction: `load_zemax_file` of evaluation
-  `designs/from_raycrafter/oap_stop_pivot_MPD129/oap_stop_pivot_MPD129.zmx` and an on-axis
-  trace: the rays start at y -62.1 to -39.5 mm (centred on the vertex at -50.8), not -11.4 to
-  11.4, and miss the face (a spot of about 54 mm; Zemax: a point). The docstring of
-  `_entry_frame` says this is meant ("a decentered first vertex shifts the pupil line with it"),
-  for a system moved off the z axis as a whole.
-- **Upstream status:** not reported. A Zemax file differs from such a system: only the mirror is
-  decentred. Rob may raise it as a question (an option to keep Zemax's object-space axis).
-- **When changed:** a native-trace test of `oap_stop_pivot_MPD129` may join the OAP tests.
-
-
-### Zemax reader ignores SCBD
-- **Temporary:** remove this patch once the upstream fix is released.
-- **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
-- **Where:** `raycrafter/core/zmx_unfold.py`, `refuse_surface_tilts`, called by
-  `zmx_import.load_zmx` for a file that needs no unfolding (RayCrafter#163).
-- **Problem (0.6.3):** a surface tilted or decentred by `SCBD` is loaded straight, without a
-  warning. We find it in the file text and refuse the file.
-- **Upstream status:** open, issue [#1253](https://github.com/optiland/optiland/issues/1253).
-- **Remove when:** a release reads `SCBD`. Delete `refuse_surface_tilts` and its pattern, and
-  check with the tests of #163 in `test_zmx_unfold` that `zmx_import`'s own refusal of tilted
-  surfaces (from Optiland's geometry) then catches such files, tilted and decentred. Folded
-  files keep their check in `zmx_unfold`, which reads the text before Optiland does.
-
-
-## Retired
+### Zemax reader halves a floating stop
+- **Retired 2026-12-22**, Optiland 0.7.0: the reader takes the stop's `DIAM` as a
+  semi-diameter; the doubling in `zmx_import._read_optic` is deleted.
+- **Tracked in:** [evaluation#17](https://github.com/raycrafter-optical-design/evaluation/issues/17).
+- **Where:** `raycrafter/core/zmx_import.py`, `_read_optic`.
+- **Problem (0.6.3):** with the aperture set by the stop's size (`FLOA`), the reader takes the
+  stop's `DIAM`, a semi-diameter, as its diameter: evaluation issue 16. The writer has the
+  matching mistake, which `c.zmx_export.fix_semi_diameters` corrects.
+- **Upstream status:** reader and writer are fixed on Optiland `main`, **not yet released**
+  (checked 2026-12-01).
+- **Remove when:** a release contains the fix. Delete the doubling at the same upgrade, or the
+  stop comes out twice as wide (`test_zmx_export.py` then fails).
 
 ### FFT MTF with a pupil that is partly blocked or cannot be traced
 - **Retired 2026-12-02**, #174: RayCrafter no longer uses Optiland's `FFTMTF`; not fixed

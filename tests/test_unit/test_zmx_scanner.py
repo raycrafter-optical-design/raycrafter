@@ -79,10 +79,10 @@ def behind_a_lens(
     the file has Optiland's catalogue index, which differs from RayCrafter's by about 1e-7
     (1e-5 mm at this image, with the scanner at rest); glass behind fold mirrors is checked in
     ``test_zmx_fold_export``, against Optiland's own straight file. The fold puts the second
-    lens behind two mirrors: Optiland 0.6.3's thin lens sends back a ray travelling towards -z
-    (behind an odd number of mirrors), a known bug (evaluation#21, fixed on Optiland's main by
-    optiland#1109, not yet released; ``optiland_fix.md``). The file is right: Zemax agrees with
-    RayCrafter there (``fold_SMOD45`` in the evaluation, rays to 4e-15 mm)."""
+    lens behind two mirrors: Optiland 0.6.3's thin lens sent back a ray travelling towards -z
+    (behind an odd number of mirrors), evaluation#21, fixed in 0.7.0 (optiland#1109). The file
+    is right: Zemax agrees with RayCrafter there (``fold_SMOD45`` in the evaluation, rays to
+    4e-15 mm)."""
     first = MODEL.make_paraxial_lens(50.0, z=50.0)
     scanner = fold_mirrors.make_mirror(100.0, diameter_mm=25.0, turn_deg=turn_deg)
     fold = fold_mirrors.make_mirror(115.0, diameter_mm=40.0, turn_deg=0.0)
