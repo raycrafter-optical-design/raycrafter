@@ -13,7 +13,9 @@ saved. It opens in the web browser as soon as its first page is written, after t
 analyses and the first builds of the Monte Carlo, and reloads itself as the worker rewrites it
 (``tolerance_process``). A run that is cancelled leaves the page it had got to, marked as
 stopped. Analyse > Saved tolerance reports lists the design's earlier ones, newest first
-(``saved_reports``, ``fill_saved_reports_menu``); it is greyed out while there are none.
+(``saved_reports``, ``fill_saved_reports_menu``); it is greyed out while there are none. One
+reopened from there is what the agents then read (``reopen``, #296), from the numbers in its
+page (``raycrafter.report.tolerance_data``).
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from raycrafter.core.tolerances import (
 )
 from raycrafter.core.tolerancing import tolerancing_unavailable_reason
 from raycrafter.gui.bar_controls import drop_down, number_box
+from raycrafter.report.tolerance_data import read_data
 from raycrafter.report.tolerance_process import ToleranceProcess, write_page
 from raycrafter.report.tolerance_summary import stopped_page
 
@@ -261,6 +264,8 @@ class ToleranceActions:
         # get_open_tolerance_report (#295). A run under way, cancelled or failed leaves it as
         # it is: its page stays open in the browser too.
         self.open_report: OpenToleranceReport | None = None
+        # The page last reopened, if it holds no numbers (#296): then there is no open report.
+        self.unreadable_report: Path | None = None
         self._run_design: dict = {}  # the design the run under way was started on
         self._run_title = ""
         self._run_started = datetime.now()
@@ -321,11 +326,31 @@ class ToleranceActions:
             action = menu.addAction(f"{when.day} {when:%b %Y, %H:%M}")
             assert action is not None
             action.setToolTip(str(path))
-            action.triggered.connect(
-                lambda _checked=False, path=path: webbrowser.open(path.as_uri())
-            )
+            action.triggered.connect(lambda _checked=False, path=path: self.reopen(path))
         menu.setToolTipsVisible(True)
         menu.menuAction().setEnabled(bool(reports))
+
+    def reopen(self, path: Path) -> None:
+        """Open a saved report in the web browser, and make it the report the agents read
+        (``get_open_tolerance_report``, #296)."""
+        webbrowser.open(path.as_uri())
+        try:
+            data = read_data(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            data = None
+        when = report_time(path)
+        if data is None or when is None:
+            self.open_report, self.unreadable_report = None, path
+            return
+        self.unreadable_report = None
+        self.open_report = OpenToleranceReport(
+            data.result,
+            data.design,
+            when.isoformat(timespec="seconds"),
+            "saved report",
+            str(path),
+            data.title,
+        )
 
     def start(self, with_monte_carlo: bool = True) -> None:
         """Run the analysis of the design as it is now, with a progress dialog."""
@@ -401,12 +426,14 @@ class ToleranceActions:
         """What the agents may read of the window's tolerance report: its last finished run,
         or a note on the run under way (``get_open_tolerance_report``, #295)."""
         running = f"{100 * self._fraction:.0f} % done: {self._doing}" if self.is_running else None
-        return ReportSnapshot(self.open_report, running)
+        unreadable = None if self.unreadable_report is None else str(self.unreadable_report)
+        return ReportSnapshot(self.open_report, running, unreadable)
 
     def _keep_numbers(self, result: dict) -> None:
         """Keep the numbers of the run that has just finished, for ``report_snapshot``."""
         if self.cancelled or self.report is None:
             return
+        self.unreadable_report = None
         self.open_report = OpenToleranceReport(
             result,
             self._run_design,

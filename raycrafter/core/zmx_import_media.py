@@ -7,16 +7,20 @@ from __future__ import annotations
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.materials import AIR
+from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.materials import AIR, material_in_text
+from raycrafter.core.prescription import LensSurface
+from raycrafter.core.singlet_design import surface_sag_mm
 from raycrafter.core.zmx_import_catalogue import material_name
 from raycrafter.core.zmx_import_object import has_finite_object
 from raycrafter.core.zmx_import_surfaces import SurfaceExtras
 from raycrafter.core.zmx_media import (
     is_known_medium,
     medium_for_glass,
-    medium_name_in_text,
 )
 from raycrafter.core.zmx_unfold import ZmxImportError
+
+CURVED_FRONT_EDGE_MM = 1.0  # the thinnest part of a lens made for a curved surface into a medium
 
 
 def object_medium(
@@ -39,7 +43,7 @@ def object_medium(
     Raises
     ------
     ZmxImportError
-        If a finite object is in a glass that cannot be a medium (a catalogue glass).
+        If a finite object is in a glass RayCrafter has no data for.
     """
     surfaces = optic.surfaces.surfaces
     object_surface = surfaces[0]
@@ -53,8 +57,7 @@ def object_medium(
     medium = medium_for_glass(glass)
     if medium is None:
         raise ZmxImportError(
-            f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium (only "
-            "a model glass, or water, can fill a gap)."
+            f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium."
         )
     note_medium(notes, file_numbers[0], medium)
     return medium
@@ -94,7 +97,7 @@ def _medium_at_infinity(
     for number in range(1, last_in_front):
         if abs(index_behind(number) - object_index) > 1e-9:
             notes.append(
-                f"The object (surface 0) is at infinity in {medium_name_in_text(medium)}, which "
+                f"The object (surface 0) is at infinity in {material_in_text(medium)}, which "
                 f"ends at surface {file_numbers[number]}, in front of the first element. {in_air}"
             )
             return AIR
@@ -113,11 +116,11 @@ def medium_if_one(
 
     - the surface carries the marker ``zmx_export`` writes where a medium starts
       (``SurfaceExtras.marks_medium``); or
-    - with no marker, it runs up to the image (a model glass block, as in a light-sheet
+    - with no marker, it runs up to the image (a glass block, as in a light-sheet
       chamber), or it is water or has the numbers of a built-in medium (``is_known_medium``)
       and glass follows it (where air follows, it is a lens in air).
 
-    Any other model glass followed by glass may be a layer of a cemented lens, and stays glass.
+    Any other glass followed by glass may be a layer of a cemented lens, and stays glass.
     """
     if material == AIR:
         return None
@@ -131,10 +134,29 @@ def medium_if_one(
     return None
 
 
+def curved_front_thickness_mm(
+    front: LensSurface, semi_aperture_mm: float, to_image_mm: float
+) -> float:
+    """How thick to make the lens that holds a curved surface behind which one glass runs up to
+    the image (#200).
+
+    The lens is of that glass, its back face is flat, and the rest of the way is a gap filled with
+    the same glass, so the back face bends no ray wherever it is. The lens is as thin as its curve
+    allows (``CURVED_FRONT_EDGE_MM`` at the rim or on the axis, whichever is thinner), so that a
+    focus in the glass is behind it, and leaves the image plane its smallest gap where it can.
+    """
+    # Just inside where the surface ends, as its sag has no value past there.
+    height_mm = min(semi_aperture_mm, front.reach_mm * (1.0 - 1e-9))
+    sag_mm = float(surface_sag_mm(front, np.array([height_mm]))[0])
+    thickness_mm = max(sag_mm, 0.0) + CURVED_FRONT_EDGE_MM
+    most_mm = max(to_image_mm - MIN_IMAGE_GAP_MM, 0.5 * to_image_mm)
+    return min(thickness_mm, most_mm)
+
+
 def note_medium(notes: list[str], file_number: int, medium: str) -> None:
     """Tell the user a glass of the file was imported as the medium of a gap."""
     where = "the object is in" if file_number == 0 else f"the glass after surface {file_number} is"
     notes.append(
-        f"In the file {where} {medium_name_in_text(medium)}, which RayCrafter holds as the "
+        f"In the file {where} {material_in_text(medium)}, which RayCrafter holds as the "
         "medium of that gap, not as glass."
     )

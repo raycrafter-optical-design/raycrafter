@@ -58,12 +58,12 @@ from raycrafter.core.black_box import (
     BlackBoxSurface,
     check_black_box_wavelengths,
 )
-from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.cylinder_optiland import give_cylinder_face
 from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.interaction_paraxial import use_interaction_paraxial
 from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
@@ -289,6 +289,7 @@ def build_optic_for_object(
     state: OpticalState,
     point: ObjectPoint,
     field_heights_mm: list[float] | None = None,
+    field_heights_x_mm: list[float] | None = None,
 ) -> Optic:
     """The Optiland system with its object at the source plane, set up for one object point.
 
@@ -303,7 +304,9 @@ def build_optic_for_object(
     point : ObjectPoint
         Sets the NA and the wavelength.
     field_heights_mm : list of float, optional
-        Object heights. By default there is one field, at the point's distance from the axis.
+        Object heights in y. By default there is one field, at the point's distance from the axis.
+    field_heights_x_mm : list of float, optional
+        The fields' heights in x, one for each of ``field_heights_mm``; by default all 0.
 
     Returns
     -------
@@ -320,8 +323,9 @@ def build_optic_for_object(
     _add_element_and_image_surfaces(optic, state, point.wavelength_um)
     _set_pupil(optic, state, "objectNA", point.numerical_aperture)
     optic.fields.set_type("object_height")
-    for height_mm in field_heights_mm:
-        optic.fields.add(y=height_mm)
+    heights_x_mm = field_heights_x_mm or [0.0] * len(field_heights_mm)
+    for height_mm, height_x_mm in zip(field_heights_mm, heights_x_mm, strict=True):
+        optic.fields.add(x=height_x_mm, y=height_mm)
     optic.wavelengths.add(point.wavelength_um, is_primary=True)
     return optic
 
@@ -540,8 +544,9 @@ def _add_element_and_image_surfaces(
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
-    # Optiland's paraxial calculations do not see a black box (``black_box_paraxial``).
-    use_black_box_paraxial(optic)
+    # Optiland's paraxial calculations do not use a black box's or an objective's own
+    # interaction model (``interaction_paraxial``).
+    use_interaction_paraxial(optic)
     # A paraxial lens with aberrations takes its field from the light arriving (#323), found by
     # a paraxial trace of the centred system, before any lens is misaligned.
     set_arriving_vergences(optic, state)
@@ -660,7 +665,7 @@ def _medium_behind(state: OpticalState, element: AnyElement) -> str:
     """The medium the light goes on in behind an element: its gap's. An element in front of
     the source plane (an aperture, with beams) only clips the rays, which start at the source
     plane, so for them it is the medium there."""
-    if element.back_z <= state.source_z:
+    if state.is_in_front_of_source(element):
         return state.medium_at_source()
     return element.medium_after
 

@@ -1,7 +1,8 @@
 """Aiming the rays of fields that fill the aperture stop (``raycrafter.core.stop``; ``Aim``).
 
 When the fields fill the stop, a ray's pupil point says where it crosses the stop (for an
-off-axis parabola, the plane across the path at the point the axis meets it, #406): (px, py)
+off-axis parabola, the plane across the path at the point the axis meets it, #406; for a
+datasheet objective, its back aperture's plane behind it, #361): (px, py)
 times the stop's radius, times ``OpticalState.stop_fill_fraction``; turned round (-px, -py)
 where the stop is an inverted image of the entrance pupil, so that a pupil point stays at the
 entrance, as in Zemax (``_pupil_signs``). The ray that does so is
@@ -34,7 +35,7 @@ from raycrafter.core.field_launch import (
 )
 from raycrafter.core.optic_apertures import obstructions_seen_through
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState, PlacedMirror
-from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop
+from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, back_aperture_behind_mm
 
 # A field is not aimed if filling the stop would need a beam wider than this at the source
 # plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees). The
@@ -147,6 +148,7 @@ class Aim:
         self.beams = not isinstance(lights[0], ObjectPoint)
         stop_element = state.elements[stop.element_index]
         self.stop_is_plane = isinstance(stop_element, PlacedMirror) and stop_element.is_off_axis
+        self.back_aperture_behind_mm = back_aperture_behind_mm(stop_element)
         self.wavelengths_um = np.array([light.wavelength_um for light in lights])
         self.step = BEAM_PROBE_STEP_MM if self.beams else POINT_PROBE_STEP_SLOPE
         self.tolerance_mm = max(AIM_TOLERANCE * stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM)
@@ -661,15 +663,25 @@ class Aim:
             # cross the plane of its surface, before they meet the face.
             for surface in surfaces[: self.stop.surface_index]:
                 surface.trace(rays, record=False)
-            surfaces[self.stop.surface_index].geometry.localize(rays)
-            along = -np.asarray(rays.z, dtype=float) / np.asarray(rays.N, dtype=float)
-            return np.column_stack(
-                [
-                    np.asarray(rays.x, dtype=float) + along * np.asarray(rays.L, dtype=float),
-                    np.asarray(rays.y, dtype=float) + along * np.asarray(rays.M, dtype=float),
-                ]
-            )
+            return self._crossings_behind_stop_surface(rays, 0.0)
         # Only as far as the stop: the surfaces behind it are not needed.
         for surface in surfaces[: self.stop.surface_index + 1]:
             surface.trace(rays, record=False)
+        if self.back_aperture_behind_mm > 0.0:
+            # An objective's stop is its back aperture (#361), in the plane this far behind its
+            # surface, where the rays leave it. Whether the next element stands in front of that
+            # plane does not matter: the objective blocks rays by the same straight lines.
+            return self._crossings_behind_stop_surface(rays, self.back_aperture_behind_mm)
         return np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
+
+    def _crossings_behind_stop_surface(self, rays: RealRays, behind_mm: float) -> np.ndarray:
+        """Where the straight lines of the rays, as they are now, cross the plane ``behind_mm``
+        behind the vertex of the stop's surface (n x 2, mm, in the surface's own axes)."""
+        self.optic.surfaces.surfaces[self.stop.surface_index].geometry.localize(rays)
+        along = (behind_mm - np.asarray(rays.z, dtype=float)) / np.asarray(rays.N, dtype=float)
+        return np.column_stack(
+            [
+                np.asarray(rays.x, dtype=float) + along * np.asarray(rays.L, dtype=float),
+                np.asarray(rays.y, dtype=float) + along * np.asarray(rays.M, dtype=float),
+            ]
+        )

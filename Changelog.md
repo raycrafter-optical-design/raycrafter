@@ -4,6 +4,35 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+**Results that change**
+
+- An overfilled first scanner is lit to its corners ([#507](https://github.com/raycrafter-optical-design/raycrafter/issues/507)): its spots, power and Airy radius move.
+- The equivalent Airy radius of a Gaussian beam uses the light that gets through the stop ([#506](https://github.com/raycrafter-optical-design/raycrafter/issues/506)).
+- Datasheet objectives: the paraxial magnification is the datasheet's in its medium, and the back aperture is the stop when none is chosen ([#361](https://github.com/raycrafter-optical-design/raycrafter/issues/361), [#363](https://github.com/raycrafter-optical-design/raycrafter/issues/363)).
+- An ideal lens at the source plane has only the light in front of it in the source's medium ([#521](https://github.com/raycrafter-optical-design/raycrafter/issues/521)).
+- The RMS wavefront against field angle, and the wavefront autofocus, no longer drop by about 1% as soon as a rim cuts a sliver of the pupil ([#298](https://github.com/raycrafter-optical-design/raycrafter/issues/298)).
+
+**Analyses**
+
+- Image simulation works with spider vanes, an off-axis obstruction and a fold mirror that cuts some of the light ([#392](https://github.com/raycrafter-optical-design/raycrafter/issues/392)).
+
+**ZMX files**
+
+- Thicknesses that Zemax solves for the marginal ray's height (`MAZH`) are solved on import ([#491](https://github.com/raycrafter-optical-design/raycrafter/issues/491)).
+- Any catalogue glass can fill a gap, so an image inside N-BK7 can be focused and analysed ([#200](https://github.com/raycrafter-optical-design/raycrafter/issues/200)).
+- Export keeps field signs and coated part numbers; vendors' off-axis parabola files come in as their catalogue parts ([#497](https://github.com/raycrafter-optical-design/raycrafter/issues/497), [#508](https://github.com/raycrafter-optical-design/raycrafter/issues/508), [#518](https://github.com/raycrafter-optical-design/raycrafter/issues/518)).
+- Files that name VACUUM are read again ([#528](https://github.com/raycrafter-optical-design/raycrafter/issues/528)).
+
+**Window and agents**
+
+- A scanning mirror in front of every lens that is not on the first lens's front focal point is pointed out again ([#501](https://github.com/raycrafter-optical-design/raycrafter/issues/501)): the gap label says "x off F", its menu offers "Put scanner on F", and so does the bar when autofocus refuses.
+- One analysis pane that fails no longer leaves the others out of date ([#517](https://github.com/raycrafter-optical-design/raycrafter/issues/517)).
+- An agent's edit waits while a menu or dialog is open ([#516](https://github.com/raycrafter-optical-design/raycrafter/issues/516)), and switches *Lock focus* off, saying so, if it places the image plane ([#515](https://github.com/raycrafter-optical-design/raycrafter/issues/515)).
+- An agent can read the numbers of a saved tolerance report you reopen ([#296](https://github.com/raycrafter-optical-design/raycrafter/issues/296)). `Bench.summary` and the agents' summary agree with a light guide ([#520](https://github.com/raycrafter-optical-design/raycrafter/issues/520)).
+
+
 ## [0.1.5](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.5) (2026-12-22)
 
 **New on the bench**

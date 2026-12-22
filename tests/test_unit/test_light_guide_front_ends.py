@@ -30,6 +30,7 @@ from raycrafter.core import (
     zernike,
 )
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
+from raycrafter.core.light_guide_image import compute_core_image
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, figures
 from raycrafter.report.report_header import HeaderFacts, indicators, key_numbers
@@ -230,3 +231,30 @@ def test_the_header_judges_nothing_of_one_field():
     )
     assert any("image of the core" in tile for tile in tiles)
     assert not any("Strehl" in tile for tile in tiles)
+
+
+def test_bench_and_the_tool_give_the_same_summary():
+    """#520: ``Bench.summary`` listed the near-zero spots of the guide's own points, while
+    ``get_summary`` gave the image of its core."""
+    bench = Bench()
+    bench.add_lens("ACT508-200-A")
+    bench.set_light_guide(diameter_mm=1.0, numerical_aperture=0.22)
+
+    script, agent = bench.summary(), bench._tools.get_summary()
+
+    assert script.rms_spot_radius_um == script.airy_radius_um == []
+    assert script.airy_half_widths_um == script.chief_ray_image_mm == agent["spots"] == []
+    assert agent["core_image"]["rms_radius_um"] == pytest.approx(
+        script.core_image_rms_radius_um, abs=1e-3
+    )
+    assert agent["core_image"]["centroid_mm"] == pytest.approx(
+        script.core_image_centroid_mm, abs=1e-4
+    )
+    # The same image as the report and the plots draw.
+    assert script.core_image_rms_radius_um == pytest.approx(
+        compute_core_image(bench._state()).rms_radius_um
+    )
+    for name in ("effective_focal_length", "back_focal_length"):
+        assert agent[f"{name}_mm"] == pytest.approx(getattr(script, f"{name}_mm"), abs=1e-3)
+    assert agent["warnings"] == script.warnings
+    assert Bench().summary().core_image_rms_radius_um is None

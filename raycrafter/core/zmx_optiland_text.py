@@ -55,6 +55,10 @@ F_D_C_LINES_UM = np.array([0.4861327, 0.5875618, 0.6562725])
 # For a material whose data do not reach the visible (germanium): the first of these its data
 # reach gives its index, undispersed (V_d 0), only so that Optiland reads the file.
 INFRARED_WAVELENGTHS_UM = np.array([1.0, 2.0, 4.0, 10.0])
+# Optiland refuses a glass whose index is not above 1. Zemax's VACUUM (MISC) is just below, as its
+# indices are relative to air (n_d 0.99973): it is written as this instead (#528).
+VACUUM_LEAST_INDEX = 0.999
+INDEX_WRITTEN_FOR_VACUUM = 1.000001
 WATER_NAMES = ("WATER", "H2O")  # as zmx_media.ZEMAX_WATER_NAMES (which imports the bench)
 NOT_A_CATALOGUE_GLASS = ("MIRROR", "___BLANK", "MODEL")
 _GLAS_LINE = re.compile(r"^(\s*)GLAS\s+(.*?)(\r?)$")
@@ -164,7 +168,8 @@ def glass_numbers(name: str, catalogues: tuple[str, ...] = ()) -> tuple[float, f
     A material whose data do not cover the F to C lines (germanium, LightPath's BD2) gets its
     index at the first of ``INFRARED_WAVELENGTHS_UM`` they cover, and V_d 0 (Optiland then
     makes it undispersed), only so that Optiland reads the file. So does one without
-    dispersion there.
+    dispersion there. Vacuum, whose index is just below 1, which Optiland refuses, gets one just
+    above, and V_d 0.
     """
     material = file_glass(name, catalogues)
     if material is None:
@@ -176,6 +181,8 @@ def glass_numbers(name: str, catalogues: tuple[str, ...] = ()) -> tuple[float, f
         index = _index(material, inside[0] if inside else float(low_um))
         return (index, 0.0) if index > 1.0 else None
     index_f, index_d, index_c = _indices(material, F_D_C_LINES_UM)
+    if VACUUM_LEAST_INDEX < index_d <= 1.0:
+        return INDEX_WRITTEN_FOR_VACUUM, 0.0
     if not index_d > 1.0:
         return None
     dispersion = index_f - index_c

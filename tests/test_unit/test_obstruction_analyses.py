@@ -371,14 +371,7 @@ def run_dataclass(result) -> dict:
 
 
 # -------------------------------------------------------------------- image simulation
-
-
-def test_image_simulation_refuses_an_obstruction_that_is_not_round_about_the_axis():
-    state = perfect_lens(0.3, vane_count=4)
-    result = image_simulation.compute_image_simulation(state, pixels=64)
-    assert result.unavailable_reason == obstructions.IMAGE_SIMULATION_REASON
-    off_axis = perfect_lens(0.3, centre_x_mm=0.5)
-    assert image_simulation.compute_image_simulation(off_axis, pixels=64).unavailable_reason
+# (Vanes and bodies off the axis: ``test_image_shadows``.)
 
 
 def test_image_simulation_takes_a_centred_disc():

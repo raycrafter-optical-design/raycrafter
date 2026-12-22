@@ -70,7 +70,7 @@ from raycrafter.core import (
     telescope_fields,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
@@ -237,6 +237,8 @@ def add_instrument(
     checked = kind.checked_inputs(inputs or {})
     new_elements = built_elements(kind, checked, 0.0)
     if front_z is None:
+        # "Behind the last element": not in front of it because that gap is locked (#521)
+        placement.refuse_if_image_gap_locked(state, "add an element behind the last one")
         wanted_z = (
             state.last_back_z() + placement.LENS_GAP_MM
             if state.elements
@@ -347,7 +349,7 @@ def _check_mirrors_in_air(
     edges = (new_elements[0], new_elements[-1])
     if medium != AIR and any(isinstance(element, PlacedMirror) for element in edges):
         raise ValueError(
-            f"The {kind.title} cannot stand in {material_label(medium).lower()}: it is built in "
+            f"The {kind.title} cannot stand in {material_in_text(medium)}: it is built in "
             "air, and its mirror would be between two media. Put it in an air gap."
         )
 

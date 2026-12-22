@@ -85,7 +85,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
   `raycrafter.medium_methods` (also `source_medium`, `image_medium`, `medium_label`;
   `ElementInfo.medium_after`). `raycrafter.material_info`: `MaterialInfo` for the lists.
-  A material or medium is a name, a label, or a custom model glass from `refractive_index` +
+  A material or medium is a name (a medium: any catalogue glass's too, #200), a label, or a custom model glass from `refractive_index` +
   `abbe_number` (+ `line` d or e): `c.materials.resolve_material` does that, `c.windows.named_coating`
   the coating; the tools only pass the arguments.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
@@ -119,8 +119,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   it too (`DesignSummary.evaluation_plane_z_mm` says so, None while coupled; `get_summary` likewise), its
   first-order values and f-number stay on `_state`; teaching overlays, collimation, glass,
   back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
-- `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP onto
-  the first lens's F (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
+- `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP, or
+  the scanner in front of every lens (#501), onto the first lens's F
+  (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
   `c.focusing.SourceOffFocusError` (still a `ValueError`; over the link it arrives as one).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
@@ -131,7 +132,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   field curvature, distortion); `json_number`. With a light guide every getter of an analysis
   of one fld gives empty lists and `note` = `LIGHT_GUIDE_REASON`, and `Bench`'s methods results
   with that `unavailable_reason`: the rule is in `c` (#331, analyses.md). `get_summary` then
-  gives `core_image` and no `spots`.
+  gives `core_image` and no `spots`; `Bench.summary` empty per-field lists and
+  `core_image_rms_radius_um` / `core_image_centroid_mm` (both from `c.design_summary`, #520).
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).
@@ -178,7 +180,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   holds, and compares that report's design with `state_to_dict(model.state)` now: stale if a key in `_CHANGE_WORDS`
   differs (the tolerance set too; not the selected field, rays, labels, colours, element ids: the tolerance set's own entries
   are compared by element position, so reopening the design is no change). Window: `g.tolerance_actions`
-  keeps the last finished run's numbers (kept while a newer run is under way, and after one is cancelled or fails; a run
+  keeps the last finished run's numbers, or those of the saved report reopened since (read
+  from its page, `r.tolerance_data`, #296; `ReportSnapshot.unreadable_file` for one without) (kept while a newer run is under way, and after one is cancelled or fails; a run
   under way adds `running`), wired in `g.agent_link.AgentLink`. No window: `m.server.build_server` points `report_source` at
   `ToleranceJobs.report_snapshot` (newest done job, whose design is the one before its per-run settings; its per-build
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
@@ -243,6 +246,9 @@ needs something on the bench must be set up in them.
   resolves it with `DesignTools._element_index`; `Bench` sends it with `plain_reference` and
   returns the snapshot with `Bench.element`. Results report indices (`new_element_index`, ...);
   `get_design` gives each element's `id`. -1 still means the source gap in `optimise_gap`.
+- A tool that places the IP itself (`set_image_z`, `autofocus`, `set_gap` behind the last element, `optimise_gap` to
+  focus) calls `self.image_plane_placed()` after the edit: the window then switches "Lock focus" off and adds to the
+  reply's `notes` (#515, `g.agent_link`). A reply that is a whole design (`get_design()` plus keys) is brought up to date with the refocus there.
 - No undo for agents/scripts (Rob's choice). File access unrestricted.
 - A background tool runs in another process on a copy: it may read only the bench and the named
   designs (`design_snapshot`), and must change nothing. Editing tools (`optimise_gap`,

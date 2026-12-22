@@ -85,7 +85,9 @@ def compute_incident_angles(
     lights = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
     pupil_x, pupil_y = PUPIL_POINTS
     optic = build_optic(state)
-    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    launched, unaimable = launch_fields_reporting(
+        state, lights, optic, pupil_x, pupil_y, drawn_in=slice(None)
+    )
     # The chief and marginal rays are references: obstructions do not count (#374).
     rays = trace_reference_rays(optic, join_rays(launched))
     arrived = transmitted(rays).reshape(points, 3)

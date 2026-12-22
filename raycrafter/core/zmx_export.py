@@ -7,9 +7,10 @@ is listed in ``optiland_fix.md``.
 
 Zemax gives every field the same object and entrance pupil, so those come from the selected
 field. Every field's angle and wavelength is written (each once), with the selected field's
-wavelength as the primary one. Field offsets are not exported. A finite object is written as
-one: object distance, object-space NA and object heights (each point's distance from the
-axis).
+wavelength as the primary one. Which side of the axis a field is on is written only where the
+bench is not the same on both sides (``zmx_export_fields``, #518). Field offsets are not
+exported. A finite object is written as one: object distance, object-space NA and object heights
+(each point's distance from the axis, on a bench that is round about it).
 
 A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beams turn about
 the source plane, so when that is in front of the first surface and the
@@ -36,6 +37,8 @@ An obstruction is a flat surface with Zemax's obscuration of its body's shape (`
 ``ELOB`` or ``SQOB``, decentred by ``OBDC``); its spider vanes are Zemax's spider (``SPID``) on
 a second surface, turned by coordinate breaks about z where they are off Zemax's arm directions
 (``zmx_obstructions``, #374, #393, #418).
+
+The front surface of a catalogue lens has its part number as the comment (``name_parts``).
 
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
@@ -84,7 +87,17 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLe
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_errors import read_zmx_text
-from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_fold_mirrors
+from raycrafter.core.zmx_export_fields import (
+    exported_heights,
+    exported_tilts,
+    write_vignetting_factors,
+)
+from raycrafter.core.zmx_fold_export import (
+    ascii_comment,
+    check_foldable,
+    insert_folds,
+    without_fold_mirrors,
+)
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
@@ -147,7 +160,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     # Decided on the whole bench: a fold mirror in front of the mirror rules it out.
     stop_on_mirror = stop_on_the_face(state) is not None
     # A tilted plate is written untilted, and its breaks put round it last (#425).
-    optic = _optic_for_export(untilted_plates(straight), stop_on_mirror)
+    optic = _optic_for_export(untilted_plates(straight), state, stop_on_mirror)
     toroids, rectangles = take_out_turns(optic)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"
@@ -158,6 +171,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             save_zemax_file(optic, str(scratch))
         lines = read_zmx_text(scratch).split("\n")  # UTF-16 from Optiland 0.7.0
     lines = mark_plates(lines, straight)
+    lines = name_parts(lines, straight)
     named_glasses = named_model_glasses(optic)
     lines = write_model_glasses(lines, {**model_glasses(optic), **named_glasses})
     lines = mark_materials(lines, named_materials(optic))
@@ -171,7 +185,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
-    lines = write_vignetting_factors(lines, straight)
+    lines = write_vignetting_factors(lines, state)
     if is_gaussian(straight):
         fill_factor = straight.gaussian_fill_factor
         if shaped_by_scanner(state):
@@ -204,65 +218,46 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 
 
-def exported_tilts(state: OpticalState) -> list[tuple[float, float]]:
-    """The beam angles (y, x) of the exported fields, in their order: each pair of absolute
-    values once, sorted (a bench of round lenses cannot tell the signs)."""
-    return sorted(
-        {
-            (abs(beam.angle_deg), abs(beam.angle_x_deg))
-            for beam in state.fields
-            if isinstance(beam, BeamField)
-        }
-    )
+def name_parts(lines: list[str], state: OpticalState) -> list[str]:
+    """Give the front surface of each vendor's lens its part number as the comment, as the
+    vendors' own files do: the importer cannot tell coated variants of a lens apart by their
+    prescription (``zmx_import_catalogue.match_catalogue``, #508).
+
+    ``lines`` is the file as Optiland wrote it from ``state``, with no comments yet: the marks
+    of media and materials go behind the part number (``mark_media``).
+    """
+    part_numbers: dict[int, str] = {}
+    surface_number = 1
+    for element in state.elements:
+        if isinstance(element, PlacedLens) and element.vendor is not None and element.surfaces:
+            part_numbers[surface_number] = ascii_comment(element.part_number)
+        surface_number += element.surface_count
+    named: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
+        if number in part_numbers:
+            block = [block[0], f"  COMM {part_numbers[number]}", *block[1:]]
+        named += block
+    return named
 
 
-def write_vignetting_factors(lines: list[str], state: OpticalState) -> list[str]:
-    """Write the beams' vignetting factors (VDXN, VDYN, VCXN, VCYN, VANN) for each exported
-    field, as those of the first beam with its angles (#222). Nothing changes while no beam
-    has any, so the files of other designs stay as they are."""
-    beams = [light for light in state.fields if isinstance(light, BeamField)]
-    if all(beam.vignetting.is_default for beam in beams):
-        return lines
-    first_with_tilt: dict[tuple[float, float], BeamField] = {}
-    for beam in beams:
-        first_with_tilt.setdefault((abs(beam.angle_deg), abs(beam.angle_x_deg)), beam)
-    columns = {
-        "VDXN": "decenter_x",
-        "VDYN": "decenter_y",
-        "VCXN": "compress_x",
-        "VCYN": "compress_y",
-        "VANN": "angle_deg",
-    }
-    written = []
-    for line in lines:
-        name = line.split(" ", 1)[0]
-        if name in columns:
-            values = [
-                getattr(first_with_tilt[tilt].vignetting, columns[name])
-                for tilt in exported_tilts(state)
-            ]
-            line = f"{name} " + " ".join(f"{value:.16E}" for value in values)
-        written.append(line)
-    return written
-
-
-def _optic_for_export(state: OpticalState, stop_on_mirror: bool = False) -> Optic:
+def _optic_for_export(
+    state: OpticalState, whole_bench: OpticalState, stop_on_mirror: bool = False
+) -> Optic:
     """The Optiland system to write, with the selected field's object and pupil and every
     field's angle (or object height) and wavelength (``stop_on_mirror`` as for
-    ``source_plane_stop_gap_mm``)."""
+    ``source_plane_stop_gap_mm``). ``whole_bench`` has the fold mirrors and plate tilts that
+    ``state`` is without: they decide which signs matter (``zmx_export_fields``)."""
     selected = state.selected_field
     if isinstance(selected, ObjectPoint):
-        heights_mm = sorted(
-            {
-                float(np.hypot(point.height_x_mm, point.height_y_mm))
-                for point in state.fields
-                if isinstance(point, ObjectPoint)
-            }
+        heights_mm = exported_heights(whole_bench)
+        optic = build_optic_for_object(
+            state,
+            selected,
+            field_heights_mm=[height_y for height_y, _ in heights_mm],
+            field_heights_x_mm=[height_x for _, height_x in heights_mm],
         )
-        optic = build_optic_for_object(state, selected, field_heights_mm=heights_mm)
     else:
-        # Each field's angles in y and x (signs dropped: a bench of round lenses cannot tell).
-        angles = exported_tilts(state)
+        angles = exported_tilts(whole_bench)
         if source_plane_stop_gap_mm(state, stop_on_mirror) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
             beam = field_launch.beam_at_first_lens(state, selected)
@@ -546,7 +541,7 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
 
 
 def glass_catalogues(state: OpticalState) -> list[str]:
-    """The Zemax glass catalogues the bench's lenses and windows need, each once, in bench order.
+    """The Zemax glass catalogues the bench's lenses, windows and media need, each once, in bench order.
 
     They are those named (``GCAT``) in the vendors' own files for the lenses, and those that
     hold a window's material (``zmx_media.window_catalogues``). Every lens adds, after its
@@ -567,15 +562,18 @@ def glass_catalogues(state: OpticalState) -> list[str]:
                     names += line.split()[1:]
         # The catalogues its glasses are found in: all there is for an imported or user's own
         # part, and after the vendor's own for others, whose list may not hold a glass (#358).
-        names += _lens_glass_catalogues(element)
+        names += _catalogues_of([each.material_after for each in element.surfaces_in_use()])
     names += window_catalogues(state)
+    # A gap may hold a catalogue glass too (#200); other media are written as model glasses.
+    media = [state.source_medium, *(element.medium_after for element in state.elements)]
+    names += _catalogues_of(media)
     return list(dict.fromkeys(names)) or [DEFAULT_GLASS_CATALOGUE]
 
 
-def _lens_glass_catalogues(lens: PlacedLens) -> list[str]:
-    """The catalogue each catalogue glass of a lens is found in, in the order the light meets
-    them; a material that is no catalogue's (a model glass, a medium) adds none."""
-    found = (find_glass(surface.material_after) for surface in lens.surfaces_in_use())
+def _catalogues_of(materials: list[str]) -> list[str]:
+    """The catalogue each catalogue glass among the materials is found in, in their order; a
+    material that is no catalogue's (a model glass, an immersion medium) adds none."""
+    found = (find_glass(material) for material in materials)
     return [entry.catalogue for entry in found if entry is not None]
 
 

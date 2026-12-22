@@ -254,8 +254,9 @@ EXPLANATIONS = {
             "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>. "
             "With a Gaussian beam the circle is the <b>equivalent Airy radius</b>: the Airy radius "
             "of an evenly lit pupil whose spot is as wide (FWHM) as the Gaussian pupil's, from "
-            "the fill factor alone (1.10 times the Airy radius at fill factor 1). It is not a "
-            "dark ring, and ignores aberrations, obstructions and scan mirrors.",
+            "how much of the beam gets through (1.10 times the Airy radius if it is cut at its "
+            "1/e² radius, less if something cuts it closer in). It is not a "
+            "dark ring, and ignores aberrations and obstructions.",
             "Each field (beam) is drawn in its own colour, centred on its own spot. The Airy disk and "
             "the RMS radius quoted are those of the selected field.",
         ],
@@ -524,7 +525,8 @@ TEACHING_EXPLANATIONS = {
         [
             "The <b>aperture stop</b> is the opening, a lens rim or an iris, that limits the "
             "cone of light from each object point. Choose it by right-clicking a lens or an "
-            "aperture. With none chosen, the front of the first lens stands in for it.",
+            "aperture. With none chosen, an objective's back aperture, or else the front of the "
+            "first lens, stands in for it.",
         ],
     ),
     "entrance_pupil": (

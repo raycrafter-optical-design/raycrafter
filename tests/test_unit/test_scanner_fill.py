@@ -107,10 +107,11 @@ def test_the_gaussian_at_the_face_edge_is_one_over_e_squared_down_by_the_fill():
     "change",
     [
         lambda light: setattr(light, "offset_mm", 1.0),
+        lambda light: setattr(light, "angle_deg", 1.0),
         lambda light: setattr(light, "vergence_dioptres", 5.0),
     ],
 )
-def test_an_offset_or_converging_beam_has_no_window(change):
+def test_an_offset_tilted_or_converging_beam_has_no_window(change):
     state = scanner_bench().state
     change(state.fields[0])
     assert scanners.face_window(state, state.fields[0]) is None
@@ -267,20 +268,20 @@ def test_the_second_scanner_of_a_pair_clips_too(monkeypatch):
     """#493: off the scanners is what the 1st face passes times the share of that left past
     the 2nd, which clips the beam in the trace; inside a back aperture that loses nothing more
     it is the same. A launch across the whole beam (rays to 1.5 radii, both faces clipping)
-    agrees within 1 %."""
+    agrees within the sampling of its few rays (``test_scanner_face`` compares many)."""
     state = galvo_pair(1.0).state
     lens = len(state.elements) - 1
     result = field_sweep.compute_back_aperture(state, lens, 5.0, 5)
     assert result.mirror_name == "off the scanners"
     first_face = result.launched_share
-    assert np.all(result.mirror_share < 0.9 * first_face)  # the 2nd face clips 10 % or more
+    assert np.all(result.mirror_share < 0.93 * first_face)  # the 2nd face clips 7 % or more
     assert result.share_inside * first_face == pytest.approx(result.mirror_share, abs=1e-9)
 
     old_launch = galvo_pair(1.0).state
     monkeypatch.setattr(scanners, "face_window", lambda state, light: None)
     old = field_sweep.compute_back_aperture(old_launch, lens, 5.0, 5).share_inside
     within_launch = 1.0 - math.exp(-2.0 * 1.5**2)
-    assert old * within_launch == pytest.approx(result.mirror_share, abs=0.01)
+    assert old * within_launch == pytest.approx(result.mirror_share, abs=0.015)
 
 
 def test_a_beam_expanded_before_the_scanner_is_cut_by_the_face_as_it_meets_it():

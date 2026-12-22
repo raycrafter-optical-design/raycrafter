@@ -251,6 +251,36 @@ def test_a_zmx_file_gets_and_gives_back_the_factors_of_each_field(tmp_path):
     assert any("takes" in note or "taken from" in note for note in loaded.notes)
 
 
+def test_a_files_factors_stay_with_their_field_whatever_the_fields_order(tmp_path):
+    """Optiland sorts a file's fields by y and drops repeats; Zemax users often write 0, +5, -5."""
+    model = lens_bench()
+    model.state.fields = [BeamField(), BeamField(angle_deg=4.0, vignetting=WINDOW)]
+    path = tmp_path / "ordered.zmx"
+    save_zmx(model.state, str(path))
+    lines = {
+        "FTYP": "FTYP 0 0 4 1 0 0 0",
+        "XFLN": "XFLN 0 0 0 0 0 0",
+        "YFLN": "YFLN 0 5 5 -5 0 0",
+        "FWGN": "FWGN 1 1 1 1 1 1",
+        "VDXN": "VDXN 0 0 0 0 0 0",
+        "VDYN": "VDYN 0 0.2 0.2 -0.3 0 0",
+        "VCXN": "VCXN 0 0 0 0 0 0",
+        "VCYN": "VCYN 0 0.1 0.1 0.4 0 0",
+        "VANN": "VANN 0 0 0 0 0 0",
+    }
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        "\n".join(lines.get(line.split(" ")[0], line) for line in text.split("\n")),
+        encoding="utf-8",
+    )
+    loaded = load_zmx(str(path), model.catalog)
+    assert {light.angle_deg: light.vignetting for light in loaded.state.fields} == {
+        0.0: VignettingFactors(),
+        5.0: VignettingFactors(decenter_y=0.2, compress_y=0.1),
+        -5.0: VignettingFactors(decenter_y=-0.3, compress_y=0.4),
+    }
+
+
 def test_a_design_with_no_factors_exports_no_nonzero_factor_line(tmp_path):
     model = lens_bench()
     model.state.fields = [BeamField(), BeamField(angle_deg=3.0)]

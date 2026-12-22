@@ -12,6 +12,7 @@ import pytest
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from raycrafter.control.link import LinkClient
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import tolerance_actions
 from raycrafter.gui.agent_link import AgentLink
@@ -204,3 +205,43 @@ def test_an_agent_reads_the_open_tolerance_report_and_is_told_when_it_is_stale(
     finally:
         agent_link.stop()
         window.close()
+
+
+def test_a_reopened_saved_report_is_the_one_an_agent_reads(application, monkeypatch, tmp_path):
+    """#296: after a restart nothing is open; reopening a saved page from the menu reads its
+    numbers back; a page without them, or damaged, is said to hold none."""
+    model = act508_model()
+    model.add_field()
+    model.state.fields[1].angle_deg = 1.0
+    model.autofocus()
+    model.set_tolerances(included_tolerances=["decentre_mm"], monte_carlo_builds=3)
+    made = DesignTools(model).write_tolerance_report(
+        str(tmp_path / "scan_lens_tolerance_261203_0910.html")
+    )
+    (tmp_path / "scan_lens_tolerance_261202_0900.html").write_text("<html>an old page</html>")
+    (tmp_path / "scan_lens_tolerance_261201_0900.html").write_bytes(b"\xff\xfe damaged \x00")
+
+    window = MainWindow(model)  # a new window: as after a restart
+    window.model.project_path = tmp_path / "scan_lens.raycrafter"
+    opened = []
+    monkeypatch.setattr(tolerance_actions.webbrowser, "open", opened.append)
+    tools = DesignTools(window.model)
+    tools.report_source = window.tolerancing.report_snapshot
+    assert tools.get_open_tolerance_report()["report_open"] is False
+
+    window.tolerancing.fill_saved_reports_menu(window.saved_tolerance_menu)
+    newest, old, damaged = window.saved_tolerance_menu.actions()
+    newest.trigger()
+    answer = tools.get_open_tolerance_report()
+    assert opened == [Path(made["path"]).as_uri()]
+    assert answer["report_open"] is True and answer["stale"] is False
+    assert answer["source"] == "saved report" and answer["report_file"] == made["path"]
+    assert answer["made_at"] == "2026-12-03T09:10:00"
+    assert answer["result"]["advice"] == made["advice"]
+
+    for action in (old, damaged):
+        action.trigger()
+        none = tools.get_open_tolerance_report()
+        assert none["report_open"] is False and "no numbers" in none["message"]
+    assert len(opened) == 3  # each still opens as before
+    window.close()

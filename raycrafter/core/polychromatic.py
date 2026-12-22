@@ -27,7 +27,6 @@ import numpy as np
 from raycrafter.core import obstructions
 from raycrafter.core.beam_profile import (
     airy_note,
-    airy_scale,
     root_of_mean_square,
     weighted_mean,
 )
@@ -46,7 +45,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
-from raycrafter.core.spots import SpotResult, airy_radius, refit_sparse_spots, spot_from_rays
+from raycrafter.core.spots import SpotResult, refit_sparse_spots, single_airy_radius, spot_from_rays
 from raycrafter.core.state import AnyField, OpticalState
 
 FOCAL_SHIFT_POINTS = 21  # wavelengths along the focus shift curve
@@ -179,9 +178,9 @@ def compute_polychromatic_spot(
     centroids = centroids[np.isfinite(centroids).all(axis=1)]
     apart = np.linalg.norm(centroids[:, None, :] - centroids[None, :, :], axis=2)
     result.lateral_colour_um = float(apart.max())
-    airy = [radius for radius in map(airy_radius, lit) if radius is not None]
+    airy = [radius for spot in lit if (radius := single_airy_radius(state, spot)) is not None]
     if airy:
-        result.airy_radius_um = float(np.mean(airy)) * 1000.0 * airy_scale(state)
+        result.airy_radius_um = float(np.mean(airy)) * 1000.0
         result.airy_note = airy_note(state)
     return result
 
@@ -309,6 +308,7 @@ def _trace_spots(
             slice(n * pupil_x.size, (n + 1) * pupil_x.size),
             weights=pattern.weights(state, lights[n]),
             drawn=pattern.drawn,
+            gaussian_radii=pattern.gaussian_radii(state, lights[n]),
             image_index=image_index(state, wavelength),
             image_shape=image_shape(state),
         )

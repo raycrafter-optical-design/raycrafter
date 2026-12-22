@@ -103,19 +103,23 @@ entry to "Retired".
 - **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
   (`test_cylinders.py` checks each section's paraxial focus against real rays at 0 and 90 deg).
 
-### The paraxial trace ignores a surface's interaction model (black boxes)
+### The paraxial trace ignores a surface's interaction model (black boxes, objectives)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
-  RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
-- **Where:** `raycrafter/core/black_box_paraxial.py` (the whole module), installed on a system
-  only if it holds a black box (`use_black_box_paraxial`).
+  RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266),
+  [#363](https://github.com/raycrafter-optical-design/raycrafter/issues/363).
+- **Where:** `raycrafter/core/interaction_paraxial.py` (the whole module), installed on a system
+  only if it holds a black box or a datasheet objective (`use_interaction_paraxial`).
 - **Problem (0.6.3, still 0.7.0):** `ParaxialRayTracer.trace_generic` and `Paraxial._interaction_matrix`
   use radius and indices (or an Optiland "paraxial" surface's f), never the surface's
   interaction model, so a black box has no power in focal lengths, focal points, pupils,
   f-number, Seidel sums or the wavefront's reference sphere (the evaluation's
-  LSM54-850-in-system: OPD off by up to 1.25 waves).
+  LSM54-850-in-system: OPD off by up to 1.25 waves). A datasheet objective is a "paraxial"
+  surface to it, but one that uses the index of the medium in front, where the real rays use the
+  datasheet's: magnification off by 0.3 to 0.5 % in water.
 - **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.7.0's `trace_generic` with one
   branch; 0.7.0's propagates through each medium's `paraxial_transfer`, which the copy now does
-  too) and matrices use the box's own 2x2 matrix; reversed traces its inverse.
+  too) and matrices use the interaction model's own 2x2 matrix (`paraxial_matrix`); reversed
+  traces its inverse. `magnification` allows for a matrix whose determinant is not n / n'.
 - **Upstream status:** not filed yet (drafted for Rob in evaluation#119); same on `main` 2dfdd34.
 - **Remove when:** a release uses interaction models in the paraxial trace:
   `test_optiland_still_needs_the_workaround` (`test_black_box.py`) then fails.

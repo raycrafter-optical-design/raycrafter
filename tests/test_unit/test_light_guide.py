@@ -367,14 +367,14 @@ def test_beams_change_only_the_rays_drawn_not_any_analysis():
         results[rays] = dict(
             detector=bench.detector_fractions(),
             spots=[spot.rms_radius for spot in fast.spots],
-            summary_spots=bench.summary().rms_spot_radius_um,
+            summary_core=bench.summary().core_image_rms_radius_um,
             image=compute_core_image(state).rms_radius_um,
             delivered=bench.light_delivered().delivered,
             paths=fast.paths[0].y,
             bundle=trace_ray_bundles(state, 2)[0].y,
         )
     points, beams = results["points"], results["directions"]
-    for name in ("detector", "spots", "summary_spots", "image", "delivered"):
+    for name in ("detector", "spots", "summary_core", "image", "delivered"):
         assert beams[name] == points[name], name
     for name in ("paths", "bundle"):  # what is drawn does differ
         assert not np.allclose(beams[name], points[name], equal_nan=True), name

@@ -96,8 +96,8 @@ def test_an_object_in_air_is_in_air(entry):
 
 @pytest.mark.parametrize(
     "glass_line",
-    ["GLAS ___BLANK 1 0 1.333", "GLAS N-BK7 0 0 1.5168 64.17"],
-    ids=["short model glass line", "catalogue glass"],
+    ["GLAS ___BLANK 1 0 1.333", "GLAS NO-SUCH-GLASS 0 0 1.5168 64.17"],
+    ids=["short model glass line", "unknown glass"],
 )
 def test_an_object_medium_the_bench_cannot_hold_is_a_reason_not_a_crash(glass_line):
     design = other.load_lenses()[OLYMPUS_40X]

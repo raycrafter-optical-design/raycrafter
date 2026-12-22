@@ -439,7 +439,8 @@ Rejected: a global switch; capping the exact pass too.
 ### 261221 A laser on a scanner is cut by the face (as #79's scan mirror did)
 D: (Rob, 261221) `scanners.face_window`: with a scanner, a beam's rays are launched across the first scanner's face as the beam
 sees it (across: half width; along: half length x cos(incidence + a/2), as #79), not across the typed width with the face
-blocking the rest. For a Gaussian beam the typed width is its 1/e^2 diameter, rays go out to the face or to 1.5 radii (1.1 % as
+blocking the rest. A face with corners is launched over an ellipse that holds its lit part; the trace clips it, and rays
+beside it weigh 0 (#507; rejected: mapping the pupil onto the outline, as the wavefront grids assume an even pupil). For a Gaussian beam the typed width is its 1/e^2 diameter, rays go out to the face or to 1.5 radii (1.1 % as
 bright), and the weights are exp(-2 r^2) in those radii: the design's fill factor F and edge do not apply. The scanner page's
 "Fill" is that width over the scanner's width (100 % puts the edge at 13.5 %; Rob wants 10-15 %).
 W: 0.1.0's scan mirror showed same-height rays of beams at different angles crossing at different z (622-669 mm on the Plossl +

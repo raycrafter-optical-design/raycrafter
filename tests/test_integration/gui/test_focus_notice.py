@@ -117,3 +117,50 @@ def test_a_bare_source_plane_gets_no_menu_entry(application):
     window = window_with_source_off_focus()
     assert not [a for a in window.build_gap_menu(SOURCE_GAP_INDEX).actions() if "Put " in a.text()]
     window.close()
+
+
+# ------------------------------------------- a scanner in front of the scan lens (#501)
+
+
+def window_with_scanner_off_focus() -> MainWindow:
+    """The relay with a scanning mirror at 60 mm, 35 mm behind F of the scan lens."""
+    window = relay_window()
+    model = window.model
+    model.state.source_gap_locked = False
+    model.state.source_z = 0.0
+    model.remove_fields([1])
+    model.insert_element(model.make_mirror(60.0))
+    model.set_mirror_scan(0, max_angle_deg=5.0, angle_count=3)
+    settle(window)
+    return window
+
+
+def test_a_front_scanner_off_F_is_labelled_and_offered_in_the_gap_menu(application):
+    window = window_with_scanner_off_focus()
+    assert gap_labels(window)[1] == "40.00 mm  35.0 off F"
+
+    menu = window.build_gap_menu(0)
+    (put,) = [action for action in menu.actions() if "Put " in action.text()]
+    assert put.text() == "Put scanner on F of Paraxial f=+75 mm"
+    put.trigger()
+    settle(window)
+
+    assert window.model.state.elements[0].z == 25.0
+    assert gap_labels(window)[1] == "75.00 mm  = F"
+    window.close()
+
+
+def test_autofocus_offers_to_put_the_scanner_on_F(application):
+    window = window_with_scanner_off_focus()
+    window.model.state.elements[0].z = 0.0  # its image is then virtual
+    settle(window)
+
+    window.run_autofocus()
+
+    offer = window.source_focus_offer
+    assert offer.isVisible()
+    assert offer.put_button.text() == "Put scanner on F of Paraxial f=+75 mm"
+    offer.put_button.click()
+    assert window.model.state.elements[0].z == 25.0
+    assert not offer.isVisible()
+    window.close()

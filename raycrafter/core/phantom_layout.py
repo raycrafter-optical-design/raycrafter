@@ -103,7 +103,7 @@ def phantom_layout(state: OpticalState) -> PhantomLayout:
         name, thickness_mm, glass = "", 0.0, ""
         # the elements behind the source plane, as for ``OpticalState.medium_at_source``
         first = next(
-            (i for i, element in enumerate(elements) if element.back_z > state.source_z + 1e-9),
+            (i for i, each in enumerate(elements) if not state.is_in_front_of_source(each)),
             len(elements),
         )
         position = state.source_z

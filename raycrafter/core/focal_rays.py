@@ -38,7 +38,7 @@ from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
-    launch_fields,
+    launch_fields_reporting,
     trace_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
@@ -141,7 +141,10 @@ def compute_focal_rays(
     spot_x, spot_y = pattern.x, pattern.y
     # Each wavelength's rays: its fan's, then its spot's.
     pupil_x, pupil_y = np.concatenate([fan_x, spot_x]), np.concatenate([fan_y, spot_y])
-    rays = trace_rays(optic, join_rays(launch_fields(state, traced, optic, pupil_x, pupil_y)))
+    launched, _unaimable = launch_fields_reporting(
+        state, traced, optic, pupil_x, pupil_y, drawn_in=slice(0, fan_rays)
+    )
+    rays = trace_rays(optic, join_rays(launched))
     through = transmitted(rays)
     y = np.asarray(rays.y, dtype=float)
     slope_y = np.asarray(rays.M, dtype=float) / np.asarray(rays.N, dtype=float)
@@ -162,6 +165,7 @@ def compute_focal_rays(
                 spot_rays,
                 weights=pattern.weights(state, traced[number]),
                 drawn=pattern.drawn,
+                gaussian_radii=pattern.gaussian_radii(state, traced[number]),
                 image_index=index,
                 image_shape=image_shape(state),
             )

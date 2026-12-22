@@ -3,7 +3,7 @@
 ## Scope
 `c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
-`c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
+`c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus` `c.cylinder_optiland` `c.section_view`.
@@ -75,7 +75,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `c.objective_optiland`: `AplanaticInteractionModel` (OL `BaseInteractionModel` on a sphere of
   radius -n f; adds the Debye plane-path correction n (rho - P.u) to OL's path so the OPD is
   the plane's: 0 on axis, tilt and piston only per field), `give_objective`. `c.optic_builder`
-  puts it on a paraxial-typed surface carrying f, so OL's paraxial tools see an ideal lens;
+  puts it on a paraxial-typed surface carrying f, so OL's paraxial tools see an ideal lens, with
+  the datasheet's n in front of it (`paraxial_matrix`, `c.interaction_paraxial`, #363);
   `c.ideal_lens_path` leaves it out (its path is already right). The `PlacedLens` is paraxial
   (`objective` payload, `is_objective`); `c.placement.make_objective`, `set_objective`.
 - `c.mirror_optiland` (#373): a curved mirror traced unfolded. `UnfoldedMirrorModel` (OL
@@ -106,6 +107,13 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   out by itself. Angle per ray from `rays.scan_angles_deg` (`SCAN_ANGLES_ATTRIBUTE`: element_id ->
   array), set by `field_launch.give_scan_angles` (in `launch_as_described` and `Aim._rays`) and kept by
   `join_rays`; rays without it (probes) see the mirror at rest. Paraxial: identity (at rest).
+- `c.scanner_face` (#507): the 1st scanner's face as the beam sees it, pure geometry: `corners_seen_mm` (a rectangle's or polygon's
+  corners at the turned face, pivot shift included), `SeenOutline` (`contains`, `reach_mm`, `holds_disc`), `launch_ellipse`,
+  `power_on_face` / `power_on_outline`. A face with corners is launched over an ellipse that HOLDS its lit part and the trace
+  clips it; `scanners.on_first_face` says which rays miss it and `ray_weights` gives those 0, so every share and average is of the
+  light off the face, as for a round one. Rules: count light by `ray_weights`, never by rays blocked (`PupilWave.light_is_cut`, not
+  `some_rays_cut`; `spots.drawn_rays_launched`); rays that stand for the beam's width (fans drawn, marginal, rims) launch with
+  `drawn_in=` (`pupil_drawn_in_to_face`). Spots only the face cuts keep the clipped pattern (`spots.cut_only_by_first_face`).
 - `c.scanners` (#375): the rules. A laser wider than the 1st scanner's face is cut by it as the beam sees it: `face_window`
   (across = face half width, along = half length x cos(incidence + a/2), positive angle narrower; Gaussian: width is the
   1/e^2 diameter, rays out to `GAUSSIAN_CUTOFF_RADII` = 1.5 radii or the face), `windowed_pupil` (used by
@@ -336,7 +344,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `set_beam_profile`, `set_fill_factor` (`OS.gaussian_fill_factor`,
   #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `set_profile_and_fill_factor`
   (both or neither: the MCP tool), `gaussian_diffraction_limit`.
-  `airy_scale` / `equivalent_airy_ratio(F)`: the equivalent Airy radius with Gaussian light (#139,
+  `gaussian_radii` (pupil points in 1/e^2 radii); `light_fill_factor`, `airy_scale` / `equivalent_airy_ratio(F)`: the equivalent Airy radius with Gaussian light (#139,
   analyses.md "Beam profile"). Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
 - `c.all_fields`: one value of every fld changed at once (context bar "All fields", Rob 261214): angle and height y scale from the outermost fld (`FieldSpread` remembers the spread through zero), offset shifts, width and NA set all. Atomic. `OM.set_all_fields`. `c.fields.set_fields_value`: one value for chosen flds (the light editor's table with several rows selected, #454), all or none; `OM.set_fields_value`. `c.fields.set_field_values`: several values of one fld, all or none (MCP `set_field`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
@@ -370,7 +378,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (`is_black_box`), two flat air surfaces (body front, output plane: `c.placement.
   black_box_surfaces`). `c.optic_builder._add_black_box` puts `BlackBoxInteraction` on the
   first (input offset = the surrogate's `lens_front_z_mm`; made a `BlackBoxSurface`), no rims (the surrogate clips), air
-  both sides or `ValueError`; every build ends with `use_black_box_paraxial`. A beam the box has
+  both sides or `ValueError`; every build ends with `use_interaction_paraxial`. A beam the box has
   no data for is refused where boxes are placed (`c.placement`) or replace a lens
   (`c.replacement`), fields edited (`c.fields`, rolled back) and built:
   `c.black_box.check_black_box_wavelengths`. Any temporary `OS` built to measure a lens (e.g.
@@ -426,10 +434,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
   status line (worked out at each change, kept through drags), HTML report and MCP
   `get_summary["warnings"]`. One trace per field, only with a box.
-- `c.black_box_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
-  interaction models (evaluation#119). `use_black_box_paraxial(optic)` gives a system holding
-  a box `BlackBoxParaxial` (box's 2x2 matrix; reversed `[[d, b], [c, a]]`); others keep OL's.
-  `trace_generic` is a copy of OL 0.7.0's plus one branch.
+- `c.interaction_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
+  interaction models (evaluation#119). `use_interaction_paraxial(optic)` gives a system with a
+  surface whose model has a `paraxial_matrix(wavelength_um)` (a black box, a datasheet objective)
+  `InteractionParaxial` (that 2x2 matrix; reversed `[[d, b], [c, a]]` / det; `magnification`
+  corrected for det); others keep OL's. `trace_generic` is a copy of OL 0.7.0's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the

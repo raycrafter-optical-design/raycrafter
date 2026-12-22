@@ -29,7 +29,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.state import ColourRule, ObjectPoint
 from raycrafter.core.zmx_export import save_zmx
-from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from raycrafter.core.zmx_import import load_zmx
 
 OBJECT_DISTANCE_MM = 150.0
 
@@ -423,9 +423,18 @@ def test_an_object_in_water_is_in_the_built_in_medium(tmp_path):
     assert state.fields[0].numerical_aperture == pytest.approx(0.05, rel=3e-3)
 
 
-def test_an_object_in_a_catalogue_glass_is_refused(tmp_path):
-    with pytest.raises(ZmxImportError, match="object is in a glass .* cannot hold as a medium"):
-        load_state(object_in_glass(tmp_path, "N-BK7 0 0 1.5 64"))
+def test_an_object_in_a_catalogue_glass_is_in_a_medium_and_its_rays_are_optilands(tmp_path):
+    """#200: Optiland takes the same catalogue data, so the rays agree as in air."""
+    zmx_path = object_in_glass(tmp_path, "N-BK7 0 0 1.5 64")
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
+    )
+
+    assert state.source_medium == "N-BK7"
+    assert state.fields[0].numerical_aperture == pytest.approx(0.05, rel=1e-6)
+    assert any("the object is in N-BK7" in note for note in notes)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 5e-6
+    assert np.abs(np.array(marginal[0]) - np.array(optiland_marginal[0])).max() < 2e-5
 
 
 def test_a_virtual_object_is_still_a_converging_beam(tmp_path):

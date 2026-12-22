@@ -28,7 +28,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.beam_profile import gaussian_radii, has_gaussian_profile, ray_weights
 from raycrafter.core.field_launch import (
     pupil_points,
 )
@@ -76,6 +76,21 @@ class SpotPupil:
         x = self.x if pupil_x is None else pupil_x
         y = self.y if pupil_y is None else pupil_y
         return ray_weights(state, light, x, y) * self.area
+
+    def gaussian_radii(
+        self,
+        state: OpticalState,
+        light: AnyField,
+        pupil_x: np.ndarray | None = None,
+        pupil_y: np.ndarray | None = None,
+    ) -> np.ndarray | None:
+        """Where the rays lie in a Gaussian beam (``beam_profile.gaussian_radii``), or None for
+        uniform light. ``pupil_x`` and ``pupil_y``: as for ``weights``."""
+        if not has_gaussian_profile(state, light):
+            return None
+        x = self.x if pupil_x is None else pupil_x
+        y = self.y if pupil_y is None else pupil_y
+        return gaussian_radii(state, light, x, y)
 
 
 @lru_cache(maxsize=4)

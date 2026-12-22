@@ -3,6 +3,8 @@
 import pytest
 
 from raycrafter.core.examples import basic_microscope
+from raycrafter.core.fold_mirrors import make_mirror
+from raycrafter.core.state import PlacedAperture
 from raycrafter.core.zmx_left_out import left_out_message, left_out_of_zmx
 from tests.act508 import act508_bench, act508_model
 
@@ -116,3 +118,77 @@ def test_a_pivot_in_the_imported_files_pupil_is_kept_and_its_offsets_are_not_lis
     assert not any("offsets" in part for part in left_out)
     state.fields[1].offset_mm += 0.5  # offset by hand as well
     assert any("offsets" in part for part in left_out_of_zmx(state))
+
+
+def _reloaded(model, tmp_path):
+    from raycrafter.core.zmx_import import load_zmx
+
+    model.save_zmx(tmp_path / "design.zmx")
+    return load_zmx(tmp_path / "design.zmx", model.catalog).state
+
+
+def _name_a_lens(state):
+    state.elements[0].label = "Objective"
+
+
+def _add_an_open_aperture(state):
+    state.elements.append(PlacedAperture(z=state.elements[-1].back_z + 5.0))
+
+
+def _lock_the_image(state):
+    state.image_gap_locked = True
+
+
+def _free_the_source(state):
+    state.source_gap_locked = False
+
+
+def _tighten_a_tolerance(state):
+    state.tolerances.decentre_mm /= 2.0
+
+
+def _draw_more_rays(state):
+    state.rays_per_field = 11
+
+
+@pytest.mark.parametrize(
+    "change, words, kept",
+    [
+        (_name_a_lens, "names given", lambda state: [each.label for each in state.elements]),
+        (_add_an_open_aperture, "open apertures", lambda state: len(state.elements)),
+        (_lock_the_image, "gaps are locked", lambda state: state.image_gap_locked),
+        (_free_the_source, "gaps are locked", lambda state: state.source_gap_locked),
+        (_tighten_a_tolerance, "tolerances", lambda state: state.tolerances),
+        (_draw_more_rays, "number of rays", lambda state: state.rays_per_field),
+    ],
+)
+def test_a_bench_setting_is_listed_when_it_is_set_and_really_is_lost(change, words, kept, tmp_path):
+    """#518: an empty list says that the file holds the whole design."""
+    model = act508_model()
+    model.add_lens("AC254-050-A")
+    assert left_out_of_zmx(model.state) == []
+    assert kept(_reloaded(model, tmp_path)) == kept(model.state)
+    change(model.state)
+    (item,) = left_out_of_zmx(model.state)
+    assert words in item
+    assert kept(_reloaded(model, tmp_path)) != kept(model.state)
+
+
+def test_a_mirrors_name_is_kept_and_so_not_listed(tmp_path):
+    model = act508_model()
+    model.add_lens("AC254-050-A")
+    model.state.elements.append(make_mirror(model.state.elements[0].back_z + 5.0, label="Fold"))
+    assert left_out_of_zmx(model.state) == []
+    assert _reloaded(model, tmp_path).elements[1].label == "Fold"
+    model.state.elements[1].label = "Mirror \u2192"  # not ASCII
+    assert any("names given" in item for item in left_out_of_zmx(model.state))
+
+
+def test_the_source_lock_a_finite_object_comes_back_with_is_not_listed(tmp_path):
+    model = act508_model()
+    model.state = basic_microscope()
+    model.state.source_gap_locked = False
+    assert not any("locked" in item for item in left_out_of_zmx(model.state))
+    assert _reloaded(model, tmp_path).source_gap_locked is False
+    model.state.source_gap_locked = True
+    assert any("locked" in item for item in left_out_of_zmx(model.state))

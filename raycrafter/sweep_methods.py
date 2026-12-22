@@ -162,8 +162,9 @@ class SweepMethods:
         ``blocked_at(i)`` lists them for one angle) and ``relative_illumination`` (how bright
         the image of an evenly bright scene is, compared with on the axis, with the aperture
         filled; NaN where there is none, see ``illumination_note``). The stop it fills is the
-        one chosen, else the front of the first lens (``stop_name``, ``stop_chosen``). Losses
-        in the glass are not included (see ``transmission``).
+        one chosen, else a datasheet objective's back aperture or the front of the first lens
+        (``stop_name``, ``stop_chosen``, ``stop_stand_in``). Losses in the glass are not
+        included (see ``transmission``).
 
         Parameters
         ----------

@@ -6,6 +6,7 @@ inside the glass agrees; the analyses that need a focus behind the last element 
 agree with the numbers in Zemax's own analysis of that file.
 """
 
+import math
 import warnings
 from pathlib import Path
 
@@ -26,7 +27,9 @@ from raycrafter.core.materials import (
 )
 from raycrafter.core.media import medium_index, set_gap_medium
 from raycrafter.core.model_glass import model_glass_index
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import model_glass_name
+from raycrafter.core.ray_launch import launch_fields_reporting, trace_rays
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
 from raycrafter.core.windows import make_window
 from raycrafter.core.zmx_errors import read_zmx_text
@@ -242,25 +245,111 @@ def test_a_wall_in_front_of_the_source_plane_is_left_out_and_the_user_is_told(tm
     )
 
 
-def test_a_model_glass_with_a_curved_front_up_to_the_image_keeps_the_flat_back_face(tmp_path):
-    # A medium would have to start at a flat face or after a lens: this is a lens that runs to
-    # the image, as before (#178).
-    front = MODEL_BLOCK_FRONT.replace("CURV 0.0", "CURV 0.02")
-    loaded = load(write_zmx(tmp_path, front))
-    (block,) = loaded.state.elements
-
-    assert block.back_z == pytest.approx(loaded.state.image_z)
-    assert block.surfaces[1].is_flat and loaded.state.image_medium() == "air"
-    assert any("image is inside the glass behind surface 1" in note for note in loaded.notes)
+GLASS_BLOCK_FRONT = MODEL_BLOCK_FRONT.replace("___BLANK 1 0 1.56 64.17", "N-BK7 0 0 1.5 64")
 
 
-def test_a_catalogue_glass_block_up_to_the_image_keeps_the_flat_back_face(tmp_path):
-    block = MODEL_BLOCK_FRONT.replace("___BLANK 1 0 1.56 64.17", "N-BK7 0 0 1.5 64")
-    loaded = load(write_zmx(tmp_path, block))
+def _marginal_height_mm(state: OpticalState) -> float:
+    """How high the ray at the top of the first field's beam meets the image plane."""
+    optic = build_optic(state)
+    launch, _ = launch_fields_reporting(
+        state, state.fields[:1], optic, np.array([0.0]), np.array([1.0])
+    )
+    return float(np.asarray(trace_rays(optic, launch[0]).y)[0])
 
-    assert loaded.state.image_medium() == "air"
-    assert loaded.state.elements[0].surfaces[1].is_flat
-    assert any("model glass that starts at a flat surface" in note for note in loaded.notes)
+
+def _file_marginal_height_mm(path: str) -> float:
+    """The same in the file's own system, as Optiland traces it."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = _read_optic(read_zmx_text(path))
+    optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)
+    return float(np.asarray(optic.surfaces.y)[-1][0])
+
+
+def _check_focus_in_glass(state: OpticalState) -> None:
+    """The analyses that need a focus behind the last element work."""
+    model = OpticalModel()
+    model.state = state
+    focus_z = model.autofocus()
+    assert focus_z > state.last_back_z()
+    assert mtf.compute_mtf(state, 0).unavailable_reason == ""
+    assert model.compute_psf().unavailable_reason == ""
+    assert model.compute_wavefront_vs_field().unavailable_reason == ""
+
+
+@pytest.mark.parametrize("glass", ["___BLANK 1 0 1.56 64.17", "N-BK7 0 0 1.5 64"])
+@pytest.mark.parametrize("curvature", [0.02, 0.05])
+def test_glass_with_a_curved_front_up_to_the_image_is_a_medium_behind_a_thin_lens(
+    glass, curvature, tmp_path
+):
+    """#200: the curve is held by a lens of the glass, and the rest of the way is a medium."""
+    front = GLASS_BLOCK_FRONT.replace("N-BK7 0 0 1.5 64", glass)
+    front = front.replace("CURV 0.0", f"CURV {curvature}").replace("DISZ 30", "DISZ 70")
+    path = write_zmx(tmp_path, front + "  DIAM 5 0 0 0 1\n")
+    loaded = load(path)
+    state = loaded.state
+    (lens,) = state.elements
+
+    assert lens.medium_after == state.image_medium() == lens.surfaces[0].material_after != AIR
+    assert lens.surfaces[1].is_flat
+    assert 1.0 < lens.back_z - lens.z < 3.0  # the sag at the rim, and a millimetre
+    assert state.image_z - lens.z == pytest.approx(70.0)
+    assert any("Surface 1 is curved" in note for note in loaded.notes)
+    assert _marginal_height_mm(state) == pytest.approx(_file_marginal_height_mm(path), abs=1e-6)
+
+    _check_focus_in_glass(state)
+    # One surface of radius R into index n focuses n R / (n - 1) behind its vertex; spherical
+    # aberration brings the best focus of this slow beam a little nearer.
+    index = medium_index(lens.medium_after, 550.0)
+    paraxial_mm = index / (index - 1.0) / curvature
+    assert state.image_z - lens.z == pytest.approx(paraxial_mm, rel=5e-3)
+
+
+def test_a_catalogue_glass_block_up_to_the_image_is_a_medium(tmp_path):
+    """#200: no flat back face at the image, so the analyses that need a focus work."""
+    path = write_zmx(tmp_path, LENS_FRONT, LENS_BACK_AIR, GLASS_BLOCK_FRONT.replace("  STOP\n", ""))
+    loaded = load(path)
+    state = loaded.state
+
+    assert state.image_medium() == "N-BK7"
+    assert isinstance(state.elements[-1], PlacedAperture)  # the block's flat face
+    assert any("a flat face with N-BK7 behind it" in note for note in loaded.notes)
+    assert _marginal_height_mm(state) == pytest.approx(_file_marginal_height_mm(path), abs=1e-9)
+    _check_focus_in_glass(state)
+
+
+def test_a_catalogue_glass_behind_a_lens_layer_up_to_the_image_is_a_medium(tmp_path):
+    """The last cemented face is the lens's back, and the glass behind it the image's medium."""
+    back = LENS_BACK_AIR.replace("DISZ 20\n", "DISZ 60\n  GLAS N-SF6 0 0 1.5 40\n")
+    path = write_zmx(tmp_path, LENS_FRONT, back)
+    state = load(path).state
+    (lens,) = state.elements
+
+    assert [surface.material_after for surface in lens.surfaces] == ["N-BK7", AIR]
+    assert lens.medium_after == state.image_medium() == "N-SF6"
+    assert _marginal_height_mm(state) == pytest.approx(_file_marginal_height_mm(path), abs=1e-9)
+
+
+def test_a_catalogue_glass_between_two_faces_in_air_is_still_a_lens(tmp_path):
+    state = load(write_zmx(tmp_path, LENS_FRONT, LENS_BACK_AIR)).state
+    assert [element.medium_after for element in state.elements] == [AIR]
+
+
+@pytest.mark.parametrize("medium", ["N-BK7", "LASFN8", "SILICA", DIAMOND])
+def test_a_glass_in_the_gaps_survives_save_and_load(medium, tmp_path):
+    """#200: written by its name, with its catalogue listed (LASFN8 is one of Schott's old
+    glasses, SILICA is in MISC), or as a model glass that names it (diamond)."""
+    state = bench_with_media(medium, "B270")
+    path = tmp_path / "glass.zmx"
+    save_zmx(state, str(path))
+    text = path.read_text()
+    if medium != DIAMOND:
+        assert f"  GLAS {medium} " in text and "___BLANK" not in text
+        assert "GCAT SCHOTT" in text
+
+    loaded = load(str(path)).state
+    assert [element.medium_after for element in loaded.elements] == [medium, medium]
+    assert _marginal_height_mm(loaded) == pytest.approx(_marginal_height_mm(state), abs=1e-6)
 
 
 # ------------------------------------------------------------------------------ plates
@@ -292,7 +381,8 @@ def test_a_plate_whose_faces_have_different_apertures_stays_an_imported_lens(tmp
 def test_which_glasses_are_media():
     assert medium_for_glass("air") == "air"
     assert medium_for_glass("WATER") == medium_for_glass("water") == WATER
-    assert medium_for_glass("N-BK7") is None
+    assert medium_for_glass("N-BK7") == medium_for_glass("n-bk7") == "N-BK7"  # (#200)
+    assert medium_for_glass("NO-SUCH-GLASS") is None
     custom = model_glass_name(1.45, 50.0)
     assert medium_for_glass(custom) == custom
 
@@ -577,9 +667,8 @@ def test_collimated_beams_that_start_in_a_medium_survive_save_and_load(
         )
 
 
-def test_an_object_at_infinity_in_a_catalogue_glass_is_put_in_air(tmp_path):
-    """A catalogue glass cannot fill a gap: beams from infinity in one start in air, with a
-    note (#489)."""
+def test_an_object_at_infinity_in_a_catalogue_glass_gives_beams_that_start_in_it(tmp_path):
+    """#200, #489: as in any other medium, the beams' angles are angles in the glass."""
     original = act508_model().state
     path = tmp_path / "plain.zmx"
     save_zmx(original, str(path))
@@ -590,8 +679,8 @@ def test_an_object_at_infinity_in_a_catalogue_glass_is_put_in_air(tmp_path):
 
     imported = load(str(path))
 
-    assert imported.state.source_medium == AIR
-    assert any("put it in air" in note for note in imported.notes)
+    assert imported.state.source_medium == "N-BK7"
+    assert not any("put it in air" in note for note in imported.notes)
 
 
 def _object_in(tmp_path: Path, object_glass: str, *surfaces: str) -> str:
@@ -783,3 +872,35 @@ def test_a_source_medium_in_front_of_a_paraxial_lens_reads_back_after_the_stop_i
     reopened = OpticalModel(empty=True)
     reopened.load_zmx(zmx_path)
     assert reopened.state.medium_at_source() == medium
+
+
+@pytest.mark.parametrize("source_gap_mm", [1.0, 0.0])
+def test_a_source_medium_in_front_of_a_thin_lens_on_the_source_plane_is_kept(
+    source_gap_mm, tmp_path
+):
+    """#521: with the source plane right on the lens, the beams start in the gap in front of it:
+    traced so (a thin lens in a medium of index n sends a beam at 2 degrees n f tan(2 deg) off
+    the axis, whatever the gap) and written so."""
+    lens = OpticalModel().make_paraxial_lens(100.0, z=40.0)
+    state = OpticalState(
+        elements=[lens],
+        fields=[BeamField(diameter_mm=4.0, angle_deg=2.0)],
+        image_z=140.0,
+        source_z=40.0 - source_gap_mm,
+    )
+    set_gap_medium(state, SOURCE_GAP_INDEX, WATER)
+    assert state.medium_at_source() == WATER
+
+    optic = build_optic(state)
+    centre = np.zeros(1)
+    ((rays,), _) = launch_fields_reporting(state, list(state.fields), optic, centre, centre)
+    trace_rays(optic, rays)
+    index = medium_index(WATER, state.selected_field.wavelength_nm)
+    expected_mm = index * 100.0 * math.tan(math.radians(2.0))  # 4.66; 3.49 in air
+    assert float(np.ravel(rays.y)[0]) == pytest.approx(expected_mm, abs=1e-3)
+
+    path = tmp_path / "on_the_lens.zmx"
+    save_zmx(state, str(path))
+    back = load(path).state
+    assert back.source_medium == back.medium_at_source() == WATER
+    assert back.lenses[0].medium_after == AIR

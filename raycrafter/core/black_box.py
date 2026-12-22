@@ -22,7 +22,7 @@ along the axis from the input plane.
 
 In Optiland the lens is a flat surface with ``BlackBoxInteraction`` as its interaction model,
 followed by a plain surface on the output plane. Optiland's paraxial trace ignores interaction
-models; ``black_box_paraxial`` works round that.
+models; ``interaction_paraxial`` works round that.
 
 A box can also be turned round on the bench (#299): rays arriving at its output plane are traced
 back through the inverse of the map (``black_box_inverse``), a lossless lens being reciprocal.
@@ -925,3 +925,8 @@ class BlackBoxSurface(Surface):
         probe = RealRays(x, y, z, np.zeros(count), np.zeros(count), np.ones(count), 1.0, 1.0)
         self.geometry.globalize(probe)
         self.x, self.y, self.z = (np.array(getattr(probe, name), dtype=float) for name in "xyz")
+
+
+def is_black_box(surface: Any) -> bool:
+    """Whether an Optiland surface is a black box."""
+    return isinstance(getattr(surface, "interaction_model", None), BlackBoxInteraction)

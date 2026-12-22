@@ -163,7 +163,10 @@ def test_distortion_is_the_traced_chief_rays_height_less_the_paraxial_one(build)
 def test_an_ideal_lens_into_water_has_the_axial_colour_of_its_moving_focus(medium_in_front):
     # In a medium the lens bends n' u' = n u - y / f, so a collimated beam focuses n' f behind
     # it: the focus moves by f (n'_F - n'_C), which is CL / (n' u'^2) (Zemax's sign). Lateral colour: the
-    # chief ray through the lens's centre is not bent, so 0. In air both are 0.
+    # chief ray goes through the lens's centre. With water in front too it is not bent, so 0. From
+    # air it is, to n' ubar' = ubar, so CT = -h dn' ubar' (``seidel``) = -h ubar dn' / n'_d; the
+    # lens is on the source plane, which is then in air, not in the water behind it (#521).
+    # In air both are 0.
     focal_length_mm = 100.0
     model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(focal_length_mm, 10.0, 25.4))
@@ -189,4 +192,7 @@ def test_an_ideal_lens_into_water_has_the_axial_colour_of_its_moving_focus(mediu
     assert focus_shift_mm == pytest.approx(focal_length_mm * (index_f - index_c), rel=1e-9)
     assert result.sums[5] > 0.0  # blue focuses further: the opposite of a glass lens
     assert result.sums[:5] == pytest.approx(np.zeros(5), abs=1e-15)
-    assert result.sums[6] == pytest.approx(0.0, abs=1e-15)
+    field_slope = np.tan(np.radians(3.0))
+    bent_from_air = -5.0 * field_slope * (index_f - index_c) / index_d
+    expected = bent_from_air if medium_in_front == "air" else 0.0
+    assert result.sums[6] == pytest.approx(expected, rel=1e-9, abs=1e-15)

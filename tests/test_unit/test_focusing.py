@@ -134,18 +134,25 @@ SCANNER_OFF_FOCUS_DESIGN = Path(__file__).parent.parent / "data" / "scanner_off_
 
 def test_the_scanner_off_focus_design_of_issue_279():
     """A scanner 32.3 mm in front of F of a whitebox scan lens, a tube lens whose F is on its F':
-    autofocus refuses (the scanner has no real image); with the scanner moved onto F it puts the
-    image on the tube lens's F'. (The scanner was the source plane then; #482 made it a mirror
-    on the bench, so it is moved, not the source plane.)"""
+    autofocus names the cause; with the scanner put on F it puts the image on the tube lens's F'.
+    (The scanner was the source plane then; #482 made it a mirror on the bench, which #501 moves
+    again.)"""
     bench = Bench.from_project(SCANNER_OFF_FOCUS_DESIGN)
     scan_lens_front_focal_z = key_planes.focal_planes(bench.state(), (1,))[0].z_mm
 
-    with pytest.raises(ValueError, match="first scanning mirror has no real image"):
+    with pytest.raises(focusing.SourceOffFocusError) as refusal:
         bench.autofocus()
+    assert str(refusal.value) == (
+        "The scanned beams cross nowhere behind the lenses: the scanner is 32.3 mm in front of "
+        "the front focal point (F) of Thorlabs SL50-2P2. Put it on F (37.4 mm from the glass) "
+        "and they cross at z = 653.7 mm."
+    )
 
     assert scan_lens_front_focal_z - bench.elements[0].front_z_mm == pytest.approx(32.31, abs=0.01)
-    bench.lock_source_gap(False)
-    bench.move_element_to(0, scan_lens_front_focal_z)
+    source_z = bench.source_z_mm
+    bench.put_source_on_focus()
+    assert bench.elements[0].front_z_mm == pytest.approx(scan_lens_front_focal_z)
+    assert bench.source_z_mm == source_z  # only the scanner moves
     tube_rear_focus_z = max(plane.z_mm for plane in key_planes.focal_planes(bench.state(), (2,)))
     assert bench.autofocus() == pytest.approx(tube_rear_focus_z, abs=0.05)
     assert bench.image_z_mm == pytest.approx(653.7, abs=0.1)
@@ -571,9 +578,9 @@ def test_the_offset_of_best_focus_is_the_lowest_point_of_the_rms_over_the_same_n
     assert rms_waves_at(bench, shifted_z, True) ** 2 == pytest.approx(expected, rel=1e-2)
 
 
-def test_a_cut_pupil_keeps_the_grid_for_its_best_focus():
-    """A rim that cuts the beam keeps the grid (``with_quadrature`` leaves it alone), so the
-    nodes are the rays and the best focus is what it was."""
+def test_with_quadrature_alone_leaves_a_cut_pupil_on_the_grid_for_its_best_focus():
+    """``with_quadrature`` leaves a cut pupil alone, so the nodes are the rays. (The autofocus adds
+    ``with_cut_quadrature``: ``test_cut_pupil_quadrature``.)"""
     bench = biconvex_at_two_degrees()
     bench.set_field(0, diameter_mm=60.0)  # wider than the 50.8 mm lens
     state = bench.state()

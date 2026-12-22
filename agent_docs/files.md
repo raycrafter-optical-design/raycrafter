@@ -4,17 +4,17 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
-`c.zmx_virtual_stop`
+`c.zmx_virtual_stop` `c.zmx_thickness_solves`
 `c.zmx_plate_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_scanner` `test_zmx_out_of_order`
-`test_plate_tilt_files`, `test_zmx_insert`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order`
+`test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -92,7 +92,12 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   material, model glass, or a catalogue glass via `read_catalogues`/`catalogue_glass_name`, #213,
   #358) and catalogue lens matching (`match_catalogue`: curvature key, then prescription and
   apertures, either orientation; a rectangular lens by its rectangle instead of its apertures,
-  turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.).
+  turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.). Coated variants share a
+  prescription: the part a surface's COMM names is tried first (#508; `zmx_export.name_parts` writes
+  the part number on a vendor lens's front surface, as vendors' files do), else the first match.
+  `name_off_axis_parabola` (#497): an OAP is tagged `oap_part` only if the comment of its surface or
+  of the one in front names a part of its shape; written as "label - part number"
+  (`zmx_fold_export.off_axis_comment`).
 - `c.zmx_import_surfaces`: what RC reads from the text itself (COMM, which OL drops; SQAP and DIAM
   with the fixed flag and decentre, which OL 0.7.0 reads but RC needs more of; see `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
@@ -106,7 +111,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   own axes; notes on faces with another rectangle, a round aperture or none, and on OBDC; no
   catalogue or window match, `has_rectangle`). A paraxial lens: the circle inside it.
 - `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
-  (`object_medium`) and a gap's (`medium_if_one`).
+  (`object_medium`) and a gap's (`medium_if_one`); `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
   `uses_named_medium` / `has_coated_window` (for `left_out_of_zmx`); reading: `medium_for_glass`,
@@ -283,8 +288,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   aiming): `refine_image_height_angles` solves each angle again (secant, RayCrafter's own chief ray, through
   the stop's centre) until it lands on the height, as Zemax's does (#204); a note gives the new angles. Aiming
   off/paraxial: OL's angle already does, left alone.
-- Media (#189, #181): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
-  glass, water) is a medium (`medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
+- Media (#189, #181, #200): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
+  glass, water, catalogue glass) is a medium (`medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
   marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
   model glass followed by glass is a lens layer; behind a paraxial surface and surface 0 always): behind a
   lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
@@ -293,12 +298,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   air + note if the glass is no medium or unreadable, or the medium ends before the first
   element, whose flat faces in front are left out). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
-  Glass that cannot be a medium up to the image (catalogue glass, or a curved front) still gets
-  a flat face at the image (#178; gap 0, an edit that moves that lens restores
-  `MIN_IMAGE_GAP_MM`), with a note. A flat plate of a window material (equal round apertures)
+  A catalogue glass is a medium by its name, as a model glass is (#200: `materials.check_medium`).
+  Glass up to the image behind a curved surface with no lens of its own: a thin lens of that
+  glass holds the curve (flat back, `curved_front_thickness_mm`) with the same glass as its
+  `medium_after`, so the back bends nothing (a note). A flat plate of a window material (equal round apertures)
   is a window (`zmx_media.window_from_plate`).
 - Export of media: each gap's medium is the glass of the surface in front of it, written as
-  `___BLANK` (n_d, V_d), and that surface gets the comment `MEDIUM_MARKER` (`zmx_export.mark_media`,
+  `___BLANK` (n_d, V_d), or a catalogue glass by name with its catalogue in `GCAT`
+  (`zmx_export._catalogues_of`), and that surface gets the comment `MEDIUM_MARKER` (`zmx_export.mark_media`,
   surfaces from `zmx_media.medium_surface_numbers`; an existing COMM keeps its text, marker
   appended; `SurfaceExtras.marks_medium` reads it back); the image surface's glass line is taken out (`take_out_image_glass`); a
   mirror in a medium is refused (`zmx_fold_export.check_foldable`); `left_out_of_zmx` says the
@@ -340,6 +347,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (nothing in front). `file_pivot_z_mm` returns it. Read back by `c.zmx_virtual_stop`. The system written has no
   fold mirrors (`without_fold_mirrors`); their folds are inserted last (below). Writes to a scratch file
   first, so a refusal leaves no file.
+- `c.zmx_export_fields` (#518): the angles, heights and vignetting factors written, each pair once.
+  Signs dropped only where the WHOLE bench (folds, plate tilts) is its own mirror image in x / in y
+  (`signs_matter`, per axis: tilted plate, fold, scanner, OAP, obstruction off axis, odd spider);
+  kept with vignetting factors. Object pts: distance from the axis in y only if
+  `is_round_about_axis`, else x and y. A new element that is one-sided goes in `_one_sided`.
 - `c.zmx_fold_export`: `insert_folds` puts each fold mirror (COORDBRK, MIRROR, COORDBRK) into
   the text from its path z and the path z of the text's surfaces (so it works with and without
   the stop surface at the source plane; ties in z follow the bench's order). The inverse of
@@ -384,6 +396,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - An `obstruction` element in a project file: `OBSTRUCTION_KEYS` (shape, sizes, centre, vanes); no
   format bump (a new element type).
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
+  labels (not mirrors'), open apertures, locks, tolerances, rays per fld, dropped sides (#518);
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208); beams pivoting
   (`pivot_z_mm`) off `zmx_export.file_pivot_z_mm` are (#406: only beams pivoting in two places,
   or with a vergence, since #433), offsets only beyond their pivot's.
@@ -395,6 +408,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `pivot_z_mm` = source z - thickness, offset by `fields.pivoted`, a note; else
   `virtual_stop_not_used`'s note). A positive DISZ is an
   ordinary stop in front: the source plane goes on it (same rays, no `pivot_z_mm`).
+- `c.zmx_thickness_solves` (#491): `solve_thicknesses` applies each `MAZH height zone` (marginal ray height
+  solve) to the text's DISZ, right after the virtual stop is taken out and before unfolding, so all the
+  import reads follows. Traces the straight system (`zmx_import._system_to_solve`; a file with a solve is
+  read twice or more): paraxial at zone 0, else a real ray, aimed as RAIM says. Within 1e-6 mm of the file: kept to the
+  last digit; > 1e-3 mm: a note. `PZUP` followers move too. Not applied, with a note: next surface not
+  traced (a break, a fold mirror), a tilted plate or cylinder in the file, a thickness that would turn negative.
+  A mirror in parallel light (vendors' OAPs) is solved from its curvature. Other solves
+  (`CHZH`, CURV types but 0, 1, 4): a note only. 490 of 492 readable `MAZH` files in the lens vault and vendors' OAPs give
+  Zemax's stored value within 0.01 mm (452 within 1e-6).
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or

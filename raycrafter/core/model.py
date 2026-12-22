@@ -658,7 +658,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         placement.set_source_z(self.state, source_z)
 
     def put_source_on_focus(self) -> None:
-        """Put the source plane on the first lens's front focal point
+        """Put the source plane or front scanner on the first lens's front focal point
         (``focal_links.put_source_on_focus``)."""
         focal_links.put_source_on_focus(self.state)
 

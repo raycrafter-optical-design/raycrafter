@@ -298,6 +298,55 @@ def test_a_user_part_keeps_the_part(tmp_path):
     assert loaded.elements[0].oap_part == OapPart("Thorlabs", "MPD129-P01")
 
 
+def _vendor_file(part_number: str, comment_surface: int, tmp_path: Path) -> Path:
+    """Thorlabs' MPD129-G01 file (gold) as the file of another part of that shape, named in the
+    comment of the surface in front (1: Thorlabs' way) or of the mirror (2: Edmund's way)."""
+    text = (DATA / "thorlabs_MPD129-G01.zmx").read_bytes().decode("utf-16")
+    assert text.count("  COMM MPD129-G01") == 1
+    lines = [line for line in text.splitlines() if line != "  COMM MPD129-G01"]
+    lines.insert(lines.index(f"SURF {comment_surface}") + 1, f"  COMM {part_number}")
+    path = tmp_path / f"{part_number}.zmx"
+    path.write_text("\n".join(lines), encoding="utf-16")
+    return path
+
+
+@pytest.mark.parametrize(
+    "vendor, part_number, comment_surface",
+    [("Thorlabs", "MPD129-P01", 1), ("Edmund Optics", "36587", 2)],
+)
+def test_a_vendors_own_file_is_imported_as_its_part(vendor, part_number, comment_surface, tmp_path):
+    """#497: both parts have a parent focal length of 25.4 mm and a 25.4 mm face."""
+    path = _vendor_file(part_number, comment_surface, tmp_path)
+    (mirror,) = load_zmx(path, vendors.load_catalog()).state.elements
+    assert mirror.oap_part == OapPart(vendor, part_number) and mirror.label == ""
+    assert mirror.name == f"{vendor} {part_number}"
+
+
+@pytest.mark.parametrize("named", ["MPD129-G01", "MPD139-P01", "LA1131-B"])
+def test_a_file_that_names_no_part_of_that_shape_gives_an_untagged_mirror(named, tmp_path):
+    """Not catalogued (the gold version), of another focal length, and a lens."""
+    path = _vendor_file(named, 2, tmp_path)
+    (mirror,) = load_zmx(path, vendors.load_catalog()).state.elements
+    assert mirror.oap_part is None and mirror.label == named
+
+
+@pytest.mark.parametrize("label", ["", "collimator", "relay - first"])
+@pytest.mark.parametrize("part_number", ["MPD129-P01", "36599"])
+def test_a_zmx_round_trip_keeps_the_part_and_its_label(part_number, label, tmp_path):
+    model = OpticalModel(empty=True)
+    model.state.elements.append(
+        oap_parts.make_catalogue_mirror(
+            off_axis_parabolas.find(part_number), 50.0, turn_deg=90.0, label=label
+        )
+    )
+    model.state.image_z = 50.0 + model.state.elements[0].focal_length_mm
+    path = tmp_path / "oap.zmx"
+    model.save_zmx(path)
+    (mirror,) = load_zmx(path, model.catalog).state.elements
+    assert mirror.oap_part == model.state.elements[0].oap_part
+    assert mirror.label == label
+
+
 def test_an_off_axis_parabola_in_water_focuses_one_rfl_away_as_traced():
     """A mirror's focus does not scale with the index of the medium, unlike a lens's: the
     marked F′ and the focus guide sit where the traced beam focuses (review before main)."""

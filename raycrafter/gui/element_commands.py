@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.element_drawing import black_box_side_text
-from raycrafter.core.focal_links import put_source_on_focus_text
+from raycrafter.core.focal_links import SCANNER, put_source_on_focus_text, source_link
 from raycrafter.core.focusing import SourceOffFocusError
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.state import AnyElement, Instrument, PlacedLens
@@ -285,9 +285,13 @@ class ElementCommands(_MainWindowPart):
         state = self.model.state
         if element_index == SOURCE_GAP_INDEX and state.light_guide is not None:
             self.add_guide_rays_menu(menu)
-        if element_index == SOURCE_GAP_INDEX and state.has_finite_object:
-            # An object plane is a thing to put on F; a bare source plane is not
-            # offered unless autofocus refuses for it (``SourceFocusOffer``).
+        # An object plane, or a scanner in front of the lenses, is a thing to put on F; a bare
+        # source plane is not offered unless autofocus refuses for it (``SourceFocusOffer``).
+        link = source_link(state)
+        is_scanner_gap = (
+            link is not None and link.plane == SCANNER and element_index == link.gap_index
+        )
+        if is_scanner_gap or (element_index == SOURCE_GAP_INDEX and state.has_finite_object):
             put_text = put_source_on_focus_text(state)
             if put_text is not None:
                 menu.addSeparator()
@@ -318,12 +322,14 @@ class ElementCommands(_MainWindowPart):
         )
 
     def put_source_on_focus(self) -> None:
-        """Put the source plane on the first lens's front focal point, or say why not."""
+        """Put the source plane, or the scanner in front of the lenses, on the first lens's front
+        focal point, or say why not."""
         try:
             self.model.put_source_on_focus()
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
+        self.side_view.rebuild_element_graphics()  # a scanner may have passed a fold mirror
         self.request_update()
 
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
