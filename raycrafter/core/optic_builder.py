@@ -45,7 +45,6 @@ from optiland.materials import Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
-from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
 from raycrafter.core import (
@@ -535,7 +534,7 @@ def _add_element_and_image_surfaces(
             if surface.is_cylinder:
                 give_cylinder_face(optic, surface_index, surface, is_quarter_turned(element))
             elif surface.aspheric_coefficients:
-                _check_asphere_intersections(optic, surface_index)
+                _quieten_asphere(optic, surface_index)
             else:
                 _meet_overlapping_surfaces(optic, surface_index)
             surface_index += 1
@@ -691,69 +690,27 @@ def _shape_settings(surface: LensSurface) -> dict[str, object]:
 
 
 # ------------------------------------------------------------ Optiland's even asphere
-# Workaround for Optiland 0.6.3 (see optiland_fix.md; fixed upstream, not yet released). It
-# finds where a ray meets an even asphere by iteration, and a ray for which that fails keeps
-# the last guess: it is bent at a point off the surface, by up to hundreds of mm, and counts
-# as light that gets through.
-#
-# The iteration also steps every ray until all have arrived, so a ray that misses the surface
-# keeps the whole trace going to the last step (``max_iter``, 100): hundreds of ms a redraw
-# with wide beams on a strongly aspheric lens (#161). So we iterate in two passes: all rays for
-# a few steps, then, from the start and with all ``max_iter`` steps, only the rays still on
-# their way. A ray whose distance or position on the surface has become NaN (it has left the
-# region where the surface is defined) has missed: a Newton step keeps NaN as NaN, so it is not
-# traced again. Each ray's iteration does not depend on the others, so every ray ends where it
-# would in one pass of ``max_iter`` steps. Optiland's fix (PR #1192) stops misses early itself;
-# remove the passes with the rest of this workaround.
-
-# Steps in the first pass. Nearly every ray that meets the surface arrives within it; a few from
-# far off axis need up to about 30 (ACL2520U-A and Edmund 85301 with 30 mm beams at 24 deg).
-_FIRST_PASS_STEPS = 12
+# Workaround for Optiland 0.7.0 (see optiland_fix.md, "An even asphere warns of the rays that
+# miss it"). Where a ray misses an even asphere (beyond the rim of its base conic), its
+# iteration takes the square root of a negative number: the ray is rightly lost (NaN), but
+# NumPy warns "invalid value encountered in sqrt" on every such trace. A sphere's own trace
+# says nothing of the rays that miss it.
 
 
-class _CheckedEvenAsphere(EvenAsphere):
-    """Optiland's even asphere, with a ray it cannot place on the surface counted as missing."""
+class _QuietEvenAsphere(EvenAsphere):
+    """Optiland's even asphere, quiet about the rays that miss it."""
 
     def distance(self, rays, aperture=None):
-        """How far each ray travels to the surface; NaN if no meeting point was found."""
-        all_steps = self.max_iter
-        # A ray far outside the lens can send the iteration to overflow. It is dropped here.
+        """How far each ray travels to the surface; NaN for a ray that misses it."""
         with np.errstate(invalid="ignore", over="ignore"):
-            self.max_iter = min(_FIRST_PASS_STEPS, all_steps)
-            try:
-                distance = np.array(super().distance(rays, aperture=aperture), dtype=float)
-            finally:
-                self.max_iter = all_steps
-            off_surface_mm = self._off_surface_mm(rays, distance)
-            on_the_way = np.isfinite(off_surface_mm) & (off_surface_mm >= self.tol)
-            if all_steps > _FIRST_PASS_STEPS and on_the_way.any():
-                distance[on_the_way] = super().distance(
-                    _some_rays(rays, on_the_way), aperture=aperture
-                )
-                off_surface_mm = self._off_surface_mm(rays, distance)
-        # ``tol`` is Optiland's own test (in mm) of whether the iteration has arrived.
-        return np.where(off_surface_mm < self.tol, distance, np.nan)
-
-    def _off_surface_mm(self, rays, distance):
-        """How far from the surface (along z) each ray ends after travelling ``distance``."""
-        sag = self.sag(rays.x + distance * rays.L, rays.y + distance * rays.M)
-        return np.abs(sag - (rays.z + distance * rays.N))
+            return super().distance(rays, aperture=aperture)
 
 
-def _some_rays(rays: RealRays, chosen: np.ndarray) -> RealRays:
-    """A copy of the chosen rays (a boolean mask), for a later pass on the asphere."""
-    return RealRays(
-        *(np.asarray(getattr(rays, name))[chosen] for name in "xyzLMN"),
-        intensity=np.asarray(rays.i)[chosen],
-        wavelength=np.asarray(rays.w)[chosen],
-    )
-
-
-def _check_asphere_intersections(optic: Optic, surface_index: int) -> None:
+def _quieten_asphere(optic: Optic, surface_index: int) -> None:
     """Give one even-asphere surface of the system the geometry above."""
     surface = optic.surfaces.surfaces[surface_index]
     geometry = surface.geometry
-    surface.geometry = _CheckedEvenAsphere(
+    surface.geometry = _QuietEvenAsphere(
         geometry.cs,
         geometry.radius,
         geometry.k,

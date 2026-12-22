@@ -24,6 +24,24 @@ entry to "Retired".
 
 ## Active workarounds
 
+### An even asphere warns of the rays that miss it
+- **Tracked in:** not yet in the evaluation repo (found in the move to 0.7.0, 2026-12-22).
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
+  (`_QuietEvenAsphere`), put on every surface with aspheric terms.
+- **Problem (0.7.0):** for a ray beyond the rim of an even asphere's base conic, the iteration
+  takes the square root of a negative number in `EvenAsphere._base_terms`: the ray is rightly
+  lost (NaN), but NumPy warns "invalid value encountered in sqrt" (a beam of 80 mm on ACL2520U-A
+  at 25 deg). A sphere's trace says nothing of the rays that miss it.
+- **Workaround:** the asphere's `distance` runs in `np.errstate(invalid="ignore", over="ignore")`.
+  Being a subclass, it keeps the trace off Optiland's compiled trace (exact types only), as
+  RayCrafter's other subclasses already do.
+- **Upstream status:** not reported; a small report could ask for the asphere's distance to be
+  quiet, as the sphere's is.
+- **Remove when:** a release traces an asphere quietly:
+  `test_a_beam_wider_than_an_asphere_is_clipped_without_trouble` (`test_aspheres.py`) then
+  passes with Optiland's own `EvenAsphere`.
+
+
 ### Zemax reader (0.7.0): glasses, pickups and fixed semi-diameters
 - **Tracked in:** [evaluation#95](https://github.com/raycrafter-optical-design/evaluation/issues/95)
   (glasses); the pickups and fixed semi-diameters are Optiland reading more of a file than
@@ -292,26 +310,6 @@ entry to "Retired".
   surface numbers then.
 
 
-### A ray that cannot be placed on an even asphere counts as transmitted
-- **Tracked in:** [evaluation#8](https://github.com/raycrafter-optical-design/evaluation/issues/8).
-- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
-  (`_CheckedEvenAsphere`), put on every surface with aspheric terms.
-- **Problem (0.6.3):** the Newton-Raphson solve keeps its last guess for a ray that does not
-  converge. The ray refracts there, off the surface by up to hundreds of mm, and keeps its
-  intensity. Seen for tilted rays on Thorlabs aspheres; none for rays parallel to the axis.
-  It also iterates every ray until all have arrived, so a ray that misses keeps the whole trace
-  going to the 100th step (raycrafter#161). `_CheckedEvenAsphere.distance` iterates all rays 12
-  steps, then, with all 100, only the rays still on their way (those that have become NaN have
-  missed and stay NaN): the same answer for every ray, and `trace_fast` with 30 mm beams to
-  24 deg goes from 147 to 91 ms (ACL2520U-A) and from 726 to 213 ms (Edmund 85301).
-- **Upstream status:** fixed on Optiland `main`, **not yet released** (checked 2026-12-01): PR
-  [#1192](https://github.com/optiland/optiland/pull/1192), which also stops a missed ray
-  holding the others in the loop.
-- **Remove when:** a release contains #1192:
-  `test_optiland_still_needs_the_asphere_intersection_workaround`
-  (`tests/test_unit/test_aspheres.py`) then fails.
-
-
 ### A ray that starts just beyond a sphere meets its far side (lens rims that overlap)
 - **Tracked in:** [evaluation#87](https://github.com/raycrafter-optical-design/evaluation/issues/87)
   (raycrafter#226).
@@ -328,20 +326,6 @@ entry to "Retired".
 - **Remove when:** a release takes the backward root there:
   `test_optiland_still_needs_the_overlapping_rims_workaround`
   (`tests/test_unit/test_overlapping_surfaces.py`) then fails.
-
-
-### Zemax writer leaves out small aspheric coefficients
-- **Tracked in:** [evaluation#9](https://github.com/raycrafter-optical-design/evaluation/issues/9).
-- **Where:** `raycrafter/core/zmx_export.py`, `write_aspheric_coefficients`.
-- **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
-  coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
-  rim.
-- **Upstream status:** filed 2026-12-14 as
-  [optiland#1356](https://github.com/optiland/optiland/issues/1356), with our fix in
-  [PR #1358](https://github.com/optiland/optiland/pull/1358) (open).
-- **Remove when:** a release writes every non-zero `PARM`:
-  `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
-  then fails.
 
 
 ### Zemax TOROIDAL radius of rotation read and written wrongly
@@ -463,6 +447,40 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 
 
 ## Retired
+
+### Zemax writer leaves out small aspheric coefficients
+- **Retired 2026-12-22**, Optiland 0.7.0: the writer writes every non-zero `PARM` to 17 digits; `write_aspheric_coefficients` is deleted (`test_an_exported_asphere_loads_back_as_the_same_lens` checks every term, to 1e-15).
+- **Tracked in:** [evaluation#9](https://github.com/raycrafter-optical-design/evaluation/issues/9).
+- **Where:** `raycrafter/core/zmx_export.py`, `write_aspheric_coefficients`.
+- **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
+  coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
+  rim.
+- **Upstream status:** filed 2026-12-14 as
+  [optiland#1356](https://github.com/optiland/optiland/issues/1356), with our fix in
+  [PR #1358](https://github.com/optiland/optiland/pull/1358) (open).
+- **Remove when:** a release writes every non-zero `PARM`:
+  `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
+  then fails.
+
+### A ray that cannot be placed on an even asphere counts as transmitted
+- **Retired 2026-12-22**, Optiland 0.7.0: the iteration drops a ray it cannot place on the surface and stops iterating rays that have missed. `_CheckedEvenAsphere` (and its two passes) is deleted: `trace_fast` with 30 mm beams to 24 deg takes 27 ms (ACL2520U-A) and 43 ms (Edmund 85301), against 48 and 123 ms on 0.6.3 with the workaround (16 and 26 ms with it on 0.7.0, not worth keeping a copy of Optiland's iteration). A NumPy warning for the rays that miss is left: see "An even asphere warns of the rays that miss it".
+- **Tracked in:** [evaluation#8](https://github.com/raycrafter-optical-design/evaluation/issues/8).
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
+  (`_CheckedEvenAsphere`), put on every surface with aspheric terms.
+- **Problem (0.6.3):** the Newton-Raphson solve keeps its last guess for a ray that does not
+  converge. The ray refracts there, off the surface by up to hundreds of mm, and keeps its
+  intensity. Seen for tilted rays on Thorlabs aspheres; none for rays parallel to the axis.
+  It also iterates every ray until all have arrived, so a ray that misses keeps the whole trace
+  going to the 100th step (raycrafter#161). `_CheckedEvenAsphere.distance` iterates all rays 12
+  steps, then, with all 100, only the rays still on their way (those that have become NaN have
+  missed and stay NaN): the same answer for every ray, and `trace_fast` with 30 mm beams to
+  24 deg goes from 147 to 91 ms (ACL2520U-A) and from 726 to 213 ms (Edmund 85301).
+- **Upstream status:** fixed on Optiland `main`, **not yet released** (checked 2026-12-01): PR
+  [#1192](https://github.com/optiland/optiland/pull/1192), which also stops a missed ray
+  holding the others in the loop.
+- **Remove when:** a release contains #1192:
+  `test_optiland_still_needs_the_asphere_intersection_workaround`
+  (`tests/test_unit/test_aspheres.py`) then fails.
 
 ### Seidel sums ignore an even asphere's r^4 term
 - **Retired 2026-12-22**, Optiland 0.7.0: Optiland's `third_order` counts the r^4 term (its own `_quartic_coefficient`, which also leaves out the odd asphere); `_asphere_terms` and RayCrafter's `_quartic_coefficient` are deleted, and Zemax's tables still match (`test_seidel.py`).
