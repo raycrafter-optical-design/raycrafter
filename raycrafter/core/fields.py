@@ -429,6 +429,26 @@ def set_fields_value(
         raise
 
 
+def set_field_values(
+    state: OpticalState, field_index: int, values: dict[str, float | bool]
+) -> None:
+    """Set several values of one field (``set_field_value`` each, in order): all of them or,
+    if any is refused, none.
+
+    Raises
+    ------
+    ValueError
+        If a value is refused; the fields are left as they were then.
+    """
+    before = copy.deepcopy(state.fields)
+    try:
+        for attribute, value in values.items():
+            set_field_value(state, field_index, attribute, value)
+    except ValueError:
+        state.fields[:] = before
+        raise
+
+
 def rearrange_set_aside(state: OpticalState, sources: list[int]) -> None:
     """Keep the set-aside values (``OpticalState.set_aside_fields``) with their own fields.
 

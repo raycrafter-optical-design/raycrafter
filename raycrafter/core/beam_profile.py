@@ -79,6 +79,28 @@ def set_fill_factor(state: OpticalState, fill_factor: float) -> None:
     state.gaussian_fill_factor = float(fill_factor)
 
 
+def set_profile_and_fill_factor(
+    state: OpticalState, profile: str | None, fill_factor: float | None
+) -> None:
+    """Set the beam profile and the Gaussian fill factor together (None: leave it): both or,
+    if either is refused (``set_beam_profile``, ``set_fill_factor``), neither.
+
+    Raises
+    ------
+    ValueError
+        If either is refused; nothing is changed then.
+    """
+    before = (state.beam_profile, state.gaussian_fill_factor)
+    try:
+        if profile is not None:
+            set_beam_profile(state, profile)
+        if fill_factor is not None:
+            set_fill_factor(state, fill_factor)
+    except ValueError:
+        state.beam_profile, state.gaussian_fill_factor = before
+        raise
+
+
 def is_gaussian(state: OpticalState) -> bool:
     """Whether the design's light is Gaussian: its profile is, and its fields are beams or a
     light guide's points (``raycrafter.core.light_guide``); other object points are uniform."""

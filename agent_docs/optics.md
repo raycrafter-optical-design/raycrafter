@@ -330,10 +330,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,
   `set_beam_profile`, `set_fill_factor` (`OS.gaussian_fill_factor`,
-  #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `gaussian_diffraction_limit`.
+  #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `set_profile_and_fill_factor`
+  (both or neither: the MCP tool), `gaussian_diffraction_limit`.
   `airy_scale` / `equivalent_airy_ratio(F)`: the equivalent Airy radius with Gaussian light (#139,
   analyses.md "Beam profile"). Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
-- `c.all_fields`: one value of every fld changed at once (context bar "All fields", Rob 261214): angle and height y scale from the outermost fld (`FieldSpread` remembers the spread through zero), offset shifts, width and NA set all. Atomic. `OM.set_all_fields`. `c.fields.set_fields_value`: one value for chosen flds (the light editor's table with several rows selected, #454), all or none; `OM.set_fields_value`.
+- `c.all_fields`: one value of every fld changed at once (context bar "All fields", Rob 261214): angle and height y scale from the outermost fld (`FieldSpread` remembers the spread through zero), offset shifts, width and NA set all. Atomic. `OM.set_all_fields`. `c.fields.set_fields_value`: one value for chosen flds (the light editor's table with several rows selected, #454), all or none; `OM.set_fields_value`. `c.fields.set_field_values`: several values of one fld, all or none (MCP `set_field`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses); `has_one_beam_angle` (every fld a beam at one angle:

@@ -817,6 +817,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         fields.set_fields_value(self.state, field_indices, attribute, value)
 
     @_edits_fields
+    def set_field_values(self, field_index: int, values: dict[str, float | bool]) -> None:
+        """Set several values of one field, all or none (see ``fields.set_field_values``)."""
+        fields.set_field_values(self.state, field_index, values)
+
+    @_edits_fields
     def set_all_fields(
         self, attribute: str, value: float, spread: all_fields.FieldSpread | None = None
     ) -> None:
@@ -868,6 +873,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_beam_profile(self, profile: str) -> None:
         """Make the beams uniform or Gaussian (see ``beam_profile.set_beam_profile``)."""
         beam_profile.set_beam_profile(self.state, profile)
+
+    def set_profile_and_fill_factor(self, profile: str | None, fill_factor: float | None) -> None:
+        """Set the beam profile and fill factor, both or neither
+        (see ``beam_profile.set_profile_and_fill_factor``)."""
+        beam_profile.set_profile_and_fill_factor(self.state, profile, fill_factor)
 
     def set_gaussian_fill_factor(self, fill_factor: float) -> None:
         """Set how much Gaussian beams overfill their edge (see ``beam_profile.set_fill_factor``)."""

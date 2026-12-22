@@ -160,8 +160,7 @@ class FieldTools:
         given = {name: value for name, value in numbers.items() if value is not None}
         for name, value in given.items():  # before anything changes
             check_may_set(self.model.state, name, value)
-        for name, value in given.items():
-            self.model.set_field_value(field_index, name, value)
+        self.model.set_field_values(field_index, given)  # all or none
         if colour is not None:
             chosen = None if colour == WAVELENGTH_COLOUR else colour
             self.model.set_field_colour(field_index, chosen)
