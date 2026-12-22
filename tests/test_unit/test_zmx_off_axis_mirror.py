@@ -495,9 +495,6 @@ def test_optiland_traces_a_filled_focusing_oap_stop_as_the_bench(tmp_path):
         # Optiland warns that its first-order results ignore the decentre, as Zemax's do.
         warnings.simplefilter("ignore")
         optic = load_zemax_file(str(path))
-        # Optiland 0.6.3's reader halves a floating stop (optiland_fix.md "Zemax reader halves
-        # a floating stop"): put right as ``zmx_import._read_optic`` does.
-        optic.set_aperture("float_by_stop_size", 2.0 * float(optic.aperture.value))
         for field_y, light in zip((0.0, 1.0), state.fields):
             optic.trace(0.0, field_y, 0.55, RINGS, "hexapolar")
             image = optic.image_surface

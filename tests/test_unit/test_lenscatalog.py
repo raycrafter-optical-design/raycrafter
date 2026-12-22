@@ -21,6 +21,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.lens_support import unsupported_feature
+from raycrafter.core.zmx_optiland_text import for_optiland
 from raycrafter.gui.lens_browser import provenance_line
 from raycrafter.lenscatalog import (
     edmund_optics,
@@ -375,7 +376,9 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
         with tempfile.TemporaryDirectory() as folder, warnings.catch_warnings():
             warnings.simplefilter("ignore")  # Optiland warns about unused catalogue details
             zmx_path = Path(folder) / "lens.zmx"
-            zmx_path.write_text(lenses[part_number].zmx_text, encoding="utf-8")
+            # RayCrafter's glass numbers, as the bench reads the file: Optiland 0.7.0's reader
+            # refuses a glass its database lacks if the file gives no n_d and V_d.
+            zmx_path.write_text(for_optiland(lenses[part_number].zmx_text), encoding="utf-8")
             imported = load_zemax_file(str(zmx_path))
         design_wavelength_um = imported.wavelengths.primary_wavelength.value
 

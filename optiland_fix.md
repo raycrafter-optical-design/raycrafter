@@ -14,8 +14,8 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-14 (v0.6.3 is still the latest; release check for v0.1.0)
-(0.6.3 is still the latest).
+Pinned version: **0.7.0** (`pyproject.toml`). Last checked for a newer release: 2026-12-22
+(0.7.0, released 2026-12-20, is the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
 workaround is written; when an upstream fix is released, remove the workaround and move its
@@ -23,6 +23,31 @@ entry to "Retired".
 
 
 ## Active workarounds
+
+### Zemax reader (0.7.0): glasses, pickups and fixed semi-diameters
+- **Tracked in:** [evaluation#95](https://github.com/raycrafter-optical-design/evaluation/issues/95)
+  (glasses); the pickups and fixed semi-diameters are Optiland reading more of a file than
+  0.6.3 did, not bugs.
+- **Where:** `raycrafter/core/zmx_optiland_text.py` (`for_optiland`, `raycrafter_glasses`),
+  used by `zmx_import._read_optic` and `prescription.prescription_from_zmx_text`.
+- **Problem (0.7.0):** the reader looks a catalogue glass up by its exact name in the file's
+  `GCAT` catalogues, but its database lacks many of Zemax's glasses (SILICA, LightPath's BD2 and
+  VIG06, GERMANIUM, Schott's old K50 and BASF2). With no n_d and V_d on the `GLAS` line, as in
+  the vendors' files, it refuses the file; with OpticStudio's placeholder (1.5, 40) it makes a
+  model glass of n_d 1.5 (K50, BASF2: evaluation#95, worse than 0.6.3's nearest name). It also
+  now applies pickups, which point at the file's surface numbers (RayCrafter's unfolding
+  renumbers the surfaces), and gives any fixed `DIAM` between two different media a round
+  aperture (a wall into water too, where RayCrafter decides itself, #223).
+- **Workaround:** before Optiland reads the text, each `GLAS` line of a glass RayCrafter has gets
+  RayCrafter's n_d and V_d (an infrared glass whose data miss the visible: its index at the first
+  of 1, 2, 4, 10 um, V_d 0), each pickup is taken out (the file holds the solved values), and
+  each fixed semi-diameter is made automatic; then each surface is given RayCrafter's own
+  material of its glass, and the rays are aimed paraxially (RayCrafter aims the beams itself).
+- **Upstream status:** #95 drafted in evaluation (not filed). Glass data: not reported.
+- **Remove when:** the reader takes Zemax's glasses by name (it has their data, or reads a
+  file's AGF), after which `with_glass_numbers` can go; the pickup and semi-diameter steps stay
+  while RayCrafter unfolds files and decides floating apertures itself.
+
 
 ### The Zemax writer silently loses non-round apertures
 - **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479);
@@ -234,18 +259,6 @@ entry to "Retired".
 - **Remove when:** a release loads the right data by name:
   `test_optiland_still_needs_the_glass_lookup_workaround` (`tests/test_unit/test_glass_names.py`)
   then fails.
-
-
-### Zemax reader halves a floating stop
-- **Tracked in:** [evaluation#17](https://github.com/raycrafter-optical-design/evaluation/issues/17).
-- **Where:** `raycrafter/core/zmx_import.py`, `_read_optic`.
-- **Problem (0.6.3):** with the aperture set by the stop's size (`FLOA`), the reader takes the
-  stop's `DIAM`, a semi-diameter, as its diameter: evaluation issue 16. The writer has the
-  matching mistake, which `c.zmx_export.fix_semi_diameters` corrects.
-- **Upstream status:** reader and writer are fixed on Optiland `main`, **not yet released**
-  (checked 2026-12-01).
-- **Remove when:** a release contains the fix. Delete the doubling at the same upgrade, or the
-  stop comes out twice as wide (`test_zmx_export.py` then fails).
 
 
 ### Zemax writer: semi-diameters, glass catalogues, ideal-lens OPD mode
@@ -463,6 +476,19 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 
 
 ## Retired
+
+### Zemax reader halves a floating stop
+- **Retired 2026-12-22**, Optiland 0.7.0: the reader takes the stop's `DIAM` as a
+  semi-diameter; the doubling in `zmx_import._read_optic` is deleted.
+- **Tracked in:** [evaluation#17](https://github.com/raycrafter-optical-design/evaluation/issues/17).
+- **Where:** `raycrafter/core/zmx_import.py`, `_read_optic`.
+- **Problem (0.6.3):** with the aperture set by the stop's size (`FLOA`), the reader takes the
+  stop's `DIAM`, a semi-diameter, as its diameter: evaluation issue 16. The writer has the
+  matching mistake, which `c.zmx_export.fix_semi_diameters` corrects.
+- **Upstream status:** reader and writer are fixed on Optiland `main`, **not yet released**
+  (checked 2026-12-01).
+- **Remove when:** a release contains the fix. Delete the doubling at the same upgrade, or the
+  stop comes out twice as wide (`test_zmx_export.py` then fails).
 
 ### FFT MTF with a pupil that is partly blocked or cannot be traced
 - **Retired 2026-12-02**, #174: RayCrafter no longer uses Optiland's `FFTMTF`; not fixed

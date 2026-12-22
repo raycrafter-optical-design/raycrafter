@@ -233,12 +233,13 @@ class LensSurface:
 def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -> list[LensSurface]:
     """Parse ZMX text with Optiland and return the lens surfaces.
 
-    The text is written to a temporary UTF-8 file because Optiland's reader needs a path.
+    The text is written to a temporary file because Optiland's reader needs a path, its glasses
+    given RayCrafter's n_d and V_d first, as Optiland lacks some (``zmx_optiland_text``).
     The object and image surfaces are dropped (the bench places its own image plane), and so
     are any leading flat air surface (the air-spaced doublets have one) and any trailing dummy
     surfaces (``without_trailing_dummies``), but never a design's stop. A surface is followed
-    by glass if Optiland gives its following material a name, or if the file gives it a model
-    glass (``model_glasses_in_zmx_text``); otherwise it is air.
+    by glass if the file names one on its ``GLAS`` line, or gives it a model glass
+    (``model_glasses_in_zmx_text``); otherwise it is air.
 
     A cylinder (Zemax's ``TOROIDAL`` flat in its x-z section, as the vendors' cylindrical
     lenses are, #365) is read as the ZMX import reads it (``zmx_toroid.take_out_lens_toroids``):
@@ -267,6 +268,7 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
         cylinder with its power in x), or a model glass that is no glass.
     """
     # Imported here: zmx_toroid needs core.state, which needs this module.
+    from raycrafter.core.zmx_optiland_text import for_optiland
     from raycrafter.core.zmx_toroid import take_out_lens_toroids
 
     optiland_text, toroids = take_out_lens_toroids(zmx_text)
@@ -276,7 +278,7 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
 
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir) / "lens.zmx"
-        temp_path.write_text(optiland_text, encoding="utf-8")
+        temp_path.write_text(for_optiland(optiland_text), encoding="utf-16")
         with warnings.catch_warnings():
             # Optiland warns about catalogue details it cannot use; none matter for a single lens.
             warnings.simplefilter("ignore")
@@ -290,14 +292,11 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
     file_glass_names = _file_glass_names(zmx_text)
     lens_surfaces = []
     for number, surface in enumerate(surfaces, start=1):
-        material_name = getattr(surface.material_post, "name", None)
+        # The file's name: RayCrafter looks it up in its own glass data (glass_catalogues).
+        # Optiland makes a glass it lacks (LightPath's D-ZK3M, say) a model glass, with no name.
+        material_name = file_glass_names[number - 1] if number <= len(file_glass_names) else None
         if number in model_glasses:
             material_name = model_glasses[number]
-        elif not isinstance(material_name, str) and number <= len(file_glass_names):
-            # A glass Optiland does not know (LightPath's D-ZK3M, say) it models from the
-            # file's index and Abbe number, with no name; RayCrafter looks the file's name up
-            # in its own glass data (glass_catalogues), so keep the name.
-            material_name = file_glass_names[number - 1]
         lens_surface = lens_surface_from_geometry(
             surface.geometry,
             thickness_after=float(surface.thickness),

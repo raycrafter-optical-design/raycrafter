@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop`
 `c.zmx_plate_export`; the Bench file methods are
@@ -77,9 +77,19 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   design, detector, scanners, stop/lock/assembly checks and the imported source, and
   re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses.
-  OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
-  `read_surface_extras` and every surface index are the unfolded text's; messages to the user
-  use the file's numbers (`file_numbers`). `ImportedSource` keeps the original bytes.
+  OL reads the UNFOLDED text (`_read_optic`, a temporary UTF-16 file, the text as
+  `c.zmx_optiland_text.for_optiland` makes it; then each surface gets RC's material of its glass
+  and the rays are aimed paraxially, RC aiming them itself), so `read_surface_extras` and every
+  surface index are the unfolded text's; messages to the user use the file's numbers
+  (`file_numbers`). `ImportedSource` keeps the original bytes. `c.zmx_errors.decode_zmx` /
+  `read_zmx_text`: a file's text, UTF-16 (BOM; OL's writer from 0.7.0, OpticStudio) or UTF-8.
+- `c.zmx_optiland_text` (OL workaround, 0.7.0; `optiland_fix.md`): the text OL reads
+  (`for_optiland`): `with_glass_numbers` (each GLAS line of a glass RC has gets RC's n_d and V_d:
+  OL's database lacks SILICA, BD2, K50, ...; a glass whose data miss the visible gets its index
+  at the first of 1-10 um and V_d 0; also used by `prescription_from_zmx_text`),
+  `without_pickups` (the file's solved values; unfolding renumbers surfaces),
+  `without_fixed_semi_diameters` (RC decides floating apertures, #223); `raycrafter_glasses`
+  (RC's material per SURF place, a model glass via `optic_builder.glass`).
 - `c.zmx_import_catalogue` (split from `zmx_import`, #380): glasses (`material_name`: air, own
   material, model glass, or a catalogue glass via `read_catalogues`/`catalogue_glass_name`, #213,
   #358) and catalogue lens matching (`match_catalogue`: curvature key, then prescription and
@@ -165,7 +175,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `in_path_order`.
 - `c.zmx_unfold`: also drops surfaces Zemax ignores (the sixth number of a HIDE line, #182).
   A non-zero SCBD is refused, in straight files by `refuse_surface_tilts` (#163), except a
-  flat plate tilted and tilted back (`zmx_plate`, #206: `UnfoldedZmx.plates`, or returned).
+  flat plate tilted and tilted back (`zmx_plate`, #206: `UnfoldedZmx.plates`, or returned with
+  the text without the plates' tilt lines, as OL reads SCBD from 0.7.0).
   `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
   numbers); `needs_unfolding`; re-exports `ZmxImportError` (defined in `c.zmx_errors` with
   `number_from_file`); a fold mirror's outline from its aperture lines is `c.zmx_fold_outline.read_outline`
@@ -294,7 +305,6 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   appended; `SurfaceExtras.marks_medium` reads it back); the image surface's glass line is taken out (`take_out_image_glass`); a
   mirror in a medium is refused (`zmx_fold_export.check_foldable`); `left_out_of_zmx` says the
   dispersion is estimated and that window coatings are not kept.
-- `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it if the file's aiming is real (see RAIM) unless it is the first lens's front. `stop_in_air` / `settle_stop_in_air`: a stop in air
   behind the first lens becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and

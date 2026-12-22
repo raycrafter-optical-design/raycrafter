@@ -83,6 +83,7 @@ from raycrafter.core.optic_builder import (
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
+from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_fold_mirrors
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
@@ -155,7 +156,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             # is expected.
             warnings.simplefilter("ignore")
             save_zemax_file(optic, str(scratch))
-        lines = scratch.read_text(encoding="utf-8").split("\n")
+        lines = read_zmx_text(scratch).split("\n")  # UTF-16 from Optiland 0.7.0
     lines = mark_plates(lines, straight)
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))

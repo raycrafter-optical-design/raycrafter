@@ -299,7 +299,8 @@ def test_optiland_still_needs_the_glass_lookup_workaround():
 
 def test_a_catalogue_glass_keeps_the_nd_and_vd_it_was_exported_with(tmp_path):
     """An export that changes needs a new Zemax run: SF5's GLAS line has had its n_d and V_d
-    since before #216, and N-BK7's has had none."""
+    since before #216. N-BK7's has had them since Optiland 0.7.0, whose writer gives every
+    catalogue glass its numbers (Zemax takes a catalogue glass by its name, and ignores them)."""
     model = OpticalModel()
     model.add_lens("AC254-100-A")  # N-BK7 and SF5
     path = tmp_path / "design.zmx"
@@ -311,7 +312,7 @@ def test_a_catalogue_glass_keeps_the_nd_and_vd_it_was_exported_with(tmp_path):
     }
     assert float(lines["SF5"][4]) == pytest.approx(1.6726934618905656)
     assert float(lines["SF5"][5]) == pytest.approx(32.196378117236392)
-    assert float(lines["N-BK7"][4]) == 0.0
+    assert float(lines["N-BK7"][4]) == pytest.approx(1.5167984379050088)
 
 
 @pytest.mark.parametrize(

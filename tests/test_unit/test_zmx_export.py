@@ -17,6 +17,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import BeamField, PlacedAperture
+from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_export import (
     file_pivot_z_mm,
     glass_catalogues,
@@ -95,7 +96,7 @@ def test_a_filled_stop_has_its_radius_as_semi_diameter(tmp_path):
     # Reading it back, the stop is as wide as it was.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # as load_zmx does: ambiguous glass names
-        assert _read_optic(str(tmp_path / "design.zmx")).aperture.value == 6.0
+        assert _read_optic(read_zmx_text(tmp_path / "design.zmx")).aperture.value == 6.0
 
 
 def test_ideal_lenses_ask_for_the_perfect_opd_mode(tmp_path):
