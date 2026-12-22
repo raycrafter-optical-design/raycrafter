@@ -721,7 +721,7 @@ def _quieten_asphere(optic: Optic, surface_index: int) -> None:
 
 
 # ------------------------------------------------ Optiland's sphere where lens rims overlap
-# Workaround for Optiland 0.6.3 (see optiland_fix.md; evaluation Upstream issue). A ray goes to
+# Workaround for Optiland 0.6.3 and 0.7.0 (see optiland_fix.md; evaluation#87). A ray goes to
 # the nearer root of a sphere or conic only if that root lies ahead of it. Where one lens
 # surface bulges past the vertex plane of the next (rims that touch or overlap: the sag of
 # the first at the rim is more than the gap), the ray leaves the first surface a little beyond

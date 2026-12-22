@@ -349,9 +349,10 @@ def lens_surface_from_geometry(
 def unsupported_asphere_reason(coefficients: tuple[float, ...]) -> str | None:
     """Why RayCrafter cannot model aspheric terms with these coefficients; None if it can.
 
-    An h^2 term changes a surface's curvature at the vertex, and Optiland 0.6.3's paraxial
-    trace ignores it (see optiland_fix.md), so focal lengths and principal planes would be
-    wrong. No lens of the packaged catalogues has one.
+    An h^2 term changes a surface's curvature at the vertex. Optiland's paraxial trace takes it
+    from 0.7.0, but RayCrafter's own uses of 1 / radius as the vertex curvature do not (see
+    optiland_fix.md), so some first-order results would be wrong. No lens of the packaged
+    catalogues has one.
     """
     if len(coefficients) > 0 and coefficients[0] != 0.0:
         return "an aspheric surface with an r^2 term"

@@ -22,8 +22,9 @@ from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import import ZmxImport, load_zmx
 from raycrafter.lenscatalog.catalog import LensCatalog
 
-# Optiland workaround (Optiland 0.6.3): its Zemax writer writes a rectangle as a circle, and
-# leaves out other apertures, with no error or warning; see optiland_fix.md.
+# Optiland workaround (Optiland 0.6.3): its Zemax writer wrote a rectangle as a circle, and
+# left out other apertures, with no error or warning. 0.7.0 writes rectangles and ellipses, but
+# RayCrafter's import of them from such a file is not yet checked; see optiland_fix.md.
 WRITTEN_APERTURES = ("RadialAperture", "OffsetRadialAperture")
 # Glasses given by numbers, not by name: the writer names them "MODEL", which says nothing.
 NAMELESS_GLASSES = ("IdealMaterial", "AbbeMaterial", "AbbeMaterialE")

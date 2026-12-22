@@ -432,7 +432,7 @@ def write_model_glasses(
 ) -> list[str]:
     """Write each model glass as Zemax writes one: ``GLAS ___BLANK 1 0 nd Vd dPgF ...``.
 
-    Optiland 0.6.3 names it ``MODEL``, and gives the index and Abbe number it computes at
+    Optiland (0.6.3 and 0.7.0) names it ``MODEL``, and gives the index and Abbe number it computes at
     the primary wavelength rather than the glass's own.
     """
     corrected: list[str] = []

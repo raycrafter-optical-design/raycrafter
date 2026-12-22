@@ -91,7 +91,7 @@ entry to "Retired".
   (stage 0 findings).
 - **Where:** `raycrafter/core/cylinder_optiland.py`, `give_cylinder_face` (its module docstring,
   "The paraxial section").
-- **Problem (0.6.3):** the paraxial trace (`surface_group.radii`) reads only a surface's
+- **Problem (0.6.3, still 0.7.0):** the paraxial trace (`surface_group.radii`) reads only a surface's
   `geometry.radius`; for a `ToroidalGeometry` that is `radius_y`, whatever `rz` turns it by, and
   `radius_x` is never used. So a turned cylinder had the paraxial power of an unturned one.
 - **Workaround:** set each cylinder's `geometry.radius` to the radius of its section in the y-z
@@ -142,7 +142,7 @@ entry to "Retired".
 - **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in
   `core/wavefront.py`, `trace_wavefronts`. It corrects the traced rays' optical paths; it does
   not change Optiland.
-- **Problem (0.6.3):** the path added at an ideal lens is right only for the light from or to the
+- **Problem (0.6.3, still 0.7.0):** the path added at an ideal lens is right only for the light from or to the
   on-axis point one focal length away: evaluation issue 3. RayCrafter adds the path that follows
   from the bending (the line integral of the change in direction cosines; Zemax's OPD mode 1,
   matched to 0.02 waves on its per-ray OPD of telescopes, #217; with a polynomial of converged degree, #233: on an F/0.6 lens behind an aberrated singlet 0.0001 waves on axis, 0.03 and 0.24 at 5 and 10 deg, where the line it integrates along matters; Zemax's own lens-plane numbers (run 5) confirm the bending and the gradient but not its path, #233) in place of Optiland's.
@@ -208,7 +208,7 @@ entry to "Retired".
   `has_dispersion_formula`;
   `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
   printed (`_k_warning_printed`).
-- **Problem (0.6.3):** nothing public says what data a material has, and asking a material
+- **Problem (0.6.3, still 0.7.0):** nothing public says what data a material has, and asking a material
   without absorption data for `k`, as every trace does, prints to standard output, which the
   MCP server talks to agents on: evaluation issue 11. We read the private `_k`,
   `_k_wavelength`, `_formula_wavelength_range` and `_n_formula`.
@@ -243,7 +243,7 @@ entry to "Retired".
 ### Zemax writer: model glasses
 - **Tracked in:** [evaluation#47](https://github.com/raycrafter-optical-design/evaluation/issues/47).
 - **Where:** `raycrafter/core/zmx_export.py`, `write_model_glasses`.
-- **Problem (0.6.3):** a glass known only by index and Abbe number is written as `GLAS MODEL`
+- **Problem (0.6.3, still 0.7.0):** a glass known only by index and Abbe number is written as `GLAS MODEL`
   with numbers computed at the primary wavelength; Zemax writes `GLAS ___BLANK` with nd and Vd.
 - **Upstream status:** `MODEL` still on `master` (2dfdd340, 2026-12-01). Not filed.
 - **Remove when:** a release writes `___BLANK` with the material's own numbers.
@@ -255,7 +255,7 @@ entry to "Retired".
 - **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's sphere where lens rims
   overlap" (`_ConicNearestVertexPlane`, put on every sphere or conic lens surface by
   `_meet_overlapping_surfaces`).
-- **Problem (0.6.3):** where a lens surface reaches past the vertex plane of the next one (rims
+- **Problem (0.6.3, still 0.7.0):** where a lens surface reaches past the vertex plane of the next one (rims
   that touch or overlap), a ray leaves it a little beyond the next surface. `StandardGeometry`
   accepts only a root ahead of the ray, so it takes the far side of the sphere and the ray is
   lost at the aperture; Zemax meets the point nearest the vertex plane, a short way back, and
