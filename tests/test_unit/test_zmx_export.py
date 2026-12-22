@@ -104,7 +104,11 @@ def test_ideal_lenses_ask_for_the_perfect_opd_mode(tmp_path):
 
     ideal = [block for block in blocks if "TYPE PARAXIAL" in block]
     assert len(ideal) == 2
-    assert all("PARM 2 1" in block for block in ideal)
+    # Optiland writes it from 0.7.0: once, as 1.
+    assert all(
+        [float(line.split()[2]) for line in block if line.startswith("PARM 2 ")] == [1.0]
+        for block in ideal
+    )
     assert not any("PARM 2 1" in block for block in blocks if block not in ideal)
 
 

@@ -54,15 +54,15 @@ def surface_z_values(surfaces: list) -> list[float]:
 
 # ------------------------------------------------------- what Optiland does not read
 #
-# The glass line (GLAS) is read here too: Optiland makes a model glass of any name it does
-# not know, and does not say which glass the file named.
+# The glass line (GLAS) is read here too: RayCrafter takes each glass by the name the file gives
+# it (``zmx_import_catalogue``).
 #
-# Optiland workaround (Optiland 0.6.3): its Zemax reader ignores square apertures (SQAP) and
-# surface comments (COMM), and keeps the semi-diameter (DIAM) only for the stop. RayCrafter
-# needs all three, so they are read from the file text here. Fixed on Optiland main, not yet
-# released: https://github.com/optiland/optiland/issues/931 (SQAP) and
-# https://github.com/optiland/optiland/issues/928 (DIAM); see optiland_fix.md. Once a release
-# reads them, this section and its callers should use Optiland instead.
+# Optiland workaround (Optiland 0.6.3 and 0.7.0): its Zemax reader drops surface comments (COMM,
+# https://github.com/optiland/optiland/issues/1249). It reads square apertures (SQAP) and every
+# surface's semi-diameter (DIAM) from 0.7.0, but RayCrafter reads them here too: it needs what
+# Optiland does not keep (whether a semi-diameter is fixed, an aperture's decentre on a lens
+# matched to the catalogue) and decides itself where a fixed semi-diameter blocks rays
+# (``floating_aperture``, #223). See optiland_fix.md.
 
 
 @dataclass

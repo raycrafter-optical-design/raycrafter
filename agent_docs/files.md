@@ -33,8 +33,6 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `import_optic` (an `Optic` -> `ZmxImport` by a temp ZMX; also `c.examples`' Optiland samples),
   `ray_semi_apertures_mm` (each surface's reach of the rim rays of every fld and wavelength, as
   Zemax's automatic semi-diameter; Optiland writes no `DIAM`, so the import gives 12.7 mm).
-  OL workaround `_name_glass_catalogues`: a glass named without a catalogue gets its data file's
-  folder as `reference`, so the writer's `GCAT` lists it (optiland_fix.md).
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 35, user parts 13).
   Reads only the current version (`_check_version`; older: "save it with RayCrafter 0.0.15
   first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`; one in
@@ -95,8 +93,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #358) and catalogue lens matching (`match_catalogue`: curvature key, then prescription and
   apertures, either orientation; a rectangular lens by its rectangle instead of its apertures,
   turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.).
-- `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
-  `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
+- `c.zmx_import_surfaces`: what RC reads from the text itself (COMM, which OL drops; SQAP and DIAM
+  with the fixed flag and decentre, which OL 0.7.0 reads but RC needs more of; see `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
   when a finite object would be in front of the axis start), `surface_z_values`; per surface:
   `surface_shape`, `clear_aperture`, `floating_aperture`, `image_surface_aperture`,
@@ -328,8 +326,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   file; #266). `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files and, for lenses with none,
-  the catalogue `find_glass` finds each glass in,
-  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_gaussian_apodization` (`GFAC 1 1`)
+  the catalogue `find_glass` finds each glass in; see `optiland_fix.md`; OL writes a PARAXIAL
+  surface's `PARM 2 1` itself from 0.7.0), then `set_gaussian_apodization` (`GFAC 1 1`)
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source

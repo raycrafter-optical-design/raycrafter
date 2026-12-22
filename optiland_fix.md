@@ -116,26 +116,22 @@ entry to "Retired".
 - **Remove when:** a release uses interaction models in the paraxial trace:
   `test_optiland_still_needs_the_workaround` (`test_black_box.py`) then fails.
 
-### Zemax reader ignores SQAP, COMM and non-stop DIAM
+### Zemax reader ignores COMM (and, before 0.7.0, SQAP and non-stop DIAM)
 - **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
 - **Where:** `raycrafter/core/zmx_import_surfaces.py`
   (`SurfaceExtras`, `read_surface_extras`, and their callers).
 - **Problem (0.6.3):** the reader drops rectangular apertures (`SQAP`), surface comments
   (`COMM`, evaluation issue 4), and the semi-diameter (`DIAM`) of every surface except the
   stop. We read them from the file text.
-- **Upstream status:** fixed on Optiland `main`, **not yet released** (after 0.6.3):
-  - SQAP and ELAP: issue [#931](https://github.com/optiland/optiland/issues/931), PR
-    [#954](https://github.com/optiland/optiland/pull/954) (merged 2026-10-24).
-  - DIAM as a radius and fixed semi-diameters: issue
-    [#928](https://github.com/optiland/optiland/issues/928), PR
-    [#929](https://github.com/optiland/optiland/pull/929), refined by
-    [#1017](https://github.com/optiland/optiland/pull/1017).
-  - Also on `main`: `OBSC` ([#953](https://github.com/optiland/optiland/pull/953)) and `SPID`
-    ([#1015](https://github.com/optiland/optiland/pull/1015)).
-  - `COMM`: our issue [#1249](https://github.com/optiland/optiland/issues/1249), open; still
-    dropped on `main` (checked 2026-12-01).
-- **Remove when:** a release contains #954 and #929/#1017. Check that Optiland's imported
-  apertures match `SurfaceExtras` before deleting the parser.
+- **0.7.0:** SQAP, ELAP, OBSC, SPID and every DIAM are read (#954, #929/#1017); `COMM` is still
+  dropped (our issue [#1249](https://github.com/optiland/optiland/issues/1249), open). The parser
+  stays: besides COMM, RayCrafter needs whether a semi-diameter is fixed, which Optiland turns
+  into an aperture of its own wherever the media differ (taken out first, see "Zemax reader
+  (0.7.0): glasses, pickups and fixed semi-diameters"), and reads every aperture the same way
+  for folded and straight files. The import's results on 157 ZMX files (RayCrafter's tests and
+  the evaluation's designs) are the same as on 0.6.3 but for the changes explained in the move.
+- **Remove when:** a release keeps `COMM`; then only the COMM part of the parser could go
+  (the rest is RayCrafter's own reading).
 
 ### Ideal-lens OPD error off axis
 - **Tracked in:** [evaluation#12](https://github.com/raycrafter-optical-design/evaluation/issues/12).
@@ -216,29 +212,28 @@ entry to "Retired".
 - **Remove when:** a release offers these publicly.
 
 
-### Zemax writer: semi-diameters, glass catalogues, ideal-lens OPD mode
+### Zemax writer: semi-diameters, glass catalogues, apodization
 - **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
 - **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote;
   `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
-  and mirror surfaces), as Optiland's writer has no way to write a fold. For the catalogues
-  also `raycrafter/core/optiland_json.py`, `_name_glass_catalogues`: an Optiland system
-  imported (an Optiland JSON file, or the examples built from Optiland's samples) has its
-  glasses without a catalogue given the one Optiland found them in, before Optiland writes it.
-- **Problem (0.6.3):** each of these has its own function there.
+  and mirror surfaces), as Optiland's writer has no way to write a fold.
+- **Problem (0.6.3, still 0.7.0 unless said):** each of these has its own function there.
   - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
     `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
-    in Zemax). On a stop the fields fill, that value is the diameter, not the radius.
-  - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference.
-  - `set_paraxial_opd_mode`: no `PARM 2` on a `PARAXIAL` surface.
+    in Zemax). (0.6.3 also wrote a filled stop's diameter there; 0.7.0 writes its radius.)
+  - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference or loaded
+    from Optiland's database; RayCrafter's are neither.
   - `set_gaussian_apodization`: no apodization line (`GFAC`), whatever the optic's
-    `apodization` (#140; OpticStudio reads the syntax written). Its reader ignores `GFAC` too:
-    `zmx_import_fields.apply_apodization` reads it (#199). Not yet drafted upstream.
-- **Upstream status:** on Optiland `main`, **not yet released** (checked 2026-12-01): the stop's
-  `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
-  unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.
-- **Remove when:** per function, a release writes the same. For the catalogues, check that old
-  names (BK7, SF2) still get theirs, and that the reverse telephoto example (N-SK10 beside
-  Hikari's SF15) builds without `_name_glass_catalogues`.
+    `apodization` (#140; OpticStudio reads the syntax written). The reader reads `GFAC` from
+    0.7.0; `zmx_import_fields.apply_apodization` still reads it from the text (#199), as the
+    import takes the beam itself.
+- **0.7.0 fixed:** `PARM 2 1` on a `PARAXIAL` surface (`set_paraxial_opd_mode` deleted; the
+  export test checks it is written once), and the catalogue of a glass loaded by name alone
+  from Optiland's database (`optiland_json._name_glass_catalogues` deleted; the reverse
+  telephoto example and the JSON insert test pass without it).
+- **Upstream status:** the missing `DIAM` flag is not filed (drafted for Rob). `GFAC` writing:
+  not drafted.
+- **Remove when:** per function, a release writes the same.
 
 
 ### Zemax writer: model glasses
