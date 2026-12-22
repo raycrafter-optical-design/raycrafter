@@ -132,6 +132,7 @@ from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.instrument_actions import InstrumentActions
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
 from raycrafter.gui.style import style_sheet
@@ -756,14 +757,27 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
         a slider of the field editor, the context bar or the aberrations panel, or the image
-        plane in the Focus rays plot."""
-        return (
-            self.side_view.is_dragging()
-            or self.field_editor.is_dragging()
-            or self.context_bar.is_dragging()
-            or self.aberrations.panel.is_dragging()
-            or self.focal_rays_panel.is_dragging()
+        plane in the Focus rays plot.
+
+        The release can be lost (e.g. a dialog opened while the button was down), and the drag
+        would then last for ever, with Undo and agents' edits held up. So a drag with no mouse
+        button down is ended here, as the release would have ended it (#519).
+        """
+        holders = (
+            self.side_view,
+            self.field_editor,
+            self.context_bar,
+            self.aberrations.panel,
+            self.focal_rays_panel,
         )
+        if not any(holder.is_dragging() for holder in holders):
+            return False
+        if mouse_button_is_down():
+            return True
+        for holder in holders:
+            if holder.is_dragging():
+                holder.end_drag()
+        return False
 
     def on_focal_image_dragged(self, wanted_z: float) -> None:
         """The image plane was dragged in the Focus rays plot: move it there, keeping it

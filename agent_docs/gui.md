@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -257,6 +257,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
+- `lost_release` (#519): `mouse_button_is_down`, `release_line`, `forget_scene_drag`. `MW.is_dragging` ends a drag with
+  no mouse button down (a dialog or menu that opens mid-drag keeps the release from the widget) by `end_drag` of
+  what holds it, which reports the drag finished as a release does. GUI tests simulate drags without a button:
+  conftest's `simulated_drags_are_held` counts one as down.
 - `mirror_graphics`: each scanning mirror's face faint at the ends of
   its scan (`MirrorGraphics`; `mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
   draws the same as the mirror's `thin_lines` ("swing", faint).
@@ -703,7 +707,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: above 15 in total,
   aliased until `SideView.set_rays_settled(True)` (slow path); see `g.ray_curves` for the rule.
 - SV refits its axes only when nothing is held, so they never move under the mouse.
-- A new draggable control: give it `is_dragging` and `drag_finished`, add it to
+- A new draggable control: give it `is_dragging`, `end_drag` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
 - Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.

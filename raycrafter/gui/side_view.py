@@ -86,6 +86,7 @@ from raycrafter.gui.lens_shapes import (
     Placement,
     hatch_pitch,
 )
+from raycrafter.gui.lost_release import forget_scene_drag, release_line
 from raycrafter.gui.medium_graphics import MediumGraphics
 from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
@@ -802,6 +803,16 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             or self.source_line.moving
             or self.evaluation_plane.is_dragging()
         )
+
+    def end_drag(self) -> None:
+        """Let go of whatever is held, as a release of the mouse does."""
+        for graphics in self.element_graphics:
+            graphics.region.moving = False
+        for line in (self.image_line, self.source_line, self.evaluation_plane.line):
+            release_line(line)
+        forget_scene_drag(self.scene())
+        if self.element_drag_active:
+            self.on_element_drag_finished()
 
     def stop_guide(self) -> None:
         """A dragged plane was released: no more snapping."""

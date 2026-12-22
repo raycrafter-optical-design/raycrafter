@@ -63,6 +63,13 @@ class FieldSketch(QWidget):
         """Whether the beam is held."""
         return self._dragging
 
+    def end_drag(self) -> None:
+        """Let go of the beam, as a release of the mouse does."""
+        if self._dragging:
+            self._dragging = False
+            self.drag_finished.emit()
+            self.update()
+
     def show_field(self, finite: bool, colour: str) -> None:
         """Refresh the type and colour after a model change."""
         self.finite = finite
@@ -182,7 +189,5 @@ class FieldSketch(QWidget):
         self.changed.emit(y_name, self._start_values[1] - delta.y() * self._mm_per_pixel)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if self._dragging and event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-            self.drag_finished.emit()
-            self.update()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.end_drag()

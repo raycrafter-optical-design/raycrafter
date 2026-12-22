@@ -455,6 +455,13 @@ class ContextBar(QToolBar):
         fields = self.field_settings is not None and self.field_settings.is_dragging()
         return fields or any(slider.is_dragging() for slider in sliders)
 
+    def end_drag(self) -> None:
+        """Let go of the slider held, as a release of the mouse does."""
+        for slider in (self.aperture_slider, self.focal_length, self.diameter):
+            slider.end_drag()
+        if self.field_settings is not None:
+            self.field_settings.end_drag()
+
     def add_field_page(self, settings: FieldSettings) -> None:
         """Use the fields' controls (made by the window, which has the model) while nothing
         is selected, and with "Add field"."""

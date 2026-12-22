@@ -56,6 +56,12 @@ class HueStrip(QWidget):
         """True while the mouse button is held on the strip."""
         return self._dragging
 
+    def end_drag(self) -> None:
+        """Let go of the strip, as a release of the mouse does."""
+        if self._dragging:
+            self._dragging = False
+            self.drag_finished.emit()
+
     def hue_at(self, x_px: float) -> float:
         """The hue (0 to 1) at a horizontal position on the strip, in its own pixels."""
         return min(max(x_px / max(self.width(), 1), 0.0), LARGEST_HUE)
@@ -73,9 +79,8 @@ class HueStrip(QWidget):
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """The drag ends."""
-        if self._dragging and event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-            self.drag_finished.emit()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.end_drag()
 
     def _pick(self, x_px: float) -> None:
         colour = palette.hue_colour(self.hue_at(x_px))
