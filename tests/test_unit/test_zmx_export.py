@@ -514,3 +514,28 @@ def test_a_virtual_stop_saved_again_by_zemax_is_still_read(tmp_path):
     lens_z = state.first_surface_z()
     for beam, read in zip(state.fields, back.fields):
         assert read.pivot_z_mm - back.first_surface_z() == pytest.approx(beam.pivot_z_mm - lens_z)
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be", "utf-8"])
+def test_a_zmx_file_is_read_in_utf_16_as_optiland_writes_it_and_in_utf_8(tmp_path, encoding):
+    """Optiland's writer saves UTF-16 from 0.7.0, as OpticStudio does; Save ZMX read its file
+    as UTF-8 and failed."""
+    path = tmp_path / "design.zmx"
+    bom = {"utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff", "utf-8": b""}[encoding]
+    path.write_bytes(bom + "VERS 1\nSURF 0\n  COMM Lens µ\n".encode(encoding))
+
+    assert read_zmx_text(path).splitlines() == ["VERS 1", "SURF 0", "  COMM Lens µ"]
+
+
+def test_optilands_writer_saves_utf_16_and_save_zmx_reads_it(tmp_path):
+    from optiland.fileio import save_zemax_file
+
+    optic = build_optic(act508_model().state)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        save_zemax_file(optic, str(tmp_path / "optiland.zmx"))
+    assert (tmp_path / "optiland.zmx").read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff")
+
+    act508_model().save_zmx(str(tmp_path / "design.zmx"))  # reads Optiland's file first
+
+    assert read_zmx_text(tmp_path / "design.zmx").startswith("VERS ")
