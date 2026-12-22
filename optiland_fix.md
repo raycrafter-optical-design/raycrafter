@@ -61,7 +61,11 @@ entry to "Retired".
   of 1, 2, 4, 10 um, V_d 0), each pickup is taken out (the file holds the solved values), and
   each fixed semi-diameter is made automatic; then each surface is given RayCrafter's own
   material of its glass, and the rays are aimed paraxially (RayCrafter aims the beams itself).
-- **Upstream status:** #95 drafted in evaluation (not filed). Glass data: not reported.
+- **Upstream status:** the placeholder nd/vd (1.5, 40) taken as data: filed as
+  [optiland#1428](https://github.com/optiland/optiland/issues/1428), our fix
+  [PR #1429](https://github.com/optiland/optiland/pull/1429) (open, 2026-12-22). It makes such
+  glasses refused instead of n = 1.5; it does not give Optiland the missing glasses. Glass data:
+  not reported (by design: the strict lookup, with `agf_dirs` for Zemax's own files).
 - **Remove when:** the reader takes Zemax's glasses by name (it has their data, or reads a
   file's AGF), after which `with_glass_numbers` can go; the pickup and semi-diameter steps stay
   while RayCrafter unfolds files and decides floating apertures itself.
