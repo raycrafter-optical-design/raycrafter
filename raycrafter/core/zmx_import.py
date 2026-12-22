@@ -121,7 +121,12 @@ from raycrafter.core.zmx_import_apertures import (
     traced_ray_extent,
     with_galvo_beams,
 )
-from raycrafter.core.zmx_import_catalogue import match_catalogue, material_name, read_catalogues
+from raycrafter.core.zmx_import_catalogue import (
+    match_catalogue,
+    material_name,
+    name_off_axis_parabola,
+    read_catalogues,
+)
 from raycrafter.core.zmx_import_fields import (
     aiming_notes,
     apply_apodization,
@@ -769,7 +774,9 @@ def _lenses_from_surfaces(
             # The unfolder has refused a mirror in glass, so no lens is being collected.
             numbers = (surface_number, file_number)
             off_axis = curved_mirror_numbers[surface_number].off_axis
-            if off_axis is None:
+            if off_axis is not None:
+                name_off_axis_parabola(off_axis, catalog)
+            else:
                 take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
                 extras = surface_extras[surface_number]
             # A fixed DIAM is a floating aperture on a mirror too: Zemax clips there (#272).

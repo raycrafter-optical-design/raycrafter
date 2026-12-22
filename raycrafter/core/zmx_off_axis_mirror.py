@@ -71,6 +71,8 @@ from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_errors import ZmxImportError
 
+# Between the label and the part number in the comment of a catalogue part (#497)
+LABEL_AND_PART = " - "
 TOLERANCE = 1e-6  # directions (radians) and distances (mm) this close count as the same
 
 
@@ -310,6 +312,9 @@ class ZmxOffAxisMirror:
     stop_disc_radius_mm : float or None
         The semi-diameter (mm) of a flat stop disc right where the light meets the mirror, as
         ``off_axis_blocks`` writes a filled stop (``kept_lines``); None otherwise.
+    comments : tuple of str
+        The comments of the mirror surface and of the surface in front of the group, one of
+        which names the part in a vendor's file (Edmund's the first, Thorlabs' the second).
     """
 
     file_surface_number: int
@@ -320,6 +325,7 @@ class ZmxOffAxisMirror:
     has_aperture: bool
     aperture_note: str
     stop_disc_radius_mm: float | None = None
+    comments: tuple[str, ...] = ()
 
 
 class _Axes:
@@ -475,6 +481,7 @@ def read_off_axis_mirror(
         pupil_offset_mm=pupil,
         has_aperture=has_aperture,
         aperture_note=aperture_note,
+        comments=(surface.comment, surfaces[index - 1].comment if index > 0 else ""),
     )
     return reading, position + 2
 

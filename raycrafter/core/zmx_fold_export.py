@@ -83,7 +83,12 @@ from raycrafter.core.state import (
     is_fold_mirror,
 )
 from raycrafter.core.stop import filled_stop
-from raycrafter.core.zmx_off_axis_mirror import WrittenStop, off_axis_blocks, stop_on_the_face
+from raycrafter.core.zmx_off_axis_mirror import (
+    LABEL_AND_PART,
+    WrittenStop,
+    off_axis_blocks,
+    stop_on_the_face,
+)
 
 DIRECTIONS_DEG = (0.0, 90.0, 180.0, 270.0)  # the turns that can be written
 ANGLE_TOLERANCE_DEG = 1e-9
@@ -235,7 +240,7 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
                 mirrors_passed,
                 after_mm,
                 _written_stop(state, mirror) if is_stop else None,
-                ascii_comment(mirror.label),
+                off_axis_comment(mirror),
                 MIRROR_GLASS_LINE,
             )
             written[-1] = _with_thickness(
@@ -549,6 +554,14 @@ def _mirror_block(mirror: PlacedMirror, axis: str) -> list[str]:
         f'  MEMA {_number(radius)} 0 0 0 1 ""',
         outline,
     ]
+
+
+def off_axis_comment(mirror: PlacedMirror) -> str:
+    """An off-axis parabola's comment: its label and, for a catalogue part, its part number
+    ("collimator - MPD129-P01"), which ``zmx_import_catalogue.name_off_axis_parabola`` reads."""
+    part_number = "" if mirror.oap_part is None else mirror.oap_part.part_number
+    parts = (ascii_comment(mirror.label), ascii_comment(part_number))
+    return LABEL_AND_PART.join(part for part in parts if part)
 
 
 def ascii_comment(label: str) -> str:
