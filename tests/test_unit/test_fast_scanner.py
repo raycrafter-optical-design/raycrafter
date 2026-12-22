@@ -212,7 +212,7 @@ def test_pair_mirrors_and_singles_are_named_by_part():
 
 
 def test_the_field_list_and_legends_name_the_scanners_by_element_name():
-    from raycrafter.gui.field_editor import _list_name  # needs no window
+    from raycrafter.gui.field_editor_display import _list_name  # needs no window
 
     state = bench_of("QS10Y-AG", "QG4X-AG").state
     names = [_list_name(state, number) for number in range(len(state.fields))]
