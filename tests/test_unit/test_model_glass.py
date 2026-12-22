@@ -21,9 +21,11 @@ from raycrafter.core.prescription import (
     model_glass_name,
     model_glass_numbers,
     model_glass_offset,
+    prescription_from_zmx_text,
 )
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from raycrafter.core.zmx_optiland_text import raycrafter_glasses
 
 # A biconvex singlet of a model glass, written as Zemax writes one.
 SINGLET_ZMX = """VERS 101210 50 29036
@@ -259,3 +261,23 @@ def test_fitting_a_model_glass_to_a_model_glass_gives_its_numbers_back():
         (0.4861327, 0.6562725),
     )
     assert found == pytest.approx(numbers, abs=1e-6)
+
+
+def test_a_lens_file_that_names_vacuum_is_read():
+    """Zemax's VACUUM has an index just below 1, which Optiland 0.7.0 refuses (#528)."""
+    text = "\n".join(
+        [
+            *("VERS 190513 80 123457", "MODE SEQ", "UNIT MM", "ENPD 10", "GCAT SCHOTT MISC"),
+            *("FTYP 0 0 1 1 0 0 0", "XFLN 0", "YFLN 0", "WAVM 1 0.5876 1", "PWAV 1"),
+            *("SURF 0", "  CURV 0.0", "  DISZ INFINITY", "  GLAS VACUUM"),
+            *("SURF 1", "  STOP", "  CURV 0.02", "  DISZ 4", "  GLAS N-BK7"),
+            *("SURF 2", "  CURV 0.0", "  DISZ 90", "  GLAS VACUUM"),
+            *("SURF 3", "  CURV 0.0", "  DISZ 0", ""),
+        ]
+    )
+    front, back = prescription_from_zmx_text(text)
+    assert (front.radius, front.thickness_after) == pytest.approx((50.0, 4.0))
+    assert (front.material_after, back.material_after) == ("N-BK7", "VACUUM")
+    # The surface is traced with RayCrafter's own vacuum, not the index written for Optiland.
+    vacuum = raycrafter_glasses(text)[2]
+    assert float(np.ravel(vacuum.n(0.5876))[0]) == pytest.approx(0.999728, abs=1e-6)
