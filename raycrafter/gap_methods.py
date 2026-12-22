@@ -155,19 +155,21 @@ class GapMethods:
         self._call("set_source_z", source_z_mm=float(source_z_mm))
 
     def put_source_on_focus(self) -> float:
-        """Put the source plane (or the object plane)
-        on the front focal point F of the first lens or assembly, and return its z (mm).
+        """Put the source plane (or the object plane), or the scanning mirror in front of every
+        lens, on the front focal point F of the first lens or assembly, and return the source
+        plane's z (mm).
 
         Each beam then leaves that lens collimated, as the start of a 4f scan relay needs,
-        and ``autofocus`` can put the image plane where the beams cross. Only the source
-        plane moves. If it is on F already, nothing changes.
+        and ``autofocus`` can put the image plane where the beams cross. With a scanner in
+        front of the lenses the scanner moves (a close-coupled pair by its midpoint), else only
+        the source plane. If it is on F already, nothing changes.
 
         Raises
         ------
         ValueError
-            If the gap from the source plane is locked (``lock_source_gap(locked=False)``), the
-            first lens has no front focal point, or F is in front of the start of the axis.
-            Nothing is changed then.
+            If a locked gap holds what would move to the lens (for the source plane:
+            ``lock_source_gap(locked=False)``), the first lens has no front focal point, or it
+            cannot get to F. Nothing is changed then.
 
         Example
         -------

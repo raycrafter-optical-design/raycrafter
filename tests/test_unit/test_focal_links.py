@@ -3,11 +3,13 @@ putting it back."""
 
 import pytest
 
-from raycrafter.core import OpticalModel
+from raycrafter.api import Bench
+from raycrafter.core import OpticalModel, focusing, key_planes
 from raycrafter.core.focal_links import (
     APERTURE,
     IMAGE,
     REAR,
+    SCANNER,
     SOURCE,
     FocusWatch,
     focal_links,
@@ -293,3 +295,131 @@ def test_the_design_moves_along_for_an_aperture_whose_focus_is_before_the_axis(l
     assert aperture.z == pytest.approx(1.0)
     assert model.state.image_z - lens.z == pytest.approx(lens_to_image)
     assert model.state.source_z == pytest.approx(lens.z)
+
+
+# ------------------------------------------------- a scanner in front of the scan lens (#501)
+
+
+def scanner_bench(scanner_z: float, part: str | None = None) -> Bench:
+    """A scanner (a plain mirror, or the catalogue ``part``) at ``scanner_z``, an ideal scan
+    lens of 75 mm at 100 mm (so F is at 25 mm) and a tube lens whose F is on its F'."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(SCAN_F, SCAN_Z, diameter_mm=40.0)
+    bench.add_paraxial_lens(TUBE_F, TUBE_Z, diameter_mm=60.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(0.0)
+    if part is None:
+        mirror = bench.add_mirror(scanner_z)
+        bench.set_mirror_scan(mirror.index, max_angle_deg=5.0, angle_count=3)
+    else:
+        bench.add_scanner(part, z_mm=scanner_z)
+    return bench
+
+
+def scanner_note(bench: Bench):
+    """The gap note about the scanner, and the gap it is on (None, None with none)."""
+    state = bench.state()
+    for link in focal_links(state):
+        if link.plane == SCANNER:
+            return gap_notes(state, point_out_near=False).get(link.gap_index), link.gap_index
+    return None, None
+
+
+@pytest.mark.parametrize("scanner_z, text", [(3.0, "22.0 off F"), (40.0, "15.0 off F")])
+def test_a_front_scanner_off_F_is_pointed_out_however_far_and_put_on_it(scanner_z, text):
+    bench = scanner_bench(scanner_z)
+    note, gap_index = scanner_note(bench)
+    assert (note.text, note.is_warning, gap_index) == (text, True, 0)
+    assert note.explanation.startswith("Scanner is ")
+    assert SOURCE_GAP_INDEX not in gap_notes(bench.state(), point_out_near=True)
+    assert source_noun(bench.state()) == "scanner"
+    assert put_source_on_focus_text(bench.state()) == "Put scanner on F of Paraxial f=+75 mm"
+
+    lens_zs = [element.front_z_mm for element in bench.elements[1:]]
+    bench.put_source_on_focus()
+
+    assert bench.elements[0].front_z_mm == pytest.approx(SCAN_Z - SCAN_F)
+    assert [element.front_z_mm for element in bench.elements[1:]] == lens_zs
+    assert bench.source_z_mm == 0.0
+    note, _gap = scanner_note(bench)
+    assert (note.text, note.is_warning) == ("= F", False)
+    assert bench.autofocus() == pytest.approx(TUBE_Z + TUBE_F, abs=0.05)
+
+
+def test_a_scanner_between_lenses_is_not_this_case():
+    bench = scanner_bench(250.0)
+    assert [link.plane for link in focal_links(bench.state())] == [SOURCE, "image"]
+
+
+def test_a_fold_mirror_between_scanner_and_scan_lens_is_looked_through():
+    bench = scanner_bench(40.0)
+    bench.add_mirror(70.0)
+    note, gap_index = scanner_note(bench)
+    assert (note.text, gap_index) == ("15.0 off F", 0)
+    bench.put_source_on_focus()
+    assert bench.elements[0].front_z_mm == pytest.approx(25.0)
+    assert bench.elements[1].front_z_mm == pytest.approx(70.0)
+
+
+def test_a_pair_counts_by_its_midpoint_or_either_mirror_and_moves_together():
+    bench = scanner_bench(10.0, part="GVS002")
+    first, second = (element.front_z_mm for element in bench.elements[:2])
+    spacing = second - first
+    note, gap_index = scanner_note(bench)
+    assert gap_index == 1  # the gap behind the second mirror
+    assert note.text == f"{SCAN_Z - SCAN_F - (first + spacing / 2):.1f} off F"
+
+    bench.put_source_on_focus()
+
+    first, second = (element.front_z_mm for element in bench.elements[:2])
+    assert 0.5 * (first + second) == pytest.approx(SCAN_Z - SCAN_F)
+    assert second - first == pytest.approx(spacing)
+    assert scanner_note(bench)[0].text == "= F"
+    for mirror_z in (first, second):  # a lens snapped to either mirror is on F too
+        state = bench.state()
+        for element in state.elements[2:]:
+            element.z += mirror_z - (SCAN_Z - SCAN_F)
+        assert gap_notes(state, False)[1].text == "= F"
+
+
+def test_a_scanner_locked_to_its_scan_lens_is_refused():
+    bench = scanner_bench(40.0)
+    bench.lock_gap(0)
+    before = bench.state()
+
+    with pytest.raises(ValueError, match="locked gap joins the scanner"):
+        bench.put_source_on_focus()
+
+    assert bench.state().elements == before.elements
+
+
+def test_a_scanner_that_cannot_reach_F_is_refused():
+    bench = scanner_bench(40.0)
+    bench.set_source_z(30.0)  # F, at 25 mm, is in front of the source plane
+
+    with pytest.raises(ValueError, match="source plane"):
+        bench.put_source_on_focus()
+
+    assert bench.elements[0].front_z_mm == 40.0
+
+
+def test_a_new_scan_lens_is_noticed_and_move_back_moves_the_scanner():
+    bench = scanner_bench(25.0)
+    model = bench._tools.model  # FocusWatch follows one state object
+    watch = FocusWatch()
+    watch.update(model.state, include_image=False)
+
+    model.replace_lens(1, model.make_paraxial_lens(60.0))
+    links = watch.update(model.state, include_image=False)
+
+    assert [link.plane for link in links] == [SCANNER]
+    model.put_back_on_focus([links[0].key])
+    front_focus_z = key_planes.focal_planes(model.state, (1,))[0].z_mm
+    assert model.state.elements[0].z == pytest.approx(front_focus_z)
+
+
+def test_a_front_scanner_on_F_leaves_autofocus_nothing_to_explain():
+    bench = scanner_bench(25.0)
+    assert not isinstance(
+        focusing.no_source_image_error(bench.state()), focusing.SourceOffFocusError
+    )
