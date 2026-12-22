@@ -100,27 +100,6 @@ entry to "Retired".
 - **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
   (`test_cylinders.py` checks each section's paraxial focus against real rays at 0 and 90 deg).
 
-### A toroid's ray intersection starts on the sphere of its y radius
-- **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
-  (audit of 2026-12-20).
-- **Where:** `raycrafter/core/cylinder_optiland.py`, `_SeededToroid` (module docstring, "Where a
-  ray meets the face").
-- **Problem (0.6.3):** `NewtonRaphsonGeometry._solve_distance_primal` seeds Newton's method with
-  the ray's meeting point on the sphere of `geometry.radius` (`StandardGeometry.distance`). A ray
-  further than `|radius|` from the axis misses that sphere, the seed is NaN, and the ray is lost,
-  though a cylinder (flat in x) is defined there for `|y| < |radius|`. A 30 mm beam on LJ1075L1-A
-  (R = 12.86 mm, 22 x 20 mm) at turn 0: 59.8 % through instead of 62.2 %.
-- **Workaround:** rays whose distance is NaN are traced again with `radius` set to infinity for
-  the call (the seed is the vertex plane), then `radius` is put back (the paraxial trace reads it).
-- **Upstream status:** fixed on `master`, not released: a ray that misses the base conic is
-  seeded on the vertex plane (`NewtonRaphsonGeometry._solve_distance_primal`, `no_seed`), from
-  [#935](https://github.com/optiland/optiland/pull/935) (merged 2026-10-13). Checked 2026-12-20
-  with a ray at (11, 8) mm on a cylinder of radius_y 12.86 mm: NaN on 0.6.3, the right
-  distance on `master` 275821c. No report needed.
-- **Remove when:** a release contains #935: then
-  `test_cylinder_catalogue.py::test_a_steep_rectangular_cylinder_passes_light_at_its_corners`
-  passes without `_SeededToroid` (give the face the plain toroid).
-
 ### The paraxial trace ignores a surface's interaction model (black boxes)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
   RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
@@ -328,24 +307,6 @@ entry to "Retired".
   (`tests/test_unit/test_overlapping_surfaces.py`) then fails.
 
 
-### Zemax TOROIDAL radius of rotation read and written wrongly
-- **Temporary:** remove this patch once the upstream fix is released.
-- **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
-- **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
-  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), by `save_zmx` for a
-  cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365), and by `load_zmx` for them
-  (`take_out_lens_toroids`, RayCrafter#403: each read as a surface of revolution of its curve,
-  then marked a cylinder).
-- **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
-  the reader takes the radius from the wrong parameter.
-- **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
-  (merged 2026-11-20), **not yet released**.
-- **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
-  (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
-  Optiland's `ToroidalGeometry` (image and lens faces), and check with the toroid tests there
-  and the cylinder round trips (`tests/test_unit/test_cylinder_files.py`).
-
-
 ## Waiting for a release
 
 Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits for).
@@ -447,6 +408,46 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 
 
 ## Retired
+
+### A toroid's ray intersection starts on the sphere of its y radius
+- **Retired 2026-12-22**, Optiland 0.7.0: a ray that misses the seed sphere is seeded on the vertex plane (#935). `_SeededToroid` is deleted; `test_a_steep_rectangular_cylinder_passes_light_at_its_corners` passes with Optiland's toroid.
+- **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
+  (audit of 2026-12-20).
+- **Where:** `raycrafter/core/cylinder_optiland.py`, `_SeededToroid` (module docstring, "Where a
+  ray meets the face").
+- **Problem (0.6.3):** `NewtonRaphsonGeometry._solve_distance_primal` seeds Newton's method with
+  the ray's meeting point on the sphere of `geometry.radius` (`StandardGeometry.distance`). A ray
+  further than `|radius|` from the axis misses that sphere, the seed is NaN, and the ray is lost,
+  though a cylinder (flat in x) is defined there for `|y| < |radius|`. A 30 mm beam on LJ1075L1-A
+  (R = 12.86 mm, 22 x 20 mm) at turn 0: 59.8 % through instead of 62.2 %.
+- **Workaround:** rays whose distance is NaN are traced again with `radius` set to infinity for
+  the call (the seed is the vertex plane), then `radius` is put back (the paraxial trace reads it).
+- **Upstream status:** fixed on `master`, not released: a ray that misses the base conic is
+  seeded on the vertex plane (`NewtonRaphsonGeometry._solve_distance_primal`, `no_seed`), from
+  [#935](https://github.com/optiland/optiland/pull/935) (merged 2026-10-13). Checked 2026-12-20
+  with a ray at (11, 8) mm on a cylinder of radius_y 12.86 mm: NaN on 0.6.3, the right
+  distance on `master` 275821c. No report needed.
+- **Remove when:** a release contains #935: then
+  `test_cylinder_catalogue.py::test_a_steep_rectangular_cylinder_passes_light_at_its_corners`
+  passes without `_SeededToroid` (give the face the plain toroid).
+
+### Zemax TOROIDAL radius of rotation read and written wrongly
+- **Retired 2026-12-22**, Optiland 0.7.0: the writer writes the radius of rotation as `PARM 1` and the reader reads it (checked: a toroid of radii -50 and -80 mm round trip). `zmx_toroid` stays as RayCrafter's own reading and writing of toroids (a cylinder turned by 90 degrees, cylinders read as RayCrafter's lens surfaces); only the "still needs" test is deleted.
+- **Temporary:** remove this patch once the upstream fix is released.
+- **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
+- **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
+  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), by `save_zmx` for a
+  cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365), and by `load_zmx` for them
+  (`take_out_lens_toroids`, RayCrafter#403: each read as a surface of revolution of its curve,
+  then marked a cylinder).
+- **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
+  the reader takes the radius from the wrong parameter.
+- **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
+  (merged 2026-11-20), **not yet released**.
+- **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
+  (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
+  Optiland's `ToroidalGeometry` (image and lens faces), and check with the toroid tests there
+  and the cylinder round trips (`tests/test_unit/test_cylinder_files.py`).
 
 ### Zemax writer leaves out small aspheric coefficients
 - **Retired 2026-12-22**, Optiland 0.7.0: the writer writes every non-zero `PARM` to 17 digits; `write_aspheric_coefficients` is deleted (`test_an_exported_asphere_loads_back_as_the_same_lens` checks every term, to 1e-15).

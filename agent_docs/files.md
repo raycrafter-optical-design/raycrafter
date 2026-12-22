@@ -260,7 +260,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   first galvo (fields) and scanners together: refused (`check_not_with_galvo`). Export tells a fold's
   mirror from a curved one by its curvature (0), not by the break before it. Tests: `test_zmx_scanner` (Optiland's native trace of each configuration against the scanned
   fields, 1e-13 mm; round trips).
-- `c.zmx_toroid`: toroidal surfaces in ZMX text, both ways (OL workaround, `optiland_fix.md`):
+- `c.zmx_toroid`: toroidal surfaces in ZMX text, both ways (RC's own; was an OL 0.6.3 workaround):
   the IMG (`take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote); a
   cylindrical lens surface's `TOROIDAL` lines (`LensToroid`, `write_lens_toroids`, #365), and on
   import every toroidal lens surface made a `STANDARD`/`EVENASPH` of its curve before OL reads
