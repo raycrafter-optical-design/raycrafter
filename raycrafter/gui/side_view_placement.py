@@ -1,0 +1,207 @@
+"""Placing a new element in the side view (``raycrafter.gui.side_view``): the ghost that follows
+the pointer along the axis until a click places it, for ``SideView`` to inherit.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PyQt6.QtCore import QPointF, Qt, QTimer
+from PyQt6.QtGui import QCursor
+
+from raycrafter.core.gaps import (
+    MIN_IMAGE_GAP_MM,
+)
+from raycrafter.core.state import (
+    AnyElement,
+    Instrument,
+)
+from raycrafter.gui.lens_shapes import (
+    Placement,
+    shape_for,
+)
+
+GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
+
+
+# The attributes and methods this mixin uses are SideView's: to the type checker its base is
+# ``Any``, so that it takes them on trust.
+_SideViewPart: Any = object
+
+
+class SideViewPlacement(_SideViewPart):
+    """Placing new elements with a ghost that follows the pointer."""
+
+    placement: Placement | None  # set by ``SideView.__init__``, as are the others
+
+    def start_placement(
+        self,
+        new_lenses: list[AnyElement],
+        assembly_name: str | None = None,
+        instrument: Instrument | None = None,
+    ) -> None:
+        """Let the user put new lenses on the axis: their ghost follows the pointer.
+
+        ``new_lenses`` is one lens, or the lenses of a user part (``assembly_name`` is then
+        the part's name), which are placed together as one assembly: a live instrument if
+        ``instrument``, the part's recipe, is given (#398). They are not in the
+        model until the user clicks. Lenses on the bench cannot be dragged meanwhile, so a
+        click near one places the new lenses rather than moving it.
+        """
+        self.cancel_placement()  # in case a previous placement is still going on
+        self.close_gap_editor()
+        placement = Placement(
+            elements=new_lenses, assembly_name=assembly_name, instrument=instrument
+        )
+        for element in new_lenses:
+            ghost = shape_for(self.getPlotItem(), element)
+            ghost.set_z_value(GHOST_Z_VALUE)
+            placement.ghosts.append(ghost)
+        placement.set_visible(False)  # shown once the pointer is over the plot
+        self.placement = placement
+        # Before the ghost is seen, so that nothing changes size when it is put down.
+        self.fit_to_design()
+        assert self.guide is not None  # made with the plot
+        self.guide.start_placement(new_lenses)
+        self.restyle_ray_curves()  # quickly: the ghost repaints them as it moves
+
+        for graphics in self.element_graphics:
+            graphics.set_movable(False)
+        self.set_hovered_element(None)
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+
+        # If the pointer is already over the plot, show the ghost there straight away.
+        pointer_in_view = self.viewport().mapFromGlobal(QCursor.pos())
+        if self.viewport().rect().contains(pointer_in_view):
+            self.move_ghost(self.placement, self.mapToScene(pointer_in_view))
+
+    def move_ghost(self, placement: Placement, scene_position: QPointF) -> None:
+        """Centre the ghost on the pointer's z, snapped into the nearest gap it fits in.
+
+        The ghost is hidden while the pointer is outside the plotting area (e.g. over an
+        axis). Where the lenses fit nowhere, the ghost is drawn red under the pointer.
+        """
+        view_box = self.getPlotItem().vb
+        if not view_box.sceneBoundingRect().contains(scene_position):
+            placement.set_visible(False)
+            assert self.guide is not None  # made with the plot
+            self.guide.hide_own_planes()
+            self.place_name_tag()
+            return
+
+        pointer_z = view_box.mapSceneToView(scene_position).x()
+        assert self.guide is not None  # made with the plot
+        requested_front_z = self.guide.snapped(pointer_z - placement.length_mm / 2.0)
+        free_front_z = self.model.free_front_z(
+            placement.elements,
+            requested_front_z,
+            max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
+        )
+        placement.fits = free_front_z is not None
+        placement.move_to(requested_front_z if free_front_z is None else free_front_z)
+        self.guide.arrived(requested_front_z, placement.elements[0].z)
+
+        placement.draw()
+        placement.set_visible(True)
+        self.place_name_tag()
+
+    def on_scene_clicked(self, event) -> None:
+        """A left click types a gap or selects a lens; while placing, it puts the new lenses
+        where their ghost is."""
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if self.detector.placing:
+            if self.detector.place_at(event.scenePos()):
+                self.detector.end_placement()
+                self.detector.update()
+                self.changed.emit()
+                self.detector_placed.emit()
+            return
+        placement = self.placement
+        if placement is None:
+            gap = self.gap_dimensions.gap_at(event.scenePos())
+            if gap is not None:
+                # Open the box once the mouse release has been handled: on Linux, focus
+                # moving at the end of the release otherwise reached the new box as a
+                # focus-out, which accepts and closes it at once.
+                QTimer.singleShot(0, lambda: self.open_gap_editor(gap))
+                return
+            view_point = self.getPlotItem().vb.mapSceneToView(event.scenePos())
+            if self.media.picking_medium is not None:  # the Immersion tool
+                self.media.fill_at(view_point)
+                return
+            on_detector = self.detector.is_at(view_point)
+            if not on_detector:
+                self.detector.set_selected(False)
+            element_index = None if on_detector else self.element_index_at(view_point)
+            on_image = (
+                not on_detector
+                and element_index is None
+                and self.image_surface.is_at(event.scenePos())
+            )
+            if not on_image:
+                self.image_surface.set_selected(False)
+            self.set_selected_element(element_index)
+            # A click in a filled gap selects its medium; anything else clears that.
+            elsewhere = element_index is None and not on_detector and not on_image
+            self.media.select_at(view_point if elsewhere else None)
+            if on_detector:
+                self.detector.set_selected(True)
+            if on_image:
+                self.image_surface.set_selected(True)
+            return
+        self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
+        if not (placement.fits and placement.is_visible()):
+            return
+        try:
+            if placement.instrument is None:
+                self.model.insert_elements(
+                    placement.elements,
+                    max_image_z=self.image_max_z(),
+                    assembly_name=placement.assembly_name,
+                )
+            else:
+                self.model.insert_instrument(
+                    placement.instrument,
+                    placement.elements,
+                    max_image_z=self.image_max_z(),
+                    assembly_name=placement.assembly_name,
+                )
+        except ValueError as error:  # e.g. a black box with no data for a beam (#268)
+            self.message_requested.emit(str(error))
+            return  # the ghost stays, so the user can change the beam or Escape
+        self._end_placement(placement)
+        self.last_placed_elements = placement.elements
+        self.rebuild_element_graphics()
+        self.changed.emit()
+        self.placement_finished.emit(True)
+
+    def update_ghost_elements(self, new_lenses: list[AnyElement]) -> None:
+        """Swap the lenses being placed for ones of the same kind (e.g. a new focal length)."""
+        if self.placement is None:
+            return
+        self.placement.elements = new_lenses
+        self.placement.draw()
+        self.place_name_tag()
+
+    def cancel_placement(self) -> None:
+        """Stop placing a lens without adding it (Escape or right click)."""
+        if self.detector.placing:
+            self.detector.end_placement()
+            self.placement_finished.emit(False)
+        elif self.placement is not None:
+            self._end_placement(self.placement)
+            self.placement_finished.emit(False)
+
+    def _end_placement(self, placement: Placement) -> None:
+        """Remove the ghost and make the lenses on the bench draggable again."""
+        placement.remove()
+        self.placement = None
+        self.fit_to_design()
+        assert self.guide is not None  # made with the plot
+        self.guide.stop()
+        self.restyle_ray_curves()
+        for graphics in self.element_graphics:
+            graphics.set_movable(True)
+        self.viewport().unsetCursor()
+        self.name_tag.hide()

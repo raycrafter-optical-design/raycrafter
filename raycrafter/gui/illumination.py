@@ -5,7 +5,8 @@ from __future__ import annotations
 from PyQt6.QtGui import QFontMetrics
 from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT, FieldEditor
+from raycrafter.gui.field_controls import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.field_editor import FieldEditor
 
 # The button's word for each kind of light (the "Light" switch's data).
 SOURCE_NAMES = {False: "Field", True: "Object", GUIDE_LIGHT: "Fibre", PHANTOM_LIGHT: "Phantom"}

@@ -267,7 +267,7 @@ def test_selecting_an_objective_does_not_open_the_aberrations_and_its_menu_is_sh
 def test_the_hover_text_names_the_provenance_with_option_held(application, monkeypatch):
     window = new_window(application)
     index = place_objective(window)
-    monkeypatch.setattr("raycrafter.gui.side_view.option_key_held", lambda: True)
+    monkeypatch.setattr("raycrafter.gui.side_view_hover.option_key_held", lambda: True)
     window.side_view.hovered_index = index
     window.side_view._place_hover_tag()
     assert "datasheet-only" in window.side_view.name_tag.textItem.toPlainText()

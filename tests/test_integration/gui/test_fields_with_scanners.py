@@ -5,7 +5,7 @@ import pytest
 
 from raycrafter.core import scanners
 from raycrafter.core.model import OpticalModel
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.field_controls import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 

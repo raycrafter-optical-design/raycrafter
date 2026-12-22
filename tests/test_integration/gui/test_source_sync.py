@@ -3,7 +3,7 @@
 import pytest
 from PyQt6.QtGui import QColor
 
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT, colour_swatch
+from raycrafter.gui.field_controls import GUIDE_LIGHT, PHANTOM_LIGHT, colour_swatch
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import style_sheet
 from tests.act508 import act508_model

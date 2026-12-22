@@ -43,5 +43,5 @@ def test_help_menu_has_the_entry_on_windows_only(application, monkeypatch):
         return [action.text() for action in window.help_menu.actions()]
 
     assert "Create desktop and Start menu shortcuts" not in titles(MainWindow())
-    monkeypatch.setattr("raycrafter.gui.main_window.sys.platform", "win32")
+    monkeypatch.setattr("raycrafter.gui.window_layout.sys.platform", "win32")
     assert "Create desktop and Start menu shortcuts" in titles(MainWindow())

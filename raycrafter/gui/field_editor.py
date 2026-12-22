@@ -46,19 +46,12 @@ Every change is applied to the model at once. While a slider, sketch handle or t
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import (
-    QBrush,
     QColor,
-    QConicalGradient,
-    QIcon,
-    QPainter,
-    QPixmap,
-    QStandardItemModel,
 )
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -71,7 +64,6 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
     QListWidget,
-    QListWidgetItem,
     QMenu,
     QPushButton,
     QSizePolicy,
@@ -82,330 +74,65 @@ from PyQt6.QtWidgets import (
     QWidgetAction,
 )
 
-from raycrafter.core import scanner_parts, scanners
-from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import (
-    AUTOMATIC,
-    available_rules,
     field_colours,
-    wavelength_colours,
 )
-from raycrafter.core.light_guide import DIAMETER_RANGE_MM, cone_half_angle_deg
-from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.state import (
     MAX_RAYS_PER_FIELD,
     MIN_RAYS_PER_FIELD,
-    AnyField,
-    BeamField,
     BeamProfile,
-    ColourRule,
-    GuideRays,
     LightGuide,
-    ObjectPoint,
-    OpticalState,
 )
-from raycrafter.core.stop import STOP_FILL_RANGE, stop_index
-from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, SLIM_PROPERTY
+from raycrafter.core.stop import STOP_FILL_RANGE
+from raycrafter.gui.bar_controls import SLIM_PROPERTY
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.fibre_sketch import FibreSketch
+from raycrafter.gui.field_controls import (
+    COLOUR_RULE_BOX_WIDTH_PX,
+    COMBO_HEIGHT_PX,
+    FIBRE_DRAWING_HEIGHT_PX,
+    FIBRE_DRAWING_MARGINS_PX,
+    FILL_BOX_WIDTH_PX,
+    GUIDE_LIGHT,
+    GUIDE_PREFIX,
+    GUIDE_RAYS,
+    GUIDE_RAYS_TIP,
+    LIGHT_BOX_WIDTH_PX,
+    LIGHT_KINDS,
+    OBJECT_ROW_SPACING_PX,
+    PAIR_GAP_PX,
+    PAIRED_ROW_LABELS,
+    PAIRED_ROWS,
+    PHANTOM_LIGHT,
+    PROFILE_BOX_WIDTH_PX,
+    PROFILES,
+    RAYS_BOX_WIDTH_PX,
+    ROW_SPACING_PX,
+    SPIN_BOX_HEIGHT_PX,
+    STRIP_BUTTON_SIZE_PX,
+    STRIP_BUTTON_STYLE,
+    STYLED_BOX_EXTRA_PX,
+    VALUE_CONTROLS,
+    VIGNETTING_TIP,
+    WAVELENGTH_CONTROL,
+    WHEEL_BUTTON_SIZE_PX,
+    colour_wheel_icon,
+)
+from raycrafter.gui.field_editor_display import FieldEditorDisplay
 from raycrafter.gui.field_sketch import FieldSketch
 from raycrafter.gui.field_table import (
     BEAM_HEADINGS,
     COLUMN_EDGES,
-    GUIDE_HEADINGS,
-    OBJECT_POINT_HEADINGS,
-    TABLE_ATTRIBUTES,
     TABLE_ROWS,
     FieldTable,
 )
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.phantom_editor import PhantomEditor
-from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
+from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import section_label
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
-
-SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
-COLOUR_RULE_BOX_WIDTH_PX = 206
-VALUE_BOX_WIDTH_PX = 82
-RAYS_BOX_WIDTH_PX = 70
-# Every drop-down and number box here is as slim as the context bar's: the panel must fit a
-# 13-inch screen with no box cut off (tests/test_integration/gui/test_field_editor_fit.py)
-COMBO_HEIGHT_PX = BOX_HEIGHT_PX
-SPIN_BOX_HEIGHT_PX = BOX_HEIGHT_PX
-ROW_SPACING_PX = 4  # between the rows of values, and of settings
-# Object points have fewer settings: their rows are spread out a little more.
-OBJECT_ROW_SPACING_PX = 10
-# Values that share a row: (the row, the label just before the value's box), in order.
-PAIRED_ROWS = {
-    "offset_x_mm": ("offset", "x"),
-    "offset_mm": ("offset", "y"),
-    "guide_diameter_mm": ("guide", "Core ⌀ (mm)"),
-    "guide_numerical_aperture": ("guide", "NA"),
-}
-# The form's label for each shared row (none: the row's own labels say it all).
-PAIRED_ROW_LABELS = {"offset": "Offset (mm)", "guide": ""}
-PAIR_GAP_PX = 16  # between one value's box and the next value's label
-# Around the fibre's drawing: a little above, and a gap below it before the settings.
-FIBRE_DRAWING_MARGINS_PX = (0, 4, 0, 12)
-FIBRE_DRAWING_HEIGHT_PX = 110
-# Reserve room for the six beam values alongside the sketch.
-# Of a styled number box (``_size_box``), the width besides its text: the arrows' 18 px of
-# padding, the border and a little room
-STYLED_BOX_EXTRA_PX = 30
-LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
-PROFILE_BOX_WIDTH_PX = 105
-QWIDGETSIZE_MAX = 16_777_215  # Qt's "no maximum" (PyQt6 has no name for it)
-FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
-WHEEL_BUTTON_SIZE_PX = BOX_HEIGHT_PX
-STRIP_BUTTON_SIZE_PX = (18, 15)  # the small square "+" and "-" under the list
-
-VIGNETTING_TIP = (
-    "Zemax's vignetting factors for this beam, from the imported ZMX file: VDX and VDY move\n"
-    "the window of the pupil its rays are taken from, VCX and VCY narrow it, VAN turns it.\n"
-    "RayCrafter otherwise finds the light that gets through itself, so they only matter where\n"
-    "the file's window is narrower than the apertures. They are not edited here."
-)
-# Square-cornered buttons, joined to the list like the add/remove strip under a macOS list.
-STRIP_BUTTON_STYLE = """
-QPushButton {
-    border: 1px solid palette(mid);
-    border-radius: 0px;
-    background: palette(button);
-    padding: 0px;
-}
-QPushButton:pressed { background: palette(mid); }
-QPushButton:disabled { color: palette(mid); }
-"""
-
-
-@dataclass(frozen=True)
-class ValueControl:
-    """The slider and box of one value of a field.
-
-    Attributes
-    ----------
-    attribute : str
-        The field's attribute, e.g. ``"angle_deg"``.
-    label : str
-        Shown beside the slider.
-    slider_range : (float, float)
-        The values at the slider's ends. A range centred on zero gets a slider that snaps
-        to zero.
-    box_range : (float, float)
-        What the box accepts: wider than the slider's range.
-    step : float
-        What one press of the box's arrows changes.
-    decimals : int
-        Decimal places shown and kept.
-    exponent : float
-        Of the slider's power law: above 1 gives small values more room.
-    tip : str
-        The tooltip of the row, if it needs one.
-    """
-
-    attribute: str
-    label: str
-    slider_range: tuple[float, float]
-    box_range: tuple[float, float]
-    step: float
-    decimals: int
-    exponent: float = 1.0
-    tip: str = ""
-
-    def make_slider(
-        self, slider_width_px: int | None = None, box_width_px: int | None = None
-    ) -> ScaledSlider:
-        """A new slider and box for this value; the slider fills its room unless given a
-        width."""
-        box_width_px = box_width_px or VALUE_BOX_WIDTH_PX
-        low, high = self.slider_range
-        slider: ScaledSlider
-        if low == -high:
-            slider = CentredSlider(
-                high,
-                self.box_range,
-                suffix="",
-                decimals=self.decimals,
-                slider_width_px=slider_width_px,
-                box_width_px=box_width_px,
-            )
-        else:
-            slider = ScaledSlider(
-                high,
-                self.exponent,
-                self.box_range,
-                suffix="",
-                slider_minimum=low,
-                minimum_size=low,
-                decimals=self.decimals,
-                slider_width_px=slider_width_px,
-                box_width_px=box_width_px,
-            )
-        slider.box.setSingleStep(self.step)
-        return slider
-
-
-WAVELENGTH_CONTROL = ValueControl(
-    "wavelength_nm", "Wavelength (nm)", (400.0, 1100.0), (300.0, 2000.0), 5.0, 0
-)
-BEAM_CONTROLS = [
-    ValueControl("diameter_mm", "Width (mm)", (0.1, 50.0), (0.1, 200.0), 1.0, 1, exponent=2.0),
-    ValueControl("angle_deg", "Angle (deg)", (-10.0, 10.0), (-45.0, 45.0), 0.1, 1),
-    ValueControl("vergence_dioptres", "Vergence (D)", (-5.0, 5.0), (-50.0, 50.0), 0.05, 2),
-    ValueControl("offset_mm", "Offset y (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.5, 1),
-    ValueControl("offset_x_mm", "Offset x (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.5, 1),
-    WAVELENGTH_CONTROL,
-]
-OBJECT_POINT_CONTROLS = [
-    ValueControl("height_y_mm", "Height y (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.1, 2),
-    ValueControl("height_x_mm", "Height x (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.1, 2),
-    ValueControl("numerical_aperture", "NA", (0.001, 0.8), (0.001, 0.95), 0.01, 3),
-    WAVELENGTH_CONTROL,
-]
-# A light guide's own values (#330), named "guide_" + the attribute of ``LightGuide``: its
-# points take them. Its wavelengths are set with "λ" (several, so no slider: Rob, 261209).
-GUIDE_PREFIX = "guide_"
-GUIDE_CONTROLS = [
-    ValueControl(
-        "guide_diameter_mm",
-        "Core ⌀ (mm)",
-        (0.01, 10.0),
-        DIAMETER_RANGE_MM,
-        0.05,
-        3,
-        exponent=2.0,
-    ),
-    ValueControl("guide_numerical_aperture", "NA", (0.01, 0.8), (0.001, 0.95), 0.01, 3),
-]
-# The values the aperture stop sets for a field that fills it.
-STOP_SET_ATTRIBUTES = ("diameter_mm", "offset_mm", "numerical_aperture")
-# The values the scanners set (``scanners.SCAN_SET_ATTRIBUTES``) that have a box in the form.
-SCAN_LOCKED_ATTRIBUTES = ("angle_deg", "offset_mm", "offset_x_mm")
-SCANNERS_SET_TIP = "Set by the scanners"
-BEAMS_ONLY_TIP = "Scanners need beams"
-# Every value once, in the order of the form (the wavelength is shared).
-VALUE_CONTROLS = (
-    BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS[:-1] + GUIDE_CONTROLS + [WAVELENGTH_CONTROL]
-)
-
-# The beam profile's drop-down beside it: (text, profile) per item.
-PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
-GUIDE_RAYS = [
-    ("Cones", GuideRays.POINTS),
-    ("Beams", GuideRays.DIRECTIONS),
-]
-GUIDE_RAYS_LONG_NAMES = {
-    GuideRays.POINTS: "Cones from points of the core",
-    GuideRays.DIRECTIONS: "Beams across the core",
-}
-GUIDE_RAYS_TIP = (
-    "Rays: what the light guide draws; the light delivered is the same.\n"
-    "Cones: each of three points of the core sends out its cone.\n"
-    "Beams: three beams, each from across the whole core, straight ahead and at the cone's\n"
-    "edge up and down. Their rays run parallel, so a lens focuses each beam to a point:\n"
-    "in Koehler illumination, where the field diaphragm is imaged."
-)
-
-# The "Light" switch: (text, data) per item. The data is False for beams, True for a finite
-# object, and PHANTOM_LIGHT for the tissue phantom (beta: Rob, 2026-12-08; where the beta text
-# goes is still to be decided).
-PHANTOM_LIGHT = "tissue_phantom"
-GUIDE_LIGHT = "light_guide"  # #330
-LIGHT_KINDS = [
-    ("Beams (object at infinity)", False),
-    ("Object points (finite object)", True),
-    ("Light guide (fibre end)", GUIDE_LIGHT),
-    ("Tissue phantom (beta)", PHANTOM_LIGHT),
-]
-
-
-def controls_of(light: AnyField, state: OpticalState | None = None) -> list[ValueControl]:
-    """The values that can be set for a field of this kind (in ``state``: a light guide's
-    points have the guide's values)."""
-    if state is not None and state.light_guide is not None:
-        return GUIDE_CONTROLS
-    return OBJECT_POINT_CONTROLS if isinstance(light, ObjectPoint) else BEAM_CONTROLS
-
-
-def control_value(control: ValueControl, light: AnyField, state: OpticalState) -> float:
-    """The value a control shows: the field's, or the light guide's for its own."""
-    if control.attribute.startswith(GUIDE_PREFIX):
-        assert state.light_guide is not None
-        return getattr(state.light_guide, control.attribute.removeprefix(GUIDE_PREFIX))
-    return getattr(light, control.attribute)
-
-
-def automatic_colour_text(state: OpticalState) -> str:
-    """What "Colour by" calls the automatic choice: "Automatic (by angle)" while it is on, with
-    the rule it has in force (#284), and "Automatic" while it is off."""
-    if not state.colour_rule_automatic:
-        return "Automatic"
-    rule = colour_rule_text(state.colour_rule, state.has_finite_object)
-    return f"Automatic (by {rule.lower()})"
-
-
-def colour_rule_text(rule: ColourRule, finite_object: bool) -> str:
-    """What "Colour by" calls a rule."""
-    texts = {
-        ColourRule.WAVELENGTH: "Wavelength",
-        ColourRule.ANGLE: "Position" if finite_object else "Angle",
-        ColourRule.OFFSET: "Offset",
-        ColourRule.CUSTOM: "My choice",
-    }
-    return texts[rule]
-
-
-def colour_wheel_icon(size_px: int = 64) -> QIcon:
-    """A colour wheel."""
-    pixmap = QPixmap(size_px, size_px)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    wheel = QConicalGradient(QPointF(size_px / 2, size_px / 2), 0)
-    for step in range(7):
-        wheel.setColorAt(step / 6, QColor.fromHsv(int(step / 6 * 359) % 360, 255, 255))
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QBrush(wheel))
-    margin = size_px * 0.06
-    painter.drawEllipse(QRectF(margin, margin, size_px - 2 * margin, size_px - 2 * margin))
-    painter.end()
-    return QIcon(pixmap)
-
-
-def colour_swatch(colour: str) -> QIcon:
-    """A small filled square of the given colour, for the field list."""
-    pixmap = QPixmap(SWATCH_SIZE_PX, SWATCH_SIZE_PX)
-    pixmap.fill(QColor(colour))
-    return QIcon(pixmap)
-
-
-def show_slider_value(
-    slider: ScaledSlider, control: ValueControl, value: float, cap: float | None = None
-) -> None:
-    """Show a value without it counting as an edit, widening the box's range to hold it.
-
-    ``cap`` (the beam width, with catalogue scanners: ``scanner_parts.rated_beam_mm``) ends the
-    slider and the box's range there, so that the slider's travel is useful; a value beyond it
-    (a script's) is still shown, and the box then takes it. None: the control's usual range.
-    """
-    minimum, maximum = control.box_range
-    slider_maximum = control.slider_range[1]
-    if cap is not None and cap > minimum:
-        maximum, slider_maximum = cap, min(slider_maximum, cap)
-    slider.slider_maximum = slider_maximum
-    slider.box.blockSignals(True)
-    slider.box.setRange(min(minimum, value), max(maximum, value))
-    slider.box.blockSignals(False)
-    slider.set_value(value)
-
-
-def width_cap(attribute: str, state: OpticalState) -> float | None:
-    """The cap on a beam's width box and slider (``show_slider_value``): the width the
-    catalogue scanners are rated for; None for any other value, or without such scanners."""
-    return scanner_parts.rated_beam_mm(state) if attribute == "diameter_mm" else None
 
 
 def _size_box(box: QSpinBox | QDoubleSpinBox) -> None:
@@ -451,7 +178,7 @@ def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
     box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
 
-class FieldEditor(QWidget):
+class FieldEditor(FieldEditorDisplay, QWidget):
     """The current field's values, the list of fields, and the colour and ray settings.
 
     Parameters
@@ -469,11 +196,14 @@ class FieldEditor(QWidget):
         A slider or the hue strip was released.
     refused(str)
         A change was refused; the argument says why, in words for the user.
+    light_shown
+        The "Light" switch was shown on the design's kind of light (``show_light_kind``).
     """
 
     fields_changed = pyqtSignal(object)
     drag_finished = pyqtSignal()
     refused = pyqtSignal(str)
+    light_shown = pyqtSignal()
 
     def __init__(self, model: OpticalModel) -> None:
         super().__init__()
@@ -936,257 +666,7 @@ class FieldEditor(QWidget):
         column.addLayout(grid)
         return column
 
-    # ------------------------------------------------------------------ showing the fields
-
-    def refresh(self) -> None:
-        """Rebuild the list from the model, select the model's selected field, fill the form."""
-        state = self.model.state
-        self.field_list.blockSignals(True)
-        self.field_list.clear()
-        for index in range(len(state.fields)):
-            self.field_list.add_row(_list_name(state, index))
-        self.field_list.setCurrentRow(state.selected_field_index)
-        self.field_list.blockSignals(False)
-
-        self.colour_rule_box.blockSignals(True)
-        self.colour_rule_box.clear()
-        self.colour_rule_box.addItem(automatic_colour_text(state), AUTOMATIC)
-        for rule in available_rules(state):
-            self.colour_rule_box.addItem(colour_rule_text(rule, state.has_finite_object), rule)
-        self.colour_rule_box.blockSignals(False)
-
-        self.show_ray_count()
-        self.update_remove_button()
-        self.fill_form(state.selected_field)
-
-    def fill_form(self, light: AnyField) -> None:
-        """Show a field's kind, values and colour, without these updates counting as edits.
-
-        Only the rows for the field's kind are shown. A field loaded from a file or set by a
-        script may lie outside a box's usual range. Qt would silently clamp it, so the box
-        would show a value the model does not have; instead the box's range is widened to
-        include it.
-        """
-        state = self.model.state
-        self.show_light_kind(isinstance(light, ObjectPoint))
-        shown = controls_of(light, state)
-        shown_attributes = {control.attribute for control in shown}
-        for attribute, slider in self.value_sliders.items():
-            # The table's values are typed in the table (#454): their boxes stay, hidden, for
-            # their limits and for the context bar's and the end view's edits.
-            in_table = attribute in TABLE_ATTRIBUTES and state.light_guide is None
-            if attribute not in PAIRED_ROWS:
-                self.form.setRowVisible(slider, attribute in shown_attributes and not in_table)
-        for attribute, (row_name, _text) in PAIRED_ROWS.items():
-            self.form.setRowVisible(self.paired_rows[row_name], attribute in shown_attributes)
-        self._hide_scan_set_rows(shown_attributes)
-        for control in shown:
-            slider = self.value_sliders[control.attribute]
-            cap = width_cap(control.attribute, state)
-            show_slider_value(slider, control, control_value(control, light, state), cap)
-        self.show_colours()
-        self.show_profile()
-        self.show_field_rows()
-        self.show_guide()
-        self.fit_list_height()
-        self._arrange()
-
-    def _hide_scan_set_rows(self, shown_attributes: set[str]) -> None:
-        """With scanners (which set the angle and offset) the offset row is not shown, but it
-        keeps its room, so that nothing else moves: its row stays in the form, and what is in
-        it (the label, the "x" and "y" and the boxes) is hidden with its size kept. (A hidden row
-        widget would be dropped from the form's sizes.) Without scanners it is as ``fill_form``
-        left it."""
-        scanning = scanners.has_scanners(self.model.state)
-        # A light with no offset (a light guide, object points) has the whole row hidden: its
-        # label must not be shown again here, or it lands on top of the next row's.
-        row_shown = "offset_mm" in shown_attributes
-        row = self.paired_rows["offset"]
-        form_label = self.form.labelForField(row)
-        assert isinstance(form_label, QLabel)
-        contents = [
-            form_label,
-            *row.findChildren(QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly),
-            self.value_sliders["offset_x_mm"],
-            self.value_sliders["offset_mm"],
-        ]
-        for widget in contents:
-            policy = widget.sizePolicy()
-            policy.setRetainSizeWhenHidden(True)  # harmless while it is shown
-            widget.setSizePolicy(policy)
-            widget.setVisible(row_shown and not scanning)
-        self.form.invalidate()  # or it would keep the sizes it worked out before
-
-    def show_guide(self) -> None:
-        """With a light guide, its drawing below the ray controls, its wavelengths in place of the
-        list of fields, and no colour to pick for one field (its colours are its
-        wavelengths'); otherwise the list."""
-        state = self.model.state
-        guide = state.light_guide
-        self.list_stack.setCurrentIndex(0 if guide is None else 1)
-        if self.light_row.indexOf(self.field_actions) < 0:
-            self.light_row.addWidget(self.field_actions)
-        self.field_actions.setVisible(state.tissue_phantom is None)
-        self.list_panel.setVisible(state.tissue_phantom is None)
-        self.fibre_sketch.setVisible(guide is not None)
-        self.guide_rays_box.setVisible(guide is not None)
-        if guide is not None:
-            self.guide_rays_box.blockSignals(True)
-            self.guide_rays_box.setCurrentIndex(self.guide_rays_box.findData(guide.rays))
-            self.guide_rays_box.blockSignals(False)
-        for widget in (self.hue_strip, self.wheel_button):
-            widget.setEnabled(guide is None)
-        if guide is None:
-            return
-        wavelengths = list(wavelength_colours(state).items())
-        chosen = set(self.selected_guide_wavelengths())
-        self.guide_wavelength_list.clear()
-        for nm, colour in wavelengths:
-            item = QListWidgetItem(f"{nm:g} nm")
-            item.setSizeHint(QSize(0, max(21, self.field_list.fontMetrics().height() + 4)))
-            item.setIcon(colour_swatch(colour))
-            item.setData(Qt.ItemDataRole.UserRole, nm)
-            self.guide_wavelength_list.addItem(item)
-            item.setSelected(nm in chosen)
-        self.update_remove_button()
-        first_nm = wavelengths[0][0]
-        self.fibre_sketch.show_guide(
-            guide.diameter_mm,
-            guide.numerical_aperture,
-            cone_half_angle_deg(state, first_nm),
-            material_label(state.medium_at_source()),
-            wavelengths,
-        )
-
-    def selected_guide_wavelengths(self) -> list[float]:
-        """The wavelengths picked in the light guide's list (nm)."""
-        items = self.guide_wavelength_list.selectedItems()
-        return [item.data(Qt.ItemDataRole.UserRole) for item in items]
-
-    light_shown = pyqtSignal()
-
-    def show_light_kind(self, finite_object: bool) -> None:
-        """Show the "Light" switch on beams, object points or the design's tissue phantom, and
-        the fields' values or the phantom's controls under it, without emitting a change."""
-        phantom = self.model.state.tissue_phantom is not None
-        guide = self.model.state.light_guide is not None
-        self.light_kind_box.blockSignals(True)
-        kind = PHANTOM_LIGHT if phantom else GUIDE_LIGHT if guide else finite_object
-        self.light_kind_box.setCurrentIndex(self.light_kind_box.findData(kind))
-        self.light_kind_box.blockSignals(False)
-        self.show_light_kinds_allowed()
-        self.light_shown.emit()
-        self.values_stack.setCurrentIndex(1 if phantom else 0)
-        self.list_panel.setVisible(not phantom)
-        self.set_values_height()
-
-    def show_light_kinds_allowed(self) -> None:
-        """With scanners on the bench the light is beams only (#487): grey out the other kinds
-        in the "Light" switch, so that they cannot be chosen."""
-        scanning = scanners.has_scanners(self.model.state)
-        model = self.light_kind_box.model()
-        assert isinstance(model, QStandardItemModel)
-        for row in range(self.light_kind_box.count()):
-            item = model.item(row)
-            if item is None:
-                continue
-            allowed = not scanning or not self.light_kind_box.itemData(row)  # False: beams
-            item.setEnabled(allowed)
-            item.setToolTip("" if allowed else BEAMS_ONLY_TIP)
-
-    def set_values_height(self) -> None:
-        """Let the values take the room their layout needs (no less: a set height would squeeze
-        rows together when a font is larger), and any to spare, which the drawing takes."""
-        self.values_stack.setMinimumHeight(0)
-        self.values_stack.setMaximumHeight(QWIDGETSIZE_MAX)
-        self.values_stack.updateGeometry()
-
-    def follow_phantom(self) -> None:
-        """Once changes settle: a script or an agent may have set or cleared the phantom or
-        the light guide, so show the switch and the page as the design has them, and the
-        phantom's values."""
-        shown = self.light_kind_box.currentData()
-        state = self.model.state
-        if (shown == GUIDE_LIGHT) != (state.light_guide is not None):
-            self.refresh()  # the guide's rows, not the points'
-        elif state.light_guide is not None and not self.is_dragging():
-            self.fill_form(state.selected_field)  # a script may have changed its core or NA
-        self.show_light_kind(state.has_finite_object)
-        self.phantom_editor.refresh_if_shown()
-
-    def show_colours(self) -> None:
-        """Show the fields' colours in the list, the hue strip and "Colour by"."""
-        state = self.model.state
-        colours = field_colours(state)
-        for index, colour in enumerate(colours):
-            item = self.field_list.item(index)
-            if item is not None:
-                item.setIcon(colour_swatch(colour))
-        self.hue_strip.show_colour(colours[state.selected_field_index])
-        self.wheel_button.setIcon(colour_swatch(colours[state.selected_field_index]))
-        if state.light_guide is not None:
-            headings = GUIDE_HEADINGS
-        elif state.has_finite_object:
-            headings = OBJECT_POINT_HEADINGS
-        else:
-            headings = BEAM_HEADINGS
-        for label, heading in zip(self.column_labels, headings, strict=True):
-            # The scanners set the angle: no column to show (it keeps its room)
-            label.setText("" if heading == "Angle" and scanners.has_scanners(state) else heading)
-        self.field_list.viewport().update()
-        self.field_sketch.show_field(state.has_finite_object, colours[state.selected_field_index])
-        self.colour_rule_box.blockSignals(True)
-        automatic_row = self.colour_rule_box.findData(AUTOMATIC)
-        self.colour_rule_box.setItemText(automatic_row, automatic_colour_text(state))
-        shown = AUTOMATIC if state.colour_rule_automatic else state.colour_rule
-        self.colour_rule_box.setCurrentIndex(self.colour_rule_box.findData(shown))
-        self.colour_rule_box.blockSignals(False)
-
-    def _scan_labels_changed(self) -> bool:
-        """True if the list's names no longer show the fields' scan angles (#375)."""
-        state = self.model.state
-        return any(
-            self.field_list.item(index).text() != _list_name(state, index)
-            for index in range(len(state.fields))
-        )
-
-    def update_remove_button(self) -> None:
-        """ "-" works only when something is selected and at least one would remain: a field,
-        or with a light guide a wavelength."""
-        state = self.model.state
-        if state.light_guide is not None:
-            selected_count = len(self.guide_wavelength_list.selectedItems())
-            count = self.guide_wavelength_list.count()
-        else:
-            selected_count = len(self.field_list.selectedIndexes())
-            count = len(state.fields)
-        # Scanning mirrors part way along the path make the fields.
-        mirrored = scanners.has_scanners(state)
-        self.remove_button.setEnabled(0 < selected_count < count and not mirrored)
-
-    def is_dragging(self) -> bool:
-        """True while the mouse holds a slider, source sketch handle or hue strip."""
-        sliders = list(self.value_sliders.values())
-        return (
-            self.field_sketch.is_dragging()
-            or self.hue_strip.is_dragging()
-            or any(slider.is_dragging() for slider in sliders)
-        )
-
-    # ------------------------------------------------------------------ the beam profile
-
-    def show_profile(self) -> None:
-        """Show the beam profile; object points, which are uniform, have none to choose, unless
-        they are a light guide's."""
-        state = self.model.state
-        self.profile_box.blockSignals(True)
-        self.profile_box.setCurrentIndex(self.profile_box.findData(state.beam_profile))
-        self.profile_box.blockSignals(False)
-        self.profile_box.setVisible(not state.has_finite_object or state.light_guide is not None)
-        self.fill_box.blockSignals(True)
-        self.fill_box.setValue(state.gaussian_fill_factor)
-        self.fill_box.blockSignals(False)
-        self.fill_group.setVisible(is_gaussian(state))
+    # ------------------------------------------------------------------ user actions
 
     def on_profile_changed(self, _index: int) -> None:
         """Another beam profile was chosen."""
@@ -1198,104 +678,6 @@ class FieldEditor(QWidget):
         """Another fill factor was typed or stepped to."""
         self.model.set_gaussian_fill_factor(value)
         self.fields_changed.emit(None)
-
-    # ------------------------------------------------------------------ what sets the values
-
-    def show_field_rows(self) -> None:
-        """Show the list, the buttons and the values that the scanners set, greyed out. Cheap
-        enough for every redraw."""
-        state = self.model.state
-        if self.field_list.count() != len(state.fields) or self._scan_labels_changed():
-            self.refresh()  # the scan made or removed beams, or turned them
-            return
-        if self.field_list.currentRow() != state.selected_field_index:
-            self.field_list.blockSignals(True)
-            self.field_list.setCurrentRow(state.selected_field_index)
-            self.field_list.blockSignals(False)
-        self.show_scan_set_values()
-        self.show_round_across_beam()
-        self.show_tilt_in_x()
-        self.show_vignetting()
-        self.add_button.setEnabled(not scanners.has_scanners(state))
-        guide = state.light_guide is not None
-        self.add_button.setToolTip(
-            "Add a wavelength" if guide else "Add a field: a copy of the selected one"
-        )
-        self.remove_button.setToolTip(
-            "Remove the selected wavelengths" if guide else "Remove the selected fields"
-        )
-        # One wavelength while scanning: it is changed in the table, not chosen as a list
-        self.wavelengths_button.setEnabled(not scanners.has_scanners(state))
-        self.wavelengths_button.setToolTip(
-            "One wavelength while scanning"
-            if scanners.has_scanners(state)
-            else "Choose wavelengths"
-        )
-        self.update_remove_button()
-        self._arrange()
-
-    def show_scan_set_values(self) -> None:
-        """Grey out the beam's angle and offsets while the scanners set them (#487); the boxes
-        keep their room."""
-        state = self.model.state
-        locked = [
-            attribute for attribute in self.value_sliders if scanners.sets_value(state, attribute)
-        ]
-        for attribute in SCAN_LOCKED_ATTRIBUTES:
-            slider = self.value_sliders[attribute]
-            if attribute in locked:
-                slider.setEnabled(False)
-                slider.setToolTip(SCANNERS_SET_TIP)
-                self._scan_locked.add(attribute)
-            elif attribute in self._scan_locked:
-                # Enabled again; the stop's code greys the offset in y out if it sets it.
-                self._scan_locked.discard(attribute)
-                slider.setEnabled(True)
-                slider.setToolTip("")
-
-    def show_tilt_in_x(self) -> None:
-        """Say so when the selected beam leans to the side (x); the angle slider is for y. Its
-        offset in x has a row of its own."""
-        light = self.model.state.selected_field
-        leans = isinstance(light, BeamField) and light.angle_x_deg != 0.0
-        if isinstance(light, BeamField) and leans:
-            self.tilt_x_label.setText(f"Also in x: angle {light.angle_x_deg:+.3f}°")
-        self.form.setRowVisible(self.tilt_x_label, leans)
-
-    def show_vignetting(self) -> None:
-        """Show the selected beam's vignetting factors, if it has any: read only (#222)."""
-        light = self.model.state.selected_field
-        factors = light.vignetting if isinstance(light, BeamField) else None
-        shown = factors is not None and not factors.is_default
-        if factors is not None and shown:
-            self.vignetting_label.setText(
-                "Vignetting factors (from the file): "
-                f"VDX {factors.decenter_x:+.4g}, VDY {factors.decenter_y:+.4g}, "
-                f"VCX {factors.compress_x:.4g}, VCY {factors.compress_y:.4g}, "
-                f"VAN {factors.angle_deg:.4g}°"
-            )
-        self.form.setRowVisible(self.vignetting_label, shown)
-
-    def show_round_across_beam(self) -> None:
-        """Show the "Round across the beam" box for the selected beam: only beams have it, and
-        not while the fields fill the stop, which sets the beams. While
-        they fill the stop, show the fraction of it they fill instead."""
-        state = self.model.state
-        light = state.selected_field
-        # Another row takes its place while the stop sets the beams.
-        filling = state.fields_fill_stop
-        self.fill_fraction_row.setVisible(filling)
-        self.fill_fraction_box.blockSignals(True)
-        self.fill_fraction_box.setValue(round(state.stop_fill_fraction * 100))
-        self.fill_fraction_box.blockSignals(False)
-        shown = isinstance(light, BeamField) and not filling
-        self.round_box.setVisible(shown)
-        if not isinstance(light, BeamField) or not shown:
-            return
-        self.round_box.setToolTip("Width measured at right angles to the tilted beam")
-        self.round_box.blockSignals(True)
-        self.round_box.setChecked(light.round_across_beam)
-        self.round_box.blockSignals(False)
 
     def set_stop_fill_fraction(self, percent: int) -> None:
         """The "Fill ... % of the stop" box was changed."""
@@ -1309,49 +691,10 @@ class FieldEditor(QWidget):
         )
         self.fields_changed.emit(("round across beam",))
 
-    # ------------------------------------------------------------------ the stop
-
-    def show_stop(self, values: StopSetValues | None) -> None:
-        """Show whether the fields can fill a stop and do, and, for the selected field, what
-        the stop sets: those sliders are greyed out and show the calculated values.
-
-        ``values`` is None when the stop sets nothing for the selected field (the setting is
-        off, there is no stop, or the field cannot fill it). Cheap enough for every redraw.
-        """
-        self.show_profile()
-        state = self.model.state
-        has_stop = stop_index(state) is not None
-        self.fill_stop_box.setEnabled(has_stop)
-        if has_stop:
-            tip = "Aim every field's rays so that they fill the aperture stop"
-        else:
-            tip = "Choose an aperture stop first: right-click a lens or aperture"
-        self.fill_stop_box.setToolTip(tip)
-        self.fill_stop_box.blockSignals(True)
-        self.fill_stop_box.setChecked(state.fields_fill_stop)
-        self.fill_stop_box.blockSignals(False)
-
-        light = state.selected_field
-        for control in controls_of(light):
-            if control.attribute not in STOP_SET_ATTRIBUTES:
-                continue
-            slider = self.value_sliders[control.attribute]
-            calculated = None if values is None else getattr(values, control.attribute)
-            if calculated is not None:
-                show_slider_value(slider, control, calculated)
-                slider.setEnabled(False)
-            elif not slider.isEnabled():
-                show_slider_value(slider, control, getattr(light, control.attribute))
-                slider.setEnabled(True)
-        self.show_field_rows()
-        self.field_sketch.update()
-
     def set_fields_fill_stop(self, fill: bool) -> None:
         """The box was ticked or cleared."""
         self.model.set_fields_fill_stop(fill)
         self.fields_changed.emit(None)
-
-    # ------------------------------------------------------------------ user actions
 
     def on_current_row_changed(self, row: int) -> None:
         """Another field was picked in the list: it becomes the selected field."""
@@ -1526,15 +869,6 @@ class FieldEditor(QWidget):
         # A run of steps of one value is one step to undo.
         self.fields_changed.emit(("light guide", attribute))
 
-    def show_ray_count(self) -> None:
-        """Show the design's ray count, or, while the window draws a set number of rays in its
-        place ("Colour by height", #360), that number, greyed."""
-        drawn = self.drawn_ray_count
-        self.rays_box.blockSignals(True)
-        self.rays_box.setValue(self.model.state.rays_per_field if drawn is None else drawn)
-        self.rays_box.blockSignals(False)
-        self.rays_box.setEnabled(drawn is None)
-
     def set_drawn_ray_count(self, ray_count: int | None) -> None:
         """The window draws ``ray_count`` rays per field in place of the design's (None: the
         design's again); the design is not changed."""
@@ -1561,10 +895,3 @@ class FieldEditor(QWidget):
         self.model.set_field_colour(self.model.state.selected_field_index, colour)
         self.show_colours()
         self.fields_changed.emit(None)
-
-
-def _list_name(state: OpticalState, index: int) -> str:
-    """A field's name in the list; with scanning mirrors part way along the path (#375) a
-    field is a scan position, and its angles follow the name."""
-    scan = scanners.scan_label(state, state.fields[index])
-    return f"{field_name(index)}  {scan}" if scan else field_name(index)

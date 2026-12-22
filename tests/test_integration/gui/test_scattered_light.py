@@ -5,7 +5,7 @@ import time
 import numpy as np
 
 from raycrafter.core import scattered_collection
-from raycrafter.gui.field_editor import PHANTOM_LIGHT
+from raycrafter.gui.field_controls import PHANTOM_LIGHT
 from tests.test_integration.gui.test_tissue_phantom import choose_light, phantom_window, settle
 
 

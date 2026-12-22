@@ -7,7 +7,7 @@ import copy
 from PyQt6.QtWidgets import QInputDialog
 
 from raycrafter.core.state import BeamProfile, LightGuide
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.field_controls import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.test_integration.gui.test_fields import editor_of_a_new_window

@@ -53,7 +53,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
-from raycrafter.gui.field_editor import colour_swatch
+from raycrafter.gui.field_controls import colour_swatch
 from raycrafter.gui.style import section_label, serif_family
 from raycrafter.gui.tool_icons import delete_icon
 from raycrafter.lenscatalog import whitebox

@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import QFileDialog
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_to_dict
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.field_controls import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report.html_report import build_report_from_data

@@ -37,7 +37,7 @@ from raycrafter.gui.bar_controls import (
     number_box,
     page_row,
 )
-from raycrafter.gui.field_editor import (
+from raycrafter.gui.field_controls import (
     BEAM_CONTROLS,
     GUIDE_CONTROLS,
     GUIDE_PREFIX,

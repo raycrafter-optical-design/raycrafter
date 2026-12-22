@@ -348,14 +348,10 @@ pivots get a virtual stop (#433, below).
 N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.
 N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
 
-### 261219 Files over the size limit before the merge into main (pre-merge review)
-D: five files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.
-N: `g.main_window` 1869 (last logged 1761): one `QMainWindow` that wires every tool, menu and analysis tab (instruments, scanners, eyepieces, mirrors added since); its sections (controls, undo, files, redraw) could become mixins.
-N: `c.model` 1550 (last logged 1509): thin one-line wrappers for each new editing operation (mirrors, scanners, instruments); by the rules their work is in topic modules.
-N: `c.analysis` 1382 (last logged 1263): the spot results and their refits (`refit_sparse_spots`, #412) and every image-plane analysis share the result dataclasses and helpers; the spot code is the part to split out.
-N: `c.zmx_unfold` 1194 (last logged 1156): the unfolder's folds, galvo, scanner, plate and spider steps keep its state, so they stay methods; splitting the unfolder is the way back under the limit (see the #376 and #151 notes above).
-N: `c.state` 1752 (last logged 1730): the dataclass of every element type, field and instrument with their dict readers (`element_from_dict`, `state_from_dict`), which must live beside them.
-N: the audit of cylindrical lenses (#365, 261220) grew `c.analysis` 1387 -> 1412 (`_rim_sag` for a rectangle's rim in the side view; the plain-grid measure of a cut spot with a shaped lens in `refit_sparse_spots`) and `c.plot_geometry` 1490 -> 1530 (`opening_outline`; each section's collimated beam in `collimation_text`). `c.optic_builder` went back under the limit (983 -> 961): the cylinder workarounds moved to `c.cylinder_optiland`.
+### 261222 Large files split along their sections (code tidy)
+D: (Rob asked, 261222) the files over ~1000 lines were split into cohesive modules, moves only: `c.state` -> `c.state_elements`, `c.state_fields` (re-exported by `c.state`); `c.model` -> mixins `c.model_analyses`, `c.model_files`; `c.analysis` -> `c.spots`; `c.plot_geometry` -> `c.element_drawing`; `c.optic_builder` -> `c.optic_apertures`; `c.zmx_import` -> `c.zmx_import_media`, `c.zmx_import_surfaces`; `ct.tools` -> `ct.tool_names` and mixins `ct.field_tools`, `ct.file_tools`, `ct.user_part_tools`; `g.main_window` -> mixins `g.window_layout`, `g.element_commands`, `g.analysis_tab_control`; `g.field_editor` -> `g.field_controls`, mixin `g.field_editor_display`; `g.side_view` -> mixins `g.side_view_hover`, `g.side_view_placement`; `r.html_report` -> `r.report_cards`.
+W: CLAUDE.md's soft limit. A GUI mixin's base is `Any` to the type checker (the host's attributes are taken on trust).
+N: still over, left for now: `c.zmx_unfold` 1201 (the unfolder's steps keep its state; see the #376 and #151 notes above), `c.wavefront` 1310 (log/analyses.md), `c.scattered_collection` 1305, `raycrafter.api` 1182 (`ElementInfo`, `FieldInfo`, `Bench`), `c.model` 1008 (the editing wrappers).
 
 ### 261221 Save ZMX keeps any single pivot with a virtual stop (#433)
 D: (Rob's proposal in #433, agreed 261221) collimated beams sharing one `pivot_z_mm` off the source
