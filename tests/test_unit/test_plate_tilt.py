@@ -249,3 +249,73 @@ def test_optiland_angles_undo_the_rotation():
     assert (angle_x, angle_y, angle_z) == pytest.approx(
         (math.radians(20.0), math.radians(-35.0), 0.0)
     )
+
+
+# ------------------------------------------------------------------- rectangular plates (#438)
+
+RECTANGLE_MM = (10.0, 6.0)
+CLIPPED_THICKNESS_MM = 3.0
+
+
+def clipped_by_hand(x, y, tilt_x_deg, tilt_y_deg, rotation_deg, index):
+    """Which rays along z pass both faces of the rectangle, and where they leave (x, y), by
+    Snell's law in vector form, for a plate centred on the axis at z = 0."""
+    a, b, r = (math.radians(value) for value in (tilt_x_deg, tilt_y_deg, rotation_deg))
+    about_x = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
+    about_y = np.array([[math.cos(b), 0, math.sin(b)], [0, 1, 0], [-math.sin(b), 0, math.cos(b)]])
+    about_z = np.array([[math.cos(r), -math.sin(r), 0], [math.sin(r), math.cos(r), 0], [0, 0, 1]])
+    axes = about_y @ about_x @ about_z  # the plate's own x, y and normal, as columns
+    normal = axes[:, 2]
+    start = np.column_stack([x, y, np.full_like(x, -50.0)])
+    along = np.array([0.0, 0.0, 1.0])
+    cosine = float(normal @ along)
+    inside_glass = along / index + (math.sqrt(1 - (1 - cosine**2) / index**2) - cosine / index) * (
+        normal
+    )
+    passed = np.ones(len(x), dtype=bool)
+    point, direction = start, along
+    for face, next_direction in ((-1.0, inside_glass), (1.0, along)):
+        on_face = face * CLIPPED_THICKNESS_MM / 2 * normal
+        distance = (on_face - point) @ normal / float(normal @ direction)
+        point = point + distance[:, np.newaxis] * direction
+        local = (point - on_face) @ axes
+        passed &= (np.abs(local[:, 0]) <= RECTANGLE_MM[0] / 2) & (
+            np.abs(local[:, 1]) <= RECTANGLE_MM[1] / 2
+        )
+        direction = next_direction
+    return passed, point[:, 0], point[:, 1]
+
+
+@pytest.mark.parametrize(("tilt_x_deg", "tilt_y_deg"), [(40.0, 0.0), (0.0, -35.0)])
+@pytest.mark.parametrize("rotation_deg", [0.0, 30.0, 90.0])
+def test_a_tilted_rectangular_plate_clips_and_shifts_as_worked_by_hand(
+    tilt_x_deg, tilt_y_deg, rotation_deg
+):
+    model = OpticalModel(empty=True)
+    model.insert_element(
+        model.make_window(
+            diameter_mm=25.0, thickness_mm=CLIPPED_THICKNESS_MM, material="N-BK7", z=PLATE_Z
+        )
+    )
+    plate = model.state.elements[0]
+    plate.rectangle_mm = RECTANGLE_MM
+    plate.semi_aperture = RECTANGLE_MM[1] / 2
+    plate.rotation_deg = rotation_deg
+    model.state.fields = [BeamField(diameter_mm=14.0, wavelength_nm=WAVELENGTH_NM)]
+    model.state.image_z = PLATE_Z + 50.0
+    set_plate_tilt(model.state, 0, tilt_x_deg, tilt_y_deg)
+
+    pupil_x, pupil_y = (grid.ravel() for grid in np.meshgrid(*[np.linspace(-0.7, 0.7, 41)] * 2))
+    state = model.state
+    optic = build_optic(state)
+    rays = launch_rays(state, state.fields[0], optic, pupil_x, pupil_y)
+    start_x, start_y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
+    trace_rays(optic, rays)
+    expected, x, y = clipped_by_hand(
+        start_x, start_y, tilt_x_deg, tilt_y_deg, rotation_deg, glass_index(model)
+    )
+    passed = np.asarray(rays.i) > 0.0
+    assert 0 < expected.sum() < len(expected)
+    np.testing.assert_array_equal(passed, expected)
+    assert np.asarray(optic.surfaces.x)[-1][passed] == pytest.approx(x[expected], abs=1e-6)
+    assert np.asarray(optic.surfaces.y)[-1][passed] == pytest.approx(y[expected], abs=1e-6)

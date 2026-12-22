@@ -101,3 +101,25 @@ def test_a_tilt_that_reaches_a_neighbour_is_refused(application):
     assert settings.tilt_box.value() == 0.0
     assert "no room" in window.statusBar().currentMessage()
     window.close()
+
+
+def test_a_rectangular_plate_is_turned_and_tilted_from_one_page(application):
+    model = plate_model(as_window=False)
+    model.state.elements[0].rectangle_mm = (20.0, 10.0)
+    model.state.elements[0].semi_aperture = 5.0
+    window = MainWindow(model)
+    window.show()
+    window.tools.select_element(window.model.state.elements[0])
+    application.processEvents()
+    bar = window.context_bar
+    assert bar.lens_turn_settings.isVisible() and bar.rectangle_tilt_settings.isVisible()
+
+    bar.rectangle_tilt_settings.tilt_box.setValue(20.0)
+    application.processEvents()
+    assert window.model.state.elements[0].tilt_x_deg == 20.0
+    turn_box = bar.lens_turn_settings.turn_box
+    turn_box.setCurrentIndex(turn_box.findData(90.0))
+    application.processEvents()
+    plate = window.model.state.elements[0]
+    assert (plate.rotation_deg, plate.tilt_x_deg) == (90.0, 20.0)
+    window.close()

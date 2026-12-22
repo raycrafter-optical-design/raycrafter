@@ -164,3 +164,46 @@ def test_the_written_plate_turns_the_beam_the_way_the_bench_does(tmp_path):
     assert abs(on_bench) > 0.01
     assert from_file == pytest.approx(on_bench, abs=1e-6)
     assert math.isfinite(from_file)
+
+
+@pytest.mark.parametrize(("tilt_x_deg", "tilt_y_deg"), [(30.0, 0.0), (0.0, -20.0)])
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+@pytest.mark.parametrize("fold", [False, True])
+def test_a_tilted_rectangular_plate_round_trips(
+    tmp_path, tilt_x_deg, tilt_y_deg, rotation_deg, fold
+):
+    """#438: through a project file and a ZMX file; turned by 90 degrees, the file holds the
+    rectangle as it stands, and is read with its sides swapped and no turn."""
+    state = converging_bench(fold=fold)
+    (window,) = [e for e in state.elements if isinstance(e, PlacedLens) and e.window is not None]
+    window.window = None
+    window.rectangle_mm, window.semi_aperture = (16.0, 7.0), 3.5
+    window.rotation_deg = rotation_deg
+    set_plate_tilt(state, state.elements.index(window), tilt_x_deg, tilt_y_deg)
+    standing = (16.0, 7.0) if rotation_deg == 0.0 else (7.0, 16.0)
+    widths = spot_widths_mm(state)
+
+    project = tmp_path / "plate.raycrafter"
+    save_project(state, project)
+    (reopened,) = plates(load_project(project))
+    assert (reopened.rectangle_mm, reopened.rotation_deg) == ((16.0, 7.0), rotation_deg)
+    assert (reopened.tilt_x_deg, reopened.tilt_y_deg) == (tilt_x_deg, tilt_y_deg)
+
+    path = tmp_path / "plate.zmx"
+    save_zmx(state, str(path))
+    loaded = load_zmx(str(path), CATALOG)
+    (plate,) = plates(loaded.state)
+    turned = plate.rectangle_mm if plate.rotation_deg == 0.0 else plate.rectangle_mm[::-1]
+    assert turned == pytest.approx(standing)
+    assert (plate.tilt_x_deg, plate.tilt_y_deg) == pytest.approx((tilt_x_deg, tilt_y_deg))
+    assert relative_z(loaded.state) == pytest.approx(relative_z(state), abs=1e-9)
+    assert spot_widths_mm(loaded.state) == pytest.approx(widths, rel=1e-9)
+
+
+def test_a_rectangle_turned_other_than_by_a_quarter_is_not_written_to_zmx(tmp_path):
+    state = converging_bench()
+    plate = state.elements[1]
+    plate.rectangle_mm, plate.rotation_deg = (16.0, 7.0), 30.0
+    with pytest.raises(ValueError, match="turned by 30"):
+        save_zmx(state, str(tmp_path / "plate.zmx"))
+    assert not (tmp_path / "plate.zmx").exists()

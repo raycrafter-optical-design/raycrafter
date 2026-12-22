@@ -30,15 +30,21 @@ import math
 from optiland.geometries import ToroidalGeometry
 from optiland.optic import Optic
 
-from raycrafter.core.cylinders import QUARTER_TURN_DEG, is_quarter_turned
+from raycrafter.core.cylinders import QUARTER_TURN_DEG, is_quarter_turned, is_shaped
 from raycrafter.core.state import OpticalState
 from raycrafter.core.zmx_toroid import LensToroid
 
 
 def check_writable(state: OpticalState) -> None:
-    """ValueError, naming the lens, for an acylinder turned by 90 degrees, which a file
-    cannot hold (module docstring)."""
+    """ValueError, naming the lens, for what a file cannot hold (module docstring): a
+    cylindrical or rectangular lens turned other than by 0 or 90 degrees, and an acylinder
+    turned by 90."""
     for lens in state.lenses:
+        if is_shaped(lens) and lens.rotation_deg not in (0.0, QUARTER_TURN_DEG):
+            raise ValueError(
+                f"{lens.name} is turned by {lens.rotation_deg:g}°: a file holds a cylindrical "
+                "or rectangular lens turned by 0° or 90° only"
+            )
         if not (lens.is_cylindrical and is_quarter_turned(lens)):
             continue
         if any(
