@@ -405,7 +405,8 @@ choose, as Zemax's plot, else -1 to 1) and
   OPD from the chief ray, nothing removed from the map, as Zemax; P-V, RMS about the mean (piston removed),
   RMS without tilt) and
   `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
-  `wavefront.trace_pupil_points`). Collimated output: against a plane wave. OM wrappers (at the
+  `wavefront.trace_pupil_points`). Collimated output: against a plane wave at the exit pupil
+  (`wavefront._on_exit_pupil`, #509; the RMS, Strehl ratio and Zernike terms too). OM wrappers (at the
   EP); GUI `g.wavefront_panels` (`OpdFanPanel`, `WavefrontMapPanel`, #346); report
   `r.aberration_report`.
 

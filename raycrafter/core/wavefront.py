@@ -52,8 +52,11 @@ has a wavefront too steep for that, and says so (``OUT_OF_FOCUS_PSF_REASON``).
 A **collimated output** (as in ``collimation``) still has a wavefront error and a Strehl
 ratio (#114): its wavefront is compared with a plane wave travelling along the chief ray (as
 Zemax's reference at an exit pupil at infinity: not along the beam's mean direction, which
-differs from it by the field's own aberration, #219), where it crosses the image plane, with
-tilt taken away. Each ray's phase is its path to a plane across the chief ray (the mean of the
+differs from it by the field's own aberration, #219), where it crosses the exit pupil, as
+Zemax's is (#509; on the image plane where there is no exit pupil at a finite distance), with
+tilt taken away. The place matters to an aberrated beam, whose wavefront changes as it goes: 3 to
+7 % in the Zernike terms of an AC254-050-A objective 50 mm behind its stop. Each ray's
+phase is its path to a plane across the chief ray (the mean of the
 rays when the chief ray cannot be traced). With no image there is no reference sphere to move, and
 Zemax takes the tilt out as a plane in the normalised pupil coordinates (px, py) of the rays,
 not in positions on the plane: this reproduces its RMS wavefront on the Keplerian telescope to
@@ -1127,7 +1130,7 @@ def _trace_lights(
             at_start + path[own],
             positions,
             directions,
-            point,
+            _on_exit_pupil(point, chief_direction, pupil_mm),
             chief_direction,
             through,
             index,
@@ -1225,6 +1228,15 @@ def _directions_from_sphere(
     crossing = positions + (along - np.sign(radius_mm) * root)[:, None] * directions
     toward = np.sign(radius_mm) * (point - crossing) / radius
     return np.where(inside[:, None], toward, directions)
+
+
+def _on_exit_pupil(point: np.ndarray, direction: np.ndarray, pupil_mm: float) -> np.ndarray:
+    """Where the chief ray, which meets the image plane at ``point``, crosses the plane of the
+    exit pupil, ``pupil_mm`` in front of it (behind it if negative). ``point`` itself where
+    there is no exit pupil at a finite distance."""
+    if not np.isfinite(pupil_mm):
+        return point
+    return point - direction * (pupil_mm / direction[2])
 
 
 def _on_plane_across_chief_ray(

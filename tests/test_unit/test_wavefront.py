@@ -221,8 +221,8 @@ def test_a_weak_lens_leaves_the_defocus_theory_gives_against_a_plane_wave():
 
     sweep = bench.wavefront_vs_field(max_angle_deg=1.0, points=2)
 
-    # On the image plane, 10 mm on, the beam has radius a (1 - d / f) and curvature f - d.
-    radius_mm, curvature_mm = 1.0 * (1.0 - 10.0 / 10000.0), 10000.0 - 10.0
+    # At the exit pupil, which is the lens (#509), the beam has radius a and curvature f.
+    radius_mm, curvature_mm = 1.0, 10000.0
     x, y, _row, _column = pupil_grid(33)
     rim_waves = radius_mm**2 / (2 * curvature_mm) / (WAVELENGTH_NM * 1e-6)
     expected = rim_waves * np.std(x**2 + y**2)

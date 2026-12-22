@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 from optiland.zernike.noll import ZernikeNoll
 
+from raycrafter import Bench
 from raycrafter.core import OpticalModel
 from raycrafter.core.cylinders import CYLINDER_REASON
 from raycrafter.core.pupil_quadrature import polar_nodes
@@ -185,6 +186,35 @@ def test_a_collimated_output_is_fitted_against_a_plane_wave():
     assert abs(result.coefficients_waves[10]) == pytest.approx(
         1.0 / (6.0 * math.sqrt(5.0)), rel=0.05
     )
+
+
+@pytest.mark.parametrize(
+    ("height_mm", "zemax_waves"),
+    [
+        (0.0, {3: 0.0, 4: 0.7424, 7: 0.0, 11: 0.1918}),
+        (1.5, {4: 0.7942, 7: -0.1450}),
+        (3.0, {3: -0.8162, 4: 0.9494, 7: -0.2897}),
+    ],
+)
+def test_the_plane_wave_is_at_the_exit_pupil_as_zemaxs_is(height_mm, zemax_waves):
+    """#509: an AC254-050-A sends an object to infinity through an 8 mm stop, 49.5 mm in front of
+    the image plane. Zemax's Zernike Standard terms (the evaluation's design
+    ``objective_at_infinity_AC254-050-A``); against a plane wave at the image plane they were 3 to
+    7 % smaller."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-050-A", front_z_mm=50.00651590596633)  # the object at its front focus
+    stop = bench.add_aperture(front_z_mm=62.00651590596633, diameter_mm=8.0)
+    bench.set_stop(stop.index)
+    bench.set_image_z(111.50651590596633)
+    bench.set_finite_object()
+    bench.set_field(0, height_y_mm=height_mm, wavelength_nm=555.0)
+    bench.set_fields_fill_stop(True)
+
+    result = bench.zernike(0)
+
+    assert result.collimated
+    for noll_index, expected in zemax_waves.items():
+        assert result.coefficients_waves[noll_index - 1] == pytest.approx(expected, abs=1e-4)
 
 
 def test_the_bench_and_the_agent_tool_give_the_same_terms():
