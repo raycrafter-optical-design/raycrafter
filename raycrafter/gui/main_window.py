@@ -155,6 +155,12 @@ STATUS_MESSAGE_MS = 5000
 class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow):
     """Side view, analysis plots and controls in one window.
 
+    Its methods are in four files: this one (start-up, redrawing after a change: the drag
+    fast path and the slow path; undo, the detector tab), ``window_layout.WindowLayout``
+    (building the widgets and menus and connecting their signals),
+    ``element_commands.ElementCommands`` (commands on elements, gaps and fields) and
+    ``analysis_tab_control.AnalysisTabControl`` (the analysis tabs and their panes).
+
     Parameters
     ----------
     model : OpticalModel, optional

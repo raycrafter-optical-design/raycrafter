@@ -189,6 +189,10 @@ DEFAULT_LENS_PART = "ACT508-200-A"
 class OpticalModel(ModelFiles, ModelAnalyses):
     """A row of lenses on an optical axis, a beam and an image plane.
 
+    Its methods are in three files: this one (editing the bench), ``model_files.ModelFiles``
+    (named designs, undo, files and user parts) and ``model_analyses.ModelAnalyses`` (the
+    analyses, which change nothing). Each is a one-line wrapper on a topic module of ``core``.
+
     Parameters
     ----------
     catalog : LensCatalog or dict, optional

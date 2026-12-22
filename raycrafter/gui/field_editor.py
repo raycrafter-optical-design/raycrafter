@@ -181,6 +181,10 @@ def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
 class FieldEditor(FieldEditorDisplay, QWidget):
     """The current field's values, the list of fields, and the colour and ray settings.
 
+    Its methods are in two files: this one (building the controls and turning edits into
+    calls on the model) and ``field_editor_display.FieldEditorDisplay`` (filling the controls
+    from the design).
+
     Parameters
     ----------
     model : OpticalModel

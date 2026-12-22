@@ -116,6 +116,11 @@ TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
     """The optical axis, drawn to scale, with draggable lenses and image plane.
 
+    Its methods are in three files: this one (drawing and dragging),
+    ``side_view_hover.SideViewHover`` (what is under the pointer, element colours and name
+    tags) and ``side_view_placement.SideViewPlacement`` (placing a new element with a ghost
+    that follows the pointer).
+
     The view shows the whole design: ``fit_to_design`` widens it for a design too long or
     tall for the default range (see ``plot_geometry.axis_ranges``). It is called by the main
     window after each change, but not during a drag, so the axes stay still under the mouse.
