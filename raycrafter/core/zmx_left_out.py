@@ -30,7 +30,7 @@ from raycrafter.core.tolerance_set import ToleranceSet
 from raycrafter.core.zmx_export import file_pivot_z_mm
 from raycrafter.core.zmx_export_fields import loses_a_side
 from raycrafter.core.zmx_fold_export import ascii_comment
-from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
+from raycrafter.core.zmx_media import has_coated_lens, has_coated_window, uses_named_medium
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
@@ -104,6 +104,8 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if has_coated_window(state):
         left_out.append("the coatings of windows")
+    if has_coated_lens(state):
+        left_out.append("the coatings given to lenses")
     if state.tissue_phantom is not None:
         left_out.append(
             "the tissue phantom and its emitter (a sequential file has no scattering volume)"

@@ -46,6 +46,7 @@ from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.instrument_settings import InstrumentSettings
+from raycrafter.gui.lens_coating_settings import LensCoatingSettings
 from raycrafter.gui.lens_turn_settings import LensTurnSettings
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
@@ -291,9 +292,22 @@ class ContextBar(QToolBar):
         keep_room.setRetainSizeWhenHidden(True)
         self.rectangle_tilt_settings.setSizePolicy(keep_room)
         self.lens_turn_page.addWidget(self.rectangle_tilt_settings)
+        self.lens_turn_coating_settings = LensCoatingSettings()
+        self.lens_turn_page.addWidget(self.lens_turn_coating_settings)
         self.plate_tilt_page = self._new_page()
         self.plate_tilt_settings = PlateTiltSettings("Plate")  # a flat plate's, not a window (#425)
         self.plate_tilt_page.addWidget(self.plate_tilt_settings)
+        self.plate_coating_settings = LensCoatingSettings()
+        self.plate_tilt_page.addWidget(self.plate_coating_settings)
+        self.lens_coating_page = self._new_page()  # any other lens of unknown coating (#316)
+        self.lens_coating_page.addWidget(QLabel("Lens"))
+        self.lens_coating_settings = LensCoatingSettings()
+        self.lens_coating_page.addWidget(self.lens_coating_settings)
+        self.all_lens_coating_settings = (
+            self.lens_turn_coating_settings,
+            self.plate_coating_settings,
+            self.lens_coating_settings,
+        )
         self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
@@ -439,6 +453,10 @@ class ContextBar(QToolBar):
     def show_plate_tilt_page(self) -> None:
         """Show how far the selected flat plate (not a window) is tilted (#425)."""
         self.pages.setCurrentWidget(self.plate_tilt_page.parentWidget())
+
+    def show_lens_coating_page(self) -> None:
+        """Show the coating of the selected lens, where it can be set (#316)."""
+        self.pages.setCurrentWidget(self.lens_coating_page.parentWidget())
 
     def show_instrument_page(self) -> None:
         """Show the inputs of the selected instrument (#377)."""

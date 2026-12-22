@@ -233,6 +233,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the lens-turn page (`rectangle_tilt_settings`, room kept while hidden). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
   (a run of steps is one undo step; a refusal goes to the status bar). Side view: `lens_shapes`
   draws `LensOutline.faint_lines` dashed (`FAINT_LINE_ALPHA`).
+- `lens_coating_settings` (#316): `LensCoatingSettings` ("coating =" drop-down; the MgF2 design wavelength
+  or fixed reflectance box in one place whose room is kept). Three of them
+  (`ContextBar.all_lens_coating_settings`): on its own page (`show_lens_coating_page`), the plate-tilt page and
+  the lens-turn page; shown only where `c.lens_coating.coating_problem` is None. `lens_coating_actions`:
+  `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
+  `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
+  whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
 - `objective_settings`: the settings of a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture

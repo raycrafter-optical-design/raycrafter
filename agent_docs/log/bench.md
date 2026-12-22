@@ -546,3 +546,7 @@ W: the beams pivot at the scanner, so that is what belongs on F, not the SP. A l
 ### 261222 With no stop chosen, a datasheet objective's back aperture stands in for it (#361)
 D: `stop.stop_stand_in`: the objective wherever it is on the bench, else the first lens; for the stop-filling analyses only (overlays, relative illumination, pictures), in their scratch copies (`fill_stop_at`). The user still cannot choose it (`set_stop`), and OS has no new field.
 W: filling the tube lens sent marginal rays beyond the objective's NA (NaN), and an objective alone had no stop at all.
+
+### 261222 A coating for lenses the catalogue does not know (#316)
+D: one per lens (Rob), on every face against air: unknown (default, taken as bare), uncoated, a Thorlabs or Edmund window coating, a quarter-wave MgF2 layer at a design wavelength, or a fixed reflectance. A coating the catalogue states wins. MgF2's index is Dodge's ordinary ray (1.379 at 550 nm; films are commonly given as 1.38), at normal incidence.
+W: imported lenses and patent objectives were always bare: the US 6,501,603 objective in water passes 0.452 at 520 nm bare, 0.788 with MgF2. Per-surface coatings, real angles (s and p) and losses per ray are not in.

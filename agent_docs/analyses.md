@@ -329,7 +329,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `BlackBoxInteraction.input_rays`); a box has no glass, so no pieces or surfaces.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
-  `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
+  `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number; where the catalogue
+  does not state it, the user's (`c.lens_coating.coating_source`, #316, bench.md). Plots:
   `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
   Filled gaps: `TransmissionResult.media` (total includes them); `DispersionResult.media` likewise.
   A black box passes its measured whole-box value (`l.whitebox.BOX_TRANSMISSION`, `BoxTransmission`:

@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
@@ -111,6 +111,14 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+- `c.lens_coating` (#316): the coating the user gives a real-glass lens the catalogue does not know:
+  `PlacedLens.coating` (`LensCoating` in `c.state_elements`: kind, design wavelength, reflectance; None =
+  unknown, taken as bare). `make_coating` (names from scripts), `check_coating`, `set_lens_coating`
+  (`whole_assembly`; OM wrapper gives the catalogue), `coating_problem` (why not: catalogue states it,
+  window, black box, ideal), `coating_source` (what `c.transmission` asks: catalogue first, then the
+  user's), `thin_film_reflectance` (single MgF2 layer per face, Dodge's index). Moves no ray:
+  `OS.modified_since_import` ignores it, instruments allow it and keep it on a rebuild (`keep_coating`),
+  a replacement brings its own. Tests `test_lens_coating`.
 - A paraxial lens with aberrations (#323) is a paraxial `PlacedLens` with `aberrations`
   (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
   (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.

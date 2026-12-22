@@ -28,6 +28,7 @@ from raycrafter.core.state_elements import (  # noqa: F401 (re-exported)
     Detector,
     DetectorShape,
     ElementRef,
+    LensCoating,
     MirrorScan,
     MirrorShape,
     OapPart,
@@ -208,6 +209,11 @@ class PlacedLens:
         about its centre, the middle of its thickness on the axis, as in a cube or holder;
         the elements behind stay on the axis, and only the light is shifted and aberrated.
         Only a flat plate is tilted (``plate_tilt``); 0 for every other lens.
+    coating : LensCoating or None
+        The coating the user gave the lens (#316, ``raycrafter.core.lens_coating``); None (the
+        default) if they gave none. It counts only where the catalogue does not state the
+        lens's coating, and changes how much light passes, not where the rays go. A window's
+        is in ``window``.
     """
 
     part_number: str
@@ -234,6 +240,7 @@ class PlacedLens:
     rectangle_mm: tuple[float, float] | None = None
     tilt_x_deg: float = 0.0
     tilt_y_deg: float = 0.0
+    coating: LensCoating | None = None
 
     @property
     def is_tilted(self) -> bool:
@@ -752,9 +759,9 @@ class OpticalState:
 
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
-        the tissue phantom and its emitter, the names of elements and assemblies and the
-        instruments' recipes (not the elements they made) do not count, as none of them changes
-        the optics.
+        the tissue phantom and its emitter, the names of elements and assemblies, the coatings
+        given to lenses and the instruments' recipes (not the elements they made) do not count,
+        as none of them changes the path of the light.
         """
         if self.imported_from is None:
             return None
@@ -763,7 +770,10 @@ class OpticalState:
             return replace(
                 state,
                 elements=[
-                    replace(element, is_back_aperture=False, label="") for element in state.elements
+                    replace(element, is_back_aperture=False, label="", coating=None)
+                    if isinstance(element, PlacedLens)
+                    else replace(element, is_back_aperture=False, label="")
+                    for element in state.elements
                 ],
                 assembly_names={},
                 instruments={},  # the recipes: the elements they made are compared
@@ -880,6 +890,8 @@ def _element_from_dict(data: dict) -> AnyElement:
     window = None if data.get("window") is None else WindowSpec(**data["window"])
     aberrations = data.get("aberrations")
     aberrations = None if aberrations is None else LensAberrations(**aberrations)
+    coating = data.get("coating")
+    coating = None if coating is None else LensCoating(**coating)
     objective = data.get("objective")
     objective = None if objective is None else AplanaticObjective.from_dict(objective)
     return PlacedLens(
@@ -889,6 +901,7 @@ def _element_from_dict(data: dict) -> AnyElement:
             "window": window,
             "aberrations": aberrations,
             "objective": objective,
+            "coating": coating,
         }
     )
 

@@ -83,7 +83,7 @@ from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import cage_cubes, gaps
+from raycrafter.core import cage_cubes, gaps, lens_coating
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
@@ -111,6 +111,7 @@ from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
 from raycrafter.instrument_methods import InstrumentMethods
 from raycrafter.label_methods import LabelMethods
+from raycrafter.lens_coating_methods import LensCoatingMethods
 from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
@@ -285,6 +286,12 @@ class ElementInfo:
     tilt_x_deg, tilt_y_deg : float
         Of a flat plate tilted by ``Bench.set_plate_tilt`` (#425): its tilt about x or about
         y, about its centre (one of them is 0). 0 for everything else.
+    coating : str or None
+        Of a lens of real glass: how its faces are coated, from the catalogue or as set by
+        ``Bench.set_lens_coating`` (#316); "Unknown" if neither says, when it is taken as
+        uncoated. None for everything else (a window's is ``window_coating``).
+    can_set_coating : bool
+        True if ``Bench.set_lens_coating`` can set it: the catalogue does not state it.
     """
 
     index: int
@@ -340,6 +347,8 @@ class ElementInfo:
     vane_angle_deg: float | None = None
     tilt_x_deg: float = 0.0
     tilt_y_deg: float = 0.0
+    coating: str | None = None
+    can_set_coating: bool = False
 
 
 @dataclass(frozen=True)
@@ -438,6 +447,7 @@ class Bench(
     PolychromaticMethods,
     ImageMethods,
     LabelMethods,
+    LensCoatingMethods,
     WindowMethods,
     MediumMethods,
     ToleranceMethods,
@@ -461,6 +471,7 @@ class Bench(
     fold mirrors, and where a point of the folded path is in space, in
     ``raycrafter.fold_mirror_methods``; the paraxial lens with aberrations, for teaching, in
     ``raycrafter.aberrated_lens_methods``; glass windows in ``raycrafter.window_methods``;
+    the coating of a lens the catalogue does not know in ``raycrafter.lens_coating_methods``;
     immersion media in the gaps in ``raycrafter.medium_methods``; the evaluation plane, where
     the spot, MTF, PSF and the other image-plane analyses are worked out when it is not the
     image plane, in ``raycrafter.plane_methods``.
@@ -1147,6 +1158,8 @@ class Bench(
             provenance=element.provenance or None,
             tilt_x_deg=float(element.tilt_x_deg),
             tilt_y_deg=float(element.tilt_y_deg),
+            coating=lens_coating.coating_text(element, self._catalog),
+            can_set_coating=lens_coating.coating_problem(element, self._catalog) is None,
             **common,
         )
 

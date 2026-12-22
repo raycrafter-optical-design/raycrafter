@@ -5,7 +5,8 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Move: lenses can be dragged, hovered, right-clicked and selected (the default). While a
   paraxial lens is selected, the context bar shows its focal length and diameter, and changing
   them changes the lens at once. Its aberrations are in the aberrations panel (#323,
-  ``gui.aberration_actions``).
+  ``gui.aberration_actions``). A selected lens whose coating the catalogue does not state shows
+  its coating (#316, ``lens_coating_actions``).
 - Add paraxial lens: a ghost of a paraxial lens (default focal length and diameter) follows
   the pointer and the context bar stays empty; a click places it and goes back to Move with
   the new lens selected, when the bar shows its settings. Another needs the tool chosen again.
@@ -82,6 +83,7 @@ from raycrafter.core.state import (
 from raycrafter.core.windows import is_window
 from raycrafter.gui.custom_part_actions import CustomPartActions
 from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR, OBJECTIVE
+from raycrafter.gui.lens_coating_actions import LensCoatingActions
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
@@ -139,6 +141,9 @@ class ToolActions:
         # The Custom button's part tools and their drawer (#368).
         self.custom_parts = CustomPartActions(self)
         self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
+        self.lens_coating: LensCoatingActions = LensCoatingActions(
+            self
+        )  # a selected lens's coating (#316)
 
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
@@ -321,6 +326,7 @@ class ToolActions:
         self.window.instruments.show_cube_in_drawer(element_index)
         if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
             return
+        coating_shown = self.lens_coating.show_for(element)
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
@@ -357,6 +363,8 @@ class ToolActions:
             assert isinstance(element, PlacedLens)  # as is_flat_plate found
             self.bar.plate_tilt_settings.show_plate(element)
             self.bar.show_plate_tilt_page()
+        elif coating_shown:
+            self.bar.show_lens_coating_page()
         else:
             self.show_unselected_page()
 
