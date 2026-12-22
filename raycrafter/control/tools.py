@@ -30,6 +30,7 @@ from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
 from raycrafter.control.label_tools import LabelTools
+from raycrafter.control.lens_coating_tools import LensCoatingTools, coating_properties
 from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import (
     MirrorTools,
@@ -195,6 +196,7 @@ class DesignTools(
     PlaneTools,
     StopTools,
     LabelTools,
+    LensCoatingTools,
     InstrumentTools,
     MediumTools,
     SweepTools,
@@ -288,6 +290,11 @@ class DesignTools(
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
 
+        ``coating`` is how a lens of real glass is coated, from the catalogue or as set by
+        ``set_lens_coating`` ("Unknown" if neither says: it is then taken as uncoated), and
+        ``can_set_coating`` whether that tool can set it; ``coating`` is null for any other
+        element, and for a window, whose own is in ``window``.
+
         A paraxial lens with aberrations (``add_aberrated_lens``, #323) gives them as
         ``aberrations`` (``full_field_deg``, ``terms_um``, ``terms_waves`` at ``wavelength_nm``,
         the selected field's, ``petzval_waves`` and the lens's own ``seidel_sums_mm``); null for
@@ -326,6 +333,7 @@ class DesignTools(
                 "name": element.name,
                 "label": element.label,
                 **_element_properties(element),
+                **coating_properties(element, self.model.catalog),
                 "aberrations": aberration_properties(element, wavelength_nm),
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count

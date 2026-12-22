@@ -78,6 +78,7 @@ from raycrafter.core import (
     instruments,
     key_planes,
     labels,
+    lens_coating,
     light_guide,
     media,
     moving,
@@ -117,6 +118,7 @@ from raycrafter.core.state import (
     Detector,
     Instrument,
     LensAberrations,
+    LensCoating,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -359,6 +361,15 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:
         """Give a paraxial lens aberrations, or none (``placement.set_lens_aberrations``)."""
         placement.set_lens_aberrations(self.state, element_index, aberrations)
+
+    @_keeps_instruments
+    def set_lens_coating(
+        self, element_index: int, coating: LensCoating | None, whole_assembly: bool = False
+    ) -> None:
+        """Say how a lens, or each of its assembly, is coated (``lens_coating.set_lens_coating``)."""
+        lens_coating.set_lens_coating(
+            self.state, element_index, coating, self.catalog, whole_assembly
+        )
 
     @staticmethod
     def make_window(

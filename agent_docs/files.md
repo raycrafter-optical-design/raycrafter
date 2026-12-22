@@ -114,7 +114,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`object_medium`) and a gap's (`medium_if_one`); `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
-  `uses_named_medium` / `has_coated_window` (for `left_out_of_zmx`); reading: `medium_for_glass`,
+  `uses_named_medium` / `has_coated_window` / `has_coated_lens` (for `left_out_of_zmx`); reading: `medium_for_glass`,
   `face_semi_diameter_mm`, `window_from_plate`. Its docstring says what a medium becomes.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), `with_galvo_beams` (#214: the galvo's beams traced from the mirror at rest,
@@ -310,7 +310,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   surfaces from `zmx_media.medium_surface_numbers`; an existing COMM keeps its text, marker
   appended; `SurfaceExtras.marks_medium` reads it back); the image surface's glass line is taken out (`take_out_image_glass`); a
   mirror in a medium (#201): see `c.zmx_fold_export` below; `left_out_of_zmx` says the
-  dispersion is estimated and that window coatings are not kept.
+  dispersion is estimated and that coatings (windows', and those given to lenses, #316) are not kept.
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it if the file's aiming is real (see RAIM) unless it is the first lens's front. `stop_in_air` / `settle_stop_in_air`: a stop in air
   behind the first lens becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and

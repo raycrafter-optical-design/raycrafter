@@ -34,6 +34,7 @@ from pathlib import Path
 
 from raycrafter.core import instruments
 from raycrafter.core.assemblies import assembly_indices
+from raycrafter.core.lens_coating import keep_coating
 from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
 from raycrafter.core.state import (
     AnyElement,
@@ -314,8 +315,8 @@ def load_part(file_path: Path) -> UserPart:
 
 def _rebuild_instrument(part: UserPart, recipe_data: object) -> None:
     """Give a part read from a file its instrument's recipe, and the elements that recipe builds
-    now, each with the name and marks of the saved element at its place (#398), if the saved
-    elements are as many and of the same types; else with none.
+    now, each with the name, coating and marks of the saved element at its place (#398), if the
+    saved elements are as many and of the same types; else with none.
 
     Building again, rather than keeping the saved elements, makes the part the instrument its
     inputs give, so changing an input after placing it never makes it jump.
@@ -346,6 +347,7 @@ def _rebuild_instrument(part: UserPart, recipe_data: object) -> None:
     if same_kinds:  # else the builder has changed since: the saved names may fit other elements
         for saved, element in zip(part.elements, built, strict=True):
             element.label = saved.label
+            keep_coating(saved, element)
             element.is_stop = saved.is_stop
             element.is_back_aperture = saved.is_back_aperture
     part.elements = part_from_elements(part.name, built).elements

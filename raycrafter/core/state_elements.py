@@ -1,6 +1,6 @@
 """The elements of the bench state other than lenses: apertures, mirrors (fold, curved, off-axis
 and scanning), obstructions and the sections of cage cubes, with the ids every element is named
-by, and the detector on the image plane. Re-exported by ``raycrafter.core.state``.
+by, the detector on the image plane, and the coating a lens may be given. Re-exported by ``raycrafter.core.state``.
 """
 
 from __future__ import annotations
@@ -30,6 +30,26 @@ def plain_reference(element: ElementRef) -> ElementRef:
     """An element reference ready to send to another process: an id as it is, and an index
     (which may be a NumPy integer) as an ``int``."""
     return element if isinstance(element, str) else int(element)
+
+
+@dataclass(frozen=True)
+class LensCoating:
+    """The coating the user gave a lens, on all its faces against air (#316;
+    ``raycrafter.core.lens_coating`` has the choices and the physics).
+
+    Attributes
+    ----------
+    kind : str
+        "Uncoated", a key of ``windows.WINDOW_COATINGS``, "MgF2" or "Fixed reflectance".
+    design_wavelength_nm : float or None
+        Of "MgF2" only: the wavelength at which the film is a quarter wave thick.
+    reflectance_percent : float or None
+        Of "Fixed reflectance" only: the share of the light each face reflects, in percent.
+    """
+
+    kind: str
+    design_wavelength_nm: float | None = None
+    reflectance_percent: float | None = None
 
 
 @dataclass

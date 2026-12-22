@@ -207,6 +207,8 @@ EXPLANATIONS = {
             "incidence. A coated surface is taken to reflect the limit its vendor publishes for "
             "the coating, within the coating's range: an <b>assumption</b>, as a real coating "
             "varies with wavelength and angle. Outside the range it is treated as uncoated.",
+            "A lens whose coating is not known (an imported one, say) is taken as uncoated unless "
+            "you give it a coating: select it and choose one at the top of the window.",
             "Light cut off by lens rims and apertures is not counted here.",
             "A microscope <b>objective</b> is not counted unless you tick the box: its coatings are "
             "rarely known, and taken as bare glass it would hide the losses in the rest. The "

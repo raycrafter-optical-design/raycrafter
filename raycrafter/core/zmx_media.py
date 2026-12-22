@@ -235,6 +235,13 @@ def has_coated_window(state: OpticalState) -> bool:
     )
 
 
+def has_coated_lens(state: OpticalState) -> bool:
+    """True if the user gave some lens a coating (#316), which a ZMX file cannot hold either."""
+    return any(
+        element.coating is not None and element.coating.kind != UNCOATED for element in state.lenses
+    )
+
+
 # ------------------------------------------------------------------------------ reading
 
 

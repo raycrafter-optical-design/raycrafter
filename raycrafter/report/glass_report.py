@@ -6,7 +6,7 @@ piece of glass's GDD; both give their totals against wavelength. A design with n
 glass has none.
 
 A microscope objective's own losses are left out of the transmission unless the reader ticks a box on
-the card (#429): its coatings are rarely known and cannot be changed (``objective_to_leave_out``).
+the card (#429): its coatings are rarely known (``objective_to_leave_out``).
 """
 
 from __future__ import annotations
