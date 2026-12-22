@@ -97,8 +97,8 @@ EXPLANATIONS = {
             "aberration, 7 and 8 coma, 5 and 6 astigmatism. The <b>residual</b> is what the 21 "
             "terms leave out.",
             "They are only worked out for a whole round pupil: with vignetting, an aperture "
-            "that cuts the beam or a central obstruction the shapes are no longer independent, "
-            "and the card is left out.",
+            "that cuts the beam, a central obstruction or an overfilled scanner with corners the "
+            "shapes are no longer independent, and the card is left out.",
         ],
     ),
     "opd_fan": (
@@ -315,7 +315,8 @@ EXPLANATIONS = {
         [
             "Shows where each ray across the aperture lands relative to the chief ray (the ray through the "
             "centre of the pupil). The horizontal axis is the position of the ray in the pupil, from one edge "
-            "(-1) to the other (+1). The vertical axis is how far from ideal it lands, in micrometres.",
+            "(-1) to the other (+1); for a beam that overfills a scanner these are the edges of its face. "
+            "The vertical axis is how far from ideal it lands, in micrometres.",
             "A perfect system gives a <b>flat line on zero</b>. A cubic S-shape means spherical aberration, a "
             "straight tilted line means the image plane is out of focus, and a curve that is not symmetric "
             "means coma.",

@@ -438,14 +438,14 @@ class OpdFanPanel(QWidget):
             return
         colours = palette.curve_colours(result.wavelengths_nm)
         for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
-            for plot_widget, values in (
-                (self.tangential_plot, result.tangential_waves[row]),
-                (self.sagittal_plot, result.sagittal_waves[row]),
+            for plot_widget, pupil, values in (
+                (self.tangential_plot, result.pupil, result.tangential_waves[row]),
+                (self.sagittal_plot, result.sagittal_pupil, result.sagittal_waves[row]),
             ):
                 if not np.isfinite(values).any():
                     continue  # pyqtgraph cannot find the bounds of NaN alone
                 curve = plot_widget.getPlotItem().plot(
-                    result.pupil, values, pen=pg.mkPen(colour, width=2), connect="finite"
+                    pupil, values, pen=pg.mkPen(colour, width=2), connect="finite"
                 )
                 self.curves.append(curve)
                 if plot_widget is self.tangential_plot and len(result.wavelengths_nm) > 1:

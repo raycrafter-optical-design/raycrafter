@@ -15,7 +15,8 @@ square of the RMS about the mean.
 
 Pupil coordinates are those of the entrance pupil, as fractions of its radius (``wavefront``).
 The terms are independent of one another only over a whole disc, so a pupil cut anywhere
-(vignetting, an aperture, a central obstruction, vanes) is refused, not fitted: on a disc with a
+(vignetting, an aperture, a central obstruction, vanes) or not round (a scanner's face with
+corners, overfilled) is refused, not fitted: on a disc with a
 piece missing the coefficients would mislead. So are a cylindrical lens (its wavefront has its
 own reference), a wavefront that jumps from ray to ray, and a light guide.
 
@@ -44,6 +45,10 @@ from raycrafter.core.wavefront_map import zemax_sign_opd_waves
 TERM_COUNT = 21  # Noll 1 to 21: radial orders 0 to 5
 
 CUT_PUPIL_REASON = "Zernike terms need the whole pupil: some of this field's light is cut off"
+SCANNER_FACE_REASON = (
+    "Zernike terms need a round pupil: this beam has the shape of the scanner's face, "
+    "which it overfills"
+)
 JUMPS_REASON = "The wavefront jumps from ray to ray: Zernike terms cannot describe it"
 NOT_TRACED_REASON = "The rays for the Zernike fit could not all be traced"
 
@@ -208,7 +213,7 @@ def compute_zernike(state: OpticalState) -> ZernikeResult:
         result.unavailable_reason = wave.unavailable_reason
         return result
     if wave.some_rays_cut:
-        result.unavailable_reason = CUT_PUPIL_REASON
+        result.unavailable_reason = CUT_PUPIL_REASON if wave.light_is_cut else SCANNER_FACE_REASON
         return result
     if wave.is_collimated and not wave.has_image:  # as the Wavefront map
         wave, result.collimated = wave.against_plane_wave(), True

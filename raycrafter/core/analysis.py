@@ -705,8 +705,10 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     takes the chief ray's place the same way: at a field where the axis ray of the pupil is
     cut, the fan of the rays that get through is still drawn against it, #228). The fans run
     from -1 to +1 in the normalised pupil coordinate, or over the window the field's
-    vignetting factors choose (``RayFanResult.pupil``). A fan along a spider vane is moved
-    just off it, and ``note`` says so (``ray_fan_vanes``, #394).
+    vignetting factors choose (``RayFanResult.pupil``). Where a scanner's face cuts the beam to its
+    own outline, they run to the edge of the face along each line
+    (``scanners.fan_across_light``). A fan along a spider vane is moved just off it, and ``note``
+    says so (``ray_fan_vanes``, #394).
 
     A ray that lands outside the image surface's clear opening (``OpticalState.
     image_semi_aperture_mm``) is left out of the fan, as Zemax's ray fan leaves it out (its
@@ -722,11 +724,15 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     optic = build_optic(state)
     beam = state.selected_field
     nominal = np.linspace(-1.0, 1.0, RAY_FAN_RAYS)
+    launched_y, shown_y = scanners.fan_across_light(state, beam, nominal, "y")
+    launched_x, shown_x = scanners.fan_across_light(state, beam, nominal, "x")
     # A fan along a spider vane runs just beside it instead (#394; nothing for no vanes).
     offsets = ray_fan_vanes.fan_offsets(state, optic, beam, nominal)
     fans = {
         distribution: trace_rays(optic, launch_rays(state, beam, optic, *points))
-        for distribution, points in zip(("line_y", "line_x"), offsets.pupil_points(nominal))
+        for distribution, points in zip(
+            ("line_y", "line_x"), offsets.pupil_points(launched_y, launched_x)
+        )
     }
 
     def errors_from_chief_ray(fan, coordinate: str) -> np.ndarray:
@@ -738,10 +744,10 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
         position = np.where(through, all_positions, np.nan)
         return position - all_positions[RAY_FAN_RAYS // 2]
 
-    pupil, sagittal_pupil = nominal, nominal
+    pupil, sagittal_pupil = shown_y, shown_x
     if isinstance(beam, BeamField):  # the places in the pupil the vignetting factors take them to
-        pupil = vignetted_pupil(beam, np.zeros_like(nominal), nominal)[1]
-        sagittal_pupil = vignetted_pupil(beam, nominal, np.zeros_like(nominal))[0]
+        pupil = vignetted_pupil(beam, np.zeros_like(nominal), shown_y)[1]
+        sagittal_pupil = vignetted_pupil(beam, shown_x, np.zeros_like(nominal))[0]
     return RayFanResult(
         pupil=pupil,
         tangential_error=errors_from_chief_ray(fans["line_y"], "y"),

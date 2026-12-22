@@ -109,11 +109,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `join_rays`; rays without it (probes) see the mirror at rest. Paraxial: identity (at rest).
 - `c.scanner_face` (#507): the 1st scanner's face as the beam sees it, pure geometry: `corners_seen_mm` (a rectangle's or polygon's
   corners at the turned face, pivot shift included), `SeenOutline` (`contains`, `reach_mm`, `holds_disc`), `launch_ellipse`,
-  `power_on_face` / `power_on_outline`. A face with corners is launched over an ellipse that HOLDS its lit part and the trace
+  `power_on_face` / `power_on_outline`. `SeenEllipse`: the same for an elliptical face wider than the beam one way and narrower the
+  other, launched over the whole beam and clipped (#532); any other ellipse is launched over itself (`FaceSeen.outline` None). A face with corners is launched over an ellipse that HOLDS its lit part and the trace
   clips it; `scanners.on_first_face` says which rays miss it and `ray_weights` gives those 0, so every share and average is of the
   light off the face, as for a round one. Rules: count light by `ray_weights`, never by rays blocked (`PupilWave.light_is_cut`, not
   `some_rays_cut`; `spots.drawn_rays_launched`); rays that stand for the beam's width (fans drawn, marginal, rims) launch with
   `drawn_in=` (`pupil_drawn_in_to_face`). Spots only the face cuts keep the clipped pattern (`spots.cut_only_by_first_face`).
+  The ray and OPD fans run to the face's edge, shown as 1: `scanners.fan_across_light` (#532). The summary's
+  `rays_transmitted` goes with `rays_launched` (rays beside the face are not lost light).
 - `c.scanners` (#375): the rules. A laser wider than the 1st scanner's face is cut by it as the beam sees it: `face_window`
   (across = face half width, along = half length x cos(incidence + a/2), positive angle narrower; Gaussian: width is the
   1/e^2 diameter, rays out to `GAUSSIAN_CUTOFF_RADII` = 1.5 radii or the face), `windowed_pupil` (used by

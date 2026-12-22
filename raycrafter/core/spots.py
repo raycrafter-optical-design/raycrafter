@@ -278,7 +278,7 @@ def pattern_is_cut(drawn_rays_through: int, rings: int = SPOT_RINGS) -> bool:
 
 def drawn_rays_launched(state: OpticalState, light: AnyField, rings: int = SPOT_RINGS) -> int:
     """How many of a spot pattern's drawn rays are part of the beam: all, but for those launched
-    beside a scanner's face with corners (``scanners.on_first_face``, #507). Fewer than these
+    beside a scanner's face that cuts the beam to its outline (``scanners.on_first_face``, #507). Fewer than these
     getting through means that something cuts the light on its way."""
     pattern = spot_pupil(rings)
     drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]

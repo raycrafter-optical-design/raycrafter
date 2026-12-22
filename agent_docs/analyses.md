@@ -22,7 +22,7 @@ choose, as Zemax's plot, else -1 to 1) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`,
+  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228; over a scanner's face with an outline both fans, and the OPD's, end at its edge, shown as 1: `scanners.fan_across_light`, #532), `compute_f_number`,
   `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
@@ -315,7 +315,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from where a near-axis chief ray and the
   axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
-  crossings; a scanned beam with no stop chosen: the fast scanner stands in, marginal rays = the beam's edges, #502), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
+  crossings; left out, with a note, where the light cannot be aimed through the stop, #532; a scanned beam with no stop chosen: the fast scanner stands in, marginal rays = the beam's edges, #502), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
@@ -398,8 +398,10 @@ choose, as Zemax's plot, else -1 to 1) and
   not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 - `c.cut_pupil_quadrature` (#298): `with_cut_quadrature` gives a CUT pupil's wave its own points (`lit_nodes`: 144 spokes
   from the middle of the light, the edge found along each, 12 Gauss-Legendre points per lit stretch) in the same
-  `PupilWave.quadrature`, so a sliver cut moves the RMS by a sliver. Used by the sweep and the wavefront autofocus
-  (about 13 ms a cut field); `compute_psf` and the map use the edge rays; the tolerancing keeps the grid.
+  `PupilWave.quadrature`, so a sliver cut moves the RMS by a sliver. Call it after `with_quadrature`: a cut the grid's rays
+  miss but the quadrature's hit (no `light_box`) gets its points here too (#530). Used by the sweep, the wavefront autofocus and
+  tolerancing (about 13 ms a cut field; `earlier` = waves of the same light with only the IP elsewhere, whose points are kept);
+  `compute_psf` and the map use the edge rays.
 
 - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
   OPD from the chief ray, nothing removed from the map, as Zemax; P-V, RMS about the mean (piston removed),
@@ -417,7 +419,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `residual_rms_waves` is what 21 terms miss, and terms 2-21 plus residual add to `rms_waves` (about
   the mean). Refused (`unavailable_reason`) unless the pupil is a whole disc: any ray of the 33-grid cut
   (`some_rays_cut`: vignetting, apertures, obstructions, vanes), a cylinder, `has_no_jumps` false, a
-  light guide, quadrature rays lost. Own polynomials (`zernike_values`), checked against OL's
+  light guide, quadrature rays lost; a beam cut only to the shape of a scanner's face says so (`SCANNER_FACE_REASON`, #532). Own polynomials (`zernike_values`), checked against OL's
   `ZernikeNoll` in `test_zernike`. OM `compute_zernike`; GUI `g.wavefront_panels.ZernikePanel`; report
   `r.aberration_report.zernike_card` (`PLOT_KINDS` "zernike", "zernike_triangle"); `Bench.zernike`,
   MCP `get_zernike`. In `NOT_FOR_LIGHT_GUIDE`, `NOT_FOR_CYLINDERS`, `NOT_FOR_AFOCAL_PHANTOM`.
@@ -727,14 +729,14 @@ add `airy_radius_name`.
   not at all, and where the wavefront is steepest that moved the RMS 0.6 to 1.6 % at 65 rays across,
   unsteadily with the grid; refining 65 -> 1025 needed 16x the rays). A new consumer of `rms_waves` or
   the map gets it through `PupilWave.nodes`; it is traced only on request (`edge_rays`), 0.15 to 0.2 s a
-  cut field, so not in sweeps (`with_cut_quadrature` there, #298) or Monte Carlo. Not applied where the wavefront jumps from ray to ray
+  cut field, so not in sweeps or tolerancing (`with_cut_quadrature` there, #298, #530). Not applied where the wavefront jumps from ray to ray
   (`is_smooth_between_rays`: twinkle_collection), where a linear wavefront between rays is wrong.
 - RMS wavefront over an uncut pupil is integrated at polar Gauss-Legendre points, never summed over the PSF's
   grid (#271): the grid's RMS was 1.0 to 1.5 % short at 33 across, 0.15 % at 129, 0.02 % at 513 (the rim's staircase and
   trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-5 (1e-8 on the default bench) and with Zemax's operand. A new consumer of the
   RMS gets it through `PupilWave.nodes` / `rms_waves` after `with_quadrature` (on a collimated output, after
   `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times). Every wavefront best focus uses the same nodes (#275): `PupilWave.focus_parabola` (variance against the plane's shift, from `nodes`) is the one place; `best_focus_offset_mm`
-  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it; the autofocus adds `with_cut_quadrature` (#298), the tolerancing keeps the grid for a cut pupil, and a jumpy one keeps it in both. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
+  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it; both add `with_cut_quadrature` for a cut pupil (#298, #530), and a jumpy one keeps the grid in both. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.

@@ -153,3 +153,4 @@ def test_a_bench_with_only_an_objective_has_overlays():
     assert result.point("focal_front").z_mm == pytest.approx(objective_z - 20.0)
     assert result.point("focal_rear").z_mm == pytest.approx(objective_z + 20.0)
     assert any("cannot be aimed through the stop" in note for note in result.notes)
+    assert not any(plane.kind.endswith("pupil") for plane in result.planes)  # they mean nothing

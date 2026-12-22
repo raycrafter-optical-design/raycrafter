@@ -681,7 +681,7 @@ D: each spot and wavefront carries its own `light_fill_factor` (1/e^2 radius ove
 W: the design's F describes the beam's own edge, not an aperture's or a scanner's: a beam cut at 0.4 of its 1/e^2 radius showed x1.10 where x1.014 is right. An opening off the beam's middle counts by its own radius (an estimate).
 
 ### 261222 RMS of a cut pupil from spokes that end at the edge of the light (#298)
-D: `c.cut_pupil_quadrature` (144 spokes, 12 Gauss points per lit stretch) for the sweep over field angle and the wavefront autofocus. The PSF and the map keep the edge rays (#261); tolerancing keeps the grid (#530).
+D: `c.cut_pupil_quadrature` (144 spokes, 12 Gauss points per lit stretch) for the sweep over field angle and the wavefront autofocus. The PSF and the map keep the edge rays (#261); tolerancing uses the points too (#530, its log).
 W: the grid is ~1 % short, so a sliver cut moved the RMS by 1 %. Cousa at 0.15 deg: 0.05788 waves (0.05737 before, Zemax 0.057897). ~13 ms a cut field, a tenth of the edge rays' cost. Thin vanes are only partly resolved (up to 0.36 % off).
 
 ### 261222 Image simulation: vanes and mirror outlines are applied after the turn (#392)

@@ -13,12 +13,14 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core import cut_pupil_quadrature
 from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.fields import pivoted
-from raycrafter.core.perturbation import ElementErrors
+from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
 from raycrafter.core.tolerance_analyses import evaluate_errors
 from raycrafter.core.tolerancing import evaluate_build, field_grid
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
+from tests.act508 import act508_bench
 from tests.scan_lenses import DESIGN_D, ORIGINAL, scan_lens_bench
 
 AC300 = 2  # the element index of D's AC300-100-B
@@ -333,3 +335,68 @@ def test_a_refocus_that_does_not_converge_is_flagged(one_lens, monkeypatch):
     assert not build.refocus_converged
     assert build.to_dict(grid)["refocus_converged"] is False
     assert "refocus_converged" not in focused.to_dict(grid)
+
+
+def _beam_through_iris(iris_mm: float, beam_mm: float = 30.0):
+    """The state of the ACT508-200-A with a beam through an iris (diameters), and its field grid
+    (the axis alone)."""
+    bench = act508_bench()
+    bench.set_field(0, diameter_mm=beam_mm)
+    bench.autofocus()
+    bench.add_aperture(95.0, diameter_mm=iris_mm)
+    state = bench.state()
+    return state, field_grid(state)
+
+
+@pytest.mark.parametrize("iris_mm", [29.9999, 29.99, 29.9, 29.0])
+def test_a_beam_cut_by_a_rim_scores_as_an_uncut_beam_of_that_width(iris_mm):
+    """On the grid of rays the RMS fell by 1 % as soon as the rim cut a sliver (#530)."""
+    cut = evaluate_build(*_beam_through_iris(iris_mm), {})
+    as_wide = evaluate_build(*_beam_through_iris(40.0, beam_mm=iris_mm), {})
+    assert cut.vignetted and not as_wide.vignetted
+    assert cut.rms_waves[0] == pytest.approx(as_wide.rms_waves[0], rel=1e-3)
+    assert cut.image_z_mm == pytest.approx(as_wide.image_z_mm, abs=1e-4)
+
+
+@pytest.mark.parametrize("iris_mm", [29.7, 20.0])
+def test_a_cut_builds_rms_agrees_with_a_dense_grid(iris_mm):
+    """257 rays across with the edge of the light in its place (``rim_quadrature``)."""
+    state, grid = _beam_through_iris(iris_mm)
+    build = evaluate_build(state, grid, {})
+    in_focus = replace(state, image_z=build.image_z_mm)
+    (dense,) = trace_wavefronts(in_focus, grid.lights, 257, edge_rays=True)
+    assert build.rms_waves[0] == pytest.approx(dense.rms_waves, rel=1e-3)
+
+
+def test_a_beam_moved_against_a_rim_is_cut_alike_in_every_direction():
+    """The beam moved 0.6 mm in an iris 1 mm wider than it. Moved along x, the grid's outermost
+    ray is cut; at 42 degrees the rim passes between the grid's rays, and only the quadrature's
+    rays meet it: the RMS was then the grid's, 1 % lower than an uncut beam's."""
+    state, grid = _beam_through_iris(31.0)
+    along_x = evaluate_build(state, grid, {SOURCE_INDEX: ElementErrors(decentre_x_mm=0.6)})
+    slanted = ElementErrors(
+        decentre_x_mm=0.6 * np.cos(np.radians(42.0)), decentre_y_mm=0.6 * np.sin(np.radians(42.0))
+    )
+    at_a_slant = evaluate_build(state, grid, {SOURCE_INDEX: slanted})
+    assert at_a_slant.rms_waves[0] == pytest.approx(along_x.rms_waves[0], rel=1e-3)
+    assert at_a_slant.image_z_mm == pytest.approx(along_x.image_z_mm, abs=1e-4)
+
+
+def test_a_cut_build_with_errors_of_zero_is_the_design():
+    state, grid = _beam_through_iris(25.0)
+    design = evaluate_build(state, grid, {})
+    build = evaluate_build(state, grid, {0: ElementErrors(), SOURCE_INDEX: ElementErrors()})
+    assert build.rms_waves[0] == design.rms_waves[0]
+    assert build.image_z_mm == design.image_z_mm and build.worst_strehl == design.worst_strehl
+
+
+def test_the_edge_of_the_light_is_found_once_for_each_build_and_never_if_uncut(monkeypatch):
+    found = []
+    find = cut_pupil_quadrature.lit_nodes
+    monkeypatch.setattr(
+        cut_pupil_quadrature, "lit_nodes", lambda *args: found.append(1) or find(*args)
+    )
+    evaluate_build(*_beam_through_iris(40.0), {})
+    assert not found
+    evaluate_build(*_beam_through_iris(25.0), {})
+    assert len(found) == 1

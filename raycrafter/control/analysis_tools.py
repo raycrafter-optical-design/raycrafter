@@ -65,7 +65,8 @@ class AnalysisTools:
     def get_ray_fan(self) -> dict:
         """Transverse ray aberration (um) against pupil position, selected field. The pupil
         positions are -1 to 1 unless the field has vignetting factors (a ZMX import), which
-        take its rays from a window of the pupil, as Zemax's plot shows."""
+        take its rays from a window of the pupil, as Zemax's plot shows. Where a scanner's face
+        cuts the beam, 1 is the edge of the face along each fan."""
         result = self.model.compute_ray_fan()
         indices = _thinning_indices(len(result.pupil))
         return {
