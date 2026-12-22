@@ -110,6 +110,7 @@ from raycrafter.core.zmx_folds import (
     in_path_order,
     mirror_faces,
     placed_mirrors,
+    refuse_folds_in_glass,
 )
 from raycrafter.core.zmx_galvo import galvo_beams, galvo_fields, read_galvo_scan
 from raycrafter.core.zmx_import_apertures import (
@@ -295,6 +296,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         shape = _image_shape(surfaces[-1], image_toroid, notes)
         surface_z = surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
+        refuse_folds_in_glass(faces, grouping)
 
         ray_extent = traced_ray_extent(optic, faces)
         reach = None if ray_extent is None else ray_extent.radius
@@ -445,6 +447,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields_fill_stop=fields_fill_stop,
         selected_field_index=selected_field_index,
     )
+    # A fold mirror sends the light back into the medium in front of it (#201).
+    for index, placed in enumerate(state.elements):
+        if any(placed is mirror for mirror in mirrors):
+            placed.medium_after = state.medium_behind(index - 1)
     # One in front of a lens face or mirror stands in the gap in front of it, in its medium
     # (water in front of a lens, say), which it must not change (#396).
     for index, placed in enumerate(state.elements):
@@ -722,6 +728,17 @@ def _read_optic(text: str) -> Optic:
 # --------------------------------------------------------------------------- lenses
 
 
+def _object_glass(
+    surfaces: list, surface_extras: list[SurfaceExtras], catalogues: tuple[str, ...]
+) -> str:
+    """The glass the object is in, or words that name none if RayCrafter has no data for it
+    (what the user is told of it is ``zmx_import_media.object_medium``'s to say)."""
+    try:
+        return material_name(surfaces[0], surface_extras[0], 0, [], catalogues)
+    except ZmxImportError:
+        return "an unknown glass"
+
+
 def _lenses_from_surfaces(
     surfaces: list,
     surface_extras: list[SurfaceExtras],
@@ -759,12 +776,16 @@ def _lenses_from_surfaces(
     z = first_surface_z(surfaces)  # the vertex z of the surface being read
     unmatched_count = 0
     last_number = len(surfaces) - 2  # the last surface before the image
-    glasses = {
-        number: material_name(
-            surfaces[number], surface_extras[number], file_numbers[number], notes, catalogues
+    glasses = {0: _object_glass(surfaces, surface_extras, catalogues)}
+    for number in range(1, last_number + 1):
+        # A curved mirror sends the light back into the glass in front of it (#201).
+        glasses[number] = (
+            glasses[number - 1]
+            if number in curved_mirror_numbers
+            else material_name(
+                surfaces[number], surface_extras[number], file_numbers[number], notes, catalogues
+            )
         )
-        for number in range(1, last_number + 1)
-    }
 
     def finish_lens(medium_after: str = AIR) -> None:
         """Make a lens of the surfaces collected (with ``medium_after`` behind it), and start
@@ -830,7 +851,12 @@ def _lenses_from_surfaces(
         )
 
         if surface_number in curved_mirror_numbers:
-            # The unfolder has refused a mirror in glass, so no lens is being collected.
+            mirror_medium = medium_for_glass(material)
+            if current_surfaces or mirror_medium is None:
+                raise ZmxImportError(
+                    f"The mirror at surface {file_number} is inside glass ({material}); "
+                    "RayCrafter's mirrors are in air or in a medium."
+                )
             numbers = (surface_number, file_number)
             off_axis = curved_mirror_numbers[surface_number].off_axis
             if off_axis is not None:
@@ -841,7 +867,15 @@ def _lenses_from_surfaces(
             # A fixed DIAM is a floating aperture on a mirror too: Zemax clips there (#272).
             mirror_aperture = aperture if off_axis is not None else face_aperture
             add_curved_mirror(
-                grouping, surface, z, mirror_aperture, extras, numbers, notes, off_axis
+                grouping,
+                surface,
+                z,
+                mirror_aperture,
+                extras,
+                numbers,
+                notes,
+                off_axis,
+                mirror_medium,
             )
         elif getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
@@ -873,6 +907,7 @@ def _lenses_from_surfaces(
                     extras.semi_diameter_mm,
                     extras.unsupported_aperture,
                     extras.obscuration,
+                    continues=material == glasses[surface_number - 1],
                 )
             )
         elif medium is not None and surface_number == last_number:

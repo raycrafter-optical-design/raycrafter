@@ -178,6 +178,21 @@ def test_a_tilted_plate_that_touches_a_liquid_round_trips(
     assert "off the file's axis" not in note
 
 
+def test_a_tilted_plate_behind_a_fold_in_the_same_liquid_round_trips(tmp_path):
+    state = converging_bench(tilt_x_deg=20.0, fold=True)
+    for gap in (0, 2):  # round the mirror, and behind the plate
+        set_gap_medium(state, gap, "WATER")
+    path = tmp_path / "wet.zmx"
+    save_zmx(state, str(path))
+    loaded = load_zmx(str(path), CATALOG).state
+    media = [each.medium_after for each in loaded.elements]
+    assert media == ["WATER", "WATER", "WATER", "air"]
+    (plate,) = plates(loaded)
+    assert (plate.tilt_x_deg, plate.tilt_y_deg) == pytest.approx((20.0, 0.0))
+    assert relative_z(loaded) == pytest.approx(relative_z(state), abs=1e-9)
+    assert spot_widths_mm(loaded) == pytest.approx(spot_widths_mm(state), rel=1e-9)
+
+
 def test_a_plate_between_liquids_turns_the_beam_in_the_file_as_on_the_bench(tmp_path):
     """The chief ray of a beam on the axis, by Optiland's own reading of the breaks, and by
     Snell's law: water, then the plate, then air at 20 degrees to its faces."""

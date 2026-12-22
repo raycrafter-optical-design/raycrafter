@@ -555,7 +555,7 @@ def elements_for_media(
     becomes an obstruction that holds the medium instead (#374, ``zmx_obstructions``), and a
     spider joins the body it was written with, as in air (#436); one
     that cannot be an obstruction becomes the aperture, with a note that its obscuration is
-    left out.
+    left out. A dummy surface inside a medium becomes nothing, as one in air does.
 
     The aperture holds the medium (``PlacedAperture.medium_after``). Its size is the file's
     aperture there, or else is chosen so that it blocks none of the file's rays
@@ -566,6 +566,8 @@ def elements_for_media(
     """
     kept: list[tuple[PlacedAperture | PlacedObstruction, int]] = []
     for face in grouping.medium_faces:
+        if face.is_dummy:
+            continue
         z_mm = surface_z[face.surface_number]
         reach_mm = None if ray_extent is None else float(ray_extent.radius[face.surface_number])
         semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)

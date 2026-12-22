@@ -515,6 +515,15 @@ def test_a_mirror_in_glass_is_refused(tmp_path):
     assert "inside glass (N-BK7)" in refusal(tmp_path, zmx_text(blocks))
 
 
+def test_a_prism_with_a_mirror_inside_is_refused(tmp_path):
+    """A right-angle prism: its two flat faces are one piece of glass, not a medium (#201)."""
+    prism = [plain(10, 0.0, BK7), *fold(45.0, 0.0, -10.0), plain(-50)]
+    lens = [plain(3, 0.01, BK7), plain(20)]
+    for blocks in ([*lens, *prism], prism):
+        text = zmx_text([plain("INFINITY"), *blocks, plain(0)])
+        assert "inside glass (N-BK7)" in refusal(tmp_path, text)
+
+
 def test_a_stop_on_a_break_is_refused(tmp_path):
     text = folded_with(first=coordbrk(45.0, 0.0, 0.0, "STOP"))
     assert "stop is on a coordinate break (surface 2)" in refusal(tmp_path, text)

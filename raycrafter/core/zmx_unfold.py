@@ -1,7 +1,7 @@
 """Unfold the text of a Zemax file with fold mirrors, before Optiland reads it (#152).
 
 Why the text, not the Optiland system. RayCrafter traces a folded design as a straight path
-(``fold_path``): a fold mirror is a tilted flat surface in air, never a reflection. Optiland
+(``fold_path``): a fold mirror is a tilted flat surface, never a reflection. Optiland
 would read a Zemax fold as two coordinate breaks and a reflecting surface, absorbing the breaks
 into its own surface positions. That gives the wrong surface count (so the comments, square
 apertures and semi-diameters read from the text no longer line up with the surfaces), and its
@@ -16,9 +16,15 @@ A fold is, in the file, a coordinate break, a mirror and a second coordinate bre
     MIRROR    a flat standard surface with glass MIRROR, thickness 0
     COORDBRK  the same tilt a, then the thickness to the next surface
 
+A mirror may stand in a medium (#201): a break has no glass of its own but stays in that of the
+surface in front of it, and the light goes back into it from the mirror, so the glass of the
+surface kept in front of the fold fills the gap up to the next one. Whether that glass is a
+medium or a lens (a prism with a mirror inside) is known only once the surfaces are grouped into
+lenses: ``zmx_folds.refuse_folds_in_glass``.
+
 A curved mirror (#380), one mirror surface with a curvature and no breaks, stays in the text as
-the surface the light meets, in air; behind it the path is unfolded as after a fold
-(``zmx_curved_mirror``, ``UnfoldedZmx.curved_mirrors``). An off-axis parabola (#376), a
+the surface the light meets, in the glass in front of it; behind it the path is unfolded as after
+a fold (``zmx_curved_mirror``, ``UnfoldedZmx.curved_mirrors``). An off-axis parabola (#376), a
 parabolic mirror decentred by breaks or its own SCBD, then a break, is read by
 ``zmx_off_axis_mirror`` and kept as a flat surface where the path meets it.
 
@@ -150,6 +156,8 @@ class ZmxFold:
         The unfolded number of the surface the mirror precedes.
     distance_to_next_mm : float
         How far along the path the mirror is in front of that surface.
+    glass_in_front : str
+        The glass (as the file names it) the mirror is in, "" for air.
     drawn_only : bool
         True if the outline is only the file's semi-diameter (``DIAM``), at which Zemax does
         not block rays (it is usually automatic); the caller makes the mirror at least as
@@ -170,6 +178,7 @@ class ZmxFold:
     previous_surface: int = 0
     next_surface: int = 0
     distance_to_next_mm: float = 0.0
+    glass_in_front: str = ""
     drawn_only: bool = False
     notes: list[str] = field(default_factory=list)
 
@@ -236,7 +245,7 @@ class UnfoldedZmx:
         The flat plates the file tilts (by SCBD, #206, or coordinate breaks), unfolded straight
         here; the caller tilts them on the bench (``zmx_plate.tilt_imported_plates``, #425).
     curved_mirrors : list of ZmxCurvedMirror
-        The curved mirrors (#380), each a surface of ``text`` in air.
+        The curved mirrors (#380), each a surface of ``text``, with the glass it is in (#201).
     out_of_order_notes : list of str
         A note on each flat dummy surface left out as it is out of order along the path
         (``zmx_out_of_order``).
@@ -732,9 +741,11 @@ class _Unfolder:
         return next(index for index, each in enumerate(self.surfaces) if each is surface)
 
     def _curved_mirror(self, surface: _Surface) -> None:
-        """Keep a curved mirror as the surface the light meets, in air (``zmx_curved_mirror``)."""
-        check_curved_mirror(surface, self.kept[-1].glass, _has_surface_tilt(surface))
+        """Keep a curved mirror as the surface the light meets, in the glass in front of it
+        (``zmx_curved_mirror``)."""
+        check_curved_mirror(surface, _has_surface_tilt(surface))
         surface.lines = [line for line in surface.lines if line.split()[:1] != ["GLAS"]]
+        surface.lines += [line for line in self.kept[-1].lines if line.split()[:1] == ["GLAS"]]
         if self.mirrors_passed % 2 == 1:
             self._turn_back(surface)
         self.mirrors_passed += 1
@@ -750,7 +761,7 @@ class _Unfolder:
         (``zmx_curved_mirror.is_flat_mirror``): the light goes straight back. Like a curved
         mirror it carries its thickness, which is read backwards after it."""
         self._refuse_stop(surface, "a flat mirror")
-        check_flat_mirror(surface, self.kept[-1].glass, _has_surface_tilt(surface))
+        check_flat_mirror(surface, _has_surface_tilt(surface))
         fold = ZmxFold(
             file_surface_number=surface.number,
             mirror_surface_number=surface.number,
@@ -770,21 +781,22 @@ class _Unfolder:
             )
         fold.previous_surface = len(self.kept) - 1
         fold.next_surface = len(self.kept)
+        fold.glass_in_front = self.kept[-1].glass or ""
         self.folds.append(fold)
         self.waiting.append(fold)
         self.mirrors_passed += 1
         self._add_thickness(surface, self.mirrors_passed)
 
     def _off_axis_mirror(self, index: int) -> int:
-        """Keep an off-axis parabola (``zmx_off_axis_mirror``) as a flat surface in air where
-        the path meets its face; return the index after its breaks."""
+        """Keep an off-axis parabola (``zmx_off_axis_mirror``) as a flat surface where the path
+        meets its face; return the index after its breaks."""
         reading, after = read_off_axis_mirror(self.surfaces, index, self.mirrors_passed, _parm)
         group = self.surfaces[index:after]
         for surface in group:
             if surface.kind == "COORDBRK":
                 self._refuse_stop(surface, "a coordinate break")
         mirror = next(surface for surface in group if surface.is_mirror)
-        check_curved_mirror(mirror, self.kept[-1].glass, has_tilt=False)  # its type, the glass
+        check_curved_mirror(mirror, has_tilt=False)  # its type
         self._leave_out_dummy_behind_oap(mirror, reading.in_front_mm)
         in_front = self.kept[-1]
         if in_front.thickness_mm + reading.in_front_mm < -ZERO_TOLERANCE:
@@ -888,12 +900,6 @@ class _Unfolder:
         self._check_mirror(mirror)
         stop_was_here = mirror.words("STOP") is not None
         self.stop_was_on_a_fold = self.stop_was_on_a_fold or stop_was_here
-        glass_before = self.kept[-1].glass
-        if glass_before is not None:
-            raise ZmxImportError(
-                f"The mirror at surface {mirror.number} is inside glass ({glass_before}); "
-                "RayCrafter fold mirrors are in air."
-            )
         index = (
             scanner.second_index
             if scanner
@@ -921,6 +927,7 @@ class _Unfolder:
             )
         fold.previous_surface = len(self.kept) - 1
         fold.next_surface = len(self.kept)
+        fold.glass_in_front = self.kept[-1].glass or ""
         self.folds.append(fold)
         self.waiting.append(fold)
         self.mirrors_passed += 1
@@ -943,6 +950,8 @@ class _Unfolder:
                 "in collimated light, from an object at infinity; this file's object is at a "
                 "finite distance."
             )
+        if self.kept[0].glass is not None:
+            return f"in air; the object is in a glass or a medium ({self.kept[0].glass})."
         for surface in self.kept[1:]:
             curved = abs(surface.number_after("CURV")) > 0.0
             if surface.glass is not None or curved or surface.kind != "STANDARD":

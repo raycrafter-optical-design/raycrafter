@@ -153,10 +153,12 @@ def off_axis_blocks(
     stop: WrittenStop | None,
     comment: str,
     mirror_glass_line: str,
+    medium: tuple[list[str], list[str]],
 ) -> WrittenMirror:
     """The surfaces that write an off-axis parabola (module docstring), ``after_mm`` the path
-    distance from it to the next surface, ``mirrors_passed`` the mirrors in front of it, and
-    ``stop`` how the file's stop is written on it (None if it is not the stop)."""
+    distance from it to the next surface, ``mirrors_passed`` the mirrors in front of it,
+    ``stop`` how the file's stop is written on it (None if it is not the stop) and ``medium`` the
+    lines that carry the medium it is in on behind a surface (``zmx_fold_export.medium_lines``)."""
     sign = -1.0 if mirrors_passed % 2 == 1 else 1.0  # Zemax's z along the path, or against it
     frame = off_axis_parabola.parent_frame(mirror)
     vertex = frame.vertex
@@ -200,8 +202,11 @@ def off_axis_blocks(
         # Its semi-diameter is fixed: a file whose aperture floats by the stop takes the
         # pupil's size from it. It has no aperture of its own (it blocks nothing).
         radius = _number(stop.radius_mm)
-        flat = ["SURF 0", "  COMM stop", "  TYPE STANDARD", "  CURV 0.0", "  STOP", "  MIRR 2 0"]
-        blocks.insert(0, [*flat, f"  DISZ {_number(in_front_mm)}", f'  DIAM {radius} 1 0 0 1 ""'])
+        marks, glass = medium
+        named = f"  COMM stop - {marks[0].split(maxsplit=1)[1]}" if marks else "  COMM stop"
+        flat = ["SURF 0", named, "  TYPE STANDARD", "  CURV 0.0", "  STOP", "  MIRR 2 0"]
+        flat += [f"  DISZ {_number(in_front_mm)}", *glass, f'  DIAM {radius} 1 0 0 1 ""']
+        blocks.insert(0, flat)
         in_front_mm = 0.0
     return WrittenMirror(blocks, in_front_mm)
 
@@ -518,11 +523,11 @@ def _number_word(word: str) -> float:
 
 
 def kept_lines(mirror: Any, in_front: Any, reading: ZmxOffAxisMirror) -> list[str]:
-    """The lines of the flat surface in air that stands for the mirror in the straight text
-    (its comment, and the stop if it is one), ``in_front`` the surface kept in front of it with
-    its thickness already up to the mirror.
+    """The lines of the flat surface that stands for the mirror in the straight text (its
+    comment, the stop if it is one, and the glass it is in), ``in_front`` the surface kept in
+    front of it with its thickness already up to the mirror.
 
-    A flat stop in air with no aperture right where the light meets the mirror (as
+    A flat stop with no aperture right where the light meets the mirror (as
     ``off_axis_blocks`` writes a stop on it) moves onto the mirror, with its semi-diameter (a
     file whose aperture floats by the stop needs it); the mirror's pupil is then there, and the
     disc's semi-diameter is kept in ``reading.stop_disc_radius_mm``.
@@ -538,16 +543,16 @@ def kept_lines(mirror: Any, in_front: Any, reading: ZmxOffAxisMirror) -> list[st
             reading.stop_disc_radius_mm = float(moved[0].split()[1])
     comment = [f"  COMM {mirror.comment}"] if mirror.comment else []
     stop = ["  STOP", *moved] if is_stop else []
-    return [f"SURF {mirror.number}", *comment, "  TYPE STANDARD", "  CURV 0.0", *stop]
+    glass = [line for line in in_front.lines if line.split()[:1] == ["GLAS"]]
+    return [f"SURF {mirror.number}", *comment, "  TYPE STANDARD", "  CURV 0.0", *stop, *glass]
 
 
 def _is_bare_stop(surface: Any) -> bool:
-    """True for a flat stop surface in air with no aperture of its own."""
+    """True for a flat stop surface with no aperture of its own."""
     return (
         surface.words("STOP") is not None
         and surface.kind == "STANDARD"
         and surface.number_after("CURV") == 0.0
-        and surface.glass is None
         and not any(surface.words(key) for key in ("CLAP", "FLAP", "SQAP", "ELAP", "OBSC"))
     )
 

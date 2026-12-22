@@ -37,6 +37,14 @@ Where a mirror is, from its z:
 Elements never overlap, so a mirror is never inside a lens (refused if it were). Mirrors and
 surfaces at one z (a set aperture, another mirror) keep the order of the bench's elements.
 
+A mirror in a medium (#201) needs nothing more: a coordinate break has no glass of its own but
+stays in the glass of the surface in front of it, and the light goes back into it from a mirror.
+A file that Zemax saved with a fold inside a prism (the lens vault's US11163141, folded) has no
+glass on its breaks. So the glass of the surface in front of the fold, marked as a medium by
+``zmx_export``, fills the gap up to the next surface, round every mirror in it. Only the
+surfaces added in front of a mirror (the dummy, the stop at an off-axis parabola) must carry the
+medium on (``medium_lines``).
+
 After an odd number of mirrors Zemax's z points against the light: every thickness and the
 curvature of standard and even-asphere surfaces are written reversed, the even-asphere
 ``PARM 1`` to ``8`` too; the conic constant and a paraxial surface's focal length stay as they
@@ -73,7 +81,7 @@ import math
 import unicodedata
 from dataclasses import dataclass
 
-from raycrafter.core.materials import AIR, material_in_text
+from raycrafter.core.media import mirror_problem
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -109,9 +117,9 @@ def without_fold_mirrors(state: OpticalState) -> OpticalState:
 
 def check_foldable(state: OpticalState) -> None:
     """Raise ValueError unless the direction of every fold mirror (and off-axis parabola) can
-    be written to a ZMX file,
-    no mirror (flat or curved) stands in a medium (the gap in front of it and behind it must be
-    air) and none is off centre on its face (``PlacedMirror.offset_mm``, not written yet)."""
+    be written to a ZMX file, none stands between two media (``media.mirror_problem``: a bench
+    never has one) and none is off centre on its face (``PlacedMirror.offset_mm``, not written
+    yet)."""
     number = 0
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedMirror):
@@ -127,13 +135,9 @@ def check_foldable(state: OpticalState) -> None:
                 'input "offset" to off; a detached diagonal keeps its offset, so undo the '
                 "Detach first, or remove the instrument and build it again with the offset off."
             )
-        for medium in (state.medium_behind(index - 1), element.medium_after):
-            if medium != AIR:
-                label = f' "{element.label}"' if element.label else ""
-                raise ValueError(
-                    f"Mirror {number}{label} stands in {material_in_text(medium)}. "
-                    "A ZMX file of a mirror in a medium cannot be written yet: put it in air."
-                )
+        if problem := mirror_problem(state, index):
+            label = f' "{element.label}"' if element.label else ""
+            raise ValueError(f"Mirror {number}{label} stands between two media. {problem}.")
 
 
 def direction_deg(mirror: PlacedMirror, number: int) -> float:
@@ -165,15 +169,6 @@ class _Surface:
     z_mm: float  # along the path; -inf for an object at infinity
     thickness_mm: float  # to the next surface along the path; inf for the object at infinity
     order: float  # the index of the bench element it belongs to, to settle ties in z
-
-    @property
-    def glass_follows(self) -> bool:
-        """True if there is glass behind the surface (a mirror cannot stand there)."""
-        for line in self.lines:
-            words = line.split()
-            if words[:1] == ["GLAS"] and len(words) > 1:
-                return words[1].upper() not in ("AIR", "MIRROR")
-        return False
 
 
 def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
@@ -242,6 +237,7 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
                 _written_stop(state, mirror) if is_stop else None,
                 off_axis_comment(mirror),
                 MIRROR_GLASS_LINE,
+                medium_lines(surfaces[position - 1].lines),
             )
             written[-1] = _with_thickness(
                 written[-1], _thickness_of(written[-1]) + written_mirror.in_front_mm
@@ -260,10 +256,11 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
                 block = _with_thickness(block, -surface.thickness_mm)
             written.append(block)
             continue
-        if surface.glass_follows:
+        next_order = surfaces[position + 1].order if position + 1 < len(surfaces) else None
+        if next_order == surface.order:  # the next face of the same lens
             raise ValueError(
                 f"A fold mirror is inside the glass behind surface {position}; mirrors "
-                "stand in air."
+                "stand in front of a lens or behind it."
             )
         before_mm = _distance(in_gap[0][1].z - surface.z_mm, surface, in_gap[0][1])
         block = _with_thickness(block, _flipped(before_mm, mirrors_passed))
@@ -406,15 +403,38 @@ def _assign_gaps(surfaces: list[_Surface], mirrors: list[tuple[int, PlacedMirror
 def _with_dummy_surface(
     surfaces: list[_Surface], mirrors: list[tuple[int, PlacedMirror]]
 ) -> tuple[list[_Surface], dict]:
-    """Add a flat surface in air after an object at infinity, for mirrors in front of the
-    first surface (Zemax needs a surface in front of a coordinate break)."""
+    """Add a flat surface after an object at infinity, in the object's medium, for mirrors in
+    front of the first surface (Zemax needs a surface in front of a coordinate break)."""
     first = surfaces[1]
     dummy_z_mm = min([AXIS_START_Z, first.z_mm, *(mirror.z for _, mirror in mirrors)])
     gap_mm = first.z_mm - dummy_z_mm
-    lines = ["SURF 1", "  TYPE STANDARD", "  CURV 0.0", "  MIRR 2 0", f"  DISZ {_number(gap_mm)}"]
+    comment, glass = medium_lines(surfaces[0].lines)  # a source plane in a medium
+    lines = ["SURF 1", *comment, "  TYPE STANDARD", "  CURV 0.0", "  MIRR 2 0"]
+    lines += [f"  DISZ {_number(gap_mm)}", *glass]
     dummy = _Surface(lines, dummy_z_mm, gap_mm, -1.5)
     surfaces = [surfaces[0], dummy, *surfaces[1:]]
     return surfaces, _assign_gaps(surfaces, mirrors)
+
+
+def medium_lines(block: list[str]) -> tuple[list[str], list[str]]:
+    """The comment and glass lines that carry the medium behind a surface on behind another
+    surface put into its gap; none if it is in air.
+
+    The comment holds only the markers that say the glass is a medium and which
+    (``zmx_export.mark_media``, ``mark_materials``), or the import takes it for a lens's glass.
+    """
+    # Not at the top: that module imports ``zmx_obstructions``, which imports this one.
+    from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
+
+    glass = [line for line in block if line.split()[:1] == ["GLAS"]]
+    comments = [line.strip()[len("COMM") :] for line in block if line.split()[:1] == ["COMM"]]
+    markers = [
+        part.strip()
+        for comment in comments
+        for part in comment.split(" - ")
+        if MEDIUM_MARKER in part or MATERIAL_MARKER in part
+    ]
+    return ([f"  COMM {' - '.join(markers)}"] if glass and markers else []), glass
 
 
 def _with_thickness(block: list[str], thickness_mm: float) -> list[str]:
@@ -513,16 +533,16 @@ def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[s
 
 def _as_curved_mirror(block: list[str], mirror: PlacedMirror) -> list[str]:
     """A curved mirror's surface as Optiland wrote it (curvature and conic as the light meets
-    it, aperture, stop), made Zemax's mirror: the glass ``MIRROR`` after its thickness, and its
-    label as the comment if it has none."""
-    block = [line for line in block if line.split()[:1] != ["GLAS"]]
+    it, aperture, stop), made Zemax's mirror: the glass ``MIRROR`` after its thickness (and not
+    the medium it is in, nor that medium's marks), and its label as the comment."""
+    block = [line for line in block if line.split()[:1] not in (["GLAS"], ["COMM"])]
     position = next(
         (number + 1 for number, line in enumerate(block) if line.split()[:1] == ["DISZ"]),
         len(block),
     )
     block = [*block[:position], MIRROR_GLASS_LINE, *block[position:]]
     comment = ascii_comment(mirror.label)
-    if comment and not any(line.split()[:1] == ["COMM"] for line in block):
+    if comment:
         block = [block[0], f"  COMM {comment}", *block[1:]]
     return block
 

@@ -24,6 +24,7 @@ from raycrafter.core.field_launch import (
     transmitted,
 )
 from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.media import set_gap_medium
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project, save_project
@@ -196,9 +197,11 @@ def oap_bench(*mirrors: PlacedMirror, image_z: float) -> OpticalState:
     return state
 
 
+@pytest.mark.parametrize("medium", ["air", "WATER"])
 @pytest.mark.parametrize("turn_deg", [0.0, 90.0, 180.0, 270.0])
-def test_optiland_traces_the_written_file_as_the_bench(tmp_path, turn_deg):
+def test_optiland_traces_the_written_file_as_the_bench(tmp_path, turn_deg, medium):
     state = oap_bench(oap(50.8, 90.0, turn_deg, z=50.8), image_z=101.6)
+    set_gap_medium(state, -1, medium)
     path = tmp_path / "oap.zmx"
     save_zmx(state, path)
     with warnings.catch_warnings():
@@ -224,12 +227,14 @@ def test_optiland_traces_the_written_file_as_the_bench(tmp_path, turn_deg):
         [(50.8, 90.0, 90.0, False), (50.8, 90.0, 90.0, True), (60.0, 30.0, 180.0, False)],
     ],
 )
-def test_round_trip(tmp_path, mirrors):
+@pytest.mark.parametrize("medium", ["air", "WATER"])
+def test_round_trip(tmp_path, mirrors, medium):
     placed, z = [], 50.8
     for reflected_mm, theta_deg, turn_deg, collimates in mirrors:
         placed.append(oap(reflected_mm, theta_deg, turn_deg, z, collimates))
         z += reflected_mm + 40.0
     state = oap_bench(*placed, image_z=z)
+    set_gap_medium(state, -1, medium)
     path = tmp_path / "oaps.zmx"
     save_zmx(state, path)
     back = load_zmx(path, CATALOG).state
@@ -243,6 +248,8 @@ def test_round_trip(tmp_path, mirrors):
         )
         assert read.radius_mm == pytest.approx(written.radius_mm)
         assert read.diameter_mm == pytest.approx(written.diameter_mm)
+        assert read.medium_after == written.medium_after == medium
+    assert back.source_medium == medium
     assert back.image_z - shift == pytest.approx(state.image_z)
     assert bench_spot_um(back, 0.5) == pytest.approx(bench_spot_um(state, 0.5), rel=1e-9)
 
@@ -415,6 +422,24 @@ def filled_oap_bench(collimates: bool, turn_deg: float = 270.0) -> OpticalState:
     model.set_stop(0)
     state.fields_fill_stop = True
     return state
+
+
+@pytest.mark.parametrize("collimates", [False, True])
+def test_a_filled_oap_stop_in_water_comes_back(tmp_path, collimates):
+    """The flat stop written in front of the mirror carries the water on to it, and becomes
+    nothing of its own on the bench (#201)."""
+    state = filled_oap_bench(collimates)
+    set_gap_medium(state, -1, "WATER")
+    path = tmp_path / "wet.zmx"
+    save_zmx(state, path)
+    back = load_zmx(path, CATALOG).state
+    (mirror,) = back.elements
+    assert mirror.is_off_axis and mirror.is_stop and back.fields_fill_stop
+    assert (back.source_medium, mirror.medium_after) == ("WATER", "WATER")
+    for before, after in zip(state.fields, back.fields):
+        ours, theirs = traced(state, before), traced(back, after)
+        np.testing.assert_array_equal(np.asarray(theirs.i) > 0, np.asarray(ours.i) > 0)
+        np.testing.assert_allclose(np.asarray(theirs.y), np.asarray(ours.y), atol=1e-9)
 
 
 def traced(state: OpticalState, light, optic=None, rings: int = RINGS):

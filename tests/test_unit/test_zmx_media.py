@@ -546,7 +546,7 @@ def test_a_medium_written_as_a_model_glass_names_no_catalogue(material, tmp_path
     assert next(line for line in lines if line.startswith("GCAT ")) == "GCAT SCHOTT"
 
 
-def test_a_fold_mirror_in_a_medium_is_refused_before_anything_is_written(tmp_path):
+def test_a_fold_mirror_between_two_media_is_refused_before_anything_is_written(tmp_path):
     model = OpticalModel()
     lens = model.make_paraxial_lens(100.0, z=10.0)
     mirror = PlacedMirror(z=60.0)
@@ -556,7 +556,7 @@ def test_a_fold_mirror_in_a_medium_is_refused_before_anything_is_written(tmp_pat
     )
     path = tmp_path / "mirror.zmx"
 
-    with pytest.raises(ValueError, match="stands in water"):
+    with pytest.raises(ValueError, match="stands between two media"):
         save_zmx(state, str(path))
     assert not path.exists()
 

@@ -96,6 +96,7 @@ from raycrafter.core.zmx_fold_export import (
     ascii_comment,
     check_foldable,
     insert_folds,
+    medium_lines,
     without_fold_mirrors,
 )
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
@@ -128,7 +129,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
     that cannot be written (a mirror turning the light in a direction other than +x, -x, +y
-    or -y, a mirror in a medium, a black box, a datasheet objective, or a cylindrical
+    or -y, a black box, a datasheet objective, or a cylindrical
     or rectangular lens turned other than by 0 or 90 degrees) raises
     ``ValueError``, and no file is written.
 
@@ -395,19 +396,8 @@ def _with_stop_after_object(
             for line in object_surface
         ]
     # The gap behind the new surface is in the source medium, which the object surface's glass
-    # names: the new surface carries it on, with the comment's markers that say it is a medium
-    # and which (``mark_media``, ``mark_materials``), or the import takes it for a lens's glass.
-    object_glass = [line for line in object_surface if line.startswith("  GLAS ")]
-    comments = [
-        line.removeprefix("  COMM ") for line in object_surface if line.startswith("  COMM ")
-    ]
-    markers = [
-        part
-        for comment in comments
-        for part in comment.split(" - ")
-        if MEDIUM_MARKER in part or MATERIAL_MARKER in part
-    ]
-    comment = [f"  COMM {' - '.join(markers)}"] if object_glass and markers else []
+    # names: the new surface carries it on.
+    comment, object_glass = medium_lines(object_surface)
     stop_surface = [
         "SURF 1",
         *comment,

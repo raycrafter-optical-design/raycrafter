@@ -137,8 +137,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.
 - `c.zmx_curved_mirror` (#380): a bare MIRROR (no breaks) with CURV != 0, STANDARD, no SCBD,
-  in air (`check_curved_mirror`, called by `zmx_unfold._curved_mirror`; else refused) stays in the
-  unfolded text as the surface the light meets (GLAS line dropped, turned back after an odd number
+  (`check_curved_mirror`, called by `zmx_unfold._curved_mirror`; else refused) stays in the
+  unfolded text as the surface the light meets (its GLAS that of the surface in front, turned back after an odd number
   of mirrors; the path behind it unfolded as after a fold) -> `UnfoldedZmx.curved_mirrors`
   (`ZmxCurvedMirror`). `give_power` gives OL's surface `mirror_optiland`'s model right after
   reading (so every trace of the import is the bench's); `_lenses_from_surfaces` ->
@@ -309,7 +309,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`zmx_export._catalogues_of`), and that surface gets the comment `MEDIUM_MARKER` (`zmx_export.mark_media`,
   surfaces from `zmx_media.medium_surface_numbers`; an existing COMM keeps its text, marker
   appended; `SurfaceExtras.marks_medium` reads it back); the image surface's glass line is taken out (`take_out_image_glass`); a
-  mirror in a medium is refused (`zmx_fold_export.check_foldable`); `left_out_of_zmx` says the
+  mirror in a medium (#201): see `c.zmx_fold_export` below; `left_out_of_zmx` says the
   dispersion is estimated and that window coatings are not kept.
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it if the file's aiming is real (see RAIM) unless it is the first lens's front. `stop_in_air` / `settle_stop_in_air`: a stop in air
@@ -359,9 +359,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `c.zmx_unfold`: signs reversed after an odd number of mirrors, tilt from `turn_deg` for the
   file's axes there; turn 0/90/180/270 only, and no offset face or POLYGON outline (#451: Zemax takes a polygon only as a `.uda` user aperture file, which is not written; `check_foldable`, `ValueError`); ELLIPSE_FREE is `ELAP` of its width and length. A curved mirror
   (#380) stays in the system OL writes (`without_fold_mirrors` drops flat ones only), which
-  writes it STANDARD (CURV = -1/radius_mm, CONI, air); `_as_curved_mirror` adds the MIRROR glass
-  and its label, and counts it as a mirror passed (turned back itself after an odd number, then
-  what follows reversed). A mirror (flat or curved) in a medium is refused. A flat dummy
+  writes it STANDARD (CURV = -1/radius_mm, CONI); `_as_curved_mirror` puts the MIRROR glass
+  (for any medium's) and its label, and counts it as a mirror passed (turned back itself after an odd number, then
+  what follows reversed). A mirror in a medium (#201) needs nothing more: a
+  COORDBRK has no GLAS and stays in the glass of the surface in front, as Zemax's own files have it; the
+  surfaces added in front of a mirror (dummy, stop at an OAP) carry the glass and its marks on (`medium_lines`).
+  Two media at one mirror (never on a bench) are refused (`media.mirror_problem`). Read back: `zmx_unfold` keeps
+  a curved mirror's surface in the glass in front, a fold takes `medium_after` from in front (`load_zmx`);
+  a mirror in a lens's glass (a prism) is refused once lenses are known (`zmx_folds.refuse_folds_in_glass`,
+  `_lenses_from_surfaces`); a galvo in a medium is never read as fields (`galvo_position_problem`). A flat dummy
   surface at the start of the axis goes before a mirror in front of the first surface of an
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from

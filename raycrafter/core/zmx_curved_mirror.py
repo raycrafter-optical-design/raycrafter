@@ -3,11 +3,12 @@
 A Zemax file writes a curved mirror at normal incidence as one surface with the glass
 ``MIRROR``, not between coordinate breaks, and the surfaces behind it at negative thicknesses
 (Zemax's z points against the light after an odd number of mirrors). ``zmx_unfold`` checks it
-here (``check_curved_mirror``) and keeps it in the straight text as the surface the light meets,
-in air: its curvature as written, or reversed after an odd number of mirrors, its conic as
-written, its glass line taken out. Behind it the path goes on forward, as after a fold.
+here (``check_curved_mirror``) and keeps it in the straight text as the surface the light meets:
+its curvature as written, or reversed after an odd number of mirrors, its conic as written, its
+glass that of the surface in front (none in air), which the light goes back into (#201). Behind
+it the path goes on forward, as after a fold.
 
-Optiland reads that surface as a plain one in air; ``give_power`` then gives it the interaction
+Optiland reads that surface as a plain one with one medium on both sides; ``give_power`` then gives it the interaction
 model of ``mirror_optiland``, so the system traces as the bench does (``optic_builder``). The
 importer makes it a round ``PlacedMirror`` with ``radius_mm`` (Optiland's radius, negated:
 positive for a concave mirror) and ``conic`` (``add_curved_mirror``), sized as
@@ -17,8 +18,9 @@ A flat mirror at normal incidence (no curvature, not between breaks, #421) is no
 read as a fold of incidence 0 (``zmx_unfold``), round, sized as a fold is.
 
 Refused with ``ZmxImportError``: a mirror of another type than a standard surface (sphere or
-conic), one tilted or decentred, one in glass. A curved mirror between two coordinate breaks (tilted, or off axis)
-is refused by ``zmx_unfold``, unless it is an off-axis parabola (#376): that is read by
+conic), one tilted or decentred, one in the glass of a lens (``zmx_import``, once the surfaces
+are grouped into lenses; one in a medium is read). A curved mirror between two coordinate breaks
+(tilted, or off axis) is refused by ``zmx_unfold``, unless it is an off-axis parabola (#376): that is read by
 ``zmx_off_axis_mirror``, kept in the straight text as a flat surface where the path meets its
 face, and given its own geometry and model here (``ZmxCurvedMirror.off_axis``).
 
@@ -35,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from raycrafter.core.fold_mirrors import SIZE_RANGE_MM
+from raycrafter.core.materials import AIR
 from raycrafter.core.media import medium_index
 from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
 from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM
@@ -68,17 +71,15 @@ class ZmxCurvedMirror:
     off_axis: ZmxOffAxisMirror | None = None
 
 
-def check_curved_mirror(surface: Any, glass_before: str | None, has_tilt: bool) -> None:
+def check_curved_mirror(surface: Any, has_tilt: bool) -> None:
     """Refuse a mirror that is not between coordinate breaks unless it is a curved mirror
-    RayCrafter can hold: a standard surface (sphere or conic) with a curvature, in air, not
-    tilted or decentred.
+    RayCrafter can hold: a standard surface (sphere or conic) with a curvature, not tilted or
+    decentred.
 
     Parameters
     ----------
     surface
         ``zmx_unfold``'s surface: ``number``, ``kind`` and ``number_after``.
-    glass_before : str or None
-        The glass in front of it, or None for air.
     has_tilt : bool
         True if the surface carries its own tilt or decentre (``SCBD``).
     """
@@ -93,11 +94,6 @@ def check_curved_mirror(surface: Any, glass_before: str | None, has_tilt: bool) 
             f"The curved mirror at surface {number} is tilted or decentred (SCBD); RayCrafter's "
             "curved mirrors are on the axis, at normal incidence."
         )
-    if glass_before is not None:
-        raise ZmxImportError(
-            f"The mirror at surface {number} is inside glass ({glass_before}); RayCrafter's "
-            "mirrors are in air."
-        )
 
 
 def is_flat_mirror(surface: Any) -> bool:
@@ -106,38 +102,34 @@ def is_flat_mirror(surface: Any) -> bool:
     return surface.kind == "STANDARD" and surface.number_after("CURV") == 0.0
 
 
-def check_flat_mirror(surface: Any, glass_before: str | None, has_tilt: bool) -> None:
-    """Refuse a flat mirror at normal incidence that RayCrafter cannot hold: tilted or
-    decentred (``SCBD``), or inside glass."""
+def check_flat_mirror(surface: Any, has_tilt: bool) -> None:
+    """Refuse a flat mirror at normal incidence that is tilted or decentred (``SCBD``)."""
     number = surface.number
     if has_tilt:
         raise ZmxImportError(
             f"The flat mirror at surface {number} is tilted or decentred (SCBD); RayCrafter's "
             "flat mirrors at normal incidence are on the axis."
         )
-    if glass_before is not None:
-        raise ZmxImportError(
-            f"The mirror at surface {number} is inside glass ({glass_before}); RayCrafter's "
-            "mirrors are in air."
-        )
 
 
 def give_power(optic: Any, mirrors: list[ZmxCurvedMirror]) -> None:
     """Make each curved mirror's surface of the straight system reflect, unfolded, as the
     bench's does (``mirror_optiland``): its focal length is minus half Optiland's radius; an
-    off-axis parabola as it was read."""
+    off-axis parabola as it was read. Each is in the medium of its own surface's glass."""
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
     for mirror in mirrors:
         surface = optic.surfaces.surfaces[mirror.surface_number]
+        medium_n = float(np.ravel(surface.material_post.n(wavelength_um))[0])
         if mirror.off_axis is not None:
             # Its outline is the file's, else none (as Zemax's with no aperture) until it is
             # sized from the rays.
             placed = mirror.off_axis.mirror
             if not mirror.off_axis.has_aperture:
                 placed = dataclasses.replace(placed, diameter_mm=SIZE_RANGE_MM[1])
-            give_off_axis_parabola(surface, placed, RIM_TOLERANCE_MM)
+            give_off_axis_parabola(surface, placed, RIM_TOLERANCE_MM, medium_n)
             continue
         radius_mm = -float(surface.geometry.radius)
-        give_curved_mirror(surface, 0.5 * radius_mm)
+        give_curved_mirror(surface, 0.5 * radius_mm, medium_n)
 
 
 def add_curved_mirror(
@@ -149,6 +141,7 @@ def add_curved_mirror(
     numbers: tuple[int, int],
     notes: list[str],
     off_axis: ZmxOffAxisMirror | None = None,
+    medium: str = AIR,
 ) -> None:
     """Add the bench's mirror for a surface ``give_power`` has made a mirror to the grouping.
 
@@ -173,10 +166,12 @@ def add_curved_mirror(
         Notes for the user are appended here.
     off_axis : ZmxOffAxisMirror, optional
         For an off-axis parabola, what was read of it.
+    medium : str
+        The medium it is in.
     """
     surface_number, file_number = numbers
     if off_axis is not None:
-        _add_off_axis_mirror(grouping, off_axis, z, numbers, notes)
+        _add_off_axis_mirror(grouping, off_axis, z, numbers, notes, medium)
         return
     conic = float(np.ravel(getattr(surface.geometry, "k", 0.0))[0])
     mirror = PlacedMirror(
@@ -187,6 +182,7 @@ def add_curved_mirror(
         radius_mm=-float(surface.geometry.radius),
         conic=conic if conic != 0.0 else 0.0,  # no -0.0
         label=extras.comment,
+        medium_after=medium,
     )
     not_round = aperture is not None and (
         aperture.square_half_widths_mm is not None
@@ -213,10 +209,11 @@ def _add_off_axis_mirror(
     z: float,
     numbers: tuple[int, int],
     notes: list[str],
+    medium: str,
 ) -> None:
     """Add an off-axis parabola read from the file (``add_curved_mirror``)."""
     surface_number, file_number = numbers
-    mirror = dataclasses.replace(off_axis.mirror, z=z)
+    mirror = dataclasses.replace(off_axis.mirror, z=z, medium_after=medium)
     if not off_axis.has_aperture:
         mirror.diameter_mm = UNSIZED_DIAMETER_MM
         grouping.unsized_mirrors.append((mirror, surface_number, file_number, None))
