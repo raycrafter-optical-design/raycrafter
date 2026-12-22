@@ -358,7 +358,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   design's reports, newest first (`saved_reports`, `fill_saved_reports_menu` on the menu's
   `aboutToShow`), greyed out while there are none. The last finished run's numbers are kept
   (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
-  scripting.md); `AgentLink` wires it.
+  scripting.md); `AgentLink` wires it. A report reopened from the submenu (`reopen`) takes its
+  place, read from the page (`r.tolerance_data`, #296); one without numbers is `unreadable_report`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads

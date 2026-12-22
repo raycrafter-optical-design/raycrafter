@@ -108,7 +108,8 @@ def test_the_report_says_what_to_do(shimmed_run):
     # One lens's own tolerances are for the AI assistant (#255).
     assert 'class="ask-ai"' in page
     # The source's placing is not in this run's included kinds, so it has no row.
-    assert "Input beam" not in page
+    visible = re.sub(r'<script type="application/json" id="tolerance-data">.*?</script>', "", page)
+    assert "Input beam" not in visible  # the page's data does name it (#296)
 
 
 def test_the_source_has_a_row_of_its_own_in_the_report():

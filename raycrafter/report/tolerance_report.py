@@ -37,6 +37,7 @@ from raycrafter.core.tolerance_set import SOURCE_KIND, SOURCE_TOLERANCE_OF, TOLE
 from raycrafter.report import report_page, report_sections, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.report_cards import card_html
+from raycrafter.report.tolerance_data import data_script
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import tolerance_text
 from raycrafter.report.tolerance_summary import (
@@ -87,7 +88,8 @@ def build_tolerance_report(
     title : str
         The design's name, for the heading; by default its elements are listed.
     state : OpticalState, optional
-        The design, drawn at the top of the report; left out if not given.
+        The design, drawn at the top of the report; left out if not given. With it the page
+        also holds its numbers and the design, to be read again (``tolerance_data``).
     """
     advice = advise(result)
     finding, finding_context = headline(result, advice)
@@ -191,7 +193,8 @@ def build_tolerance_report(
         section_names=part_names,
         legend="",
         explanation_json=explanation_json,
-        scene_scripts="",
+        # no 3D view here: the numbers, for reading the page again (``tolerance_data``)
+        scene_scripts="" if state is None else data_script(result, state, title),
         scripts=("charts.js", "tolerance.js"),
         head_script=keep_place_script(),
         footer="Click the ? beside any card to see what it shows. Esc closes the note. "

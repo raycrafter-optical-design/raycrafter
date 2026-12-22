@@ -220,11 +220,12 @@ class ToleranceTools:
 
     def get_open_tolerance_report(self, include_builds: bool = False) -> dict:
         """The tolerance report the user has in front of them, to discuss it and plan changes
-        with them. Nothing is run (instant). It is the last tolerance analysis that finished in
-        this session: in the window (Analyse > Tolerance analysis), or, with no window open, this
-        server's last finished start_tolerance_analysis job. A report from an earlier session,
-        or one the user reopened from Analyse > Saved tolerance reports, cannot be read:
-        made_at, title and report_file say which report this is.
+        with them. Nothing is run (instant). In the window it is the last tolerance analysis
+        that finished in this session (Analyse > Tolerance analysis) or the saved report the
+        user has since reopened (Analyse > Saved tolerance reports, also after a restart);
+        with no window open, this server's last finished start_tolerance_analysis job. A saved
+        report made by an earlier version of RayCrafter holds no numbers: report_open is then
+        false, and message says so. made_at, title and report_file say which report this is.
 
         report_open false: there is none (message says what to do, or that a run is under way).
         Otherwise stale true means the design or its tolerance set has changed since the report

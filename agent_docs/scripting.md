@@ -179,7 +179,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   holds, and compares that report's design with `state_to_dict(model.state)` now: stale if a key in `_CHANGE_WORDS`
   differs (the tolerance set too; not the selected field, rays, labels, colours, element ids: the tolerance set's own entries
   are compared by element position, so reopening the design is no change). Window: `g.tolerance_actions`
-  keeps the last finished run's numbers (kept while a newer run is under way, and after one is cancelled or fails; a run
+  keeps the last finished run's numbers, or those of the saved report reopened since (read
+  from its page, `r.tolerance_data`, #296; `ReportSnapshot.unreadable_file` for one without) (kept while a newer run is under way, and after one is cancelled or fails; a run
   under way adds `running`), wired in `g.agent_link.AgentLink`. No window: `m.server.build_server` points `report_source` at
   `ToleranceJobs.report_snapshot` (newest done job, whose design is the one before its per-run settings; its per-build
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
