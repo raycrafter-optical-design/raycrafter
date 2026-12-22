@@ -9,7 +9,8 @@ Each release also has a release message on
 **Lens catalogues**
 
 - Two more Thorlabs lenses as black boxes, under *Whitebox*: the TL200-2P2 tube lens (680 to 1600 nm, in a new *Tube lenses* category) and the FTH100-1064 F-theta scan lens (1062 to 1066 nm).
-- Remade with Optiland 0.7.0: 18 Thorlabs (AYL) and 8 Edmund acylindrical lenses that 0.6.3 misread, and 99 more designs under "Other" (camera lenses, eyepieces and microscope objectives from lens-designs.com), most listed by patent number for now.
+- Remade with Optiland 0.7.0: 18 Thorlabs (AYL) and 8 Edmund acylindrical lenses that 0.6.3 misread, and 99 more designs under "Other" (camera lenses, eyepieces and microscope objectives from lens-designs.com).
+- Every design under "Other" is listed by a short name, not by its part or patent number ([#359](https://github.com/raycrafter-optical-design/raycrafter/issues/359)).
 
 **Results that change**
 

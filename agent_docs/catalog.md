@@ -244,8 +244,8 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
   lens-designs.com patents) is named by its numbers (`MODEL nd=.. Vd=.. [dPgF=..]`, optics.md)
   exactly as the ZMX import names it, so tracing, project files, ZMX export (Zemax's own
   `___BLANK` line, not a #241 fit), transmission (absorbs nothing, noted) all follow.
-- Designs lens-vault has not named (its `short_name` is the part number; most of the model
-  glass designs, #144) are listed by part number (#359). An exported design whose file names a
+- Every design under "Other" has a short name, from lens-vault (tested, #359): a lens-designs.com
+  design that newly passes needs a name there before repackaging. An exported design whose file names a
   dated glass catalogue (`OHARA-2018-10-19`) cannot be imported again (#358).
 - Design categories have no diameter level in the tree (`group_for_tree` keys them None).
   Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
