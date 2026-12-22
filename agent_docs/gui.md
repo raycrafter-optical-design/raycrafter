@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -580,7 +580,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   and a selection mark. The lower left Delete action names its target.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
-  `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
+  `ct.tool_process` (scripting.md). Requests run in the order they came; an editing one waits while a menu,
+  drop-down list or modal dialog is open (`menu_or_dialog_is_open`, #516: a menu holds element indices), so give a new
+  dialog that acts on an element `exec`, or look the element up again when it closes. `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs. It also serves Open in RayCrafter (#292): `open_from_browser`, and
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
