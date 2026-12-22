@@ -374,3 +374,7 @@ Evaluation's Zemax probes (2026-12-21): the lone collimating OAP, traced right, 
 with the axes reversed it and parabolic_scan_engine trace right. A focusing OAP meets light along its axis once.
 A: a flat surface at P to start the ray there (no help: Zemax still took the far point), P put at -y (a half turn
 about the axis: the same surface), Zemax's off-axis conic freeform (`OFFAXISCF`) as converted, a 1e-3 deg tilt.
+
+### 261222 Optiland 0.7.0 reads the ZMX text RayCrafter prepares (`c.zmx_optiland_text`)
+D: (Rob agreed, 261222) before Optiland's reader sees a ZMX, `for_optiland` writes RC's n_d/V_d on each GLAS line of a glass RC has, removes the pickups and removes fixed semi-diameters (DIAM ... 1); each surface then gets RC's own material of its glass. One OL workaround module (`optiland_fix.md`).
+W: 0.7.0 refuses or makes n = 1.5 of glasses its database lacks or spells differently (K50, BASF2, SILICA, GERMANIUM; evaluation#95); its pickups would point at the wrong surface once `c.zmx_unfold` renumbers them, and the file already holds the solved values; it clips at a fixed semi-diameter wherever the medium changes, where RC decides that itself (#223). Rejected: accepting 0.7.0's reading (wrong glasses, refused vendor files).
