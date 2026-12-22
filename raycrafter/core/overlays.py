@@ -16,11 +16,11 @@ Everything is for the selected field:
   distances (from the outermost lens vertices to F and F′) and the working distance (from
   the last element to the image plane).
 
-The stop is the element chosen as the stop; with none chosen, the front of the first lens,
-which is what limits the light then (and the result says so). The rays are real traces,
-aimed through the stop as when the fields fill it. The pupils and cardinal points are
-paraxial (near the axis), so the drawn rays need not pass exactly through them: they are
-found by tracing rays very close to the axis and the centre of the stop, and seeing where
+The stop is the element chosen as the stop; with none chosen, a datasheet objective's back
+aperture, or else the front of the first lens, stands in (and the result says so). The rays
+are real traces, aimed through the stop as when the fields fill it. The pupils and cardinal
+points are paraxial (near the axis), so the drawn rays need not pass exactly through them: they
+are found by tracing rays very close to the axis and the centre of the stop, and seeing where
 they cross the axis. Each item names its explanation (``raycrafter.report.explanations``).
 
 It has no Qt code.
@@ -52,8 +52,11 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import (
     STOP_FILL_FRACTION,
+    back_aperture_behind_mm,
+    stand_in_text,
     stop_index,
     stop_radius_mm,
+    stop_stand_in,
     stop_surface_number,
     stop_z_mm,
     with_stop_filled,
@@ -125,7 +128,8 @@ class Annotations:
     points: list[OverlayPoint] = field(default_factory=list)
     lengths: list[OverlayLength] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-    stop_chosen: bool = False  # False: the first lens stands in as the stop
+    stop_chosen: bool = False  # False: ``stop_stand_in`` stands in as the stop
+    stop_stand_in: str = "first lens"  # or "objective's back aperture" (``stop.stand_in_text``)
     field_index: int = 0
     unavailable_reason: str = ""  # with a reason there are no overlays (a light guide's)
 
@@ -166,8 +170,13 @@ def compute_annotations(state: OpticalState) -> Annotations:
     stopped = with_stop_filled(state)
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
-        where = "front" if stop_surface_number(state.focusing_elements[0]) == 0 else "own stop"
-        result.notes.append(f"No stop chosen: the {where} of the first lens stands in for it")
+        result.stop_stand_in = stand_in_text(state)
+        stand_in = state.elements[stop_stand_in(state)]
+        where = result.stop_stand_in
+        if back_aperture_behind_mm(stand_in) == 0.0:
+            front = stop_surface_number(stand_in) == 0
+            where = f"{'front' if front else 'own stop'} of the {where}"
+        result.notes.append(f"No stop chosen: the {where} stands in for it")
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
     return result
@@ -277,7 +286,10 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     stop_element = state.elements[index]
     stop_radius = stop_radius_mm(stop_element)
     stop_z = stop_z_mm(stop_element)
-    result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, False, PUPILS))
+    # An objective's back aperture is behind its surface: with another element nearer than that,
+    # the light only seems to have passed it.
+    stop_virtual = any(stop_element.z < element.z < stop_z for element in state.elements)
+    result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, stop_virtual, PUPILS))
     # Pupils are real or virtual as seen from the first and last lens or aperture: a fold
     # mirror in front or behind bends nothing and changes none of them.
     first_z = state.first_surface_z_ignoring_mirrors()

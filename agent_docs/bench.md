@@ -150,7 +150,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   otherwise `fields_fill_stop` is untouched (`c.moving` re-inserts apertures this way). `OS.stop_fill_fraction` (#204,
   0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
   `FilledStop.filled_radius_mm` is what `stop_aiming.Aim` aims at (and scales its tolerance and
-  warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")
+  warm start by). `with_stop_filled` with no stop chosen fills `stop_stand_in`: a datasheet objective's
+  back aperture wherever it is on the bench (#361: `back_aperture_behind_mm`, radius at most f NA; an
+  objective holds `is_stop` only in such scratch copies, `fill_stop_at`), else the first lens; the results
+  name it (`stop_stand_in` / `stand_in_text`). It (overlays, vignetting, image simulation: "the whole stop lit")
   sets it to 1 in its copy. Uses that follow it by themselves: the rays (width, NA in
   `StopSetValues`), f-number (the beam through, so ~1/f), Gaussian edge (`ray_weights` use pupil
   coordinates; `beam_profile_text` says so), 3D/side view/report (they draw the rays).

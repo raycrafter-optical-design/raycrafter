@@ -9,9 +9,9 @@ the other field sweeps), and at each angle two things are found:
   cannot reach a stop the fields are to fill.
 - **The relative illumination**: how bright the image of an evenly bright scene is there,
   compared with on the axis. The aperture is taken to be filled (the stop if one is chosen,
-  else the front of the first lens), whatever the field's own width. It follows from the
-  conservation of energy: the light a small patch of the scene sends through the system,
-  divided by the area of the image plane that patch covers.
+  else a datasheet objective's back aperture or the front of the first lens), whatever the
+  field's own width. It follows from the conservation of energy: the light a small patch of the
+  scene sends through the system, divided by the area of the image plane that patch covers.
 
   - The **light** from the patch: for a scene at infinity (beams), the area of the beam that
     gets through, across its direction; for a point of a finite object, the projected solid
@@ -60,7 +60,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
-from raycrafter.core.stop import stop_holder, stop_index, with_stop_filled
+from raycrafter.core.stop import stand_in_text, stop_holder, stop_index, with_stop_filled
 from raycrafter.core.wavefront import output_is_collimated
 
 VIGNETTING_POINTS = 21  # angles from 0 to the largest
@@ -96,7 +96,8 @@ class VignettingResult:
     relative_illumination: np.ndarray  # to the axis's, for a filled aperture
     blockers: list[Blocker] = field(default_factory=list)  # the first in the light's path first
     stop_name: str = ""  # of the element taken as the stop for the relative illumination
-    stop_chosen: bool = False  # False: the first lens stands in for a stop
+    stop_chosen: bool = False  # False: ``stop_stand_in`` stands in for a stop
+    stop_stand_in: str = "first lens"  # or "objective's back aperture" (``stop.stand_in_text``)
     illumination_note: str = ""
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
@@ -232,6 +233,7 @@ def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
     assert index is not None  # set by with_stop_filled
     result.stop_name = holder.elements[index].name
     result.stop_chosen = stop_index(stop_holder(state)) is not None
+    result.stop_stand_in = stand_in_text(stop_holder(state))
     light = filled.selected_field
     if isinstance(light, BeamField) and light.vergence_dioptres != 0.0:
         result.illumination_note = (
