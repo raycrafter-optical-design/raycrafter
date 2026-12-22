@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
@@ -18,7 +18,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
   `colour_rule` + `colour_rule_automatic`, #284).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
-  link). HOT.
+  link). HOT. The other element types (aperture, mirrors, obstruction, cube section), element
+  ids and the `Detector` are in `c.state_elements`; the fld types, `BeamProfile`, `ColourRule`
+  and the light guide in `c.state_fields`; `c.state` re-exports them all (import from there).
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
   one-line wrappers naming their `c.<topic>` function. Field edits carry `_edits_fields`, which
   runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT.
@@ -98,7 +100,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   resizing, reshaping or stopping a tagged mirror; values sent back unchanged are fine), `scan_label`.
 - `c.obstructions`: opaque obstructions with spider vanes (`PlacedObstruction`, #374): a body
   (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
-  1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state`; 0 allowed) running outwards from the body's
+  1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state_elements`; 0 allowed) running outwards from the body's
   centre. `make_obstruction`, `set_obstruction` (tried on a copy), `obstruction_settings`; geometry
   `blocked` (what the OL surface clips, `c.optic_apertures.ObstructionAperture`), `body_outline_mm`,
   `vane_outlines_mm` (drawing), `description`; `image_simulation_reason` (only a centred round body
