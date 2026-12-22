@@ -82,6 +82,9 @@ entry to "Retired".
 - **Remove when:** on upgrading past #954, accept rectangular and elliptical apertures (and check
   the importer reads them back); keep refusing the rest until the writer writes them or says it
   cannot.
+- **0.7.0 (2026-12-22):** #954 is released (the writer has `SQAP` and `ELAP`), but RayCrafter
+  still refuses them: accepting them is a RayCrafter change (the import of an `ELAP` aperture and
+  of a rectangle on any surface to be checked), not made in the move to 0.7.0.
 
 ### The paraxial trace of a cylinder (toroid) uses its sphere seed
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
@@ -105,13 +108,14 @@ entry to "Retired".
   RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
 - **Where:** `raycrafter/core/black_box_paraxial.py` (the whole module), installed on a system
   only if it holds a black box (`use_black_box_paraxial`).
-- **Problem (0.6.3):** `ParaxialRayTracer.trace_generic` and `Paraxial._interaction_matrix`
+- **Problem (0.6.3, still 0.7.0):** `ParaxialRayTracer.trace_generic` and `Paraxial._interaction_matrix`
   use radius and indices (or an Optiland "paraxial" surface's f), never the surface's
   interaction model, so a black box has no power in focal lengths, focal points, pupils,
   f-number, Seidel sums or the wavefront's reference sphere (the evaluation's
   LSM54-850-in-system: OPD off by up to 1.25 waves).
-- **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.6.3's `trace_generic` with one
-  branch) and matrices use the box's own 2x2 matrix; reversed traces its inverse.
+- **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.7.0's `trace_generic` with one
+  branch; 0.7.0's propagates through each medium's `paraxial_transfer`, which the copy now does
+  too) and matrices use the box's own 2x2 matrix; reversed traces its inverse.
 - **Upstream status:** not filed yet (drafted for Rob in evaluation#119); same on `main` 2dfdd34.
 - **Remove when:** a release uses interaction models in the paraxial trace:
   `test_optiland_still_needs_the_workaround` (`test_black_box.py`) then fails.
@@ -245,16 +249,6 @@ entry to "Retired".
 - **Remove when:** a release writes `___BLANK` with the material's own numbers.
 
 
-### Zemax reader traces ignored surfaces
-- **Tracked in:** [evaluation#48](https://github.com/raycrafter-optical-design/evaluation/issues/48).
-- **Where:** `raycrafter/core/zmx_unfold.py`, which drops them from the text (raycrafter#182).
-- **Problem (0.6.3):** a surface Zemax is set to ignore (sixth number of `HIDE`, confirmed in
-  OpticStudio) is traced.
-- **Upstream status:** not tried on `master`. Not filed.
-- **Remove when:** a release leaves such surfaces out; RayCrafter still needs the file's
-  surface numbers then.
-
-
 ### A ray that starts just beyond a sphere meets its far side (lens rims that overlap)
 - **Tracked in:** [evaluation#87](https://github.com/raycrafter-optical-design/evaluation/issues/87)
   (raycrafter#226).
@@ -277,45 +271,17 @@ entry to "Retired".
 
 Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits for).
 
-### Material index lookups and paraxial path rebuilds are slow (speed only)
-- **Tracked in:** RayCrafter [#478](https://github.com/raycrafter-optical-design/raycrafter/issues/478)
-  (a profile of a cage cube's cost per trace).
-- **Where:** every trace: no workaround in RayCrafter.
-- **Problem (0.6.3):** each lookup of n or k, even of a constant material such as air,
-  fingerprints the material's state and builds a cache key from the wavelength array, at
-  several times the cost of the index itself; and the paraxial path is rebuilt several times
-  per trace. About 20 % of a trace (ACT508-200-A bench: 2.05 ms on 0.6.3, 1.65 ms on `master`
-  275821c) and 40 % of a cage cube's added cost.
-- **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
-  fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
-  [#939](https://github.com/optiland/optiland/pull/939) and
-  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
-  13-14 October, after 0.6.3).
-- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
-
 ### Paraxial trace ignores an asphere's r^2 term
 - **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
 - **Where:** `raycrafter/core/prescription.py`, `unsupported_asphere_reason`, which refuses a
   surface with a non-zero r^2 coefficient (no catalogue lens has one).
 - **Problem (0.6.3):** the paraxial trace uses only the base radius, so focal lengths and
   principal planes would ignore the term.
-- **Upstream status:** fixed on `main`, **not yet released**: PR
-  [#1131](https://github.com/optiland/optiland/pull/1131).
-- **Allow when:** a release contains #1131. RayCrafter's own uses of 1 / radius as the vertex
-  curvature then need the term too.
-
-
-### Thin lens sends back a ray travelling towards -z (tests of folded files only)
-- **Tracked in:** [evaluation#21](https://github.com/raycrafter-optical-design/evaluation/issues/21).
-- **Where:** no workaround in RayCrafter's code: it never traces a folded system in Optiland.
-  Only tests that read an exported folded file with Optiland's own reader meet it; they keep
-  ideal (PARAXIAL) lenses behind an even number of mirrors (`tests/test_unit/test_zmx_scanner.py`).
-- **Problem (0.6.3):** `ThinLensInteractionModel` reverses a ray travelling towards -z (behind an
-  odd number of mirrors), so an ideal lens there traces wrongly (2.9 mm at the image in a plain
-  fold test). The exported file is right: Zemax agrees with RayCrafter (`fold_SMOD45`, 4e-15 mm).
-- **Upstream status:** fixed on `main` by PR [#1109](https://github.com/optiland/optiland/pull/1109),
-  **not yet released**.
-- **When released:** an ideal lens behind one mirror may join those tests' benches.
+- **Upstream status:** released in 0.7.0 (PR [#1131](https://github.com/optiland/optiland/pull/1131));
+  its Seidel sums count the term too. RayCrafter still refuses it (2026-12-22).
+- **Allow when:** RayCrafter's own uses of 1 / radius as the vertex curvature (sags, gaps, the
+  curved-mirror and Seidel rows of its own) take the term too: a RayCrafter change, not yet
+  planned (no catalogue lens has an r^2 term).
 
 
 ### Zemax reader turns coordinate breaks in the wrong order (tests of OAP files only)
@@ -325,7 +291,7 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
   itself. Only tests that read an exported off-axis parabola file with Optiland's own reader
   meet it; they use focusing OAPs turned by right angles only
   (`tests/test_unit/test_zmx_off_axis_mirror.py`). Collimating OAPs are checked by round trip.
-- **Problem (0.6.3):** `ZemaxToOpticConverter._consume_coordinate_break` gives a break's tilts
+- **Problem (0.6.3, still 0.7.0):** `ZemaxToOpticConverter._consume_coordinate_break` gives a break's tilts
   to `CoordinateSystem`, which turns by Rz.Ry.Rx; Zemax's order-0 break turns by Rx.Ry.Rz
   (confirmed in Zemax: evaluation `coordbrk_tilt_order`, to 6e-16). They differ for a break
   tilted about more than one axis: a collimating OAP gives NaN, a focusing OAP turned 45 deg
@@ -343,7 +309,7 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
   (`zmx_curved_mirror.pivot_at_zemax_pupil`). Only Optiland's native trace of a file with the stop
   on a decentred mirror meets it, which no test makes: such files are checked by round trip
   (`tests/test_unit/test_zmx_off_axis_mirror.py`).
-- **Problem (0.6.3):** with the first physical surface decentred (an off-axis parabola's mirror,
+- **Problem (0.6.3, still 0.7.0):** with the first physical surface decentred (an off-axis parabola's mirror,
   behind a COORDBRK that moves its vertex off the path, the stop on it, as Thorlabs' files and
   Save ZMX write it where the beams pivot in the parent's vertex plane), `SurfaceGroup._entry_frame`
   anchors the object-space axis at that vertex, so the beam is launched centred on the decentred
@@ -359,7 +325,20 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 - **When changed:** a native-trace test of `oap_stop_pivot_MPD129` may join the OAP tests.
 
 
+## Retired
+
+### Zemax reader traces ignored surfaces
+- **Retired 2026-12-22**, Optiland 0.7.0: the reader leaves them out. Nothing to remove: `zmx_unfold` drops them itself before Optiland reads the text, as it needs the file's surface numbers (#182).
+- **Tracked in:** [evaluation#48](https://github.com/raycrafter-optical-design/evaluation/issues/48).
+- **Where:** `raycrafter/core/zmx_unfold.py`, which drops them from the text (raycrafter#182).
+- **Problem (0.6.3):** a surface Zemax is set to ignore (sixth number of `HIDE`, confirmed in
+  OpticStudio) is traced.
+- **Upstream status:** not tried on `master`. Not filed.
+- **Remove when:** a release leaves such surfaces out; RayCrafter still needs the file's
+  surface numbers then.
+
 ### Zemax reader ignores SCBD
+- **Retired 2026-12-22**, Optiland 0.7.0: the reader reads `SCBD` (#1253). `refuse_surface_tilts` stays as RayCrafter's own check: the bench cannot hold a tilted or decentred surface (but a plate tilted and tilted back, #206), so the file is refused with the SCBD line named; it now also takes the plates' tilt lines out of the text Optiland reads, as Optiland would tilt them.
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
 - **Where:** `raycrafter/core/zmx_unfold.py`, `refuse_surface_tilts`, called by
@@ -372,8 +351,35 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
   surfaces (from Optiland's geometry) then catches such files, tilted and decentred. Folded
   files keep their check in `zmx_unfold`, which reads the text before Optiland does.
 
+### Thin lens sends back a ray travelling towards -z (tests of folded files only)
+- **Retired 2026-12-22**, Optiland 0.7.0: released (#1109). Nothing to remove; an ideal lens behind one mirror may now join the benches of `test_zmx_scanner.py` (not done).
+- **Tracked in:** [evaluation#21](https://github.com/raycrafter-optical-design/evaluation/issues/21).
+- **Where:** no workaround in RayCrafter's code: it never traces a folded system in Optiland.
+  Only tests that read an exported folded file with Optiland's own reader meet it; they keep
+  ideal (PARAXIAL) lenses behind an even number of mirrors (`tests/test_unit/test_zmx_scanner.py`).
+- **Problem (0.6.3):** `ThinLensInteractionModel` reverses a ray travelling towards -z (behind an
+  odd number of mirrors), so an ideal lens there traces wrongly (2.9 mm at the image in a plain
+  fold test). The exported file is right: Zemax agrees with RayCrafter (`fold_SMOD45`, 4e-15 mm).
+- **Upstream status:** fixed on `main` by PR [#1109](https://github.com/optiland/optiland/pull/1109),
+  **not yet released**.
+- **When released:** an ideal lens behind one mirror may join those tests' benches.
 
-## Retired
+### Material index lookups and paraxial path rebuilds are slow (speed only)
+- **Retired 2026-12-22**, Optiland 0.7.0: released (#938, #939, #951). `trace_fast` of the default ACT508-200-A bench: 2.09 ms (median 2.14), against 2.47 ms (2.53) on 0.6.3. 0.7.0 also has a compiled (Numba) trace for exact Optiland types only; RayCrafter's subclasses (`_ConicNearestVertexPlane` on every sphere, `_InclusiveRadial` apertures, `_QuietEvenAsphere`) keep every trace off it. With plain types the real trace of 64 rays takes 2.6 ms instead of 4.6 ms on the default bench (3.3 against 5.8 ms for AC254-100-A with LA1509-A): worth a RayCrafter issue.
+- **Tracked in:** RayCrafter [#478](https://github.com/raycrafter-optical-design/raycrafter/issues/478)
+  (a profile of a cage cube's cost per trace).
+- **Where:** every trace: no workaround in RayCrafter.
+- **Problem (0.6.3):** each lookup of n or k, even of a constant material such as air,
+  fingerprints the material's state and builds a cache key from the wavelength array, at
+  several times the cost of the index itself; and the paraxial path is rebuilt several times
+  per trace. About 20 % of a trace (ACT508-200-A bench: 2.05 ms on 0.6.3, 1.65 ms on `master`
+  275821c) and 40 % of a cage cube's added cost.
+- **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
+  fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
+  [#939](https://github.com/optiland/optiland/pull/939) and
+  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
+  13-14 October, after 0.6.3).
+- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
 
 ### A name in several catalogues gets a different glass on different machines
 - **Retired 2026-12-22**, Optiland 0.7.0: the search sorts stably. Nothing to delete: RayCrafter no longer calls Optiland's search (#216), and takes the first catalogue in the file's GCAT order that has the exact name.

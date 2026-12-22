@@ -422,7 +422,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.black_box_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
   interaction models (evaluation#119). `use_black_box_paraxial(optic)` gives a system holding
   a box `BlackBoxParaxial` (box's 2x2 matrix; reversed `[[d, b], [c, a]]`); others keep OL's.
-  `trace_generic` is a copy of OL 0.6.3's plus one branch.
+  `trace_generic` is a copy of OL 0.7.0's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the
