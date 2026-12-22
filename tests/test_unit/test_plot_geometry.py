@@ -5,17 +5,19 @@ import math
 import pytest
 
 from raycrafter.core import OpticalModel
-from raycrafter.core.plot_geometry import (
-    DEFAULT_AXIS_Y_RANGE,
-    DEFAULT_AXIS_Z_RANGE,
-    IMAGE_EDGE_GAP_MM,
-    axis_ranges,
+from raycrafter.core.element_drawing import (
     mirror_outline_mm,
     mirror_size_text,
     mirror_tag_text,
     mirror_text,
     mirror_turn_text,
     scanner_hover_text,
+)
+from raycrafter.core.plot_geometry import (
+    DEFAULT_AXIS_Y_RANGE,
+    DEFAULT_AXIS_Z_RANGE,
+    IMAGE_EDGE_GAP_MM,
+    axis_ranges,
 )
 from raycrafter.core.state import MirrorShape, OpticalState
 

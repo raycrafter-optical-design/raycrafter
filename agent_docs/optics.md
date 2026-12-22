@@ -385,7 +385,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - A black box turned round (#299; `PlacedLens.flipped`): `optic_builder._add_black_box` puts
   `BlackBoxInteraction(reverse=True)` on the first surface, which is then the surrogate's *output*
   plane (light arrives there; the body, `black_box_surfaces`, is the same two flats, drawn
-  mirrored: `plot_geometry.lens_outline` puts the input stop 1 mm in front of the far end).
+  mirrored: `element_drawing.lens_outline` puts the input stop 1 mm in front of the far end).
   `_reversed` solves, per wavelength, for the input-plane ray whose forward image is the reverse of
   the arriving one (`c.black_box_inverse.solve_input_ray`, #302: from an approximate inverse fitted
   per wavelength to the rays let through, its own correction, Newton with the exact Jacobian as a
@@ -401,9 +401,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   given up), far below the clipping fit's own error.
   Round trip forward -> reversed: 2e-11 mm, 5e-12 in direction, equal optical path.
 - Which way round a box is (#299): drawn as a body that narrows towards its output (focus, sample)
-  end (`c.plot_geometry._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
+  end (`c.element_drawing._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
   `l.whitebox.facing_text` / `side_names` (objective: back aperture / sample; scan lens: scan mirror /
-  focus; else input / output) through `c.plot_geometry.black_box_facing` ("sample side faces the
+  focus; else input / output) through `c.element_drawing.black_box_facing` ("sample side faces the
   light") and `black_box_side_text` ("reversed: ..." when turned round, else the facing). Used by the hover tag, status line
   after a flip, flip menu tooltip, bench viewer, report names and table, `ElementInfo.reversed` /
   `.facing`, MCP `get_design` elements (`reversed`, `facing`).

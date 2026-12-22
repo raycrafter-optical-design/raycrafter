@@ -8,11 +8,11 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, analysis, mtf, wavefront_results
+from raycrafter.core.element_drawing import lens_outline, objective_shape
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
 from raycrafter.core.placement import make_objective, make_paraxial_lens
-from raycrafter.core.plot_geometry import lens_outline, objective_shape
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.seidel import OBJECTIVE_REASON
 from raycrafter.core.state import state_from_dict, state_to_dict

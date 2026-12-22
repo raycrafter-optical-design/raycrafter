@@ -52,6 +52,13 @@ from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.dispersion import GlassDispersion
+from raycrafter.core.element_drawing import (
+    back_aperture_tag_text,
+    black_box_side_text,
+    lens_label_text,
+    mirror_text,
+    scanner_hover_text,
+)
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
@@ -69,12 +76,7 @@ from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Z_RANGE,
     IMAGE_EDGE_GAP_MM,
     axis_ranges,
-    back_aperture_tag_text,
-    black_box_side_text,
-    lens_label_text,
-    mirror_text,
     ray_polylines,
-    scanner_hover_text,
     source_caption,
 )
 from raycrafter.core.section_view import Y_SECTION, drawn_state

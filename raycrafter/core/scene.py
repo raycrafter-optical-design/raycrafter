@@ -59,6 +59,7 @@ from raycrafter.core import (
 )
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.element_drawing import aperture_blade_mm, aperture_radius_mm, objective_shape
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import (
     face_axes,
@@ -77,11 +78,8 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.plate_tilt import own_turn
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
-    aperture_blade_mm,
-    aperture_radius_mm,
     detector_outline,
     field_name,
-    objective_shape,
     source_caption,
 )
 from raycrafter.core.prescription import (

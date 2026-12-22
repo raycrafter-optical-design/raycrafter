@@ -15,13 +15,9 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 
 from raycrafter import palette
+from raycrafter.core.element_drawing import principal_plane_half_height_mm
 from raycrafter.core.overlays import CARDINAL, LENGTHS, PUPILS, RAYS, Annotations
-from raycrafter.core.plot_geometry import (
-    axis_ranges,
-    length_line_heights_mm,
-    overlay_plane_labels,
-    principal_plane_half_height_mm,
-)
+from raycrafter.core.plot_geometry import axis_ranges, length_line_heights_mm, overlay_plane_labels
 from raycrafter.core.state import OpticalState
 from raycrafter.report.explanations import teaching_explanation
 

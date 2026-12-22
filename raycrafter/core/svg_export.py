@@ -27,20 +27,22 @@ from raycrafter.core.analysis import FastTrace, trace_fast
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import section_cut
+from raycrafter.core.element_drawing import (
+    aperture_blade_mm,
+    aperture_radius_mm,
+    lens_outline,
+    medium_regions,
+    mirror_outline_mm,
+    mirror_swing_outlines_mm,
+    obstruction_lines_mm,
+)
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
-    aperture_blade_mm,
-    aperture_radius_mm,
     field_position_text,
-    lens_outline,
-    medium_regions,
-    mirror_outline_mm,
-    mirror_swing_outlines_mm,
-    obstruction_lines_mm,
     ray_polylines,
     source_caption,
 )

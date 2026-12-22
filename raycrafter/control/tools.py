@@ -47,11 +47,11 @@ from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import availability, cage_cubes, media
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
-from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.scanners import check_may_set, fast_mirror, has_scanners, part_limit_deg

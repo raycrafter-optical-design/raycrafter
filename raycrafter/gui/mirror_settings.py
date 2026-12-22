@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core.element_drawing import TURN_DIRECTIONS, mirror_size_text, mirror_turn_text
 from raycrafter.core.fold_mirrors import (
     CONIC_RANGE,
     DEFAULT_CURVED_RADIUS_MM,
@@ -31,7 +32,6 @@ from raycrafter.core.fold_mirrors import (
     curved_settings,
     flat_settings,
 )
-from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_size_text, mirror_turn_text
 from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.bar_controls import (
     BOX_HEIGHT_PX,

@@ -15,7 +15,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QLabel, QWidget
 
-from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
+from raycrafter.core.element_drawing import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.core.scanners import BeamFill
 from raycrafter.core.state import MirrorScan, ScanPattern
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, page_row

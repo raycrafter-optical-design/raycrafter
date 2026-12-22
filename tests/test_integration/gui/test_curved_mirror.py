@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from PyQt6.QtWidgets import QApplication
 
-from raycrafter.core.plot_geometry import mirror_outline_mm
+from raycrafter.core.element_drawing import mirror_outline_mm
 from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.mirror_settings import (

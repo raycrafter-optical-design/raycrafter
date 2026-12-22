@@ -31,10 +31,7 @@ from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import folded_section_cut
-from raycrafter.core.fold_mirrors import hole_radius_mm
-from raycrafter.core.image_surface import image_profile
-from raycrafter.core.plot_geometry import (
-    NO_SIZE_PLANE_HALF_HEIGHT_MM,
+from raycrafter.core.element_drawing import (
     BoxStamp,
     aperture_blade_mm,
     aperture_radius_mm,
@@ -44,6 +41,9 @@ from raycrafter.core.plot_geometry import (
     mirror_swing_outlines_mm,
     obstruction_lines_mm,
 )
+from raycrafter.core.fold_mirrors import hole_radius_mm
+from raycrafter.core.image_surface import image_profile
+from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
 from raycrafter.core.scene import MINIMUM_PLANE_RADIUS_MM, rays_in_space
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -83,7 +83,7 @@ class ElementDrawing:
         an obstruction's body.
     thin_lines : list of Polyline
         Lines to draw thin: an obstruction's vanes; a scanning mirror's face turned to the
-        ends of its scan, drawn faint (``plot_geometry.mirror_swing_outlines_mm``).
+        ends of its scan, drawn faint (``element_drawing.mirror_swing_outlines_mm``).
     stamp : BoxStamp or None
         For a black box drawn square to the page (not turned by a mirror before it), the name
         to stamp across it, in the drawing's coordinates; None otherwise.

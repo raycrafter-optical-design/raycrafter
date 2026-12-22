@@ -10,13 +10,9 @@ import html
 import math
 
 from raycrafter.core import cage_cubes, instruments, obstructions
+from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.plot_geometry import (
-    black_box_side_text,
-    field_name,
-    field_position_text,
-    focal_length_text,
-)
+from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_text
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.state import (
     OpticalState,

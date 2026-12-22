@@ -116,6 +116,7 @@ from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.beam_profile import airy_note, airy_scale
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
+from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_links import put_source_on_focus_text
@@ -134,11 +135,7 @@ from raycrafter.core.light_guide_image import (
     guide_point_shares,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import (
-    black_box_side_text,
-    distortion_current_value,
-    field_position_text,
-)
+from raycrafter.core.plot_geometry import distortion_current_value, field_position_text
 from raycrafter.core.section_view import Y_SECTION
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import AnyElement, Instrument, OpticalState, PlacedLens

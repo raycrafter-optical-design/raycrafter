@@ -1,5 +1,5 @@
 """The name stamped across a black box in the 2D drawings: its short name, and where and
-how big (``plot_geometry.black_box_stamp``, ``stamp_font_px``)."""
+how big (``element_drawing.black_box_stamp``, ``stamp_font_px``)."""
 
 from __future__ import annotations
 
@@ -9,16 +9,16 @@ import pytest
 matplotlib.use("Agg")
 
 from raycrafter.core.analysis import trace_fast  # noqa: E402
-from raycrafter.core.folded_drawing import folded_drawing  # noqa: E402
-from raycrafter.core.model import OpticalModel  # noqa: E402
-from raycrafter.core.placement import make_lens, make_paraxial_lens  # noqa: E402
-from raycrafter.core.plot_geometry import (  # noqa: E402
+from raycrafter.core.element_drawing import (  # noqa: E402
     STAMP_ALPHA,
     STAMP_SMALLEST_PX,
     black_box_short_name,
     black_box_stamp,
     stamp_font_px,
 )
+from raycrafter.core.folded_drawing import folded_drawing  # noqa: E402
+from raycrafter.core.model import OpticalModel  # noqa: E402
+from raycrafter.core.placement import make_lens, make_paraxial_lens  # noqa: E402
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror  # noqa: E402
 from raycrafter.lenscatalog import vendors, whitebox  # noqa: E402
 from raycrafter.report.ray_diagram_figures import draw_ray_diagram  # noqa: E402

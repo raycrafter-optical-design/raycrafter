@@ -4,9 +4,9 @@ is drawn and picked, and the menus that must not offer it what it cannot do."""
 import pytest
 from PyQt6.QtCore import QPointF
 
+from raycrafter.core.element_drawing import element_stamp, objective_shape
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
-from raycrafter.core.plot_geometry import element_stamp, objective_shape
 from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.lens_shapes import LensShape, drawn_extent_z
 from raycrafter.gui.main_window import MainWindow

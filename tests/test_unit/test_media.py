@@ -8,6 +8,7 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.element_drawing import MEDIUM_BEYOND_PLANE_MM, medium_regions
 from raycrafter.core.field_launch import (
     pupil_points,
 )
@@ -23,7 +24,6 @@ from raycrafter.core.materials import (
 )
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, glass
-from raycrafter.core.plot_geometry import MEDIUM_BEYOND_PLANE_MM, medium_regions
 from raycrafter.core.project_file import (
     load_project,
     save_project,

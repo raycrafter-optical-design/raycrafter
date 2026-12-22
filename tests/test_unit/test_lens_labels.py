@@ -3,7 +3,7 @@ and vendor wording the bench viewer and that label share."""
 
 import numpy as np
 
-from raycrafter.core.plot_geometry import focal_length_label, lens_label_text, short_number
+from raycrafter.core.element_drawing import focal_length_label, lens_label_text, short_number
 from raycrafter.lenscatalog import vendors
 from tests.act508 import act508_model
 

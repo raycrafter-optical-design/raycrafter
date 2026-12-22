@@ -34,16 +34,15 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core import cage_cubes, instruments, obstructions
-from raycrafter.core.field_colours import field_colours
-from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import (
+from raycrafter.core.element_drawing import (
     black_box_side_text,
-    field_name,
-    field_position_text,
     focal_length_label,
     mirror_size_text,
     mirror_turn_text,
 )
+from raycrafter.core.field_colours import field_colours
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.plot_geometry import field_name, field_position_text
 from raycrafter.core.state import (
     AnyElement,
     ObjectPoint,

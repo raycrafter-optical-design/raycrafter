@@ -12,11 +12,11 @@ from matplotlib.figure import Figure
 
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_crossing import BeamCrossingResult
+from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.light_guide_image import CoreImage
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
-    black_box_side_text,
     colour_spot_text,
     field_name,
     field_position_text,

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from raycrafter.core.element_drawing import STAMP_ALPHA, black_box_stamp
 from raycrafter.core.folded_drawing import folded_drawing
-from raycrafter.core.plot_geometry import STAMP_ALPHA, black_box_stamp
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
 from tests.act508 import act508_model

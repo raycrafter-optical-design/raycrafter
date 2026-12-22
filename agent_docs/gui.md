@@ -67,7 +67,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `ValueError` shows the reason and keeps the ghost); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
   `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
-  and focal length (`option_key_held`, `plot_geometry.lens_label_text`); a named element's tag
+  and focal length (`option_key_held`, `element_drawing.lens_label_text`); a named element's tag
   is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
@@ -138,7 +138,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
   "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the
   drawer; no "Scanner" title), an "Orientation" drop-down (Rob 261221; was "Light to") (`rotation_group`: +x/+y/-x/-y = rotation 0/90/180/270,
-  `scanner_parts.ROTATIONS_DEG`, named by `plot_geometry.mirror_turn_text`; hidden, its room kept, for a whole
+  `scanner_parts.ROTATIONS_DEG`, named by `element_drawing.mirror_turn_text`; hidden, its room kept, for a whole
   close-coupled pair: `ScannerActions.is_pair_mirror` / `next_is_pair`), the quick scan boxes
   (`scan_settings.QuickScanBoxes`: "Scan +-" and "Angles", off while placing) and, with 2+ scanners, the
   pattern drop-down (`scan_settings.PatternBox`, room kept). No pivot depth (a catalogue part's is the part's), no
@@ -178,7 +178,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   mirror's pivot is fixed at `c.scanners.PLAIN_PIVOT_DEPTH_MM` (0.5 mm; Rob 261221: a part for trying ideas;
   scripts may still set it, `Bench.set_mirror_scan`); limits are
   `c.fold_mirrors`' and `c.scanners`' (never repeat them). The direction drop-down names where the light goes
-  after the mirror: "+x", "+y", "-x", "-y" (`plot_geometry.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
+  after the mirror: "+x", "+y", "-x", "-y" (`element_drawing.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
   "Field n  scan <mirror name> a°, <name> b°" (`field_editor._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
@@ -238,7 +238,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->
   `ToolActions.remove_selected_medium`), as other things are removed.
 - `medium_graphics`: `MediumGraphics` (`SV.media`): each filled gap washed in its colour
-  (`c.plot_geometry.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
+  (`c.element_drawing.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
   Immersion tool the gap under the pointer is outlined and a click emits `gap_clicked`; with
   Move a click in a filled gap selects it (`medium_selected`). Right-clicking a gap anywhere
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
