@@ -16,6 +16,11 @@ While a menu or a dialog of the window is open, what the user chooses in it is s
 the element it was opened for, so calls that edit wait until it is closed (#516), and those
 behind them wait their turn. Calls that only read the design run meanwhile.
 
+"Lock focus" is the window's, so the tools (``raycrafter.control``) know nothing of it (#515).
+A tool that places the image plane itself says so (``DesignTools.image_plane_placed``), and the
+lock is then switched off. After any other edit the image plane is put back in focus before the
+answer goes out, so that the answer describes what the window shows.
+
 The GUI thread can do nothing else while it runs a call, so the analyses that can take long
 (``BACKGROUND_TOOL_NAMES``) are not run there. The GUI thread only takes a copy of the design;
 the server thread then waits while a separate process works on the copy
@@ -47,10 +52,11 @@ from raycrafter.control.tool_names import (
 )
 from raycrafter.control.tool_process import ToolProcess, design_snapshot
 from raycrafter.control.tools import DesignTools
+from raycrafter.gui.safety_net import run_part_guarded
 
+# The tools that do what File > New, Open and Import do: the design then counts as saved.
+DESIGN_REPLACING_TOOL_NAMES = {"new_design", "load_project", "load_zmx"}
 # The tools that add, rename or remove saved parts, which the custom parts drawer lists.
-# The tools that put a different design on the bench, rather than edit the one there.
-DESIGN_REPLACING_TOOL_NAMES = {"new_design", "load_project", "load_zmx", "choose_design"}
 USER_PART_TOOL_NAMES = {
     "save_user_part",
     "rename_user_part",
@@ -60,6 +66,8 @@ USER_PART_TOOL_NAMES = {
 }
 REQUEST_TIMEOUT_S = 100.0  # shorter than the client's wait, so the client gets a clear answer
 STATUS_MESSAGE_MS = 3000
+LOCK_FOCUS_OFF_NOTE = "Lock focus was on: switched off"
+LOCK_FOCUS_ON_NOTE = "Lock focus is back on: it would not move this design's image plane"
 RETRY_INTERVAL_MS = 50  # how often to look whether the menu or dialog in the way has closed
 
 
@@ -137,6 +145,8 @@ class AgentLink(QObject):
         self.sender_name = sender
         self.tools = DesignTools(window.model)
         self.tools.report_source = lambda: window.tolerancing.report_snapshot()  # #295
+        self.tools.image_plane_placed = self._note_image_plane_placed
+        self._image_plane_placed = False  # by the edit under way
         self.tool_process = ToolProcess()  # starts its process when first used
         self.long_tool_process = ToolProcess()  # for OWN_WORKER_TOOL_NAMES alone
         self.server = LinkServer(
@@ -269,16 +279,49 @@ class AgentLink(QObject):
     def _run_on_model(self, tool_name: str, arguments: dict) -> object:
         """Run one tool on the window's model and, if it edited the design, redraw."""
         tool_before = self.window.tools.tool  # the palette's
+        if tool_name in EDITING_TOOL_NAMES:
+            # So that each edit is an undo step of its own, however quickly they come.
+            self.window.finish_pending_redraw()
+        self._image_plane_placed = False
         result = getattr(self.tools, tool_name)(**arguments)
         if tool_name in EDITING_TOOL_NAMES:
-            if tool_name in DESIGN_REPLACING_TOOL_NAMES:
-                self.window.docked.frame_next_scene()  # the 3D camera was for the design before
-            self.window.show_new_design()
-            self.window.files.update_title()  # a save or load changes the title too
+            result = self._show_edit(tool_name, result)
         if tool_name in USER_PART_TOOL_NAMES:  # the custom drawer may list them
             self.window.tools.custom_parts.parts_changed(tool_before)
         if tool_name in TOOL_NAMES:  # not for a script quietly copying the design
             self._show_tool_name(tool_name)
+        return result
+
+    def _note_image_plane_placed(self) -> None:
+        self._image_plane_placed = True
+
+    def _show_edit(self, tool_name: str, result: object) -> object:
+        """Redraw after an edit, settle where the image plane is, and return the tool's
+        ``result`` brought up to date with that, with a note if "Lock focus" was switched."""
+        window = self.window
+        was_locked = window.lock_focus_button.isChecked()
+        if tool_name in DESIGN_REPLACING_TOOL_NAMES:
+            window.files.show_replaced_design()
+        elif tool_name == "choose_design":
+            window.design_bar.show_chosen_design(window.model.current_design())
+        else:
+            if self._image_plane_placed:
+                window.lock_focus_button.setChecked(False)
+            window.show_new_design()
+            window.files.update_title()  # a save changes the title too
+
+        # Now, not with the redraw that is due, as the answer goes out before that.
+        run_part_guarded(window, window.apply_focus_locks)
+        if tool_name in DESIGN_REPLACING_TOOL_NAMES:
+            window.model.mark_saved()  # any refocus is part of opening it
+        locked = window.lock_focus_button.isChecked()
+        if isinstance(result, dict):
+            is_whole_design = "elements" in result and "image_z_mm" in result
+            if is_whole_design and (was_locked or locked):
+                result = {**result, **self.tools.get_design()}
+            if was_locked != locked:
+                note = LOCK_FOCUS_ON_NOTE if locked else LOCK_FOCUS_OFF_NOTE
+                result = {**result, "notes": [*result.get("notes", []), note]}
         return result
 
     def _show_background_started(self, tool_name: str) -> None:

@@ -36,6 +36,9 @@ SERVER_INSTRUCTIONS = (
     "0, and an element's id (text) does not change when its index does. With fold mirrors "
     "the design stays straight: z is always the distance along the light, and "
     "get_position_in_space says where a point is in space. "
+    "The window's Lock focus keeps the image plane in focus after every edit. A tool that "
+    "places the image plane itself (set_image_z, autofocus, set_gap behind the last element, "
+    "optimise_gap to focus) switches it off, and the result's notes say so. "
     "Every result says in connected_to whether it came from the user's open RayCrafter "
     "window (which shows your changes live) or from a headless design with no window."
 )

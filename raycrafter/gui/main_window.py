@@ -309,12 +309,16 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         """Run the model's undo or redo and show the result, unless something is being held."""
         if self.is_dragging():
             return
-        if self.update_timer.isActive():  # a change not yet drawn must be recorded first
-            self.update_timer.stop()
-            self.recompute_and_redraw()
+        self.finish_pending_redraw()  # a change not yet drawn must be recorded first
         if step():
             self.aberrations.follow_replaced_elements()
             self.show_replaced_design()
+
+    def finish_pending_redraw(self) -> None:
+        """Do the redraw that is due, if one is, now: what comes next is another undo step."""
+        if self.update_timer.isActive():
+            self.update_timer.stop()
+            self.recompute_and_redraw()
 
     def record_undo_step(self) -> None:
         """Called by each redraw made with nothing held, so a whole drag is one step.
@@ -464,6 +468,13 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.side_view.set_image_line_locked(False)
         self.lock_focus_button.setEnabled(not image_gap_locked)
 
+    def apply_focus_locks(self) -> None:
+        """Put the image plane where a locked gap to it, or else "Lock focus", wants it."""
+        self.apply_image_gap_lock()
+        if self.lock_focus_button.isChecked():
+            with exact_light_cuts():  # it moves the image plane: measured exactly
+                self.refocus_if_focus_in_view()
+
     def refocus_if_focus_in_view(self) -> None:
         """With "Lock focus" on, move the image plane to focus if that is visible.
 
@@ -530,10 +541,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.show_present_tabs()
         start = time.perf_counter()
         try:
-            self.apply_image_gap_lock()
-            if self.lock_focus_button.isChecked():
-                with exact_light_cuts():  # it moves the image plane: measured exactly
-                    self.refocus_if_focus_in_view()
+            self.apply_focus_locks()
         finally:
             # After any refocus, which is part of the same step; recorded even if the refocus
             # failed, so that Edit > Undo goes back one step, not two (#277).
