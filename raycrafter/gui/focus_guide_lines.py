@@ -17,7 +17,7 @@ from raycrafter.gui import analysis_modes
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 SHOWN_KEY = "view/show_focus_guides"  # QSettings key; shown unless switched off
-LINE_WIDTH_PX = 1.0
+LINE_WIDTH_PX = 2.0  # dots of 1 px at 55 % were far too faint (Rob, 261222)
 LINE_ALPHA = round(255 * palette.FOCUS_GUIDE_ALPHA)
 Z_VALUE = -2  # under the rays and the elements: a guide, not part of the design
 

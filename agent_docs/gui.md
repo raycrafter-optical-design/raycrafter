@@ -398,7 +398,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
 - `focus_guide_lines` (#495): `FocusGuideLines` (`SV.focus_guides`, `FoldedSideView.focus_guides`), the
-  focus guides of `c.focus_guides`: one faint dotted `palette.KEY_PLANE` curve (`FOCUS_GUIDE_ALPHA`), under the
+  focus guides of `c.focus_guides`: one dotted 2 px `palette.KEY_PLANE` curve (`FOCUS_GUIDE_ALPHA` 0.9; 1 px dots at 0.55 were far too faint, Rob 261222), under the
   rays. View > Focus guides (`MW.focus_guides_action`, on by default, kept in `window_settings`, `SHOWN_KEY`).
   Slow path only (`MW.update_focus_guides`, ~0.1-0.2 ms with the focal points cached; a lens not seen before
   ~2 ms); the fast path clears them while `MW.is_dragging` (`MW.clear_focus_guides`), so a drag never computes
