@@ -146,6 +146,7 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
 from raycrafter.core.singlet_design import SingletDesign, SingletSpec
+from raycrafter.core.spots import SpotResult
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -1185,9 +1186,7 @@ class OpticalModel:
         (``light_guide_image.compute_core_on_detector``)."""
         return light_guide_image.compute_core_on_detector(self.state)
 
-    def unavailable_analyses(
-        self, selected_spot: analysis.SpotResult | None = None
-    ) -> dict[str, str]:
+    def unavailable_analyses(self, selected_spot: SpotResult | None = None) -> dict[str, str]:
         """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
         return availability.unavailable_reasons(self.evaluated_state(), selected_spot)
 

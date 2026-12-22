@@ -117,7 +117,7 @@ def cut_only_inside_oap_stop(
     by design. Its light still spans most of the pupil, and the pattern's rings measure its
     spot to within about 0.5% (RMS radius), as close as the fitted pattern does. While
     something is dragged the fit (``find_light_box``, about 12 ms on such a bench) is then
-    skipped (``analysis.quickly_refit_spots``).
+    skipped (``spots.quickly_refit_spots``).
     """
     index = stop_index(state)
     stop = None if index is None else state.elements[index]
@@ -166,7 +166,7 @@ class FoundLight:
     """One field's light box (``find_light_box``), searched for once, the first time it is
     asked for, and its chief ray kept (``aim_memory.ChiefMemory``): for more than one trace
     of the same field on the same system (the fitted pattern and the plain grid of
-    ``analysis.refit_sparse_spots``, #474 review). ``memory`` and ``effort``: as for
+    ``spots.refit_sparse_spots``, #474 review). ``memory`` and ``effort``: as for
     ``trace_fitted``."""
 
     def __init__(

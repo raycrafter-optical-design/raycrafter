@@ -427,7 +427,7 @@ infinity) has no diffraction image the Debye sum can describe; normal cylinder d
 N: image simulation stays refused for cylinders; Rob, 261216: not needed.
 
 ### 261219 Drag frames give up sooner on rays that will not aim (#447)
-D: (Rob, 261219, option B) the pupil probes of the drag route (`analysis.quickly_refit_spots` -> `pupil_fit.trace_fitted`)
+D: (Rob, 261219, option B) the pupil probes of the drag route (`spots.quickly_refit_spots` -> `pupil_fit.trace_fitted`)
 aim with `aiming.WHILE_DRAGGING`: at most 12 steps a ray (`MAX_STEPS` is 30) and no second aiming from the linear start
 of a ray a remembered map's start left off target. The exact pass on release is unchanged (`aiming.EXACT`).
 W: a filled stop's beam heavily cut by the system has many hopeless probes, each using every step twice (~1.9 s a frame on

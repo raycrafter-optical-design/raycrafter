@@ -60,7 +60,7 @@ from raycrafter.core import (
     optic_builder,
     placement,
 )
-from raycrafter.core.analysis import MIN_SPOT_RAYS, transmitted
+from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.pupil_fit import trace_fitted
@@ -69,6 +69,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import MIN_SPOT_RAYS
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 COLLIMATE = "collimate"

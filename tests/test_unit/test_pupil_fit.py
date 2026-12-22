@@ -5,6 +5,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import analysis
+from raycrafter.core.spots import MIN_SPOT_RAYS, fit_is_better
 
 FOCAL_LENGTH_MM = 50.0
 LENS_Z = 100.0
@@ -40,7 +41,7 @@ def test_spot_is_sampled_over_the_opening():
 
     (spot,) = analysis.trace_fast(bench.state()).spots
 
-    assert spot.x.size >= analysis.MIN_SPOT_RAYS
+    assert spot.x.size >= MIN_SPOT_RAYS
     assert spot.pattern_rays_through == 1  # of the pattern over the whole beam
     assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.006)
 
@@ -69,7 +70,7 @@ def test_an_opening_off_the_middle_of_the_beam_is_found():
 
     (spot,) = analysis.trace_fast(bench.state()).spots
 
-    assert spot.x.size >= analysis.MIN_SPOT_RAYS
+    assert spot.x.size >= MIN_SPOT_RAYS
     assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.006)
     assert bench.autofocus() == pytest.approx(150.0, abs=0.01)
 
@@ -168,12 +169,12 @@ def test_a_beam_cut_moderately_to_a_lens_shape_keeps_its_pattern():
 
     (spot,) = analysis.trace_fast(bench.state()).spots
 
-    assert analysis.MIN_SPOT_RAYS <= spot.pattern_rays_through < 127
+    assert MIN_SPOT_RAYS <= spot.pattern_rays_through < 127
     assert spot.x.size == spot.pattern_rays_through  # not fitted
 
 
 def test_a_fit_replaces_the_pattern_only_where_it_is_of_a_round_opening():
-    assert analysis.fit_is_better(1, 5)  # a heavy cut: the fit, if it has more rays
-    assert not analysis.fit_is_better(5, 5)
-    assert analysis.fit_is_better(37, 127)  # a round opening: every fitted ray gets through
-    assert not analysis.fit_is_better(87, 109)  # a moderate cut, the fit sticks out of the light
+    assert fit_is_better(1, 5)  # a heavy cut: the fit, if it has more rays
+    assert not fit_is_better(5, 5)
+    assert fit_is_better(37, 127)  # a round opening: every fitted ray gets through
+    assert not fit_is_better(87, 109)  # a moderate cut, the fit sticks out of the light

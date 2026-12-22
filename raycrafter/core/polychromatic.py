@@ -25,12 +25,6 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import obstructions
-from raycrafter.core.analysis import (
-    SpotResult,
-    airy_radius,
-    refit_sparse_spots,
-    spot_from_rays,
-)
 from raycrafter.core.beam_profile import (
     airy_note,
     airy_scale,
@@ -52,6 +46,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import SpotResult, airy_radius, refit_sparse_spots, spot_from_rays
 from raycrafter.core.state import AnyField, OpticalState
 
 FOCAL_SHIFT_POINTS = 21  # wavelengths along the focus shift curve

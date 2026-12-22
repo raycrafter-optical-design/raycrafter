@@ -28,7 +28,6 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core import scanners
-from raycrafter.core.analysis import SpotResult, spot_from_rays
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.field_sweep import default_max_angle_deg
@@ -45,6 +44,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.spot_pupil import quadrature_pupil
+from raycrafter.core.spots import SpotResult, spot_from_rays
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.stop import filled_stop, stop_z_mm
 

@@ -44,7 +44,7 @@ from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import analysis, availability, cage_cubes, media
+from raycrafter.core import availability, cage_cubes, media
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
@@ -55,6 +55,7 @@ from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.scanners import check_may_set, fast_mirror, has_scanners, part_limit_deg
+from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -727,7 +728,7 @@ class DesignTools(
         # A light guide's points are no fields of their own: its core image stands in (#331).
         spots = evaluated_trace.spots if state.light_guide is None else []
         for index, spot in enumerate(spots):
-            ring = analysis.airy_ring(state, spot)  # an ellipse with a cylinder (#477)
+            ring = airy_ring(state, spot)  # an ellipse with a cylinder (#477)
             image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
                 {

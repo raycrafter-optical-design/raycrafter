@@ -20,12 +20,7 @@ from matplotlib.figure import Figure
 
 from raycrafter import palette
 from raycrafter.core import analysis
-from raycrafter.core.analysis import (
-    DetectorLight,
-    FastTrace,
-    RayFanResult,
-    airy_ring,
-)
+from raycrafter.core.analysis import DetectorLight, FastTrace, RayFanResult
 from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
@@ -79,6 +74,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
+from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting

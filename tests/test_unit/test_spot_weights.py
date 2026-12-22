@@ -8,7 +8,7 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import key_planes
-from raycrafter.core.analysis import PLAIN_GRID, trace_spot
+from raycrafter.core.analysis import trace_spot
 from raycrafter.core.field_launch import (
     pupil_points,
 )
@@ -19,6 +19,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.spot_pupil import SPOT_RINGS, quadrature_pupil, spot_pupil
+from raycrafter.core.spots import PLAIN_GRID
 
 F_MM = 100.0
 BEAM_MM = 10.0

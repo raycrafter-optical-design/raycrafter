@@ -1,7 +1,7 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.analysis` `c.spots` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
@@ -16,15 +16,18 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_wavefront_map` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
-- `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
+- `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
   `DetectorLight` `FastTrace` `RayFanResult`; its `pupil` / `sagittal_pupil` are the window of the pupil a beam's vignetting factors
 choose, as Zemax's plot, else -1 to 1) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`, `rms_through_focus`,
-  `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
+  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`,
+  `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
+  (`refit_sparse_spots`, drag route `quickly_refit_spots`), `rms_through_focus`, `airy_radius`,
+  `airy_ring`, `single_airy_radius`.
 - `c.spot_pupil` (#170): a spot's rays, `spot_pupil` -> `SpotPupil`: the drawn hexapolar
   ones (`SPOT_RINGS` = 6 by default, 127; `spot_pupil(rings)` for another count, e.g. 10 = 331 as Zemax;
   `Bench.spots(rings=)`, `trace_fast(spot_rings=)`; ring r has 6r points from angle 0, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
@@ -49,11 +52,11 @@ choose, as Zemax's plot, else -1 to 1) and
   lit, a vane's pupil points not found, drawn rays through not between the counts expected,
   a ray laid out missing a surface)
   -> the plain grid (below; with obstructions and no shaped lens, the pattern or the fitted
-  pattern stays, as vanes are narrower than its cells), else the fitted pattern's rays. `analysis.refit_sparse_spots` swaps
+  pattern stays, as vanes are narrower than its cells), else the fitted pattern's rays. `spots.refit_sparse_spots` swaps
   them in (`measured_spot`) for cut spots and any with obstructions; `SpotResult.measured_by`
   says which rays measured it (`PATTERN`, `LIT_PUPIL`, `PLAIN_GRID`, `FITTED_PATTERN`; tests). Shadow rays whose
   weighted moments are not those of light (`shadow_quadrature._moments_are_light`: wide vanes, whose shares
-  do not add up, #423 review) are not kept: `analysis._plain_grid_spot` measures it on a plain grid over the
+  do not add up, #423 review) are not kept: `spots._plain_grid_spot` measures it on a plain grid over the
   light box (`PLAIN_GRID_SAMPLES`), within 0.4 % of dense traces. Any cut spot with no shadow rays
   (an edge from total internal reflection, not a rim; a cylinder's slab |y| < R the grid's disc may
   miss) is measured on the plain grid too (#365, #474: the fitted pattern read 2 % small on a steep
@@ -66,8 +69,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
 - `c.light_cut_policy` (Rob 261216): within `quick_light_cuts` (a ContextVar, so per thread; the
   window's redraws, slow plots and panes) a spot with >= `QUICK_THROUGH_SHARE` (0.9) of its drawn
-  rays through and no obstruction keeps its pattern (`analysis.refit_sparse_spots`; RMS within
-  1.4 % on every cut field of the evaluation designs); `analysis.has_kept_patterns` says one was.
+  rays through and no obstruction keeps its pattern (`spots.refit_sparse_spots`; RMS within
+  1.4 % on every cut field of the evaluation designs); `spots.has_kept_patterns` says one was.
   The report (own process), `Bench`, MCP: default, exact. `g.exact_spots` measures them exactly later.
 - `c.pupil_grid_map`: interpolation through `c.grid_trace`'s grid (`SPOKES` x `GRID_RINGS`):
   `values_at` (along diameters, then round by `angle_basis`), `values_on_spokes`, `values_along_spokes`;
@@ -76,8 +79,8 @@ choose, as Zemax's plot, else -1 to 1) and
   triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
-  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `cut_only_inside_oap_stop` (drag only): fields cut only by an OAP stop's rim inside its filled disc keep the pattern (#406). `analysis.refit_sparse_spots` uses it for
-  the drawn rays of spots with any drawn ray stopped (their measuring rays: `c.shadow_quadrature`, unless it fails), `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
+  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `cut_only_inside_oap_stop` (drag only): fields cut only by an OAP stop's rim inside its filled disc keep the pattern (#406). `spots.refit_sparse_spots` uses it for
+  the drawn rays of spots with any drawn ray stopped (their measuring rays: `c.shadow_quadrature`, unless it fails), `spots.pattern_is_cut` (#4; fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise. Gap
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
@@ -629,7 +632,7 @@ drawn with `plot_geometry.power_curves`. The Airy radius is the uniform-pupil on
 Gaussian light (`beam_profile.is_gaussian`) what shows it shows the *equivalent Airy radius*,
 `beam_profile.airy_scale(state)` (= `equivalent_airy_ratio(F)`, cached; 1 for uniform light)
 times it, under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
-"equivalent" or ""). `analysis.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
+"equivalent" or ""). `spots.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
 carry the scale (also `c.polychromatic`, `c.wavefront_results`, `c.encircled_energy`); PSF
 windows (`PupilWave.airy_radius_mm`), the RMS-over-Airy indicators (`r.report_header`,
 `r.comparison_metrics`) and the lesson pictures stay uniform. Labels: `figures.note_airy`,

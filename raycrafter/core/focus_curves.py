@@ -6,7 +6,7 @@ where the light does come to a focus. Where it does not, as with a collimated ou
 results are empty and say why (``raycrafter.core.availability``).
 
 Neither re-traces to move the image plane: after the last surface each ray is a straight line
-in air (see ``analysis.rms_through_focus``).
+in air (see ``spots.rms_through_focus``).
 
 It has no Qt code.
 """
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import availability, focusing, scanners
-from raycrafter.core.analysis import FastTrace, rms_through_focus, single_airy_radius
+from raycrafter.core.analysis import FastTrace
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.field_launch import (
@@ -33,6 +33,7 @@ from raycrafter.core.ray_launch import (
     launch_fields,
     trace_reference_rays,
 )
+from raycrafter.core.spots import rms_through_focus, single_airy_radius
 from raycrafter.core.state import OpticalState
 
 FIELD_CURVATURE_POINTS = 11  # from 0 to the design's largest field angle

@@ -112,7 +112,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, palette
-from raycrafter.core.analysis import DetectorLight, FastTrace, airy_ring
+from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.beam_profile import airy_note, airy_scale
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
@@ -140,6 +140,7 @@ from raycrafter.core.plot_geometry import (
     field_position_text,
 )
 from raycrafter.core.section_view import Y_SECTION
+from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import AnyElement, Instrument, OpticalState, PlacedLens
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (

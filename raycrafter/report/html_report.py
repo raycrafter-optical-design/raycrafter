@@ -30,7 +30,6 @@ from datetime import datetime
 
 import raycrafter
 from raycrafter.core import availability, instruments
-from raycrafter.core.analysis import airy_ring
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.black_box_notes import black_box_warnings
@@ -66,6 +65,7 @@ from raycrafter.core.plot_geometry import (
     vignetting_text,
 )
 from raycrafter.core.scanner_parts import scanner_warnings
+from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
     OpticalState,
     state_from_dict,

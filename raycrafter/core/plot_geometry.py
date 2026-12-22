@@ -15,7 +15,7 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core import obstructions
-from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
+from raycrafter.core.analysis import FNumberResult, RayPaths
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import (
     airy_name,
@@ -51,6 +51,7 @@ from raycrafter.core.prescription import (
     surface_sag,
     surfaces_in_air,
 )
+from raycrafter.core.spots import SpotResult, airy_radius
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
