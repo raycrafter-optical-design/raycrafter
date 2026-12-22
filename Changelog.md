@@ -19,6 +19,7 @@ Each release also has a release message on
 - An ideal lens at the source plane has only the light in front of it in the source's medium ([#521](https://github.com/raycrafter-optical-design/raycrafter/issues/521)).
 - The RMS wavefront against field angle, and the wavefront autofocus, no longer drop by about 1% as soon as a rim cuts a sliver of the pupil ([#298](https://github.com/raycrafter-optical-design/raycrafter/issues/298)).
 - The wavefront of a collimated output is compared with a plane wave at the exit pupil, as in Zemax, not at the image plane ([#509](https://github.com/raycrafter-optical-design/raycrafter/issues/509)): the RMS wavefront, Strehl ratio, wavefront map and Zernike terms of an aberrated beam move by a few per cent.
+- Seidel coefficients are for the beams as launched: the stop is where they cross the axis (the source plane, a pivot or a scanning mirror), not always the first lens ([#503](https://github.com/raycrafter-optical-design/raycrafter/issues/503)). Coma, astigmatism, distortion and lateral colour change where that is not at the first lens, and match Zemax.
 - With scanning mirrors, the relative illumination is that of the laser beam as you set it, scanned at an even rate, not of a filled aperture ([#502](https://github.com/raycrafter-optical-design/raycrafter/issues/502)).
 
 **Analyses**

@@ -54,8 +54,8 @@ def traced_coefficients(model: OpticalModel, field_index: int) -> dict[str, floa
 
 def add_beam(model: OpticalModel, diameter_mm: float, field_angle_deg: float) -> None:
     """Give the bench's first lens a collimated beam and a second field at ``field_angle_deg``.
-    The fields are added once a lens is placed, so they are launched centred on it, as Seidel's
-    pupil (with the stop at the first lens) assumes (#232 part 2)."""
+    The fields are added once a lens is placed, so the source plane is on it and they are
+    launched centred on it: the lens is the stop (elsewhere the stop shifts, #503)."""
     model.state.selected_field.diameter_mm = diameter_mm
     model.state.selected_field.wavelength_nm = WAVELENGTH_NM
     model.add_field().angle_deg = field_angle_deg
