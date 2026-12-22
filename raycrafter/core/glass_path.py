@@ -30,6 +30,7 @@ from optiland.materials.base import BaseMaterial
 
 from raycrafter.core.black_box import Surrogate
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.image_surface import image_sag_mm, image_shape
 from raycrafter.core.materials import absorption_source, material_label
 from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_numbers
@@ -188,8 +189,9 @@ def _medium_pieces(state: OpticalState, points: np.ndarray) -> list[GlassPiece]:
     """
     elements = state.elements
     image_number = len(points) - 1
-    # Optiland's z is RayCrafter's shifted: the image plane is flat at state.image_z.
-    z_shift = state.image_z - points[image_number, 2]
+    # Optiland's z is RayCrafter's shifted: the image surface's vertex is at state.image_z.
+    end_x, end_y, end_z = points[image_number]
+    z_shift = state.image_z + float(image_sag_mm(image_shape(state), end_x, end_y)) - end_z
     pieces = []
     for gap_index in range(SOURCE_GAP_INDEX, len(elements)):
         medium = state.medium_behind(gap_index)

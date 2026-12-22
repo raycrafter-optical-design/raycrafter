@@ -125,7 +125,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `c.focusing.SourceOffFocusError` (still a `ValueError`; over the link it arrives as one).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
-  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat), `set_image_semi_aperture`
+  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat; optional `conic`,
+  `aspheric_coefficients` for a bowl, #195, as `image_conic` / `image_aspheric_coefficients`), `set_image_semi_aperture`
   (0 = none; `get_design` has `image_semi_aperture_mm`; `Bench.set_image_semi_aperture`). A beam's
   vignetting factors are in `get_design`'s fields and `get_ray_fan` has `sagittal_pupil_position`.
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,

@@ -37,6 +37,8 @@ _CHANGE_WORDS = {
     "image_z": "the image plane's distance",
     "image_tangential_radius_mm": "the image surface",
     "image_sagittal_radius_mm": "the image surface",
+    "image_conic": "the image surface",
+    "image_aspheric_coefficients": "the image surface",
     "image_semi_aperture_mm": "the image surface",
     "source_z": "the source plane",
     "source_medium": "the medium at the source",

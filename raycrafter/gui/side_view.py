@@ -38,8 +38,6 @@ can be hovered and dragged a few pixels either side of its line.
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
@@ -59,6 +57,7 @@ from raycrafter.core.gaps import (
     fixed_in_assembly_reason,
 )
 from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -303,7 +302,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         """The image line's normal look: dashed green (solid when hovered); thin where the
         image is curved, as the surface is then drawn beside it; solid in the colour of a
         selection while the image is selected."""
-        curved = math.isfinite(self.drawn_state.image_tangential_radius_mm)
+        curved = not image_shape(self.drawn_state).is_flat_in_side_view
         selected = self.image_surface.selected
         return pg.mkPen(
             palette.ACCENT if selected else palette.IMAGE,
@@ -712,7 +711,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
         fixed = fixed or self.detector.placing  # a click then places, rather than drags
-        curved = math.isfinite(state.image_tangential_radius_mm)
+        curved = not image_shape(state).is_flat_in_side_view
         if (fixed, curved) == (self.image_line_fixed, self.image_line_curved):
             return
         self.image_line_curved = curved

@@ -594,6 +594,10 @@ class OpticalState:
     # (``c.image_surface``); inf is flat.
     image_tangential_radius_mm: float = math.inf
     image_sagittal_radius_mm: float = math.inf
+    # Its conic constant and its even aspheric terms (of r^2, r^4, ...), which only an image with
+    # equal radii has (#195).
+    image_conic: float = 0.0
+    image_aspheric_coefficients: tuple[float, ...] = ()
     # Radius of the round, centred clear opening in the image surface (a sensor, a field stop at
     # the image, a pinhole, a fibre core); rays outside it are stopped. None: none (#225).
     image_semi_aperture_mm: float | None = None
@@ -958,6 +962,7 @@ def state_from_dict(data: dict) -> OpticalState:
     return OpticalState(
         **{
             **data,
+            "image_aspheric_coefficients": tuple(data.get("image_aspheric_coefficients", ())),
             "light_guide": None if guide_data is None else _light_guide_from_dict(guide_data),
             "tissue_phantom": phantom,
             "emitter": None if emitter_data is None else Emitter(**emitter_data),

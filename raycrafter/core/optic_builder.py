@@ -100,8 +100,8 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop, stop_surface_number
 from raycrafter.lenscatalog import whitebox
 
-# How closely a ray is placed on a toroidal image; Optiland's own default is 1e-6 mm.
-TOROID_TOLERANCE_MM = 1e-10
+# How closely a ray is placed on a toroid, or on an aspheric image; Optiland's default is 1e-6 mm.
+ITERATED_TOLERANCE_MM = 1e-10
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
@@ -610,21 +610,26 @@ def _add_black_box(
 
 
 def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:
-    """Add the image surface, in ``medium``: flat or a sphere as a standard surface, and with
-    unequal radii as a toroid (``image_surface``). It has no aperture: the image's clear opening
-    (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as Zemax's spot
-    operands; the ray fan and the analyses of the light that gets through apply it
+    """Add the image surface, in ``medium``: with equal radii as a lens surface of its shape is
+    added, and with unequal radii as a toroid (``image_surface``). It has no aperture: the
+    image's clear opening (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as
+    Zemax's spot operands; the ray fan and the analyses of the light that gets through apply it
     (``image_surface.inside_image_aperture``)."""
     shape = image_shape(state)
-    if shape.is_spherical:
-        optic.surfaces.add(index=index, radius=shape.tangential_radius_mm, **_material(medium))
+    if shape.is_round:
+        settings = _shape_settings(shape.round_surface)
+        if shape.aspheric_coefficients:
+            settings["tol"] = ITERATED_TOLERANCE_MM
+        optic.surfaces.add(index=index, **settings, **_material(medium))
+        if shape.aspheric_coefficients:
+            _quieten_asphere(optic, index)
         return
     optic.surfaces.add(
         index=index,
         surface_type="toroidal",
         radius_x=shape.sagittal_radius_mm,  # Optiland's "radius of rotation"
         radius_y=shape.tangential_radius_mm,
-        tol=TOROID_TOLERANCE_MM,
+        tol=ITERATED_TOLERANCE_MM,
         **_material(medium),
     )
 
@@ -681,7 +686,7 @@ def _shape_settings(surface: LensSurface) -> dict[str, object]:
             "radius_y": surface.radius,
             "conic": surface.conic,
             "toroidal_coeffs_poly_y": list(surface.aspheric_coefficients),
-            "tol": TOROID_TOLERANCE_MM,
+            "tol": ITERATED_TOLERANCE_MM,
         }
     settings: dict[str, object] = {"radius": surface.radius}
     if surface.conic != 0.0:

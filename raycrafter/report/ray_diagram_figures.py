@@ -6,8 +6,6 @@ from the same geometry (``raycrafter.core.plot_geometry``). Split from ``figures
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap, to_rgba
@@ -38,7 +36,12 @@ from raycrafter.core.element_drawing import (
 )
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import hole_radius_mm
-from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
+from raycrafter.core.image_surface import (
+    image_aperture_marks,
+    image_half_height_mm,
+    image_profile,
+    image_shape,
+)
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -556,7 +559,7 @@ def draw_ray_diagram(
         )
 
     # Image plane: a green bar with a white-on-green caption over it.
-    if math.isinf(state.image_tangential_radius_mm):
+    if image_shape(state).is_flat_in_side_view:
         axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
     else:  # the surface, and a faint line at its vertex
         axes.axvline(state.image_z, color=palette.IMAGE, linewidth=1, linestyle=":", zorder=5)

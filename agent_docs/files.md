@@ -484,8 +484,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
   configurations (MNUM): the saved one is imported, with a note, unless they turn a galvo
   (`zmx_galvo`) or scanners (`zmx_scanner`).
-- A spherical or toroidal image surface is imported as the two image radii (`_image_shape`,
-  #191); an aspheric or conic one, or one inside glass, is made flat with a note.
+- The image surface is imported with its shape (`_image_shape`): sphere or toroid (#191), conic
+  or even asphere (#195; OL writes these, `EVENASPH`, on export), in any medium or glass (#200).
+  Odd terms, or a toroid with a conic constant or polynomial terms: made flat with a note.
 - A user part keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`, written
   with `on_bench` False too, #308).
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.

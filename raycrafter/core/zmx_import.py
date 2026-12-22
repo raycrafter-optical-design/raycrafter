@@ -46,9 +46,9 @@ than spheres, conics and even aspheres without an r^2 term make the import fail 
 ``ZmxImportError``;
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
-can be told (such as an aspheric image surface, made flat), as is a file with several
-configurations (only one is imported, unless they turn a scanning mirror). A spherical image
-surface is imported as it is.
+can be told (such as an image surface with odd aspheric terms, made flat), as is a file with
+several configurations (only one is imported, unless they turn a scanning mirror). A spherical,
+conic, even aspheric or toroidal image surface is imported as it is.
 
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
@@ -73,13 +73,19 @@ from pathlib import Path
 
 import numpy as np
 from optiland.fileio import load_zemax_file
+from optiland.geometries import EvenAsphere, Plane, StandardGeometry
 from optiland.optic import Optic
 
 from raycrafter.core.field_colours import start_automatic_rule
 from raycrafter.core.glass_catalogues import (
     file_catalogues,
 )
-from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
+from raycrafter.core.image_surface import (
+    FLAT_IMAGE,
+    SMALLEST_IMAGE_RADIUS_MM,
+    ImageShape,
+    checked_image_shape,
+)
 from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
@@ -438,6 +444,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         image_z=grouping.image_z,
         image_tangential_radius_mm=shape.tangential_radius_mm,
         image_sagittal_radius_mm=shape.sagittal_radius_mm,
+        image_conic=shape.conic,
+        image_aspheric_coefficients=shape.aspheric_coefficients,
         image_semi_aperture_mm=image_semi_aperture_mm,
         fields=imported_fields.fields,
         source_z=source_z,
@@ -645,27 +653,27 @@ def _ignored_surface_notes(numbers: list[int]) -> list[str]:
 def _image_shape(image_surface, toroid: ImageToroid | None, notes: list[str]) -> ImageShape:
     """The shape of the file's image surface, as RayCrafter keeps it.
 
-    A spherical or toroidal image is imported (#191); unfolding has already turned its signs
-    into the path's where there are fold mirrors. Otherwise a curved image is made flat, with a
-    note. ``toroid`` is what ``zmx_toroid`` took out of a toroidal image; ``image_surface``
-    then has its tangential curve alone.
+    A flat, spherical, conic, even aspheric or toroidal image is imported (#191, #195);
+    unfolding has already turned its signs into the path's where there are fold mirrors.
+    Otherwise a curved image is made flat, with a note. ``toroid`` is what ``zmx_toroid`` took
+    out of a toroidal image; ``image_surface`` then has its tangential curve alone.
     """
     geometry = image_surface.geometry
     tangential_mm = _flat_as_inf(float(getattr(geometry, "radius", math.inf)))
     sagittal_mm = tangential_mm if toroid is None else _flat_as_inf(toroid.sagittal_radius_mm)
     conic = float(getattr(geometry, "k", 0.0) or 0.0)
-    coefficients = getattr(geometry, "coefficients", None)
-    aspheric = coefficients is not None and any(float(value) != 0.0 for value in coefficients)
-    aspheric = aspheric or (toroid is not None and toroid.has_other_terms)
-    shape = ImageShape(tangential_mm, sagittal_mm)
-    if shape.is_flat and not aspheric:
+    coefficients = [float(value) for value in getattr(geometry, "coefficients", None) or ()]
+    # Exact types: subclasses of these (an odd asphere, say) have terms of other powers.
+    is_lens_shape = toroid is None and type(geometry) in (Plane, StandardGeometry, EvenAsphere)
+    has_other_terms = any(coefficients) or (toroid is not None and toroid.has_other_terms)
+    if math.isinf(tangential_mm) and math.isinf(sagittal_mm) and not has_other_terms:
         return FLAT_IMAGE
-    if aspheric or conic != 0.0:
-        why = "it is neither a sphere nor a plain toroid"
+    if not is_lens_shape and (has_other_terms or conic != 0.0):
+        why = "it is neither a conic with even aspheric terms nor a plain toroid"
     elif min(abs(tangential_mm), abs(sagittal_mm)) < SMALLEST_IMAGE_RADIUS_MM:
         why = f"a radius of it is under {SMALLEST_IMAGE_RADIUS_MM:g} mm"
     else:
-        return shape
+        return checked_image_shape(tangential_mm, sagittal_mm, conic, coefficients)
     notes.append(
         f"The file's image surface is curved and was made flat, as {why}. Spots and other "
         "results away from the axis differ from Zemax's."

@@ -70,8 +70,8 @@ def take_out_image_toroid(text: str) -> tuple[str, ImageToroid | None]:
 
 def write_image_toroid(lines: list[str], shape: ImageShape) -> list[str]:
     """The lines of a file Optiland wrote, with the image surface as a ``TOROIDAL`` of this
-    shape. A flat or spherical image is left as it is."""
-    if shape.is_spherical:
+    shape. A flat image or a bowl is left as it is."""
+    if shape.is_round:
         return lines
     start = _image_start(lines)
     image = [line for line in lines[start:] if line.split()[:1] not in (["PARM"], ["CURV"])]

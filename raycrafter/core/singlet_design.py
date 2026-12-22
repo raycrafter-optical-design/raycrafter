@@ -60,7 +60,7 @@ from scipy.optimize import least_squares
 
 from raycrafter.core import optic_builder
 from raycrafter.core.materials import AIR, material_label, named_material
-from raycrafter.core.prescription import LensSurface
+from raycrafter.core.prescription import LensSurface, surface_sag_and_slope
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.user_parts import UserPart, UserPartError, part_from_elements, save_part
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -451,22 +451,8 @@ def _thickness_profile(
 
 def surface_sag_mm(surface: LensSurface, heights: np.ndarray) -> np.ndarray:
     """The sag (``prescription``'s formula); NaN where the surface does not exist."""
-    sag, _ = _sag_and_slope(surface, heights)
+    sag, _ = surface_sag_and_slope(surface, heights)
     return sag
-
-
-def _sag_and_slope(surface: LensSurface, heights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The sag (mm) and its slope dz/dh at these heights; NaN where the surface does not
-    exist."""
-    curvature = 0.0 if math.isinf(surface.radius) else 1.0 / surface.radius
-    with np.errstate(invalid="ignore"):
-        root = np.sqrt(1.0 - (1.0 + surface.conic) * curvature**2 * heights**2)
-        sag = curvature * heights**2 / (1.0 + root)
-        slope = curvature * heights / root
-    for order, coefficient in enumerate(surface.aspheric_coefficients, start=1):
-        sag = sag + coefficient * heights ** (2 * order)
-        slope = slope + 2 * order * coefficient * heights ** (2 * order - 1)
-    return sag, slope
 
 
 def _paraxial_focus(
@@ -501,7 +487,7 @@ def _ray_errors_mm(
     focus_z = thickness_mm + _paraxial_focus(front, back, n, thickness_mm)[1]
 
     # The front face: each ray meets it at its own height.
-    front_sag, front_slope = _sag_and_slope(front, heights)
+    front_sag, front_slope = surface_sag_and_slope(front, heights)
     direction_y, direction_z = _refract(
         np.zeros_like(heights), np.ones_like(heights), front_slope, 1.0 / n
     )
@@ -511,12 +497,12 @@ def _ray_errors_mm(
     for _ in range(30):
         y = heights + distance * direction_y
         z = front_sag + distance * direction_z
-        back_sag, back_slope = _sag_and_slope(back, y)
+        back_sag, back_slope = surface_sag_and_slope(back, y)
         mismatch = z - thickness_mm - back_sag
         distance = distance - mismatch / (direction_z - back_slope * direction_y)
     y = heights + distance * direction_y
     z = front_sag + distance * direction_z
-    _, back_slope = _sag_and_slope(back, y)
+    _, back_slope = surface_sag_and_slope(back, y)
     direction_y, direction_z = _refract(direction_y, direction_z, back_slope, n)
 
     with np.errstate(invalid="ignore", divide="ignore"):

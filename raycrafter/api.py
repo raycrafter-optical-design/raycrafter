@@ -709,6 +709,18 @@ class Bench(
         return float(self._state().image_sagittal_radius_mm)
 
     @property
+    def image_conic(self) -> float:
+        """Conic constant of the image surface (0: a sphere). Change it with
+        ``set_image_radius``."""
+        return self._state().image_conic
+
+    @property
+    def image_aspheric_coefficients(self) -> tuple[float, ...]:
+        """Aspheric terms of the image surface, those of r^2, r^4, ... (empty: none). Change
+        them with ``set_image_radius``."""
+        return self._state().image_aspheric_coefficients
+
+    @property
     def image_semi_aperture_mm(self) -> float | None:
         """Radius of the round clear opening in the image surface (None: none). Change it with
         ``set_image_semi_aperture``."""

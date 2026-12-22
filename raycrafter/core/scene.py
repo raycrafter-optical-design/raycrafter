@@ -72,6 +72,7 @@ from raycrafter.core.fold_mirrors import (
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
     ImageShape,
+    drawn_limit_mm,
     image_sag_mm,
     image_shape,
 )
@@ -793,8 +794,9 @@ def detector_object(detector: Detector, z_mm: float, shape: ImageShape = FLAT_IM
     if not shape.is_flat and detector.shape == DetectorShape.RECTANGLE:
         corners = _subdivided(corners, AROUND_STEPS // 4)  # so that its sides can bend
     around = corners[:-1]  # the outline is closed: its last point repeats the first
-    reach_mm = (1.0 - 1e-9) * min(abs(each) for each in shape)  # as far as the surface goes
-    around = around * np.minimum(1.0, reach_mm / np.hypot(*around.T))[:, np.newaxis]
+    distances = np.hypot(*around.T)
+    reach_mm = (1.0 - 1e-9) * drawn_limit_mm(shape, distances.max())  # as far as the surface goes
+    around = around * np.minimum(1.0, reach_mm / distances)[:, np.newaxis]
 
     # Rings from the middle out to the outline: one will do for a flat plate.
     scales = np.linspace(0.0, 1.0, 2 if shape.is_flat else CAP_STEPS)[1:]
@@ -831,9 +833,9 @@ def _plane_object(
     name: str, colour: str, z_mm: float, radius_mm: float, shape: ImageShape = FLAT_IMAGE
 ) -> SceneObject:
     """The source or image plane, as a faint disc with a rim; a curved image as its surface
-    (``image_surface``) over that disc, or as far as both its radii go."""
-    # Just short of the smaller radius, so that rounding takes no point off the surface.
-    reach_mm = (1.0 - 1e-9) * min(abs(each) for each in shape)
+    (``image_surface``) over that disc, or as far as it goes (``drawn_limit_mm``)."""
+    # Just short of its end, so that rounding takes no point off the surface.
+    reach_mm = (1.0 - 1e-9) * drawn_limit_mm(shape, radius_mm)
     radius_mm = min(radius_mm, reach_mm)
     radii = np.linspace(0.0, radius_mm, 2 if shape.is_flat else CAP_STEPS)
     flat = _revolve(radii, np.full(radii.size, z_mm))

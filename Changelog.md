@@ -33,6 +33,7 @@ Each release also has a release message on
 - Thicknesses that Zemax solves for the marginal ray's height (`MAZH`) are solved on import ([#491](https://github.com/raycrafter-optical-design/raycrafter/issues/491)).
 - Any catalogue glass can fill a gap, so an image inside N-BK7 can be focused and analysed ([#200](https://github.com/raycrafter-optical-design/raycrafter/issues/200)).
 - Export keeps field signs and coated part numbers; vendors' off-axis parabola files come in as their catalogue parts ([#497](https://github.com/raycrafter-optical-design/raycrafter/issues/497), [#508](https://github.com/raycrafter-optical-design/raycrafter/issues/508), [#518](https://github.com/raycrafter-optical-design/raycrafter/issues/518)).
+- A conic or even aspheric image surface is kept on import and export, not made flat ([#195](https://github.com/raycrafter-optical-design/raycrafter/issues/195)); every analysis uses it. Set it in the bar (*Conic*) or with `set_image_radius(..., conic=, aspheric_coefficients=)`.
 - Files that name VACUUM are read again ([#528](https://github.com/raycrafter-optical-design/raycrafter/issues/528)).
 
 **Window and agents**
