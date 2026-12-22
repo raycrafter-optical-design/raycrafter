@@ -296,7 +296,7 @@ def test_svg_dialog_starts_with_the_bench_and_a_name_from_the_project(
     dialog, _calls = make_svg_dialog(window)
     assert dialog.stem() == ""  # an unsaved design has no name to start from
     assert dialog.checked_kinds() == ["2D_bench"]
-    assert list(dialog.boxes)[:3] == ["2D_bench", "spot_diagram", "through_focus"]
+    assert list(dialog.boxes)[:3] == ["2D_bench", "spot_diagram", "ray_fan"]
     assert set(dialog.boxes) == set(svg_figures.SVG_KINDS)
     assert dialog.count.text() == "1 selected"
     assert not dialog.write_button.isEnabled()  # no name yet

@@ -33,20 +33,8 @@ LEFT_OUT_KINDS = (
     "star_test",
 )
 
-# Plots more often exported, listed just above the through-focus plot.
-PROMOTED_KINDS = ("ray_fan", "distortion", "grid_distortion", "opd_fan")
-
-
-def _svg_kinds() -> tuple[str, ...]:
-    """The bench first, then the report's plots, with ``PROMOTED_KINDS`` moved up."""
-    kinds = [kind for kind in PLOT_KINDS if kind not in LEFT_OUT_KINDS + PROMOTED_KINDS]
-    position = kinds.index("through_focus")
-    kinds[position:position] = PROMOTED_KINDS
-    return (BENCH_KIND, *kinds)
-
-
-# What the dialog lists, in order.
-SVG_KINDS = _svg_kinds()
+# What the dialog lists, in order: the bench first, then the report's plots.
+SVG_KINDS = (BENCH_KIND, *(kind for kind in PLOT_KINDS if kind not in LEFT_OUT_KINDS))
 
 # The names the user sees (the window's tab titles where there is one).
 KIND_LABELS = {
