@@ -18,6 +18,8 @@ from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
+from .helpers import WIDEST_MINIMUM_PX
+
 # What the dialogs give for the eyepiece when none is chosen.
 NO_EYEPIECE_INPUTS = {
     "eyepiece": "none",
@@ -221,7 +223,7 @@ def test_the_refractor_menu_entry_puts_the_designed_objective_on_the_bench(
     assert settings.inputs_in_dialog and settings.boxes == {}
     application.processEvents()
     assert settings.inputs_button.isVisible()
-    assert window.design_bar.isVisible() and window.width() <= 1150
+    assert window.design_bar.isVisible() and window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
 
     def make_it_a_triplet(dialog):
         assert dialog.input_values()["aperture_in"] == 5.0  # opens with its inputs

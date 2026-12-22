@@ -15,9 +15,9 @@ from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
-from .helpers import FakeClick, element_menu_action, scene_point_on_axis
+from .helpers import WIDEST_MINIMUM_PX, FakeClick, element_menu_action, scene_point_on_axis
 
-# The narrowest laptop screens in use (test_window.NARROW_SCREEN_PX), and common sizes.
+# The narrowest laptop screens in use (helpers.NARROW_SCREEN_PX), and common sizes.
 WINDOW_SIZES = [(1150, 750), (1280, 700), (1150, 800), (1450, 900), (1920, 1080)]
 
 
@@ -250,7 +250,7 @@ def test_the_panel_fits_the_window_with_nothing_cut_off(application, size):
     panel.sliders["W131"].box.setValue(-12.5)  # a wide value
     settle(window, application)
     assert (window.width(), window.height()) == size  # the panel forced nothing larger
-    assert window.minimumSizeHint().width() <= WINDOW_SIZES[0][0]
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
 
     # Inside the window, right of the side view, and not scrolling at these sizes.
     central = window.centralWidget()

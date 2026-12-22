@@ -22,7 +22,7 @@ from raycrafter.gui.phantom_editor import DEFAULT_PRESET, PRESET_TIP
 from raycrafter.gui.phantom_sketch import PhantomSketch
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
-from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
+from tests.test_integration.gui.helpers import NARROW_SCREEN_PX, WIDEST_MINIMUM_PX
 from tests.test_unit.test_collection import relay
 from tests.test_unit.test_phantom_settings import coverslip_relay
 
@@ -289,7 +289,7 @@ def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application, 
     window.request_update()
     settle(window, application)
     assert editor.warnings_label.isVisible()
-    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     assert window.width() == NARROW_SCREEN_PX
 
     panel = QRectF(editor.rect())

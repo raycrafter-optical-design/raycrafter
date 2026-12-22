@@ -42,7 +42,9 @@
   increment the version and deploy the new release to PyPI.
 - Versions come from git tags via setuptools-scm, using semantic versioning. Pushing a
   `vX.Y.Z` tag publishes to PyPI.
-- **Release order (Rob, 2026-12-10):** run the full tests locally; merge `dev` into `main` (in a
+- **Release order (Rob, 2026-12-10):** push `dev`, start GitHub's tests on it
+  (`gh workflow run tests --ref dev`; they run on Linux, where fonts and rounding differ) and
+  run the full tests locally at the same time; fix what either finds; merge `dev` into `main` (in a
   worktree of its own, never by switching branches in a checkout another session uses) and push
   `main`; wait for GitHub's `tests` run on `main` to pass on that commit; only then push the
   tag. The tag run does not test again: it checks that `main`'s run passed on the same commit

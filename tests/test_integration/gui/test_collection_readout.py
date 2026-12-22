@@ -74,7 +74,7 @@ def test_the_window_still_fits_a_small_laptop_with_both_readouts_shown(applicati
     """Review of 0.0.11: the new readout sits beside the glass one in the status bar; with both
     shown, and a long status line, the window can still be made 1150 px wide."""
     from raycrafter.gui.main_window import MainWindow
-    from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
+    from tests.test_integration.gui.helpers import WIDEST_MINIMUM_PX
 
     window = MainWindow(act508_model())
     window.show()
@@ -88,7 +88,7 @@ def test_the_window_still_fits_a_small_laptop_with_both_readouts_shown(applicati
     assert window.phantom_readout.isVisible()
     window.agent_activity.show()
     window.status_label.setText("a very long warning " * 100)
-    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     window.close()
 
 

@@ -16,9 +16,7 @@ from raycrafter.gui.singlet_form import SingletForm
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
-from .helpers import FakeClick, scene_point_on_axis
-
-NARROW_SCREEN_PX = 1150  # as in test_window.py
+from .helpers import NARROW_SCREEN_PX, FakeClick, scene_point_on_axis
 
 
 def test_the_form_shows_the_design_and_refuses_one_that_cannot_be_made(application):

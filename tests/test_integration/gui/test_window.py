@@ -24,7 +24,7 @@ from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
-from .helpers import element_menu_action
+from .helpers import NARROW_SCREEN_PX, WIDEST_MINIMUM_PX, element_menu_action
 
 
 def test_shortcuts_for_the_bench_and_image_simulation(application):
@@ -268,20 +268,16 @@ def test_an_agent_adds_a_fold_mirror_to_the_open_window_and_it_can_be_undone(app
         window.close()
 
 
-# The narrowest laptop screens in use are about this wide, e.g. a 13" MacBook set to larger text.
-NARROW_SCREEN_PX = 1150
-
-
 def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
     window = MainWindow(act508_model())
     window.show()
     window.recompute_and_redraw()
     window.update_slow_plots()
-    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
 
     # A long warning in the status bar must not widen it.
     window.status_label.setText("a very long warning " * 100)
-    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     window.close()
 
 
@@ -297,7 +293,7 @@ def test_the_footer_with_a_tissue_phantom_fits_a_small_laptop(application):
     window.recompute_and_redraw()
     window.update_slow_plots()
     application.processEvents()
-    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     assert window.width() == NARROW_SCREEN_PX
     window.close()
 

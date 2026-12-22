@@ -19,9 +19,7 @@ from raycrafter.gui.objective_settings import (
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from tests.act508 import act508_model
 
-from .helpers import FakeClick, element_menu_action
-
-NARROW_SCREEN_PX = 1150  # as in test_window.py
+from .helpers import NARROW_SCREEN_PX, WIDEST_MINIMUM_PX, FakeClick, element_menu_action
 
 
 def new_window(application) -> MainWindow:
@@ -295,7 +293,7 @@ def test_a_narrow_window_keeps_the_objective_settings_and_focus_lock(application
     assert all(widget.isVisible() for widget in kept)
     assert window.width() == width
     assert bar.objective_settings.limits_button.geometry().right() <= bar.pages.width()
-    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     window.close()
 
 
