@@ -3,7 +3,7 @@
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
-`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
+`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
@@ -215,6 +215,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `compute_core_on_detector` (`OM.compute_core_on_detector`): the same points' light at the
   detector, per wavelength (`core_light_by_wavelength`, also the fast path's of the guide's own
   points); the Detector tab then names wavelengths, not flds (`DetectorPanel.show_result(names=)`).
+- `c.design_summary` (#520): `compute_design_summary` and `DesignSummary`: the first-order values, spot sizes and a light guide's core image, the one source of `Bench.summary` and the MCP `get_summary` (scripting.md).
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);

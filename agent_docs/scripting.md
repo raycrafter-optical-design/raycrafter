@@ -131,7 +131,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   field curvature, distortion); `json_number`. With a light guide every getter of an analysis
   of one fld gives empty lists and `note` = `LIGHT_GUIDE_REASON`, and `Bench`'s methods results
   with that `unavailable_reason`: the rule is in `c` (#331, analyses.md). `get_summary` then
-  gives `core_image` and no `spots`.
+  gives `core_image` and no `spots`; `Bench.summary` empty per-field lists and
+  `core_image_rms_radius_um` / `core_image_centroid_mm` (both from `c.design_summary`, #520).
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).
