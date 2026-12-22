@@ -25,7 +25,13 @@ from raycrafter.gui.bench_viewer import part_details
 from raycrafter.lenscatalog import vendors, whitebox
 
 COUSA = "Pacific Optica Cousa"
-OTHER_BOXES = ("Thorlabs LSM04-BB", "Thorlabs LSM54-850", "Thorlabs SL50-2P2")
+OTHER_BOXES = (
+    "Thorlabs FTH100-1064",
+    "Thorlabs LSM04-BB",
+    "Thorlabs LSM54-850",
+    "Thorlabs SL50-2P2",
+    "Thorlabs TL200-2P2",
+)
 SCAN_ENGINE_DESIGN = (
     Path(__file__).parent.parent / "data" / "cousa_with_achromat_scan_engine.raycrafter"
 )

@@ -40,6 +40,7 @@ from raycrafter.lenscatalog.catalog import (
     MICROSCOPE_OBJECTIVES,
     PROVENANCE_MEANINGS,
     SCAN_LENSES,
+    TUBE_LENSES,
     UNCOATED,
     LensCatalog,
     read_packaged_catalog,
@@ -83,8 +84,11 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
     left_out = other.UNREADABLE_GLASS_PARTS | other.MISSING_IMMERSION_PARTS
     assert not left_out & designs.keys()
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
-    # Scan lenses are so far only black boxes (``whitebox``)
-    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
+    # Scan and tube lenses are so far only black boxes (``whitebox``)
+    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {
+        SCAN_LENSES,
+        TUBE_LENSES,
+    }
     assert {entry.vendor for entry in designs.values()} == {"Other"}
 
 

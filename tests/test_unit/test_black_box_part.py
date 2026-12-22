@@ -20,7 +20,7 @@ from raycrafter.core.seidel import BLACK_BOX_REASON, compute_seidel
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.tolerances import BLACK_BOX_BASIS, lens_tolerances
 from raycrafter.lenscatalog import vendors, whitebox
-from raycrafter.lenscatalog.catalog import MICROSCOPE_OBJECTIVES, SCAN_LENSES
+from raycrafter.lenscatalog.catalog import MICROSCOPE_OBJECTIVES, SCAN_LENSES, TUBE_LENSES
 from tests.act508 import act508_model
 
 PART = "Thorlabs LSM54-850"
@@ -45,9 +45,11 @@ def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
     entries = whitebox.load_lenses()
     assert set(entries) == {
         "Pacific Optica Cousa",
+        "Thorlabs FTH100-1064",
         "Thorlabs LSM04-BB",
         "Thorlabs LSM54-850",
         "Thorlabs SL50-2P2",
+        "Thorlabs TL200-2P2",
     }
     entry = vendors.load_catalog()[PART]
     assert entry.vendor == "Whitebox"
@@ -56,6 +58,22 @@ def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
     assert entry.focal_length == pytest.approx(
         whitebox.surrogate(PART).paraxial(0.85)["effective_focal_length_mm"], rel=1e-3
     )
+
+
+def test_the_tube_and_f_theta_lenses_have_the_vendors_focal_lengths():
+    """Thorlabs' TL200-2P2 and FTH100-1064: Zemax's own EFFL of their files."""
+    catalog = vendors.load_catalog()
+    tube, scan = catalog["Thorlabs TL200-2P2"], catalog["Thorlabs FTH100-1064"]
+    assert (tube.category, scan.category) == (TUBE_LENSES, SCAN_LENSES)
+    assert tube.coating_range_nm == pytest.approx((680.0, 1600.0))
+    assert scan.coating_range_nm == pytest.approx((1062.0, 1066.0))
+    for part, um, zemax_mm in (
+        ("Thorlabs TL200-2P2", 0.8, 200.034556),
+        ("Thorlabs FTH100-1064", 1.064, 100.008015),
+    ):
+        fitted = whitebox.surrogate(part).paraxial(um)["effective_focal_length_mm"]
+        assert fitted == pytest.approx(zemax_mm, rel=1e-6)
+    assert whitebox.facing_text("Thorlabs TL200-2P2", False) == "objective side faces the light"
 
 
 def test_the_cousa_objective_is_a_microscope_objective_with_the_vendors_focal_length():

@@ -34,6 +34,7 @@ EYEPIECES = "Eyepieces"
 COMA_CORRECTORS = "Coma correctors"  # placed behind a telescope's paraboloid (#397)
 CAMERA_LENSES = "Camera lenses"
 SCAN_LENSES = "Scan lenses"
+TUBE_LENSES = "Tube lenses"
 OFF_AXIS_PARABOLAS = "Off-axis parabolas"  # mirrors, not lenses: placed as a mirror (#481)
 CATEGORY_ORDER = [
     SPHERICAL_LENSES,
@@ -50,6 +51,7 @@ CATEGORY_ORDER = [
     COMA_CORRECTORS,
     CAMERA_LENSES,
     SCAN_LENSES,
+    TUBE_LENSES,
     OFF_AXIS_PARABOLAS,
 ]
 # Complete designs rather than single parts. Hardly any two share a diameter, so the lens
@@ -60,6 +62,7 @@ DESIGN_CATEGORIES = {
     COMA_CORRECTORS,
     CAMERA_LENSES,
     SCAN_LENSES,
+    TUBE_LENSES,
 }
 
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
