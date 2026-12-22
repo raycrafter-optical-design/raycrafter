@@ -277,6 +277,10 @@ tr.part-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .section-cut input { width: 90px; }
 @media print { .field-legend, #part-tip { display: none; } }
 
+/* Glass and coating transmission: without or with the objective, as the checkbox says (#429). */
+.count-objective ~ .objective-counted, .count-objective:checked ~ .objective-left-out { display: none; }
+.count-objective:checked ~ .objective-counted { display: block; }
+
 /* Stage 6: the tolerance report's ranked bars, holder table and status marks. */
 .ranked ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .ranked .axis-label, .ranked .bar-legend { margin: 0; font-size: 12.5px; color: var(--muted); }

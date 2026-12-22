@@ -86,6 +86,7 @@ class HeaderFacts:
     stop_warnings: list[str]
     has_stop: bool
     ideal_only: bool = False  # every lens an ideal thin lens: no aberrations, glass or coatings
+    objective_left_out: bool = False  # its losses are not in ``transmission`` (#429)
     field_name: str = ""
     field_angle_deg: float = math.inf  # the design's largest field angle: sweeps judged up to it
     image_spot: SpotResult | None = None
@@ -370,9 +371,10 @@ def stop_indicator(facts: HeaderFacts) -> Indicator:
     )
 
 
-def transmission_indicator(transmission) -> Indicator:
+def transmission_indicator(transmission, objective_left_out: bool = False) -> Indicator:
     """The share of the light the glass and coatings pass along the central ray (not what rims
-    and apertures stop: that is the light delivered, ``collection_report``)."""
+    and apertures stop: that is the light delivered, ``collection_report``). With
+    ``objective_left_out`` the losses given are without the objective's (#429)."""
     total = float(transmission.total)
     if transmission.unavailable_reason or math.isnan(total):
         return Indicator(
@@ -383,12 +385,13 @@ def transmission_indicator(transmission) -> Indicator:
             "transmission",
         )
     within, near = TRANSMISSION
+    left_out = ", nor the objective" if objective_left_out else ""
     return Indicator(
         TRANSMISSION_NAME,
         grade(total, TRANSMISSION, True),
         f"{total:.1%} of the light along the central ray gets past the reflections and "
         f"absorption of the lenses at {transmission.wavelength_nm:g} nm (rims and apertures "
-        f"not counted); within at {within:.0%} or more, near at {near:.0%} or more.",
+        f"not counted{left_out}); within at {within:.0%} or more, near at {near:.0%} or more.",
         "transmission",
     )
 
@@ -463,7 +466,7 @@ def _indicators(facts: HeaderFacts) -> list[Indicator]:
             Indicator("Wavefront", UNASSESSED, f"Strehl ratio {reason}", "wavefront_vs_field"),
             vignetting_indicator(facts.vignetting, facts.field_angle_deg),
             stop_indicator(facts),
-            transmission_indicator(facts.transmission),
+            transmission_indicator(facts.transmission, facts.objective_left_out),
         ]
     if facts.ideal_only:
         return [
@@ -481,7 +484,7 @@ def _indicators(facts: HeaderFacts) -> list[Indicator]:
             for_light_guide("Wavefront", "Strehl ratio", "wavefront_vs_field"),
             for_light_guide("Light through", "Light reaching the image", "vignetting"),
             stop_indicator(facts),
-            transmission_indicator(facts.transmission),
+            transmission_indicator(facts.transmission, facts.objective_left_out),
         ]
     image_spot = facts.spot if facts.image_spot is None else facts.image_spot
     judged, judged_name = judged_spot(facts)
@@ -501,7 +504,7 @@ def _indicators(facts: HeaderFacts) -> list[Indicator]:
         strehl_indicator(facts.sweep, facts.image_plane_note, facts.field_angle_deg),
         vignetting_indicator(facts.vignetting, facts.field_angle_deg),
         stop_indicator(facts),
-        transmission_indicator(facts.transmission),
+        transmission_indicator(facts.transmission, facts.objective_left_out),
     ]
 
 
@@ -596,11 +599,13 @@ def key_numbers(
     section_note: str = "",
     cylinders: bool = False,
     diffraction_scale: float = 1.0,
+    objective_left_out: bool = False,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
     value and note, ``collection_report.collection_tile``, None for none) and the glass and
-    coating transmission, those the design has.
+    coating transmission (without the objective's losses if ``objective_left_out``), those the
+    design has.
 
     ``summary`` (first-order data) and ``f_number`` are None where the design has no focal
     length or f-number worth quoting (an afocal system); ``footprint`` is None for a design
@@ -660,7 +665,8 @@ def key_numbers(
             kpi_html(
                 TRANSMISSION_NAME,
                 f"{float(transmission.total):.1%}",
-                f"central ray, at {transmission.wavelength_nm:g} nm",
+                f"central ray, at {transmission.wavelength_nm:g} nm"
+                + (", objective not counted" if objective_left_out else ""),
             )
         )
     return tiles

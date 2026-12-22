@@ -28,18 +28,25 @@ a row of its own (``TransmissionResult.black_boxes``); a design with a box witho
 transmission (#289). Light reflected more than once
 (ghosts) is counted as lost. Light blocked by rims and apertures is not a loss counted here.
 
+A microscope objective's own losses can be left out (``leave_out``, ``objective_elements``), as
+the report does unless asked (#429): its coatings are rarely known and cannot be changed, and
+taken as bare glass it would swamp the rest.
+
 It has no Qt code.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Collection
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.glass_path import (
     AIR,
     BlackBoxCrossing,
+    CentralRayPath,
     GlassPiece,
     SurfaceCrossing,
     absorption_data,
@@ -212,11 +219,61 @@ class TransmissionSpectrum:
         return bool(np.any(self.black_box != 1.0))
 
 
+def objective_elements(state: OpticalState) -> frozenset[int]:
+    """The indices of the elements that make up the design's microscope objective, as far as it
+    can be told: a black box of an objective, and everything from the element marked as the back
+    aperture to the sample, which is in front of it where the fields are object points and
+    behind it where they are beams. Empty for a design with neither."""
+    objective = {
+        index
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedLens)
+        and element.is_black_box
+        and whitebox.is_microscope_objective(element.part_number)
+    }
+    marked = back_aperture_index(state)
+    if marked is not None:
+        count = len(state.elements)
+        objective |= set(range(marked + 1) if state.has_finite_object else range(marked, count))
+    return frozenset(objective)
+
+
+def _path_without(
+    path: CentralRayPath, leave_out: Collection[int], state: OpticalState
+) -> CentralRayPath:
+    """The path without the glass of the elements ``leave_out``, nor any medium between two of
+    them or between them and the sample (the object, or for beams the focus)."""
+    if not leave_out:
+        return path
+
+    def is_inside(gap_index: int) -> bool:
+        """True for a gap (numbered by the element in front of it) inside the part left out."""
+        if gap_index == -1:  # from the source plane
+            return state.has_finite_object and 0 in leave_out
+        if gap_index == len(state.elements) - 1:  # to the image plane
+            return not state.has_finite_object and gap_index in leave_out
+        return gap_index in leave_out and gap_index + 1 in leave_out
+
+    names = [
+        lens.name
+        for index, lens in enumerate(state.elements)
+        if isinstance(lens, PlacedLens) and lens.is_paraxial and index not in leave_out
+    ]
+    return replace(
+        path,
+        surfaces=[each for each in path.surfaces if each.element_index not in leave_out],
+        pieces=[each for each in path.pieces if each.element_index not in leave_out],
+        media=[each for each in path.media if not is_inside(each.element_index)],
+        black_boxes=[each for each in path.black_boxes if each.element_index not in leave_out],
+        paraxial_lenses=names,
+    )
+
+
 def compute_transmission(
     state: OpticalState,
     field_index: int | None = None,
     catalog: LensCatalog | None = None,
-    behind_element: int | None = None,
+    leave_out: Collection[int] = (),
 ) -> TransmissionResult:
     """The transmission of the lenses for one field (default: the selected one).
 
@@ -229,17 +286,16 @@ def compute_transmission(
     catalog : mapping of str to CatalogEntry, optional
         Where each lens's coating is looked up, by part number; the packaged catalogue if
         left out.
-    behind_element : int, optional
-        Only the losses behind this element are wanted (``collection``: the objective's own do
-        not count), so a black box at or in front of it is neither asked for its transmission
-        nor counted. The lenses there are still listed and in ``total``.
+    leave_out : collection of int, optional
+        Elements whose losses are neither counted nor listed, e.g. ``objective_elements``. A
+        black box among them need not have a measured transmission.
 
     Raises
     ------
     IndexError
         If there is no such field.
     """
-    path = central_ray_path(state, field_index)
+    path = _path_without(central_ray_path(state, field_index), leave_out, state)
     if path.unavailable_reason:
         return TransmissionResult(
             path.field_index,
@@ -247,11 +303,7 @@ def compute_transmission(
             float("nan"),
             unavailable_reason=path.unavailable_reason,
         )
-    black_boxes = [
-        box
-        for box in path.black_boxes
-        if behind_element is None or box.element_index > behind_element
-    ]
+    black_boxes = path.black_boxes
     box_reason = _black_box_problem(black_boxes, path.wavelength_nm)
     if box_reason:
         return TransmissionResult(
@@ -371,6 +423,7 @@ def compute_transmission_spectrum(
     field_index: int | None = None,
     catalog: LensCatalog | None = None,
     wavelengths_nm: np.ndarray | None = None,
+    leave_out: Collection[int] = (),
 ) -> TransmissionSpectrum:
     """The transmission against wavelength for one field's path through the glass.
 
@@ -380,13 +433,13 @@ def compute_transmission_spectrum(
 
     Parameters
     ----------
-    state, field_index, catalog
+    state, field_index, catalog, leave_out
         As ``compute_transmission``.
     wavelengths_nm : numpy.ndarray, optional
         Where to evaluate it; by default SPECTRUM_RANGE_NM, stretched to include the field's
         wavelength.
     """
-    path = central_ray_path(state, field_index)
+    path = _path_without(central_ray_path(state, field_index), leave_out, state)
     if wavelengths_nm is None:
         wavelengths_nm = spectrum_wavelengths(
             SPECTRUM_RANGE_NM, SPECTRUM_STEP_NM, path.wavelength_nm

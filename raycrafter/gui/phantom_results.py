@@ -87,25 +87,27 @@ def table_values(result: ScatteredCollection) -> list[str]:
     return values
 
 
-def details_lines(result: ScatteredCollection, full: bool = True) -> list[str]:
-    """The headline's tooltip: the share at every place."""
+def details_heading(result: ScatteredCollection, full: bool = True) -> str:
+    """What the shares of ``details_rows`` are of, or why there are none."""
     if result.unavailable_reason:
-        return [f"The phantom's light cannot be followed: {result.unavailable_reason}"]
+        return f"The phantom's light cannot be followed: {result.unavailable_reason}"
     depth = result.depths[0]
-    lines = [
-        f"Of the photons emitted at {depth.depth_um:g} µm ({depth.photons:,}"
-        + ("" if full else ", a quick estimate; the full run is under way")
-        + "):"
-    ]
-    lines.append(f"leave the tissue top: {share_text(depth.escape['escaped_top'])}")
+    quick = "" if full else " A quick estimate: the full run is under way."
+    return f"Of the {depth.photons:,} photons emitted {depth.depth_um:g} µm deep:{quick}"
+
+
+def details_rows(result: ScatteredCollection) -> list[tuple[str, str]]:
+    """The breakdown window's rows: each place on the way and the share that reaches it."""
+    if result.unavailable_reason or not result.depths:
+        return []
+    depth = result.depths[0]
+    rows = [("Leave the tissue top", share_text(depth.escape["escaped_top"]))]
     for place in depth.places:
         share = share_text(place.fraction_of_emitted, place.standard_error_of_emitted)
-        lines.append(f"reach the {place.place}: {share}")
-    lines.append(
-        "of the light the objective collects, ballistic: "
-        + share_text(depth.escape.get("ballistic_of_oba", math.nan))
-    )
-    return lines
+        rows.append((f"Reach the {place.place}", share))
+    ballistic = share_text(depth.escape.get("ballistic_of_oba", math.nan))
+    rows.append(("Never scattered, of the light the objective collects", ballistic))
+    return rows
 
 
 # ---------------------------------------------------------------- the background runs
@@ -181,7 +183,7 @@ class PhantomResults(QObject):
         self.requested = copy.deepcopy(state)
         self.generation += 1
         self.is_computing = True
-        self.headline.show_phantom(f"Phantom light {COMPUTING}", "")
+        self.headline.show_phantom(f"Phantom light {COMPUTING}")
         self.table.show_computing()
         with self._lock:
             self._wanted = (self.generation, self.requested)
@@ -232,7 +234,7 @@ class PhantomResults(QObject):
         finished = full or bool(result.unavailable_reason)
         self.is_computing = not finished
         self.headline.show_phantom(
-            headline_text(result, finished), "\n".join(details_lines(result, finished))
+            headline_text(result, finished), details_heading(result, finished), details_rows(result)
         )
         if result.unavailable_reason:
             status = "not available"

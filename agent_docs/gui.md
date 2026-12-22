@@ -341,7 +341,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   a rose `FillBetweenItem` (`palette.SCATTERED_LIGHT`, z -20, under lenses and rays) plus 100 faint sample photons; faded
   while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. Angle histograms (`c.scattered_paths`) not shown in the window
   (Rob 261209: for the web report).
-- `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
+- `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it, a flat button that opens
+  `light_delivered_dialog` (`LightDeliveredDialog`, #429: all losses against rays only, where rays are lost, each lens's
+  coating and loss; with a phantom the share at each place) (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).

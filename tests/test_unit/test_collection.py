@@ -156,7 +156,7 @@ def test_a_box_in_the_objective_without_a_measured_transmission_leaves_the_rest_
     state = bench.state()
     assert compute_transmission(state, 0).unavailable_reason  # the whole path: unknown
     assert result.transmission_included
-    tube = compute_transmission(state, 0, behind_element=0).lenses
+    tube = compute_transmission(state, 0, leave_out={0}).lenses
     assert [lens.element_index for lens in tube] == [tube_lens.index]
     assert result.wavelengths[0].transmission == pytest.approx(tube[0].total)
     assert result.delivered < result.geometric

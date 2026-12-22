@@ -1,0 +1,146 @@
+"""The breakdown of the light delivered, opened from the status bar (#429): how much of the light
+the objective collects reaches the detector, with and without the glass and coating losses, and
+where the rest goes. With a tissue phantom, the share of its photons that reaches each place."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QHeaderView,
+    QLabel,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from raycrafter.core.collection import CollectionResult
+from raycrafter.core.plot_geometry import percent_text
+from raycrafter.core.transmission import TransmissionResult
+from raycrafter.gui.style import section_label
+from raycrafter.report.collection_report import headline_text, uncertainty_text
+from raycrafter.report.glass_report import coating_text
+
+
+def glass_rows(result: TransmissionResult) -> list[tuple[str, str, str]]:
+    """Each lens, black box and filled gap: its name, its coating and the share it loses."""
+    rows = []
+    for lens in result.lenses:
+        surfaces = [each for each in result.surfaces if each.element_index == lens.element_index]
+        rows.append((lens.lens_name, coating_text(surfaces), percent_text(1.0 - lens.total)))
+    for box in result.black_boxes:
+        rows.append((box.lens_name, "Measured, whole box", percent_text(1.0 - box.transmission)))
+    for medium in result.media:
+        rows.append((medium.lens_name, "", percent_text(1.0 - medium.internal_transmission)))
+    return rows
+
+
+class _Table(QTableWidget):
+    """A read-only table whose last column, the shares, is on the right."""
+
+    def __init__(self, headings: Sequence[str]) -> None:
+        super().__init__(0, len(headings))
+        self.setHorizontalHeaderLabels(headings)
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.verticalHeader().setVisible(False)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # nor a frame round a current cell
+        self.setAlternatingRowColors(True)
+
+    def show_rows(self, rows: Sequence[Sequence[str]]) -> None:
+        """Show these rows instead of the last ones."""
+        self.setRowCount(len(rows))
+        for row, values in enumerate(rows):
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if column == self.columnCount() - 1:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
+                self.setItem(row, column, item)
+
+
+class LightDeliveredDialog(QDialog):
+    """Non-modal: it stays open and follows the design.
+
+    Attributes
+    ----------
+    shares : _Table
+        The share delivered with all losses and counting rays only; or the phantom's shares.
+    places : _Table
+        Where rays are lost, largest share first.
+    glass : _Table
+        What each lens behind the objective loses in its glass and at its surfaces.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Light delivered")
+        self.resize(680, 760)
+        self.heading = QLabel()
+        self.shares = _Table(("", "Share"))
+        self.places_title = section_label("Rays lost")
+        self.places = _Table(("Where", "Of the light collected"))
+        self.glass_title = section_label("Lost in glass and at surfaces")
+        self.glass = _Table(("Lens", "Coating", "Of the light reaching it"))
+        self.notes = QLabel()
+        for label in (self.heading, self.notes):
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.heading)
+        layout.addWidget(self.shares, stretch=2)
+        layout.addWidget(self.places_title)
+        layout.addWidget(self.places, stretch=2)
+        layout.addWidget(self.glass_title)
+        layout.addWidget(self.glass, stretch=3)
+        layout.addWidget(self.notes)
+
+    def show_collection(self, result: CollectionResult) -> None:
+        """Show the light the objective collects (``core.collection``)."""
+        self._show_losses(not result.unavailable_reason)
+        self.notes.setText("\n".join(f"• {note}" for note in result.notes))
+        if result.unavailable_reason:
+            self.heading.setText(result.unavailable_reason)
+            self.shares.show_rows([])
+            return
+        uncertainty = uncertainty_text(result)
+        self.heading.setText(headline_text(result) + (f" ({uncertainty})" if uncertainty else ""))
+        with_losses = percent_text(result.delivered) if result.transmission_included else "unknown"
+        self.shares.show_rows(
+            [
+                ("All losses counted", with_losses),
+                ("Rays only, no glass or coating losses", percent_text(result.geometric)),
+            ]
+        )
+        places, glass = [], []
+        for each in result.wavelengths:
+            at = f"{each.wavelength_nm:g} nm: " if len(result.wavelengths) > 1 else ""
+            places += [(at + place, percent_text(share)) for place, share in each.losses.items()]
+            if each.glass_behind is None:
+                glass.append((at + "unknown", each.transmission_reason, "-"))
+            else:
+                rows = glass_rows(each.glass_behind)
+                glass += [(at + name, coating, lost) for name, coating, lost in rows]
+        self.places.show_rows(places or [("None", "")])
+        self.glass.show_rows(glass or [("None", "", "")])
+
+    def show_phantom(self, heading: str, rows: Sequence[tuple[str, str]]) -> None:
+        """Show the shares of a tissue phantom's photons that reach each place."""
+        self._show_losses(False)
+        self.heading.setText(heading)
+        self.shares.show_rows(rows)
+        self.notes.setText("")
+
+    def _show_losses(self, shown: bool) -> None:
+        """Show or hide the two tables of losses, which a phantom does not have."""
+        for widget in (self.places_title, self.places, self.glass_title, self.glass):
+            widget.setVisible(shown)

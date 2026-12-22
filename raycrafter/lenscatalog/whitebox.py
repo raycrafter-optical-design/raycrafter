@@ -166,6 +166,12 @@ def side_names(part_number: str) -> tuple[str, str]:
     return "input", "output"
 
 
+def is_microscope_objective(part_number: str) -> bool:
+    """True for the black box of a microscope objective (not a scan lens, nor a user's own)."""
+    name = short_name(part_number)
+    return name in KNOWN_BLACK_BOXES and KNOWN_BLACK_BOXES[name][1] == MICROSCOPE_OBJECTIVES
+
+
 def facing_text(part_number: str, reversed_round: bool) -> str:
     """Which side of a black box faces the light, in words: "back aperture side faces the
     light", or turned round (#299) "sample side faces the light"."""

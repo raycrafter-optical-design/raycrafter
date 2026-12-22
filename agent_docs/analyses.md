@@ -335,8 +335,9 @@ choose, as Zemax's plot, else -1 to 1) and
   table + source; only the Cousa, 0.86, #289), as `TransmissionResult.black_boxes` (`BlackBoxLoss`,
   in the total) and `TransmissionSpectrum.black_box` (cut to its range, NaN outside it for given
   wavelengths, like the GDD); the source is in `notes`. Any box without one -> NaN and
-  `black_box_reason` (the whole design: a total without the box would mislead). `behind_element=`:
-  boxes at or in front of it are not asked for (`c.collection`: a box in the objective need not have one).
+  `black_box_reason` (the whole design: a total without the box would mislead). `leave_out=`: elements
+  neither counted nor listed (`c.collection`: up to the objective; the report: `objective_elements`, the objective as
+  far as it can be told), so a box among them need not have one (#429).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,

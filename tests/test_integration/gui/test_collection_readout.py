@@ -20,12 +20,43 @@ def test_the_readout_shows_the_light_delivered_for_an_object_and_hides_for_beams
     window.update_slow_plots()
     assert readout.isVisible()
     assert readout.text() == "Light delivered 100.0%"  # no detector or stop behind the lens
-    assert "reaches the image plane" in readout.toolTip()
+    assert readout.toolTip() == "Where the light goes"  # a brief label (#429)
+    readout.click()
+    dialog = readout.dialog
+    assert dialog.isVisible() and "reaches the image plane" in dialog.heading.text()
+    assert dialog.shares.item(1, 1).text() == "100.0%"  # counting rays only
+    assert dialog.places.item(0, 0).text() == "None"
 
     window.model.set_detector(diameter_mm=0.001)
     window.update_slow_plots()
     assert readout.text() == "Light delivered 0.0%"
-    assert "beside the detector" in readout.toolTip()
+    assert dialog.places.item(0, 0).text() == "beside the detector"  # it follows the design
+
+    window.model.set_finite_object(False)
+    window.update_slow_plots()
+    assert not readout.isVisible() and not dialog.isVisible()
+    window.close()
+
+
+def test_the_breakdown_says_which_lenses_are_only_assumed_uncoated(application):
+    """#429: a lens of the catalogue has its coating named; one it does not know is marked."""
+    from raycrafter.gui.main_window import MainWindow
+
+    model = act508_model()
+    model.set_finite_object(True)
+    model.insert_element(model.make_lens("AC254-100-A", 400.0))
+    model.insert_element(model.make_lens("AC254-100-A", 450.0))
+    model.state.elements[2].part_number = "an imported lens"
+    model.state.elements[2].vendor = ""
+    window = MainWindow(model)
+    window.show()
+    window.update_slow_plots()
+    dialog = window.collection_readout.dialog
+    rows = [[dialog.glass.item(row, column).text() for column in range(3)] for row in range(2)]
+    assert dialog.glass.rowCount() == 2  # the objective's own losses are not listed
+    assert rows[0][0] == "AC254-100-A" and rows[0][1].startswith("A")
+    assert rows[1][:2] == ["an imported lens", "Assumed uncoated (coating unknown)"]
+    assert float(rows[1][2].rstrip("%")) > float(rows[0][2].rstrip("%"))
     window.close()
 
 

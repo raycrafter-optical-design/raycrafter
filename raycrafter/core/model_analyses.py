@@ -6,7 +6,7 @@ names. The analyses of the image plane follow the evaluation plane (``evaluated_
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from raycrafter.core import (
@@ -206,9 +206,13 @@ class ModelAnalyses:
         """The light leaving the last lens (see ``collimation.compute_collimation``)."""
         return collimation.compute_collimation(self.state)
 
-    def compute_transmission(self) -> transmission.TransmissionResult:
+    def compute_transmission(
+        self, leave_out: Collection[int] = ()
+    ) -> transmission.TransmissionResult:
         """What the glass and surfaces pass (``transmission.compute_transmission``)."""
-        return transmission.compute_transmission(self.state, catalog=self.catalog)
+        return transmission.compute_transmission(
+            self.state, catalog=self.catalog, leave_out=leave_out
+        )
 
     def compute_collection(
         self, replicates: int = collection.REPLICATES
@@ -217,9 +221,13 @@ class ModelAnalyses:
         (``collection.compute_collection``)."""
         return collection.compute_collection(self.state, self.catalog, replicates)
 
-    def compute_transmission_spectrum(self) -> transmission.TransmissionSpectrum:
+    def compute_transmission_spectrum(
+        self, leave_out: Collection[int] = ()
+    ) -> transmission.TransmissionSpectrum:
         """Transmission against wavelength (``transmission.compute_transmission_spectrum``)."""
-        return transmission.compute_transmission_spectrum(self.state, catalog=self.catalog)
+        return transmission.compute_transmission_spectrum(
+            self.state, catalog=self.catalog, leave_out=leave_out
+        )
 
     def compute_dispersion(self) -> dispersion.DispersionResult:
         """The GDD of the glass (``dispersion.compute_dispersion``)."""
