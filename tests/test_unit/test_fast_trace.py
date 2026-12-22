@@ -5,6 +5,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import OpticalModel, analysis, optic_builder
+from raycrafter.core.prescription import model_glass_name
 
 
 @pytest.fixture
@@ -54,6 +55,25 @@ def test_a_shared_glass_does_not_remember_every_wavelength_for_ever(focused_mode
     material = optic_builder.build_optic(focused_model.state).surfaces[1].material_post
     # A few more than the limit can be added by one trace before the next emptying.
     assert len(material._n_cache) < optic_builder.MAX_REMEMBERED_INDICES + 10
+
+
+def test_emptying_a_glasss_memory_does_not_break_a_trace_on_another_thread():
+    """Optiland stores an index and then reads it back; here another thread's rebuild empties
+    the glass's memory between the two, as it may with the exact spots or a phantom (#519)."""
+    name = model_glass_name(1.5168, 64.17)
+
+    class EmptiedWhenStoredIn(dict):
+        def __setitem__(self, key, value):
+            super().__setitem__(key, value)
+            optic_builder.glass(name)  # as the other thread does
+
+    glass = optic_builder.glass(name)
+    expected = glass.n(0.6)
+    glass._n_cache = memory = EmptiedWhenStoredIn(
+        {number: 1.0 for number in range(optic_builder.MAX_REMEMBERED_INDICES + 1)}
+    )
+    assert glass.n(0.6) == expected  # a KeyError if the dictionary were cleared
+    assert glass._n_cache is not memory  # it was emptied meanwhile
 
 
 @pytest.mark.parametrize("gap_mm", [None, 1.0])

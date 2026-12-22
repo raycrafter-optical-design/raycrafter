@@ -1,6 +1,8 @@
 """The MCP server publishes the agent tools and reports errors as tool errors."""
 
+import functools
 import json
+import threading
 from pathlib import Path
 
 import anyio
@@ -8,6 +10,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter.control.link import LinkClient
+from raycrafter.control.tools import DesignTools
 from raycrafter.mcp_server.server import TOLERANCE_JOB_TOOL_NAMES, TOOL_NAMES, build_server
 
 
@@ -98,3 +101,88 @@ def test_a_phantom_set_over_mcp_is_followed_through_the_design():
     design, result = anyio.run(set_then_follow)
     assert design["tissue_phantom"]["name"] == "Zinter 2011 l_s 100" and design["warnings"] == []
     assert [each["depth_um"] for each in result["depths"]] == [0.0, 100.0]
+
+
+# ------------------------------------------------ calls at the same time, no window (#519)
+
+
+class Held:
+    """Stands in for a method: it says when it has begun, and ends when told to."""
+
+    def __init__(self, result):
+        self.result = result
+        self.begun, self.may_end = threading.Event(), threading.Event()
+
+    def __call__(self, *_args, **_kwargs):
+        self.begun.set()
+        assert self.may_end.wait(30.0)
+        return self.result
+
+
+def start_tool(server, name, arguments=None):
+    """Call a tool from a thread of its own; its text is put in the list returned."""
+    answers = []
+
+    def call():
+        result = anyio.run(server.call_tool, name, arguments or {})
+        answers.append(json.loads(result.content[0].text))
+
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    return thread, answers
+
+
+def test_one_tool_at_a_time_uses_the_headless_design(monkeypatch):
+    held = Held({"elements": []})
+    monkeypatch.setattr(DesignTools, "get_key_planes", lambda _self: held())
+    server = build_server()
+    first, _answers = start_tool(server, "get_key_planes")
+    assert held.begun.wait(30.0)
+    second, answers = start_tool(server, "add_lens", {"part_number": "AC254-050-A"})
+    second.join(0.5)
+    assert second.is_alive()  # it waits for the first
+    held.may_end.set()
+    first.join(30.0)
+    second.join(30.0)
+    assert len(answers[0]["elements"]) == 2
+
+
+def test_a_long_analysis_holds_up_neither_the_design_nor_the_jobs(monkeypatch):
+    held = Held({"finished": True})
+    seen = []
+
+    def analysis(self, *_args, **_kwargs):
+        answer = held()
+        seen.append(len(self.model.state.elements))
+        return answer
+
+    monkeypatch.setattr(
+        DesignTools,
+        "run_tolerance_analysis",
+        functools.wraps(DesignTools.run_tolerance_analysis)(analysis),
+    )
+    server = build_server()
+    running, answers = start_tool(server, "run_tolerance_analysis")
+    assert held.begun.wait(30.0)
+    editing, _edited = start_tool(server, "add_lens", {"part_number": "AC254-050-A"})
+    editing.join(30.0)
+    assert not editing.is_alive()
+    with pytest.raises(ToolError, match="no tolerance analysis job"):
+        anyio.run(server.call_tool, "tolerance_status", {"job_id": "none"})
+    held.may_end.set()
+    running.join(30.0)
+    assert answers == [{"connected_to": "headless", "finished": True}]
+    assert seen == [1]  # the design as it was when the analysis was asked for
+
+
+def test_job_calls_do_not_wait_for_a_tool_that_uses_the_design(monkeypatch):
+    held = Held({"elements": []})
+    monkeypatch.setattr(DesignTools, "get_key_planes", lambda _self: held())
+    server = build_server()
+    using, _answers = start_tool(server, "get_key_planes")
+    assert held.begun.wait(30.0)
+    for name in ("tolerance_status", "tolerance_result", "cancel_tolerance_analysis"):
+        with pytest.raises(ToolError, match="no tolerance analysis job"):
+            anyio.run(server.call_tool, name, {"job_id": "none"})
+    held.may_end.set()
+    using.join(30.0)

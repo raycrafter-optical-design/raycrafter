@@ -14,7 +14,7 @@ import copy
 from dataclasses import dataclass
 from pathlib import Path
 
-from raycrafter.core.history import UndoHistory
+from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import OpticalState
@@ -93,18 +93,28 @@ class LessonSession:
         model.mark_saved()  # a step as the lesson gives it has nothing unsaved
         model.clear_undo_history()
 
-    def end(self, model: OpticalModel) -> None:
-        """Put the student's own design back as it was; nothing happens if no lesson is on."""
+    def set_aside_has_unsaved_changes(self) -> bool:
+        """True if a lesson is on and the student's own design had unsaved changes."""
+        aside = self._aside
+        if aside is None:
+            return False
+        named_changed = aside.named_designs != aside.saved_named_designs
+        return named_changed or not same_design(aside.state, aside.saved_state)
+
+    def end(self, model: OpticalModel, bring_back_design: bool = True) -> None:
+        """Put the student's own design back as it was, unless ``bring_back_design`` is False:
+        another design has replaced it. Nothing happens if no lesson is on."""
         aside = self._aside
         if aside is None:
             return
-        model.state = aside.state
-        model.named_designs = aside.named_designs
-        model.saved_state = aside.saved_state
-        model.saved_named_designs = aside.saved_named_designs
-        model.project_path = aside.project_path
-        model.chosen_design = aside.chosen_design
-        model.history = aside.history
+        if bring_back_design:
+            model.state = aside.state
+            model.named_designs = aside.named_designs
+            model.saved_state = aside.saved_state
+            model.saved_named_designs = aside.saved_named_designs
+            model.project_path = aside.project_path
+            model.chosen_design = aside.chosen_design
+            model.history = aside.history
         self._aside = None
         self.lesson = self.step_number = None
         self._designs = []

@@ -156,6 +156,13 @@ class WindowLayout(_MainWindowPart):
         self.star_test_panel = StarTestPanel()
         self.eyepiece_view_panel = EyepieceViewPanel()  # #417
         self.eyepiece_view_panel.is_paused = self.is_dragging  # its animation waits for a drag
+        for job in (
+            self.detector_panel.phantom_job,
+            self.footprint_diagram_panel.phantom_job,
+            self.star_field_panel.job,
+            self.star_test_panel.job,
+        ):
+            job.is_paused = self.is_dragging  # so does the photons' or stars' next run
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
         # off (not set to full opacity) when they are current, so it costs nothing then.
@@ -218,8 +225,14 @@ class WindowLayout(_MainWindowPart):
         self.show_present_tabs()
         self.mode_buttons = ModeButtons()
         self.mode_buttons.show_mode(self.panes.mode)
-        # What brings each plot up to date while its tab is in front; the spot and the
-        # through-focus are drawn on every change (``recompute_and_redraw``).
+        # The plots drawn on every change, from the redraw's own trace, while in front
+        # (``draw_live_plots``).
+        self.live_plot_draws: dict[QWidget, Callable[[], None]] = {
+            self.spot_panel: self.draw_spot,
+            self.through_focus_panel: self.draw_through_focus,
+        }
+        # What brings each of the slower plots up to date while its tab is in front (and, with a
+        # light guide, the spot's whole core).
         self.plot_updates: dict[QWidget, Callable[[], None]] = {
             self.spot_panel: self.update_core_image,
             self.detector_panel: self.update_detector_tab,
@@ -288,6 +301,7 @@ class WindowLayout(_MainWindowPart):
         self.phantom_editor.changed.connect(self.request_update)
         # The phantom's scattered light in the side view, and its angles in the phantom panel
         self.scattered_light = ScatteredLight(self.model, self.side_view.getPlotItem())
+        self.scattered_light.is_paused = self.is_dragging
         for reason_signal in (self.phantom_editor.refused, self.phantom_editor.note):
             reason_signal.connect(
                 lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)

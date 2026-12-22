@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import threading
+from collections.abc import Callable
 
 import numpy as np
 import pyqtgraph as pg
@@ -63,6 +64,7 @@ class ScatteredLight(QObject):
         self.generation = 0  # of the latest design asked for
         self.design_key: str | None = None  # of the design last asked for
         self.running = False
+        self.is_paused: Callable[[], bool] = lambda: False  # the main window's is_dragging
         self.shown: ScatteredPaths | None = None  # drawn now
         self.faded_by_window = False
 
@@ -125,7 +127,9 @@ class ScatteredLight(QObject):
     def _on_computed(self, generation: int, result: object) -> None:
         self.running = False
         if generation != self.generation:  # the design changed meanwhile: work out the latest
-            if self.model.state.tissue_phantom is not None:
+            if self.is_paused():
+                self.design_key = None  # not during a drag: ``refresh`` asks again after it
+            elif self.model.state.tissue_phantom is not None:
                 self._start(copy.deepcopy(self.model.state), self.generation)
             return
         paths = (

@@ -59,6 +59,7 @@ class PhantomJob(QObject):
         self.shown_key: str | None = None  # of the result last handed back
         self.shown_result: object = None  # the result last handed back
         self._waiting: tuple[str, Callable[[], Any]] | None = None
+        self.is_paused: Callable[[], bool] = lambda: False  # the main window's is_dragging
 
     @property
     def busy(self) -> bool:
@@ -69,10 +70,11 @@ class PhantomJob(QObject):
         """Run ``work`` unless ``key`` is already shown or under way; True if it will run
         (the caller then says it is computing). ``work`` must not touch the window's state:
         give it a copy (``copy.deepcopy``)."""
+        unanswered = self.latest_key != self.shown_key  # the request before this one
         self.latest_key = key
         if key == self.shown_key:
-            if self.running_key is not None:  # back to what is shown while another runs:
-                self._waiting = None  # its result will be dropped, so hand back the shown
+            if unanswered or self.running_key is not None:  # back to what is shown:
+                self._waiting = None  # the other's result is not wanted, so hand back the shown
                 self.finished.emit(self.shown_result)  # one again (the caption is restored)
             return False
         if key == self.running_key:
@@ -109,6 +111,8 @@ class PhantomJob(QObject):
         self.running_key = None
         if self._waiting is not None:
             waiting, self._waiting = self._waiting, None
+            if self.is_paused():
+                return  # not during a drag: the panel asks again once it has ended
             if waiting[0] == self.latest_key:
                 self._start(*waiting)
                 return

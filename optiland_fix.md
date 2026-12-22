@@ -200,14 +200,16 @@ entry to "Retired".
 - **Problem (0.6.3):** `Material(name)` searches the glass database and reads the glass's YAML
   file every time, about 4 ms for each glass surface. We load each glass once and pass the
   object to `surfaces.add`. A shared material's index cache then grows with every new set of
-  wavelengths, and there is no public way to empty it, so we clear the private `_n_cache` and
-  `_k_cache`.
+  wavelengths, and there is no public way to empty it, so we replace the private `_n_cache` and
+  `_k_cache` by empty ones (not clear them: another thread may be tracing with the material, #519).
 - **0.7.0:** the lookup is cached (`Material("N-BK7")` again: 0.2 ms), but RayCrafter makes its
   catalogue glasses itself (`glass_catalogues`) and still shares each one between systems; the
-  index caches are still unbounded and private (same names, checked 2026-12-22).
+  index caches are still unbounded and private (same names, checked 2026-12-22). A subclass
+  without a `_cache_state` of its own, as our catalogue glasses are, is no longer cached at all
+  (a trace is as quick); model glasses and media are.
 - **Upstream status:** lookup fixed in 0.7.0 ([#1250](https://github.com/optiland/optiland/issues/1250)).
 - **Remove when:** a release bounds a material's index cache or offers a public way to empty
-  it; then the clearing in `glass` can go.
+  it; then the emptying in `glass` can go.
 
 
 ### No public way to ask what data a glass has

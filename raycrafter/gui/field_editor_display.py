@@ -308,6 +308,13 @@ class FieldEditorDisplay(_FieldEditorPart):
             or any(slider.is_dragging() for slider in sliders)
         )
 
+    def end_drag(self) -> None:
+        """Let go of whichever of them is held, as a release of the mouse does."""
+        self.field_sketch.end_drag()
+        self.hue_strip.end_drag()
+        for slider in self.value_sliders.values():
+            slider.end_drag()
+
     def show_profile(self) -> None:
         """Show the beam profile; object points, which are uniform, have none to choose, unless
         they are a light guide's."""

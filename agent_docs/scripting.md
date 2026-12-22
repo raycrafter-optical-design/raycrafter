@@ -203,7 +203,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:
   `footprint_diagram`, `footprint_surfaces`.
-- `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
+- `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`). With no window, a lock
+  (`_headless_tool`) lets one call at a time use the design, as the SDK runs calls on threads of their own; the tools in
+  `OWN_WORKER_TOOL_NAMES` hold it only to copy the design, the tolerance jobs' status, result and cancel never (#519).
 - `ct.tool_process`: `ToolProcess` (+ `design_snapshot`): the analyses in
   `ct.tool_names.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
   a worker process, so the window does not freeze (#127).

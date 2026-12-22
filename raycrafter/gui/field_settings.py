@@ -329,6 +329,11 @@ class FieldSettings(QWidget):
         """True while the mouse holds one of the sliders."""
         return any(slider.is_dragging() for slider in self.sliders.values())
 
+    def end_drag(self) -> None:
+        """Let go of the slider held, as a release of the mouse does."""
+        for slider in self.sliders.values():
+            slider.end_drag()
+
     # ------------------------------------------------------------------ changing
 
     def _spread(self, attribute: str) -> all_fields.FieldSpread | None:

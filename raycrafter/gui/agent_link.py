@@ -14,7 +14,13 @@ After a call that edits the design, the window redraws, so the user watches the 
 
 While a menu or a dialog of the window is open, what the user chooses in it is still to act on
 the element it was opened for, so calls that edit wait until it is closed (#516), and those
-behind them wait their turn. Calls that only read the design run meanwhile.
+behind them wait their turn. So they do while the user is dragging something (#531). Calls that
+only read the design run meanwhile.
+
+A design an agent opens takes the place of the one on the bench as with File > Open: it is
+listed under Open Recent, and it ends a lesson (#531). No dialog asks about it, as the agent
+waits for the answer: the tool refuses to throw away unsaved work unless told to, and so it is
+for the user's own design that the lesson had set aside.
 
 "Lock focus" is the window's, so the tools (``raycrafter.control``) know nothing of it (#515).
 A tool that places the image plane itself says so (``DesignTools.image_plane_placed``), and the
@@ -31,6 +37,7 @@ a tolerance analysis) have a second one, and the other analyses are not kept wai
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from collections import deque
@@ -56,6 +63,7 @@ from raycrafter.gui.safety_net import run_part_guarded
 
 # The tools that do what File > New, Open and Import do: the design then counts as saved.
 DESIGN_REPLACING_TOOL_NAMES = {"new_design", "load_project", "load_zmx"}
+FILE_OPENING_TOOL_NAMES = {"load_project", "load_zmx"}  # which Open Recent then lists
 # The tools that add, rename or remove saved parts, which the custom parts drawer lists.
 USER_PART_TOOL_NAMES = {
     "save_user_part",
@@ -68,11 +76,20 @@ REQUEST_TIMEOUT_S = 100.0  # shorter than the client's wait, so the client gets 
 STATUS_MESSAGE_MS = 3000
 LOCK_FOCUS_OFF_NOTE = "Lock focus was on: switched off"
 LOCK_FOCUS_ON_NOTE = "Lock focus is back on: it would not move this design's image plane"
-RETRY_INTERVAL_MS = 50  # how often to look whether the menu or dialog in the way has closed
+LESSON_ENDED_NOTE = "The user was in a lesson: this design has ended it"
+RETRY_INTERVAL_MS = 50  # how often to look whether what is in the way of an edit has gone
+
+# What an edit waits for, in the words of the error if it waits too long.
+MENU_OR_DIALOG = "a menu or dialog is open in the RayCrafter window. Ask the user to close it"
+DRAG = "the user is dragging something in the RayCrafter window. Ask them to let go of it"
 
 
 def menu_or_dialog_is_open() -> bool:
-    """True while the window waits for the user in a menu, a drop-down's list or a dialog."""
+    """True while the window waits for the user in a menu, a drop-down's list or a dialog.
+
+    A native file or colour dialog of macOS counts too: Qt keeps its own dialog, unseen, as
+    the active modal widget while the system's is shown.
+    """
     return (
         QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() is not None
     )
@@ -86,14 +103,15 @@ class _Request:
     action : callable
         The work; what it returns is the answer.
     only_reads : bool
-        True if it changes nothing, so that it may run while a menu or dialog is open.
+        True if it changes nothing, so that it may run while a menu or dialog is open, or
+        something is dragged.
     """
 
     def __init__(self, action: Callable[[], object], only_reads: bool = False) -> None:
         self.action = action
         self.only_reads = only_reads
         self.finished = threading.Event()
-        self.held_back = False  # a menu or dialog was in the way when it was last looked at
+        self.held_back_by = ""  # what was in the way when it was last looked at
         self.result: object = None
         self.error: Exception | None = None
         # The GUI thread starts it or the caller gives it up, whichever comes first.
@@ -147,6 +165,7 @@ class AgentLink(QObject):
         self.tools.report_source = lambda: window.tolerancing.report_snapshot()  # #295
         self.tools.image_plane_placed = self._note_image_plane_placed
         self._image_plane_placed = False  # by the edit under way
+        self._state_before = window.model.state  # a copy from before the edit under way
         self.tool_process = ToolProcess()  # starts its process when first used
         self.long_tool_process = ToolProcess()  # for OWN_WORKER_TOOL_NAMES alone
         self.server = LinkServer(
@@ -216,11 +235,8 @@ class AgentLink(QObject):
         request = _Request(action, only_reads)
         self._request_received.emit(request)
         if not request.finished.wait(REQUEST_TIMEOUT_S):
-            if request.abandon() and request.held_back:
-                raise ValueError(
-                    "Nothing was done: a menu or dialog is open in the RayCrafter window. Ask "
-                    "the user to close it, then try again"
-                )
+            if request.abandon() and request.held_back_by:
+                raise ValueError(f"Nothing was done: {request.held_back_by}, then try again")
             raise ValueError(
                 "The RayCrafter window did not answer in time: it is busy, or still working "
                 "on the request"
@@ -258,23 +274,29 @@ class AgentLink(QObject):
         self._run_waiting_requests()
 
     def _run_waiting_requests(self) -> None:
-        """Do the waiting work in order, as far as an open menu or dialog allows."""
-        in_the_way = menu_or_dialog_is_open()
+        """Do the waiting work in order, as far as what the user is doing allows."""
+        in_the_way = self._what_is_in_the_way()
         for request in self._waiting:
-            request.held_back = in_the_way
+            request.held_back_by = in_the_way
         if self._running:
             return  # inside a dialog that a request opened: that call goes on with the rest
         self._running = True
         try:
             while self._waiting:
                 request = self._waiting[0]
-                if not (request.only_reads or request.abandoned) and menu_or_dialog_is_open():
+                if not (request.only_reads or request.abandoned) and self._what_is_in_the_way():
                     self._retry_timer.start()
                     return
                 self._waiting.popleft()
                 request.run()
         finally:
             self._running = False
+
+    def _what_is_in_the_way(self) -> str:
+        """What an edit has to wait for, for its error message; "" if nothing."""
+        if menu_or_dialog_is_open():
+            return MENU_OR_DIALOG
+        return DRAG if self.window.is_dragging() else ""
 
     def _run_on_model(self, tool_name: str, arguments: dict) -> object:
         """Run one tool on the window's model and, if it edited the design, redraw."""
@@ -283,7 +305,20 @@ class AgentLink(QObject):
             # So that each edit is an undo step of its own, however quickly they come.
             self.window.finish_pending_redraw()
         self._image_plane_placed = False
-        result = getattr(self.tools, tool_name)(**arguments)
+        if tool_name in DESIGN_REPLACING_TOOL_NAMES:
+            self._check_set_aside_design(arguments)
+        if tool_name in EDITING_TOOL_NAMES:
+            self._state_before = copy.deepcopy(self.window.model.state)
+        try:
+            result = getattr(self.tools, tool_name)(**arguments)
+        except Exception:
+            if tool_name in EDITING_TOOL_NAMES and self._bench_changed():
+                self._show_edited_bench()  # it failed part way: show what it did
+            raise
+        if tool_name in DESIGN_REPLACING_TOOL_NAMES:
+            result = self._end_lesson(cast(dict, result))
+        if tool_name in FILE_OPENING_TOOL_NAMES:
+            self.window.files.remember(arguments["file_path"])
         if tool_name in EDITING_TOOL_NAMES:
             result = self._show_edit(tool_name, result)
         if tool_name in USER_PART_TOOL_NAMES:  # the custom drawer may list them
@@ -291,6 +326,25 @@ class AgentLink(QObject):
         if tool_name in TOOL_NAMES:  # not for a script quietly copying the design
             self._show_tool_name(tool_name)
         return result
+
+    def _check_set_aside_design(self, arguments: dict) -> None:
+        """Refuse to replace the design during a lesson if that would lose unsaved changes to
+        the user's own, set aside for the lesson; the tool itself sees only the lesson's."""
+        session = self.window.lessons.session
+        if session.set_aside_has_unsaved_changes() and not arguments.get("discard_unsaved"):
+            raise ValueError(
+                "The user is in a lesson, and their own design, set aside meanwhile, has unsaved "
+                "changes. Ask them to end the lesson and save it, or pass discard_unsaved=true "
+                "to throw the changes away."
+            )
+
+    def _end_lesson(self, result: dict) -> dict:
+        """End any lesson, as the design just put on the bench has replaced its step's. Returns
+        the tool's ``result``, with a note if there was one."""
+        if not self.window.lessons.session.active:
+            return result
+        self.window.lessons.end_lesson(bring_back_design=False)
+        return {**result, "notes": [*result.get("notes", []), LESSON_ENDED_NOTE]}
 
     def _note_image_plane_placed(self) -> None:
         self._image_plane_placed = True
@@ -307,8 +361,7 @@ class AgentLink(QObject):
         else:
             if self._image_plane_placed:
                 window.lock_focus_button.setChecked(False)
-            window.show_new_design()
-            window.files.update_title()  # a save changes the title too
+            self._show_edited_bench()
 
         # Now, not with the redraw that is due, as the answer goes out before that.
         run_part_guarded(window, window.apply_focus_locks)
@@ -323,6 +376,26 @@ class AgentLink(QObject):
                 note = LOCK_FOCUS_ON_NOTE if locked else LOCK_FOCUS_OFF_NOTE
                 result = {**result, "notes": [*result.get("notes", []), note]}
         return result
+
+    def _bench_changed(self) -> bool:
+        """True if the edit under way changed the design, other than which field is selected."""
+        state = self.window.model.state
+        self._state_before.selected_field_index = state.selected_field_index
+        return state != self._state_before
+
+    def _show_edited_bench(self) -> None:
+        """Redraw after an edit. One that changed nothing on the bench (a save, another field
+        selected) leaves a gap being typed and a lens being placed as they are (#519)."""
+        window = self.window
+        selected_before = self._state_before.selected_field_index
+        if self._bench_changed():
+            window.show_new_design()
+        else:
+            window.design_bar.refresh()  # it may have kept or renamed a named design
+            if window.model.state.selected_field_index != selected_before:
+                window.field_editor.refresh()
+            window.request_update()
+        window.files.update_title()  # a save changes the title too
 
     def _show_background_started(self, tool_name: str) -> None:
         self.window.agent_activity.started(tool_name)

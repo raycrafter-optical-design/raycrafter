@@ -164,11 +164,24 @@ class PhantomResults(QObject):
         self._lock = threading.Lock()
         self._wanted: tuple[int, OpticalState] | None = None  # the next job for the thread
         self._wake = threading.Event()
+        self._may_start = threading.Event()  # cleared while something is dragged
+        self._may_start.set()
         self._thread: threading.Thread | None = None
+
+    def hold_back(self) -> None:
+        """Start no pass until the next ``refresh``: something is being dragged, and a pass
+        would slow the drag. One already running goes on."""
+        self._may_start.clear()
 
     def refresh(self) -> None:
         """Start a run if the design has a phantom and has changed since the last one (the
         window calls this once changes settle)."""
+        try:
+            self._request_run()
+        finally:
+            self._may_start.set()  # only now, so that no pass of an older design starts first
+
+    def _request_run(self) -> None:
         state = self._model_source().state
         if state.tissue_phantom is None:
             if self.requested is not None:
@@ -208,7 +221,8 @@ class PhantomResults(QObject):
                 continue
             generation, state = job
             for photons, full in ((PHOTONS // QUICK_SHARE, False), (PHOTONS, True)):
-                if self._newer_waiting():
+                self._may_start.wait()
+                if self._newer_waiting() or generation != self.generation:
                     break
                 try:
                     result: object = self.compute(state, photons)

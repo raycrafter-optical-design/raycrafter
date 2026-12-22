@@ -116,10 +116,15 @@ def glass(name: str) -> BaseMaterial:
     material = _load_glass(name)
     # A material also remembers its index for every set of wavelengths it has been asked for.
     # Now that it outlives its system, that would grow for as long as wavelengths are being
-    # changed, so it is emptied now and then. Optiland has no public method for this.
+    # changed, so it is emptied now and then. Optiland has no public method for this. It gets
+    # new dictionaries, rather than having its own cleared: another thread may be tracing with
+    # this material, and Optiland puts an index in the dictionary and then reads it back from
+    # there (``BaseMaterial._cached_evaluation``), a KeyError if it was cleared in between. That
+    # thread goes on with the dictionary it has (#519). In Optiland 0.7.0 this concerns model
+    # glasses and media: it remembers no index of our catalogue glasses, a class of our own.
     if len(material._n_cache) > MAX_REMEMBERED_INDICES:
-        material._n_cache.clear()
-        material._k_cache.clear()
+        material._n_cache = {}
+        material._k_cache = {}
     return material
 
 

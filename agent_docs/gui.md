@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -257,6 +257,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
+- `lost_release` (#519): `mouse_button_is_down`, `release_line`, `forget_scene_drag`. `MW.is_dragging` ends a drag with
+  no mouse button down (a dialog or menu that opens mid-drag keeps the release from the widget) by `end_drag` of
+  what holds it, which reports the drag finished as a release does. GUI tests simulate drags without a button:
+  conftest's `simulated_drags_are_held` counts one as down.
 - `mirror_graphics`: each scanning mirror's face faint at the ends of
   its scan (`MirrorGraphics`; `mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
   draws the same as the mirror's `thin_lines` ("swing", faint).
@@ -282,7 +286,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the image plane (`request_phantom` from `MW.update_detector_tab`, slow path; `MW.show_detector_light` then draws nothing),
   share of emitted delivered in the title.
 - `phantom_density`: `PhantomJob` (one `c.phantom_footprint` run at a time on a `threading.Thread` on a deep copy of OS;
-  `finished` only for the latest request, a newer one waits, an older result is dropped; `busy`), `DensityLayer`
+  `finished` only for the latest request, a newer one waits, an older result is dropped; `busy`; a waiting one is dropped while `is_paused` = `MW.is_dragging`: the slow path asks again), `DensityLayer`
   (log scale over `DECADES` below the densest bin, inferno reversed, empty bins transparent; `shown`).
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
@@ -326,20 +330,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `exact_spots`: `ExactSpots` (`MW.exact_spots`): after a settled redraw that kept a cut spot's
   pattern (`c.light_cut_policy`), `STILL_MS` (5 s) of no change starts `trace_fast` on a copy of
   `evaluated_state` in a thread (exact); `MW.show_exact_spots` redraws spot, through-focus and
-  readouts (and `settled_trace`) if the design is unchanged. `changed` (each redraw) drops it.
+  readouts (and `settled_trace`) if the design is unchanged. `changed` (each redraw) drops it; it does not start while `is_paused` (`MW.is_dragging`).
   The sweeps (RMS against field, footprint) stay quick in the window (also when a plot's setting
   changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
   moves the image plane. No pass with a light guide (its readouts are the slow path's).
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
-  analyses); results tagged by `generation`, stale ones dropped. Headline "Image plane: 1.54 ± 0.02% of emitted" in the
+  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 1.54 ± 0.02% of emitted" in the
   `CollectionReadout` (`show_phantom`; its `refresh` leaves it alone while there is a phantom), "Phantom light
   computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
   OBA, image plane/detector, greyed while stale.
 - `scattered_light`: `ScatteredLight` (MW `scattered_light`, demo 261209): with a phantom, `c.scattered_paths` worked out in a
   `threading.Thread` on a deepcopy of the OS once changes settle (`refresh` in `update_slow_plots`, keyed by
-  `repr(state_to_dict)`; one run at a time, a result for an older generation dropped and the latest started), drawn in SV as
+  `repr(state_to_dict)`; one run at a time, a result for an older generation dropped and the latest started, not during a drag: `is_paused`), drawn in SV as
   a rose `FillBetweenItem` (`palette.SCATTERED_LIGHT`, z -20, under lenses and rays) plus 100 faint sample photons; faded
   while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. Angle histograms (`c.scattered_paths`) not shown in the window
   (Rob 261209: for the web report).
@@ -465,7 +469,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
   (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs;
   `parts_changed`: after an agent's part tool (`g.agent_link` `USER_PART_TOOL_NAMES`) the drawer
-  is read again (its tool chosen again: the redraw ended the ghost).
+  is read again (its ghost started afresh; its tool chosen again if the redraw ended it).
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
@@ -584,11 +588,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). Requests run in the order they came; an editing one waits while a menu,
-  drop-down list or modal dialog is open (`menu_or_dialog_is_open`, #516: a menu holds element indices), so give a new
+  drop-down list or modal dialog is open (`menu_or_dialog_is_open`, #516: a menu holds element indices) or something is dragged (`MW.is_dragging`, #531), so give a new
   dialog that acts on an element `exec`, or look the element up again when it closes.
   "Lock focus" (#515): `_show_edit` switches it off after a tool that placed the IP itself, refocuses before the reply goes out
   after any other edit, and treats new/load as File > Open (`FileActions.show_replaced_design`), `choose_design` as the
-  design bar (`DesignBar.show_chosen_design`). `agent_activity`: `AgentActivity`, the moving bar in the
+  design bar (`DesignBar.show_chosen_design`). New/load during a lesson ends it, with a note (#531; `LessonActions.end_lesson(bring_back_design=False)`;
+  refused if the user's own design, set aside, is unsaved, without `discard_unsaved`); a loaded file joins Open Recent (`FileActions.remember`).
+  No agent call may open a dialog. An edit that leaves the OS as it was but for the selected field (saves, `select_field`) redraws
+  without `show_new_design`, so a gap being typed or a ghost stays (#519); one that raises part way is drawn as far as it went. `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs. It also serves Open in RayCrafter (#292): `open_from_browser`, and
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
@@ -646,12 +653,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 1. Any change -> `MW.request_update(undo_merge_key=None)`: a 0 ms single-shot timer, so a burst
    of drag events = one recompute.
 2. Fast path, `MW.recompute_and_redraw`: IP lock, refocus if "Lock focus", record undo (only if
-   not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
-   through-focus plot, teaching overlays if any are on (10-20 ms), readouts. Times shown in
+   not dragging), `OM.trace_fast` (all flds in one trace), SV redraw, spot and
+   through-focus plots if in front (`MW.draw_live_plots`; a hidden one is in `MW.undrawn_plots` and drawn by `MW.update_pane` once shown, #519), teaching overlays if any are on (10-20 ms), readouts. Times shown in
    the SV corner. With a separate EP (#245) the spot and through-focus come from a second trace,
    `OM.trace_at_evaluation_plane` (the SV keeps the whole design's), and while the EP itself is
    dragged the plots in view are recomputed too (`MW.update_shown_plots`, not faded), if
-   they took no more than `LIVE_PLOTS_BUDGET_MS` last time (`MW.shown_plots_ms`); slower ones fade as
+   they took no more than `LIVE_PLOTS_BUDGET_MS` last time (`MW.shown_plots_ms`: the sum of `MW.plot_update_ms` of the panels in front); slower ones fade as
    in other drags. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
@@ -703,7 +710,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: above 15 in total,
   aliased until `SideView.set_rays_settled(True)` (slow path); see `g.ray_curves` for the rule.
 - SV refits its axes only when nothing is held, so they never move under the mouse.
-- A new draggable control: give it `is_dragging` and `drag_finished`, add it to
+- A new draggable control: give it `is_dragging`, `end_drag` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
 - Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
