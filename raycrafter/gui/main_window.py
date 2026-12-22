@@ -94,7 +94,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter import claude_connect, palette
+from raycrafter import claude_connect, codex_connect, palette
 from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.beam_profile import airy_note, airy_scale
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
@@ -366,6 +366,10 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def open_connect_to_claude(self) -> None:
         """Help > Connect to Claude: open a page with the lines to paste, made for this install."""
         webbrowser.open(claude_connect.write_page().as_uri())
+
+    def open_connect_to_codex(self) -> None:
+        """Help > Connect to Codex: the same page for OpenAI's Codex."""
+        webbrowser.open(codex_connect.write_page().as_uri())
 
     def open_evaluation(self) -> None:
         """Help > Comparison with Zemax (web): open the evaluation page in the web browser.
