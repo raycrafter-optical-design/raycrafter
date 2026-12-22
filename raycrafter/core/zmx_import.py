@@ -37,6 +37,9 @@ incidence 0 (``zmx_unfold``).
 Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
+A thickness that Zemax solves for the marginal ray's height when it opens the file is solved
+here too, before anything else is read (``zmx_thickness_solves``, #491).
+
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
 mirrors that are neither simple folds nor scanning mirrors (see ``zmx_unfold``: one first in
 collimated light, whose angles become fields, ``zmx_galvo``; or scanning mirrors part way along
@@ -169,8 +172,9 @@ from raycrafter.core.zmx_media import (
 )
 from raycrafter.core.zmx_obstructions import obstructions_from_air
 from raycrafter.core.zmx_optiland_text import for_optiland, raycrafter_glasses
-from raycrafter.core.zmx_plate import tilt_imported_plates
+from raycrafter.core.zmx_plate import ZmxTiltedPlate, tilt_imported_plates
 from raycrafter.core.zmx_scanner import apply_scanners
+from raycrafter.core.zmx_thickness_solves import StraightSystem, solve_thicknesses
 from raycrafter.core.zmx_toroid import (
     ImageToroid,
     LensToroid,
@@ -238,27 +242,18 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     text = decode_zmx(content)
     # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
     text, virtual_stop_mm = take_out_virtual_stop(text)
-    unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
-    # A flat plate tilted by SCBD and back is imported untilted, and tilted on the bench (#425).
-    if unfolded is None:
-        straight_text, plates = refuse_surface_tilts(text)
-    else:
-        straight_text, plates = unfolded.text, unfolded.plates
-    folds = unfolded.folds if unfolded else []
-    straight_text, image_toroid = take_out_image_toroid(straight_text)
-    try:  # cylindrical lens surfaces (#403), read as surfaces of revolution and marked after
-        toroid_free_text, lens_toroids = take_out_lens_toroids(straight_text)
-    except ValueError as error:
-        raise ZmxImportError(f"{error}.") from error
-    straight_text = toroid_free_text
-
     # Optiland warns about catalogue and glass details that do not matter here, also later
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = _read_optic(straight_text)
+        # The thicknesses Zemax solves when it opens the file (#491).
+        text, solve_notes = solve_thicknesses(text, _system_to_solve)
+        system = _read_straight_system(text)
+        unfolded, plates, optic = system.unfolded, system.plates, system.optic
+        straight_text, image_toroid = system.text, system.image_toroid
+        lens_toroids = system.lens_toroids
+        folds = unfolded.folds if unfolded else []
         curved_mirrors = unfolded.curved_mirrors if unfolded is not None else []
-        give_power(optic, curved_mirrors)  # before anything traces the system
 
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
@@ -269,6 +264,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         scan = read_galvo_scan(text, galvo) if galvo is not None else None
         scanning = unfolded.scanners if unfolded is not None else []
         notes: list[str] = [] if scan is not None or scanning else _configuration_notes(text)
+        notes += solve_notes
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
             notes += unfolded.out_of_order_notes
@@ -483,6 +479,65 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 
 
 # ----------------------------------------------------------------- reading the file
+
+
+@dataclass
+class _StraightFile:
+    """A file's text made straight, and the Optiland system read from it.
+
+    Attributes
+    ----------
+    text : str
+        The straight text Optiland read: unfolded, with its toroids taken out.
+    optic : Optic
+        The system, with RayCrafter's glasses and curved mirrors.
+    unfolded : UnfoldedZmx or None
+        What was taken out of a file that needed unfolding.
+    plates : list of ZmxTiltedPlate
+        The flat plates the file tilts, straight here (#425).
+    image_toroid : ImageToroid or None
+        A toroidal image surface, taken out of the text.
+    lens_toroids : dict of int to LensToroid
+        The cylindrical lens surfaces (#403), read as surfaces of revolution.
+    """
+
+    text: str
+    optic: Optic
+    unfolded: UnfoldedZmx | None
+    plates: list[ZmxTiltedPlate]
+    image_toroid: ImageToroid | None
+    lens_toroids: dict[int, LensToroid]
+
+
+def _read_straight_system(text: str) -> _StraightFile:
+    """Make a file's text straight and read it with Optiland."""
+    unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
+    # A flat plate tilted by SCBD and back is imported untilted, and tilted on the bench (#425).
+    if unfolded is None:
+        straight_text, plates = refuse_surface_tilts(text)
+    else:
+        straight_text, plates = unfolded.text, unfolded.plates
+    straight_text, image_toroid = take_out_image_toroid(straight_text)
+    try:  # cylindrical lens surfaces (#403), read as surfaces of revolution and marked after
+        straight_text, lens_toroids = take_out_lens_toroids(straight_text)
+    except ValueError as error:
+        raise ZmxImportError(f"{error}.") from error
+    optic = _read_optic(straight_text)
+    if unfolded is not None:
+        give_power(optic, unfolded.curved_mirrors)  # before anything traces the system
+    return _StraightFile(straight_text, optic, unfolded, plates, image_toroid, lens_toroids)
+
+
+def _system_to_solve(text: str) -> StraightSystem:
+    """The straight system of a file's text, for its thickness solves."""
+    system = _read_straight_system(text)
+    file_numbers = _file_surface_numbers(system.unfolded, len(system.optic.surfaces.surfaces))
+    why_not = ""
+    if system.lens_toroids:  # read as round: the ray would be wrong
+        why_not = "the file has cylindrical lenses"
+    elif system.plates:  # read as untilted
+        why_not = "the file has a tilted plate"
+    return StraightSystem(system.optic, file_numbers, why_not)
 
 
 def _check_galvo_beam(optic) -> None:

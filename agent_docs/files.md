@@ -6,7 +6,7 @@
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_import_media`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
-`c.zmx_virtual_stop`
+`c.zmx_virtual_stop` `c.zmx_thickness_solves`
 `c.zmx_plate_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
@@ -14,7 +14,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order`
-`test_plate_tilt_files`, `test_zmx_insert`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -406,6 +406,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `pivot_z_mm` = source z - thickness, offset by `fields.pivoted`, a note; else
   `virtual_stop_not_used`'s note). A positive DISZ is an
   ordinary stop in front: the source plane goes on it (same rays, no `pivot_z_mm`).
+- `c.zmx_thickness_solves` (#491): `solve_thicknesses` applies each `MAZH height zone` (marginal ray height
+  solve) to the text's DISZ, right after the virtual stop is taken out and before unfolding, so all the
+  import reads follows. Traces the straight system (`zmx_import._system_to_solve`; a file with a solve is
+  read twice or more): paraxial at zone 0, else a real ray, aimed as RAIM says. Within 1e-6 mm of the file: kept to the
+  last digit; > 1e-3 mm: a note. `PZUP` followers move too. Not applied, with a note: next surface not
+  traced (a break, a fold mirror), a tilted plate or cylinder in the file, a thickness that would turn negative.
+  A mirror in parallel light (vendors' OAPs) is solved from its curvature. Other solves
+  (`CHZH`, CURV types but 0, 1, 4): a note only. 490 of 492 readable `MAZH` files in the lens vault and vendors' OAPs give
+  Zemax's stored value within 0.01 mm (452 within 1e-6).
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
