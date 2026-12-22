@@ -34,7 +34,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   covers it) by `draw_named_plot` + `savefig`. `unavailable_kinds` greys out graphs (the window's `unavailable` reasons, not
   re-traced; no detector; no back aperture marked). Done in `r.report_process` (`ReportProcess.write_svgs`, request key
   `SVG_REQUEST_KEY`), never in the GUI process. The window's "Zero on axial focus" (#443) and "Spot centroid" go with the request (`figures.PlotChoices`). Window: `g.svg_export_dialog` (gui.md); thumbnails in `gui/assets/svg_thumbnails/`
-  by `scripts/make_svg_thumbnails.py`. A new plot kind: add it to `KIND_LABELS` and the ordered `g.svg_export_dialog.EXAMPLES` captions, then run the script.
+  by `scripts/make_svg_thumbnails.py`. A new plot kind: add it to `KIND_LABELS` and the `g.svg_export_dialog.EXAMPLES` captions, then run the script.
 - `c.phantom_layout`: what lies between a tissue phantom and the objective, for the field panel's sketch
   (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
   thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:
