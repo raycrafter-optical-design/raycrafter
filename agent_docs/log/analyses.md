@@ -606,13 +606,22 @@ D: `c.light_sheet` takes the wave from the rays on the plane at the last element
 W: Zemax's POP could not settle two planes of evaluation's `cylinder_pcx` (its 2048 and 4096 samplings differ by 0.035), so a third calculation decided: a hand trace to the lens's flat back and the exact integral, converged to 2e-5. Debye's sum was 0.008-0.034 of the peak out away from the waist (it misses the beam edges' diffraction; an independent Debye sum gave the same); the exact integral is within 0.001. As fast for ordinary designs (the kernel in place). Agreed by Rob (2026-12-20).
 N: needs more rays where planes come close to the lens; the search stops at the last element, and dark Gaussian end rays are left out.
 
-### 261220 The alignment card: every design, geometric, GUI only (#448)
+### 261220 The alignment card: every design, Gaussian diffraction, GUI only (#448)
 D: (Rob, 261220) the "Card" tab shows the light on a card at a chosen plane (IP, EP, any surface)
-for every design, not only afocal ones; the picture is geometric (no diffraction; said in the
-user docs, not on the card, Rob 261221); GUI only (no report figure, `Bench` or MCP tool). Beam size as D4-sigma (ISO 11146).
+for every design, not only afocal ones; GUI only (no report figure, `Bench` or MCP tool). Beam
+size as D4-sigma (ISO 11146). (Rob, 261222) the picture adds an ideal Gaussian beam's
+diffraction to the rays, propagated from the source by the path's A and B (from traced pencils):
+a beam's angular spread lambda/(4 pi sigma) times B, a point's waist lambda/(4 pi sigma_theta)
+times A; what is left out (rings round a cut beam) is said in the user docs, not on the card
+(Rob 261221). A light guide's core: its centre traced once and spread over the core's image.
 Not with a tissue phantom (Rob, 261221): the tab is hidden, as the card would show the
 emitters' rays, not the phantom's light. The card has a fixed size, rings 5 to 25 mm across
 (Rob, 261221): it first scaled with the beam, which no real card does.
 W: Rob: a card is as useful for a spot pattern, or a beam going through focus, as for an afocal
-relay; an afocal-only tab would vanish under the user when a lens moved. Diffraction at every
-plane needs a wave calculation too slow for a drag; the PSF tab shows the focus.
+relay; an afocal-only tab would vanish under the user when a lens moved. A full wave
+calculation at every plane is too slow for a drag. The plan in the issue blurred by
+w0 = lambda/(pi theta) from the rays' convergence, which is infinite for a collimated beam (an
+afocal relay, the card's main use); propagating from the source is exact for a Gaussian beam
+through paraxial optics at every plane. 100 points over a light guide's core, each with the same
+pupil pattern, drew a sunflower spiral where the core is small (Rob's fibre, 261221); Monte
+Carlo sampling would swap it for noise and need more rays.

@@ -273,16 +273,22 @@ choose, as Zemax's plot, else -1 to 1) and
   picture per wavelength (`CardLight`, brightest pixel 1), the selected fld's D4-sigma diameters
   and centroid. The card has a fixed size (Rob 261221: `CARD_HALF_WIDTH_MM`, rings
   `RING_DIAMETERS_MM` 5 to 25 mm across); light beyond it spills off. Rays by
-  `field_sweep.trace_to_surface` weighted by `beam_profile`; geometric, no diffraction. Each ray
+  `field_sweep.trace_to_surface` weighted by `beam_profile`. Each ray
   shared bilinearly between 4 pixels on a canvas wider than the card, then smoothed by 1.5 ray
   spacings round each beam only and cut to the card (`_irradiance`): binning whole rays gave a
   ~10 % moire; smoothing only the card dimmed its edge by half under a wide beam. Ray budget shared by the flds
-  (`rays_per_field`: `SETTLED_TOTAL_RAYS`, `DRAG_TOTAL_RAYS`). A light guide's core is drawn
-  from `GUIDE_POINTS` (100) points over it per wavelength (`_sources`; its own 3 points lie along
-  y), merged into one light (`_merged`) smoothed by at least the points' spacing on the plane, so
-  an imaged core is a disc not dots; rays per point `guide_point_rays` (40 dragging, else up to
-  400: 40 left x and y 2 % apart). Check: sqrt(b^2 + (4r)^2) behind a collimating lens. Checks: a 2x relay's 12 mm disc,
-  a Gaussian's D4-sigma = its 1/e^2 diameter, the picture within 2 % of the true Gaussian.
+  (`rays_per_field`: `SETTLED_TOTAL_RAYS`, `DRAG_TOTAL_RAYS`). Pencils (`_source_maps`): one more
+  trace of 5 thin beams per light from its launched chief ray (moved `NUDGE_MM`, tilted
+  `NUDGE_RADIANS`; fill-stop off, no guide) give `SourceMap` A (shift) and B (tilt) on the plane.
+  `card_spread` -> `CardSpread`: a light guide's core is its centre traced once, convolved with
+  the core's disc carried by A (`_core_kernel`, FFT); diffraction as an ideal Gaussian beam's,
+  a blur in quadrature with the smoothing: a beam (`BeamField`) B * lambda/(4 pi sigma_x) from its
+  launched width, a point A * lambda/(4 pi sigma_theta) from its launched cone
+  (`PlaneFootprint.source_spread`, `source_chief`), lambda / n of the source medium. Covariance terms between x and y dropped. D4
+  in quadrature (`d4_sigma_mm(light, spread)`). Checks: a 2x relay's 12 mm disc, a Gaussian's
+  D4-sigma = its 1/e^2 diameter, the picture within 2 % of the true Gaussian, sqrt(b^2 + (4r)^2)
+  behind a collimating lens, a focus 4 f lambda / (pi D), w(z) at 1 and 3 zR, a bare fibre (0.2
+  mm, NA 0.22, 22 mm) round and within 2 % of its true profile.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).

@@ -21,10 +21,11 @@ from raycrafter.core.alignment_card import (
     compute_alignment_card,
     default_card_plane,
 )
+from raycrafter.core.beam_profile import gaussian_intensity
 from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
 from raycrafter.core.light_guide import set_light_guide
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import DEFAULT_WAVELENGTH_NM, OpticalState
 
 BEAM_MM = 6.0
 MAGNIFICATION = 2.0
@@ -146,13 +147,18 @@ def test_an_unknown_plane_is_refused():
         compute_alignment_card(relay(), "nowhere")
 
 
-def test_a_focusing_beam_closes_to_a_spot_at_its_focus():
+def test_a_focusing_beam_closes_to_its_gaussian_waist_at_its_focus():
+    """At the focus the rays meet in a point; the card shows the beam's diffraction-limited
+    waist, 2 w0 = 4 f lambda / (pi D) across (#448)."""
     bench = Bench(empty=True)
     bench.add_paraxial_lens(100.0, 100.0)
     bench.set_field(0, diameter_mm=BEAM_MM)
     bench.set_image_z(200.0)  # the focus
     at_focus = compute_alignment_card(bench._state(None))
-    assert at_focus.diameter_x_mm < 1e-3
+    wavelength_mm = DEFAULT_WAVELENGTH_NM * 1e-6
+    waist_diameter_mm = 4.0 * 100.0 * wavelength_mm / (math.pi * BEAM_MM)
+    assert at_focus.diameter_x_mm == pytest.approx(waist_diameter_mm, rel=1e-3)
+    assert at_focus.diameter_y_mm == pytest.approx(waist_diameter_mm, rel=1e-3)
     picture = at_focus.lights[0].irradiance
     brightest = np.unravel_index(picture.argmax(), picture.shape)
     assert brightest == (PIXELS // 2, PIXELS // 2)  # a dot in the middle of the card
@@ -197,3 +203,74 @@ def test_a_light_guides_core_imaged_is_a_disc_not_dots():
     middle = PIXELS // 2
     inside = picture[middle - 12 : middle + 13, middle - 12 : middle + 13]  # 2.5 mm square
     assert inside.min() > 0.6 * inside.max()  # no dark gaps between the core's points
+
+
+def test_a_bare_fibre_draws_its_smooth_round_cone_not_a_spiral():
+    """Rob's case (#448): a 0.2 mm core of NA 0.22, the card 22 mm from its end. Tracing 100
+    points over the core drew a sunflower spiral and read 8.1 x 8.3 mm. The core's centre is
+    now traced once and spread over the core's image: the picture is the true profile (the
+    guide's Gaussian over sin(theta), cut at the NA, on a flat card), and round."""
+    numerical_aperture, distance_mm = 0.22, 22.0
+    state = Bench(empty=True)._state(None)
+    set_light_guide(state, diameter_mm=0.2, numerical_aperture=numerical_aperture)
+    state.image_z = state.source_z + distance_mm
+    card = compute_alignment_card(state)
+    picture = card.lights[0].irradiance / card.lights[0].irradiance.max()
+
+    pixel_mm = 2.0 * CARD_HALF_WIDTH_MM / PIXELS
+    across = (np.arange(PIXELS) - PIXELS // 2) * pixel_mm
+    x_mm, y_mm = np.meshgrid(across, across)
+    sine = np.hypot(x_mm, y_mm) / np.hypot(distance_mm, np.hypot(x_mm, y_mm))
+    # A ray at sin(theta) = s lands at L tan(theta); per area of the card, (1 - s^2)^2.
+    true = np.where(
+        sine <= numerical_aperture,
+        gaussian_intensity((sine / numerical_aperture) ** 2, state.gaussian_fill_factor)
+        * (1.0 - sine**2) ** 2,
+        0.0,
+    )
+    true /= true.max()
+    # Out to 0.9 of the NA: the smoothing rounds off the cut edge itself.
+    within = sine < 0.9 * numerical_aperture
+    assert np.abs(picture - true)[within].max() < 0.02
+    true_d4_mm = 4.0 * math.sqrt((true * x_mm**2).sum() / true.sum())
+    assert card.diameter_x_mm == pytest.approx(true_d4_mm, rel=0.01)
+    assert card.diameter_y_mm == pytest.approx(card.diameter_x_mm, rel=0.01)
+
+
+def test_a_gaussian_beam_through_its_focus_follows_the_gaussian_beam_law():
+    """Past its focus a Gaussian beam is w(z) = w0 sqrt(1 + (z / zR)^2), zR = pi w0^2 / lambda:
+    at one Rayleigh range sqrt(2) times its waist (#448)."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0)
+    bench.set_field(0, diameter_mm=BEAM_MM)
+    bench.set_beam_profile("gaussian", 0.5)
+    bench.set_image_z(200.0)
+    at_focus = compute_alignment_card(bench._state(None)).diameter_x_mm
+    # Its 1/e^2 diameter is 0.5 x 6 = 3 mm (a little less, cut in its far wings): 2 w0 is
+    # 4 f lambda / (pi D).
+    expected_mm = 4.0 * 100.0 * DEFAULT_WAVELENGTH_NM * 1e-6 / (math.pi * 0.5 * BEAM_MM)
+    assert at_focus == pytest.approx(expected_mm, rel=0.03)
+    waist_mm = at_focus / 2.0
+    rayleigh_mm = math.pi * waist_mm**2 / (DEFAULT_WAVELENGTH_NM * 1e-6)
+    for distance_mm, factor in ((rayleigh_mm, math.sqrt(2.0)), (3 * rayleigh_mm, math.sqrt(10.0))):
+        bench.set_image_z(200.0 + distance_mm)
+        width = compute_alignment_card(bench._state(None)).diameter_x_mm
+        assert width == pytest.approx(factor * at_focus, rel=0.01)
+
+
+def test_a_beam_starting_in_water_focuses_to_a_waist_for_its_wavelength_there():
+    """The same beam and lens with the source in water: the beam's angular spread there is
+    lambda / (4 pi n sigma), so its waist at the focus is n times smaller (its rays and the
+    focus otherwise the same, the lens being paraxial and the beam collimated)."""
+    from raycrafter.core.media import medium_index
+
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0)
+    bench.set_field(0, diameter_mm=BEAM_MM)
+    bench.set_image_z(200.0)
+    in_air = compute_alignment_card(bench._state(None)).diameter_x_mm
+    state = bench._state(None)
+    state.source_medium = "water"
+    in_water = compute_alignment_card(state).diameter_x_mm
+    index = medium_index("water", DEFAULT_WAVELENGTH_NM)
+    assert in_water == pytest.approx(in_air / index, rel=1e-3)

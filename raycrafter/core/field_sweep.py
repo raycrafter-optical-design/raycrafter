@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 from optiland.optic import Optic
+from optiland.rays import RealRays
 
 from raycrafter.core import detector, scanners
 from raycrafter.core.aim_memory import (
@@ -189,6 +190,12 @@ class PlaneFootprint:
     # aperture, which has none, the share that reaches the plane).
     fraction_inside: float
     weight: np.ndarray  # the brightness of each of the rays at x, y (``beam_profile``)
+    # Where the light starts (the source plane), as launched: its weighted standard deviations
+    # across (x, y, mm) and in direction (the direction cosines L, M), and its chief ray
+    # (x, y, L, M). None where it was not recorded. The alignment card works out the
+    # diffraction the rays leave out from them (``alignment_card``).
+    source_spread: tuple[float, float, float, float] | None = None
+    source_chief: tuple[float, float, float, float] | None = None
 
     @property
     def centre(self) -> tuple[float, float]:
@@ -568,6 +575,7 @@ def trace_to_surface(
     lights: list[AnyField],
     surface_number: int = 0,
     area_rays: int = BACK_APERTURE_RAYS,
+    rim_rays: int = BACK_APERTURE_RIM_RAYS,
 ) -> tuple[list[PlaneFootprint], list[int]]:
     """Every light's footprint on one surface, from a single trace, and the numbers of the
     lights that could not fill the stop.
@@ -575,7 +583,7 @@ def trace_to_surface(
     The surface is number ``surface_number`` of the element (counted from its front, 0 the
     front), or the image surface if ``element_index`` is None, whose clear opening is the
     image's (none if unset). ``area_rays`` rays of each light are spread over its pupil's area
-    (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
+    and ``rim_rays`` round its rim (none for 0: ``PlaneFootprint.rim_x`` is then empty).
 
     Not for a fold mirror, whose face is tilted: the callers refuse what they cannot look at
     (``compute_back_aperture`` by ``back_aperture.back_aperture_problem``, the footprint
@@ -586,7 +594,8 @@ def trace_to_surface(
     # centroid is exactly its centre.
     half_x, half_y = detector.pupil_points(area_rays // 2)
     area_x, area_y = np.concatenate([half_x, -half_x]), np.concatenate([half_y, -half_y])
-    rim_angle = np.linspace(0.0, 2.0 * np.pi, BACK_APERTURE_RIM_RAYS + 1)  # closed
+    # Closed: the first point again at the end.
+    rim_angle = np.linspace(0.0, 2.0 * np.pi, rim_rays + 1) if rim_rays else np.empty(0)
     # Each light's rays: its chief ray, those over the pupil's area, then the rim's.
     pupil_x = np.concatenate([[0.0], area_x, np.cos(rim_angle)])
     pupil_y = np.concatenate([[0.0], area_y, np.sin(rim_angle)])
@@ -629,6 +638,7 @@ def trace_to_surface(
         area = slice(chief + 1, chief + 1 + area_x.size)
         rim = slice(area.stop, chief + pupil_x.size)
         weights = ray_weights(state, lights[number], area_x, area_y)
+        start = launched[number]
         footprints.append(
             PlaneFootprint(
                 weight=weights[arrives[area]],
@@ -640,9 +650,31 @@ def trace_to_surface(
                 if arrives[chief]
                 else (float("nan"), float("nan")),
                 fraction_inside=share(inside[area], weights),
+                source_spread=_source_spread(start, weights),
+                source_chief=tuple(  # type: ignore[arg-type]
+                    float(np.asarray(getattr(start, name))[0]) for name in ("x", "y", "L", "M")
+                ),
             )
         )
     return footprints, unaimable
+
+
+def _source_spread(launched: RealRays, weights: np.ndarray) -> tuple[float, float, float, float]:
+    """The weighted standard deviations of launched rays over the pupil's area (all but the
+    first, the chief ray, and the rim's, which ``weights`` leaves out): across, in x and y (mm),
+    and in direction, of L and M."""
+    count = weights.size
+    spreads = []
+    for name in ("x", "y", "L", "M"):
+        values = np.asarray(getattr(launched, name), dtype=float)[1 : 1 + count]
+        finite = np.isfinite(values)
+        if not finite.any() or weights[finite].sum() <= 0:
+            spreads.append(0.0)
+            continue
+        mean = np.average(values[finite], weights=weights[finite])
+        variance = np.average((values[finite] - mean) ** 2, weights=weights[finite])
+        spreads.append(float(np.sqrt(max(variance, 0.0))))
+    return spreads[0], spreads[1], spreads[2], spreads[3]
 
 
 def compute_back_aperture(
