@@ -20,6 +20,7 @@ from raycrafter.control.tool_names import (
     TOOL_NAMES,
 )
 from raycrafter.control.tools import DesignTools
+from raycrafter.core.media import medium_index
 from raycrafter.core.model import OpticalModel
 from raycrafter.mcp_server.server import build_server
 
@@ -271,6 +272,23 @@ def test_a_filled_gap_survives_a_project_file(bench, tmp_path):
     assert [element.medium_after for element in again.elements] == ["air", "WATER"]
     assert again.source_medium == "MODEL nd=1.4 Vd=50"
     assert again.elements[0].is_window and again.elements[0].window_material == "SAPPHIRE"
+
+
+def test_a_gap_holds_any_catalogue_glass_by_name(bench, tools, tmp_path):
+    """#200: for a script and an agent, in a project file, and as one medium however it is
+    typed; the light is refracted by its index."""
+    bench.add_paraxial_lens(100.0)
+    assert bench.set_gap_medium(0, "n-bk7").medium_after == "N-BK7"
+    bench.set_source_medium("SF6")
+    bench.save_project(tmp_path / "glass.raycrafter")
+    again = Bench.from_project(tmp_path / "glass.raycrafter")
+    assert (again.source_medium, again.image_medium) == ("SF6", "N-BK7")
+
+    tools.add_paraxial_lens(100.0, front_z_mm=10.0)
+    design = tools.set_gap_medium(0, "N-BK7")
+    assert design["image_medium"] == {"name": "N-BK7", "label": "N-BK7"}
+    # Schott's datasheet: n_d 1.51680. An ideal lens focuses n f behind it.
+    assert medium_index("N-BK7", 587.5618) == pytest.approx(1.51680, abs=1e-5)
 
 
 # ------------------------------------------------------------------- tool lists and MCP

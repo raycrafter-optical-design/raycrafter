@@ -114,7 +114,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - A paraxial lens with aberrations (#323) is a paraxial `PlacedLens` with `aberrations`
   (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
   (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.
-- `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
+- `c.media`: a medium in a gap (#186): any name `materials.check_medium` accepts (`IMMERSION_MEDIA`, a window
+  material, a model glass, any catalogue glass, #200; a plain string in the project file): `set_gap_medium` (with `joined_gaps` across open
   apertures, obstructions and mirrors, #432), `open_aperture_problem`, `mirror_problem`,
   `edge_mirror_problem` (a mirror at an instrument's edge between two media is refused: by
   `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` or `_edits_instruments` edit of OM: joined gaps take the

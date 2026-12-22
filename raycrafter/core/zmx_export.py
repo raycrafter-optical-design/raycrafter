@@ -541,7 +541,7 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
 
 
 def glass_catalogues(state: OpticalState) -> list[str]:
-    """The Zemax glass catalogues the bench's lenses and windows need, each once, in bench order.
+    """The Zemax glass catalogues the bench's lenses, windows and media need, each once, in bench order.
 
     They are those named (``GCAT``) in the vendors' own files for the lenses, and those that
     hold a window's material (``zmx_media.window_catalogues``). Every lens adds, after its
@@ -562,15 +562,18 @@ def glass_catalogues(state: OpticalState) -> list[str]:
                     names += line.split()[1:]
         # The catalogues its glasses are found in: all there is for an imported or user's own
         # part, and after the vendor's own for others, whose list may not hold a glass (#358).
-        names += _lens_glass_catalogues(element)
+        names += _catalogues_of([each.material_after for each in element.surfaces_in_use()])
     names += window_catalogues(state)
+    # A gap may hold a catalogue glass too (#200); other media are written as model glasses.
+    media = [state.source_medium, *(element.medium_after for element in state.elements)]
+    names += _catalogues_of(media)
     return list(dict.fromkeys(names)) or [DEFAULT_GLASS_CATALOGUE]
 
 
-def _lens_glass_catalogues(lens: PlacedLens) -> list[str]:
-    """The catalogue each catalogue glass of a lens is found in, in the order the light meets
-    them; a material that is no catalogue's (a model glass, a medium) adds none."""
-    found = (find_glass(surface.material_after) for surface in lens.surfaces_in_use())
+def _catalogues_of(materials: list[str]) -> list[str]:
+    """The catalogue each catalogue glass among the materials is found in, in their order; a
+    material that is no catalogue's (a model glass, an immersion medium) adds none."""
+    found = (find_glass(material) for material in materials)
     return [entry.catalogue for entry in found if entry is not None]
 
 

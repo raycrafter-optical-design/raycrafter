@@ -70,7 +70,7 @@ from raycrafter.core import (
     telescope_fields,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
@@ -347,7 +347,7 @@ def _check_mirrors_in_air(
     edges = (new_elements[0], new_elements[-1])
     if medium != AIR and any(isinstance(element, PlacedMirror) for element in edges):
         raise ValueError(
-            f"The {kind.title} cannot stand in {material_label(medium).lower()}: it is built in "
+            f"The {kind.title} cannot stand in {material_in_text(medium)}: it is built in "
             "air, and its mirror would be between two media. Put it in an air gap."
         )
 

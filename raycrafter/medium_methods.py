@@ -84,8 +84,8 @@ class MediumMethods:
         element : int or str
             The element in front of the gap.
         medium : str, optional
-            A name or label from ``available_media`` (case does not matter), or "air". Leave
-            it out for a custom medium.
+            A name or label from ``available_media`` (case does not matter), "air", or the
+            name of any glass of the catalogues ("N-BK7"). Leave it out for a custom medium.
         refractive_index, abbe_number : float, optional
             A custom, non-absorbing medium: its index (above 1) and Abbe number (above 0), both
             at ``line``.

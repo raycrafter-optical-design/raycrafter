@@ -57,7 +57,8 @@ class MediumTools:
         element, or, behind the last element, to the image plane (so this puts the image in
         a medium, as in a light-sheet chamber). For the gap from the source plane to the
         first element use ``set_source_medium``. ``medium`` is a name or label from
-        ``list_media`` ("water", "Cargille Type LDF oil"). For a custom, non-absorbing medium
+        ``list_media`` ("water", "Cargille Type LDF oil"), or any catalogue glass by its exact
+        name ("N-BK7"). For a custom, non-absorbing medium
         leave ``medium`` out and give ``refractive_index`` (above 1) and ``abbe_number`` (above
         0) at ``line``, "d" (587.6 nm, the default) or "e" (546.1 nm).
 
@@ -96,8 +97,8 @@ class MediumTools:
         """The media that can fill a gap, in the order offered.
 
         Each has ``name`` (what to pass to ``set_gap_medium``), ``label`` and ``note`` about
-        its data (empty if none). "air" is the default and is what empties a gap. Any other
-        medium is custom: see ``set_gap_medium``.
+        its data (empty if none). "air" is the default and is what empties a gap. A gap can also
+        hold any catalogue glass, by its name, or a custom medium: see ``set_gap_medium``.
         """
         return {
             "media": [

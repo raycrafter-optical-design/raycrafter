@@ -123,6 +123,34 @@ def test_a_filled_gap_is_selected_with_move_and_its_medium_changed_in_the_bar(ap
     assert window.model.state.elements  # the lens is still there
 
 
+def test_a_gap_of_a_catalogue_glass_is_shown_by_name_and_survives_editing(application):
+    """#200: a medium the drop-down does not offer is added to it, not shown as another."""
+    window = new_window(application)
+    window.model.set_gap_medium(0, "N-SF6")
+    window.recompute_and_redraw()
+    click_at(window, 250.0)
+    settings = window.context_bar.medium_settings
+    box = settings.material_choice.material_box
+    offered = box.count() - 1
+
+    assert settings.medium() == "N-SF6" and box.currentText() == "N-SF6"
+    assert box.itemData(box.count() - 1) == CUSTOM  # the rest keep their order
+    window.model.move_element(0, 90.0)
+    window.recompute_and_redraw()
+    assert window.model.state.elements[0].medium_after == "N-SF6"
+
+    # The user can change it, and go back to it.
+    for medium in (WATER, "N-SF6"):
+        box.setCurrentIndex(box.findData(medium))
+        box.activated.emit(box.currentIndex())
+        assert window.model.state.elements[0].medium_after == medium
+    settings.show_medium("N-LAK22")  # another gap's: it takes the first one's place
+    assert settings.medium() == "N-LAK22" and box.findData("N-SF6") < 0
+    assert box.count() == offered + 1
+    settings.show_medium("MODEL nd=1.4 Vd=50")
+    assert settings.medium() == "MODEL nd=1.4 Vd=50"
+
+
 def test_clicking_a_lens_clears_the_selected_gap(application):
     window = new_window(application)
     window.model.set_gap_medium(0, WATER)

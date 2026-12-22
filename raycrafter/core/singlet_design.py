@@ -425,7 +425,7 @@ def _spherical_faces(
     )
     back = LensSurface(radius=_radius(back_curvature), thickness_after=0.0, material_after=AIR)
     for face in (front, back):
-        if not math.isfinite(_sag_mm(face, np.array([spec.diameter_mm / 2.0]))[0]):
+        if not math.isfinite(surface_sag_mm(face, np.array([spec.diameter_mm / 2.0]))[0]):
             raise ValueError(
                 f"A face of radius {abs(face.radius):.3g} mm cannot reach the rim of a "
                 f"{spec.diameter_mm:g} mm lens: make the lens weaker or smaller"
@@ -443,13 +443,13 @@ def _thickness_profile(
 ) -> np.ndarray:
     """The glass's thickness (mm) at heights from the axis to the rim."""
     heights = np.linspace(0.0, semi_aperture_mm, _PROFILE_SAMPLES)
-    return thickness_mm - _sag_mm(front, heights) + _sag_mm(back, heights)
+    return thickness_mm - surface_sag_mm(front, heights) + surface_sag_mm(back, heights)
 
 
 # ---------------------------------------------------------------- the trace
 
 
-def _sag_mm(surface: LensSurface, heights: np.ndarray) -> np.ndarray:
+def surface_sag_mm(surface: LensSurface, heights: np.ndarray) -> np.ndarray:
     """The sag (``prescription``'s formula); NaN where the surface does not exist."""
     sag, _ = _sag_and_slope(surface, heights)
     return sag
@@ -594,6 +594,6 @@ def _solve_asphere(
         start = np.array([conic] + [0.0] * len(orders))
     solution = least_squares(errors, start, method="lm", max_nfev=_MAX_SOLVE_STEPS)
     solved_face = face(solution.x)
-    if not math.isfinite(_sag_mm(solved_face, np.array([semi_aperture_mm]))[0]):
+    if not math.isfinite(surface_sag_mm(solved_face, np.array([semi_aperture_mm]))[0]):
         raise ValueError("No aspheric front face reaching the rim was found")
     return solved_face, solution.x

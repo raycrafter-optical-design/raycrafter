@@ -111,7 +111,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   own axes; notes on faces with another rectangle, a round aperture or none, and on OBDC; no
   catalogue or window match, `has_rectangle`). A paraxial lens: the circle inside it.
 - `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
-  (`object_medium`) and a gap's (`medium_if_one`).
+  (`object_medium`) and a gap's (`medium_if_one`); `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
   `uses_named_medium` / `has_coated_window` (for `left_out_of_zmx`); reading: `medium_for_glass`,
@@ -288,8 +288,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   aiming): `refine_image_height_angles` solves each angle again (secant, RayCrafter's own chief ray, through
   the stop's centre) until it lands on the height, as Zemax's does (#204); a note gives the new angles. Aiming
   off/paraxial: OL's angle already does, left alone.
-- Media (#189, #181): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
-  glass, water) is a medium (`medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
+- Media (#189, #181, #200): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
+  glass, water, catalogue glass) is a medium (`medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
   marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
   model glass followed by glass is a lens layer; behind a paraxial surface and surface 0 always): behind a
   lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
@@ -298,12 +298,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   air + note if the glass is no medium or unreadable, or the medium ends before the first
   element, whose flat faces in front are left out). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
-  Glass that cannot be a medium up to the image (catalogue glass, or a curved front) still gets
-  a flat face at the image (#178; gap 0, an edit that moves that lens restores
-  `MIN_IMAGE_GAP_MM`), with a note. A flat plate of a window material (equal round apertures)
+  A catalogue glass is a medium by its name, as a model glass is (#200: `materials.check_medium`).
+  Glass up to the image behind a curved surface with no lens of its own: a thin lens of that
+  glass holds the curve (flat back, `curved_front_thickness_mm`) with the same glass as its
+  `medium_after`, so the back bends nothing (a note). A flat plate of a window material (equal round apertures)
   is a window (`zmx_media.window_from_plate`).
 - Export of media: each gap's medium is the glass of the surface in front of it, written as
-  `___BLANK` (n_d, V_d), and that surface gets the comment `MEDIUM_MARKER` (`zmx_export.mark_media`,
+  `___BLANK` (n_d, V_d), or a catalogue glass by name with its catalogue in `GCAT`
+  (`zmx_export._catalogues_of`), and that surface gets the comment `MEDIUM_MARKER` (`zmx_export.mark_media`,
   surfaces from `zmx_media.medium_surface_numbers`; an existing COMM keeps its text, marker
   appended; `SurfaceExtras.marks_medium` reads it back); the image surface's glass line is taken out (`take_out_image_glass`); a
   mirror in a medium is refused (`zmx_fold_export.check_foldable`); `left_out_of_zmx` says the

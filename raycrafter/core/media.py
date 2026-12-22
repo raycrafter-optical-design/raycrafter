@@ -48,7 +48,7 @@ import numpy as np
 
 from raycrafter.core.black_box import check_black_box_media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.materials import AIR, check_medium, material_label
+from raycrafter.core.materials import AIR, check_medium, material_in_text, material_label
 from raycrafter.core.optic_builder import glass
 from raycrafter.core.state import (
     ObjectPoint,
@@ -114,6 +114,9 @@ def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
     gap_index : int
         The element in front of the gap, or ``SOURCE_GAP_INDEX`` for the gap from the source
         plane.
+    medium : str
+        A medium's name (``materials.check_medium``): one offered, a custom one, or a glass of
+        the catalogues.
 
     Raises
     ------
@@ -125,7 +128,7 @@ def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
     """
     if not SOURCE_GAP_INDEX <= gap_index < len(state.elements):
         raise ValueError(f"There is no gap {gap_index}")
-    check_medium(medium)
+    medium = check_medium(medium)
     trial = copy.copy(state)
     trial.elements = [copy.copy(element) for element in state.elements]
     for index in joined_gaps(state, gap_index):
@@ -221,5 +224,5 @@ def check_numerical_apertures(state: OpticalState) -> None:
         if not light.numerical_aperture < index:
             raise ValueError(
                 f"Object point {number} has NA {light.numerical_aperture:g}, which must be less "
-                f"than the index of the {material_label(medium).lower()} it is in ({index:.4f})"
+                f"than the index of the {material_in_text(medium)} it is in ({index:.4f})"
             )
