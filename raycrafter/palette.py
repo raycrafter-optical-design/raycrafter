@@ -14,6 +14,7 @@ BAR = "#e7d5b0"  # the tool palette and the context bar
 PANEL = "#f4e8d0"  # frames, table headers and buttons in the context bar
 PAPER = "#fbf4e4"  # plot canvases, text boxes and lists
 BORDER = "#c9b28a"  # borders of boxes and buttons
+BAR_EDGE = "#8f7650"  # edges of the context bar's boxes and buttons, over the bench's grid
 BORDER_SOFT = "#dccaa5"  # dividers inside a box
 TABLE_RULE = "#e8dbbd"  # faint lines between a table's columns
 ROW_ALTERNATE = "#f6eedb"  # every other row of a table, a shade darker than PAPER

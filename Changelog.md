@@ -66,6 +66,7 @@ Each release also has a release message on
 - Seidel coefficients with a scanning mirror behind a lens, as in a scan relay: the scan angle is the field, and the lenses in front of the mirror show only what they do to a beam on the axis ([#388](https://github.com/raycrafter-optical-design/raycrafter/issues/388)).
 - "Light delivered" in the status bar is a button that opens a breakdown: the share delivered with all losses and counting rays only, where rays are lost, and what each lens loses in its glass and coatings, marking coatings that are only assumed. With a tissue phantom it lists the light reaching each place, which was a long tooltip ([#429](https://github.com/raycrafter-optical-design/raycrafter/issues/429)).
 - The web report's glass and coating transmission leaves out the microscope objective (a known objective, or the elements from the marked back aperture to the sample) unless its box is ticked ([#429](https://github.com/raycrafter-optical-design/raycrafter/issues/429)).
+- The context bar's controls stand out better from the bench's grid: darker labels and edges, and a blue edge under the pointer ([#488](https://github.com/raycrafter-optical-design/raycrafter/issues/488)).
 
 
 ## [0.1.0](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.0) (2026-12-14)

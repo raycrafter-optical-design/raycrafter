@@ -220,7 +220,14 @@ QToolBar#contextBar QLabel, QToolBar#contextBar QToolButton, QToolBar#contextBar
 QToolBar#contextBar QComboBox, QToolBar#contextBar QDoubleSpinBox,
 QToolBar#contextBar QCheckBox {
     font-family: "$serif_family"; font-size: 13px; }
-QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_secondary; }
+QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text; }
+/* The controls lie on the bench's grid: darker edges set them off, and the one under the pointer
+   has a blue edge (#488). Greyed-out ones keep the pale edge. */
+QToolBar#contextBar QDoubleSpinBox, QToolBar#contextBar QComboBox { border-color: $bar_edge; }
+QToolBar#contextBar QDoubleSpinBox:hover, QToolBar#contextBar QDoubleSpinBox:focus,
+QToolBar#contextBar QComboBox:hover { border-color: $accent; }
+QToolBar#contextBar QDoubleSpinBox:disabled, QToolBar#contextBar QComboBox:disabled {
+    border-color: $border; }
 /* The min-height is room for the f's tail: where the font lacks the glyph (Linux) another draws
    it, deeper than the label would be, and its foot was cut off. */
 QToolBar#contextBar QComboBox#fieldSelector {
@@ -236,7 +243,7 @@ QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
 /* The field editor's two checkboxes under the settings: a little room above each (Rob, 261221). */
 QCheckBox#settingCheck { margin-top: 3px; }
 /* Buttons with words are pills. */
-QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px solid $border;
+QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px solid $bar_edge;
     border-radius: 11px; background: $panel; padding: 0px 2px; min-height: 20px;
     max-height: 20px; }
 /* Room inside a pill's ends for its words ("Remove" was cramped against them, Rob 261209). */
@@ -247,10 +254,11 @@ QPushButton#viewPill { border: 1px solid $border; border-radius: 9px; background
 QPushButton#viewPill:hover { background: $paper; border-color: $medallion_ring; }
 QPushButton#viewPill:disabled { color: $text_disabled; background: transparent; }
 QToolBar#contextBar QToolButton:hover, QToolBar#contextBar QPushButton:hover {
-    background: $paper; border-color: $medallion_ring; }
+    background: $paper; border-color: $accent; }
 QToolBar#contextBar QToolButton:pressed, QToolBar#contextBar QToolButton:checked {
     background: $pressed; }
-QToolBar#contextBar QToolButton:disabled { color: $text_disabled; background: transparent; }
+QToolBar#contextBar QToolButton:disabled, QToolBar#contextBar QPushButton:disabled {
+    color: $text_disabled; background: transparent; border-color: $border; }
 QToolBar#contextBar QToolButton::menu-indicator { image: none; }
 /* Round buttons: the medallion is the whole button, and its drawing shows the state. */
 QToolBar#contextBar QToolButton#signButton {
