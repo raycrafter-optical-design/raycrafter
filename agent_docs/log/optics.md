@@ -296,7 +296,7 @@ W: pre-release review: each case saved a design that would not reopen, or fillin
 D: `objective` is a `PlacedLens` with an `AplanaticObjective` payload; OL gets a sphere surface (radius -n f) with our interaction model. Sine mapping, plane-wave path (Debye), 2 f NA back aperture at f behind the principal plane.
 X: ideal thin lens with tan mapping (wrong off axis); a real lens prescription (no data; datasheet-only).
 W: infinite conjugate only, no flip, never the stop, no ZMX (a paraxial lens would change the rays), Seidel refused; the front aperture of a field limit is calibrated to a measured fall-off, not independent; refractive only (no dispersion, loss, apodisation, polarisation); a warning when the gap in front is not the immersion medium.
-W (review of #355, known limits): elements can still be placed inside the drawn objective body (placement treats it as a flat disc at its principal plane); `set_objective` does not move the source plane; with an image index n' != 1 and the default pupil distance the NA cone slides across the back aperture; a bench of only an objective has no stop for the stop-filling analyses (they need another lens).
+W (review of #355, known limits): elements can still be placed inside the drawn objective body (placement treats it as a flat disc at its principal plane); `set_objective` does not move the source plane; with an image index n' != 1 and the default pupil distance the NA cone slides across the back aperture. Its back aperture is the stop of the stop-filling analyses: bench log, 261222 (#361).
 
 ### 261213 A catalogue lens's model glass is read from its file text (#144)
 D: `prescription_from_zmx_text` names each `GLAS ___BLANK` by its numbers (OL's nameless `AbbeMaterial`
@@ -466,6 +466,5 @@ tests are gone: a scanning mirror on the bench (#375, #451) does what it did, fr
 on, and its beams stay as ordinary beams. `update_scan_mirror_files.py` (a one-off, not in the repo) turned the examples into a scanner at z = 1 mm.
 W: checked on three designs (scanner_off_focus, thor_cousa_scan, Scan_engine_with_nikon16x) with a front scanner of the same face and
 beam: spots, power shares, telecentricity, distortion and field curvature equal; an underfilled laser's power share is 0.95-0.98 (the
-Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: the "scanner off F" label and "Put scanner on F" (#279; bench
-scanners get the plain autofocus refusal); relative illumination with the mirror's face as the aperture (#134: now the system's stop,
+Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: relative illumination with the mirror's face as the aperture (#134: now the system's stop,
 e.g. 0.96 -> 0.77 at 5 deg on thor_cousa_scan); teaching overlays drawn from the mirror (#134); the underfilled-laser mode (#208).

@@ -57,11 +57,11 @@ D: `get_open_tolerance_report` (MCP, link, `Bench.open_tolerance_report`): the l
 `run_tolerance_analysis`, with `stale` and why if the design or its tolerance set changed since; "no report" otherwise. Window:
 the run's result is kept by `ToleranceActions`; no window: the latest background job's. Rob: "The AI tools should be able to read
 an open tolerance report so that they can discuss it and plan things interactively with the user."
-W: the report page is a browser file the window cannot read back, and the result was thrown away after writing it; keeping
+W: the result was thrown away after writing the page; keeping
 the dict (not recomputing) makes the tool instant and gives one format with `tolerance_result`. With several windows the
 link's (newest) one answers; only the newest run per window is kept.
 N: 261206 review: the window keeps the last finished report while a newer run is under way or after it is cancelled
-(its page stays open too); element ids and field colours are no change. A report reopened from a file cannot be read.
+(its page stays open too); element ids and field colours are no change. A report reopened from a file: tolerancing log, 261222 (#296).
 
 ### 261209 Help > Connect to Claude
 D: `raycrafter.claude_connect` (Qt-free) builds the lines to paste for this install (`raycrafter-mcp` beside `sys.executable`, or `uvx` for a uvx run) and a local HTML page with copy buttons; Help always offers it. It only reads Claude desktop's and Claude Code's config files, to say on the page whether each is connected or points at a dead path.

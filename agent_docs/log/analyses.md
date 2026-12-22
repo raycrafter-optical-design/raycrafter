@@ -125,7 +125,8 @@ D: with Gaussian light the Airy radius shown (readouts, spot circle, through-foc
 report, agent results) is 0.61 lambda / NA times the FWHM of the Gaussian pupil's diffraction
 spot over that of an evenly lit pupil, `beam_profile.equivalent_airy_ratio(F)` (1.02 at F = 2,
 1.10 at 1, 1.23 at 0.7, 1.50 at 0.5; 1 for uniform, which keeps "Airy radius"). It is named
-"Equivalent Airy radius" and ignores aberrations, obstructions and scan mirrors. Rob chose it.
+"Equivalent Airy radius" and ignores aberrations and obstructions. F is that of the light that gets
+through (261222 #506). Rob chose it.
 W: it equals Airy for even light and works for underfilled beams. Not chosen: the FWHM itself
 (a diameter, 0.84 of the Airy radius even for uniform light, so it would replace the Airy
 readout everywhere); the 1/e^2 radius (a uniform pupil's is 0.67 of its Airy radius, so the
@@ -522,7 +523,7 @@ W: `with_stop_filled` already fills the stop in the whole design and cuts it, so
 N: no Zemax number: the fix only names the stop and lets the relative illumination run; between ideal lenses it equals the whole design's (`test_vignetting`).
 
 ### 261206 RMS wavefront of an uncut pupil from polar Gauss-Legendre points (#271)
-D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and cut or non-smooth pupils. Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
+D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and non-smooth pupils (cut ones: 261222 #298). Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
 W: the grid RMS was 1.0 to 1.5 % short at 33 across (15 rows partial, evaluation #141 B). 48 x 160 points agree with 12 x 36 to 1e-8 on the default bench, to 1e-5 on aspheres up to 72 waves and US designs; 6 x 16 would do, 12 x 36 is the margin and adds 1 to 10 % to the sweep. Rejected: raising the grid (129 across costs 13 s in the sweep and is still 0.15 % short), edge rays on every field (only fix the rim).
 N: `wavefront.py` was about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Done (move only): `compute_psf`, `compute_wavefront_vs_field` and their two result classes are in `wavefront_results.py` (264 lines); `wavefront.py` is 1205 lines (1362 before; back over the limit with #395, #413 and #424's obstructions weighed into the grid), most of it the `PupilWave` class and the trace, which share its fields and are not split without moving the class.
 
@@ -673,3 +674,15 @@ squares of terms 2-21 and the residual add exactly to the RMS.
 ### 261222 No image simulation with scanning mirrors (#388)
 D: refused for good, not a known problem (Rob, 261222): `scanners.IMAGE_SIMULATION_REASON`.
 W: scanning mirrors move one beam from point to point, so no scene is imaged at once.
+
+### 261222 The equivalent Airy radius uses the light that gets through (#506)
+D: each spot and wavefront carries its own `light_fill_factor` (1/e^2 radius over the radius of the light, from the traced rays); `beam_profile.airy_scale` uses it, not the design's fill factor.
+W: the design's F describes the beam's own edge, not an aperture's or a scanner's: a beam cut at 0.4 of its 1/e^2 radius showed x1.10 where x1.014 is right. An opening off the beam's middle counts by its own radius (an estimate).
+
+### 261222 RMS of a cut pupil from spokes that end at the edge of the light (#298)
+D: `c.cut_pupil_quadrature` (144 spokes, 12 Gauss points per lit stretch) for the sweep over field angle and the wavefront autofocus. The PSF and the map keep the edge rays (#261); tolerancing keeps the grid (#530).
+W: the grid is ~1 % short, so a sliver cut moved the RMS by 1 %. Cousa at 0.15 deg: 0.05788 waves (0.05737 before, Zemax 0.057897). ~13 ms a cut field, a tenth of the edge rays' cost. Thin vanes are only partly resolved (up to 0.36 % off).
+
+### 261222 Image simulation: vanes and mirror outlines are applied after the turn (#392)
+D: still one traced radius (261129 #125): the rays go past obstructions that are not round about the axis, and past fold mirrors that clip, and `c.image_shadows` tests each ray's crossing, turned with it, by the share of its patch of the beam that gets past.
+W: neither bends a ray, so only the shadow breaks the symmetry. Within 0.03 of a full trace (`star_field`) at nine places. Rejected for their cost: tracing the scene in two dimensions, a PSF per place. Geometric: no diffraction spikes.

@@ -304,12 +304,12 @@ D: `evaluation_plane.cut_off` of a `PerturbedState` returns a `PerturbedEvaluate
 W: a cut build lost its decentres and tilts. Rob asked for the tolerance analysis at the EP (#253).
 
 ### 261206 A scanner off F is flagged and fixable; autofocus says why it refused (#279)
-D: the source gap label warned "x off F" however far the SP was from the first lens's F while the (since removed,
-#482) scan mirror was on; now only the near-F rule applies, and bench scanners get no such flag. Autofocus's refusal
+D: the gap label warns "x off F" however far a scanner in front of the lenses is from the first lens's F (first for
+the source-plane scan mirror, removed in #482; for bench scanners 261222 #501); a bare SP has the near-F rule. Autofocus's refusal
 for a collimated output with no real SP image names the cause (SP off F of the first lens unit, and where the
 beams cross once on F; plain message if on F would not give a real image). `focal_links.put_source_on_focus`
-(gap menu "Put scanner on F of .." (gone with the mirror), a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
-moves the SP only, refused while the source gap is locked. Rob: "If there are scanners on the bench then we
+(gap menu "Put scanner on F of ..", a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
+moves the SP or the scanner only, refused while a locked gap holds it to the lens. Rob: "If there are scanners on the bench then we
 should assume something needs to be 1 f from the scanners. So it's ok to have the flag in this situation.
 Normally I would not presume what the user intends."
 W: the design of #279 had its scanner 32.3 mm off F (more than `NEAR_SHARE`), so autofocus failed silently.
@@ -538,3 +538,11 @@ the paper's 100) and `..._catalogue` (galvos), and the hand-built lens relays. A
 that holds one opens with its elements and assembly, detached, with a note (`RETIRED_KINDS`).
 W: keeping them: three builders to maintain beside the hand-built way, and a relay built by hand
 shows what the real parts do (a galvo's pivot, a clip) which an instrument's mirrors did not.
+
+### 261222 A scanner in front of every lens takes the SP's place in `c.focal_links` (#501)
+D: a SCANNER link instead of the SOURCE one, for the label, "Put scanner on F" and autofocus's refusal (261206 #279). A mirror is where the axis meets its face; a close-coupled pair is compared and moved by its midpoint, and either mirror on F also counts.
+W: the beams pivot at the scanner, so that is what belongs on F, not the SP. A lens can be snapped to either mirror or the midpoint, so all three count. Left: vendors' own scan mirror positions (#529).
+
+### 261222 With no stop chosen, a datasheet objective's back aperture stands in for it (#361)
+D: `stop.stop_stand_in`: the objective wherever it is on the bench, else the first lens; for the stop-filling analyses only (overlays, relative illumination, pictures), in their scratch copies (`fill_stop_at`). The user still cannot choose it (`set_stop`), and OS has no new field.
+W: filling the tube lens sent marginal rays beyond the objective's NA (NaN), and an objective alone had no stop at all.
