@@ -117,6 +117,66 @@ def test_a_break_behind_that_misses_the_reflected_light_is_refused(tmp_path):
         load_zmx(path, CATALOG)
 
 
+def _oap_file(tmp_path: Path, mirror_lines: str, to_mirror_mm: float, break_lines: str) -> Path:
+    """A 90 degree off-axis parabola of a 101.6 or 95.3 mm parent as its vendor writes it: a
+    dummy surface, the mirror surface with its own decentre, a coordinate break, the image."""
+    path = tmp_path / "vendor.zmx"
+    path.write_text(
+        "MODE SEQ\nUNIT MM X W X CM MR CPMM\nENPD 25.4\nGCAT SCHOTT\nRAIM 0 0 1 1 0 0 0 0 0 1\n"
+        "FTYP 0 0 1 1 0 0 0 1\nXFLN 0\nYFLN 0\nFWGN 1\nWAVM 1 0.55 1\nPWAV 1\n"
+        "SURF 0\n  TYPE STANDARD\n  CURV 0.0\n  DISZ INFINITY\n"
+        f"SURF 1\n  TYPE STANDARD\n  CURV 0.0\n  DISZ {to_mirror_mm}\n"
+        f"SURF 2\n  STOP\n  TYPE STANDARD\n{mirror_lines}  GLAS MIRROR 0 0\n  CONI -1\n"
+        f"SURF 3\n  TYPE COORDBRK\n{break_lines}  DISZ 0\n"
+        "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0\n"
+    )
+    return path
+
+
+def test_a_dummy_surface_behind_the_point_the_light_meets_is_left_out(tmp_path):
+    """#533: Thorlabs' MPD189-P01 has its first surface 76.2 mm in front of the parent's vertex,
+    but the light meets the mirror 101.6 mm in front of it."""
+    path = _oap_file(
+        tmp_path,
+        "  COMM MPD189-P01\n  CURV -4.921259842519684971E-03\n  SCBD 1 0 0 0 -203.2 0 0 0\n"
+        "  DISZ -101.6\n  CLAP 0 12.7 0\n  OBDC 0 203.2\n",
+        76.2,
+        "  PARM 3 -90\n",
+    )
+    imported = load_zmx(path, CATALOG)
+    (mirror,) = imported.state.elements
+    assert mirror.oap_part is not None and mirror.oap_part.part_number == "MPD189-P01"
+    assert mirror.focal_length_mm == pytest.approx(203.2)
+    assert imported.state.image_z - mirror.z == pytest.approx(203.2)
+    assert bench_spot_um(imported.state, 0.0) < 1e-6
+    assert any("25.4 mm out of order" in note for note in imported.notes)
+
+
+def test_an_edmund_file_that_takes_its_decentre_back(tmp_path):
+    """#533: Edmund's files take the mirror's decentre back behind it (a second SCBD), and
+    36599's is decentred by 190.5 mm for a mirror drawn for 190.6 mm. Its image is then 0.1 mm
+    beyond the focus: Zemax's largest ray height there, its DIAM, is 0.0144109 mm."""
+    path = _oap_file(
+        tmp_path,
+        "  COMM 36599\n  CURV -5.246589716684160222E-03\n  SCBD 1 0 0 0 -190.5 0 0 0\n"
+        "  SCBD 2 0 0 0 190.5 0 0 0\n  DISZ -95.299999999999926\n  CLAP 0 25.4 0\n"
+        "  OBDC 0 190.5\n",
+        150.0,
+        "  PARM 2 -190.6\n  PARM 3 -89.969931368040946\n",
+    )
+    path.write_text(path.read_text().replace("ENPD 25.4", "ENPD 50.8"))
+    state = load_zmx(path, CATALOG).state
+    (mirror,) = state.elements
+    assert mirror.oap_part is not None and mirror.oap_part.part_number == "36599"
+    assert state.image_z - mirror.z == pytest.approx(190.6, abs=1e-3)
+    optic = build_optic(state)
+    angles = np.linspace(0.0, 2.0 * np.pi, 361)
+    rim = launch_rays(state, state.fields[0], optic, np.cos(angles), np.sin(angles))
+    rays = trace_rays(optic, rim)
+    largest_mm = np.max(np.hypot(np.asarray(rays.x), np.asarray(rays.y)))
+    assert largest_mm == pytest.approx(0.014410906, rel=0.01)
+
+
 # ------------------------------------------------------------------------- export
 
 

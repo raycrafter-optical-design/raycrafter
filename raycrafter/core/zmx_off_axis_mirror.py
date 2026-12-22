@@ -4,9 +4,9 @@ Zemax has no off-axis parabola as such: a file holds the parent paraboloid (a ``
 mirror surface with conic -1) in axes moved to its vertex by coordinate breaks, so that the
 path's axis meets it off its own axis. Thorlabs' files (evaluation#196) do it with the
 mirror's own decentre (``SCBD``, applied before the surface and kept for the surfaces behind
-it), a clear aperture decentred back to where the light meets the face (``CLAP`` with
-``OBDC``), and a coordinate break behind the mirror that turns the axes onto the reflected
-light::
+it; Edmund's have a second one, applied after the surface, that takes it back), a clear aperture
+decentred back to where the light meets the face (``CLAP`` with ``OBDC``), and a coordinate
+break behind the mirror that turns the axes onto the reflected light::
 
     (surface)  thickness to the parent's vertex plane
     MIRROR     STANDARD, CURV -1 / (2 f_p), CONI -1, SCBD decentre (towards the parent's
@@ -74,6 +74,12 @@ from raycrafter.core.zmx_errors import ZmxImportError
 # Between the label and the part number in the comment of a catalogue part (#497)
 LABEL_AND_PART = " - "
 TOLERANCE = 1e-6  # directions (radians) and distances (mm) this close count as the same
+# The axes behind the mirror may be this far off the reflected light: Edmund 36599's file is
+# drawn for 190.6 mm but decentred by 190.5 mm, which puts them 5e-5 mm off (#533).
+OFF_PATH_TOLERANCE_MM = 1e-3
+
+# A decentre in x and y (mm), then a tilt about x, y and z (degrees)
+_OwnBreak = tuple[tuple[float, float], tuple[float, float, float]]
 
 
 # ------------------------------------------------------------------------------ rotations
@@ -401,19 +407,10 @@ def read_off_axis_mirror(
             f"The stop is on the off-axis parabola at surface {number}, behind a tilt; "
             "RayCrafter cannot place its pupil."
         )
-    scbd = surface.words("SCBD")
-    if scbd is not None:
-        # SCBD w 0 0 dx dy tx ty tz, w 1 for a decentre and tilt in front of the surface
-        # (``zmx_plate``); the axes stay so behind it, as Thorlabs' files have it.
-        values = [_number_word(word) for word in scbd[1:9]] + [0.0] * 8
-        if int(values[0]) != 1:
-            raise ZmxImportError(
-                f"The off-axis parabola at surface {number} has a surface tilt (SCBD) that "
-                "RayCrafter does not read; it reads a decentre in front of the surface."
-            )
-        surface_tilts = (values[5], values[6], values[7])
-        axes.apply_break((values[3], values[4]), surface_tilts)
-        tilted_in_front = tilted_in_front or any(abs(tilt) > 0.0 for tilt in surface_tilts)
+    before, behind = _own_breaks(surface)
+    if before is not None:
+        axes.apply_break(*before)
+        tilted_in_front = tilted_in_front or any(abs(tilt) > 0.0 for tilt in before[1])
     curvature = surface.number_after("CURV")
     focal_mm = 1.0 / (2.0 * abs(curvature))
     vertex, axis_rotation = axes.origin.copy(), axes.rotation.copy()
@@ -440,7 +437,10 @@ def read_off_axis_mirror(
     off_axis_deg = 2.0 * math.degrees(math.acos(max(-1.0, min(1.0, -float(normal[2])))))
     turn_deg = math.degrees(math.atan2(normal[1], normal[0])) % 360.0
 
-    # Behind the mirror: Zemax's axes stay, and the break after it turns them.
+    # Behind the mirror: Zemax's axes stay (or are taken back by the mirror's own second SCBD),
+    # and the break after it turns them.
+    if behind is not None:
+        axes.apply_break(*behind)
     axes.move(surface.thickness_mm)
     last = surfaces[position + 1]
     _refuse_order(last, parm)
@@ -454,7 +454,7 @@ def read_off_axis_mirror(
         )
     from_hit = axes.origin - hit
     beyond_mm = float(from_hit @ reflected)
-    if np.linalg.norm(from_hit - beyond_mm * reflected) > TOLERANCE:
+    if np.linalg.norm(from_hit - beyond_mm * reflected) > OFF_PATH_TOLERANCE_MM:
         raise ZmxImportError(
             f"The coordinate break behind the off-axis parabola at surface {number} (surface "
             f"{last.number}) is off the reflected light's axis."
@@ -487,6 +487,27 @@ def read_off_axis_mirror(
         comments=(surface.comment, surfaces[index - 1].comment if index > 0 else ""),
     )
     return reading, position + 2
+
+
+def _own_breaks(surface: Any) -> tuple[_OwnBreak | None, _OwnBreak | None]:
+    """The mirror surface's own decentre and tilt in front of it and behind it (each None if the
+    file gives none), from its lines ``SCBD w 0 0 dx dy tx ty tz``, w 1 for in front and 2 for
+    behind (``zmx_plate``)."""
+    breaks: dict[int, _OwnBreak] = {}
+    for line in surface.lines[1:]:
+        words = line.split()
+        if not words or words[0] != "SCBD":
+            continue
+        values = [_number_word(word) for word in words[1:9]] + [0.0] * 8
+        where = int(values[0])
+        if where not in (1, 2) or (where == 2 and any(values[1:3])):
+            raise ZmxImportError(
+                f"The off-axis parabola at surface {surface.number} has a surface tilt (SCBD) "
+                "that RayCrafter does not read; it reads a decentre in front of the surface and "
+                "one behind it."
+            )
+        breaks[where] = ((values[3], values[4]), (values[5], values[6], values[7]))
+    return breaks.get(1), breaks.get(2)
 
 
 def _number_word(word: str) -> float:

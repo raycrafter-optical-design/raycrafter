@@ -786,6 +786,7 @@ class _Unfolder:
                 self._refuse_stop(surface, "a coordinate break")
         mirror = next(surface for surface in group if surface.is_mirror)
         check_curved_mirror(mirror, self.kept[-1].glass, has_tilt=False)  # its type, the glass
+        self._leave_out_dummy_behind_oap(mirror, reading.in_front_mm)
         in_front = self.kept[-1]
         if in_front.thickness_mm + reading.in_front_mm < -ZERO_TOLERANCE:
             raise ZmxImportError(
@@ -805,6 +806,24 @@ class _Unfolder:
         self.waiting.clear()
         self.mirrors_passed += 1
         return after
+
+    def _leave_out_dummy_behind_oap(self, mirror: _Surface, in_front_mm: float) -> None:
+        """Leave out a flat dummy surface that is the first surface of light from infinity and
+        behind where the light meets an off-axis parabola (Thorlabs' MPD189-P01 file, whose
+        dummy is only 76.2 mm in front of the parent's vertex, #533): it moves no ray."""
+        if len(self.kept) != 2:
+            return
+        source, dummy = self.kept
+        step_mm = -(dummy.thickness_mm + in_front_mm)
+        if (
+            step_mm > ZERO_TOLERANCE
+            and math.isinf(source.thickness_mm)
+            and not self.waiting
+            and is_dummy_in_air(dummy, source.glass)
+        ):
+            self.kept.pop()
+            self.backward = None
+            self.out_of_order_notes.append(left_out_note(dummy, mirror, step_mm))
 
     def _forward(self, thickness: float, mirrors_passed: int, surface: _Surface) -> float:
         """A file thickness as distance along the path, refusing one that goes backwards."""

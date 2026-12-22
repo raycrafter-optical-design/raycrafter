@@ -149,7 +149,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   breaks) or off axis: refused by `zmx_unfold._check_mirror`, except an off-axis parabola:
 - `c.zmx_off_axis_mirror` (#376): an OAP in a file. Read (`is_off_axis_group`,
   `read_off_axis_mirror`, from `zmx_unfold._off_axis_mirror`): a CONI -1 MIRROR decentred by its
-  SCBD (mode 1, Thorlabs) or a COORDBRK in front, then a COORDBRK; follows Zemax's axes (`_Axes`),
+  SCBD (mode 1, Thorlabs; mode 2 behind it takes it back, Edmund, #533) or a COORDBRK in front, then a COORDBRK; follows Zemax's axes (`_Axes`),
   finds P on the path's axis, needs light along the parent axis or from its focus and the last break
   onto the reflected path; kept as a flat surface at P (`ZmxCurvedMirror.off_axis`; `give_power`
   gives it the OAP). Size from CLAP + OBDC at P, else from the rays. A stop on it with aiming
@@ -232,6 +232,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_out_of_order` (#151): a flat dummy surface in air that the file reaches by a step backwards
   (or that steps back itself) is left out, its distances merged into its neighbour's (`is_dummy_in_air`,
   `left_out_note`; the walk is `_Unfolder._keep`, `UnfoldedZmx.out_of_order_notes`). Unfolded files only.
+  Also the first dummy of light from infinity when it is behind an OAP's P (`_leave_out_dummy_behind_oap`, #533).
 - `c.zmx_galvo` (#168): a scanning mirror (galvo) inside a fold, first in collimated light,
   as fields. `zmx_unfold` finds it (`ZmxGalvo`: an inner break pair round the fold's mirror;
   an untilted pair is recorded but never refused) and keeps the mirror at rest; one galvo
