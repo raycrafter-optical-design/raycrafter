@@ -13,6 +13,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   that plane; `_plane_moved` keeps the EP in its gap): the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
+  (waves from `_judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
   (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
   exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface

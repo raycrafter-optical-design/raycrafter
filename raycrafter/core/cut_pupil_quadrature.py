@@ -17,7 +17,8 @@ order of the square of the angle between spokes (0.05 % for a pupil cut to half)
 Something narrower than a step along the spokes (a spider's vane) may be passed over: the rays
 that hit it are left out, but its edges are not placed.
 
-It costs four small traces, about 13 ms a field, less than finding the light's box did. The rays on the
+It costs four small traces, about 13 ms a field, less than finding the light's box did (a
+tolerance analysis, which moves the image plane of each build, finds the edge once for it). The rays on the
 edge of the light and the triangles of ``rim_quadrature`` do the same for the PSF's and the
 map's finer grid, at some ten times the cost.
 
@@ -29,6 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
+from optiland.optic import Optic
 
 from raycrafter.core.aim_memory import ChiefMemory
 from raycrafter.core.optic_builder import build_optic
@@ -102,20 +104,44 @@ def lit_nodes(
     return x, y, share
 
 
+def _nodes_of(
+    state: OpticalState, optic: Optic, light: AnyField, wave: PupilWave
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``lit_nodes`` of a field, from the middle of its wave's light box, or of the pupil where
+    it has none."""
+    box = wave.light_box
+    centre, half_width = (np.zeros(2), np.ones(2)) if box is None else (box.centre, box.half_width)
+    chief_memory = ChiefMemory()  # the field's chief ray, solved once for its traces
+
+    def is_lit(pupil_x: np.ndarray, pupil_y: np.ndarray) -> np.ndarray:
+        return get_through(state, optic, light, pupil_x, pupil_y, chief_memory)
+
+    return lit_nodes(is_lit, centre, half_width)
+
+
 def with_cut_quadrature(
-    state: OpticalState, lights: list[AnyField], waves: list[PupilWave]
+    state: OpticalState,
+    lights: list[AnyField],
+    waves: list[PupilWave],
+    earlier: list[PupilWave] | None = None,
 ) -> list[PupilWave]:
     """``waves`` (of ``lights``), each of a cut pupil whose wavefront has no jumps from ray to ray
     (``PupilWave.has_no_jumps``), with the same field traced at ``lit_nodes`` for its RMS
     wavefront and best focus (``PupilWave.nodes``): what ``wavefront.with_quadrature`` does for
-    an uncut pupil. The PSF, Strehl ratio and MTF stay on the grid. Any other wave, or one that
-    has its edge rays (``wavefront.with_edge_rays``), is left as it is. The waves are changed and
-    returned."""
+    an uncut pupil, and is to be called first. The PSF, Strehl ratio and MTF stay on the grid.
+    A wave that has its points or its edge rays (``wavefront.with_edge_rays``) already is left as
+    it is. The waves are changed and returned.
+
+    A cut that passes between the grid's rays but stops one of ``with_quadrature``'s leaves a wave
+    with no ``light_box`` and no points (#530): its spokes run from the middle of the pupil.
+
+    ``earlier``: the same fields' waves with the image plane elsewhere and nothing else changed,
+    if the caller has them. The same light gets through, so their points are traced again and
+    the edge of the light is not looked for (about 4 ms a field, not 10)."""
     chosen = [
         number
         for number, wave in enumerate(waves)
-        if wave.light_box is not None
-        and not wave.unavailable_reason
+        if not wave.unavailable_reason
         and wave.chief is not None
         and wave.quadrature is None
         and wave.rim is None
@@ -126,14 +152,11 @@ def with_cut_quadrature(
     optic = build_optic(state)
     for number in chosen:
         light, wave = lights[number], waves[number]
-        box = wave.light_box
-        assert box is not None  # (chosen for having one)
-        chief_memory = ChiefMemory()  # the field's chief ray, solved once for its traces
-
-        def is_lit(pupil_x: np.ndarray, pupil_y: np.ndarray) -> np.ndarray:
-            return get_through(state, optic, light, pupil_x, pupil_y, chief_memory)
-
-        x, y, share = lit_nodes(is_lit, box.centre, box.half_width)
+        points = None if earlier is None else earlier[number].quadrature
+        if earlier is not None and points is not None:
+            x, y, share = points.pupil_x, points.pupil_y, earlier[number].quadrature_share
+        else:
+            x, y, share = _nodes_of(state, optic, light, wave)
         if not x.size:
             continue
         (traced,) = trace_pupil_points(state, [light], x, y, chiefs=[wave.chief])
