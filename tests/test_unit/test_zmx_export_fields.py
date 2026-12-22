@@ -1,12 +1,15 @@
 """Which side of the axis the fields of a written ZMX file are on (#518)."""
 
 import warnings
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core.fold_mirrors import make_mirror, off_axis_settings
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.oap_parts import make_catalogue_mirror
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
 from raycrafter.core.ray_launch import launch_fields_reporting, trace_rays
@@ -178,3 +181,36 @@ def test_object_points_are_distances_from_the_axis_only_on_a_round_bench():
     slab = PlacedObstruction(z=0.0, shape=ObstructionShape.RECTANGLE, vane_count=0)
     assert not is_round_about_axis(bench(slab, fields=points))
     assert np.isclose(exported_heights(lens)[0][0], 3.0)
+
+
+def spot_mm(state: OpticalState) -> tuple[float, float, float]:
+    """The first field's spot: its RMS radius and its centre (x, y; mm)."""
+    model = OpticalModel(empty=True)
+    model.state = state
+    spot = model.trace_fast().spots[0]
+    return (
+        float(np.hypot(spot.x.std(), spot.y.std())),
+        float(spot.x.mean()),
+        float(spot.y.mean()),
+    )
+
+
+@pytest.mark.parametrize("x_mm, y_mm", [(3.0, 0.0), (0.0, 3.0), (2.0, 1.5)])
+@pytest.mark.parametrize("parts", [("LJ1703RM-A", "AC254-050-A"), ("AC254-050-A", "MPD129-P01")])
+def test_an_object_point_keeps_its_spot_where_the_bench_is_not_round(parts, x_mm, y_mm, tmp_path):
+    """#526: with a cylinder or an off-axis parabola, a point at x = 3 mm written at its
+    distance from the axis in y has another spot."""
+    elements, z = [], 100.0
+    for part in parts:
+        entry = CATALOG[part]
+        placed = make_catalogue_mirror(entry, z) if entry.is_mirror else make_lens(entry, z)
+        elements.append(placed)
+        z = placed.back_z + 30.0
+    point = ObjectPoint(height_x_mm=x_mm, height_y_mm=y_mm, numerical_aperture=0.05)
+    state = OpticalState(elements=elements, image_z=z + 20.0, source_z=50.0, fields=[point])
+    back = reloaded(state, tmp_path)
+    assert spot_mm(back) == pytest.approx(spot_mm(state), abs=1e-9)
+    in_y = replace(point, height_x_mm=0.0, height_y_mm=float(np.hypot(x_mm, y_mm)))
+    if x_mm:  # what the file held before
+        written_before = spot_mm(replace(state, fields=[in_y]))
+        assert abs(written_before[0] - spot_mm(state)[0]) > 1e-3
