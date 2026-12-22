@@ -671,27 +671,30 @@ def _offset_through_pupil_mm(pupil_z: float, source_z: float, angle_deg: float) 
 
 
 VIGNETTING_LINE_NAMES = ("VDXN", "VDYN", "VCXN", "VCYN", "VANN")
+FIELD_LINE_NAMES = ("XFLN", "YFLN")
 
 
 def file_vignetting_factors(text: str, field_count: int) -> list[VignettingFactors]:
     """The vignetting factors of the file's fields (VDXN, VDYN, VCXN, VCYN, VANN lines), one
-    ``VignettingFactors`` for each of ``field_count`` fields in the file's order; empty if
-    the file gives none that are not 0 (#222)."""
+    ``VignettingFactors`` for each of ``field_count`` fields, in the order Optiland has the
+    fields (``_optiland_field_order``); empty if the file gives none that are not 0 (#222)."""
     columns: dict[str, list[float]] = {}
     for line in text.splitlines():
         words = line.split()
-        if words and words[0] in VIGNETTING_LINE_NAMES and words[0] not in columns:
+        if words and words[0] in (*VIGNETTING_LINE_NAMES, *FIELD_LINE_NAMES, "FTYP"):
+            if words[0] in columns:
+                continue
             try:
-                values = [float(word) for word in words[1:]]
+                columns[words[0]] = [float(word) for word in words[1:]]
             except ValueError:
                 continue
-            columns[words[0]] = (values + [0.0] * field_count)[:field_count]
-    if not any(any(values) for values in columns.values()):
+    if not any(any(columns.get(name, [])) for name in VIGNETTING_LINE_NAMES):
         return []
-    zeros = [0.0] * field_count
+    order = _optiland_field_order(columns, field_count)
 
     def column(name: str) -> list[float]:
-        return columns.get(name, zeros)
+        values = columns.get(name, [])
+        return [values[number] if number < len(values) else 0.0 for number in order]
 
     return [
         VignettingFactors(
@@ -701,6 +704,24 @@ def file_vignetting_factors(text: str, field_count: int) -> list[VignettingFacto
             column("VDXN"), column("VDYN"), column("VCXN"), column("VCYN"), column("VANN")
         )
     ]
+
+
+def _optiland_field_order(columns: dict[str, list[float]], field_count: int) -> list[int]:
+    """The place in the file of each field Optiland has read from it: its reader takes each
+    (x, y) once and sorts the fields by y (0.7.0, ``finalize_fields``). ``columns`` are the
+    numbers of the file's lines by name; the file's own order if they do not give
+    ``field_count`` fields."""
+    y_values = columns.get("YFLN", [])
+    header = columns.get("FTYP", [])
+    declared = int(header[2]) if len(header) > 2 else len(y_values)
+    y_values = y_values[:declared]
+    x_values = (columns.get("XFLN", []) + [0.0] * len(y_values))[: len(y_values)]
+    first_place: dict[tuple[float, float], int] = {}
+    for place, field_xy in enumerate(zip(x_values, y_values)):
+        first_place.setdefault(field_xy, place)
+    if len(first_place) != field_count:
+        return list(range(field_count))
+    return sorted(first_place.values(), key=lambda place: y_values[place])
 
 
 def vignetting_factor_notes(text: str, state: OpticalState, field_count: int) -> list[str]:

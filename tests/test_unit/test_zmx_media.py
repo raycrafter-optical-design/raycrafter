@@ -6,6 +6,7 @@ inside the glass agrees; the analyses that need a focus behind the last element 
 agree with the numbers in Zemax's own analysis of that file.
 """
 
+import math
 import warnings
 from pathlib import Path
 
@@ -26,7 +27,9 @@ from raycrafter.core.materials import (
 )
 from raycrafter.core.media import medium_index, set_gap_medium
 from raycrafter.core.model_glass import model_glass_index
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import model_glass_name
+from raycrafter.core.ray_launch import launch_fields_reporting, trace_rays
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
 from raycrafter.core.windows import make_window
 from raycrafter.core.zmx_errors import read_zmx_text
@@ -783,3 +786,35 @@ def test_a_source_medium_in_front_of_a_paraxial_lens_reads_back_after_the_stop_i
     reopened = OpticalModel(empty=True)
     reopened.load_zmx(zmx_path)
     assert reopened.state.medium_at_source() == medium
+
+
+@pytest.mark.parametrize("source_gap_mm", [1.0, 0.0])
+def test_a_source_medium_in_front_of_a_thin_lens_on_the_source_plane_is_kept(
+    source_gap_mm, tmp_path
+):
+    """#521: with the source plane right on the lens, the beams start in the gap in front of it:
+    traced so (a thin lens in a medium of index n sends a beam at 2 degrees n f tan(2 deg) off
+    the axis, whatever the gap) and written so."""
+    lens = OpticalModel().make_paraxial_lens(100.0, z=40.0)
+    state = OpticalState(
+        elements=[lens],
+        fields=[BeamField(diameter_mm=4.0, angle_deg=2.0)],
+        image_z=140.0,
+        source_z=40.0 - source_gap_mm,
+    )
+    set_gap_medium(state, SOURCE_GAP_INDEX, WATER)
+    assert state.medium_at_source() == WATER
+
+    optic = build_optic(state)
+    centre = np.zeros(1)
+    ((rays,), _) = launch_fields_reporting(state, list(state.fields), optic, centre, centre)
+    trace_rays(optic, rays)
+    index = medium_index(WATER, state.selected_field.wavelength_nm)
+    expected_mm = index * 100.0 * math.tan(math.radians(2.0))  # 4.66; 3.49 in air
+    assert float(np.ravel(rays.y)[0]) == pytest.approx(expected_mm, abs=1e-3)
+
+    path = tmp_path / "on_the_lens.zmx"
+    save_zmx(state, str(path))
+    back = load(path).state
+    assert back.source_medium == back.medium_at_source() == WATER
+    assert back.lenses[0].medium_after == AIR

@@ -67,10 +67,12 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import off_axis_parabola
-from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
+from raycrafter.core.state import BeamField, MirrorShape, OpticalState, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_errors import ZmxImportError
 
+# Between the label and the part number in the comment of a catalogue part (#497)
+LABEL_AND_PART = " - "
 TOLERANCE = 1e-6  # directions (radians) and distances (mm) this close count as the same
 
 
@@ -310,6 +312,9 @@ class ZmxOffAxisMirror:
     stop_disc_radius_mm : float or None
         The semi-diameter (mm) of a flat stop disc right where the light meets the mirror, as
         ``off_axis_blocks`` writes a filled stop (``kept_lines``); None otherwise.
+    comments : tuple of str
+        The comments of the mirror surface and of the surface in front of the group, one of
+        which names the part in a vendor's file (Edmund's the first, Thorlabs' the second).
     """
 
     file_surface_number: int
@@ -320,6 +325,7 @@ class ZmxOffAxisMirror:
     has_aperture: bool
     aperture_note: str
     stop_disc_radius_mm: float | None = None
+    comments: tuple[str, ...] = ()
 
 
 class _Axes:
@@ -455,13 +461,16 @@ def read_off_axis_mirror(
         )
     after_mm = beyond_mm - sign * last.thickness_mm  # Zemax's z points back behind it
 
+    # As ``fold_mirrors`` makes one: round, its incidence exactly half its off-axis angle (#518).
+    off_axis_deg = _clean(off_axis_deg)
     mirror = PlacedMirror(
         z=0.0,
         incidence_deg=0.5 * off_axis_deg,
         turn_deg=_clean(turn_deg) % 360.0,
+        shape=MirrorShape.ROUND,
         radius_mm=2.0 * focal_mm,
         conic=-1.0,
-        off_axis_deg=_clean(off_axis_deg),
+        off_axis_deg=off_axis_deg,
         collimates=collimates,
         label=surface.comment,
     )
@@ -475,6 +484,7 @@ def read_off_axis_mirror(
         pupil_offset_mm=pupil,
         has_aperture=has_aperture,
         aperture_note=aperture_note,
+        comments=(surface.comment, surfaces[index - 1].comment if index > 0 else ""),
     )
     return reading, position + 2
 

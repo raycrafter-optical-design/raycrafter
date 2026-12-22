@@ -7,7 +7,10 @@ of the name the file gives, looked up in the catalogues the file lists (``read_c
 
 Lenses (``match_catalogue``): a run of glass surfaces is the catalogue lens with the same
 prescription and clear apertures, in either orientation, if there is one; otherwise the importer
-makes an "Imported lens" of it (``zmx_import_lenses``).
+makes an "Imported lens" of it (``zmx_import_lenses``). A part's coated variants share its
+prescription, so the part a surface's comment names, as the vendors' files and ``zmx_export``'s
+do, is tried first (#508). An off-axis parabola is the part its comments name, if its shape is that
+part's (``name_off_axis_parabola``, #497).
 
 Split from ``zmx_import`` (#380) to keep that module under 1000 lines. It has no Qt code.
 """
@@ -15,6 +18,7 @@ Split from ``zmx_import`` (#380) to keep that module under 1000 lines. It has no
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from functools import lru_cache
 
 import numpy as np
@@ -27,22 +31,27 @@ from raycrafter.core.glass_catalogues import (
     unknown_glass_message,
 )
 from raycrafter.core.materials import WATER, optiland_source
+from raycrafter.core.oap_parts import part_of
 from raycrafter.core.prescription import (
     LensSurface,
     flipped_prescription,
     model_glass_name,
     prescription_from_zmx_text,
 )
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import_surfaces import ClearAperture, SurfaceExtras
 from raycrafter.core.zmx_media import ZEMAX_WATER_NAMES, named_material
-from raycrafter.lenscatalog.catalog import LensCatalog
+from raycrafter.core.zmx_off_axis_mirror import LABEL_AND_PART, ZmxOffAxisMirror
+from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 
 RADIUS_TOLERANCE = 1e-6  # relative; radii match the catalogue when this close
 ASPHERE_TOLERANCE = 1e-6  # as above, for conic constants and aspheric coefficients
 THICKNESS_TOLERANCE_MM = 1e-3
 SEMI_APERTURE_TOLERANCE_MM = 0.01
+# An off-axis parabola's (the catalogue's focal lengths are rounded to 1e-4 mm)
+PARENT_FOCAL_LENGTH_TOLERANCE_MM = 1e-3
+OFF_AXIS_TOLERANCE_DEG = 0.01
 
 
 # ------------------------------------------------------------------------------- glasses
@@ -169,8 +178,13 @@ def match_catalogue(
     catalog: LensCatalog,
     rectangle_mm: tuple[float, float] | None = None,
     rotation_deg: float = 0.0,
+    comments: Sequence[str] = (),
 ) -> PlacedLens | None:
     """The catalogue lens with this prescription, in either orientation, or None.
+
+    Of several (coated variants of one lens), it is the one a surface's comment names
+    (``comments``, front to back), else the first in the catalogue. A part a comment names
+    whose prescription is another is not used.
 
     Only entries with the same curvatures (read cheaply from their ZMX text) are parsed and
     compared in full, since parsing every entry with Optiland would take seconds. The clear
@@ -181,7 +195,7 @@ def match_catalogue(
     """
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
-    for part_number, entry in catalog.items():
+    for part_number, entry in [*_named_entries(comments, catalog), *catalog.items()]:
         if not entry.zmx_text:
             continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
         if not _same_rectangle(entry.rectangle_mm, rectangle_mm):
@@ -211,6 +225,48 @@ def match_catalogue(
                     rotation_deg=rotation_deg,
                 )
     return None
+
+
+def name_off_axis_parabola(reading: ZmxOffAxisMirror, catalog: LensCatalog) -> None:
+    """Tag an off-axis parabola read from a file as the catalogue part its comments name
+    (``ZmxOffAxisMirror.comments``, #497), if that part's focal length, angle and size are the
+    file's; the part number is then taken out of its label.
+
+    Only a named part is used, never one that merely has the same shape: the vendors sell
+    parts of one shape in several coatings, not all of which are in the catalogue.
+    """
+    if not reading.has_aperture:
+        return
+    mirror = reading.mirror
+    for comment in reading.comments:
+        label, _, part_number = comment.rpartition(LABEL_AND_PART)
+        for _name, entry in _named_entries([part_number], catalog):
+            if entry.off_axis is not None and _same_parabola(entry, mirror):
+                mirror.oap_part = part_of(entry)
+                if comment == mirror.label:
+                    mirror.label = label.strip()
+                return
+
+
+def _same_parabola(entry: CatalogEntry, mirror: PlacedMirror) -> bool:
+    """True if a catalogue off-axis parabola has the parent, angle and size of a mirror."""
+    assert entry.off_axis is not None
+    parent_mm = entry.off_axis.parent_focal_length_mm
+    return (
+        abs(parent_mm - mirror.parent_focal_length_mm) <= PARENT_FOCAL_LENGTH_TOLERANCE_MM
+        and abs(entry.off_axis.off_axis_deg - mirror.off_axis_deg) <= OFF_AXIS_TOLERANCE_DEG
+        and abs(entry.semi_aperture - 0.5 * mirror.diameter_mm) <= SEMI_APERTURE_TOLERANCE_MM
+    )
+
+
+def _named_entries(comments: Sequence[str], catalog: LensCatalog) -> list[tuple[str, CatalogEntry]]:
+    """The catalogue parts that surface comments name (a comment that is just the part number,
+    in any case), in the order of the comments."""
+    names = list(dict.fromkeys(comment.strip().upper() for comment in comments if comment.strip()))
+    if not names:
+        return []
+    named = [item for item in catalog.items() if item[0].upper() in names]
+    return sorted(named, key=lambda item: names.index(item[0].upper()))
 
 
 def _same_rectangle(

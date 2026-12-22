@@ -673,9 +673,17 @@ class OpticalState:
         in_front = [
             index
             for index, element in enumerate(self.elements)
-            if element.back_z <= self.source_z + 1e-9
+            if self.is_in_front_of_source(element)
         ]
         return self.medium_behind(in_front[-1] if in_front else -1)
+
+    def is_in_front_of_source(self, element: AnyElement) -> bool:
+        """True if the light starts behind an element: the element ends at or in front of the
+        source plane. A thin lens right on the source plane, whose back is its front, is not
+        in front of it: it bends the light, which reaches it from the gap in front (#521)."""
+        if element.back_z > self.source_z + 1e-9:
+            return False
+        return not (isinstance(element, PlacedLens) and element.z >= self.source_z - 1e-9)
 
     def image_medium(self) -> str:
         """What the image plane is in: the medium of the gap behind the last element."""

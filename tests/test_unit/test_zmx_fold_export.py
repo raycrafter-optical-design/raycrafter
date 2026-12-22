@@ -252,7 +252,8 @@ def test_the_label_is_an_ascii_comment(tmp_path):
     assert ascii_comment("→") == ""
     # No comment line when there is nothing to say.
     unnamed = exported(two_lenses_between(mirror(150.0)), tmp_path, "unnamed.zmx")
-    assert not any(line.strip().startswith("COMM") for line in unnamed.read_text().split("\n"))
+    mirror_block = next(b for b in blocks_of(unnamed) if "GLAS MIRROR" in " ".join(b))
+    assert not any(line.startswith("COMM") for line in mirror_block)
 
 
 # ------------------------------------------------------------------------- what is refused

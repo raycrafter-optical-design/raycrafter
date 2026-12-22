@@ -15,6 +15,7 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_launch import (
     beam_at_first_lens,
 )
+from raycrafter.core.materials import WATER
 from raycrafter.core.state import ColourRule, VignettingFactors
 from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_import import ZmxImportError, _read_optic, load_zmx
@@ -60,6 +61,40 @@ def test_a_vendor_zmx_file_is_recognised_as_the_catalogue_lens(tmp_path):
     zmx_path.write_text(model.catalog["LC1054"].zmx_text, encoding="utf-8")
     lens = load_zmx(str(zmx_path), model.catalog).state.elements[0]
     assert lens.part_number == "LC1054" and lens.is_negative
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+@pytest.mark.parametrize("part_number", ["LA1131-B", "LJ1014L1-A", "69847", "LA1131"])
+def test_a_coated_lens_comes_back_as_the_coated_part(part_number, flipped, tmp_path):
+    """#508: variants of one lens differ only in the coating, so the file names the part. With
+    a medium behind the source too, whose marker is a comment as well."""
+    model = OpticalModel(empty=True)
+    model.add_lens(part_number)
+    if flipped:
+        model.flip_lens(0)
+    model.set_gap_medium(0, WATER)
+    path = tmp_path / "coated.zmx"
+    model.save_zmx(path)
+    (lens,) = load_zmx(path, model.catalog).state.elements
+    assert (lens.part_number, lens.vendor) == (part_number, model.state.lenses[0].vendor)
+    assert lens.flipped is model.state.lenses[0].flipped
+    assert lens.medium_after == WATER
+
+
+def test_the_named_part_is_used_only_if_its_prescription_is_the_files(tmp_path):
+    model = OpticalModel(empty=True)
+    model.add_lens("LA1131-B")
+    path = tmp_path / "named.zmx"
+    model.save_zmx(path)
+    saved = path.read_text()
+    for comment, expected in (
+        ("  COMM la1131-b\n", "LA1131-B"),
+        ("  COMM LA1509-B\n", "LA1131"),  # another lens
+        ("  COMM first lens\n", "LA1131"),
+        ("", "LA1131"),  # as before there was a comment: the first in the catalogue
+    ):
+        path.write_text(saved.replace("  COMM LA1131-B\n", comment))
+        assert load_zmx(path, model.catalog).state.lenses[0].part_number == expected
 
 
 def test_a_lens_not_in_the_catalogue_keeps_its_prescription(mixed_bench, tmp_path):
