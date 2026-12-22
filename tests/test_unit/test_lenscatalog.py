@@ -96,18 +96,17 @@ def test_designs_have_short_names_and_types():
     designs = other.load_lenses()
     names = [design.list_name for design in designs.values()]
     assert len(set(names)) == len(names)
-    # The designs lens-vault has not yet named (#359) are listed by part number or patent number.
-    named = [
-        design.list_name
-        for design in designs.values()
-        if design.short_name != design.part_number and not design.short_name.startswith("US ")
-    ]
-    # 17 of them eyepieces (#386) and one a coma corrector (#397)
-    assert len(named) == 79
-    assert max(len(name) for name in named) <= 28  # "Ross-type coma corrector f/4"
-    assert not any(name.startswith(("#", "Note")) for name in named)
-    nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
-    assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
+
+    # Every design has a short name (#359): none is listed by part number or patent number.
+    assert [part for part, design in designs.items() if design.short_name in ("", part)] == []
+    assert not any(name.startswith(("#", "Note", "US ", "US0")) for name in names)
+    assert max(len(name) for name in names) <= 28  # "Ross-type coma corrector f/4"
+
+    # A design whose lens-vault record says no type is listed by its category's usual one.
+    assert all(design.family for design in designs.values())
+    assert designs["Note60-Fig1"].family == "SLR lens"
+    assert designs["US07173776-1"].family == "Fisheye lens"
+    assert designs["US08970966-1"].family == "Camera lens"
 
 
 # The patent objectives (#318): stated focal length and NA, as in lens-vault's records
@@ -373,6 +372,11 @@ def one_lens_per_family(lenses) -> list[str]:
     return sorted(first_of_family.values())
 
 
+# Optiland has no FK51, so its import models the glass from n_d and V_d, which is 6e-4 out in
+# index at this design's 365 nm: its focal length is 0.3 % short.
+OPTILAND_APPROXIMATES_GLASS = {"Imaging_Optics_Figure_7_7"}
+
+
 @pytest.mark.parametrize("vendor", ZMX_VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
 def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
     """Our prescription reading and system building must give the same EFL as Optiland's own
@@ -403,6 +407,8 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
         # data for some glasses (LightPath's moulded ones: no focal length), and its data for
         # some crystals do not reach their design wavelength (ZnSe at 10.6 um), #144.
         imported_efl = float(imported.paraxial.f2())
+        if part_number in OPTILAND_APPROXIMATES_GLASS:
+            continue
         if imported_efl == pytest.approx(catalogue_efl, rel=5e-3):
             assert rebuilt_efl == pytest.approx(imported_efl, rel=5e-4), part_number
 

@@ -105,7 +105,7 @@ MISSING_IMMERSION_PARTS = frozenset({"US07889433-2"})
 UNREADABLE_GLASS_PARTS = frozenset({"US05724195-1"})
 
 # Designs that pass the checks only since the glass work of 2026-12-03 (#216, #213), not yet
-# reviewed or given short names (#319). Left out so that the designs shipped stay as they were.
+# reviewed (#319). Left out so that the designs shipped stay as they were.
 NOT_YET_REVIEWED_PARTS = frozenset(
     {
         "Imaging_Optics_Figure_7_59a",

@@ -234,9 +234,10 @@ def test_a_closed_design_category_gets_its_rows_when_opened(application):
 
     category.setExpanded(True)
 
-    assert category.childCount() == 252  # 197 more since #144 (model glasses)
+    n_camera_lenses = sum(entry.category == CAMERA_LENSES for entry in catalog.values())
+    assert category.childCount() == n_camera_lenses > 0
     browser.refresh()  # the rebuilt tree keeps it open, with its rows
-    assert browser.group_rows[CAMERA_LENSES].childCount() == 252
+    assert browser.group_rows[CAMERA_LENSES].childCount() == n_camera_lenses
     browser.close()
 
 
