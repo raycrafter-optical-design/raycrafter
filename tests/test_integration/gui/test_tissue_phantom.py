@@ -346,13 +346,14 @@ def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_ar
     window.model.set_tissue_phantom(
         "ZINTER_2011_LS50", refractive_index=3.5, scattering_length_um=0.004
     )
-    window.model.set_tissue_phantom(wavelength_nm=50.0)  # with a preset it would be scaled (#37)
+    # Above the box's usual 20000 nm, inside the range scripts may set (fields.WAVELENGTH_RANGE_NM)
+    window.model.set_tissue_phantom(wavelength_nm=22000.0)  # with a preset it would be scaled (#37)
     window.model.set_emitter(radius_um=0.05, depth_um=12.3456)
     window.request_update()
     settle(window, application)
     boxes = editor.phantom_boxes
     assert boxes["refractive_index"].value() == 3.5
-    assert boxes["wavelength_nm"].value() == 50.0
+    assert boxes["wavelength_nm"].value() == 22000.0
     assert boxes["scattering_length_um"].value() == 0.004
     assert boxes["scattering_length_um"].text() != "none"
     assert editor.radius_box.value() == 0.05
