@@ -448,7 +448,8 @@ def _focal_distances(state: OpticalState, unit: tuple[int, ...]) -> tuple[float,
         state.selected_field.wavelength_nm,
         state.medium_behind(unit[0] - 1),  # the media either side count (#188)
         tuple(
-            (*_lens_key(lens), lens.medium_after, round(lens.z - lenses[0].z, 9)) for lens in lenses
+            (*lens_optics_key(lens), lens.medium_after, round(lens.z - lenses[0].z, 9))
+            for lens in lenses
         ),
     )
     if key not in _focal_distance_cache:
@@ -469,7 +470,7 @@ def _lenses(state: OpticalState, unit: tuple[int, ...]) -> list[PlacedLens]:
     return [element for element in elements if isinstance(element, PlacedLens)]
 
 
-def _lens_key(lens: PlacedLens) -> tuple:
+def lens_optics_key(lens: PlacedLens) -> tuple:
     """What of a lens decides its optics. The turn matters for a cylinder (#365): turned a
     quarter turn its power moves from the y-z section to the x-z."""
     surfaces = tuple(astuple(surface) for surface in lens.surfaces)
@@ -486,6 +487,7 @@ def _lens_summary(state: OpticalState) -> tuple:
     """The optics of each lens or assembly, in an order that dragging does not change."""
     return tuple(
         sorted(
-            repr([_lens_key(lens) for lens in _lenses(state, unit)]) for unit in _lens_units(state)
+            repr([lens_optics_key(lens) for lens in _lenses(state, unit)])
+            for unit in _lens_units(state)
         )
     )

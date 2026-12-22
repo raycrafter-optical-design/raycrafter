@@ -118,6 +118,7 @@ from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_links import put_source_on_focus_text
+from raycrafter.core.focus_guides import focus_guides, folded_polylines, straight_polylines
 from raycrafter.core.focusing import SourceOffFocusError
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
@@ -186,6 +187,7 @@ from raycrafter.gui.field_editor import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES, Field
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
+from raycrafter.gui.focus_guide_lines import guides_shown_setting, remember_guides_shown
 from raycrafter.gui.focus_notice import FocusNotice, SourceFocusOffer
 from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
@@ -764,6 +766,11 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         self.view_3d_action = add_action(view_menu, "Show 3D View", self.show_3d_view)
         self.folded.add_menu_action(view_menu)
+        self.focus_guides_action = view_menu.addAction("Focus guides")
+        self.focus_guides_action.setCheckable(True)
+        self.focus_guides_action.setChecked(guides_shown_setting())
+        self.focus_guides_action.setToolTip("Faint rays from each element's true focus")
+        self.focus_guides_action.toggled.connect(self.show_focus_guides)
         view_menu.addSeparator()
         teaching_menu = view_menu.addMenu("Teaching overlays")
         teaching_menu.setToolTipsVisible(True)
@@ -1584,6 +1591,8 @@ class MainWindow(QMainWindow):
         self.side_view.colour_by_height = by_height
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
         self.folded.update(fast_trace, fit=not self.is_dragging())
+        if self.is_dragging():
+            self.clear_focus_guides()  # out of date until the slow path draws them again
         if self.context_bar.field_settings is not None:
             self.context_bar.field_settings.refresh(
                 fast_trace.stop_values[state.selected_field_index]
@@ -1789,6 +1798,7 @@ class MainWindow(QMainWindow):
         if self.is_dragging():
             return  # they are recomputed when the drag ends
         self.side_view.set_rays_settled(True)
+        self.update_focus_guides()
         if not self.update_timer.isActive():  # else a redraw is due, and this runs again after
             self.status_label.show_settled(self.model)
             self.focus_notice.refresh(self.status_label.output_is_collimated)
@@ -1935,6 +1945,32 @@ class MainWindow(QMainWindow):
             overlays.groups_shown.discard(group)
         self.side_view.restyle_ray_curves()  # faded while any is shown
         self.update_teaching_overlays()
+
+    def show_focus_guides(self, shown: bool) -> None:
+        """Switch the focus guides on or off (View > Focus guides), remembered for next time."""
+        remember_guides_shown(shown)
+        self.update_focus_guides()
+
+    def update_focus_guides(self) -> None:
+        """Draw the focus guides (#495) on the side view, and on the folded view while it is
+        shown; none while they are switched off. On the slow path only: the fast path clears
+        them while something is dragged (``recompute_and_redraw``)."""
+        if not self.focus_guides_action.isChecked():
+            self.clear_focus_guides()
+            return
+        self.side_view.focus_guides.show(
+            straight_polylines(focus_guides(self.side_view.drawn_state))
+        )
+        if self.folded.is_shown():
+            state = self.model.state
+            self.folded.view.focus_guides.show(folded_polylines(state, focus_guides(state)))
+        else:
+            self.folded.view.focus_guides.clear()
+
+    def clear_focus_guides(self) -> None:
+        """Remove the focus guides from the side view and the folded view."""
+        self.side_view.focus_guides.clear()
+        self.folded.view.focus_guides.clear()
 
     def update_teaching_overlays(self) -> None:
         """Recompute and redraw the teaching overlays; nothing at all while none is shown."""

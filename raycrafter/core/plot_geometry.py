@@ -560,18 +560,18 @@ def gap_outline(
         start_z = min(state.source_z, elements[0].z) - MEDIUM_BEYOND_PLANE_MM
         front = np.full_like(heights, start_z)
     else:
-        front = _face_z(elements[gap_index], heights, at_back=True)
+        front = face_z(elements[gap_index], heights, at_back=True)
     if gap_index == len(elements) - 1:
         end_z = max(state.image_z, elements[-1].back_z) + MEDIUM_BEYOND_PLANE_MM
         back = np.full_like(heights, end_z)
     else:
-        back = _face_z(elements[gap_index + 1], heights, at_back=False)
+        back = face_z(elements[gap_index + 1], heights, at_back=False)
     outline_z = np.concatenate([front, back[::-1], front[:1]])
     outline_y = np.concatenate([heights, heights[::-1], heights[:1]])
     return outline_z, outline_y
 
 
-def _face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarray:
+def face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarray:
     """z (mm) of an element's back or front face at these heights; flat beyond its rim, and
     flat for an aperture, a mirror or a paraxial lens."""
     vertex_z = element.back_z if at_back else element.z

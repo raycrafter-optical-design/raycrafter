@@ -26,6 +26,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.fold_path import is_folded
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
+from raycrafter.gui.focus_guide_lines import FocusGuideLines
 from raycrafter.gui.lens_shapes import (
     APERTURE_LINE_WIDTH_PX,
     LENS_FILL_ALPHA,
@@ -104,6 +105,7 @@ class FoldedSideView(pg.PlotWidget):
         for item in (self.axis_curve, self.source_curve, self.image_curve, self.detector_curve):
             plot.addItem(item)
         self.element_items: list = []  # remade on each drawing: a handful of items
+        self.focus_guides = FocusGuideLines(plot)  # drawn by the main window (#495)
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field
 
         self.note = QLabel(OUT_OF_PLANE_NOTE, self)

@@ -397,6 +397,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
+- `focus_guide_lines` (#495): `FocusGuideLines` (`SV.focus_guides`, `FoldedSideView.focus_guides`), the
+  focus guides of `c.focus_guides`: one faint dotted `palette.KEY_PLANE` curve (`FOCUS_GUIDE_ALPHA`), under the
+  rays. View > Focus guides (`MW.focus_guides_action`, on by default, kept in `window_settings`, `SHOWN_KEY`).
+  Slow path only (`MW.update_focus_guides`, ~0.1-0.2 ms with the focal points cached; a lens not seen before
+  ~2 ms); the fast path clears them while `MW.is_dragging` (`MW.clear_focus_guides`), so a drag never computes
+  them. Drawn from `SV.drawn_state` (the x-z section in the view from above).
 - `lesson_actions`: Teaching > Optics tutorials (`LessonActions`: server, signals for the page's
   requests, "Switch to lesson", `show_plots`, which may switch the mode; the lesson's end puts the
   mode back); MW's `analysis_tab_widgets`,
@@ -598,7 +604,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
    stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
-4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: f-number and
+4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: focus guides, f-number and
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
    rays antialiased, live report, 3D view, plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, given the selected spot of

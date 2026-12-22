@@ -86,6 +86,7 @@ STOP = "#753a6e"  # plum: the tag marking the aperture stop
 BACK_APERTURE = "#5c4033"  # brown: the back aperture's tag, and its plane with no size
 BACK_APERTURE_HOVER = "#2f201a"
 KEY_PLANE = "#b8521c"  # burnt orange: focal points, foci and what is snapped to them
+FOCUS_GUIDE_ALPHA = 0.55  # the focus guides (#495): KEY_PLANE, faint, from each focal point
 # The teaching overlays (raycrafter.core.overlays).
 CHIEF_RAY = "#a83a5e"  # pink-red
 MARGINAL_RAY = "#2c6388"  # strong blue

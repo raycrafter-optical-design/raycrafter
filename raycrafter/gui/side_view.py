@@ -90,6 +90,7 @@ from raycrafter.core.state import (
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
+from raycrafter.gui.focus_guide_lines import FocusGuideLines
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
@@ -263,6 +264,7 @@ class SideView(pg.PlotWidget):
         self.colour_by_height = False
         self.curves_by_height = False  # whether the curves are drawn so now
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
+        self.focus_guides = FocusGuideLines(side)  # likewise, on the slow path (#495)
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
         self.mirror = MirrorGraphics(self.getPlotItem())

@@ -2,9 +2,9 @@
 
 ## Scope
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
-`c.folded_drawing`, `c.phantom_layout`. GUI ends:
+`c.folded_drawing`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -46,6 +46,14 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   view's plane (`folded_drawing` -> `FoldedDrawing`; nothing drawn, `in_side_plane` False, if a
   fold leaves it; `ElementDrawing.stamp` for a black box). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
   `g.folded_view`; the report's ray diagram and lesson pictures stay straight.
+- `c.focus_guides` (#495): faint rays from each powered element's true focus to its rim, parallel
+  for f/3 on its other side (`focus_guides` -> `FocusGuide`; `straight_polylines`, and
+  `folded_polylines`, split where a ray crosses a mirror's face). Which focus: an OAP's parent
+  focus (`collimates`); a lens, assembly or on-axis curved mirror its front F; a diverging one
+  parallel in, out as if from F′. First order only: focal points from `c.key_planes.focal_planes`,
+  cached per lens or assembly (`c.focal_links.lens_optics_key`); no ray traced. Drawn by
+  `g.focus_guide_lines` (gui.md); not in the SVG, the report or 3D (a view aid, like the
+  teaching overlays).
 - An obstruction (#374) is drawn alike everywhere from `c.plot_geometry.obstruction_lines_mm`
   (side view, SVG, report, folded view: body thick, vanes thin, out to
   `c.obstructions.drawn_reach_mm`) and in 3D by `c.scene.obstruction_object` (kind `OBSTRUCTION`).

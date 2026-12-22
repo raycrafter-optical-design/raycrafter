@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
@@ -9,6 +10,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from raycrafter import palette
+from raycrafter.gui import main_window
 from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.gap_dimensions import GapEditor
 from raycrafter.gui.main_window import MainWindow
@@ -454,3 +456,40 @@ def test_the_typed_gap_can_be_seen(application):
     assert editor.lineEdit().width() > 70
     host.close()
     application.setStyleSheet(before)
+
+
+def test_focus_guides_are_drawn_on_the_slow_path_cleared_in_drags_and_switched_off(
+    application, monkeypatch
+):
+    """The faint rays from each lens's focus (#495): never worked out on the fast path, gone
+    while something is dragged, back on release; View > Focus guides hides them, remembered."""
+    window = MainWindow(act508_model())
+    lines = window.side_view.focus_guides
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert lines.is_drawn
+    front_z = window.model.state.elements[0].z - 200.0  # about f in front of the lens
+    assert min(lines.curve.xData[~np.isnan(lines.curve.xData)]) == pytest.approx(front_z, abs=10)
+
+    calls = []
+    original = main_window.focus_guides
+    monkeypatch.setattr(
+        main_window, "focus_guides", lambda state: calls.append(state) or original(state)
+    )
+    window.side_view.element_drag_active = True  # as during a drag
+    window.recompute_and_redraw()
+    assert not lines.is_drawn and calls == []
+    window.side_view.element_drag_active = False
+    window.recompute_and_redraw()
+    assert calls == []  # only the slow path works them out
+    window.update_slow_plots()
+    assert lines.is_drawn and len(calls) == 1
+
+    window.focus_guides_action.setChecked(False)
+    assert not lines.is_drawn
+    window.update_slow_plots()
+    assert not lines.is_drawn
+    assert not MainWindow(act508_model()).focus_guides_action.isChecked()  # remembered
+    window.focus_guides_action.setChecked(True)
+    assert lines.is_drawn
+    window.close()
