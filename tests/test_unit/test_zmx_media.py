@@ -768,3 +768,18 @@ def test_beams_in_a_medium_keep_it_on_the_stop_surface_at_the_source_plane(tmp_p
     stop_block = lines[lines.index("SURF 1") : lines.index("SURF 2")]
 
     assert any(line.startswith("  GLAS ___BLANK") for line in stop_block)
+
+
+def test_a_source_medium_in_front_of_a_paraxial_lens_reads_back_after_the_stop_is_moved(tmp_path):
+    # The stop moved to a new surface at the beams' pivot carried the source medium's glass but
+    # not its markers, so the import took it for glass around the paraxial lens and refused it.
+    path = Path(__file__).parents[1] / "data" / "before_487" / "scanner_with_phantom.raycrafter"
+    model = OpticalModel(empty=True)
+    model.load_project(path)
+    medium = model.state.medium_at_source()
+    assert medium != "air"
+    zmx_path = tmp_path / "phantom.zmx"
+    model.save_zmx(zmx_path)
+    reopened = OpticalModel(empty=True)
+    reopened.load_zmx(zmx_path)
+    assert reopened.state.medium_at_source() == medium

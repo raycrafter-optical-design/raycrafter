@@ -399,10 +399,22 @@ def _with_stop_after_object(
             for line in object_surface
         ]
     # The gap behind the new surface is in the source medium, which the object surface's glass
-    # names: the new surface carries it on.
+    # names: the new surface carries it on, with the comment's markers that say it is a medium
+    # and which (``mark_media``, ``mark_materials``), or the import takes it for a lens's glass.
     object_glass = [line for line in object_surface if line.startswith("  GLAS ")]
+    comments = [
+        line.removeprefix("  COMM ") for line in object_surface if line.startswith("  COMM ")
+    ]
+    markers = [
+        part
+        for comment in comments
+        for part in comment.split(" - ")
+        if MEDIUM_MARKER in part or MATERIAL_MARKER in part
+    ]
+    comment = [f"  COMM {' - '.join(markers)}"] if object_glass and markers else []
     stop_surface = [
         "SURF 1",
+        *comment,
         "  TYPE STANDARD",
         "  STOP",
         "  CURV 0.0",
