@@ -26,12 +26,19 @@ from raycrafter.core.field_launch import (
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
 from raycrafter.core.spots import PATTERN
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMirror
+from raycrafter.core.state import (
+    BeamField,
+    MirrorShape,
+    ObjectPoint,
+    OpticalState,
+    PlacedMirror,
+)
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
@@ -201,6 +208,18 @@ def test_a_collimating_oap_behind_an_odd_number_of_mirrors_has_its_axis_reversed
         (1.0 if reversed_axis else -1.0) / 50.8  # 1 / (2 f_parent), f_parent = 25.4 mm
     )
     assert "COMM at the face" not in text
+
+
+@pytest.mark.parametrize("part", ["MPD129-G01", "MPD269-G01"])
+def test_an_imported_oap_is_the_same_after_a_project_file(tmp_path, part):
+    """#518: it was read as an ellipse at 45.00000000000001 degrees, and a project file, which
+    makes it anew, gave another mirror."""
+    state = load_zmx(DATA / f"thorlabs_{part}.zmx", CATALOG).state
+    (mirror,) = state.elements
+    assert mirror.shape == MirrorShape.ROUND
+    assert mirror.incidence_deg == 0.5 * mirror.off_axis_deg == 45.0
+    save_project(state, tmp_path / "oap.raycrafter")
+    assert load_project(tmp_path / "oap.raycrafter").elements == [mirror]
 
 
 def test_a_turn_that_is_not_a_right_angle_is_refused(tmp_path):

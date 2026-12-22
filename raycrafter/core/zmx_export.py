@@ -7,9 +7,10 @@ is listed in ``optiland_fix.md``.
 
 Zemax gives every field the same object and entrance pupil, so those come from the selected
 field. Every field's angle and wavelength is written (each once), with the selected field's
-wavelength as the primary one. Field offsets are not exported. A finite object is written as
-one: object distance, object-space NA and object heights (each point's distance from the
-axis).
+wavelength as the primary one. Which side of the axis a field is on is written only where the
+bench is not the same on both sides (``zmx_export_fields``, #518). Field offsets are not
+exported. A finite object is written as one: object distance, object-space NA and object heights
+(each point's distance from the axis, on a bench that is round about it).
 
 A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beams turn about
 the source plane, so when that is in front of the first surface and the
@@ -86,6 +87,11 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLe
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_errors import read_zmx_text
+from raycrafter.core.zmx_export_fields import (
+    exported_heights,
+    exported_tilts,
+    write_vignetting_factors,
+)
 from raycrafter.core.zmx_fold_export import (
     ascii_comment,
     check_foldable,
@@ -154,7 +160,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     # Decided on the whole bench: a fold mirror in front of the mirror rules it out.
     stop_on_mirror = stop_on_the_face(state) is not None
     # A tilted plate is written untilted, and its breaks put round it last (#425).
-    optic = _optic_for_export(untilted_plates(straight), stop_on_mirror)
+    optic = _optic_for_export(untilted_plates(straight), state, stop_on_mirror)
     toroids, rectangles = take_out_turns(optic)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"
@@ -179,7 +185,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
-    lines = write_vignetting_factors(lines, straight)
+    lines = write_vignetting_factors(lines, state)
     if is_gaussian(straight):
         fill_factor = straight.gaussian_fill_factor
         if shaped_by_scanner(state):
@@ -234,65 +240,24 @@ def name_parts(lines: list[str], state: OpticalState) -> list[str]:
     return named
 
 
-def exported_tilts(state: OpticalState) -> list[tuple[float, float]]:
-    """The beam angles (y, x) of the exported fields, in their order: each pair of absolute
-    values once, sorted (a bench of round lenses cannot tell the signs)."""
-    return sorted(
-        {
-            (abs(beam.angle_deg), abs(beam.angle_x_deg))
-            for beam in state.fields
-            if isinstance(beam, BeamField)
-        }
-    )
-
-
-def write_vignetting_factors(lines: list[str], state: OpticalState) -> list[str]:
-    """Write the beams' vignetting factors (VDXN, VDYN, VCXN, VCYN, VANN) for each exported
-    field, as those of the first beam with its angles (#222). Nothing changes while no beam
-    has any, so the files of other designs stay as they are."""
-    beams = [light for light in state.fields if isinstance(light, BeamField)]
-    if all(beam.vignetting.is_default for beam in beams):
-        return lines
-    first_with_tilt: dict[tuple[float, float], BeamField] = {}
-    for beam in beams:
-        first_with_tilt.setdefault((abs(beam.angle_deg), abs(beam.angle_x_deg)), beam)
-    columns = {
-        "VDXN": "decenter_x",
-        "VDYN": "decenter_y",
-        "VCXN": "compress_x",
-        "VCYN": "compress_y",
-        "VANN": "angle_deg",
-    }
-    written = []
-    for line in lines:
-        name = line.split(" ", 1)[0]
-        if name in columns:
-            values = [
-                getattr(first_with_tilt[tilt].vignetting, columns[name])
-                for tilt in exported_tilts(state)
-            ]
-            line = f"{name} " + " ".join(f"{value:.16E}" for value in values)
-        written.append(line)
-    return written
-
-
-def _optic_for_export(state: OpticalState, stop_on_mirror: bool = False) -> Optic:
+def _optic_for_export(
+    state: OpticalState, whole_bench: OpticalState, stop_on_mirror: bool = False
+) -> Optic:
     """The Optiland system to write, with the selected field's object and pupil and every
     field's angle (or object height) and wavelength (``stop_on_mirror`` as for
-    ``source_plane_stop_gap_mm``)."""
+    ``source_plane_stop_gap_mm``). ``whole_bench`` has the fold mirrors and plate tilts that
+    ``state`` is without: they decide which signs matter (``zmx_export_fields``)."""
     selected = state.selected_field
     if isinstance(selected, ObjectPoint):
-        heights_mm = sorted(
-            {
-                float(np.hypot(point.height_x_mm, point.height_y_mm))
-                for point in state.fields
-                if isinstance(point, ObjectPoint)
-            }
+        heights_mm = exported_heights(whole_bench)
+        optic = build_optic_for_object(
+            state,
+            selected,
+            field_heights_mm=[height_y for height_y, _ in heights_mm],
+            field_heights_x_mm=[height_x for _, height_x in heights_mm],
         )
-        optic = build_optic_for_object(state, selected, field_heights_mm=heights_mm)
     else:
-        # Each field's angles in y and x (signs dropped: a bench of round lenses cannot tell).
-        angles = exported_tilts(state)
+        angles = exported_tilts(whole_bench)
         if source_plane_stop_gap_mm(state, stop_on_mirror) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
             beam = field_launch.beam_at_first_lens(state, selected)

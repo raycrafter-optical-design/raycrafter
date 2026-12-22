@@ -67,7 +67,7 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import off_axis_parabola
-from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
+from raycrafter.core.state import BeamField, MirrorShape, OpticalState, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_errors import ZmxImportError
 
@@ -461,13 +461,16 @@ def read_off_axis_mirror(
         )
     after_mm = beyond_mm - sign * last.thickness_mm  # Zemax's z points back behind it
 
+    # As ``fold_mirrors`` makes one: round, its incidence exactly half its off-axis angle (#518).
+    off_axis_deg = _clean(off_axis_deg)
     mirror = PlacedMirror(
         z=0.0,
         incidence_deg=0.5 * off_axis_deg,
         turn_deg=_clean(turn_deg) % 360.0,
+        shape=MirrorShape.ROUND,
         radius_mm=2.0 * focal_mm,
         conic=-1.0,
-        off_axis_deg=_clean(off_axis_deg),
+        off_axis_deg=off_axis_deg,
         collimates=collimates,
         label=surface.comment,
     )
