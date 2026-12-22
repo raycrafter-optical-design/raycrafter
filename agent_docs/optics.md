@@ -337,7 +337,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.all_fields`: one value of every fld changed at once (context bar "All fields", Rob 261214): angle and height y scale from the outermost fld (`FieldSpread` remembers the spread through zero), offset shifts, width and NA set all. Atomic. `OM.set_all_fields`. `c.fields.set_fields_value`: one value for chosen flds (the light editor's table with several rows selected, #454), all or none; `OM.set_fields_value`. `c.fields.set_field_values`: several values of one fld, all or none (MCP `set_field`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `WAVELENGTH_RANGE_NM` / `check_wavelength`
-  (the one range every front end, the window's box too, accepts); `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
+  (150 nm to 25 um, a bound on nonsense for scripts and agents; the window's box keeps 300-2000 nm,
+  `g.field_controls.WAVELENGTH_BOX_RANGE_NM`); `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses); `has_one_beam_angle` (every fld a beam at one angle:
   what a collimated output does, `c.focusing`); `source_plane_is_placeless` (collimated, one angle, no
   scanner: the SP has no position, so the source gap's lock may tie it to a lens yet to come, #300),

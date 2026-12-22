@@ -41,9 +41,11 @@ MAX_FIELD_ANGLE_DEG = 90.0
 
 SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
 
-# The wavelengths (nm) a field may be given, by any front end (the window's box too): the
-# ultraviolet to the near infrared, where the catalogues' glasses have data.
-WAVELENGTH_RANGE_NM = (300.0, 2000.0)
+# The wavelengths (nm) a field may be given by scripts and agents: from the deep ultraviolet to
+# the long-wave infrared, where some glass has data (fused silica from about 0.2 um, germanium
+# and zinc selenide to 14 um and beyond). A bound on nonsense (5 nm, 100 um), not on a glass's own
+# data range. The window's box has a narrower range of its own (``gui.field_controls``).
+WAVELENGTH_RANGE_NM = (150.0, 25_000.0)
 
 
 def check_wavelength(wavelength_nm: float) -> None:

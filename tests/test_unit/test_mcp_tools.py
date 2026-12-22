@@ -118,7 +118,7 @@ def test_a_refused_set_field_changes_nothing(tools):
 
 
 def test_a_wavelength_out_of_range_is_refused(tools):
-    with pytest.raises(ValueError, match="300 to 2000 nm"):
+    with pytest.raises(ValueError, match="150 to 25000 nm"):
         tools.set_field(0, wavelength_nm=5.0)
 
 

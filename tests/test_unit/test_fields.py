@@ -311,7 +311,7 @@ def test_set_aside_values_stay_with_their_own_field():
     assert [light.diameter_mm for light in model.state.fields] == [20.0, 20.0]
 
 
-@pytest.mark.parametrize("wavelength_nm", [5.0, 299.0, 2001.0, 100_000.0])
+@pytest.mark.parametrize("wavelength_nm", [5.0, 149.0, 25_001.0, 100_000.0])
 @pytest.mark.parametrize(
     "set_wavelength",
     [
@@ -324,7 +324,7 @@ def test_a_wavelength_outside_the_range_is_refused(set_wavelength, wavelength_nm
     # 5 nm was once traced, giving a focal length of -30748 mm without a word.
     model = act508_model()
     before = [light.wavelength_nm for light in model.state.fields]
-    with pytest.raises(ValueError, match="300 to 2000 nm"):
+    with pytest.raises(ValueError, match="150 to 25000 nm"):
         set_wavelength(model, wavelength_nm)
     assert [light.wavelength_nm for light in model.state.fields] == before
 
