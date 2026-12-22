@@ -214,7 +214,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   makes the field order) and `RAIM` (`zmx_export.
   set_ray_aiming`): `0 2 ...` (real) when `fields_fill_stop`, else `0 0 ...`, so a save reloads alike.
 - `c.zmx_plate` (#206, #151, #425): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
-  tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat, glass in air), `read_break_plate` (the same
+  tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat; air or a medium on either side, #525: refused by `tilt_imported_plates` if the grouping makes the plate part of a lens), `read_break_plate` (the same
   plate tilted by a COORDBRK, the two faces, a COORDBRK tilting back; called by the unfolder before a break
   is read as a fold, `_Unfolder._take_break_plate`; `ZmxTiltedPlate.tilted_by`; the break behind may
   also decentre the axis back onto the one in front, as our export writes it: `recentred`,

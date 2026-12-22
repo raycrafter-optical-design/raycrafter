@@ -14,6 +14,7 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.media import medium_index
 from raycrafter.core.zmx_plate import (
     ZmxTiltedPlate,
     astigmatism_waves,
@@ -311,3 +312,66 @@ def test_a_plate_tilted_by_coordinate_breaks_after_a_fold_mirror_is_imported(tmp
 def test_breaks_that_do_not_make_the_exact_plate_pattern_are_refused_as_before(tmp_path, kwargs):
     message = refusal(tmp_path, break_plate_file(**kwargs))
     assert "Surface 2 is a tilted coordinate break" in message
+
+
+# ------------------------------------------------------- media beside the plate (#525)
+
+WATER = "GLAS WATER 0 0 1.333 55.8 0 0 0 0 0 0"
+SF2 = "GLAS SF2 0 0 1.64769 33.85 0 0 0 0 0 0"
+
+
+def lens_then_plate(in_front: str, behind: str, by_scbd: bool, last_curvature=0.0) -> str:
+    """A lens, 10 mm of a glass, a plate tilted by 20 degrees, 10 mm of another, a lens."""
+    if by_scbd:
+        plate = [
+            plain(1.1, 0.0, BK7, "SCBD 1 0 0 0 0 20 0 0"),
+            plain(10, 0.0, behind, "SCBD 2 0 0 0 0 -20 0 0"),
+        ]
+    else:
+        plate = [
+            coordbrk(tilt_x=20.0),
+            plain(1.1, 0.0, BK7),
+            plain(0.0, 0.0, behind),
+            coordbrk(tilt_x=-20.0, disz=10.0),
+        ]
+    lens = [plain(4, 0.02, BK7), plain(10, -0.02, in_front)]
+    last = [plain(4, last_curvature, BK7), plain(20)]
+    return zmx_text([plain("INFINITY"), plain(5, 0.0, "STOP"), *lens, *plate, *last, plain(0)])
+
+
+@pytest.mark.parametrize("by_scbd", [False, True])
+def test_a_file_with_water_beside_a_tilted_plate_needs_no_marker(tmp_path, by_scbd):
+    """#525: Zemax's own water, without the comments RayCrafter writes, is a medium."""
+    loaded = load(tmp_path, lens_then_plate(WATER, WATER, by_scbd))
+    first, plate, last = loaded.state.elements
+    assert [each.medium_after for each in (first, plate, last)] == ["WATER", "WATER", "air"]
+    assert (plate.tilt_x_deg, plate.thickness) == pytest.approx((20.0, 1.1))
+    # A plate in water shifts light less than in air: its glass over the water's index.
+    index = medium_index("N-BK7", 550.0) / medium_index("WATER", 550.0)
+    (note,) = [note for note in loaded.notes if "flat plate" in note]
+    assert f"sideways by {plate_shift_mm(1.1, 20.0, index):.3f} mm" in note
+
+
+@pytest.mark.parametrize("by_scbd", [False, True])
+@pytest.mark.parametrize(("in_front", "behind"), [(SF2, "COMM air"), ("COMM air", SF2), (SF2, SF2)])
+def test_a_tilted_plate_cemented_to_a_glass_is_refused(tmp_path, by_scbd, in_front, behind):
+    """A glass beside the plate that nothing says is a medium may be a lens cemented to it."""
+    text = lens_then_plate(in_front, behind, by_scbd)
+    message = refusal(tmp_path, text)
+    assert "part of a lens" in message or "Only a flat plate" in message
+
+
+def test_a_tilted_layer_of_water_between_two_blocks_is_refused(tmp_path):
+    """The faces that tilt are the blocks', not a plate's."""
+    blocks = [
+        plain("INFINITY"),
+        plain(5, 0.0, "STOP"),
+        plain(10, 0.0, BK7),
+        coordbrk(tilt_x=20.0),
+        plain(1.1, 0.0, WATER),
+        plain(0.0, 0.0, BK7),
+        coordbrk(tilt_x=-20.0, disz=10.0),
+        plain(20),
+        plain(0),
+    ]
+    assert "part of a lens" in refusal(tmp_path, zmx_text(blocks))

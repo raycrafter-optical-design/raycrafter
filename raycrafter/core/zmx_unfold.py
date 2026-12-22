@@ -626,8 +626,7 @@ class _Unfolder:
 
     def _break_plate(self, index: int) -> ZmxTiltedPlate | None:
         """The plate tilted by the break at ``index`` and one tilting back, or None."""
-        glass_in_front = self.kept[-1].glass if self.kept else None
-        return read_break_plate(self.surfaces, index, self.mirrors_passed, _parm, glass_in_front)
+        return read_break_plate(self.surfaces, index, self.mirrors_passed, _parm)
 
     def _take_break_plate(self, index: int, plate: ZmxTiltedPlate) -> int:
         """Keep the two faces of a plate tilted by coordinate breaks (``zmx_plate``) untilted,

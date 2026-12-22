@@ -563,8 +563,12 @@ def _tilt_plates(plates, optic, file_numbers, surface_z, state, notes) -> None:
     wavelength_um = float(optic.wavelengths.primary_wavelength.value)
     surfaces = optic.surfaces.surfaces
     positions = [file_numbers.index(plate.front_number) for plate in plates]
+
+    def index_behind(position: int) -> float:
+        return float(np.ravel(surfaces[position].material_post.n(wavelength_um))[0])
+
     indices = [
-        float(np.ravel(surfaces[position].material_post.n(wavelength_um))[0])
+        (index_behind(position - 1), index_behind(position), index_behind(position + 1))
         for position in positions
     ]
     problem = tilt_imported_plates(
