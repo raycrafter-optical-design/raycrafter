@@ -57,10 +57,12 @@ class DesignSummary:
     f_number : float or None
         Focal length over the width of the beam that gets through every lens, for the
         selected field; None for a finite object or an afocal system. Where nothing clips
-        the beam, it is Zemax's image-space (and working) F/#. A lens rim, aperture or fold
-        mirror that clips the beam makes it larger (the clipped beam counts as the round beam
-        of the same area), whereas Zemax takes the whole beam and ignores apertures unless
-        Float By Stop Size is on. See the `clipped_negative_lens` page of the evaluation:
+        the beam, it is Zemax's image-space F/# (EFL over the entrance pupil, for an object
+        at infinity), not the working F/# (1 / (2 n' sin theta')), which differs for a beam
+        with vergence or a large aperture. A lens rim, aperture or fold mirror that clips the
+        beam makes it larger (the clipped beam counts as the round beam of the same area),
+        whereas Zemax takes the whole beam and ignores apertures unless Float By Stop Size is
+        on. See the `clipped_negative_lens` page of the evaluation:
         https://raycrafter.org/evaluation/designs/from_raycrafter/clipped_negative_lens/HTML_summary/index.html
     transmitted_beam_diameter_mm : float or None
         How much of the selected field's beam gets through every lens; None as for the
@@ -183,7 +185,8 @@ class AnalysisMethods:
         )
 
     def spots(self, rings: int | None = None) -> list[SpotResult]:
-        """The spot diagram of every field at the image plane, one ``SpotResult`` each.
+        """The spot diagram of every field at the evaluation plane (the image plane unless
+        it is separate), one ``SpotResult`` each.
 
         ``rings`` is the number of hexapolar rings drawn (default ``SPOT_RINGS``, 6: 127 rays;
         Zemax's usual 10 gives 331). It changes only the rays drawn (``x``, ``y``), not the
@@ -224,7 +227,8 @@ class AnalysisMethods:
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
     def mtf(self, field_index: int | None = None) -> MtfResult:
-        """MTF of one field (default: selected) at its own wavelength, at the image plane.
+        """MTF of one field (default: selected) at its own wavelength, at the evaluation plane
+        (the image plane unless it is separate).
 
         ``frequency`` (cycles/mm), ``tangential``, ``sagittal``, and the diffraction limits of
         the light that gets through along each axis, ``limit_tangential`` and
