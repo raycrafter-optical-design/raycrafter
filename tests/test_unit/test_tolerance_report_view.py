@@ -1,6 +1,8 @@
 """The tolerance report an agent reads from the open window: its format and the stale flag (#295)."""
 
 import copy
+import json
+import math
 
 import pytest
 
@@ -17,6 +19,10 @@ from raycrafter.control.tool_names import BACKGROUND_TOOL_NAMES, READ_ONLY_TOOL_
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_from_dict, state_to_dict
+from raycrafter.core.tolerance_advice import result_and_advice
+from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.report.tolerance_data import read_data
+from raycrafter.report.tolerance_report import build_tolerance_report
 from tests.test_unit.test_tolerance_tools import pair_model
 
 QUICK = {"included_tolerances": ["decentre_mm"], "monte_carlo_builds": 3}
@@ -155,3 +161,71 @@ def test_the_same_design_opened_again_or_recoloured_is_not_stale(tmp_path):
     model.set_element_tolerances(1, decentre_mm=0.02)
     model.set_tolerances(compensator_gaps=[])
     assert design_changes(made, state_to_dict(model.state)) == ["tolerances"]
+
+
+# ------------------------------------------------------------- numbers read back from a page
+
+HOSTILE_LABEL = '</script><script>alert(1)</script> <!-- "µ"'
+
+
+@pytest.fixture(scope="module")
+def page_and_state():
+    """A report page of the pair, with a label that could break it, and what made it."""
+    model = pair_model()
+    model.set_label(0, HOSTILE_LABEL)
+    tools = DesignTools(model)
+    state = tools.changed_design(QUICK, None)
+    result = run_tolerance_analysis(state)
+    page = build_tolerance_report(result, HOSTILE_LABEL, state)
+    return page, result, state
+
+
+def test_a_page_gives_back_its_numbers_and_design(page_and_state):
+    page, result, state = page_and_state
+    assert HOSTILE_LABEL not in page  # nothing of it is written where it could run
+    data = read_data(page)
+    assert data is not None and data.title == HOSTILE_LABEL
+    # The numbers the analysis tool gives, as JSON carries them (NaN stays NaN).
+    assert json.dumps(data.result, sort_keys=True) == json.dumps(
+        result_and_advice(result), sort_keys=True
+    )
+    assert data.design["elements"][0]["label"] == HOSTILE_LABEL
+    assert data.design["elements"][0] == state_to_dict(state)["elements"][0]  # inf radii too
+    assert design_changes(data.design, state_to_dict(state)) == []  # so not stale
+
+
+def test_a_nan_in_the_numbers_survives(page_and_state):
+    page, *_ = page_and_state
+    start = page.index('id="tolerance-data">') + len('id="tolerance-data">')
+    end = page.index("</script>", start)
+    data = json.loads(page[start:end])
+    data["result"]["extra"] = [float("nan"), float("inf")]
+    edited = page[:start] + json.dumps(data).replace("<", "\\u003c") + page[end:]
+    read = read_data(edited).result["extra"]
+    assert math.isnan(read[0]) and read[1] == math.inf
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda page: "<html><body>An earlier version's report</body></html>",
+        lambda page: page[: page.index('id="tolerance-data">') + 40],  # cut short
+        lambda page: page.replace('"format":1', '"format":99'),
+        lambda page: page.replace('"format":1,', '"format":1,,'),
+        lambda page: page.replace('"elements":[{', '"elements":[7,{', 1),
+        lambda page: page.replace('"design":{', '"design":null,"was":{'),
+        lambda page: page.replace('"result":{', '"result":[],"was":{'),
+    ],
+)
+def test_a_page_without_numbers_or_damaged_gives_none(page_and_state, damage):
+    page, *_ = page_and_state
+    damaged = damage(page)
+    assert damaged != page
+    assert read_data(damaged) is None
+
+
+def test_a_reopened_page_without_numbers_is_said_so(made):
+    _result, design = made
+    answer = describe_open_report(ReportSnapshot(unreadable_file="/x/old.html"), design)
+    assert answer["report_open"] is False
+    assert "/x/old.html" in answer["message"] and "no numbers" in answer["message"]

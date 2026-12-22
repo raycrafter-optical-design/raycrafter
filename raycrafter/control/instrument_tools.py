@@ -103,13 +103,13 @@ class InstrumentTools:
         An instrument is an assembly built from a few inputs (``list_instrument_kinds`` gives
         each kind's, with their limits and defaults). ``inputs`` maps input names to values;
         inputs left out take their defaults. Its front goes at ``front_z_mm``, or by default
-        just behind the last element. Its elements change only through its inputs
-        (``set_instrument_inputs``): editing one of them in any other way is refused. It may
-        be moved as a whole; ``detach_instrument`` makes it a plain assembly. ``get_design``
-        lists the instruments (``instruments``: id, kind, name, element_indices, inputs,
-        results). The result includes ``instrument``, the new instrument's id. A telescope
-        replaces the fields by beams on the axis and at the edge of its field, at the
-        wavelengths they had; ``set_instrument_inputs`` does so again.
+        just behind the last element (refused while the gap to the image plane is locked). Its
+        elements change only through its inputs (``set_instrument_inputs``): editing one of them
+        in any other way is refused. It may be moved as a whole; ``detach_instrument`` makes it
+        a plain assembly. ``get_design`` lists the instruments (``instruments``: id, kind, name,
+        element_indices, inputs, results). The result includes ``instrument``, the new
+        instrument's id. A telescope replaces the fields by beams on the axis and at the edge of
+        its field, at the wavelengths they had; ``set_instrument_inputs`` does so again.
         """
         instrument_id = self.model.add_instrument(kind, inputs or {}, front_z_mm)
         return {**self.get_design(), "instrument": instrument_id}

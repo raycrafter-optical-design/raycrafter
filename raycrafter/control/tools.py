@@ -50,16 +50,12 @@ from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.user_part_tools import UserPartTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import availability, cage_cubes, gap_optimisation
-from raycrafter.core.beam_profile import airy_name, airy_note
-from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core import cage_cubes, gap_optimisation
+from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
-from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
     AnyElement,
     MirrorScan,
@@ -475,78 +471,61 @@ class DesignTools(
         x-z (``x``) sections, and whether the focal lengths differ.
         """
         state = self.model.state
-        fast_trace = self.model.trace_fast()
-        summary, f_number = availability.first_order(
-            state, fast_trace.summary, self.model.compute_collimation()
+        summary = compute_design_summary(
+            state,
+            self.model.trace_fast(),
+            None if self.model.evaluation_z() is None else self.model.trace_at_evaluation_plane(),
         )
-        evaluated_trace = (
-            fast_trace
-            if self.model.evaluation_z() is None
-            else self.model.trace_at_evaluation_plane()
-        )
-        spot_results = []
-        # A light guide's points are no fields of their own: its core image stands in (#331).
-        spots = evaluated_trace.spots if state.light_guide is None else []
-        for index, spot in enumerate(spots):
-            ring = airy_ring(state, spot)  # an ellipse with a cylinder (#477)
-            image_x, image_y = evaluated_trace.chief_ray_image_points[index]
-            spot_results.append(
-                {
-                    "field_index": index,
-                    "rms_radius_um": json_number(spot.rms_radius * 1000.0),
-                    "airy_radius_um": (
-                        None
-                        if ring is None or not ring.is_circle
-                        else json_number(ring.x_mm * 1000.0)
-                    ),
-                    "airy_half_widths_um": (
-                        None
-                        if ring is None
-                        else [json_number(ring.x_mm * 1000.0), json_number(ring.y_mm * 1000.0)]
-                    ),
-                    "rays_transmitted": spot.pattern_rays_through,
-                    "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
-                }
+        spot_results = [
+            {
+                "field_index": index,
+                "rms_radius_um": json_number(rms),
+                "airy_radius_um": None if airy is None else json_number(airy),
+                "airy_half_widths_um": None
+                if half_widths is None
+                else [json_number(half_width) for half_width in half_widths],
+                "rays_transmitted": rays,
+                "chief_ray_image_mm": [json_number(x), json_number(y)],
+            }
+            for index, (rms, airy, half_widths, rays, (x, y)) in enumerate(
+                zip(
+                    summary.rms_spot_radius_um,
+                    summary.airy_radius_um,
+                    summary.airy_half_widths_um,
+                    summary.rays_transmitted,
+                    summary.chief_ray_image_mm,
+                    strict=True,
+                )
             )
-        return {
-            "effective_focal_length_mm": None
-            if summary is None
-            else json_number(summary.effective_focal_length),
-            "back_focal_length_mm": None
-            if summary is None
-            else json_number(summary.back_focal_length),
-            "magnification": None
-            if summary is None or summary.magnification is None
-            else json_number(summary.magnification),
-            "f_number": None if f_number is None else json_number(f_number.f_number),
-            "transmitted_beam_diameter_mm": None
-            if f_number is None
-            else json_number(f_number.transmitted_beam_diameter),
-            "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
-            "image_z_mm": json_number(state.image_z),
-            "evaluation_plane_z_mm": self.model.evaluation_z(),
-            "airy_radius_name": airy_name(airy_note(state)),
-            "spots": spot_results,
-            **self._core_image_summary(),
-            **self._section_summary(),
-            "warnings": black_box_warnings(self.model.evaluated_state())
-            + immersion_warnings(state)
-            + scanner_warnings(state),
-        }
+        ]
 
-    def _core_image_summary(self) -> dict:
-        """For ``get_summary`` of a design with a light guide: the image of its whole core, in
-        place of its points' spots, which have no Airy radius of their own (#331)."""
-        if self.model.state.light_guide is None:
-            return {}
-        image = self.model.compute_core_image()
+        def number(value: float | None) -> float | None:
+            return None if value is None else json_number(value)
+
+        core_image = {}
+        if summary.core_image_centroid_mm is not None:
+            core_image = {
+                "core_image": {
+                    "rms_radius_um": number(summary.core_image_rms_radius_um),
+                    "centroid_mm": [json_number(each) for each in summary.core_image_centroid_mm],
+                },
+                "note": "A light guide: its core is imaged as a whole, so there are no spots of "
+                "single points (core_image).",
+            }
         return {
-            "core_image": {
-                "rms_radius_um": json_number(image.rms_radius_um),
-                "centroid_mm": [json_number(image.centroid_x_mm), json_number(image.centroid_y_mm)],
-            },
-            "note": "A light guide: its core is imaged as a whole, so there are no spots of "
-            "single points (core_image).",
+            "effective_focal_length_mm": number(summary.effective_focal_length_mm),
+            "back_focal_length_mm": number(summary.back_focal_length_mm),
+            "magnification": number(summary.magnification),
+            "f_number": number(summary.f_number),
+            "transmitted_beam_diameter_mm": number(summary.transmitted_beam_diameter_mm),
+            "beam_is_clipped": summary.beam_is_clipped,
+            "image_z_mm": json_number(summary.image_z_mm),
+            "evaluation_plane_z_mm": summary.evaluation_plane_z_mm,
+            "airy_radius_name": summary.airy_radius_name,
+            "spots": spot_results,
+            **core_image,
+            **self._section_summary(),
+            "warnings": summary.warnings,
         }
 
     def get_plot(self, kind: str) -> bytes:

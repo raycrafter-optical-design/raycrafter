@@ -237,6 +237,8 @@ def add_instrument(
     checked = kind.checked_inputs(inputs or {})
     new_elements = built_elements(kind, checked, 0.0)
     if front_z is None:
+        # "Behind the last element": not in front of it because that gap is locked (#521)
+        placement.refuse_if_image_gap_locked(state, "add an element behind the last one")
         wanted_z = (
             state.last_back_z() + placement.LENS_GAP_MM
             if state.elements
