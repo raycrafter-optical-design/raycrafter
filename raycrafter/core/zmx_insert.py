@@ -7,11 +7,9 @@ left behind. It has no Qt code.
 
 from __future__ import annotations
 
-import os
-import tempfile
 from pathlib import Path
 
-from raycrafter.core.optiland_json import write_zmx_from_optiland_json
+from raycrafter.core.optiland_json import import_optic, read_optiland_json
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.user_parts import UserPart, part_from_elements
 from raycrafter.core.zmx_errors import ZmxImportError
@@ -56,10 +54,4 @@ def part_from_file(file_path: str, catalog: LensCatalog) -> tuple[UserPart, list
 
 def _load_optiland_json(json_path: str, catalog: LensCatalog) -> ZmxImport:
     """Import an Optiland JSON file by way of a temporary ZMX file."""
-    handle, zmx_path = tempfile.mkstemp(suffix=".zmx")
-    os.close(handle)
-    try:
-        write_zmx_from_optiland_json(json_path, zmx_path)
-        return load_zmx(zmx_path, catalog)
-    finally:
-        os.unlink(zmx_path)
+    return import_optic(read_optiland_json(json_path), catalog)

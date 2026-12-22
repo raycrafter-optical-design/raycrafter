@@ -29,6 +29,12 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   saved), named after the file; fields, SP and IP are dropped, scanning mirrors refused. An
   Optiland JSON file goes through `c.optiland_json` (Optiland writes it as a ZMX first), which
   refuses what that writer loses or cannot name.
+- `c.optiland_json`: `read_optiland_json` (file -> `Optic`), `write_zmx_from_optic`,
+  `import_optic` (an `Optic` -> `ZmxImport` by a temp ZMX; also `c.examples`' Optiland samples),
+  `ray_semi_apertures_mm` (each surface's reach of the rim rays of every fld and wavelength, as
+  Zemax's automatic semi-diameter; Optiland writes no `DIAM`, so the import gives 12.7 mm).
+  OL workaround `_name_glass_catalogues`: a glass named without a catalogue gets its data file's
+  folder as `reference`, so the writer's `GCAT` lists it (optiland_fix.md).
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 35, user parts 13).
   Reads only the current version (`_check_version`; older: "save it with RayCrafter 0.0.15
   first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`; one in

@@ -4,12 +4,14 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from optiland.samples.objectives import CookeTriplet, ReverseTelephoto
 
 from raycrafter import palette
 from raycrafter.core import analysis, examples
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.placement import source_plane_problem
 
 
@@ -87,3 +89,50 @@ def test_the_scanned_beams_cross_at_the_back_aperture():
         result = compute_collimation(replace(state, selected_field_index=number))
         assert result.divergence_urad < 100.0
         assert result.output_diameter_mm == pytest.approx(19.6, abs=0.2)
+
+
+def scaled_reverse_telephoto():
+    """Optiland's reverse telephoto, scaled as the example is."""
+    optic = ReverseTelephoto()
+    optic.updater.scale_system(examples.REVERSE_TELEPHOTO_FOCAL_LENGTH_MM / optic.paraxial.f2())
+    return optic
+
+
+@pytest.mark.parametrize(
+    "build, optiland_sample",
+    [
+        (examples.cooke_triplet, CookeTriplet),
+        (examples.reverse_telephoto, scaled_reverse_telephoto),
+    ],
+)
+def test_the_optiland_samples_image_as_in_optiland(build, optiland_sample):
+    state = build()
+    optic = optiland_sample()
+    result = analysis.trace_fast(state)
+    for number, light in enumerate(state.fields):
+        field_height = light.angle_deg / optic.fields.max_field
+        optic.trace_generic(0.0, field_height, 0.0, 0.0, light.wavelength_nm / 1000.0)
+        optiland_y_mm = float(np.ravel(optic.surfaces.y)[-1])
+        assert result.chief_ray_image_points[number][1] == pytest.approx(optiland_y_mm, abs=1e-5)
+        # Sized to the light, no lens cuts off a ray.
+        assert rays_through(state, number) == rays_through(state, 0)
+
+
+def test_the_cooke_triplet_is_the_50_mm_f5_lens_of_optiland():
+    state = examples.cooke_triplet()
+    assert [lens.part_number for lens in state.lenses] == [
+        f"Cooke triplet lens {number}" for number in (1, 2, 3)
+    ]
+    assert state.lenses[1].is_stop
+    assert [light.angle_deg for light in state.fields[:3]] == [0.0, 14.0, 20.0]
+    assert {light.diameter_mm for light in state.fields} == {10.0}
+    assert state.image_z - state.last_back_z() == pytest.approx(42.20778)
+
+
+def test_the_reverse_telephoto_is_scaled_to_50_mm():
+    state = examples.reverse_telephoto()
+    focal_length = compute_annotations(state).length("efl")
+    assert focal_length.end_z_mm - focal_length.start_z_mm == pytest.approx(
+        50.0, rel=1e-5
+    )  # glass data differ a little
+    assert state.image_z - state.lenses[0].z == pytest.approx(5.20936147 * 50.0 / 2.00524, rel=1e-4)

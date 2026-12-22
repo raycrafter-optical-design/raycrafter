@@ -485,8 +485,12 @@ choose, as Zemax's plot, else -1 to 1) and
   turns round the axis (each radius is traced from a polar pupil grid, `_pupil_grid`): turning
   them with it drew rings far from focus. Shading: ray blocking, plus
   `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture` (EXIF
-  orientation; large pictures shrunk). GUI
-  `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
+  orientation; large pictures shrunk; also takes a name of `BUILT_IN_PICTURES`, the photographs
+  in `c/pictures/`, package data). GUI
+  `g.image_simulation_window`; plot `r.image_figures`. Frame = box round the picture's image, no
+  margin for blur (as Optiland's; Rob 261222). An image landing upside down is turned half a turn
+  (`turned_upright`; round system, so never mirrored); no note (Rob: obvious). Both front ends
+  show it with no axes (Rob 261222); the title gives its size in mm. Not in the report (too slow to keep live).
   Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
   cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
   `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a

@@ -27,9 +27,10 @@ class ImageTools:
         """A picture (PNG) of a source picture beside the design's image of it: blur,
         distortion, colour fringes and shading at once. Geometric, so no diffraction.
 
-        picture_path is an image file on this computer (a chessboard if left out). width is
-        the picture's width, in degrees for beams or mm on a finite object (by default its
-        corners reach the farthest field). pixels is the image's width; more takes longer.
+        picture_path is an image file on this computer, or "Swiss Alps" or "London dog days"
+        (photographs RayCrafter has); a chessboard if left out. width is the picture's width,
+        in degrees for beams or mm on a finite object (by default its corners reach the
+        farthest field). pixels is the image's width; more takes longer.
         Focus first (autofocus). A collimated output has no image. While an evaluation plane is
         set the picture is imaged there, and the figure says so. With a light guide the
         picture only says that it does not apply (#331).
