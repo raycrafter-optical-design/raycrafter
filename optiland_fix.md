@@ -385,9 +385,9 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 - **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
   fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
   [#939](https://github.com/optiland/optiland/pull/939) and
-  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
-  13-14 October, after 0.6.3).
-- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
+  [#951](https://github.com/optiland/optiland/pull/951), released in 0.7.0.
+- **Cage cubes on 0.7.0** (#478, measured 2026-12-22 on a busy machine, so compare the shares): an
+  empty C4W adds 0.49 of a bare ACT508-200-A trace (1.13 of 2.30 ms), against 0.61 on 0.6.3.
 
 ### A name in several catalogues gets a different glass on different machines
 - **Retired 2026-12-22**, Optiland 0.7.0: the search sorts stably. Nothing to delete: RayCrafter no longer calls Optiland's search (#216), and takes the first catalogue in the file's GCAT order that has the exact name.
