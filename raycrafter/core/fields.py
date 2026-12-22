@@ -9,6 +9,7 @@ switch (``set_finite_object``) converts every field at once.
 from __future__ import annotations
 
 import copy
+import numbers
 from dataclasses import replace
 
 import numpy as np
@@ -382,6 +383,23 @@ def tilted_across(
 FLAG_ATTRIBUTES = ("round_across_beam",)
 # Editing a beam's offset by hand ends its pivot (``BeamField.pivot_z_mm``).
 OFFSET_ATTRIBUTES = ("offset_mm", "offset_x_mm")
+
+
+def select_field(state: OpticalState, field_index: int) -> None:
+    """Make this field the one that autofocus and the single-field analyses use.
+
+    Raises
+    ------
+    ValueError
+        If ``field_index`` is not a whole number (1.5, or True).
+    IndexError
+        If there is no such field.
+    """
+    if isinstance(field_index, bool) or not isinstance(field_index, numbers.Integral):
+        raise ValueError(f"A field is chosen by its index, a whole number, not {field_index!r}")
+    if not 0 <= field_index < len(state.fields):
+        raise IndexError(f"There is no field {field_index}")
+    state.selected_field_index = int(field_index)
 
 
 def set_field_value(

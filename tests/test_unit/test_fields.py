@@ -327,3 +327,15 @@ def test_a_wavelength_outside_the_range_is_refused(set_wavelength, wavelength_nm
     with pytest.raises(ValueError, match="300 to 2000 nm"):
         set_wavelength(model, wavelength_nm)
     assert [light.wavelength_nm for light in model.state.fields] == before
+
+
+@pytest.mark.parametrize("field_index", [1.5, 1.0, True, "1"])
+def test_a_field_is_selected_only_by_a_whole_number(field_index):
+    # 1.5 was once stored, and get_design then raised TypeError.
+    model = act508_model()
+    model.add_field()
+    with pytest.raises(ValueError, match="whole number"):
+        model.select_field(field_index)
+    assert model.state.selected_field_index == 1
+    model.select_field(np.int64(0))
+    assert type(model.state.selected_field_index) is int

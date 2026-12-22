@@ -837,10 +837,8 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         self.state.selected_field_index = min(max(to_remove[0] - 1, 0), len(all_fields) - 1)
 
     def select_field(self, field_index: int) -> None:
-        """Make this field the one that autofocus and the single-field analyses use."""
-        if not 0 <= field_index < len(self.state.fields):
-            raise IndexError(f"There is no field {field_index}")
-        self.state.selected_field_index = field_index
+        """Choose the field the single-field analyses use (``fields.select_field``)."""
+        fields.select_field(self.state, field_index)
 
     @_edits_fields
     def set_field_value(self, field_index: int, attribute: str, value: float | bool) -> None:
