@@ -194,7 +194,8 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
     alive = (np.asarray(optic.surfaces.intensity, dtype=float) > 0) & np.isfinite(
         np.asarray(optic.surfaces.x, dtype=float)
     )  # surfaces x rays
-    remaining = ~arrived.ravel()
+    # Rays with no light (launched beside a scanner's face, #507) are lost by nobody.
+    remaining = ~arrived.ravel() & (weights.ravel() > 0.0)
     found: dict[str, Blocker] = {}  # by name
 
     def add(name: str, element_index: int | None, lost: np.ndarray) -> None:

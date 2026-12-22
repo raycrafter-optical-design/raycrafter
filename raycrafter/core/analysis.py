@@ -34,6 +34,7 @@ from raycrafter.core import (
     obstructions,
     pupil_fit,
     ray_fan_vanes,
+    scanners,
 )
 from raycrafter.core.aim_memory import (
     AimMemory,
@@ -214,6 +215,7 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
         beam.wavelength_um,
         weights=pattern.weights(state, beam),
         drawn=pattern.drawn,
+        gaussian_radii=pattern.gaussian_radii(state, beam),
         image_index=index,
         image_shape=image_shape(state),
     )
@@ -472,7 +474,13 @@ def trace_fast(
     pupil_x = np.concatenate([spot_x, fan_x, detector_x, grid_x])
     pupil_y = np.concatenate([spot_y, fan_y, detector_y, grid_y])
     launched, unaimable = launch_fields_reporting(
-        state, state.fields, optic, pupil_x, pupil_y, memory
+        state,
+        state.fields,
+        optic,
+        pupil_x,
+        pupil_y,
+        memory,
+        drawn_in=slice(spot_x.size, spot_x.size + fan_x.size),
     )
     joined = join_rays(launched)
     # Each field's chief ray, the middle of its fan, which an obstruction does not stop (#374);
@@ -521,6 +529,7 @@ def trace_fast(
                 spot_rays,
                 weights=pattern.weights(state, beam),
                 drawn=pattern.drawn,
+                gaussian_radii=pattern.gaussian_radii(state, beam),
                 image_index=index,
                 image_shape=image_shape(state),
                 pupil_radius=np.hypot(spot_x, spot_y),
@@ -656,7 +665,13 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", rings)
     launched, _ = launch_fields_reporting(
-        state, state.fields, optic, pupil_x, pupil_y, draw_guide_beams=True
+        state,
+        state.fields,
+        optic,
+        pupil_x,
+        pupil_y,
+        draw_guide_beams=True,
+        drawn_in=slice(None),
     )
     trace_rays(optic, join_rays(launched))
     paths = []
@@ -827,7 +842,9 @@ def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
         spokes = _trace_spokes(state, optic, on_axis_beam)
         bare_state = replace(state, elements=[e for e in state.elements if not is_fold_mirror(e)])
         bare = _trace_spokes(bare_state, build_optic(bare_state), on_axis_beam)
-        if np.any(spokes.getting_through != bare.getting_through):
+        # A scanner's face with corners shapes the beam: its spokes are drawn in to the face (#507).
+        shaped = scanners.is_cut_to_outline(state, on_axis_beam)
+        if shaped or np.any(spokes.getting_through != bare.getting_through):
             return _probe_of_spokes(spokes)
         # No mirror cuts any of the light: as on a bench with no mirror.
 
@@ -857,7 +874,9 @@ class _Spokes(NamedTuple):
 def _trace_spokes(state: OpticalState, optic: Optic, beam: BeamField) -> _Spokes:
     """Trace ``_spoke_points`` of a beam through the system (see ``_probe_transmitted_beam``)."""
     pupil_x, pupil_y = _spoke_points()
-    rays = launch_rays(state, beam, optic, pupil_x, pupil_y)
+    (rays,), _ = launch_fields_reporting(
+        state, [beam], optic, pupil_x, pupil_y, drawn_in=slice(None)
+    )
     # Where each ray crosses the source plane, read before the trace moves the rays on.
     distance_mm = state.beam_reference_z() - AXIS_START_Z
     crossing_x = np.asarray(rays.x + distance_mm * rays.L / rays.N, dtype=float)

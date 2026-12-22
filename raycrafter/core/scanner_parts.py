@@ -595,11 +595,21 @@ def passing_beam_mm(
     probe.scan_pattern = ScanPattern.GRID
     scanners.sync_fields(probe)
 
+    def cut_by_first_face(light: AnyField) -> bool:
+        """Whether the first face is seen narrower than the beam: its rays would then be launched
+        across the face, not across the beam, and all pass (#507)."""
+        window = scanners.face_window(probe, light)
+        if window is None:
+            return False
+        return min(window) < 1.0 or scanners.is_cut_to_outline(probe, light)
+
     def passes(diameter_mm: float) -> bool:
         probe.fields = [
             replace(light, diameter_mm=diameter_mm) if isinstance(light, BeamField) else light
             for light in probe.fields
         ]
+        if any(cut_by_first_face(light) for light in probe.fields):
+            return False
         return all(
             np.isfinite(paths.z[-1]).all() and np.isfinite(paths.y[-1]).all()
             for paths in trace_ray_bundles(probe, PASSING_RINGS)

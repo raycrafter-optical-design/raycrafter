@@ -89,6 +89,10 @@ from raycrafter.core.aim_memory import (
 )
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
+    airy_scale,
+    gaussian_radii,
+    has_gaussian_profile,
+    light_fill_factor,
     ray_weights,
     share,
 )
@@ -266,6 +270,9 @@ class PupilWave:
     # where the grid was traced with the vanes weighed that way; empty: every cell is whole.
     open_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     fraction_through: float = 0.0  # of the light launched
+    # Of Gaussian light: the beam's 1/e^2 radius over the radius of the light that gets through
+    # (``beam_profile.light_fill_factor``, #506); None for uniform light.
+    light_fill_factor: float | None = None
     # Where the light is cut by a rim (``rim_quadrature``): the extra rays traced on the edge of
     # the light, and the triangles the lit part is cut into (corners: numbers of rays, this
     # wave's and then ``rim``'s; areas in cells of the grid). They are for the integrals of
@@ -297,6 +304,9 @@ class PupilWave:
     # obstructions weighed in, ``open_share``): the rays are then those of a grid over the light
     # that gets through (``trace_wavefronts``).
     some_rays_cut: bool = False
+    # True if some of the light is cut on its way: the grid's rays blocked, but for those launched
+    # beside a scanner's face with corners, which are no part of the beam (#507).
+    light_is_cut: bool = False
     # True if a rim or an aperture stopped some of the standard grid's rays: not only cells
     # covered by obstructions weighed in, which stop none.
     rays_stopped: bool = False
@@ -557,6 +567,12 @@ class PupilWave:
         na = self.numerical_aperture
         return 0.61 * self.wavelength_mm / na if na > 0.0 else float("nan")
 
+    @property
+    def shown_airy_radius_mm(self) -> float:
+        """The Airy radius to show: ``airy_radius_mm``, or with Gaussian light the equivalent one
+        (``beam_profile.airy_scale``) of the light that gets through (``light_fill_factor``)."""
+        return self.airy_radius_mm * airy_scale(self.light_fill_factor)
+
     def largest_phase_step_waves(self) -> float:
         """The most the wavefront error changes between neighbouring rays of the grid."""
         grid = np.full((self.row.max() + 1, self.column.max() + 1), np.nan)
@@ -744,6 +760,7 @@ def trace_wavefronts(
             # grid's staircase at the pupil's rim put it up to 0.4 % off (#424).
             fitted.fraction_through = wave.fraction_through
         fitted.some_rays_cut, fitted.rays_stopped = True, wave.rays_stopped
+        fitted.light_is_cut = wave.light_is_cut
         waves[number] = fitted
     _mark_collimated_off_axis(state, optic, lights, waves, pupil_mm)
     if edge_rays:
@@ -1012,6 +1029,8 @@ def _trace_lights(
             shaded &= _beside(through, shaded, row, column)  # the MTF needs only the edge
         wave.some_rays_cut = not bool(through.all())
         wave.rays_stopped = not bool(arrived[own][1:].all())
+        brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
+        wave.light_is_cut = bool((~through & (brightness > 0.0)).any())
         if number in unaimable:
             wave.unavailable_reason = CANNOT_FILL_STOP
             continue
@@ -1068,8 +1087,10 @@ def _trace_lights(
         wave.image_index = index
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
-        brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
         wave.amplitude = np.sqrt(brightness[through])
+        if has_gaussian_profile(state, light):  # the light's radius, measured as the NA is
+            radii = gaussian_radii(state, light, wave.pupil_x, wave.pupil_y)
+            wave.light_fill_factor = light_fill_factor(0.5 * float(np.ptp(radii, axis=1).max()))
         wave.fraction_through = share(through, brightness)
         if open_share is not None:
             wave.open_share = open_share[through]

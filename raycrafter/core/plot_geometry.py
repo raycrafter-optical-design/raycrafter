@@ -17,6 +17,7 @@ from raycrafter.core import obstructions
 from raycrafter.core.analysis import FNumberResult, RayPaths
 from raycrafter.core.beam_profile import (
     airy_name,
+    airy_scale,
     is_gaussian,
 )
 from raycrafter.core.box_shells import box_shell
@@ -213,15 +214,13 @@ def ray_extensions(
     return segments
 
 
-def spot_view_half_width_um(
-    spots: list[SpotResult], selected_spot: SpotResult, airy_scale: float = 1.0
-) -> float:
+def spot_view_half_width_um(spots: list[SpotResult], selected_spot: SpotResult) -> float:
     """Half-width (um) of the square spot plot, in which every field's spot is centred.
 
     The view reaches 20% beyond the spots and is never smaller than MIN_SPOT_HALF_WIDTH_UM.
     It also widens to show the selected field's Airy circle, unless that is far bigger than
     the spots: then the circle is cropped rather than shrinking the spots to a dot.
-    ``airy_scale`` (``beam_profile.airy_scale``) makes it the equivalent Airy circle's.
+    With Gaussian light that is the equivalent Airy circle (``beam_profile.airy_scale``).
     """
     extent_um = largest_magnitude(
         *[coordinate for spot in spots for coordinate in (spot.x, spot.y)]
@@ -231,7 +230,7 @@ def spot_view_half_width_um(
     half_width = max(extent_um * 1.2, MIN_SPOT_HALF_WIDTH_UM)
     airy = airy_radius(selected_spot)
     if airy is not None:
-        airy *= airy_scale
+        airy *= airy_scale(selected_spot.light_fill_factor)
         half_width = max(half_width, min(airy * 1000.0 * 1.2, half_width * 3.0))
     return float(half_width)
 

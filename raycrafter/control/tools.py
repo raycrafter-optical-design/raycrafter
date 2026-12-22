@@ -464,8 +464,9 @@ class DesignTools(
         design of revolution, whose airy_radius_um they are; with a cylindrical lens the ring is
         an ellipse and airy_radius_um is null (#477). With Gaussian light (``set_beam_profile``)
         these are the *equivalent* Airy radius: the Airy radius of an evenly lit pupil whose
-        spot is as wide (FWHM) as that of the Gaussian pupil, so larger (1.10 times at the
-        default fill factor 1); airy_radius_name says which it is, "Airy radius" or
+        spot is as wide (FWHM) as that of the Gaussian pupil, so larger (1.10 times
+        for a beam cut at its 1/e^2 radius, less where an aperture cuts it closer in);
+        airy_radius_name says which it is, "Airy radius" or
         "Equivalent Airy radius".
 
         With a cylindrical lens (#365) the focal lengths, magnification and f-number are

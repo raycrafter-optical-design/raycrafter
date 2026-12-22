@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import obstructions, scanners, wavefront
-from raycrafter.core.beam_profile import airy_note, airy_scale
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -125,7 +125,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
             number,
             light.wavelength_nm,
             rms_wavefront_waves=wave.rms_waves,
-            airy_radius_um=wave.airy_radius_mm * 1000.0 * airy_scale(state),
+            airy_radius_um=wave.shown_airy_radius_mm * 1000.0,
             airy_note=airy_note(state),
             fraction_through=wave.fraction_through,
             unavailable_reason=(
@@ -141,7 +141,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
         number,
         light.wavelength_nm,
         rms_wavefront_waves=wave.rms_waves,
-        airy_radius_um=wave.airy_radius_mm * 1000.0 * airy_scale(state),
+        airy_radius_um=wave.shown_airy_radius_mm * 1000.0,
         airy_note=airy_note(state),
         fraction_through=wave.fraction_through,
     )
@@ -255,7 +255,7 @@ def compute_wavefront_vs_field(
             continue
         place = np.unravel_index(number, shape)
         result.rms_waves[place] = wave.rms_waves
-        result.vignetted[place] = wave.some_rays_cut
+        result.vignetted[place] = wave.light_is_cut
         if wave.fresnel_number < MIN_FRESNEL_NUMBER:  # a cylinder's (#400)
             unfocused = True
         elif wave.is_resolved:

@@ -35,7 +35,7 @@ import numpy as np
 from scipy.special import j0, j1
 
 from raycrafter.core import obstructions
-from raycrafter.core.beam_profile import airy_note, airy_scale
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
@@ -101,7 +101,7 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     unfocused = wave.fresnel_number < MIN_FRESNEL_NUMBER
     diffracts = wave.is_resolved and not unfocused
 
-    result.airy_radius_um = wave.airy_radius_mm * 1000.0 * airy_scale(state)
+    result.airy_radius_um = wave.shown_airy_radius_mm * 1000.0
     result.airy_note = airy_note(state)
     weights = wave.ray_light
     centroid = np.average(wave.image_mm, axis=0, weights=weights)

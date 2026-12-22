@@ -121,6 +121,7 @@ def fake_spot(rms_um, airy_um=10.0, depth_mm=1.0):
         rms_radius=rms_um / 1000.0,
         numerical_aperture=0.61 * wavelength_um / airy_um,
         wavelength_um=wavelength_um,
+        light_fill_factor=None,
         depth_of_focus_mm=depth_mm,
     )
 
@@ -147,6 +148,7 @@ def test_with_a_cylinder_the_spot_is_judged_against_its_airy_rings_mean_radius()
         numerical_aperture_x=0.61 * wavelength_um / 5.0,
         numerical_aperture_y=0.61 * wavelength_um / 20.0,
         wavelength_um=wavelength_um,
+        light_fill_factor=None,
     )
     indicator = report_header.spot_indicator(spot, "", True, cylinders=True)
     assert indicator.status == NEAR
