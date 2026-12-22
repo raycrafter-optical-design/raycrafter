@@ -660,7 +660,7 @@ def _medium_behind(state: OpticalState, element: AnyElement) -> str:
     """The medium the light goes on in behind an element: its gap's. An element in front of
     the source plane (an aperture, with beams) only clips the rays, which start at the source
     plane, so for them it is the medium there."""
-    if element.back_z <= state.source_z:
+    if state.is_in_front_of_source(element):
         return state.medium_at_source()
     return element.medium_after
 

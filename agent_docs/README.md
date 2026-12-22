@@ -98,7 +98,7 @@ Assumptions to check:
 - Front-of-bench rules: `source_plane_problem`, `keep_source_gap`, `free_front_z`, used by
   `c.moving` `c.assemblies` `c.plossl` `c.replacement`.
 - Air everywhere? A gap may hold a medium (`c.media`): `OS.medium_behind`,
-  `medium_at_source`, `image_medium`; an object point's NA is n sin(theta).
+  `medium_at_source` (a thin lens right on the SP is behind it: `is_in_front_of_source`), `image_medium`; an object point's NA is n sin(theta).
 - Beams or object points (`OS.has_finite_object`)? One fld or all? Colours only through
   `field_colours` (never `field.colour`).
 
