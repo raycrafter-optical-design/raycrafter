@@ -297,7 +297,7 @@ def test_the_pair_example_is_the_snapped_bench():
     ]
     assert (state.fields[0].diameter_mm, state.fields[0].wavelength_nm) == (5.7, WAVELENGTH_NM)
     assert state.elements[-1].is_back_aperture
-    name = "Galvo pair, scan and tube lens (catalogue parts)"
+    name = "Galvo pair, scan and tube lens"
     assert examples.EXAMPLES[name] is examples.galvo_pair_scan_tube_catalogue
 
 
@@ -484,7 +484,7 @@ def test_the_relay_example_is_the_snapped_bench():
     assert [light.scan_angles_deg for light in state.fields] == [
         light.scan_angles_deg for light in by_hand.fields
     ]
-    name = "4f relay between two galvos (catalogue parts)"
+    name = "4f relay between two galvos"
     assert examples.EXAMPLES[name] is examples.relay_4f_galvos_catalogue
 
 

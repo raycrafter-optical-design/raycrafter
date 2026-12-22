@@ -25,7 +25,7 @@ import pyqtgraph.opengl as gl
 from OpenGL import GL
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QVector3D
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.scene import (
@@ -139,11 +139,7 @@ class View3D(QWidget):
             button.clicked.connect(lambda _checked=False, name=name: self.set_view(name))
             buttons.addWidget(button)
             self.view_buttons[name] = button
-        hint = QLabel("Drag to rotate · scroll to zoom · Shift-drag to pan")
-        hint.setObjectName("hintLabel")
-        hint.setMinimumWidth(1)  # a narrow window cuts it short rather than widen
         buttons.addStretch(1)
-        buttons.addWidget(hint)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)  # aligned with the plots beside it

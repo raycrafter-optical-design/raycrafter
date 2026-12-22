@@ -253,6 +253,4 @@ def test_the_catalogue_example_is_the_hand_built_pse_with_real_galvos_and_a_scan
     rms, cut = wavefronts(relay)
     assert not any(cut)
     assert rms == pytest.approx([0.00694] * 25, abs=1e-4)
-    assert examples.EXAMPLES["Parabolic scan engine (catalogue parts)"] is (
-        examples.parabolic_scan_engine_catalogue
-    )
+    assert examples.EXAMPLES["Parabolic scan engine"] is (examples.parabolic_scan_engine_catalogue)
