@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QInputDialog
 from raycrafter.core.materials import WATER
 from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
 from raycrafter.core.state import PlacedAperture
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
@@ -136,8 +137,8 @@ def test_the_menu_of_an_aperture_offers_only_what_applies(application):
 
 def test_apertures_appear_in_the_bench_viewer_report_and_3d_scene(application):
     window = window_with_a_placed_aperture(application)
-    window.open_bench_viewer()
-    row = window.bench_viewer.element_section.child(0)
+    window.docked.show_view(DockedView.BENCH)
+    row = window.docked.bench_viewer.element_section.child(0)
     assert (row.text(1), row.text(3)) == ("Aperture", "open")
     window.model.set_aperture_diameter(0, 6.0)
     window.recompute_and_redraw()
@@ -146,7 +147,7 @@ def test_apertures_appear_in_the_bench_viewer_report_and_3d_scene(application):
     assert "Aperture Ø6 mm" in build_report_html(window.model)
     scene = window.model.build_scene()
     assert [item.kind for item in scene.objects][:2] == ["aperture", "lens"]
-    window.show_3d_view()
+    window.docked.show_view(DockedView.VIEW_3D)
     application.processEvents()
     window.close()
 

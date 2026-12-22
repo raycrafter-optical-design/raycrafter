@@ -1,28 +1,27 @@
 """The bench viewer: a list of everything on the bench, numbered as the Python API numbers it.
 
 Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element=0``),
-so the user needs a way to see which number is which. This small, non-modal window lists the
+so the user needs a way to see which number is which. This list, docked in place of the
+middle and right plots (``raycrafter.gui.docked_views``, #499), lists the
 lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
 vendor, diameter, focal length and the assembly or live instrument it is in), the fields and
 the image plane, and keeps the positions up to date while elements are dragged. Clicking a row
 highlights that item in the side view. The selected element or fields can be deleted from here,
 and an element named by double-clicking its name (#109); nothing else is edited.
 
-The window shows the model; it does not change it. Highlighting, deleting and naming are
+The list shows the model; it does not change it. Highlighting, deleting and naming are
 requested with signals, which the main window carries out.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QModelIndex, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QModelIndex, QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QKeyEvent, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -65,9 +64,9 @@ ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
 ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
 NAME_ROLE = Qt.ItemDataRole.UserRole + 1  # an element's name cell keeps (label, usual name)
 NAME_COLUMN = 1
-WINDOW_SIZE_PX = (760, 410)
-WINDOW_MARGIN_PX = 16  # round the list, which takes the rest of the window
 DELETE_ICON_PX = 14
+HEADING_TOP_PX = 6  # room above the heading, which then lines up with the plots' headings
+DELETE_KEYS = (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)  # Backspace is "delete" on a Mac
 INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0] or element=0"
 
 
@@ -226,7 +225,7 @@ class BenchRowDelegate(QStyledItemDelegate):
             painter.fillRect(rect.left(), rect.top(), 3, rect.height(), QColor(palette.ACCENT_DARK))
 
 
-class BenchViewer(QDialog):
+class BenchViewer(QWidget):
     """A list of the elements, fields and image plane, with their API indices; only the
     elements' names can be edited.
 
@@ -235,7 +234,7 @@ class BenchViewer(QDialog):
     model : OpticalModel
         The bench to list.
     parent : QWidget, optional
-        The main window; the viewer stays on top of it.
+        The widget it is docked in.
 
     Signals
     -------
@@ -258,12 +257,6 @@ class BenchViewer(QDialog):
     def __init__(self, model: OpticalModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.model = model
-        self.setWindowTitle("Bench")
-        # A tool window floats above the main window without taking over the keyboard, so
-        # the bench stays usable while it is open (as for the field window).
-        self.setWindowFlag(Qt.WindowType.Tool)
-        self.setModal(False)
-        self.resize(*WINDOW_SIZE_PX)
 
         self.tree = QTreeWidget()
         self.tree.setObjectName("benchTree")  # its row colours are in raycrafter.gui.style
@@ -310,25 +303,23 @@ class BenchViewer(QDialog):
         self.count_label = QLabel()
         self.count_label.setObjectName("panelValue")
         heading = QHBoxLayout()
-        heading.addWidget(section_label("Bench", 21))
+        heading.addWidget(section_label("Bench", 15))  # as a plot pane's heading
         heading.addStretch()
         heading.addWidget(self.count_label)
-        close_button = QPushButton("Close")
-        close_button.setAutoDefault(False)
-        close_button.clicked.connect(self.close)
         self.delete_button.setToolTip("Delete the selected element or fields (Del)")
         buttons = QHBoxLayout()
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
-        buttons.addWidget(close_button)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(*[WINDOW_MARGIN_PX] * 4)
-        layout.setSpacing(10)
+        # Aligned with the plots beside it: its heading on a level with theirs.
+        layout.setContentsMargins(0, HEADING_TOP_PX, 0, 0)
+        layout.setSpacing(8)
         layout.addLayout(heading)
         layout.addWidget(self.tree, stretch=1)
         layout.addLayout(buttons)
 
+        self.tree.installEventFilter(self)  # see eventFilter
         self.tree.itemSelectionChanged.connect(self.on_selection_changed)
         self.tree.itemDoubleClicked.connect(self.on_double_click)
         self.tree.itemChanged.connect(self.on_item_changed)
@@ -491,12 +482,25 @@ class BenchViewer(QDialog):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Delete or Backspace (delete on Mac keyboards) deletes the selection."""
-        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+        if event.key() in DELETE_KEYS:
             self.delete_selected()
         else:
             super().keyPressEvent(event)
 
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Keep Delete and Backspace for the list while it has the keyboard focus. Docked in the
+        main window, the window's own shortcut for them (delete what is under the pointer)
+        would otherwise take them first."""
+        if (
+            watched is self.tree
+            and event.type() == QEvent.Type.ShortcutOverride
+            and event.key() in DELETE_KEYS
+        ):
+            event.accept()  # the key then comes to keyPressEvent
+            return True
+        return super().eventFilter(watched, event)
+
     def hideEvent(self, event) -> None:
-        """Closing the window removes the highlight from the side view."""
+        """Hiding the list removes the highlight from the side view."""
         super().hideEvent(event)
         self.highlight_requested.emit(None, None)

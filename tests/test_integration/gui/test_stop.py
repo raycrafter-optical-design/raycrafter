@@ -4,6 +4,7 @@ import pytest
 
 from raycrafter.core.state import PlacedAperture
 from raycrafter.core.stop import stop_index
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tag_labels import TAG_TRIM_PX
 from raycrafter.gui.tool_palette import Tool
@@ -154,7 +155,7 @@ def test_an_open_aperture_takes_a_size_when_chosen_as_the_stop(window):
 
 def test_the_bench_list_says_which_is_the_stop(window):
     choose_stop(window, 1)
-    window.open_bench_viewer()
-    row = window.bench_viewer.element_section.child(1)
+    window.docked.show_view(DockedView.BENCH)
+    row = window.docked.bench_viewer.element_section.child(1)
     assert "aperture stop" in row.text(3)
-    window.bench_viewer.close()
+    window.docked.show_view(DockedView.PLOTS)

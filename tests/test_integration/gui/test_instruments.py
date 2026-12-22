@@ -15,6 +15,7 @@ from raycrafter.gui import file_actions
 from raycrafter.gui.bench_viewer import assembly_text
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.custom_part_actions import ASSEMBLY
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.main_window import MainWindow
@@ -670,9 +671,9 @@ def test_the_bench_viewer_shows_the_instrument_and_nothing_moves_when_it_goes(
     application, accept_dialogs
 ):
     window = window_with_relay(application)
-    window.open_bench_viewer()
+    window.docked.show_view(DockedView.BENCH)
     application.processEvents()
-    viewer = window.bench_viewer
+    viewer = window.docked.bench_viewer
     rows = [viewer.element_section.child(index) for index in range(2)]
     instrument_id = window.model.state.elements[0].assembly_id
     assert f"in instrument 4f relay ({instrument_id})" in rows[0].text(3)
@@ -688,7 +689,7 @@ def test_the_bench_viewer_shows_the_instrument_and_nothing_moves_when_it_goes(
 
     before = geometry()
     window.instruments.detach(0)
-    window.refresh_bench_viewer()
+    window.docked.refresh_bench()
     application.processEvents()
     assert f"in 4f relay ({instrument_id})" in rows[0].text(3)
     assert geometry() == before

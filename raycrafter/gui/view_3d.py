@@ -1,6 +1,7 @@
-"""The 3D view window: the bench's lenses, rays and planes, which can be turned round (#52).
+"""The 3D view: the bench's lenses, rays and planes, which can be turned round (#52).
 
-Opened from View > Show 3D View. It draws the scene that ``raycrafter.core.scene`` builds
+Shown from View > 3D view, docked in place of the middle and right plots
+(``raycrafter.gui.docked_views``, #499). It draws the scene that ``raycrafter.core.scene`` builds
 (the same one the HTML report shows) with ``pyqtgraph.opengl``, and holds nothing of its
 own but the camera. The main window gives it a new scene once changes have settled, never
 during a drag; the camera stays where the user put it.
@@ -16,7 +17,6 @@ import itertools
 import numpy as np
 import pyqtgraph.opengl as gl
 from OpenGL import GL
-from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QVector3D
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -68,19 +68,17 @@ MESH_GL_OPTIONS = {
 }
 
 
-class View3DWindow(QWidget):
-    """A window showing a ``Scene`` in 3D, with buttons for the standard views.
+class View3D(QWidget):
+    """A ``Scene`` drawn in 3D, with buttons for the standard views.
 
     Parameters
     ----------
     parent : QWidget, optional
-        The main window, which owns the 3D view.
+        The widget it is docked in.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent, Qt.WindowType.Window)
-        self.setWindowTitle("RayCrafter: 3D view")
-        self.resize(900, 600)
+        super().__init__(parent)
         self.scene: Scene | None = None
         self.scene_items: list = []
 
@@ -97,10 +95,12 @@ class View3DWindow(QWidget):
             self.view_buttons[name] = button
         hint = QLabel("Drag to rotate · scroll to zoom · Ctrl-drag to pan")
         hint.setObjectName("hintLabel")
+        hint.setMinimumWidth(1)  # a narrow window cuts it short rather than widen
         buttons.addStretch(1)
         buttons.addWidget(hint)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)  # aligned with the plots beside it
         layout.addLayout(buttons)
         layout.addWidget(self.gl_view, stretch=1)
 

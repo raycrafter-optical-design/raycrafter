@@ -16,6 +16,7 @@ from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, PROJECT_URL, A
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.field_editor import PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -27,7 +28,7 @@ from .helpers import element_menu_action
 def test_view_menu_has_shortcuts_for_the_bench_and_image_simulation(application):
     window = MainWindow(act508_model())
     assert window.web_report_action.shortcut().isEmpty()  # Rob: the web report needs none
-    assert window.view_bench_action.shortcut() == QKeySequence("Ctrl+B")
+    assert window.docked.actions[DockedView.BENCH].shortcut() == QKeySequence("Ctrl+B")
     assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
 
 
@@ -41,8 +42,8 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     window.side_view.rebuild_element_graphics()
     window.show()
     window.recompute_and_redraw()
-    window.view_bench_action.trigger()
-    viewer = window.bench_viewer
+    window.docked.actions[DockedView.BENCH].trigger()
+    viewer = window.docked.bench_viewer
     assert viewer.isVisible()
 
     # One row per lens and field, numbered as the Python API numbers them.
@@ -91,7 +92,7 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     # Closing the viewer removes the highlight.
     viewer.tree.setCurrentItem(viewer.element_section.child(0))
     assert window.side_view.highlighted_element_index == 0
-    viewer.close()
+    window.docked.actions[DockedView.BENCH].trigger()  # unticked: the plots come back
     assert window.side_view.highlighted_element_index is None
     window.close()
 
@@ -447,9 +448,9 @@ def test_an_element_is_named_by_double_clicking_its_name_in_the_bench_viewer(app
     window = MainWindow(act508_model())
     window.model.add_aperture(5.0)
     window.request_update()
-    window.open_bench_viewer()
+    window.docked.show_view(DockedView.BENCH)
     application.processEvents()
-    viewer = window.bench_viewer
+    viewer = window.docked.bench_viewer
     row = viewer.element_section.child(1)
     assert row.text(1) == "Aperture"
 

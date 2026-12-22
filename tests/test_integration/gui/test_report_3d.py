@@ -9,19 +9,20 @@ from raycrafter import palette
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.state import BeamField
 from raycrafter.gui import report_actions
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.report.html_report import REPORT_TITLE_KEY
 
 
 def test_the_3d_view_follows_the_bench_once_changes_settle(application):
-    """Issue #52: View > Show 3D View opens a window that is not updated during a drag."""
+    """Issue #52, #499: View > 3D view shows the bench in 3D, not updated during a drag."""
     window = MainWindow()
     window.show()
     application.processEvents()
-    assert window.view_3d is None  # OpenGL is loaded only when asked for
+    assert window.docked.view_3d is None  # OpenGL is loaded only when asked for
 
-    window.view_3d_action.trigger()
-    view = window.view_3d
+    window.docked.actions[DockedView.VIEW_3D].trigger()
+    view = window.docked.view_3d
     assert view.isVisible()
     assert [item.name for item in view.scene.objects if item.kind == "lens"] == ["ACT508-200-A"]
     item_count = len(view.gl_view.items)
@@ -45,11 +46,11 @@ def test_the_3d_view_follows_the_bench_once_changes_settle(application):
     assert view.gl_view.opts["azimuth"] == -90 and view.gl_view.opts["elevation"] == 0
     assert view.gl_view.opts["distance"] != camera_distance
 
-    view.close()
+    window.docked.actions[DockedView.VIEW_3D].trigger()  # unticked: the plots come back
     window.model.delete_element(1)
     window.update_slow_plots()
     assert view.scene is scene_before  # a closed view costs nothing
-    window.view_3d_action.trigger()  # opening it again brings it up to date
+    window.docked.actions[DockedView.VIEW_3D].trigger()  # opening it again brings it up to date
     assert len([item for item in view.scene.objects if item.kind == "lens"]) == 1
     window.close()
 
@@ -58,13 +59,13 @@ def test_the_3d_view_frames_a_folded_design_and_draws_its_mirror(application):
     """#155: the camera fits the folded design, whose light goes up out of the straight path."""
     from raycrafter.core import fold_mirrors
     from raycrafter.core.scene import build_scene
-    from raycrafter.gui.view_3d import View3DWindow, to_view
+    from raycrafter.gui.view_3d import View3D, to_view
 
     window = MainWindow()
     window.model.state.elements.append(fold_mirrors.make_mirror(300.0))
     window.model.state.image_z = 400.0
     scene = build_scene(window.model.state)
-    view = View3DWindow()
+    view = View3D()
     view.show_scene(scene)
     assert [item.kind for item in scene.objects].count("mirror") == 1
     low, high = scene.bounds()

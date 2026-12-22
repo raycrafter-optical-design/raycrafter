@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -52,7 +52,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the
   left of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
   panel:
-  `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
+  `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`). The bench
+  list or the 3D view can cover the middle and right panes (`docked_views`, #499).
 - Status bar: MW.statusBar() returns the status bar in the central column's footer, beside the full-height toolbar. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). With a light guide: "core image RMS" (its points' on the fast path, the whole core's from `show_settled`), no image height or Airy radius (#331). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
@@ -525,8 +526,21 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`EXAMPLES` orders the checkboxes by expected use and supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
-  dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
-- `bench_viewer`: list of lenses/flds with API indices (Index header's tooltip); the asm or live
+  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
+- `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
+  time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is
+  not in the grid: it lies over the covered widgets (`place_over`: middle pane, `editor_rule`,
+  `bottom_right`, kept sized while hidden by `setRetainSizeWhenHidden`, set after their size
+  policies) and follows them (`fit_area`, event filter); over the middle pane only while the
+  illumination editor is open (`arrange`, called by `MW.show_in_bottom_right`). Switched by
+  View > Bench view (Ctrl+B) / 3D view (checkable) and `DockedViewButtons` (Bench | 3D in the
+  mode buttons' style, after them in the Analysis row; the lit one clicked = plots). Covered
+  panes are not computed (`covers` in `MW.is_in_front`); `MW.show_tab` of a covered plot brings
+  the plots back; on hiding, the middle and right panes are updated. Costs: bench list refreshed
+  on the fast path only while shown (`refresh_bench`), 3D scene on the slow path only while shown
+  (`refresh_3d`); the 3D view (OpenGL) made on first show. Remembered (`SHOWN_KEY`).
+- `bench_viewer`: `BenchViewer`, docked (`docked_views`); its tree keeps Delete/Backspace from
+  `MW`'s delete-under-pointer shortcut (`eventFilter`, ShortcutOverride). List of lenses/flds with API indices (Index header's tooltip); the asm or live
   instrument an element is in (`assembly_text`, #398) in its Details; an element's
   name is edited by double-click (`name_requested` -> `MW.name_element`; blank = usual name);
   sections Elements, Fields, Other (the IP; more may join it); `BenchRowDelegate` draws section bands
@@ -603,7 +617,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: focus guides, f-number and
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
-   rays antialiased, live report, 3D view, plots that mean nothing greyed out
+   rays antialiased, live report, 3D view (if docked and shown), plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, given the selected spot of
    `MW.settled_trace`, the last exact redraw's, so it is not traced again; the reason as the tab's
    tooltip; 4-10 ms), and the plot in front of each pane (`MW.update_pane`, via `MW.plot_updates`; the right

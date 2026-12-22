@@ -36,11 +36,12 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
 - Analyse > Web report opens the report in the web browser, where it stays up to date
   (``raycrafter.gui.report_actions``). Analyse > Tolerance analysis runs one and opens its
   report, saved beside the design file; Saved tolerance reports lists the design's earlier ones
-  (``raycrafter.gui.tolerance_actions``). View > View bench lists the lenses and fields.
+  (``raycrafter.gui.tolerance_actions``).
 - Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
-- View > Show 3D View opens a window showing the bench in 3D (``raycrafter.gui.view_3d``),
-  brought up to date with the slower plots, once nothing is being dragged.
+- View > Bench view lists the lenses and fields; View > 3D view shows the bench in 3D, brought
+  up to date with the slower plots, once nothing is being dragged. Either is shown in place of
+  the middle and right plots (``raycrafter.gui.docked_views``, #499).
 - The Edit menu has Undo and Redo. One action (a whole drag, a typed value) is one step; New,
   Open and Import clear the history.
 - The plots below the side view are in three panes whose tabs follow the analysis mode
@@ -63,7 +64,7 @@ dragged (a lens, a plane or a slider of the field editor):
   of each pane.
 - The f-number needs an extra trace, so during a drag the status bar keeps showing the
   last value, and it is recomputed on release.
-- The 3D view, if open, is redrawn along with the slower plots.
+- The 3D view, if shown, is redrawn along with the slower plots.
 - The side view's rays are drawn without antialiasing while the design is changing, and
   smoothly along with the slower plots.
 """
@@ -167,12 +168,12 @@ from raycrafter.gui.analysis_panels import (
     ThroughFocusPanel,
 )
 from raycrafter.gui.app import fit_to_screen
-from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
 from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
+from raycrafter.gui.docked_views import DockedView, DockedViews
 from raycrafter.gui.element_clipboard import ElementClipboard
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.evaluation_plane_view import (
@@ -236,7 +237,6 @@ from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 if TYPE_CHECKING:
     from raycrafter.gui.agent_link import AgentLink
-    from raycrafter.gui.view_3d import View3DWindow
 
 # macOS adds AutoFill, Start Dictation and Emoji & Symbols to any menu called "Edit", none of
 # which is any use here, and Qt has no setting to stop it. A zero-width space after the name
@@ -293,8 +293,6 @@ class MainWindow(QMainWindow):
         if focus_on_start is None:
             focus_on_start = model is not None  # the default design opens as it was saved
         self.model = model if model is not None else OpticalModel()
-        self.bench_viewer: BenchViewer | None = None  # made on first use, then kept
-        self.view_3d: View3DWindow | None = None  # made on first use, then kept
         # How the next redraw enters the undo history (see record_undo_step).
         self.undo_merge_key: Hashable | None = None
         self.next_redraw_is_undo_step = True
@@ -343,6 +341,7 @@ class MainWindow(QMainWindow):
                 self.model.autofocus(move_source=False)
         self.side_view.rebuild_element_graphics()
         self.recompute_and_redraw()
+        self.docked.restore()  # the bench or 3D view, if one was shown last time
 
         # The start-up bench (after its autofocus) counts as saved: New, Load and Quit ask
         # before throwing away a design that differs from the saved one. It is also where
@@ -557,6 +556,7 @@ class MainWindow(QMainWindow):
                     self.editor_rule = rule
             bottom_row.addWidget(tab_widget, 1, column_index)
             bottom_row.setColumnStretch(column_index, 1)
+        self.docked = DockedViews(self)  # the bench and 3D views (#499)
 
         central = Workspace(self.side_view, self.middle_tabs, self.mode_buttons)
         self.side_view.grid_changed.connect(central.update)
@@ -572,6 +572,9 @@ class MainWindow(QMainWindow):
             self.bottom_right,
         ):
             plot_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        # Shown in place of the middle and right panes (after their size policies are set:
+        # it adds to them).
+        self.docked.place_over([self.middle_tabs, self.editor_rule, self.bottom_right])
         layout.addWidget(self.lessons.bar)  # hidden unless a lesson is being played
         self.focus_notice = FocusNotice(self)  # hidden unless a plane has left a focal point
         layout.addWidget(self.focus_notice)
@@ -588,6 +591,7 @@ class MainWindow(QMainWindow):
         bar_row.setSpacing(14)
         bar_row.addWidget(section_label("Analysis", 18))
         bar_row.addWidget(self.mode_buttons)
+        bar_row.addWidget(self.docked.buttons)  # Bench | 3D (#499)
         rule = QWidget()  # a short, faint divider before the evaluation plane
         rule.setObjectName("columnRule")
         rule.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -734,12 +738,7 @@ class MainWindow(QMainWindow):
         self.clipboard.add_menu_actions(edit_menu)
 
         view_menu = menu_bar.addMenu("View")
-        self.view_bench_action = add_action(
-            view_menu, "View bench", self.open_bench_viewer, shortcut="Ctrl+B"
-        )
-        self.view_bench_action.setToolTip(
-            "List the lenses and fields with the numbers scripts and AI agents use for them"
-        )
+        self.docked.add_menu_actions(view_menu)  # the bench and 3D views (#499)
         self.image_simulation_action = add_action(
             view_menu, "Image simulation...", self.show_image_simulation, shortcut="Ctrl+I"
         )
@@ -764,7 +763,6 @@ class MainWindow(QMainWindow):
             mode_group.addAction(action)
             self.mode_actions[mode] = action
         view_menu.addSeparator()
-        self.view_3d_action = add_action(view_menu, "Show 3D View", self.show_3d_view)
         self.folded.add_menu_action(view_menu)
         self.focus_guides_action = view_menu.addAction("Focus guides")
         self.focus_guides_action.setCheckable(True)
@@ -1264,48 +1262,11 @@ class MainWindow(QMainWindow):
         self.model.set_label(element_index, name)
         self.request_update()
 
-    def open_bench_viewer(self) -> None:
-        """Show the bench viewer (made on first use) and bring it to the front."""
-        if self.bench_viewer is None:
-            self.bench_viewer = BenchViewer(self.model, parent=self)
-            self.bench_viewer.highlight_requested.connect(self.side_view.set_highlight)
-            self.bench_viewer.delete_element_requested.connect(self.delete_element)
-            self.bench_viewer.delete_fields_requested.connect(self.delete_fields)
-            self.bench_viewer.name_requested.connect(self.name_element)
-        self.bench_viewer.show()
-        self.refresh_bench_viewer()  # once shown: a hidden viewer is not kept up to date
-        self.bench_viewer.raise_()
-        self.bench_viewer.activateWindow()
-
-    def refresh_bench_viewer(self) -> None:
-        """Bring the bench viewer up to date, if it is open."""
-        if self.bench_viewer is not None and self.bench_viewer.isVisible():
-            self.bench_viewer.refresh(
-                self.side_view.highlighted_element_index, self.side_view.highlighted_field_index
-            )
-
     def delete_fields(self, field_indices: list[int]) -> None:
         """Remove fields (the bench viewer's Delete); at least one always remains."""
         self.model.remove_fields(field_indices)
         self.field_editor.refresh()
         self.request_update()
-
-    def show_3d_view(self) -> None:
-        """View > Show 3D View: open the 3D window (made on first use) and bring it forward."""
-        if self.view_3d is None:
-            # Imported on first use: loading OpenGL would slow every start-up.
-            from raycrafter.gui.view_3d import View3DWindow
-
-            self.view_3d = View3DWindow(parent=self)
-        self.view_3d.show()
-        self.view_3d.raise_()
-        self.view_3d.activateWindow()
-        self.refresh_3d_view()  # once shown: a hidden view is not kept up to date
-
-    def refresh_3d_view(self) -> None:
-        """Bring the 3D view up to date, if it is open. Not for the fast path (it traces)."""
-        if self.view_3d is not None and self.view_3d.isVisible():
-            self.view_3d.show_scene(self.model.build_scene())
 
     # ------------------------------------------------------------------ undo and redo
 
@@ -1606,7 +1567,7 @@ class MainWindow(QMainWindow):
         self.field_editor.field_list.show_stop_values(fast_trace.stop_values)
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
-        self.refresh_bench_viewer()
+        self.docked.refresh_bench()
         if state.light_guide is None:
             self.spot_panel.show_result(
                 evaluated_trace,
@@ -1804,7 +1765,7 @@ class MainWindow(QMainWindow):
         self.reports.design_settled()
         if self.image_window is not None:
             self.image_window.design_changed()
-        self.refresh_3d_view()
+        self.docked.refresh_3d()
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.side_view.set_glass_hatching(self.glass_readout.refresh())
         self.collection_readout.refresh()
@@ -1908,15 +1869,19 @@ class MainWindow(QMainWindow):
         return self.panes.tabs_holding(panel)
 
     def show_tab(self, panel: QWidget) -> None:
-        """Bring the tab of a plot panel to the front, if the mode shows it."""
+        """Bring the tab of a plot panel to the front, if the mode shows it, with the plots
+        back in place of a docked view that covered it."""
         self.show_present_tabs()  # what was just added has its tab only from now
         self.panes.show_tab(panel)
+        pane = self.tabs_holding(panel)
+        if pane is not None and self.docked.covers(pane):
+            self.docked.show_view(DockedView.PLOTS)
 
     def is_in_front(self, panel: QWidget) -> bool:
         """True if ``panel`` is the tab in front of its pane, and the pane is not covered by a
-        tool's panel (bottom right)."""
+        tool's panel (bottom right) or a docked view (#499)."""
         pane = self.tabs_holding(panel)
-        if pane is None or pane.currentWidget() is not panel:
+        if pane is None or pane.currentWidget() is not panel or self.docked.covers(pane):
             return False
         return pane is not self.right_tabs or self.bottom_right.currentWidget() is pane
 
@@ -2062,6 +2027,7 @@ class MainWindow(QMainWindow):
         if self.bottom_right.currentWidget() is widget:
             return
         self.bottom_right.setCurrentWidget(widget)
+        self.docked.arrange()  # a docked view leaves the right column to the editor
         self._fit_source_editor()
         if widget is self.right_tabs:
             self.update_pane(self.right_tabs)  # it was not kept up to date while hidden

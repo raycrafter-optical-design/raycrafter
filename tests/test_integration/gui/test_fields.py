@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QComboBox, QInputDialog
 
 from raycrafter.core.field_colours import AUTOMATIC, field_colours
 from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.field_editor import COMBO_HEIGHT_PX, SPIN_BOX_HEIGHT_PX
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -101,12 +102,12 @@ def test_fields_are_numbered_from_zero_everywhere(application):
     window.show()
     window.recompute_and_redraw()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
-    window.open_bench_viewer()
+    window.docked.show_view(DockedView.BENCH)
 
     # The field window and the bench viewer name the fields as scripts number them.
     field_list = window.field_editor.field_list
     assert [field_list.item(row).text() for row in range(2)] == ["Field 0", "Field 1"]
-    section = window.bench_viewer.field_section
+    section = window.docked.bench_viewer.field_section
     assert [section.child(row).text(1) for row in range(2)] == ["Field 0", "Field 1"]
 
     # So do the spot diagram's title and the report.

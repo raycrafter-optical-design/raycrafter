@@ -12,6 +12,7 @@ from raycrafter import palette
 from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG, SIZE_RANGE_MM
 from raycrafter.core.plot_geometry import axis_ranges
 from raycrafter.core.state import MirrorShape, PlacedLens, PlacedMirror
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.lens_shapes import MirrorShapeOnPlot, mirror_is_at
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -275,8 +276,8 @@ def test_a_mirror_can_be_named_from_its_menu(application, monkeypatch):
     assert mirror_of(window).name == "Turning mirror"
     window.side_view.set_hovered_element(1)
     assert window.side_view.name_tag.toPlainText() == "Turning mirror: 45°, turns light to +y"
-    window.open_bench_viewer()
-    row = window.bench_viewer.element_section.child(1)
+    window.docked.show_view(DockedView.BENCH)
+    row = window.docked.bench_viewer.element_section.child(1)
     assert row.text(1) == "Turning mirror"
 
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **options: ("  ", True))
@@ -289,8 +290,8 @@ def test_a_mirror_can_be_named_from_its_menu(application, monkeypatch):
 
 def test_the_bench_viewer_lists_a_mirror_with_what_the_drawing_leaves_out(application):
     window = window_with_a_placed_mirror(application)
-    window.open_bench_viewer()
-    row = window.bench_viewer.element_section.child(1)
+    window.docked.show_view(DockedView.BENCH)
+    row = window.docked.bench_viewer.element_section.child(1)
     assert row.text(1) == "Fold mirror"
     assert row.text(3) == "ellipse, Ø25.4 mm minor, 45°, turns light to +y"
     window.model.set_mirror(1, shape="rectangle", width_mm=20.0, length_mm=30.0, turn_deg=0.0)
