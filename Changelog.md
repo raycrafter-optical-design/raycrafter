@@ -6,6 +6,10 @@ Each release also has a release message on
 
 ## Unreleased
 
+**Lens catalogues**
+
+- Remade with Optiland 0.7.0: 18 Thorlabs (AYL) and 8 Edmund acylindrical lenses that 0.6.3 misread, and 99 more designs under "Other" (camera lenses, eyepieces and microscope objectives from lens-designs.com), most listed by patent number for now.
+
 **Results that change**
 
 - An overfilled first scanner is lit to its corners ([#507](https://github.com/raycrafter-optical-design/raycrafter/issues/507)): its spots, power and Airy radius move.

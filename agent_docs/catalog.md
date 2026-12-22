@@ -218,7 +218,9 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
   their spots, on axis and off, with and without the asphere. `l.other` leaves out
   `WRONG_CONIC_PARTS`, found that way, `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs
   that pass only since #216 (#319), `UNDERWATER_PARTS` (an underwater camera lens: object in
-  water its record does not state) and `IMPLAUSIBLE_MODEL_GLASS_PARTS` (dPgF 0.748, 0.06).
+  water its record does not state), `IMPLAUSIBLE_MODEL_GLASS_PARTS` (dPgF 0.748, 0.06),
+  `MISSING_IMMERSION_PARTS` (an immersion objective whose file ends in air) and
+  `UNREADABLE_GLASS_PARTS` (VC78_MOLD's absorption table is out of order, #535).
 - An immersion design's object medium (`SURF 0`) is not part of the lens on the bench: the
   user fills the gap on its front; `c.immersion` warns until then (bench.md). A
   design whose file has a medium there that its record does not state (`stated_immersion`)

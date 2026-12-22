@@ -19,7 +19,7 @@ from raycrafter.core.media import medium_index
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.lenscatalog import other, thorlabs
-from raycrafter.lenscatalog.catalog import read_packaged_catalog
+from raycrafter.lenscatalog.catalog import COMA_CORRECTORS, read_packaged_catalog
 
 sys.path.append(str(Path(__file__).parents[2] / "scripts"))
 from make_catalogs import make_packaged_catalog, merged_catalogs  # noqa: E402
@@ -297,10 +297,12 @@ def test_a_design_whose_surfaces_cross_within_their_apertures_is_not_supported()
 
 def test_every_packaged_design_passes_the_check():
     for design in list(other.load_lenses().values())[::8]:  # a sample: each takes a while
-        assert (
-            unsupported_reason(design.zmx_text, design.focal_length, design.semi_aperture, True)
-            is None
+        # A coma corrector's stop is its telescope's mirror, as ``other.needs_own_stop`` says.
+        needs_own_stop = design.category != COMA_CORRECTORS
+        reason = unsupported_reason(
+            design.zmx_text, design.focal_length, design.semi_aperture, True, needs_own_stop
         )
+        assert reason is None, design.part_number
 
 
 def test_a_design_with_no_stop_that_is_a_part_is_not_supported():

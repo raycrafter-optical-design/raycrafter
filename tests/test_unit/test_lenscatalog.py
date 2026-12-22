@@ -62,12 +62,12 @@ def edmund():
 
 
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
-    assert len(lenses) == 3879  # 713 of them cylindrical (#365)
+    assert len(lenses) == 3897  # with the 18 AYL acylinders (2026-12-22)
     assert not any(part.endswith("-Z") for part in lenses)
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):
-    assert len(edmund) == 6269  # 550 of them cylindrical (#365; 5 left out, #475 review)
+    assert len(edmund) == 6277  # 558 of them cylindrical (#365; 5 left out, #475 review)
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
@@ -78,8 +78,10 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
 
     # 74 from lens-designs.com, 9 patent objectives (#318); 197 of model glasses and 4 whose
     # glasses are judged by their GCAT, not Optiland's reading (#144); 10 patent and 7 generic eyepieces (#386);
-    # a coma corrector (#397)
-    assert len(designs) == 302
+    # a coma corrector (#397); 99 more from lens-designs.com since Optiland 0.7.0 (2026-12-22)
+    assert len(designs) == 401
+    left_out = other.UNREADABLE_GLASS_PARTS | other.MISSING_IMMERSION_PARTS
+    assert not left_out & designs.keys()
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -90,12 +92,14 @@ def test_designs_have_short_names_and_types():
     designs = other.load_lenses()
     names = [design.list_name for design in designs.values()]
     assert len(set(names)) == len(names)
-    # The model glass designs (#144) lens-vault has not yet named are listed by part number.
+    # The designs lens-vault has not yet named (#359) are listed by part number or patent number.
     named = [
-        design.list_name for design in designs.values() if design.short_name != design.part_number
+        design.list_name
+        for design in designs.values()
+        if design.short_name != design.part_number and not design.short_name.startswith("US ")
     ]
-    # with 4 designs offered since #144, 2 left out; 17 eyepieces (#386); a coma corrector (#397)
-    assert len(named) == 110
+    # 17 of them eyepieces (#386) and one a coma corrector (#397)
+    assert len(named) == 79
     assert max(len(name) for name in named) <= 28  # "Ross-type coma corrector f/4"
     assert not any(name.startswith(("#", "Note")) for name in named)
     nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
