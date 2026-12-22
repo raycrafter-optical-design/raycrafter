@@ -283,18 +283,17 @@ def test_a_glass_the_bench_would_read_as_another_is_refused(tmp_path):
 
 
 def test_optiland_still_needs_the_glass_lookup_workaround():
-    """Optiland's ``Material(name)`` gives SF3 the glass LASF35 and B270 a four-digit table
-    (optiland_fix.md, "A glass name is taken for the nearest name"). When this fails, the
-    entry can go."""
+    """Optiland's ``Material(name)`` gives SF3 the glass LASF35 (optiland_fix.md, "A glass name
+    is taken for the nearest name"; its B270 is Schott's formula from 0.7.0). When this fails,
+    the entry can go."""
     import warnings
 
     from optiland.materials import Material
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        sf3, b270 = Material("SF3"), Material("B270")
+        sf3 = Material("SF3")
     assert index(sf3, 0.5875618) > 2.0  # LASF35's, not SF3's 1.74
-    assert abs(index(b270, 0.5876) - index(glass("B270"), 0.5876)) > 5e-5
 
 
 def test_a_catalogue_glass_keeps_the_nd_and_vd_it_was_exported_with(tmp_path):
