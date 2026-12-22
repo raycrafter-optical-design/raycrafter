@@ -132,7 +132,7 @@ from raycrafter.core.zmx_import_apertures import (
 from raycrafter.core.zmx_import_catalogue import (
     match_catalogue,
     material_name,
-    name_off_axis_parabola,
+    name_catalogue_mirror,
     read_catalogues,
 )
 from raycrafter.core.zmx_import_fields import (
@@ -868,7 +868,8 @@ def _lenses_from_surfaces(
             numbers = (surface_number, file_number)
             off_axis = curved_mirror_numbers[surface_number].off_axis
             if off_axis is not None:
-                name_off_axis_parabola(off_axis, catalog)
+                if off_axis.has_aperture:
+                    name_catalogue_mirror(off_axis.mirror, off_axis.comments, catalog)
             else:
                 take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
                 extras = surface_extras[surface_number]
@@ -885,6 +886,11 @@ def _lenses_from_surfaces(
                 off_axis,
                 mirror_medium,
             )
+            if off_axis is None and mirror_aperture is not None:
+                # Some vendor files name the part on the surface in front, as for a parabola.
+                in_front = surface_extras[surface_number - 1].comment
+                comments = [extras.comment, in_front]
+                name_catalogue_mirror(grouping.curved_mirrors[-1], comments, catalog)
         elif getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")

@@ -53,7 +53,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
     ScannerPart,
 )
-from raycrafter.lenscatalog import off_axis_parabolas, whitebox
+from raycrafter.lenscatalog import mirrors, whitebox
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
@@ -188,7 +188,7 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "off_axis_deg": 0.0,  # an off-axis parabola (#376)
     "collimates": False,  # (#376)
     "outline_mm": None,  # the corners of a polygon face: null, or a list of [u, v] (#451)
-    "oap_part": None,  # the catalogue off-axis parabola: null, or {vendor, part_number} (#481)
+    "oap_part": None,  # the catalogue mirror: null, or {vendor, part_number} (#481, #534)
 }
 OAP_PART_KEYS = ["vendor", "part_number"]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
@@ -630,10 +630,10 @@ def _oap_part_from_dict(part_data: object, where: str) -> OapPart | None:
         read_text(part_data["part_number"], f"{where} oap_part part_number"),
     )
     try:
-        off_axis_parabolas.find(part.part_number, part.vendor)
+        mirrors.find_mirror(part.part_number, part.vendor)
     except KeyError as error:
         raise ValueError(
-            f"the off-axis parabola {part.vendor} {part.part_number} is not in the catalogue"
+            f"the mirror {part.vendor} {part.part_number} is not in the catalogue"
         ) from error
     return part
 

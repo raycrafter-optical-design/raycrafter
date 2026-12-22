@@ -53,7 +53,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
   format 35, #27, so older files load with null). A `fold_mirror` element has `radius_mm` (null = flat; a
   curved mirror, #373), `conic` and `offset_mm` (a face off centre, #369) and `outline_mm` (null, or a list of [u, v]: a polygon face, #451),
-  in `ADDED_FOLD_MIRROR_KEYS` (older files: flat, centred, no outline), `oap_part` (null, or {vendor, part_number} of a catalogue off-axis parabola, #481: a part not in the catalogue is refused; kept in user parts too) and `scan`
+  in `ADDED_FOLD_MIRROR_KEYS` (older files: flat, centred, no outline), `oap_part` (null, or {vendor, part_number} of a catalogue mirror, off axis #481 or on #534: a part not in the catalogue is refused; kept in user parts too) and `scan`
   (null, or `MIRROR_SCAN_KEYS`, #375; `part` {maker, part_number, mirror_index} is in `ADDED_MIRROR_SCAN_KEYS` (#451): older files have null = a plain scanner; a part not in the catalogue is refused). Fields have `scan_angles_deg` (a list, one per scanning mirror in
   path order; `ADDED_FIELD_KEYS`), the design `scan_pattern` and `fast_scanner` (`ADDED_DESIGN_KEYS`; the fast scanner's element index or null = automatic); `instruments` (#377, `ADDED_DESIGN_KEYS`: []; a list of
   {assembly, kind, inputs}, `c.instruments.instruments_from_file` checks them (with `_checked_recipe`, as for a user part's recipe); an input marked `InputSpec.may_be_absent` (added later, e.g. the Newtonian's `coma_corrector`, #411) may be missing and takes its default, any other missing one is refused; an entry of a kind in `instruments.RETIRED_KINDS` (#453) is skipped with a note (`retired_note`): its assembly stays a plain one; the elements are kept, not rebuilt); `_read_scanners`
@@ -95,9 +95,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.). Coated variants share a
   prescription: the part a surface's COMM names is tried first (#508; `zmx_export.name_parts` writes
   the part number on a vendor lens's front surface, as vendors' files do), else the first match.
-  `name_off_axis_parabola` (#497): an OAP is tagged `oap_part` only if the comment of its surface or
-  of the one in front names a part of its shape; written as "label - part number"
-  (`zmx_fold_export.off_axis_comment`).
+  `name_catalogue_mirror` (#497, #534): a curved mirror, off axis or on, is tagged `oap_part` only if
+  the comment of its surface or of the one in front names a part of its shape and size; written as
+  "label - part number" (`zmx_fold_export.part_comment`).
 - `c.zmx_import_surfaces`: what RC reads from the text itself (COMM, which OL drops; SQAP and DIAM
   with the fixed flag and decentre, which OL 0.7.0 reads but RC needs more of; see `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on

@@ -385,6 +385,6 @@ W: Zemax solves again when it opens the file, so the stored number can differ fr
 D: `materials.check_medium` takes any glass RC has data for, in a gap, up to the image or round the object. Glass up to the image behind a curved surface with no lens of its own: a thin lens of that glass holds the curve, its flat back face in the same glass as the medium. The medium drop-down shows such a glass as one extra row.
 W: replaces the flat back face at the image (#178), with which nothing could focus in the glass. An aperture can hold a flat wall but not a curve; the flat back bends no ray.
 
-### 261222 An imported OAP is tagged as a catalogue part only if the file names it (#497)
-D: `zmx_import_catalogue.name_off_axis_parabola`: a comment must name the part, and its focal length, angle and size must be the file's.
+### 261222 An imported curved mirror is tagged as a catalogue part only if the file names it (#497, #534)
+D: `zmx_import_catalogue.name_catalogue_mirror`: a comment must name the part, and its focal length, conic, angle and size must be the file's.
 W: vendors sell one shape in several coatings, not all in the catalogue, so shape alone would guess.

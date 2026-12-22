@@ -181,7 +181,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
   light turns, free angle, or a curved mirror's R (+ concave) and K, or a catalogue off-axis parabola's (#481: no
   OAP face is offered; its part number shows in `outline_label`, in the drop-down's slot, its RFL and theta as
-  labels, the diameter box disabled not hidden, and the turn and a "Flip orientation" button, which swaps the side of the true focus (`collimates`, #495), stay editable); the slot keeps its width, so
+  labels, the diameter box disabled not hidden, and the turn and a "Flip orientation" button, which swaps the side of the true focus (`collimates`, #495), stay editable; an on-axis catalogue mirror, #534: its part number there too, diameter, R and K disabled); the slot keeps its width, so
   the face changes nothing else's place), then, for a flat mirror, the "Scan +-" check box (makes it
   scan, #375) with the range, and the number of "Angles" (`scan_settings.QuickScanBoxes(with_scans_box=True)`;
   the boxes are greyed out while it stands still). The page is at the 1150 px limit (`test_window`'s narrow-bar
@@ -556,7 +556,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   both greyed with scanners. "Fill [n] % of the stop"
   (`fill_fraction_row`, `fill_fraction_box`, #204) shows while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live above the tree in the left CatalogueDrawer:
-  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects (an off-axis parabola, #481, is a row of its own category "Off-axis parabolas"; `ToolActions.on_catalogue_lens_chosen` places it as a mirror through `OM.make_catalogue_part`; replacing a lens hides them, `LensFilter.lenses_only`). Placement clears the choice but keeps the drawer open. A complete
+  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects (a mirror is a row too, in the categories "Mirrors", #534, and "Off-axis parabolas", #481; `ToolActions.on_catalogue_lens_chosen` places it as a mirror through `OM.make_catalogue_part`; replacing a lens hides mirrors, `LensFilter.lenses_only`). Placement clears the choice but keeps the drawer open. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what
   its source states (`stated_values_line`: NA, WD; `immersion_line`), its `provenance_line` (catalog.md) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,

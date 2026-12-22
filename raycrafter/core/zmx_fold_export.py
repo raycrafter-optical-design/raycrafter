@@ -235,7 +235,7 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
                 mirrors_passed,
                 after_mm,
                 _written_stop(state, mirror) if is_stop else None,
-                off_axis_comment(mirror),
+                part_comment(mirror),
                 MIRROR_GLASS_LINE,
                 medium_lines(surfaces[position - 1].lines),
             )
@@ -534,14 +534,15 @@ def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[s
 def _as_curved_mirror(block: list[str], mirror: PlacedMirror) -> list[str]:
     """A curved mirror's surface as Optiland wrote it (curvature and conic as the light meets
     it, aperture, stop), made Zemax's mirror: the glass ``MIRROR`` after its thickness (and not
-    the medium it is in, nor that medium's marks), and its label as the comment."""
+    the medium it is in, nor that medium's marks), and its label and part number as the comment
+    (``part_comment``)."""
     block = [line for line in block if line.split()[:1] not in (["GLAS"], ["COMM"])]
     position = next(
         (number + 1 for number, line in enumerate(block) if line.split()[:1] == ["DISZ"]),
         len(block),
     )
     block = [*block[:position], MIRROR_GLASS_LINE, *block[position:]]
-    comment = ascii_comment(mirror.label)
+    comment = part_comment(mirror)
     if comment:
         block = [block[0], f"  COMM {comment}", *block[1:]]
     return block
@@ -576,9 +577,9 @@ def _mirror_block(mirror: PlacedMirror, axis: str) -> list[str]:
     ]
 
 
-def off_axis_comment(mirror: PlacedMirror) -> str:
-    """An off-axis parabola's comment: its label and, for a catalogue part, its part number
-    ("collimator - MPD129-P01"), which ``zmx_import_catalogue.name_off_axis_parabola`` reads."""
+def part_comment(mirror: PlacedMirror) -> str:
+    """A curved mirror's comment: its label and, for a catalogue part, its part number
+    ("collimator - MPD129-P01"), which ``zmx_import_catalogue.name_catalogue_mirror`` reads."""
     part_number = "" if mirror.oap_part is None else mirror.oap_part.part_number
     parts = (ascii_comment(mirror.label), ascii_comment(part_number))
     return LABEL_AND_PART.join(part for part in parts if part)
