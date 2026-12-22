@@ -49,14 +49,33 @@ asphere (``_curved_mirror_terms``). Unfolding changes no other surface's terms, 
 unchanged when n, the slopes and the curvature all change sign. An off-axis parabola is not
 symmetric about the path's axis and is refused.
 
-Optiland's ideal (paraxial) lens is not given Seidel terms of its own, and a black box has no
-surfaces to give terms, so a design with either (or an off-axis parabola) in front of the
-evaluation plane (or with no plane, where every lens is in front) is refused. A paraxial lens
-with aberrations (#323) is not: its row is the terms dialled on it, as the design's paraxial
-rays meet it (``aberrated_lens.seidel_terms_mm``), so the stop shift mixes them as it would a real
-surface's; the field is that of the light arriving, so the object distance does not.
-Behind the plane they are not in the rows kept, and are allowed (#276). A collimated output (an
-afocal design) has no image to measure the transverse terms in, so it is refused too.
+An ideal (paraxial) lens has a row of its own (#232), named after it, with S1 to S5 all 0
+(``_put_ideal_lens_terms``). Optiland traces it (as Zemax's Paraxial surface) as a ray map that
+keeps a ray's height and changes its optical slope tangent linearly, n' tan u' = n tan u - y / f,
+and the free space between surfaces is linear in heights and tangents too. A ray from any object
+point, at any conjugate, therefore leaves the lens heading for one image point, with an image
+height in proportion to the object's: no spherical aberration, coma, astigmatism, field curvature
+or distortion, wherever the stop is. Its third-order terms are those that reproduce this trace:
+0, so the sums are those of the real surfaces, mixed by the stop shift through the ideal lens's
+paraxial rays. (Welford's thin-lens terms, "Aberrations of Optical Systems", ch. 7, are those of
+a real lens of spherical faces, which no shape makes perfect: its Petzval term is H^2 phi / n
+whatever its shape, so they would not describe this lens.) Optiland's own row for it would
+treat it as a flat refracting surface, with a stray distortion term. Its colour is that of
+the media on either side: with indices n and n' (in a medium, n' tan u' = n tan u - y / f
+changes with the wavelength, so the focus moves), CL = h (dn' u' - dn u) and
+CT = h (dn' ubar' - dn ubar), with dn the index at the shortest wavelength less that at the
+longest. These are -h n' du' and -h n' dubar', the change of each ray's slope leaving the lens
+between the wavelengths, which is the form Welford's refracting-surface terms take. In air they
+are 0.
+
+A black box has no surfaces to give terms, so a design with one (or an off-axis parabola) in
+front of the evaluation plane (or with no plane, where every lens is in front) is refused. A
+paraxial lens with aberrations (#323) adds to its ideal lens's row the terms dialled on it, as
+the design's paraxial rays meet it (``aberrated_lens.seidel_terms_mm``), so the stop shift mixes
+them as it would a real surface's; the field is that of the light arriving, so the object
+distance does not. Behind the plane they are not in the rows kept, and are allowed (#276). A
+collimated output (an afocal design) has no image to measure the transverse terms in, so it is
+refused too.
 
 It has no Qt code.
 """
@@ -107,7 +126,6 @@ TERM_TITLES = {
     "CL": "axial colour",
     "CT": "lateral colour",
 }
-IDEAL_LENS_REASON = "Seidel coefficients need real surfaces: this design has an ideal lens"
 BLACK_BOX_REASON = "Seidel coefficients need real surfaces: this design has a black box"
 OBJECTIVE_REASON = (
     "Seidel coefficients need real surfaces: this design has a datasheet objective (#355)"
@@ -239,6 +257,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     terms = np.column_stack(columns)
     terms[:, [0, 1, 2, 4]] += _asphere_terms(optic)
     _put_curved_mirror_terms(terms, optic, state)
+    _put_ideal_lens_terms(terms, optic, state, result.colour_wavelengths_nm)
     result.lens_notes, result.lens_brief_notes = _put_aberrated_lens_terms(terms, optic, state)
     # Optiland's marginal ray is positive at the stop. Welford's (and Zemax's) is positive at
     # the entrance pupil: they differ in sign where the stop is an inverted image of it (a stop
@@ -490,15 +509,69 @@ def _put_curved_mirror_terms(terms: np.ndarray, optic, state: OpticalState) -> N
         )
 
 
+def ideal_lens_colour_terms(
+    marginal: tuple[float, float, float],
+    chief: tuple[float, float, float],
+    index_change: tuple[float, float],
+) -> tuple[float, float]:
+    """The axial and lateral colour (CL, CT, mm, Welford's sign) of an ideal lens (#232).
+
+    ``marginal`` and ``chief`` are each ray's (height, slope arriving, slope leaving) at the
+    lens, at the primary wavelength; ``index_change`` is (dn, dn'): the index of the medium in
+    front of and behind the lens at the shortest wavelength less that at the longest.
+
+    The lens bends a ray as n' u' = n u - y / f, so between the wavelengths a ray arriving with
+    the same slope leaves with its slope changed by n' du' = dn u - dn' u'. A surface's colour
+    terms are -h n' du' (marginal ray) and -h n' dubar' (chief ray): for a refracting surface,
+    where n' i' = n i, that is Welford's h n i (dn'/n' - dn/n) and its chief-ray twin. So
+    CL = h (dn' u' - dn u) and CT = h (dn' ubar' - dn ubar): 0 in air.
+    """
+    height, slope, slope_after = marginal
+    _chief_height, chief_slope, chief_slope_after = chief
+    index_step, index_step_after = index_change
+    axial = height * (index_step_after * slope_after - index_step * slope)
+    lateral = height * (index_step_after * chief_slope_after - index_step * chief_slope)
+    return axial + 0.0, lateral + 0.0  # + 0.0: no "-0" in the tables
+
+
+def _put_ideal_lens_terms(
+    terms: np.ndarray, optic, state: OpticalState, colour_wavelengths_nm: tuple[float, float]
+) -> None:
+    """Make the row of each ideal (paraxial) lens its own terms (#232): S1 to S5 are 0, as it
+    images every plane perfectly in the trace (module docstring), and the colour is that of the
+    media on either side (``ideal_lens_colour_terms``). Optiland's row would treat it as a flat
+    refracting surface (a stray distortion term, and the interface's terms in a medium)."""
+    if not any(lens.is_ideal_thin_lens for lens in state.lenses):
+        return
+    marginal_heights, marginal_slopes = (
+        np.asarray(each, dtype=float).ravel() for each in optic.paraxial.marginal_ray()
+    )
+    chief_heights, chief_slopes = (
+        np.asarray(each, dtype=float).ravel() for each in optic.paraxial.chief_ray()
+    )
+    shortest_um, longest_um = (wavelength_nm * 1e-3 for wavelength_nm in colour_wavelengths_nm)
+    index_steps = (
+        np.abs(np.asarray(optic.surfaces.n(shortest_um), dtype=float)).ravel()
+        - np.abs(np.asarray(optic.surfaces.n(longest_um), dtype=float)).ravel()
+    )
+    for element_index, element in enumerate(state.elements):
+        if not (isinstance(element, PlacedLens) and element.is_ideal_thin_lens):
+            continue
+        surface = state.surface_range(element_index)[0]  # its one surface; the object is 0
+        terms[surface - 1, :] = 0.0
+        terms[surface - 1, 5:] = ideal_lens_colour_terms(
+            (marginal_heights[surface], marginal_slopes[surface - 1], marginal_slopes[surface]),
+            (chief_heights[surface], chief_slopes[surface - 1], chief_slopes[surface]),
+            (index_steps[surface - 1], index_steps[surface]),
+        )
+
+
 def _put_aberrated_lens_terms(
     terms: np.ndarray, optic, state: OpticalState
 ) -> tuple[dict[int, tuple[str, str]], dict[int, str]]:
-    """Make the row of each paraxial lens with aberrations (#323) its dialled terms, as the
-    design's paraxial rays meet it (``aberrated_lens.seidel_terms_mm``), with no colour.
-
-    Optiland would give the thin lens itself a distortion term (from the change of the chief
-    ray's slope, as for a refracting surface), but the thin lens images every plane perfectly in
-    the trace, so its own terms are 0 and only the dialled ones count.
+    """Add to the row of each paraxial lens with aberrations (#323) its dialled terms, as the
+    design's paraxial rays meet it (``aberrated_lens.seidel_terms_mm``). The row is already its
+    ideal lens's (``_put_ideal_lens_terms``): S1 to S5 are 0, so only the dialled ones count.
 
     Returns each lens's note on how its terms are read, at length and in a few words
     (``SeidelResult.lens_notes``, ``lens_brief_notes``).
@@ -518,8 +591,7 @@ def _put_aberrated_lens_terms(
         surface = state.surface_range(index)[0]  # its one surface; the object is surface 0
         marginal = (marginal_heights[surface], marginal_slopes[surface - 1])
         chief = (chief_heights[surface], chief_slopes[surface - 1])
-        terms[surface - 1, :] = 0.0
-        terms[surface - 1, :5] = seidel_terms_mm(
+        terms[surface - 1, :5] += seidel_terms_mm(
             element.aberrations, element.semi_aperture, marginal, chief
         )
         has_terms = any(element.aberrations.coefficients_um())
@@ -559,8 +631,8 @@ def surfaces_in_front(state: OpticalState, cut: OpticalState | None) -> list[boo
 
 def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) -> str:
     """Why the design has no Seidel coefficients ("" if it has). Only the lenses in front of
-    the evaluation plane (in ``cut``) must be real: an ideal lens, a datasheet objective or a black box behind it does
-    not matter to the rows kept (#276)."""
+    the evaluation plane (in ``cut``) must have terms: a datasheet objective or a black box
+    behind it does not matter to the rows kept (#276)."""
     if not state.focusing_elements:
         return NO_LENS_REASON
     # The field is the angle in front of the lenses; a scanner's is that only in front (#375).
@@ -570,9 +642,6 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
     in_front = [lens for lens in state.lenses if kept is None or id(lens) in kept]
     if any(lens.is_objective for lens in in_front):
         return OBJECTIVE_REASON
-    # A paraxial lens with aberrations has its dialled terms (#323); a plain one is refused (#232)
-    if any(lens.is_paraxial and lens.aberrations is None for lens in in_front):
-        return IDEAL_LENS_REASON
     if any(lens.is_black_box for lens in in_front):
         return BLACK_BOX_REASON
     if any(

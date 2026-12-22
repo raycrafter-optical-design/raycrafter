@@ -23,7 +23,7 @@ from raycrafter.core.aberrated_lens import (
 from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.seidel import IDEAL_LENS_REASON, _paraxial_system, compute_seidel
+from raycrafter.core.seidel import _paraxial_system, compute_seidel
 from raycrafter.core.state import LensAberrations, LightGuide, ObjectPoint, state_to_dict
 from raycrafter.report.report_header import ideal_lenses_only
 
@@ -146,9 +146,9 @@ def test_with_every_term_zero_it_is_the_plain_paraxial_lens():
             assert np.array_equal(getattr(ours, name), getattr(theirs, name))
     assert zero.state.elements[0].part_number == "Aberrated f=+100 mm"
     assert plain.state.elements[0].part_number == "Paraxial f=+100 mm"
-    # Its Seidel row is zero, where a plain ideal lens is still refused (#232).
+    # Its Seidel row is zero, as a plain ideal lens's is (#232).
     assert compute_seidel(zero.state).sums == pytest.approx(np.zeros(7), abs=1e-15)
-    assert compute_seidel(plain.state).unavailable_reason == IDEAL_LENS_REASON
+    assert compute_seidel(plain.state).terms == pytest.approx(np.zeros((1, 7)), abs=1e-15)
 
 
 def test_positive_w040_focuses_the_rim_short_as_a_simple_positive_lens_does():

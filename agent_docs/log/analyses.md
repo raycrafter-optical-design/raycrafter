@@ -625,3 +625,20 @@ emitters' rays, not the phantom's light. The card has a fixed size, rings 5 to 2
 W: Rob: a card is as useful for a spot pattern, or a beam going through focus, as for an afocal
 relay; an afocal-only tab would vanish under the user when a lens moved. Diffraction at every
 plane needs a wave calculation too slow for a drag; the PSF tab shows the focus.
+
+### 261222 Seidel: an ideal lens's own terms are 0, its colour that of the media (#232)
+D: an ideal (paraxial) lens is no longer refused: its row has S1-S5 = 0 at every conjugate and
+stop position, and CL = h (dn' u' - dn u), CT = h (dn' ubar' - dn ubar) from the media on
+either side (0 in air). The sums are then the real surfaces', mixed by the stop shift through
+the ideal lens's paraxial rays.
+W: the terms are those that reproduce our own trace. OL (as Zemax's Paraxial surface) bends a
+ray as n' tan u' = n tan u - y/f, linear in heights and tangents as free space is, so every
+object point at any conjugate goes to one image point at a height in proportion: no third-order
+term of any kind. Checked against the traced fans (W040, W131, W220, W222 within 4 %, the rest
+5th order), the traced chief ray's distortion (1 %) and the paraxial focus shift in water
+(`test_seidel_ideal_lens`). Rejected: Welford's thin-lens terms (ch. 7, the issue's first idea),
+which describe a real lens of spherical faces (Petzval H^2 phi / n whatever its shape) and would
+disagree with the trace; and OL's own row, a flat refracting surface's, with a stray
+0.5 (ubar'^2 - ubar^2) distortion (50x the true S5 behind a singlet). Zemax's help lists the
+Paraxial surface among those its Seidel window does not describe, so what Zemax shows for it is
+for the #232 part 3 check to find out.

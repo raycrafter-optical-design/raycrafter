@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 
 from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
-from raycrafter.core import OpticalModel, examples
+from raycrafter.core import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
-from raycrafter.core.seidel import BLACK_BOX_REASON, IDEAL_LENS_REASON, compute_seidel
+from raycrafter.core.seidel import BLACK_BOX_REASON, compute_seidel
 from raycrafter.core.wavefront_map import compute_opd_fan
 
 FRONT_RADIUS_MM = 51.51  # LA1509-A: plano-convex, f = 100 mm, convex side first
@@ -70,12 +70,6 @@ def test_spherical_term_is_the_traced_wavefront_at_paraxial_focus():
     rim_opd = compute_opd_fan(model.state).tangential_waves[0, 0]
     assert w040 > 0.0  # undercorrected, as a simple positive lens is
     assert rim_opd == pytest.approx(-w040, rel=0.01)
-
-
-def test_a_design_with_an_ideal_lens_is_refused():
-    result = compute_seidel(examples.basic_microscope())
-    assert result.unavailable_reason == IDEAL_LENS_REASON
-    assert result.terms.size == 0
 
 
 # ------------------------------------------------------- the evaluation plane (#249)
@@ -148,7 +142,9 @@ def test_an_ideal_lens_behind_the_plane_does_not_matter_to_the_rows_in_front():
     model = two_singlets()
     first_back = model.state.lenses[0].back_z
     model.insert_element(model.make_paraxial_lens(80.0, model.state.lenses[1].back_z + 30.0, 25.4))
-    assert compute_seidel(model.state).unavailable_reason == IDEAL_LENS_REASON
+    whole = compute_seidel(model.state)
+    assert whole.surface_labels[-1] == "Paraxial f=+80 mm"
+    assert whole.terms[-1] == pytest.approx(np.zeros(7), abs=1e-15)
     model.set_evaluation_plane(first_back + 20.0)
     at_plane = compute_seidel(model.evaluated_state())
     assert at_plane.unavailable_reason == ""
@@ -360,16 +356,17 @@ def test_bench_seidel_gives_each_surface_and_the_sums_in_mm_and_waves():
     assert as_dict["note"] == "" and json.dumps(as_dict)
 
 
-def test_seidel_getter_refuses_a_plain_paraxial_lens_as_the_plot_does():
+def test_seidel_getter_and_tool_give_a_plain_paraxial_lens_its_row_of_zeros():
     from raycrafter import Bench
 
     bench = Bench()
     bench.replace_lens(0, paraxial_focal_length_mm=100)
     result = bench.seidel()
-    assert result.unavailable_reason == IDEAL_LENS_REASON and result.terms.shape == (0, 7)
+    assert result.unavailable_reason == "" and result.terms == pytest.approx(np.zeros((1, 7)))
     tools = DesignTools(OpticalModel())
     tools.replace_lens(0, paraxial_focal_length_mm=100.0)
-    assert tools.get_seidel()["note"] == IDEAL_LENS_REASON
+    reply = tools.get_seidel()
+    assert reply["note"] == "" and reply["surfaces"][0]["surface"] == "Paraxial f=+100 mm"
 
 
 def test_get_seidel_tool_matches_the_bench_and_is_offered_to_agents():
