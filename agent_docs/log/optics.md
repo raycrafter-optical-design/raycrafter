@@ -149,6 +149,9 @@ to 1e-14 (#220).
 ### 261203 Glasses are Zemax's, by exact name (#216, #213)
 D: a glass name means the glass of that exact name in Zemax's catalogues (GCAT order); no nearest-name guess; unknown names refuse the import, naming the glass and surface. Data = Zemax's AGF formula and coefficients (shipped where Optiland lacks or differs). Rob's issue text.
 W: Optiland's database matched Zemax to 1e-9 for most glasses, so only B270, K50, BASF2, LASFN8 were off in the evaluation designs; BK7 old names and SF3 were silently other glasses. Rejected: per-design numbers; shipping every catalogue (versions of a maker's catalogue differ, so only names Optiland lacks, and B270 where Zemax's index is known).
+N: (261222, #221) Zemax's own indices of the 52 glasses in the evaluation runs equal RaCr's to 2e-16. Every glass taken
+from Optiland was compared with Zemax's AGF files: six differed (K-GIR79 by 0.0035) and are now shipped. Not
+compared: LZOS (Zemax names them LZ_*, another formula) and NSG (no AGF).
 
 ### 261203 A finite object's rays go to the entrance pupil, as Zemax's do (#220)
 D: `launch_from_point`: pupil point (px, py) is the ray from the object point to (px R, py R) on the first lens's front plane, R = d tan(asin(NA/n)). Before: direction cosines (NA px, NA py) about the chief ray (even in sin(theta), a round cone). NA still means sin(theta) of the on-axis marginal ray (n times it), as in Zemax's Object Space NA. Rob's choice (1) of #220.

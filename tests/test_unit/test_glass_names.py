@@ -373,3 +373,25 @@ def test_vendor_file_that_omits_a_glass_catalogue_exports_it_too(tmp_path):
         if s.material_after != "air"
     ]
     assert glasses(again) == glasses(bench)
+
+
+@pytest.mark.parametrize(
+    ("catalogue", "name", "index_d", "abbe_number"),
+    [  # n_d and V_d as Zemax's catalogue files state them, beside the coefficients
+        ("SUMITA", "K-GIR79", 1.8592, 33.0),  # Optiland's coefficients give 1.85588
+        ("SUMITA", "K-SFLDn3", 1.8467, 23.8),
+        ("OHARA", "L-LAH85", 1.854, 40.38),
+        ("CDGM", "H-LAK67", 1.67, 51.74),
+        ("CDGM", "H-ZLAF56B", 1.8061, 33.27),
+        ("CDGM", "F4GTI", 1.62005, 36.43),
+    ],
+)
+def test_glasses_optiland_has_with_other_data_are_zemaxs(catalogue, name, index_d, abbe_number):
+    """#221: these six of Optiland's glasses are not Zemax's."""
+    entry = glass_catalogues.find_glass(name)
+    assert entry.catalogue == catalogue and entry.record is not None
+    n_f, n_d, n_c = np.ravel(
+        glass_catalogues.material_of(entry).n(np.array([0.4861327, 0.5875618, 0.6562725]))
+    )
+    assert n_d == pytest.approx(index_d, abs=5e-6)
+    assert (n_d - 1.0) / (n_f - n_c) == pytest.approx(abbe_number, abs=0.04)
