@@ -4,7 +4,7 @@
 `c.analysis` `c.spots` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
-`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map` `c.zernike`
+`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
@@ -13,7 +13,7 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
@@ -394,7 +394,11 @@ choose, as Zemax's plot, else -1 to 1) and
   `compute_psf`, the sweep, `compute_wavefront_map` call it) traces the field again at the polar Gauss-Legendre
   points of `c.pupil_quadrature` (12 rings in r^2 x 36 spokes = 432 rays, one trace for all the sweep's fields, the
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
-  not for a cut pupil (edge rays instead) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
+  not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
+- `c.cut_pupil_quadrature` (#298): `with_cut_quadrature` gives a CUT pupil's wave its own points (`lit_nodes`: 144 spokes
+  from the middle of the light, the edge found along each, 12 Gauss-Legendre points per lit stretch) in the same
+  `PupilWave.quadrature`, so a sliver cut moves the RMS by a sliver. Used by the sweep and the wavefront autofocus
+  (about 13 ms a cut field); `compute_psf` and the map use the edge rays; the tolerancing keeps the grid.
 
 - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
   OPD from the chief ray, nothing removed from the map, as Zemax; P-V, RMS about the mean (piston removed),
@@ -703,14 +707,14 @@ add `airy_radius_name`.
   not at all, and where the wavefront is steepest that moved the RMS 0.6 to 1.6 % at 65 rays across,
   unsteadily with the grid; refining 65 -> 1025 needed 16x the rays). A new consumer of `rms_waves` or
   the map gets it through `PupilWave.nodes`; it is traced only on request (`edge_rays`), 0.15 to 0.2 s a
-  cut field, so not in sweeps or Monte Carlo. Not applied where the wavefront jumps from ray to ray
+  cut field, so not in sweeps (`with_cut_quadrature` there, #298) or Monte Carlo. Not applied where the wavefront jumps from ray to ray
   (`is_smooth_between_rays`: twinkle_collection), where a linear wavefront between rays is wrong.
 - RMS wavefront over an uncut pupil is integrated at polar Gauss-Legendre points, never summed over the PSF's
   grid (#271): the grid's RMS was 1.0 to 1.5 % short at 33 across, 0.15 % at 129, 0.02 % at 513 (the rim's staircase and
   trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-5 (1e-8 on the default bench) and with Zemax's operand. A new consumer of the
   RMS gets it through `PupilWave.nodes` / `rms_waves` after `with_quadrature` (on a collimated output, after
   `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times). Every wavefront best focus uses the same nodes (#275): `PupilWave.focus_parabola` (variance against the plane's shift, from `nodes`) is the one place; `best_focus_offset_mm`
-  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it, so a cut or jumpy pupil keeps the grid there too. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
+  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it; the autofocus adds `with_cut_quadrature` (#298), the tolerancing keeps the grid for a cut pupil, and a jumpy one keeps it in both. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.

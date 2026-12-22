@@ -571,9 +571,9 @@ def test_the_offset_of_best_focus_is_the_lowest_point_of_the_rms_over_the_same_n
     assert rms_waves_at(bench, shifted_z, True) ** 2 == pytest.approx(expected, rel=1e-2)
 
 
-def test_a_cut_pupil_keeps_the_grid_for_its_best_focus():
-    """A rim that cuts the beam keeps the grid (``with_quadrature`` leaves it alone), so the
-    nodes are the rays and the best focus is what it was."""
+def test_with_quadrature_alone_leaves_a_cut_pupil_on_the_grid_for_its_best_focus():
+    """``with_quadrature`` leaves a cut pupil alone, so the nodes are the rays. (The autofocus adds
+    ``with_cut_quadrature``: ``test_cut_pupil_quadrature``.)"""
     bench = biconvex_at_two_degrees()
     bench.set_field(0, diameter_mm=60.0)  # wider than the 50.8 mm lens
     state = bench.state()
