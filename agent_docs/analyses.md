@@ -486,8 +486,8 @@ choose, as Zemax's plot, else -1 to 1) and
   in `c/pictures/`, package data). GUI
   `g.image_simulation_window`; plot `r.image_figures`. Frame = box round the picture's image, no
   margin for blur (as Optiland's; Rob 261222). An image landing upside down is turned half a turn
-  (`turned_upright`; round system, so never mirrored) and both front ends run the axes the other
-  way, so ticks stay true image-plane mm; no note (Rob: obvious). Not in the report (too slow to keep live).
+  (`turned_upright`; round system, so never mirrored); no note (Rob: obvious). Both front ends
+  show it with no axes (Rob 261222); the title gives its size in mm. Not in the report (too slow to keep live).
   Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
   cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
   `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a

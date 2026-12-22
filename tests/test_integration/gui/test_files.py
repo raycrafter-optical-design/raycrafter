@@ -618,10 +618,11 @@ def test_the_image_simulation_offers_the_built_in_photographs(application, disca
     simulation_window.render_image()
     simulation_window.wait_until_rendered()
     assert simulation_window.source_item.image.shape == (1350, 1800, 3)
-    # The lens's image lands upside down; it is shown upright, on axes that run the other way.
+    # The lens's image lands upside down; it is shown upright, with no axes.
     assert simulation_window.result.turned_upright
-    view = simulation_window.image_plot.getPlotItem().getViewBox()
-    assert view.xInverted() and view.yInverted()
+    image_plot = simulation_window.image_plot.getPlotItem()
+    assert not any(image_plot.getAxis(name).isVisible() for name in ("bottom", "left"))
+    assert " mm at " in image_plot.titleLabel.text
     window.close()
 
 

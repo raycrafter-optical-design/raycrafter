@@ -162,10 +162,9 @@ class ImageSimulationWindow(QDialog):
 
         self.source_plot, self.source_item = _picture_plot()
         self.image_plot, self.image_item = _picture_plot()
-        self.image_plot.getPlotItem().setLabel("bottom", "x (mm)")
-        self.image_plot.getPlotItem().setLabel("left", "y (mm)")
-        for axis_name in ("bottom", "left"):
-            self.source_plot.getPlotItem().hideAxis(axis_name)
+        for plot in (self.source_plot, self.image_plot):  # no axes: the titles give the sizes
+            for axis_name in ("bottom", "left"):
+                plot.getPlotItem().hideAxis(axis_name)
         plots = QHBoxLayout()
         plots.addWidget(self.source_plot)
         plots.addWidget(self.image_plot)
@@ -319,9 +318,12 @@ class ImageSimulationWindow(QDialog):
             result.shown,
             result.half_width_mm,
             result.half_height_mm,
-            result.turned_upright,
         )
-        self.image_plot.getPlotItem().setTitle(f"Image at {wavelengths} nm", size="10pt")
+        image_title = (
+            f"Image: {2 * result.half_width_mm:.3g} x {2 * result.half_height_mm:.3g} mm "
+            f"at {wavelengths} nm"
+        )
+        self.image_plot.getPlotItem().setTitle(image_title, size="10pt")
 
     def _show_running(self, running: bool) -> None:
         self.render_button.setText("Stop" if running else "Render")
@@ -358,18 +360,10 @@ def _show_picture(
     picture: np.ndarray,
     half_width: float,
     half_height: float,
-    turned_upright: bool = False,
 ) -> None:
     """Put a picture (rows x columns x colour, 0 to 1, first row at the top) about the
-    origin of a plot, and show all of it. A picture turned upright (``turned_upright`` of
-    ``ImageSimulationResult``) is put back where it lands, and the axes run the other way,
-    so that it shows upright at its true coordinates."""
-    if turned_upright:
-        picture = picture[::-1, ::-1]
+    origin of a plot, and show all of it."""
     # The plot's y goes up, so the first row given is the bottom one.
     item.setImage(np.round(255 * picture[::-1]).astype(np.uint8), levels=(0, 255))
     item.setRect(QRectF(-half_width, -half_height, 2 * half_width, 2 * half_height))
-    plot = widget.getPlotItem()
-    plot.invertX(turned_upright)
-    plot.invertY(turned_upright)
-    plot.autoRange(padding=0.01)
+    widget.getPlotItem().autoRange(padding=0.01)

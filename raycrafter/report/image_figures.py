@@ -51,17 +51,16 @@ def draw_image_simulation(result: ImageSimulationResult) -> Figure:
     )
     source_axes.set_xticks([])
     source_axes.set_yticks([])
-    half_width, half_height = result.half_width_mm, result.half_height_mm
-    # An image turned upright has +x on its left and +y at its bottom: the axes run that way.
-    turn = -1.0 if result.turned_upright else 1.0
-    image_axes.imshow(
-        result.shown,
-        extent=(-turn * half_width, turn * half_width, -turn * half_height, turn * half_height),
-    )
+    image_axes.imshow(result.shown)
     wavelengths = ", ".join(f"{value:g}" for value in result.wavelengths_nm)
-    image_axes.set_title(f"Image at {wavelengths} nm", fontsize=10, color=palette.TEXT)
-    image_axes.set_xlabel("x (mm)", fontsize=9, color=palette.TEXT)
-    image_axes.set_ylabel("y (mm)", fontsize=9, color=palette.TEXT)
+    image_axes.set_title(
+        f"Image: {2 * result.half_width_mm:.3g} x {2 * result.half_height_mm:.3g} mm "
+        f"at {wavelengths} nm",
+        fontsize=10,
+        color=palette.TEXT,
+    )
+    image_axes.set_xticks([])  # no axes, as for the picture: the title gives the size
+    image_axes.set_yticks([])
     if result.image_orientation:
         figure.text(
             0.01, 0.005, result.image_orientation, fontsize=7, color=palette.TEXT_MUTED, wrap=True
