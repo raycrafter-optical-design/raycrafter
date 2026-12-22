@@ -204,14 +204,6 @@ class RayFanResult:
 # ------------------------------------------------------------------------- helpers
 
 
-def _trace_field(
-    state: OpticalState, optic: Optic, beam: AnyField, distribution: str, ray_count: int
-) -> RealRays:
-    """Launch one field's rays in the given pattern (see ``field_launch.pupil_points``), trace them."""
-    pupil_x, pupil_y = pupil_points(distribution, ray_count)
-    return trace_rays(optic, launch_rays(state, beam, optic, pupil_x, pupil_y))
-
-
 def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult:
     """Trace the spot of one field (``spot_pupil``)."""
     pattern = spot_pupil()
@@ -924,8 +916,9 @@ def stop_clipped_by(state: OpticalState) -> int | None:
         on_axis = replace(selected, angle_deg=0.0, angle_x_deg=0.0, vignetting=VignettingFactors())
     optic = build_optic(state)
     # An obstruction (#374) is not an edge that limits the light: it does not count.
+    pupil_x, pupil_y = pupil_points("line_y", PUPIL_PROBE_RAYS)
     with obstructions_seen_through(optic):
-        _trace_field(state, optic, on_axis, "line_y", PUPIL_PROBE_RAYS)
+        trace_rays(optic, launch_rays(state, on_axis, optic, pupil_x, pupil_y))
     intensity = np.asarray(optic.surfaces.intensity, dtype=float)  # one row for each surface
     for element_index in range(stop.element_index + 1):
         first, last = state.surface_range(element_index)

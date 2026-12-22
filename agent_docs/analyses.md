@@ -127,7 +127,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`meets_sphere`: finite, nonzero, every ray meets it), else the rays' own directions (an
   exit pupil at infinity). `PupilWave.fresnel_number` (`fresnel_number`, the smaller section's
   a theta / lambda): below `MIN_FRESNEL_NUMBER` (10) the Debye sum is wrong ->
-  `NOT_FOCUSED_REASON` for PSF, MTF, colour MTF (`wavefront.diffraction_reason`), NaN Strehl
+  `NOT_FOCUSED_REASON` for PSF (`wavefront.psf_unavailable_reason`), MTF, colour MTF, NaN Strehl
   in the sweep with a note, EE geometric only (`limit` empty). PSF and Strehl still need
   `is_resolved`; EE's limit is the unaberrated pupil (an ellipse). A line focus's own profile
   (light sheet) is #439. Image simulation stays refused (one radius, rotated). Checks: RMS =

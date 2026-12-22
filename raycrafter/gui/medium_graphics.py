@@ -45,10 +45,6 @@ PREVIEW_ALPHA = 45  # the wash of a gap about to be filled
 OUTLINE_WIDTH_PX = 2.0
 
 
-def _path(outline_z: np.ndarray, outline_y: np.ndarray):
-    return pg.arrayToQPath(outline_z, outline_y, connect="all")
-
-
 class MediumGraphics(QObject):
     """The media's washes, and the picked gap's outline, on the side view.
 
@@ -97,7 +93,7 @@ class MediumGraphics(QObject):
         while len(self.washes) < len(regions):
             self.washes.append(self._new_path_item(MEDIUM_Z_VALUE))
         for wash, region in zip(self.washes, regions):
-            wash.setPath(_path(region.z, region.y))
+            wash.setPath(pg.arrayToQPath(region.z, region.y, connect="all"))
             wash.setBrush(pg.mkBrush(colour_with_alpha(region.colour, palette.MEDIUM_ALPHA)))
             wash.show()
         for wash in self.washes[len(regions) :]:

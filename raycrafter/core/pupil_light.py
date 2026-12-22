@@ -194,7 +194,8 @@ class Light:
         lit = stopper == _LIT
         if not lit.any():
             return None
-        steps = _sample_steps(length)
+        # The distances of the samples along each spoke: (spokes, samples).
+        steps = np.linspace(0.0, 1.0, EDGE_SAMPLES)[None, :] * length[:, None]
         spoke, index = np.nonzero(lit[:, :-1] != lit[:, 1:])
         starts_lit = lit[spoke, index]
         lit_side = np.where(starts_lit, steps[spoke, index], steps[spoke, index + 1])
@@ -530,11 +531,6 @@ def _spoke_lengths(centre: np.ndarray, angles: np.ndarray) -> np.ndarray:
     rim: the root t of |centre + t (cos, sin)| = 1."""
     along = centre[0] * np.cos(angles) + centre[1] * np.sin(angles)
     return -along + np.sqrt(np.maximum(along**2 + 1.0 - centre @ centre, 0.0))
-
-
-def _sample_steps(length: np.ndarray) -> np.ndarray:
-    """The distances of ``EDGE_SAMPLES`` samples along spokes of ``length``: (spokes, samples)."""
-    return np.linspace(0.0, 1.0, EDGE_SAMPLES)[None, :] * length[:, None]
 
 
 def _stretch_distances(stretches: _Stretches) -> np.ndarray:

@@ -59,10 +59,6 @@ def _plain_plot(x_label: str, y_label: str) -> pg.PlotWidget:
     return widget
 
 
-def _square_range(plot: pg.PlotItem, half_width: float) -> None:
-    plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
-
-
 class FootprintPanel(QWidget):
     """The "Field of view" tab: the image plane face-on, at true positions, with the
     distortion of the image (#345).
@@ -334,7 +330,12 @@ class BackAperturePanel(QWidget):
                         x=[centre_x], y=[centre_y], symbol="+", size=11, pen=pg.mkPen(colour)
                     )
                 )
-        _square_range(footprint_plot, back_aperture_view_half_width_mm(result))
+        half_width_mm = back_aperture_view_half_width_mm(result)
+        footprint_plot.setRange(
+            xRange=(-half_width_mm, half_width_mm),
+            yRange=(-half_width_mm, half_width_mm),
+            padding=0,
+        )
         inside = detector_fraction_text(result.field_footprints[selected_index].fraction_inside)
         colour = colours[selected_index]
         footprint_plot.setTitle(

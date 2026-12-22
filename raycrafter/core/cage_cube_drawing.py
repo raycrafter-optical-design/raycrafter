@@ -70,11 +70,6 @@ def _reflection(normal: np.ndarray) -> np.ndarray:
     return np.eye(3) - 2.0 * np.outer(normal, normal)
 
 
-def _shapes(part: OptomechPart, holds_optic: bool) -> list[Shape]:
-    """The part's body, and the C4W's made-up clip when it holds an optic."""
-    return [part.body] + ([part.clip] if holds_optic and part.clip is not None else [])
-
-
 def _cut_points(shape: Shape, normal_in_part: np.ndarray) -> list[np.ndarray]:
     """The shape's cut across the part axis along ``normal_in_part``, as rings of points in
     part axes (n, 3), on the plane through the centre."""
@@ -188,7 +183,9 @@ def _cut_mm(
     part = load_part(part_number)
     holder, turned = holder_and_turn(insert)
     rotation = bench_rotation(entry_face, roll)
-    shapes = _shapes(part, holder != "empty")
+    # The part's body, and the C4W's made-up clip when it holds an optic.
+    holds_optic = holder != "empty"
+    shapes = [part.body] + ([part.clip] if holds_optic and part.clip is not None else [])
     across_view = np.array([1.0, 0.0, 0.0])  # the side view's plane is across bench x
     if not turned or not unfolded:
         pieces = [(np.eye(3), None)]

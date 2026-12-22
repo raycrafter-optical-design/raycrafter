@@ -1275,15 +1275,12 @@ def selected_wave(state: OpticalState) -> PupilWave:
 
 
 def psf_unavailable_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
-    """Why the selected field has no PSF ("" if it has one). ``wave``: its
-    ``selected_wave``, if the caller has it; else it is traced."""
-    return diffraction_reason(selected_wave(state) if wave is None else wave)
-
-
-def diffraction_reason(wave: PupilWave) -> str:
-    """Why a pupil wave has no diffraction image to try ("" if it has): ``no_image_reason``,
-    or with a cylindrical lens a section whose light the sum over the pupil cannot focus
-    (``cylinder_wavefront.NOT_FOCUSED_REASON``)."""
+    """Why the selected field has no PSF ("" if it has one): ``no_image_reason``, or with a
+    cylindrical lens a section whose light the sum over the pupil cannot focus
+    (``cylinder_wavefront.NOT_FOCUSED_REASON``). ``wave``: its ``selected_wave``, if the
+    caller has it; else it is traced."""
+    if wave is None:
+        wave = selected_wave(state)
     return no_image_reason(wave) or (
         NOT_FOCUSED_REASON if wave.fresnel_number < MIN_FRESNEL_NUMBER else ""
     )
