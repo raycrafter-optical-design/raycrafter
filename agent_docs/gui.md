@@ -184,7 +184,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
   tag names it; View > Folded side view draws it folded). The element menu
   leaves out Flip, stop and back aperture for a mirror, which it refuses.
-- `folded_view`: View > Folded side view (#156). `FoldedViewSwitch` (`MW.folded`) holds the
+- `view_buttons` (#498): `ViewButtons` (`MW.view_buttons`), over the stack of the SV and the folded
+  view, bottom-right of the data area: the y/z pill (anchored, never moves, greyed while folded)
+  and, to its left, "Fold"/"Unfold" (shown only while View > Folded side view is enabled, i.e. with
+  a fold mirror; its room is kept; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
+  after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
+  `InstrumentActions.add` call `folded.show_folded()`.
+- `folded_view`: View > Folded side view (#156; the action is made in `FoldedViewSwitch.__init__`). `FoldedViewSwitch` (`MW.folded`) holds the
   item (enabled only with fold mirrors, unticked when the last goes) and a stack in the SV's
   place; `FoldedSideView` draws `c.folded_drawing` read-only, equal scales, in the SV's element
   colours and ray pens; redrawn in `recompute_and_redraw` only while shown (~1 ms), refitted
@@ -581,11 +587,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `BOX_HEIGHT_PX`, text right-aligned), `group` (a label `LABEL_GAP_PX` from its controls),
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
-  `hue_strip` `axis_glyph` `undo_keys`.
+  `hue_strip` `undo_keys`.
 - `light_sheet_plot` (#439): `LightSheetPlot`, a light sheet's FWHM (solid) and 1/e^2 width (dashed)
   against z, the waist a dot, its length a band (`c.light_sheet`).
-- `section_switch` (#449): `SectionSwitch`, the pill in the side view's bottom-right corner
-  ("Show x-z"/"Show y-z"); `SideView.section`, `SideView.drawn_state` (`c.section_view`) is what
+- `section_switch` (#449): `SectionSwitch`, the y/z pill ("y/z" names the section shown,
+  "x/z" the other; there is no axis glyph any more, #498); its place is `view_buttons`'; `SideView.section`, `SideView.drawn_state` (`c.section_view`) is what
   the side view, its image surface, detector and media draw. Greyed with the reason as tooltip
   where `x_section_refusal` says so (checked before every fast-path trace, then back to y-z).
   The teaching overlays are y-z only: hidden while x-z is shown. Not saved, not in undo.

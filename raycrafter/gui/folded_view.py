@@ -1,4 +1,5 @@
-"""The side view drawn folded, for looking at only (View > Folded side view, #156).
+"""The side view drawn folded, for looking at only (View > Folded side view, #156; the Fold
+button, #498).
 
 ``FoldedViewSwitch`` holds the menu item and puts the folded view in the side view's place.
 
@@ -277,27 +278,32 @@ class FoldedViewSwitch:
         self.stack = QStackedWidget()
         self.stack.addWidget(window.side_view)
         self.stack.addWidget(self.view)
-        self.action: QAction | None = None
-
-    def add_menu_action(self, menu: QMenu) -> QAction:
-        """Add the checkable item to a menu (View) and return it."""
-        self.action = menu.addAction("Folded side view")
+        # The item is made here, not with the menu, for the Fold button (``ViewButtons``) to
+        # share it: the two always agree.
+        self.action = QAction("Folded side view", window)
         self.action.setCheckable(True)
         self.action.setEnabled(False)  # until the design has a fold mirror
         self.action.setToolTip(
             "Draw the bench with its fold mirrors folded, to look at; edit it in the straight view"
         )
         self.action.toggled.connect(self._show)
+
+    def add_menu_action(self, menu: QMenu) -> QAction:
+        """Add the checkable item to a menu (View) and return it."""
+        menu.addAction(self.action)
         return self.action
 
     def is_shown(self) -> bool:
         """True while the folded drawing is shown in place of the side view."""
         return self.stack.currentWidget() is self.view
 
+    def show_folded(self) -> None:
+        """Show the folded drawing (redrawn at the next update), as a telescope opens (#498)."""
+        self.action.setChecked(True)
+
     def show_straight(self) -> None:
         """Go back to the straight side view, e.g. when a tool that edits on it is chosen."""
-        if self.action is not None:
-            self.action.setChecked(False)
+        self.action.setChecked(False)
 
     def _show(self, folded: bool) -> None:
         """Show the folded drawing (redrawn at the next update) or the straight view."""
@@ -309,8 +315,6 @@ class FoldedViewSwitch:
         """After a trace: enable the item if the design has fold mirrors (else untick it), and
         redraw the folded drawing if it is shown. ``fit`` refits its axes (not while
         dragging)."""
-        if self.action is None:
-            return
         folded = is_folded(self.window.model.state)
         self.action.setEnabled(folded)
         if not folded:

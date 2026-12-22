@@ -166,6 +166,7 @@ KIND = with_eyepiece(
         stop_index=2,
         focus_behind_mm=focus_behind_mm,
         is_telescope=True,
+        opens_folded=True,  # the straight view of its mirrors confuses (#498)
         summary=summary,
         inputs_in_dialog=True,
         telescope_optics=telescope_optics,

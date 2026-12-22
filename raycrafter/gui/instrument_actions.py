@@ -286,6 +286,8 @@ class InstrumentActions:
             return
         self.window.tools.choose_tool(Tool.MOVE)
         self.window.side_view.set_selected_element(0)
+        if kind.opens_folded:  # a telescope is less confusing folded (#498)
+            self.window.folded.show_folded()
 
     def selected_index(self) -> int | None:
         """The selected element's index if it belongs to an instrument, else None."""

@@ -584,6 +584,7 @@ KIND = with_eyepiece(
         stop_index=1,
         focus_behind_mm=focus_behind_mm,
         is_telescope=True,
+        opens_folded=True,  # the straight view of its mirrors confuses (#498)
         retired_inputs=("diagonal", "vane_count", "vane_width_mm"),
         summary=summary,
         telescope_optics=telescope_optics,

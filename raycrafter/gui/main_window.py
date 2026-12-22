@@ -227,6 +227,7 @@ from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_icons import focus_lock_icon
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
+from raycrafter.gui.view_buttons import ViewButtons
 from raycrafter.gui.wavefront_panels import (
     OpdFanPanel,
     PsfPanel,
@@ -362,6 +363,7 @@ class MainWindow(QMainWindow):
         self.side_view = SideView(self.model)
         self.side_view.section_switch.changed.connect(self.recompute_and_redraw)
         self.folded = FoldedViewSwitch(self)  # View > Folded side view, in the side view's place
+        self.view_buttons = ViewButtons(self)  # y/z and Fold, over the side view (#498)
         self.ipython = IPythonMode(self, self.folded.stack)  # Analyse > iPython console, beside it
         self.spot_panel = SpotPanel()
         self.through_focus_panel = ThroughFocusPanel()
@@ -1549,6 +1551,7 @@ class MainWindow(QMainWindow):
         self.side_view.colour_by_height = by_height
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
         self.folded.update(fast_trace, fit=not self.is_dragging())
+        self.view_buttons.refresh()
         if self.is_dragging():
             self.clear_focus_guides()  # out of date until the slow path draws them again
         if self.context_bar.field_settings is not None:

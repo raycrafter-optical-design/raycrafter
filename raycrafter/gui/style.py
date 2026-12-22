@@ -239,11 +239,11 @@ QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px s
     max-height: 20px; }
 /* Room inside a pill's ends for its words ("Remove" was cramped against them, Rob 261209). */
 QToolBar#contextBar QPushButton { padding: 0px 9px; }
-/* The side view's section switch (#449): a small pill in the bench's corner. */
-QPushButton#sectionSwitch { border: 1px solid $border; border-radius: 9px; background: $panel;
+/* The pills in the side view's corner (#449, #498): the y/z section button and Fold. */
+QPushButton#viewPill { border: 1px solid $border; border-radius: 9px; background: $panel;
     padding: 0px 8px; min-height: 16px; max-height: 16px; font-size: 11px; color: $text; }
-QPushButton#sectionSwitch:hover { background: $paper; border-color: $medallion_ring; }
-QPushButton#sectionSwitch:disabled { color: $text_disabled; background: transparent; }
+QPushButton#viewPill:hover { background: $paper; border-color: $medallion_ring; }
+QPushButton#viewPill:disabled { color: $text_disabled; background: transparent; }
 QToolBar#contextBar QToolButton:hover, QToolBar#contextBar QPushButton:hover {
     background: $paper; border-color: $medallion_ring; }
 QToolBar#contextBar QToolButton:pressed, QToolBar#contextBar QToolButton:checked {

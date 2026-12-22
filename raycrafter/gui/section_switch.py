@@ -1,30 +1,29 @@
 """The side view's switch between the y-z section and the x-z section (#449).
 
-A small pill in the bottom-right corner of the side view (the bottom left holds the axis
-glyph and the gap dimensions): "Show x-z"
-turns the bench to be seen from above, "Show y-z" back. What is drawn then is
-``core.section_view``'s: the elements cut by the x-z plane and a fan of rays along x. The glyph's
-upward letter says which section is shown. The pill is greyed, with the reason as its tooltip,
-for a design the x-z section is not drawn for (``section_view.x_section_refusal``), and the view
-goes back to y-z then.
+A small pill that names the section shown, "y/z" or "x/z" (Rob 261222: it replaced the axis
+glyph); clicking it shows the other. x/z turns the bench to be seen from above: what is drawn
+then is ``core.section_view``'s, the elements cut by the x-z plane and a fan of rays along x.
+The pill is greyed, with the reason as its tooltip, for a design the x-z section is not drawn
+for (``section_view.x_section_refusal``), and the view goes back to y-z then. Where the pill
+sits (with the fold button, over the side view and the folded view) is ``gui.view_buttons``'s.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import QObject, QPointF, pyqtSignal
+from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QPushButton
 
 from raycrafter.core.section_view import X_SECTION, Y_SECTION, x_section_refusal
 from raycrafter.core.state import OpticalState
-from raycrafter.gui.axis_glyph import CORNER_GAP_PX
 
 if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView
 
-SWITCH_TIP = "View the bench from above"  # a brief label (CLAUDE.md "Tooltips")
-BACK_TIP = "View the bench from the side"
+SWITCH_TIP = "Switch to x/z"  # a brief label (CLAUDE.md "Tooltips")
+BACK_TIP = "Switch to y/z"
+PILL_WIDTH_PX = 38
 
 
 class SectionSwitch(QObject):
@@ -33,7 +32,7 @@ class SectionSwitch(QObject):
     Parameters
     ----------
     view : SideView
-        The side view: the pill is a child of its viewport.
+        The side view: the pill is a child of its viewport until ``ViewButtons`` takes it.
     """
 
     changed = pyqtSignal()  # the section shown has changed: redraw
@@ -43,7 +42,8 @@ class SectionSwitch(QObject):
         self.view = view
         self.section = Y_SECTION
         self.button = QPushButton(view.viewport())
-        self.button.setObjectName("sectionSwitch")
+        self.button.setObjectName("viewPill")
+        self.button.setFixedWidth(PILL_WIDTH_PX)  # "y/z" and "x/z" alike: it never resizes
         self.button.clicked.connect(self.toggle)
         self._label()
 
@@ -58,7 +58,6 @@ class SectionSwitch(QObject):
             return
         self.section = section
         self._label()
-        self.view.axis_glyph.set_upward_letter(section)
         if not quietly:
             self.changed.emit()
 
@@ -75,15 +74,5 @@ class SectionSwitch(QObject):
 
     def _label(self) -> None:
         showing_x = self.section == X_SECTION
-        self.button.setText("Show y-z" if showing_x else "Show x-z")
+        self.button.setText("x/z" if showing_x else "y/z")
         self.button.setToolTip(BACK_TIP if showing_x else SWITCH_TIP)
-        self.button.adjustSize()
-        self.place()
-
-    def place(self, *_args) -> None:
-        """Put the pill just inside the bottom-right corner of the plot's data area."""
-        plot_item = self.view.getPlotItem()
-        data_area = plot_item.vb.geometry()
-        corner = QPointF(data_area.right() - CORNER_GAP_PX, data_area.bottom() - CORNER_GAP_PX)
-        on_screen = self.view.mapFromScene(plot_item.mapToScene(corner))
-        self.button.move(on_screen.x() - self.button.width(), on_screen.y() - self.button.height())

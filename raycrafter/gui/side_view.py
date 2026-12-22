@@ -28,8 +28,9 @@ dimension of that gap is left out while it is locked at 0 mm, as it says nothing
 the fields are points of a finite object, the source plane is the object plane and is
 captioned "object" instead.
 
-The axes have no titles: a small glyph in the bottom-left corner (``raycrafter.gui.axis_glyph``)
-shows that z runs right and y up, and every length on the bench is in mm.
+The axes have no titles: z runs right and y up (x, in the x-z section), and every length on the
+bench is in mm. The y/z button in the bottom-right corner (``raycrafter.gui.view_buttons``) names
+the section.
 
 A paraxial (ideal thin) lens is drawn as a line with arrowheads. It has no thickness, so it
 can be hovered and dragged a few pixels either side of its line.
@@ -87,7 +88,6 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
-from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
 from raycrafter.gui.focus_guide_lines import FocusGuideLines
@@ -214,8 +214,8 @@ class SideView(pg.PlotWidget):
         self.y_range: tuple[float, float] = DEFAULT_AXIS_Y_RANGE
         self.fit_closely = False  # see set_fit_closely
 
-        # No axis titles: the small glyph in the corner (AxisGlyph) shows which way z and y
-        # run, and every length on the bench is in mm. The titles took a lot of room.
+        # No axis titles: every length on the bench is in mm, and the y/z button names the
+        # section. The titles took a lot of room.
         style_plot(self)
         side = self.getPlotItem()
         side.getAxis("bottom").showLabel(False)
@@ -236,8 +236,6 @@ class SideView(pg.PlotWidget):
 
         side.vb.sigResized.connect(self.update_grid)
         side.vb.sigResized.connect(self.on_view_resized)
-        side.vb.sigResized.connect(self.axis_glyph.place)
-        side.vb.sigResized.connect(self.section_switch.place)
         self.image_line.sigPositionChanged.connect(self.on_image_dragged)
         # The signal passes the line itself; drag_finished takes no arguments.
         self.image_line.sigPositionChangeFinished.connect(lambda _line: self.drag_finished.emit())
@@ -255,7 +253,6 @@ class SideView(pg.PlotWidget):
     def _add_items(self, side: pg.PlotItem) -> None:
         """Create the grid, rays, image line, captions and lens name tag."""
 
-        self.axis_glyph = AxisGlyph(side)
         self.section_switch = SectionSwitch(self)  # y-z or x-z (#449)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
@@ -666,7 +663,6 @@ class SideView(pg.PlotWidget):
             self.timings.set_font(scaled_font(axis_font, TIMING_FONT_SCALE))
             self.document_name.set_font(scaled_font(axis_font, TICK_FONT_SCALE))
             self.instrument_caption.set_font(scaled_font(axis_font, TICK_FONT_SCALE))
-        self.axis_glyph.place()
 
     # ------------------------------------------------------------- hover and colours
 

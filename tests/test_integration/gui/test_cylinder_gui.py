@@ -135,15 +135,14 @@ def test_the_bench_turns_to_its_x_z_section_and_back(application):
     window.recompute_and_redraw()
     view = window.side_view
     switch = view.section_switch
-    assert switch.button.isEnabled() and switch.button.text() == "Show x-z"
+    assert switch.button.isEnabled() and switch.button.text() == "y/z"
     assert view.drawn_half_height_mm(0) == 10.0  # half its height
     pills = [widget.geometry() for widget in (view, window.field_editor)]
 
     switch.button.click()
     application.processEvents()
 
-    assert view.section == X_SECTION and switch.button.text() == "Show y-z"
-    assert view.axis_glyph.upward_letter == "x"
+    assert view.section == X_SECTION and switch.button.text() == "x/z"
     assert view.drawn_half_height_mm(0) == 15.0  # half its width
     fast = window.drawn_traces[0]
     rays = ray_polylines(fast.paths[0], "x")
@@ -156,7 +155,7 @@ def test_the_bench_turns_to_its_x_z_section_and_back(application):
     assert [widget.geometry() for widget in (view, window.field_editor)] == pills
 
     switch.button.click()
-    assert view.section == Y_SECTION and view.axis_glyph.upward_letter == "y"
+    assert view.section == Y_SECTION and switch.button.text() == "y/z"
     window.close()
 
 

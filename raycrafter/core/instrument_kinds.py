@@ -235,6 +235,9 @@ class InstrumentKind:
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
         shows the objective designed from them. A kind with more inputs than the bar holds
         has them in the dialog anyway.
+    opens_folded : bool
+        True for a kind whose bench the window opens in the folded side view (#498), because
+        the straight view of its mirrors is the more confusing one (SCT, Newtonian, Hubble).
     """
 
     name: str
@@ -254,6 +257,7 @@ class InstrumentKind:
     assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     in_instruments_menu: bool = True
     single_part: bool = False
+    opens_folded: bool = False
 
     def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
         """What an instrument of this kind with these inputs is called on the bench until the

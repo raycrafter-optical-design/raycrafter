@@ -306,6 +306,7 @@ KIND = with_eyepiece(
         stop_index=0,
         focus_behind_mm=focus_behind_mm,
         is_telescope=True,
+        opens_folded=True,  # the straight view of its mirrors confuses (#498)
         summary=summary,
         # Seven inputs, and the dialog shows the design.
         inputs_in_dialog=True,

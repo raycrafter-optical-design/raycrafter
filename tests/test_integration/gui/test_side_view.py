@@ -26,7 +26,7 @@ from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
 
-def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
+def test_side_view_has_no_axis_titles(application):
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
@@ -34,12 +34,6 @@ def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
     side = window.side_view.getPlotItem()
     assert not side.getAxis("bottom").label.isVisible()
     assert not side.getAxis("left").label.isVisible()
-
-    # The glyph sits just inside the bottom-left corner of the data area.
-    data_area = side.vb.geometry()
-    glyph_position = window.side_view.axis_glyph.pos()
-    assert data_area.left() < glyph_position.x() < data_area.left() + 20
-    assert data_area.bottom() - 20 < glyph_position.y() < data_area.bottom()
     window.close()
 
 
