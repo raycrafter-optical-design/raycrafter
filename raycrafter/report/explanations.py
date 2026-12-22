@@ -188,6 +188,9 @@ EXPLANATIONS = {
             "there, compared with on the axis, with the aperture filled. It falls off even with "
             "nothing cut off: for a thin lens as cos⁴ of the angle. Distortion and the focus "
             "of the image plane change it, and it can rise above 100%.",
+            "With <b>scanning mirrors</b> it is the brightness of a scan at an even rate, with "
+            "the beam as wide as it is set: the power that gets through, over the area the scan "
+            "covers. Where the spot moves more slowly the image is brighter.",
             "Losses in the glass and at surfaces are not included (see Glass and coating "
             "transmission). There is "
             "no relative illumination for a collimated output, which forms no image.",

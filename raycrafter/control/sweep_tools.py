@@ -265,8 +265,9 @@ class SweepTools:
         transmitted_percent is the share of its light that reaches the image plane, and
         blockers say what stops the rest. relative_illumination_percent is how bright the
         image of an evenly bright scene is compared with on the axis, with the aperture
-        filled (null where there is none: see notes). Glass and surface losses are not
-        included (get_transmission).
+        filled (null where there is none: see notes); with scanning mirrors, that of a scan at
+        an even rate with the beam as it is set. Glass and surface losses are not included
+        (get_transmission).
         """
         result = self.model.compute_vignetting(max_angle_deg, points)
         return {

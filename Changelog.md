@@ -13,9 +13,11 @@ Each release also has a release message on
 - Datasheet objectives: the paraxial magnification is the datasheet's in its medium, and the back aperture is the stop when none is chosen ([#361](https://github.com/raycrafter-optical-design/raycrafter/issues/361), [#363](https://github.com/raycrafter-optical-design/raycrafter/issues/363)).
 - An ideal lens at the source plane has only the light in front of it in the source's medium ([#521](https://github.com/raycrafter-optical-design/raycrafter/issues/521)).
 - The RMS wavefront against field angle, and the wavefront autofocus, no longer drop by about 1% as soon as a rim cuts a sliver of the pupil ([#298](https://github.com/raycrafter-optical-design/raycrafter/issues/298)).
+- With scanning mirrors, the relative illumination is that of the laser beam as you set it, scanned at an even rate, not of a filled aperture ([#502](https://github.com/raycrafter-optical-design/raycrafter/issues/502)).
 
 **Analyses**
 
+- With scanning mirrors and no stop chosen, the teaching overlays start at the fast scanner, as wide as the beam ([#502](https://github.com/raycrafter-optical-design/raycrafter/issues/502)).
 - Image simulation works with spider vanes, an off-axis obstruction and a fold mirror that cuts some of the light ([#392](https://github.com/raycrafter-optical-design/raycrafter/issues/392)).
 
 **ZMX files**

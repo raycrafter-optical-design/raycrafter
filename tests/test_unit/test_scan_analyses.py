@@ -32,9 +32,17 @@ from raycrafter.core.image_simulation import compute_image_simulation
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mtf import compute_mtf
 from raycrafter.core.optic_builder import build_optic_for_beam
+from raycrafter.core.overlays import compute_annotations
+from raycrafter.core.plot_geometry import vignetting_notes
 from raycrafter.core.polychromatic import compute_polychromatic_spot
 from raycrafter.core.seidel import SCANNER_AT_FOCUS_REASON, compute_seidel
-from raycrafter.core.state import BeamField, MirrorScan, OpticalState, PlacedAperture
+from raycrafter.core.state import (
+    BeamField,
+    BeamProfile,
+    MirrorScan,
+    OpticalState,
+    PlacedAperture,
+)
 from raycrafter.core.stop import set_stop
 from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.vignetting import compute_vignetting
@@ -100,6 +108,89 @@ def _focusing(turn_deg: float = 90.0):
     return _designs(turn_deg, image_z=lens.back_z + 97.1, elements=[lens])  # the back focus
 
 
+def _scan_through_an_ideal_lens(beam_mm: float = BEAM_MM, elements=()):
+    """A uniform beam scanned by a wide mirror at the front focal point of an ideal 100 mm lens."""
+    lens = _model().make_paraxial_lens(100.0, MIRROR_Z + 100.0)
+    scanned, _tilted = _designs(image_z=MIRROR_Z + 200.0, elements=[lens, *elements])
+    for light in scanned.fields:
+        light.diameter_mm = beam_mm
+    return scanned
+
+
+def test_the_relative_illumination_of_a_scan_is_that_of_the_beam_as_set():
+    """An ideal lens images the scan at f tan(angle), so a unit of solid angle covers 1/cos^3 as
+    much of the image as on the axis, and an uncut beam is cos^3 as bright: not cos^4, that of a
+    scene filling an aperture (#502)."""
+    result = compute_vignetting(_scan_through_an_ideal_lens())
+    assert result.of_scanned_beam
+    np.testing.assert_allclose(result.transmitted, 1.0)
+    cosine = np.cos(np.radians(result.angles_deg))
+    np.testing.assert_allclose(result.relative_illumination, cosine**3, rtol=1e-4)
+    assert any("the beam as it is set" in note for note in vignetting_notes(result))
+
+
+def test_a_scanned_beam_that_overfills_an_aperture_dims_by_what_it_loses():
+    """The beam crosses an aperture between the scanner and the lens off its middle at the edge of
+    the scan, so it cuts more of a wide beam there."""
+    aperture = _model().make_aperture(MIRROR_Z + 60.0, 20.0)
+    scanned = _scan_through_an_ideal_lens(24.0)
+    scanned.elements.insert(1, aperture)
+    result = compute_vignetting(scanned)
+    assert result.transmitted[-1] < 0.9 * result.transmitted[0] < 0.9
+    expected = result.transmitted / result.transmitted[0]
+    expected *= np.cos(np.radians(result.angles_deg)) ** 3
+    np.testing.assert_allclose(result.relative_illumination, expected, rtol=1e-4)
+
+
+def test_light_that_misses_the_turning_scanner_dims_the_scan():
+    scanned = _scan_through_an_ideal_lens(15.0)
+    scanned.elements[0].diameter_mm = 10.0
+    result = compute_vignetting(scanned)
+    np.testing.assert_allclose(result.transmitted, 1.0)  # of what the mirror passes
+    fast = [scanners.with_swept_angle(scanned, scanned.fields[0], a) for a in result.angles_deg]
+    caught = np.array([scanners.face_power_share(scanned, light) for light in fast])
+    assert abs(caught[-1] / caught[0] - 1.0) > 0.01
+    expected = caught / caught[0] * np.cos(np.radians(result.angles_deg)) ** 3
+    np.testing.assert_allclose(result.relative_illumination, expected, rtol=1e-3)
+
+
+@pytest.mark.parametrize("selected", [0, 1, 2])
+def test_the_teaching_overlays_of_a_scan_pivot_at_the_scanner(selected):
+    """With no stop chosen the scanner stands in for it, as wide as the beam, whichever scan
+    position is selected (#502). At F of the lens its image, the exit pupil, is at infinity."""
+    scanned = _scan_through_an_ideal_lens()
+    scanned.selected_field_index = selected
+    result = compute_annotations(scanned)
+    assert result.stop_stand_in == "fast scanner"
+    for kind in ("stop", "entrance_pupil"):
+        assert result.plane(kind).z_mm == MIRROR_Z
+        assert result.plane(kind).radius_mm == pytest.approx(0.5 * BEAM_MM, rel=1e-6)
+    assert result.plane("exit_pupil") is None
+    assert any("telecentric" in note for note in result.notes)
+    chief, low, high = result.rays
+    angle_deg = (-MAX_ANGLE_DEG, 0.0, MAX_ANGLE_DEG)[selected]
+    assert abs(chief.y[-1]) == pytest.approx(100.0 * math.tan(math.radians(abs(angle_deg))))
+    assert [low.y[-1], high.y[-1]] == pytest.approx([0.0, 0.0], abs=1e-5)
+
+
+def test_the_exit_pupil_of_a_scan_is_the_scanner_imaged_by_the_lens():
+    """The scanner 150 mm in front of a 100 mm lens is imaged 300 mm behind it, twice as large."""
+    scanned = _scan_through_an_ideal_lens()
+    scanned.elements[1].z = MIRROR_Z + 150.0
+    scanned.image_z = MIRROR_Z + 250.0
+    pupil = compute_annotations(scanned).plane("exit_pupil")
+    assert pupil.z_mm == pytest.approx(MIRROR_Z + 450.0, abs=1e-3)
+    assert pupil.radius_mm == pytest.approx(BEAM_MM, rel=1e-5)
+
+
+def test_the_overlays_of_a_gaussian_scan_are_drawn_at_its_width():
+    scanned = _scan_through_an_ideal_lens()
+    scanned.beam_profile = BeamProfile.GAUSSIAN  # its rays reach 1.5 times as far
+    assert compute_annotations(scanned).plane("stop").radius_mm == pytest.approx(
+        0.5 * BEAM_MM, rel=1e-6
+    )
+
+
 def test_a_scan_field_has_its_scan_angle_as_its_field_angle():
     scanned, _tilted = _focusing()
     assert [chief_ray_angle_deg(scanned, light) for light in scanned.fields] == [-8.0, 0.0, 8.0]
@@ -142,9 +233,6 @@ def test_rms_footprint_vignetting_and_wavefront_against_scan_angle():
 
     vignetting_scan, vignetting_tilt = compute_vignetting(scanned), compute_vignetting(tilted)
     np.testing.assert_allclose(vignetting_scan.transmitted, vignetting_tilt.transmitted)
-    np.testing.assert_allclose(
-        vignetting_scan.relative_illumination, vignetting_tilt.relative_illumination, rtol=1e-4
-    )
 
     wave_scan, wave_tilt = compute_wavefront_vs_field(scanned), compute_wavefront_vs_field(tilted)
     # To 1e-4: the reference sphere is found from rays that start on different planes.

@@ -840,7 +840,9 @@ def vignetting_text(result: VignettingResult) -> str:
 def vignetting_notes(result: VignettingResult) -> list[str]:
     """What the vignetting plot's numbers assume or lack."""
     notes = []
-    if np.isfinite(result.relative_illumination).any():
+    if result.of_scanned_beam and np.isfinite(result.relative_illumination).any():
+        notes.append("Relative illumination: the beam as it is set, scanned at an even rate")
+    elif np.isfinite(result.relative_illumination).any():
         stop = f"{result.stop_name} as the stop"
         if not result.stop_chosen:
             stop += f" (no stop is chosen, so the {result.stop_stand_in} stands in)"

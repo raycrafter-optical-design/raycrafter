@@ -686,3 +686,7 @@ W: the grid is ~1 % short, so a sliver cut moved the RMS by 1 %. Cousa at 0.15 d
 ### 261222 Image simulation: vanes and mirror outlines are applied after the turn (#392)
 D: still one traced radius (261129 #125): the rays go past obstructions that are not round about the axis, and past fold mirrors that clip, and `c.image_shadows` tests each ray's crossing, turned with it, by the share of its patch of the beam that gets past.
 W: neither bends a ray, so only the shadow breaks the symmetry. Within 0.03 of a full trace (`star_field`) at nine places. Rejected for their cost: tracing the scene in two dimensions, a PSF per place. Geometric: no diffraction spikes.
+
+### 261222 With scanners, relative illumination and overlays use the beam as set (#502)
+D: for a scanned beam (not filling a stop) the relative illumination is the power that gets through, what misses the first face counted as lost, over the area the scan covers, at an even rate. With no stop chosen the teaching overlays take the fast scanner as the stop, as wide as the beam on it (1/e^2 for a Gaussian). A chosen stop is used as before. Rob agreed.
+W: a laser is one beam of set width, not a scene filling an aperture: filling the first lens gave 0.84 at 5 deg on thor_cousa_scan, where nothing is cut and the scan covers the image evenly (0.99 now; the turning mirror catches a little less). Rejected: filling the scanner's face (#134), right only for a beam that fills it.

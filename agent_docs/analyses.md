@@ -315,7 +315,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from where a near-axis chief ray and the
   axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
-  crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
+  crossings; a scanned beam with no stop chosen: the fast scanner stands in, marginal rays = the beam's edges, #502), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
@@ -352,8 +352,8 @@ choose, as Zemax's plot, else -1 to 1) and
   share transmitted (also cut by the image surface's clear opening, `image_surface.
   inside_image_aperture`, named "the image surface's aperture"; #225) and `Blocker`s (the element
   that stops each lost ray), and relative
-  illumination with the aperture filled (`stop.with_stop_filled`; under scanners the aperture is the stop, not the
-  scanner's face): light through per patch of
+  illumination with the aperture filled (`stop.with_stop_filled`; for a scanned beam not filling a stop, the beam as
+  set: power through x `scanners.launched_power_share` per area scanned, `of_scanned_beam`, #502): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
   beams. With the EP in front of the stop the stop is in `stop.stop_holder(state)` (the whole

@@ -466,5 +466,5 @@ tests are gone: a scanning mirror on the bench (#375, #451) does what it did, fr
 on, and its beams stay as ordinary beams. `update_scan_mirror_files.py` (a one-off, not in the repo) turned the examples into a scanner at z = 1 mm.
 W: checked on three designs (scanner_off_focus, thor_cousa_scan, Scan_engine_with_nikon16x) with a front scanner of the same face and
 beam: spots, power shares, telecentricity, distortion and field curvature equal; an underfilled laser's power share is 0.95-0.98 (the
-Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: relative illumination with the mirror's face as the aperture (#134: now the system's stop,
-e.g. 0.96 -> 0.77 at 5 deg on thor_cousa_scan); teaching overlays drawn from the mirror (#134); the underfilled-laser mode (#208).
+Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: relative illumination with the mirror's face as the aperture and teaching overlays drawn from
+the mirror (#134; both now have a rule for scans: analyses log, 261222 #502); the underfilled-laser mode (#208).

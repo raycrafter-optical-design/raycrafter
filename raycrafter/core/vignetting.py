@@ -27,10 +27,13 @@ the other field sweeps), and at each angle two things are found:
   the distance over which the brightness changes, and gives nothing where there is no image
   (a collimated output) or for a beam that converges or diverges.
 
-With scanning mirrors part way along the path (#375) the sweep turns the fast scanner, and
-the relative illumination is that of a scan at an even rate: the light of the laser beam that
-gets through per area of the image plane the scan covers, compared with on the axis. The
-step to the side is the beam tilted across the scan about the fast scanner.
+With scanning mirrors on the bench (#375) the sweep turns the fast scanner, and the relative
+illumination is that of a scan at an even rate: the power of the laser beam that gets through,
+per area of the image plane the scan covers, compared with on the axis. The beam is the one on
+the bench, as wide as it is set (#502): no scene fills an aperture here, and filling one would
+show a loss the laser does not have. What misses the first scanner's face counts as lost. The
+step to the side is the beam tilted across the scan about the fast scanner. (Where the fields
+fill a chosen stop, that is the beam, and the light is found as for a scene.)
 
 Losses in the glass and at surfaces (``transmission``) are not included.
 
@@ -71,6 +74,14 @@ FIELD_STEP_DEG = 0.05  # the small turn of a field that measures the area its im
 FIT_ORDER = 6
 FEWEST_RAYS_TO_FIT = 60
 
+NO_VERGENCE_NOTE = (
+    "No relative illumination for a converging or diverging beam: use object points for a scene "
+    "at a finite distance"
+)
+COLLIMATED_NOTE = (
+    "No relative illumination: the output is collimated, so there is no image to light"
+)
+
 
 @dataclass
 class Blocker:
@@ -93,11 +104,12 @@ class VignettingResult:
     field_index: int  # the field that was swept
     angles_deg: np.ndarray  # from 0 to the largest
     transmitted: np.ndarray  # share of the light launched that reaches the image plane
-    relative_illumination: np.ndarray  # to the axis's, for a filled aperture
+    relative_illumination: np.ndarray  # to the axis's, for a filled aperture or a scanned beam
     blockers: list[Blocker] = field(default_factory=list)  # the first in the light's path first
     stop_name: str = ""  # of the element taken as the stop for the relative illumination
     stop_chosen: bool = False  # False: ``stop_stand_in`` stands in for a stop
     stop_stand_in: str = "first lens"  # or "objective's back aperture" (``stop.stand_in_text``)
+    of_scanned_beam: bool = False  # the illumination is that of the beam as set; no stop is filled
     illumination_note: str = ""
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
@@ -154,7 +166,11 @@ def compute_vignetting(
         angle_label=scanners.sweep_angle_label(state),
     )
     _find_losses(state, result)
-    _find_illumination(state, result)
+    light = state.selected_field
+    if scanners.is_scanned(state, light) and not state.fields_fill_stop:
+        _find_scanned_illumination(state, result)
+    else:
+        _find_illumination(state, result)
     return result
 
 
@@ -224,6 +240,28 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
     result.blockers = list(found.values())
 
 
+def _find_scanned_illumination(state: OpticalState, result: VignettingResult) -> None:
+    """Fill in the relative illumination of a scan with the beam on the bench (#502)."""
+    result.of_scanned_beam = True
+    lights = _swept(state, result.angles_deg)
+    if isinstance(lights[0], BeamField) and lights[0].vergence_dioptres != 0.0:
+        result.illumination_note = NO_VERGENCE_NOTE
+        return
+    if output_is_collimated(state, lights[0]):
+        result.illumination_note = COLLIMATED_NOTE
+        return
+    # The rays carry what the first face passes, which changes as it turns.
+    launched = [scanners.launched_power_share(state, light) for light in lights]
+    power = np.array([1.0 if share is None else share for share in launched]) * result.transmitted
+    image_area = _image_area_per_patch(state, build_optic(state), result.angles_deg)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        irradiance = power / image_area
+    if not (np.isfinite(irradiance[0]) and irradiance[0] > 0.0):
+        result.illumination_note = "No relative illumination: no light gets through on the axis"
+        return
+    result.relative_illumination = irradiance / irradiance[0]
+
+
 def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
     """Fill in the relative illumination, from a copy of the bench with its aperture filled."""
     filled = with_stop_filled(state)
@@ -237,15 +275,10 @@ def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
     result.stop_stand_in = stand_in_text(stop_holder(state))
     light = filled.selected_field
     if isinstance(light, BeamField) and light.vergence_dioptres != 0.0:
-        result.illumination_note = (
-            "No relative illumination for a converging or diverging beam: use object points "
-            "for a scene at a finite distance"
-        )
+        result.illumination_note = NO_VERGENCE_NOTE
         return
     if output_is_collimated(filled, _swept(filled, result.angles_deg[:1])[0]):
-        result.illumination_note = (
-            "No relative illumination: the output is collimated, so there is no image to light"
-        )
+        result.illumination_note = COLLIMATED_NOTE
         return
 
     optic = build_optic(filled)

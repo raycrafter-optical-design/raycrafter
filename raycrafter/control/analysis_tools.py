@@ -214,7 +214,8 @@ class AnalysisTools:
         there), the focal (F, F′), principal (P, P′) and nodal (N, N′) points, and the EFL,
         front and back focal distances and working distance. Pupils and cardinal points are
         paraxial. With no stop chosen a datasheet objective's back aperture, or else the first
-        lens, stands in. get_plot("teaching") draws them."""
+        lens, stands in; for a scanned beam, the fast scanner, as wide as the beam on it.
+        get_plot("teaching") draws them."""
         result = self.model.compute_annotations()
         return {
             "field_index": result.field_index,

@@ -163,8 +163,9 @@ class SweepMethods:
         the image of an evenly bright scene is, compared with on the axis, with the aperture
         filled; NaN where there is none, see ``illumination_note``). The stop it fills is the
         one chosen, else a datasheet objective's back aperture or the front of the first lens
-        (``stop_name``, ``stop_chosen``, ``stop_stand_in``). Losses in the glass are not
-        included (see ``transmission``).
+        (``stop_name``, ``stop_chosen``, ``stop_stand_in``). With scanning mirrors it is the
+        brightness of a scan at an even rate with the beam as it is set (``of_scanned_beam``).
+        Losses in the glass are not included (see ``transmission``).
 
         Parameters
         ----------
