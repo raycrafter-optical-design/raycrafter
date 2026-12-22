@@ -48,7 +48,6 @@ from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
 from raycrafter.gui.cad_install import offer_cad_install
-from raycrafter.gui.context_bar import hide_title_text
 from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.gui.svg_export_dialog import SvgExportDialog
 from raycrafter.gui.tool_icons import unsaved_design_icon
@@ -582,12 +581,10 @@ class FileActions:
         # on macOS).
         self.window.setWindowTitle(f"{name}[*] - RayCrafter")
         self.window.setWindowModified(self.model.has_unsaved_changes())
-        # The side view shows the name in its top-right corner. On macOS the system's own
-        # title is hidden (it would cover the context bar); it is hidden again here because it
-        # came back after the window's title changed.
+        # The side view shows the name in its top-right corner; on macOS ``TitleTextHider``
+        # keeps the system's own title hidden.
         edited = " (edited)" if self.model.has_unsaved_changes() else ""
         self.window.side_view.document_name.set_name(shown_name + edited)
-        hide_title_text(self.window)
         if self.save_without_import_action is not None:
             self.save_without_import_action.setEnabled(self.model.state.imported_from is not None)
         if self.reimport_zmx_action is not None:

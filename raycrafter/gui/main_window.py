@@ -122,7 +122,7 @@ from raycrafter.gui.about_dialog import (
 )
 from raycrafter.gui.analysis_tab_control import AnalysisTabControl
 from raycrafter.gui.app import fit_to_screen
-from raycrafter.gui.context_bar import hide_title_text, put_in_title_bar
+from raycrafter.gui.context_bar import put_in_title_bar
 from raycrafter.gui.element_commands import ElementCommands
 from raycrafter.gui.exact_spots import ExactSpots
 from raycrafter.gui.file_actions import FileActions
@@ -202,7 +202,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.next_redraw_counts_as_saved = False  # see show_replaced_design
         # "Lock focus" was switched off for a named design, and is to come back.
         self.lock_focus_released = False
-        self.title_text_hidden = False  # see showEvent
+        self.lifted_to_top = False  # see showEvent
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
@@ -390,13 +390,11 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         AboutDialog(self).exec()
 
     def showEvent(self, event: QShowEvent) -> None:
-        """On the first show, hide macOS's window title, which would cover the context bar,
-        and lift the window to the top of the screen: ``fit_to_screen`` left room for a title
-        bar, but on macOS the content now fills the title bar's place."""
+        """On the first show, lift the window to the top of the screen: ``fit_to_screen`` left
+        room for a title bar, but on macOS the content now fills the title bar's place."""
         super().showEvent(event)
-        if not self.title_text_hidden:
-            hide_title_text(self)
-            self.title_text_hidden = True
+        if not self.lifted_to_top:
+            self.lifted_to_top = True
             available = QGuiApplication.primaryScreen().availableGeometry()
             if self.frameGeometry().top() == self.geometry().top() > available.top():
                 self.move(self.x(), available.top())

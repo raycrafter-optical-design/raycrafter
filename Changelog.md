@@ -67,6 +67,7 @@ Each release also has a release message on
 - "Light delivered" in the status bar is a button that opens a breakdown: the share delivered with all losses and counting rays only, where rays are lost, and what each lens loses in its glass and coatings, marking coatings that are only assumed. With a tissue phantom it lists the light reaching each place, which was a long tooltip ([#429](https://github.com/raycrafter-optical-design/raycrafter/issues/429)).
 - The web report's glass and coating transmission leaves out the microscope objective (a known objective, or the elements from the marked back aperture to the sample) unless its box is ticked ([#429](https://github.com/raycrafter-optical-design/raycrafter/issues/429)).
 - The context bar's controls stand out better from the bench's grid: darker labels and edges, and a blue edge under the pointer ([#488](https://github.com/raycrafter-optical-design/raycrafter/issues/488)).
+- macOS: the window's title no longer comes back over the context bar after the 3D view is opened, and the Edit menu has no AutoFill entry.
 
 
 ## [0.1.0](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.0) (2026-12-14)

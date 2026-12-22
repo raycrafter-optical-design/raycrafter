@@ -9,7 +9,7 @@ On macOS the bar is drawn in the window's title bar, as Affinity Photo does
 (``put_in_title_bar``); a press on an empty part of it moves the window, as the title bar
 would. The bar keeps clear of the window buttons (red, yellow, green) at its left end. macOS
 would draw the window title over the bar's controls, so the title is hidden there
-(``hide_title_text``); the side view shows the document's name instead.
+(``TitleTextHider``); the side view shows the document's name instead.
 
 A toolbar that is too narrow hides whatever is furthest right. So the
 bar gives way in a set order instead (``ContextBar.fit_to_width``): the document's name is
@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView
 
-from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QGuiApplication, QPainter, QResizeEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
@@ -89,7 +89,8 @@ def hide_title_text(window: QMainWindow) -> None:
 
     The title itself is kept, for the Dock, the Window menu and Mission Control. Qt has no
     setting for this, so the native window's ``titleVisibility`` is set through the
-    Objective-C runtime. Call once the native window exists (e.g. on the first show).
+    Objective-C runtime. The setting belongs to one native window, and does not last:
+    ``TitleTextHider`` applies it again whenever that may be needed.
     """
     # Only on the native macOS platform: elsewhere (e.g. the off-screen platform the tests
     # use) winId() is not an NSView, and sending it a message would crash.
@@ -120,6 +121,37 @@ def hide_title_text(window: QMainWindow) -> None:
         )
 
 
+class TitleTextHider(QObject):
+    """Event filter: keeps macOS's title text hidden for as long as the window lives.
+
+    Hiding it once is not enough. Qt replaces the native window when the first OpenGL widget
+    (the 3D view) goes into it, and the new one shows its title; a change of title has brought
+    it back too. So it is hidden again after every event of ``EVENTS``. This is the only place
+    that hides it: add an event here rather than a call elsewhere.
+    """
+
+    EVENTS = (
+        QEvent.Type.Show,
+        QEvent.Type.WinIdChange,  # a new native window
+        QEvent.Type.WindowTitleChange,
+        QEvent.Type.ModifiedChange,
+        QEvent.Type.WindowStateChange,
+    )
+
+    def __init__(self, window: QMainWindow) -> None:
+        super().__init__(window)
+        # Later, not during the event: the new native window may not hold the view yet.
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(lambda: hide_title_text(window))
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Hide the title once Qt has finished with the event; pass the event on."""
+        if event.type() in self.EVENTS:
+            self.timer.start(0)
+        return False
+
+
 def put_in_title_bar(window: QMainWindow) -> None:
     """On macOS, extend the window's content under its title bar, so the bar sits there.
 
@@ -132,6 +164,7 @@ def put_in_title_bar(window: QMainWindow) -> None:
     window.setWindowFlag(Qt.WindowType.NoTitleBarBackgroundHint, True)
     # Qt would otherwise push the content back down out of the title bar (its "safe area").
     window.setAttribute(Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, False)
+    window.installEventFilter(TitleTextHider(window))
 
 
 class TitleBarDragger(QObject):

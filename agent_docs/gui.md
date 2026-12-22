@@ -45,7 +45,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (R too); the source is changed by the editor's "Light" switch.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages, drawn in the title bar on macOS). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
+  per-tool pages, drawn in the title bar on macOS; `TitleTextHider` alone keeps the system's title text off it, also when Qt replaces the native window, as for the first 3D view: `test_title_text.py`). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
   `MW.lock_focus_button` (a 20 px drawing in a 28 × 22 px button), then the status bar. Both are
   beside the status bar, not in it: a temporary message hides what a status bar holds.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
