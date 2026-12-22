@@ -12,8 +12,9 @@ card's print is drawn once. The heading gives the selected field's beam diameter
 
 ``AlignmentCardPanel.refresh`` computes ``core.alignment_card`` on the model and draws it. The
 main window calls it on every change while the tab is in front, with fewer rays while
-something is dragged (``core.alignment_card.DRAG_TOTAL_RAYS``). The picture is geometric (no
-diffraction): the user docs say so, the card does not (Rob, 261221).
+something is dragged (``core.alignment_card.DRAG_TOTAL_RAYS``). The picture includes a Gaussian
+beam's diffraction, not the finer detail such as the rings round a sharply cut beam: the user
+docs say so, the card does not (Rob, 261221).
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ def ring_labels() -> list[str]:
 
 def length_text(length_mm: float) -> str:
     """A beam width for the heading, to 0.1 of its unit: in mm from 1 mm, in µm below, and
-    "<1 µm" below 1 µm, where a geometric width means nothing (diffraction makes it larger)."""
+    "<1 µm" below 1 µm (a focus is rarely that small, as the card includes diffraction)."""
     length_um = 1000.0 * length_mm
     if round(length_um, 1) < 1.0:
         return "<1 µm"
