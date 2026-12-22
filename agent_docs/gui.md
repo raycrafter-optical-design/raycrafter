@@ -506,9 +506,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
   point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57). `SourceFocusOffer`
   (`MW.source_focus_offer`): the bar after `MW.run_autofocus` is refused with a
-  `SourceOffFocusError`: the reason and "Put scanner on F of ..", kept until the SP is on F or
-  Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
-  object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
+  `SourceOffFocusError`: the reason and "Put source plane (or scanner) on F of ..", kept until it
+  is on F or Dismiss (#279). The same action is in the source gap's menu with an object plane, and
+  in the menu of the gap labelled for a front scanner (#501) (`MW.build_gap_menu`,
+  `MW.put_source_on_focus`). That label's off-F warning is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
   `FieldCurvatureTab` and `DistortionTab` (the "Field curv." and "Distortion" tabs, one pane
   choosing between them: `FieldCurvaturePanel` with "Zero on axial focus" (#443, redraws only,

@@ -124,45 +124,50 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
             "where it is"
         )
     image_z = collimated_image_z(state)
-    if image_z is None and _scans(state):
-        raise ValueError(
-            "The output is collimated and the first scanning mirror has no real image behind "
-            "the lenses, so the image plane was left where it is"
-        )
     if image_z is None:
         raise no_source_image_error(state)
     return image_z
 
 
 class SourceOffFocusError(ValueError):
-    """Autofocus refused because the source plane is off the first lens's front focal point:
-    the front end may offer ``focal_links.put_source_on_focus``."""
+    """Autofocus refused because the source plane, or the scanner in front of the lenses, is off
+    the first lens's front focal point: the front end may offer ``focal_links.put_source_on_focus``."""
 
 
 def no_source_image_error(state: OpticalState) -> ValueError:
-    """The refusal for a collimated output whose source plane has no real image behind the
-    lenses (the caller raises it).
+    """The refusal for a collimated output whose source plane, or first scanning mirror while
+    scanners turn the beams, has no real image behind the lenses (the caller raises it).
 
-    It is a ``SourceOffFocusError`` naming the cause when the source plane is off the front
+    It is a ``SourceOffFocusError`` naming the cause when that plane (the scanner, if it
+    stands in front of the lenses) is off the front
     focal point of the first lens or assembly and putting it on F would give a real image
     (for beams at two or more angles: where they cross; for object points: the image of the
     points), else a plain ``ValueError``: the plane being off F is then no explanation.
     """
+    scans = _scans(state)
+    plane_name = "first scanning mirror" if scans else "source plane"
     plain = ValueError(
-        "The output is collimated and the source plane has no real image behind the "
+        f"The output is collimated and the {plane_name} has no real image behind the "
         "lenses, so the image plane was left where it is"
     )
     link = focal_links.source_link(state)
-    if link is None or link.is_on:
+    # A scanner between lenses is not explained by where the source plane is.
+    if link is None or link.is_on or (scans and link.plane != focal_links.SCANNER):
         return plain
-    on_focus = replace(state, imported_from=None, source_z=link.focus_z_mm)
+    source_z, elements = link.focus_z_mm, state.elements
+    if scans:  # the image of the first mirror, moved with the scanner, from the lens on
+        assert link.element_index is not None
+        source_z += elements[link.element_index].z - link.plane_z_mm
+        elements = elements[elements.index(state.focusing_elements[0]) :]
+    on_focus = replace(state, imported_from=None, elements=elements, source_z=source_z)
     image_z = source_image_z(on_focus)
     if image_z is None:
         return plain
     if state.has_finite_object:
         head, they = "The object points have no real image behind the lenses", "they are imaged"
     else:
-        head, they = "The beams cross nowhere behind the lenses", "they cross"
+        scanned = "scanned " if scans else ""
+        head, they = f"The {scanned}beams cross nowhere behind the lenses", "they cross"
     direction = "behind" if link.offset_mm > 0 else "in front of"
     return SourceOffFocusError(
         f"{head}: the {focal_links.source_noun(state)} is {abs(link.offset_mm):.1f} mm "

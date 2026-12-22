@@ -366,10 +366,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   focal shift. A real focus: behind the last lens, within 3000 mm of it, or further only as a real cone faster than f/100
   (`focus_is_near_enough`: the Hubble, #422; an eyepiece's output is not),
   collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
-  A collimated output whose SP has no real image refuses with `no_source_image_error`: a
-  `SourceOffFocusError` (a `ValueError`; the GUI offers the cure) naming the SP, its distance
-  from the first lens unit's F and where the beams cross with it on F, only when that is a real
-  image; else the plain message (#279).
+  A collimated output whose SP (or, while scanners turn the beams, first scanning mirror) has no
+  real image refuses with `no_source_image_error`: a `SourceOffFocusError` (a `ValueError`; the
+  GUI offers the cure) naming the SP or front scanner, its distance from the first lens unit's F
+  and where the beams cross with it on F, only when that is a real image; else the plain message
+  (#279, #501).
   Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
   (`PupilWave.best_focus_offset_mm` over the RMS wavefront's own `nodes`, traced with `quadrature=True` as the window's RMS is, #275; closed form for plane waves; repeated from the new plane,
   at most `WAVEFRONT_FOCUS_STEPS`, because the exit pupil's sphere moves with it, #199; started from the spot focus, not the image plane's place, which for a high-NA lens drifted ~170 mm away, #321). `OM.focus_criterion` = the window's choice
@@ -381,6 +382,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `put_source_on_focus` (#279; `source_link`, `source_noun`, `put_source_on_focus_text` = the
   action's words, None when nothing to do): SP onto the first unit's F, SP only; refused for a
   locked source gap or an F in front of the axis start.
+  With the first scanning mirror in front of every lens and curved mirror (#501) there is a
+  SCANNER link instead of the SOURCE one, and the same action moves the scanner
+  (`_move_scanner_onto`, by `key_planes.move_to`: its locked block goes along; refused if a
+  locked gap or assembly joins it to the lens). A mirror's place is its face's z (as snapping);
+  a close-coupled pair's is its midpoint, or either mirror if that one is on F.
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld and compares what is
@@ -569,8 +575,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (diverging light; several angles with the SP at the first lens) autofocus raises and "Lock
   focus" leaves it. Never clamp it to the last lens.
 - A bare source plane is not presumed to belong on the first lens's F (#279): its gap label warns of
-  "off F" only when near. (A scanner at the source plane once warned at any distance; the scan
-  mirror is gone, #482, and a scanner on the bench has no such warning.)
+  "off F" only when near. A scanner in front of every lens does belong there (the scan lens's F):
+  its gap warns at any distance (#501).
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in

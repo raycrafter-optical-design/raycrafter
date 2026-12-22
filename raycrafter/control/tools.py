@@ -796,13 +796,16 @@ class DesignTools(
         return self.get_design()
 
     def put_source_on_focus(self) -> dict:
-        """Put the source plane (or the object plane) on
-        the front focal point (F) of the first lens or assembly: each beam then leaves it
-        collimated, as the start of a 4f scan relay needs, and autofocus can put the image
-        plane where the beams cross. Only the source plane moves.
+        """Put the source plane (or the object plane) on the front focal point (F) of the first
+        lens or assembly: each beam then leaves it collimated, as the start of a 4f scan relay
+        needs, and autofocus can put the image plane where the beams cross.
 
-        Refused, changing nothing, while the gap from the source plane is locked or if F is in
-        front of the start of the axis.
+        With a scanning mirror in front of every lens, it is that scanner which moves (a
+        close-coupled pair by its midpoint, both mirrors together); otherwise only the source
+        plane does.
+
+        Refused, changing nothing, while a locked gap holds what would move to the lens, or if
+        it cannot get to F (the start of the axis, or something in the way).
         """
         self.model.put_source_on_focus()
         return self.get_design()

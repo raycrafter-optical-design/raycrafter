@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- A scanning mirror in front of every lens that is not on the first lens's front focal point is pointed out again ([#501](https://github.com/raycrafter-optical-design/raycrafter/issues/501)): the gap label says "x off F", its menu offers "Put scanner on F", and so does the bar when autofocus refuses.
 - Help > Connect to Codex and `raycrafter connect-codex` connect RayCrafter to OpenAI's Codex (CLI, IDE extension and ChatGPT desktop app) by editing its `config.toml`, leaving the rest of the file alone ([#512](https://github.com/raycrafter-optical-design/raycrafter/issues/512)).
 - Rectangular flat plates can be tilted (#438), as round ones can, with the tilt beside the turn when one is selected.
 - Optiland 0.7.0 (was 0.6.3). Workarounds for the Optiland bugs it fixes are gone; a ZMX file Optiland 0.7.0 saves (UTF-16) is read as one saved by OpticStudio.
