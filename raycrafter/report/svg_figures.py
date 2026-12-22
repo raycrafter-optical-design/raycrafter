@@ -63,6 +63,8 @@ KIND_LABELS = {
     "dispersion": "Pulse dispersion",
     "wavefront_map": "Wavefront map",
     "opd_fan": "OPD fan",
+    "zernike": "Zernike terms",
+    "zernike_triangle": "Zernike shapes",
     "encircled_energy": "Encircled energy",
 }
 

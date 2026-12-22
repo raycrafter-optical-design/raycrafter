@@ -70,6 +70,7 @@ NOT_FOR_AFOCAL_PHANTOM = (
     "wavefront_vs_field",
     "wavefront_map",
     "zernike",
+    "zernike_triangle",
     "opd_fan",
     "encircled_energy",
     "incident_angles",

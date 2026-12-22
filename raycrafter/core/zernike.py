@@ -15,8 +15,11 @@ square of the RMS about the mean.
 Pupil coordinates are those of the entrance pupil, as fractions of its radius (``wavefront``).
 The terms are independent of one another only over a whole disc, so a pupil cut anywhere
 (vignetting, an aperture, a central obstruction, vanes) is refused, not fitted: on a disc with a
-piece missing the coefficients would mislead. Each coefficient is the integral of the wavefront
-times its polynomial over the pupil, summed at the polar Gauss-Legendre points of
+piece missing the coefficients would mislead. So are a cylindrical lens (its wavefront has its
+own reference), a wavefront that jumps from ray to ray, and a light guide.
+
+Each coefficient is the integral of the wavefront times its polynomial over the pupil, summed
+at the polar Gauss-Legendre points of
 ``pupil_quadrature`` (the points the RMS wavefront of an uncut pupil is integrated over,
 ``wavefront.with_quadrature``), which is exact for these polynomials. The fit is of the shape
 of the wavefront: each point counts by its area alone, whatever the beam profile.
@@ -31,6 +34,7 @@ from math import factorial
 
 import numpy as np
 
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
@@ -38,7 +42,6 @@ from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, wit
 TERM_COUNT = 21  # Noll 1 to 21: radial orders 0 to 5
 
 CUT_PUPIL_REASON = "Zernike terms need the whole pupil: some of this field's light is cut off"
-CYLINDER_REASON = "Zernike terms are not worked out with a cylindrical lens"
 JUMPS_REASON = "The wavefront jumps from ray to ray: Zernike terms cannot describe it"
 NOT_TRACED_REASON = "The rays for the Zernike fit could not all be traced"
 
@@ -90,7 +93,7 @@ class ZernikeResult:
     def to_dict(self) -> dict:
         """The result as plain values, for agents and scripts."""
         if self.unavailable_reason:
-            return {"field": self.field_index, "unavailable": self.unavailable_reason}
+            return {"field": self.field_index, "note": self.unavailable_reason}
         return {
             "field": self.field_index,
             "wavelength_nm": self.wavelength_nm,
@@ -109,7 +112,17 @@ class ZernikeResult:
             "rms_without_tilt_waves": round(self.rms_without_tilt_waves, 6),
             "residual_rms_waves": round(self.residual_rms_waves, 6),
             "collimated": self.collimated,
+            "note": "",
         }
+
+
+def zernike_text(result: ZernikeResult) -> str:
+    """One line for a plot's title: the RMS about the mean and what the 21 terms leave out."""
+    return (
+        f"RMS {result.rms_waves:.2g} λ, residual {result.residual_rms_waves:.1g} λ"
+        if not result.unavailable_reason
+        else "No Zernike terms"
+    )
 
 
 def zernike_terms(count: int = TERM_COUNT) -> list[ZernikeTerm]:
@@ -180,7 +193,10 @@ def compute_zernike(state: OpticalState) -> ZernikeResult:
     docstring), or the reason they cannot be worked out."""
     light = state.selected_field
     result = ZernikeResult(state.selected_field_index, light.wavelength_nm)
-    result.unavailable_reason = light_guide_reason(state, "zernike")
+    # A cylindrical lens's wavefront has its own reference (``cylinder_wavefront``).
+    result.unavailable_reason = light_guide_reason(state, "zernike") or cylinder_reason(
+        state, "zernike"
+    )
     if result.unavailable_reason:
         return result
     # The grid only finds out whether the pupil is whole and the wavefront smooth; the fit is
@@ -188,9 +204,6 @@ def compute_zernike(state: OpticalState) -> ZernikeResult:
     (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
     if wave.unavailable_reason:
         result.unavailable_reason = wave.unavailable_reason
-        return result
-    if wave.has_cylinder:
-        result.unavailable_reason = CYLINDER_REASON
         return result
     if wave.some_rays_cut:
         result.unavailable_reason = CUT_PUPIL_REASON

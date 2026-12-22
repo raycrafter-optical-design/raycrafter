@@ -805,13 +805,23 @@ PLOT_KINDS = (
     "encircled_energy",
     "incident_angles",
     "seidel",
+    "zernike",
+    "zernike_triangle",
     "star_field",
     "star_test",
 )
 
 
 # The plots of ``aberration_figures`` (#229).
-ABERRATION_PLOTS = ("wavefront_map", "opd_fan", "encircled_energy", "incident_angles", "seidel")
+ABERRATION_PLOTS = (
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",
+    "zernike",
+    "zernike_triangle",
+)
 # The plots worked out at the evaluation plane while it is separate (#245); the others are of
 # the whole design and its image plane.
 EVALUATION_PLANE_PLOTS = (
@@ -836,6 +846,8 @@ EVALUATION_PLANE_PLOTS = (
     "encircled_energy",
     "incident_angles",
     "seidel",  # the sums of the surfaces in front of the plane (#249)
+    "zernike",
+    "zernike_triangle",
 )
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 

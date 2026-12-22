@@ -1,5 +1,6 @@
 """The plots of the aberrations in depth (#229): the wavefront map and OPD fan, the encircled
-energy, the angle of incidence on the image against image height, and the Seidel diagram.
+energy, the angle of incidence on the image against image height, the Seidel diagram, and the
+wavefront's Zernike terms as bars and as a triangle of their shapes (#504).
 
 For now they are in the report only, not in the window.
 """
@@ -22,6 +23,13 @@ from raycrafter.core.wavefront_map import (
     compute_opd_fan,
     compute_wavefront_map,
 )
+from raycrafter.core.zernike import (
+    ZernikeResult,
+    compute_zernike,
+    zernike_terms,
+    zernike_text,
+    zernike_values,
+)
 from raycrafter.report.figures import (
     LEGEND_ABOVE_MARGINS,
     WIDE_FIGURE_SIZE,
@@ -34,6 +42,16 @@ MAP_FIGURE_SIZE = (5.6, 4.2)  # inches, as the PSF's
 FAN_FIGURE_SIZE = (6.6, 3.9)
 SEIDEL_FIGURE_SIZE = (13.4, 4.0)  # the full width of the page
 SEIDEL_SUM_FIGURE_SIZE = (13.4, 2.6)
+ZERNIKE_BARS_FIGURE_SIZE = (13.4, 2.8)  # the full width of the page, as the Seidel sums
+ZERNIKE_TRIANGLE_FIGURE_SIZE = (13.4, 6.4)
+# Terms 1 to 4 (piston, tilt, defocus) depend on the reference and the evaluation plane: muted.
+ZERNIKE_PLACEMENT_TERMS = 4
+# In the triangle, a term is faded if it is smaller than this share of the largest aberration
+# (terms 5 to 21), or than this many waves; a term below the last is written as 0.
+ZERNIKE_FADE_SHARE = 0.02
+ZERNIKE_FADE_WAVES = 0.005
+ZERNIKE_ZERO_WAVES = 5e-5
+ZERNIKE_DISC_PIXELS = 101  # across each shape in the triangle
 # One colour for each Seidel term, in the order of ``seidel.TERM_NAMES``.
 SEIDEL_COLOURS = (
     palette.TANGENTIAL,
@@ -58,6 +76,10 @@ def draw_aberration_plot(state: OpticalState, kind: str) -> Figure:
         return draw_incident_angles(compute_incident_angles(state))
     if kind == "seidel":
         return draw_seidel(compute_seidel(state))
+    if kind == "zernike":
+        return draw_zernike_bars(compute_zernike(state))
+    if kind == "zernike_triangle":
+        return draw_zernike_triangle(compute_zernike(state))
     raise ValueError(f"Not a plot of the aberrations: {kind!r}")
 
 
@@ -352,4 +374,94 @@ def draw_seidel_waves(result: SeidelResult, sum_only: bool = True) -> Figure:
     axes.set_xticklabels(legend, fontsize=8.5)
     axes.set_ylabel("sum of the surfaces (waves)")
     axes.grid(axis="x", visible=False)
+    return figure
+
+
+def draw_zernike_bars(result: ZernikeResult) -> Figure:
+    """The 21 Zernike coefficients (waves, Noll's order) as bars; piston, tilt and defocus
+    muted, as they depend on the reference and on where the image plane is."""
+    figure, axes = new_axes(
+        ZERNIKE_BARS_FIGURE_SIZE,
+        dict(left=0.06, right=0.99, top=0.9, bottom=0.2),
+        "Noll index j",
+        "coefficient (waves)",
+    )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    values = result.coefficients_waves
+    indices = np.arange(1, values.size + 1)
+    colours = [
+        palette.TEXT_MUTED if index <= ZERNIKE_PLACEMENT_TERMS else palette.ACCENT
+        for index in indices
+    ]
+    axes.bar(indices, values, width=0.7, color=colours)
+    axes.axhline(0, color=palette.AIRY, linewidth=0.8)
+    axes.set_xticks(indices)
+    axes.set_xlim(0.4, indices[-1] + 0.6)
+    axes.grid(axis="x", visible=False)
+    axes.set_title(zernike_text(result), fontsize=9, color=palette.TEXT_MUTED)
+    return figure
+
+
+def draw_zernike_triangle(result: ZernikeResult) -> Figure:
+    """The 21 Zernike shapes in the usual triangle: a row for each radial order n (0 at the
+    top), placed across by the azimuthal order m. Each shape is drawn in its own colour scale
+    (red where the wavefront is ahead, blue behind, as the wavefront map), with its index, name
+    and this design's coefficient; terms too small to matter are faded. With no terms, only
+    the reason."""
+    if result.unavailable_reason:
+        figure, axes = new_axes(ZERNIKE_TRIANGLE_FIGURE_SIZE, dict(top=0.9), "", "")
+        axes.set_axis_off()
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    figure = Figure(figsize=ZERNIKE_TRIANGLE_FIGURE_SIZE)
+    terms = zernike_terms()
+    rows = max(term.radial_order for term in terms) + 1
+    columns = 2 * rows - 1  # m from -(rows - 1) to rows - 1
+    line = np.linspace(-1.0, 1.0, ZERNIKE_DISC_PIXELS)
+    x, y = np.meshgrid(line, line)
+    outside = x**2 + y**2 > 1.0
+    values = result.coefficients_waves
+    largest = float(np.abs(values[ZERNIKE_PLACEMENT_TERMS:]).max(initial=0.0))
+    threshold = max(ZERNIKE_FADE_SHARE * largest, ZERNIKE_FADE_WAVES)
+    # Each disc's axes, in figure fractions: a cell of the grid, with room below for the words.
+    cell_width, cell_height = 1.0 / columns, 1.0 / rows
+    disc = 0.62 * cell_height
+    for term in terms:
+        column = term.azimuthal_order + rows - 1
+        left = (column + 0.5) * cell_width - disc * ZERNIKE_TRIANGLE_FIGURE_SIZE[1] / (
+            2 * ZERNIKE_TRIANGLE_FIGURE_SIZE[0]
+        )
+        bottom = 1.0 - (term.radial_order + 1) * cell_height + 0.3 * cell_height
+        width = disc * ZERNIKE_TRIANGLE_FIGURE_SIZE[1] / ZERNIKE_TRIANGLE_FIGURE_SIZE[0]
+        axes = figure.add_axes((left, bottom, width, disc))
+        axes.set_axis_off()
+        shape = np.ma.masked_where(outside, zernike_values(term, x, y))
+        value = values[term.noll_index - 1]
+        faded = abs(value) < threshold
+        alpha = 0.35 if faded else 1.0
+        axes.imshow(
+            shape,
+            origin="lower",
+            extent=(-1, 1, -1, 1),
+            cmap="RdBu_r",
+            vmin=-np.abs(shape).max() or -1.0,
+            vmax=np.abs(shape).max() or 1.0,
+            alpha=alpha,
+            interpolation="bilinear",
+        )
+        rim = Circle((0, 0), 1.0, fill=False, edgecolor=palette.FAINT, linewidth=0.8, alpha=alpha)
+        axes.add_patch(rim)
+        amount = f"{value:+.3g} λ" if abs(value) >= ZERNIKE_ZERO_WAVES else "0 λ"
+        words = f"Z{term.noll_index} {term.name}\n{amount}"
+        figure.text(
+            (column + 0.5) * cell_width,
+            bottom - 0.03 * cell_height,
+            words,
+            ha="center",
+            va="top",
+            fontsize=7.5,
+            color=palette.TEXT_MUTED if faded else palette.TEXT,
+        )
     return figure

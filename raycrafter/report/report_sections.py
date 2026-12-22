@@ -29,6 +29,7 @@ CARDS_OF_SECTION = {
     "wavefront": (
         "opd_fan",
         "wavefront_map",
+        "zernike",
         "wavefront_vs_field",
         "seidel",
         "incident_angles",

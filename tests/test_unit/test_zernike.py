@@ -18,10 +18,11 @@ import numpy as np
 import pytest
 from optiland.zernike.noll import ZernikeNoll
 
+from raycrafter.core import OpticalModel
+from raycrafter.core.cylinders import CYLINDER_REASON
 from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.zernike import (
     CUT_PUPIL_REASON,
-    CYLINDER_REASON,
     TERM_COUNT,
     compute_zernike,
     zernike_terms,
@@ -133,7 +134,7 @@ def test_a_pupil_cut_by_the_lens_rim_is_refused():
     result = compute_zernike(model.state)
     assert result.unavailable_reason == CUT_PUPIL_REASON
     assert result.coefficients_waves.size == 0
-    assert result.to_dict()["unavailable"] == CUT_PUPIL_REASON
+    assert result.to_dict()["note"] == CUT_PUPIL_REASON
 
 
 def test_a_central_obstruction_is_refused():
@@ -172,3 +173,34 @@ def test_a_collimated_output_is_fitted_against_a_plane_wave():
     assert abs(result.coefficients_waves[10]) == pytest.approx(
         1.0 / (6.0 * math.sqrt(5.0)), rel=0.05
     )
+
+
+def test_the_bench_and_the_agent_tool_give_the_same_terms():
+    from raycrafter.api import Bench
+    from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
+
+    bench = Bench()
+    result = bench.zernike()
+    assert result.coefficients_waves.shape == (TERM_COUNT,)
+    assert "get_zernike" in READ_ONLY_TOOL_NAMES
+    reply = DesignTools(OpticalModel()).get_zernike()
+    assert [term["waves"] for term in reply["terms"]] == [
+        term["waves"] for term in result.to_dict()["terms"]
+    ]
+    assert reply["convention"].startswith("Noll")
+
+
+def test_the_report_has_the_zernike_card_and_both_plots_draw():
+    from raycrafter.report import build_report_html
+    from raycrafter.report.figures import draw_named_plot
+
+    model = OpticalModel()
+    page = build_report_html(model)
+    assert 'data-key="zernike"' in page
+    assert "Z11 Spherical" in page  # the triangle's words
+    for kind in ("zernike", "zernike_triangle"):
+        figure = draw_named_plot(model.evaluated_state(), kind)
+        assert figure.axes
+    # A cut pupil: the card is left out.
+    model.state.selected_field.diameter_mm = 60.0  # wider than the 50.8 mm lens
+    assert 'data-key="zernike"' not in build_report_html(model)

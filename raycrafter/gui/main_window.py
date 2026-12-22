@@ -233,6 +233,7 @@ from raycrafter.gui.wavefront_panels import (
     PsfPanel,
     QualityVsFieldPanel,
     WavefrontMapPanel,
+    ZernikePanel,
 )
 from raycrafter.gui.windows_shortcuts import create_shortcuts
 
@@ -385,6 +386,7 @@ class MainWindow(QMainWindow):
         self.psf_panel = PsfPanel()
         self.opd_fan_panel = OpdFanPanel()
         self.wavefront_map_panel = WavefrontMapPanel()
+        self.zernike_panel = ZernikePanel()
         self.back_aperture_panel = BackAperturePanel()
         # The star pictures (#379), worked out on a thread of their own.
         self.star_field_panel = StarFieldPanel()
@@ -406,6 +408,7 @@ class MainWindow(QMainWindow):
             self.psf_panel.light_sheet_plot,
             self.opd_fan_panel,
             self.wavefront_map_panel,
+            *self.zernike_panel.plots,
             *self.curvature_panel.plots,
             *self.distortion_panel.plots,
             *self.back_aperture_panel.plots,
@@ -440,6 +443,7 @@ class MainWindow(QMainWindow):
                 "back_aperture": ("Back aperture", self.back_aperture_panel),
                 "opd_fan": ("OPD fan", self.opd_fan_panel),
                 "wavefront_map": ("Wavefront map", self.wavefront_map_panel),
+                "zernike": ("Zernike", self.zernike_panel),
                 "psf": ("PSF", self.psf_panel),
                 "mtf": ("MTF", self.mtf_panel),
                 "star_field": ("Stars", self.star_field_panel),
@@ -478,6 +482,7 @@ class MainWindow(QMainWindow):
             self.back_aperture_panel: lambda: self.back_aperture_panel.refresh(self.model),
             self.opd_fan_panel: lambda: self.opd_fan_panel.refresh(self.model),
             self.wavefront_map_panel: lambda: self.wavefront_map_panel.refresh(self.model),
+            self.zernike_panel: lambda: self.zernike_panel.refresh(self.model),
             self.psf_panel: lambda: self.psf_panel.refresh(self.model),
             self.star_field_panel: lambda: self.refresh_star_picture(self.star_field_panel),
             self.star_test_panel: lambda: self.refresh_star_picture(self.star_test_panel),
@@ -1835,6 +1840,7 @@ class MainWindow(QMainWindow):
             self.psf_panel: why("psf", ""),
             self.opd_fan_panel: why("opd_fan", ""),
             self.wavefront_map_panel: why("wavefront_map", ""),
+            self.zernike_panel: why("zernike", ""),
             self.mtf_panel: why("mtf", ""),
             self.ray_fan_panel: why("ray_fan", ""),
             self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),

@@ -58,6 +58,7 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
         "wavefront_vs_field": window.quality_panel,
         "opd_fan": window.opd_fan_panel,
         "wavefront_map": window.wavefront_map_panel,
+        "zernike": window.zernike_panel,
         "field_curvature": window.curvature_panel,
         "grid_distortion": window.footprint_panel,
         "distortion": window.distortion_panel,

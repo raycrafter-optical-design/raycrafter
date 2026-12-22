@@ -399,7 +399,9 @@ choose, as Zemax's plot, else -1 to 1) and
   the mean). Refused (`unavailable_reason`) unless the pupil is a whole disc: any ray of the 33-grid cut
   (`some_rays_cut`: vignetting, apertures, obstructions, vanes), a cylinder, `has_no_jumps` false, a
   light guide, quadrature rays lost. Own polynomials (`zernike_values`), checked against OL's
-  `ZernikeNoll` in `test_zernike`.
+  `ZernikeNoll` in `test_zernike`. OM `compute_zernike`; GUI `g.wavefront_panels.ZernikePanel`; report
+  `r.aberration_report.zernike_card` (`PLOT_KINDS` "zernike", "zernike_triangle"); `Bench.zernike`,
+  MCP `get_zernike`. In `NOT_FOR_LIGHT_GUIDE`, `NOT_FOR_CYLINDERS`, `NOT_FOR_AFOCAL_PHANTOM`.
 
 - Report only for now (#229, Rob's choice), no panel, no OM wrapper (`r.aberration_report`
   calls them on the OS; `PLOT_KINDS` gives them to scripts and agents):
