@@ -469,6 +469,8 @@ choose, as Zemax's plot, else -1 to 1) and
   rings across each field's whole pupil, traced by `slope_fits`, which leaves `optic.surfaces` holding
   those rays), kept per design and field (`REMEMBERED_FITS`, key = repr of the state): a ray's phase does
   not depend on the other rays traced with it, so a fan alone gives the phase it has in the full set (#233).
+  Zemax's rule is known (module docstring) and not copied, on purpose: up to 0.02 waves rms apart off axis,
+  0.22 behind a badly aberrated singlet (#510, #511; log 261222).
 - Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
   from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
   NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
