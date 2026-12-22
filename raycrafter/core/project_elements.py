@@ -377,7 +377,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "black_box": BLACK_BOX_KEYS,
         "objective": OBJECTIVE_KEYS,
     }
-    if element_type not in keys_of_type:
+    if not isinstance(element_type, str) or element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
     expected_keys = keys_of_type[element_type] + ["medium_after", "label"]
@@ -668,8 +668,12 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
         lens.rotation_deg, lens.rectangle_mm = _lens_shape_from_dict(data, where)
         lens.tilt_x_deg, lens.tilt_y_deg = _plate_tilt_from_dict(lens, data, where)
-    # Not stored, as it follows from the prescription.
-    lens.is_negative = is_diverging(lens)
+    # Not stored, as it follows from the prescription. Building the lens to find it also finds
+    # a glass that no catalogue has (a ValueError, which a reader of files does not expect).
+    try:
+        lens.is_negative = is_diverging(lens)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
     return lens
 
 

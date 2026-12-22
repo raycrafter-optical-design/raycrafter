@@ -223,6 +223,11 @@ def edited_project(model, change) -> dict:
         (lambda data: data.pop("image_z_mm"), "missing image_z_mm"),
         (lambda data: data["elements"][0]["part"].pop("vendor"), "missing vendor"),
         (lambda data: data["elements"][0].update(type="mirror"), "type 'mirror'"),
+        (lambda data: data["elements"][0].update(type=["lens"]), r"type \['lens'\]"),
+        (
+            lambda data: data["elements"][0]["surfaces"][0].update(material_after="NO-SUCH"),
+            "element 0: .*NO-SUCH",
+        ),
         (lambda data: data["fields"].clear(), "no fields"),
         (lambda data: data.update(selected_field=5), "selected_field is 5"),
         (lambda data: data.update(rays_per_field=4), "odd number from 3 to 31"),
