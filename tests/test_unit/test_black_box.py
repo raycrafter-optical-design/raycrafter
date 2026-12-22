@@ -11,7 +11,7 @@ from optiland.optic import Optic
 from optiland.paraxial import Paraxial
 
 from raycrafter.core.black_box import BlackBoxInteraction, Surrogate, read_surrogate
-from raycrafter.core.black_box_paraxial import BlackBoxParaxial, use_black_box_paraxial
+from raycrafter.core.interaction_paraxial import InteractionParaxial, use_interaction_paraxial
 
 FOCAL_LENGTH_MM = 50.0
 OUTPUT_PLANE_Z_MM = 30.0  # from the input plane
@@ -65,7 +65,7 @@ def with_box(stop_gap_mm: float, offset_mm: float, image_gap_mm: float) -> Optic
     optic.surfaces.add(index=4)
     box = optic.surfaces[2]
     box.interaction_model = ThinLensBox(box, offset_mm)
-    use_black_box_paraxial(optic)
+    use_interaction_paraxial(optic)
     return finish(optic)
 
 
@@ -97,12 +97,12 @@ def test_first_order_numbers_through_a_box_are_those_of_the_same_ideal_lens(offs
 
 def test_a_system_without_a_box_keeps_optilands_own_paraxial():
     plain = with_ideal_lens(5.0, 0.0, 40.0)
-    use_black_box_paraxial(plain)
-    assert not isinstance(plain.paraxial, BlackBoxParaxial)
+    use_interaction_paraxial(plain)
+    assert not isinstance(plain.paraxial, InteractionParaxial)
 
 
 def test_optiland_still_needs_the_workaround():
-    # Remove black_box_paraxial (and its entry in optiland_fix.md) when this fails
+    # Remove interaction_paraxial (and its entry in optiland_fix.md) when this fails
     optic = with_box(5.0, 0.0, 40.0)
     optic.paraxial = Paraxial(optic)  # Optiland's own: it sees no power in the box
     with np.errstate(divide="ignore"):  # Optiland divides by the zero power
@@ -129,7 +129,7 @@ def synthetic_on_bench() -> tuple[Optic, Surrogate]:
     optic.surfaces.add(index=4)
     box = optic.surfaces[2]
     box.interaction_model = BlackBoxInteraction(box, surrogate, surrogate.lens_front_z_mm)
-    use_black_box_paraxial(optic)
+    use_interaction_paraxial(optic)
     optic.set_aperture("EPD", 8.0)
     optic.fields.set_type("angle")
     optic.fields.add(y=0.0)

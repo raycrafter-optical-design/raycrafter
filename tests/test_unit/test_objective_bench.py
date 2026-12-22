@@ -141,18 +141,6 @@ def test_what_an_objective_cannot_do_is_refused():
     assert OBJECTIVE_REASON in str(bench.seidel())
 
 
-def test_a_stop_fill_with_only_an_objective_and_another_lens_uses_the_other_lens():
-    from raycrafter.core.stop import with_stop_filled
-
-    state = microscope(True)
-    filled = with_stop_filled(state)
-    assert filled.elements[0].is_objective and not filled.elements[0].is_stop
-    assert filled.elements[1].is_stop
-    state.elements.pop(1)
-    with pytest.raises(ValueError, match="Only an objective"):
-        with_stop_filled(state)
-
-
 def test_the_gap_in_front_warns_until_it_holds_the_immersion_medium():
     bench = Bench(empty=True)
     bench.add_objective(9.0, 0.95, 1.333)

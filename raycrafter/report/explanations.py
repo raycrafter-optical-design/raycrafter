@@ -525,7 +525,8 @@ TEACHING_EXPLANATIONS = {
         [
             "The <b>aperture stop</b> is the opening, a lens rim or an iris, that limits the "
             "cone of light from each object point. Choose it by right-clicking a lens or an "
-            "aperture. With none chosen, the front of the first lens stands in for it.",
+            "aperture. With none chosen, an objective's back aperture, or else the front of the "
+            "first lens, stands in for it.",
         ],
     ),
     "entrance_pupil": (

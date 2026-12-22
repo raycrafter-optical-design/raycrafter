@@ -96,7 +96,7 @@ from raycrafter.core.state import (
     VignettingFactors,
     is_fold_mirror,
 )
-from raycrafter.core.stop import set_stop, stop_holder, stop_index, with_stop_filled
+from raycrafter.core.stop import fill_stop_at, stop_holder, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
@@ -590,9 +590,7 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         )
         if element.surface_count and not never_stop:
             candidate = copy.deepcopy(_replaced(state, imported_from=None))
-            set_stop(candidate, index)
-            candidate.fields_fill_stop = True
-            candidate.stop_fill_fraction = 1.0  # a scene fills the whole of it
+            fill_stop_at(candidate, index)  # a scene fills the whole of it
             candidates.append(candidate)
     return max(candidates, key=_share_through_on_axis)
 

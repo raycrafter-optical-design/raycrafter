@@ -161,12 +161,12 @@ def overlay_plane_labels(annotations: Annotations) -> dict[str, str]:
 
     A pupil at the stop (as when nothing stands in front of or behind it) is named with it,
     e.g. "stop · entrance pupil", so that the labels do not print over each other. A stop
-    standing in for none chosen is "stop (first lens)". The diagram's own "stop" tag names a
+    standing in for none chosen is e.g. "stop (first lens)". The diagram's own "stop" tag names a
     chosen stop, so it gets no label of its own unless a pupil shares it.
     """
     planes = {plane.kind: plane for plane in annotations.planes if plane.radius_mm is not None}
     stop = planes.get("stop")
-    stop_name = "stop" if annotations.stop_chosen else "stop (first lens)"
+    stop_name = "stop" if annotations.stop_chosen else f"stop ({annotations.stop_stand_in})"
     labels = {kind: plane.label for kind, plane in planes.items()}
     names_at_stop = [stop_name]
     for kind in ("entrance_pupil", "exit_pupil"):
@@ -843,7 +843,7 @@ def vignetting_notes(result: VignettingResult) -> list[str]:
     if np.isfinite(result.relative_illumination).any():
         stop = f"{result.stop_name} as the stop"
         if not result.stop_chosen:
-            stop += " (no stop is chosen, so the first lens stands in)"
+            stop += f" (no stop is chosen, so the {result.stop_stand_in} stands in)"
         notes.append(f"Relative illumination: an evenly bright scene, with {stop}")
     if result.illumination_note:
         notes.append(result.illumination_note)

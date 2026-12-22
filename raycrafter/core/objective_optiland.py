@@ -21,8 +21,10 @@ the near-linear growth of wavefront error with field that the sine condition doe
 coma of ``test_objective``'s control).
 
 Paraxially the surface is an ideal lens of focal length f: n' u' = n u - y / f, with the object
-focus at the front focal point; Optiland's paraxial trace sees it as one (surface type
-"paraxial", ``f``). The model cannot be turned round.
+focus at the front focal point and n the datasheet's object index, as for the real rays, whatever
+the index of the medium in front is (``paraxial_matrix``, #363). Optiland's own paraxial trace
+would use the medium's index; ``interaction_paraxial`` makes it use the matrix. The model cannot be
+turned round.
 
 It has no Qt code.
 """
@@ -114,11 +116,29 @@ class AplanaticInteractionModel(BaseInteractionModel):
         return rays
 
     def interact_paraxial_rays(self, rays: Any) -> Any:
-        """The paraxial rays see an ideal lens of focal length f: n' u' = n u - y / f."""
-        n1 = self.material_pre.n(rays.w)
-        n2 = self.material_post.n(rays.w)
-        rays.u = (n1 * rays.u - rays.y / self.objective.focal_length_mm) / n2
+        """The paraxial rays see an ideal lens of focal length f: n' u' = n u - y / f, with n
+        the datasheet's object index (``paraxial_matrix``)."""
+        image_index = self.material_post.n(rays.w)
+        rays.u = (
+            self.objective.object_index * rays.u - rays.y / self.objective.focal_length_mm
+        ) / image_index
         return rays
+
+    def paraxial_matrix(self, wavelength_um: float) -> np.ndarray:
+        """The 2x2 matrix ``(y, u)`` -> ``(y, u)`` of the objective at its principal plane: the
+        real mapping (``AplanaticObjective.leave``) near the axis, ``n' u' = n u - y / f`` with n
+        the datasheet's object index and n' that of the medium behind."""
+        image_index = float(np.ravel(be.to_numpy(self.material_post.n(wavelength_um)))[0])
+        focal_length_mm = self.objective.focal_length_mm
+        return np.array(
+            [
+                [1.0, 0.0],
+                [
+                    -1.0 / (image_index * focal_length_mm),
+                    self.objective.object_index / image_index,
+                ],
+            ]
+        )
 
     @classmethod
     def _deserialize_init_data(cls, data: dict) -> dict:
@@ -131,7 +151,8 @@ def give_objective(surface: Any, objective: AplanaticObjective) -> None:
     """Make an Optiland surface the objective's: ``surface`` must be a sphere of radius
     ``-objective.object_sphere_radius_mm`` (its centre, the focus, in front of it), with the
     object medium in front and the medium behind the objective behind it. It gets the
-    aplanatic interaction model, and is an ideal lens to Optiland's first-order tools."""
+    aplanatic interaction model, and is an ideal lens to Optiland's first-order tools (which
+    ``interaction_paraxial`` gives the objective's own matrix)."""
     surface.interaction_model = AplanaticInteractionModel(surface, objective)
     # Optiland's first-order tools (focal lengths, ray aiming) treat only surfaces of this type
     # as ideal lenses; the sphere geometry still decides where real rays meet the surface.
