@@ -355,10 +355,14 @@ tangential one is explained, 0.0856 -> 0.0138); the Debye sum disagrees with bot
 D: four Zemax analyses we lacked go into the web report and `PLOT_KINDS` only; no window tab yet.
 W: Rob's choice; where they go in the window waits on the layout question (#230).
 
-### 261203 Seidel signs: Optiland's turned round to Welford's (#229)
-D: `c.seidel` gives minus OL's `third_order()` sums, so S1 > 0 for a simple positive lens.
-W: OL's sums are minus Welford's (S4 = -H^2 phi/n, CL = -h^2 phi/V on LA1509-A); Zemax and the
-textbooks use Welford's. Rob agreed.
+### 261203 Seidel signs: Zemax's (#229, #232)
+D: `c.seidel` gives minus OL's `third_order()` S1-S5, so S1 > 0 for a simple positive lens, and
+OL's own CL, CT (CL = -h^2 phi/V for a positive lens).
+W: Zemax's signs, so the card reads as Zemax's Seidel window. For S1-S5 they are Welford's (OL's
+are minus them: S4 = -H^2 phi/n on LA1509-A). For CL, CT Zemax prints minus Welford's: the
+evaluation's Zemax runs (refractor_achromat_4in_f10, the triplets, SCTs) had our Welford CL, CT
+negated on every surface. Rob agreed to Welford's (261203), then to Zemax's colour sign
+(261222).
 
 ### 261203 Seidel refused for an ideal lens in front of the EP (#229, #232)
 D: a plain ideal lens in front of the EP gives a reason, not coefficients (one with aberrations

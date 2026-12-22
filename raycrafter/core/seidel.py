@@ -8,7 +8,8 @@ improved by changing the surfaces that contribute most. As in Zemax's "Seidel Co
 - S1 spherical aberration, S2 coma, S3 astigmatism, S4 Petzval field curvature, S5 distortion
   (Welford's sums, in mm), and
 - CL axial (longitudinal) colour and CT lateral (transverse) colour, between the shortest and
-  longest wavelengths of the design's fields (both 0 with only one wavelength).
+  longest wavelengths of the design's fields (both 0 with only one wavelength). Their sign is
+  Zemax's, the opposite of Welford's: a simple positive lens has a negative CL (Rob 261222).
 
 The wavefront aberration coefficients follow from the sums: W040 = S1 / 8 (spherical),
 W131 = S2 / 2 (coma), W222 = S3 / 2 (astigmatism), W220 = (S3 + S4) / 4 (field curvature,
@@ -62,11 +63,11 @@ a real lens of spherical faces, which no shape makes perfect: its Petzval term i
 whatever its shape, so they would not describe this lens.) Optiland's own row for it would
 treat it as a flat refracting surface, with a stray distortion term. Its colour is that of
 the media on either side: with indices n and n' (in a medium, n' tan u' = n tan u - y / f
-changes with the wavelength, so the focus moves), CL = h (dn' u' - dn u) and
-CT = h (dn' ubar' - dn ubar), with dn the index at the shortest wavelength less that at the
-longest. These are -h n' du' and -h n' dubar', the change of each ray's slope leaving the lens
-between the wavelengths, which is the form Welford's refracting-surface terms take. In air they
-are 0.
+changes with the wavelength, so the focus moves), CL = h (dn u - dn' u') and
+CT = h (dn ubar - dn' ubar'), with dn the index at the shortest wavelength less that at the
+longest. These are h n' du' and h n' dubar', from the change of each ray's slope leaving the
+lens between the wavelengths: the form Welford's refracting-surface terms take, with Zemax's
+sign (minus Welford's, as for every surface here). In air they are 0.
 
 A black box has no surfaces to give terms, so a design with one (or an off-axis parabola) in
 front of the evaluation plane (or with no plane, where every lens is in front) is refused. A
@@ -241,8 +242,10 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     # Optiland's transverse terms T give its sums as -2 n' u' T (its ``_sum_seidels``), and
     # the colour ones as -n' u' T, with n' u' the marginal ray's optical slope at the image.
     # Those sums are minus Welford's (and Zemax's): for a positive singlet they give S4 =
-    # -H^2 phi / n and CL = -h^2 phi / V, where Welford's are positive (``test_seidel``). So
-    # the signs are turned round here: S = 2 n' u' T and C = n' u' T.
+    # -H^2 phi / n, where Welford's is positive (``test_seidel``). So the signs of S1 to S5 are
+    # turned round here: S = 2 n' u' T. The colour terms keep Optiland's sign, C = -n' u' T:
+    # CL = -h^2 phi / V for a positive singlet, as Zemax prints it (Welford's is minus that;
+    # the evaluation's Zemax runs agree surface by surface, #232).
     aberrations = optic.aberrations
     (tsc, _sc, cc, _tcc, tac, _ac, tpc, _pc, dc, tachc, _lchc, tchc, _sums) = (
         aberrations.third_order()
@@ -253,7 +256,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     columns = [
         2.0 * optical_slope * np.asarray(values, dtype=float).ravel()
         for values in (tsc, cc, tac, tpc, dc)
-    ] + [optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
+    ] + [-optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
     terms = np.column_stack(columns)
     terms[:, [0, 1, 2, 4]] += _asphere_terms(optic)
     _put_curved_mirror_terms(terms, optic, state)
@@ -514,23 +517,24 @@ def ideal_lens_colour_terms(
     chief: tuple[float, float, float],
     index_change: tuple[float, float],
 ) -> tuple[float, float]:
-    """The axial and lateral colour (CL, CT, mm, Welford's sign) of an ideal lens (#232).
+    """The axial and lateral colour (CL, CT, mm, Zemax's sign) of an ideal lens (#232).
 
     ``marginal`` and ``chief`` are each ray's (height, slope arriving, slope leaving) at the
     lens, at the primary wavelength; ``index_change`` is (dn, dn'): the index of the medium in
     front of and behind the lens at the shortest wavelength less that at the longest.
 
     The lens bends a ray as n' u' = n u - y / f, so between the wavelengths a ray arriving with
-    the same slope leaves with its slope changed by n' du' = dn u - dn' u'. A surface's colour
-    terms are -h n' du' (marginal ray) and -h n' dubar' (chief ray): for a refracting surface,
-    where n' i' = n i, that is Welford's h n i (dn'/n' - dn/n) and its chief-ray twin. So
-    CL = h (dn' u' - dn u) and CT = h (dn' ubar' - dn ubar): 0 in air.
+    the same slope leaves with its slope changed by n' du' = dn u - dn' u'. Welford's colour
+    terms of a surface are -h n' du' (marginal ray) and -h n' dubar' (chief ray): for a
+    refracting surface, where n' i' = n i, that is his h n i (dn'/n' - dn/n) and its chief-ray
+    twin. Zemax's, used here, are minus those: CL = h (dn u - dn' u') and
+    CT = h (dn ubar - dn' ubar'), 0 in air.
     """
     height, slope, slope_after = marginal
     _chief_height, chief_slope, chief_slope_after = chief
     index_step, index_step_after = index_change
-    axial = height * (index_step_after * slope_after - index_step * slope)
-    lateral = height * (index_step_after * chief_slope_after - index_step * chief_slope)
+    axial = height * (index_step * slope - index_step_after * slope_after)
+    lateral = height * (index_step * chief_slope - index_step_after * chief_slope_after)
     return axial + 0.0, lateral + 0.0  # + 0.0: no "-0" in the tables
 
 

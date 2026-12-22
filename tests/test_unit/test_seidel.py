@@ -43,7 +43,8 @@ def test_petzval_term_is_the_lagrange_invariant_squared_times_the_surface_power(
 
 
 def test_axial_colour_is_the_thin_lens_value():
-    # C_L = h^2 phi / V for a thin lens; the 3.6 mm thick LA1509-A is within 1 %.
+    # Welford's C_L = h^2 phi / V for a thin lens; the 3.6 mm thick LA1509-A is within 1 %.
+    # The sign is Zemax's, minus Welford's (#232): negative for a positive lens.
     model = singlet(beam_diameter_mm=10.0)
     for wavelength_nm in (486.13, 656.27):
         model.add_field().wavelength_nm = wavelength_nm
@@ -51,7 +52,7 @@ def test_axial_colour_is_the_thin_lens_value():
     abbe_number = 64.17  # N-BK7 across F and C
     result = compute_seidel(model.state)
     assert result.colour_wavelengths_nm == (486.13, 656.27)
-    assert result.sums[5] == pytest.approx(5.0**2 / 100.0 / abbe_number, rel=0.01)
+    assert result.sums[5] == pytest.approx(-(5.0**2) / 100.0 / abbe_number, rel=0.01)
 
 
 def test_spherical_term_is_the_traced_wavefront_at_paraxial_focus():

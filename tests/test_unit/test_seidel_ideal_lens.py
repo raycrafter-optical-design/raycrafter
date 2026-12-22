@@ -162,7 +162,7 @@ def test_distortion_is_the_traced_chief_rays_height_less_the_paraxial_one(build)
 @pytest.mark.parametrize("medium_in_front", ["air", WATER])
 def test_an_ideal_lens_into_water_has_the_axial_colour_of_its_moving_focus(medium_in_front):
     # In a medium the lens bends n' u' = n u - y / f, so a collimated beam focuses n' f behind
-    # it: the focus moves by f (n'_F - n'_C), which is -CL / (n' u'^2). Lateral colour: the
+    # it: the focus moves by f (n'_F - n'_C), which is CL / (n' u'^2) (Zemax's sign). Lateral colour: the
     # chief ray through the lens's centre is not bent, so 0. In air both are 0.
     focal_length_mm = 100.0
     model = OpticalModel(empty=True)
@@ -185,8 +185,8 @@ def test_an_ideal_lens_into_water_has_the_axial_colour_of_its_moving_focus(mediu
         for wavelength_um in (0.48613, 0.65627, WAVELENGTH_NM * 1e-3)
     )
     _heights, slopes = (np.ravel(each) for each in optic.paraxial.marginal_ray())
-    focus_shift_mm = -result.sums[5] / (index_d * slopes[-2] ** 2)
+    focus_shift_mm = result.sums[5] / (index_d * slopes[-2] ** 2)
     assert focus_shift_mm == pytest.approx(focal_length_mm * (index_f - index_c), rel=1e-9)
-    assert result.sums[5] < 0.0  # blue focuses further: the opposite of a glass lens
+    assert result.sums[5] > 0.0  # blue focuses further: the opposite of a glass lens
     assert result.sums[:5] == pytest.approx(np.zeros(5), abs=1e-15)
     assert result.sums[6] == pytest.approx(0.0, abs=1e-15)
