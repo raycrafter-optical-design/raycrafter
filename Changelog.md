@@ -12,6 +12,11 @@ Each release also has a release message on
 - The equivalent Airy radius of a Gaussian beam uses the light that gets through the stop ([#506](https://github.com/raycrafter-optical-design/raycrafter/issues/506)).
 - Datasheet objectives: the paraxial magnification is the datasheet's in its medium, and the back aperture is the stop when none is chosen ([#361](https://github.com/raycrafter-optical-design/raycrafter/issues/361), [#363](https://github.com/raycrafter-optical-design/raycrafter/issues/363)).
 - An ideal lens at the source plane has only the light in front of it in the source's medium ([#521](https://github.com/raycrafter-optical-design/raycrafter/issues/521)).
+- The RMS wavefront against field angle, and the wavefront autofocus, no longer drop by about 1% as soon as a rim cuts a sliver of the pupil ([#298](https://github.com/raycrafter-optical-design/raycrafter/issues/298)).
+
+**Analyses**
+
+- Image simulation works with spider vanes, an off-axis obstruction and a fold mirror that cuts some of the light ([#392](https://github.com/raycrafter-optical-design/raycrafter/issues/392)).
 
 **ZMX files**
 

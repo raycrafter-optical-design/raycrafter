@@ -19,7 +19,8 @@ quadrature gets very nearly exactly from a few hundred rays:
 
 ``polar_nodes`` gives the points and the share of the pupil's area each stands for. It is for
 the RMS wavefront (``wavefront.PupilWave.nodes``) over an uncut pupil; the PSF and MTF need the
-grid and keep it, and a pupil cut by a rim keeps the grid and its edge rays (``rim_quadrature``).
+grid and keep it. A pupil cut by a rim has points of its own (``cut_pupil_quadrature``, the sweep
+over field angle and the wavefront autofocus) or the grid and its edge rays (``rim_quadrature``).
 
 It has no Qt code.
 """

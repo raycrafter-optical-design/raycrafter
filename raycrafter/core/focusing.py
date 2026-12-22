@@ -64,6 +64,7 @@ from raycrafter.core.collimation import (
     MIN_FOCUS_RAYS,
     rms_divergence_urad,
 )
+from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
@@ -192,12 +193,10 @@ def _wavefront_focus_z(state: OpticalState, start_z: float, beam_width_mm: float
     last_lens_z = state.last_back_z_ignoring_mirrors()
     best_z = start_z
     for _step in range(WAVEFRONT_FOCUS_STEPS):
-        (wave,) = trace_wavefronts(
-            replace(state, image_z=best_z),
-            [state.selected_field],
-            SWEEP_PUPIL_SAMPLES,
-            quadrature=True,
-        )
+        at_plane = replace(state, image_z=best_z)
+        lights = [state.selected_field]
+        waves = trace_wavefronts(at_plane, lights, SWEEP_PUPIL_SAMPLES, quadrature=True)
+        (wave,) = with_cut_quadrature(at_plane, lights, waves)  # if a rim cuts the pupil (#298)
         if wave.unavailable_reason:
             raise ValueError(f"{wave.unavailable_reason}, so the image plane was left where it is")
         offset_mm = wave.best_focus_offset_mm()

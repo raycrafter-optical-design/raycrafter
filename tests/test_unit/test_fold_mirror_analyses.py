@@ -321,13 +321,15 @@ def test_a_clipped_beams_mtf_swaps_tangential_and_sagittal_with_the_turn():
         [(280.0, {"shape": "rectangle", "width_mm": 8.0, "length_mm": 100.0})],
     ],
 )
-def test_image_simulation_refuses_where_a_mirror_clips_any_light(mirrors):
+def test_image_simulation_shades_where_a_mirror_clips_any_light(mirrors):
+    """Refused until #392. How much light each place has: ``test_image_shadows``."""
     from raycrafter.core import image_simulation
 
     state = beam_bench(mirrors, BeamField(diameter_mm=20.0))
-    plan = image_simulation.prepare_image_simulation(state)
-    assert "fold mirror" in plan.result.unavailable_reason.lower()
-    assert image_simulation.render_image(plan).image.size == 0
+    plan = image_simulation.prepare_image_simulation(state, pixels=60)
+    assert not plan.result.unavailable_reason
+    assert [type(shadow).__name__ for shadow in plan.traced.shadows] == ["MirrorOutline"]
+    assert image_simulation.render_image(plan).image.max() > 0.5
 
 
 def test_image_simulation_with_a_mirror_that_clips_nothing_is_that_without_it():

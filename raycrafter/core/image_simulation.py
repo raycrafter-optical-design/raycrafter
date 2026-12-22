@@ -8,7 +8,10 @@ field says how: the width, NA or filled stop of its light (its own place, and a 
 are not used).
 
 The design is rotationally symmetric, so only points along one radius of the picture are
-traced, at one wavelength for each colour channel; every other point follows by rotation.
+traced, at one wavelength for each colour channel; every other point follows by rotation. An
+obstruction with vanes, off the axis or not round is an exception, and so is the tilted outline
+of a fold mirror that cuts some of the light: the rays are traced past them, and what they stop
+is worked out for each ray after the rotation (``image_shadows``, #392).
 Then the light is added up on the image plane:
 
 - The picture is divided into small cells, each with its colour. Each cell sends rays from
@@ -52,6 +55,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -77,6 +81,7 @@ from raycrafter.core.fields import (
 )
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
+from raycrafter.core.image_shadows import Shadow, open_share_of_all, shadows_recorded
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_apertures import obstructions_seen_through
 from raycrafter.core.optic_builder import build_optic
@@ -131,6 +136,7 @@ LUMINANCE = np.array([0.2126, 0.7152, 0.0722])  # of red, green and blue, for on
 # A larger picture is shrunk to this on its longer side: no image has more cells across.
 LARGEST_PICTURE_SIDE = 2 * PIXEL_RANGE[1]
 MOST_TALL = 8  # the picture's height over its width, at most
+NO_LIGHT_IN_THE_MIDDLE = "No light reaches the image plane from the middle of the picture"
 EXIF_ORIENTATION = 274  # the tag by which a camera says which way up a photograph is
 
 
@@ -180,6 +186,8 @@ class _Traced:
     arrived: np.ndarray  # 1 for a ray that gets through, else 0
     x_mm: np.ndarray  # on the image plane; 0 for a ray that does not get through
     y_mm: np.ndarray
+    # The obstructions and fold mirrors the rays were traced past (``image_shadows``).
+    shadows: list[Shadow] = field(default_factory=list)
 
 
 @dataclass
@@ -392,7 +400,6 @@ def prepare_image_simulation(
         or cylinder_reason(state, "image_simulation")
         # Its scene is a field of beam angles in front of the lenses, not a scan (#375).
         or (scanners.IMAGE_SIMULATION_REASON if scanners.has_scanners(state) else "")
-        or obstructions.image_simulation_reason(state)  # #374
         or (why_no_sweep(state) if state.focusing_elements else "No lens on the bench")
     )
     if width is None:
@@ -433,17 +440,19 @@ def prepare_image_simulation(
     radii = np.linspace(0.0, RADII_MARGIN * np.hypot(half_x, half_y), RADII)
     distance = source_to_lens_mm(state) if finite else 1.0
     angles_deg = -np.degrees(np.arctan(radii / distance))
-    reason = _mirror_clipping_reason(lit, angles_deg, wavelengths[len(wavelengths) // 2])
-    if reason:
-        return ImagePlan(replace(result, unavailable_reason=reason))
     optic = build_optic(lit)
 
-    probe = _trace_radii(lit, optic, angles_deg, wavelengths, pupil_points(PROBE_RAYS))
+    # What is not the same all round the axis is seen past here, and stops its light afterwards.
+    mirrors_cut = _mirrors_cut_light(lit, angles_deg, wavelengths[len(wavelengths) // 2])
+    past = "nothing" if obstructions.all_round_about_axis(lit) else "obstructions"
+    if mirrors_cut:
+        past = "obstructions and mirrors"
+    probe = _trace_radii(lit, optic, angles_deg, wavelengths, pupil_points(PROBE_RAYS), past)
     frame = _frame(probe, radii, half_x, half_y, pixels)
     if isinstance(frame, str):
         return ImagePlan(replace(result, unavailable_reason=frame))
     rays = int(np.clip(RAYS_PER_BLUR_PIXEL * frame.blur_pixels**2, FEWEST_RAYS, MOST_RAYS))
-    traced = _trace_radii(lit, optic, angles_deg, wavelengths, _pupil_grid())
+    traced = _trace_radii(lit, optic, angles_deg, wavelengths, _pupil_grid(), past)
 
     # Cells no bigger than a pixel's worth of picture where the magnification is largest.
     columns = int(
@@ -463,7 +472,9 @@ def prepare_image_simulation(
     # What a white picture gives a pixel next to the axis: the share of the rays that get
     # through, looked up as ``render_image`` does, times the number of cells imaged into it.
     middle = len(wavelengths) // 2
-    through_on_axis = _share_through(traced.arrived[middle, 0], rays)
+    through_on_axis = _share_through(traced, middle, rays)
+    if not through_on_axis > 0.0:  # an obstruction covers the beam, or a mirror misses it
+        return ImagePlan(replace(result, unavailable_reason=NO_LIGHT_IN_THE_MIDDLE))
     cells_per_pixel = (frame.pixel_mm / frame.magnification) ** 2 / (cell_size[0] * cell_size[1])
     result.turned_upright = frame.inverted
     result.half_width_mm = 0.5 * frame.columns * frame.pixel_mm
@@ -595,29 +606,18 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
     return max(candidates, key=_share_through_on_axis)
 
 
-def _mirror_clipping_reason(
-    state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float
-) -> str:
-    """Why there is no picture if a fold mirror cuts any of the light it is made from, else "".
+def _mirrors_cut_light(state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float) -> bool:
+    """True if a fold mirror cuts any of the light the picture is made from.
 
-    A tilted outline is not rotationally symmetric, so one traced radius cannot stand for the
-    rest. Light from every radius is therefore traced in ``MIRROR_PROBE_AZIMUTHS`` directions
-    round the axis, with the mirrors and without, and the light is compared: both the light of
-    the field itself and that of a filled aperture (which weights the shading). With no mirror
-    on the bench, or none that cuts anything, the picture is that of the bench without them.
+    A tilted outline is not the same all round the axis, so light from every radius is traced in
+    ``MIRROR_PROBE_AZIMUTHS`` directions round the axis, with the mirrors and without, and the
+    light is compared. Where they cut nothing the picture is that of the bench without them.
     """
     if not any(is_fold_mirror(element) for element in state.elements):
-        return ""
-    for variant in (state, with_stop_filled(state)):
-        lights = _scene_lights(variant, angles_deg, wavelength_nm)
-        bare = _without_mirrors(variant)
-        if np.any(_arrived(variant, lights) != _arrived(bare, lights)):
-            return (
-                "A fold mirror cuts part of the light, and a picture is made from one radius "
-                "of the scene turned round the axis, which is wrong for a tilted outline: "
-                "make the mirror larger or move it"
-            )
-    return ""
+        return False
+    lights = _scene_lights(state, angles_deg, wavelength_nm)
+    bare = _without_mirrors(state)
+    return bool(np.any(_arrived(state, lights) != _arrived(bare, lights)))
 
 
 def _without_mirrors(state: OpticalState) -> OpticalState:
@@ -703,16 +703,26 @@ def _at_ray_places(values: np.ndarray, from_middle: np.ndarray) -> np.ndarray:
     return grid[:, ring] + outwards * (grid[:, ring + 1] - grid[:, ring])
 
 
-def _share_through(arrived_on_axis: np.ndarray, rays: int) -> float:
-    """The share of ``rays`` places spread over the pupil that get through on the axis,
-    looked up in the traced grid (rings x spokes) as ``render_image`` does."""
+def _share_through(traced: _Traced, channel: int, rays: int) -> float:
+    """The share of the light from ``rays`` places spread over the pupil that gets through on
+    the axis, looked up in the traced grid (rings x spokes) as ``render_image`` does."""
     pupil_x, pupil_y = pupil_points(rays)
-    table = _at_ray_places(arrived_on_axis[None], np.hypot(pupil_x, pupil_y))[0]
+    from_middle = np.hypot(pupil_x, pupil_y)
     turn = (np.arctan2(pupil_x, pupil_y) / (2.0 * np.pi) % 1.0) * PUPIL_SPOKES
     spoke = turn.astype(int) % PUPIL_SPOKES
     ray = np.arange(rays)
-    first, onwards = table[ray, spoke], turn - np.floor(turn)
-    return float(np.mean(first + onwards * (table[ray, (spoke + 1) % PUPIL_SPOKES] - first)))
+    onwards = turn - np.floor(turn)
+
+    def on_axis(values: np.ndarray) -> np.ndarray:
+        table = _at_ray_places(values[channel, :1], from_middle)[0]
+        first = table[ray, spoke]
+        return first + onwards * (table[ray, (spoke + 1) % PUPIL_SPOKES] - first)
+
+    arrived = on_axis(traced.arrived)
+    crossings = [on_axis(each) for shadow in traced.shadows for each in shadow.tables]
+    unturned = np.zeros(rays), np.ones(rays)
+    through = arrived * open_share_of_all(traced.shadows, crossings, arrived, *unturned, rays)
+    return float(np.mean(through))
 
 
 def _trace_radii(
@@ -721,9 +731,11 @@ def _trace_radii(
     angles_deg: np.ndarray,
     wavelengths: tuple[float, ...],
     pupil: tuple[np.ndarray, np.ndarray],
+    past: str = "nothing",
 ) -> _Traced:
     """Trace the light from every radius (its point on the +y axis) at every wavelength, from
-    these places in the pupil."""
+    these places in the pupil. ``past`` ("nothing", "obstructions" or "obstructions and mirrors")
+    says what stops no ray, and where the rays cross it is kept (``_Traced.shadows``)."""
     pupil_x, pupil_y = pupil
     lights = [
         replace(swung_to_angle(state, state.selected_field, angle), wavelength_nm=wavelength)
@@ -731,7 +743,12 @@ def _trace_radii(
         for angle in angles_deg
     ]
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    with (
+        contextlib.nullcontext([])
+        if past == "nothing"
+        else shadows_recorded(state, optic, mirrors=past == "obstructions and mirrors")
+    ) as shadows:
+        rays = trace_rays(optic, join_rays(launched))
     shape = (len(wavelengths), angles_deg.size, pupil_x.size)
     arrived = transmitted(rays).reshape(shape)
     for number in unaimable:
@@ -740,7 +757,7 @@ def _trace_radii(
         np.where(arrived, np.asarray(getattr(rays, name), dtype=float).reshape(shape), 0.0)
         for name in "xy"
     )
-    return _Traced(arrived.astype(float), x, y)
+    return _Traced(arrived.astype(float), x, y, [shadow.of_arrived(arrived) for shadow in shadows])
 
 
 @dataclass
@@ -764,7 +781,7 @@ def _frame(
     middle = counts.shape[0] // 2
     lit = counts[middle] > 0
     if not (lit[0] and lit[1]):
-        return "No light reaches the image plane from the middle of the picture"
+        return NO_LIGHT_IN_THE_MIDDLE
     with np.errstate(invalid="ignore", divide="ignore"):
         centre_x = traced.x_mm.sum(axis=2) / counts
         centre_y = traced.y_mm.sum(axis=2) / counts
@@ -900,12 +917,18 @@ def render_image(
         for first in range(0, rows * columns, cells_at_once)
     ]
     tables: tuple[np.ndarray, ...] = ()
+    shadows = plan.traced.shadows
     for done, (channel, first) in enumerate(pieces):
         if first == 0:  # the traced quantities of this channel, at the rays' pupil places
             traced = plan.traced
             tables = tuple(
                 _at_ray_places(values[channel], from_middle).ravel()
-                for values in (traced.arrived, traced.x_mm, traced.y_mm)
+                for values in (
+                    traced.arrived,
+                    traced.x_mm,
+                    traced.y_mm,
+                    *(each for shadow in shadows for each in shadow.tables),
+                )
             )
         piece = slice(first, first + cells_at_once)
         value = plan.cells[:, :, channel].ravel()[piece]
@@ -935,13 +958,17 @@ def render_image(
                 at_outer = at_first + onwards * (at_next - at_first)
                 return at_inner + share * (at_outer - at_inner)
 
-            arrived, landed_x, landed_y = (between(values) for values in tables)
+            arrived, landed_x, landed_y, *crossings = (between(values) for values in tables)
             # Rotate from the traced point on the +y axis round to the ray's own start.
             with np.errstate(invalid="ignore", divide="ignore"):
                 sine = np.where(radius > 0.0, x / radius, 0.0)
                 cosine = np.where(radius > 0.0, y / radius, 1.0)
                 image_x = (cosine * landed_x + sine * landed_y) / arrived
                 image_y = (cosine * landed_y - sine * landed_x) / arrived
+            if shadows:  # these do not turn: each ray meets them where it now is
+                arrived = arrived * open_share_of_all(
+                    shadows, crossings, arrived, sine, cosine, rays
+                )
             illumination = plan.illumination[channel]
             weight = (
                 value[bright][:, None]
@@ -954,7 +981,7 @@ def render_image(
             return None
 
     image *= plan.scale
-    if plan.result.turned_upright:  # the system is round, so upside down is half a turn
+    if plan.result.turned_upright:  # upside down is half a turn, not a mirror image
         image = image[::-1, ::-1]
     if channels == 1:
         image = np.repeat(image, 3, axis=2)

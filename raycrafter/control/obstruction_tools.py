@@ -55,8 +55,7 @@ class ObstructionTools:
         An obstruction is never the aperture stop or the back aperture. Like an aperture it
         has no thickness, so it may go into a locked gap or inside an assembly. Chief rays and
         the other reference rays (field curvature, distortion, the f-number) pass it, as in
-        Zemax; the light is blocked. Image simulation needs a centred round body with no
-        vanes. The result includes ``new_element_index``.
+        Zemax; the light is blocked. The result includes ``new_element_index``.
         """
         settings = _given(
             shape=shape,

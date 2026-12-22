@@ -14,6 +14,7 @@ import numpy as np
 
 from raycrafter.core import obstructions, scanners, wavefront
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -247,8 +248,10 @@ def compute_wavefront_vs_field(
         finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
         for number, wave in zip(too_steep, finer):
             waves[number] = _against_plane_wave(wave) if collimated else wave
-    # The RMS wavefront of an uncut pupil is integrated over its own points, not the grid's.
+    # The RMS wavefront is integrated over its own points, not the grid's: a cut pupil's follow
+    # the edge of the light, so that a sliver cut changes the RMS by a sliver (#298).
     waves = wavefront.with_quadrature(state, swept, waves)
+    waves = with_cut_quadrature(state, swept, waves)
     unresolved = unfocused = False
     for number, wave in enumerate(waves):
         if wave.unavailable_reason:

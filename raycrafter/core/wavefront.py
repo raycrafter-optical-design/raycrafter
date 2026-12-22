@@ -695,7 +695,8 @@ def trace_wavefronts(
     traces, about 0.15 s a field, for an RMS within 0.3 % at 65 rays across (up to 1.6 % off
     without, #261). Only where the wavefront can be taken as linear between rays
     (``is_smooth_between_rays``).
-    Leave it off where only the grid is used or fields are many (sweeps, tolerancing).
+    Leave it off where only the grid is used or fields are many (tolerancing); the sweep over
+    field angle uses the cheaper ``cut_pupil_quadrature.with_cut_quadrature``.
 
     With ``quadrature`` a field whose pupil is not cut has its RMS wavefront integrated over
     the polar Gauss-Legendre points instead (``with_quadrature``): within 0.02 %, where the

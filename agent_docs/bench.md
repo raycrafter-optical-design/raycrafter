@@ -106,8 +106,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state_elements`; 0 allowed) running outwards from the body's
   centre. `make_obstruction`, `set_obstruction` (tried on a copy), `obstruction_settings`; geometry
   `blocked` (what the OL surface clips, `c.optic_apertures.ObstructionAperture`), `body_outline_mm`,
-  `vane_outlines_mm` (drawing), `description`; `image_simulation_reason` (only a centred round body
-  with no vanes keeps the rotational symmetry image simulation needs).
+  `vane_outlines_mm` (drawing), `description`; `all_round_about_axis` (only a centred round body
+  with no vanes keeps the rotational symmetry image simulation assumes: else `c.image_shadows`).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
