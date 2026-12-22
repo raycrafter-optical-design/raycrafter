@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from matplotlib.figure import Figure
 
 from raycrafter import palette
@@ -13,6 +15,9 @@ from raycrafter.core.star_test import (
     frame_width_text,
 )
 from raycrafter.core.state import OpticalState
+
+if TYPE_CHECKING:
+    from raycrafter.core.eyepiece_sky import EyepieceViewResult
 
 STAR_FIELD_FIGURE_SIZE = (6.0, 6.4)  # inches
 FRAME_INCHES = 1.9  # of each frame of the star test
@@ -83,6 +88,34 @@ def draw_star_test(result: StarTestResult) -> Figure:
             axes.set_title(frame_title(frame), fontsize=8, color=palette.TEXT)
             axes.set_xlabel(frame_width_text(frame), fontsize=8, color=palette.TEXT_MUTED)
     _notes(figure, result.notes)  # the orientation: ``figures.draw_named_plot``
+    return figure
+
+
+def draw_eyepiece_view(result: EyepieceViewResult) -> Figure:
+    """The eyepiece view (#417) as the window's tab shows it: the picture, the title (target and
+    seeing), the eyepiece's numbers in the top left corner and the notes under it."""
+    figure = Figure(figsize=(6.4, 6.0), facecolor="black")
+    axes = figure.add_axes((0.02, 0.1, 0.96, 0.82))
+    axes.set_axis_off()
+    if result.unavailable_reason or result.picture is None:
+        axes.set_title(result.unavailable_reason, fontsize=9, color="white", wrap=True)
+        return figure
+    axes.imshow(result.picture.shown, interpolation="nearest")
+    figure.suptitle(f"{result.target}, {result.seeing}", fontsize=10, color="white")
+    axes.text(
+        0.015,
+        0.985,
+        "\n".join(result.corner_lines()),
+        transform=axes.transAxes,
+        ha="left",
+        va="top",
+        fontsize=8,
+        color=palette.ON_DARK,
+    )
+    notes = [result.designation, *result.notes]
+    figure.text(
+        0.02, 0.01, " · ".join(n for n in notes if n), fontsize=7, color="#bbbbbb", wrap=True
+    )
     return figure
 
 

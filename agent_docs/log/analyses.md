@@ -120,9 +120,18 @@ defocused, and for a weak lens at its focus. Rob agreed.
 W: not the nearly-afocal rule (#130): a long-focus lens has an image. `c.availability` imports
 `c.analysis`, so `compute_mtf` could not stay there.
 
-### 261202 The Airy radius is the uniform-pupil one, and says so (#139)
-D: with Gaussian beams the Airy radius is not recomputed; it is labelled "uniform pupil".
-W: Rob's choice. To be revisited only if differences from Zemax become a problem.
+### 261222 Gaussian light shows an equivalent Airy radius (#139)
+D: with Gaussian light the Airy radius shown (readouts, spot circle, through-focus line, PSF,
+report, agent results) is 0.61 lambda / NA times the FWHM of the Gaussian pupil's diffraction
+spot over that of an evenly lit pupil, `beam_profile.equivalent_airy_ratio(F)` (1.02 at F = 2,
+1.10 at 1, 1.23 at 0.7, 1.50 at 0.5; 1 for uniform, which keeps "Airy radius"). It is named
+"Equivalent Airy radius" and ignores aberrations, obstructions and scan mirrors. Rob chose it.
+W: it equals Airy for even light and works for underfilled beams. Not chosen: the FWHM itself
+(a diameter, 0.84 of the Airy radius even for uniform light, so it would replace the Airy
+readout everywhere); the 1/e^2 radius (a uniform pupil's is 0.67 of its Airy radius, so the
+number would shrink while the spot widens); the first dark ring (1.17 at F = 1, but at F = 0.5
+the ring is very faint, 2.9). X: the first #139 decision (261202: not recomputed, labelled
+"uniform pupil").
 
 ### 261202 A lens face meets the medium beside it, not air (#186)
 D: `c.glass_path` takes the gap's medium on each side of a lens; `c.transmission` counts a
@@ -346,10 +355,14 @@ tangential one is explained, 0.0856 -> 0.0138); the Debye sum disagrees with bot
 D: four Zemax analyses we lacked go into the web report and `PLOT_KINDS` only; no window tab yet.
 W: Rob's choice; where they go in the window waits on the layout question (#230).
 
-### 261203 Seidel signs: Optiland's turned round to Welford's (#229)
-D: `c.seidel` gives minus OL's `third_order()` sums, so S1 > 0 for a simple positive lens.
-W: OL's sums are minus Welford's (S4 = -H^2 phi/n, CL = -h^2 phi/V on LA1509-A); Zemax and the
-textbooks use Welford's. Rob agreed.
+### 261203 Seidel signs: Zemax's (#229, #232)
+D: `c.seidel` gives minus OL's `third_order()` S1-S5, so S1 > 0 for a simple positive lens, and
+OL's own CL, CT (CL = -h^2 phi/V for a positive lens).
+W: Zemax's signs, so the card reads as Zemax's Seidel window. For S1-S5 they are Welford's (OL's
+are minus them: S4 = -H^2 phi/n on LA1509-A). For CL, CT Zemax prints minus Welford's: the
+evaluation's Zemax runs (refractor_achromat_4in_f10, the triplets, SCTs) had our Welford CL, CT
+negated on every surface. Rob agreed to Welford's (261203), then to Zemax's colour sign
+(261222).
 
 ### 261203 Seidel refused for an ideal lens in front of the EP (#229, #232)
 D: a plain ideal lens in front of the EP gives a reason, not coefficients (one with aberrations
@@ -495,10 +508,6 @@ W: Zemax's RMS wavefront (centroid) from its own rays: Gaussian no_stop 0.1042 (
 (0.1381, 0.1419, 0.1340), SMOD4.5 0.85 um 10 deg 0.1637 (0.1631, 0.1525, 0.1671). The issue's first proposal (unweighted) does not match.
 N: RayCrafter, SMOD4.5 0.85 um, 0 / 5 / 10 deg: 0.0094 / 0.0349 / 0.1451 -> 0.0089 / 0.0384 / 0.1538 (Zemax 0.0090 / 0.0391 / 0.1637).
 
-### 261205 The scan mirror in relative illumination and the teaching overlays (#134)
-D: with the scan mirror on, the relative illumination launches the beams as the mirror sets them (its face as seen at each angle is the aperture, an underfilled laser the laser cut by the face) instead of aiming a copy at a stop, and the overlays' chief and marginal rays are the mirror's beams drawn from the face. Rob decided to fix both (2026-12-05).
-W: the fields cannot fill the stop while the mirror is on, so the aimed copy ignored it. RI of a thin lens is now (cos(a/2) - sin(a/2)) cos^3(a) for an overfilled 45 degree mirror (`test_scan_mirror`); the sweep covers positive angles only, so the wider beam at negative angles is not shown. Share transmitted, MTF, PSF and the rest already launched as described. Image simulation images a scene, so it takes the mirror off on purpose; Seidel's stop stays the filled stop or the first lens (no pivot, as before).
-
 ### 261205 Image simulation and Seidel follow the evaluation plane (#249)
 D: image simulation is imaged at the EP (inside `prepare_image_simulation`, so the window, tools, `Bench` and plots all follow); Seidel sums at the EP are over the surfaces in front of it, the pupil, stop and full field those of the whole design, so with the plane behind the last lens they are the design's own and they do not change as it moves along a gap. Rob decided to fix both (2026-12-05). The detector and footprint diagram stay at the image plane.
 W: a surface's Seidel coefficient depends only on the surfaces before it; the cut-off optic would have lost a stop behind the plane, so the whole design is built and its rows kept. A stop behind the plane aims the image simulation's light too, so its copies carry the change to `whole_design` (`_replaced`: before, `replace` left the aimed copy with the original fields and source plane). The Seidel plot says "Sum to the plane".
@@ -576,3 +585,76 @@ paraxial focus), not the whole beam's RMS best focus, which the issue's "best-fo
 suggest. Window and its SVG export only; report, tools and `Bench` stay from the image surface (Zemax's plot).
 W: Rob agreed: the image plane is usually at RMS best focus already, so that zero would leave the
 spherical-aberration offset which hides the curvature.
+
+### 261219 The eyepiece view: what it shows and from what (#417)
+D: telescopes with an eyepiece only (greyed otherwise); north up, east left (the design's flips and
+turns not applied); 14 doubles from the WDS (Albireo to pairs below 1″), then Jupiter now (UTC,
+not settable). Ephemeris from published formulas only (Meeus ch. 43/44, Standish, IAU pole), no
+Stellarium code. Each star keeps its own colour; the colour of speckles and rings only when the
+brightest star is magnitude 1 or brighter. Jupiter's belts are drawn, not today's; the Great Red
+Spot is drawn where IMCCE's JGRS (JUPOS) says, fetched when Jupiter is shown, with a stored value
+refreshed at releases for no network. Pickering grades: each grade's seeing (`c.seeing`) is the
+one below's in a first reading of Pickering's descriptions, 10 half of 9 (0.175″). Rob decided
+all of these.
+W: Rob, from the eyepiece: the first reading was a grade too harsh; at 10 the view stands all but
+still. Rob: the eye sees a star's colour even at magnitude 3, but the colour of seeing only on
+really bright white stars. Rejected: fading all colour by the light reaching the eye; today's
+clouds from downloaded maps (licensing, out of date in weeks).
+
+### 261220 Cylinders: field curvature and distortion as Zemax's; the rest stays refused (#401, #452)
+D: (Rob, 261220) with a cylindrical lens, field curvature is given (tangential = y fans, sagittal
+= x fans; a section with no power has no curve, `FieldCurvatureResult.note`) and so is distortion
+(curve of the y-z section; the grid's ideal x scaled by a near-axis beam in x,
+`DistortionResult.magnification_x`, and its percent Zemax's distance moved over ideal radius,
+signed by the radial change). Seidel sums, teaching overlays, star test, eyepiece view and image
+simulation stay refused for good ("Not for cylindrical lenses").
+W: matches Zemax on the evaluation's six cylinder designs (field curvature to 6e-4 mm, curves to
+1e-9 %, grid largest to 1e-5 %). The distance measure is only for cylinders: on scan grids (rows
+not along the ideal grid's, a 4f relay inverting) it gives 200-300 %, where the radial measure is
+right; in a design of revolution the two are equal. Seidel sums assume revolution; image
+simulation would need a 2D field-varying PSF, not worth it for cylinders.
+
+### 261220 The light sheet uses the exact diffraction integral, not Debye's (#439)
+D: `c.light_sheet` takes the wave from the rays on the plane at the last element's back and carries it on by the exact 2D Rayleigh-Sommerfeld kernel (z/r) exp(iknr)/sqrt(r), not as a sum of plane waves (Debye's integral, the first version). Its waist then shows the focal shift of its Fresnel number (towards the lens).
+W: Zemax's POP could not settle two planes of evaluation's `cylinder_pcx` (its 2048 and 4096 samplings differ by 0.035), so a third calculation decided: a hand trace to the lens's flat back and the exact integral, converged to 2e-5. Debye's sum was 0.008-0.034 of the peak out away from the waist (it misses the beam edges' diffraction; an independent Debye sum gave the same); the exact integral is within 0.001. As fast for ordinary designs (the kernel in place). Agreed by Rob (2026-12-20).
+N: needs more rays where planes come close to the lens; the search stops at the last element, and dark Gaussian end rays are left out.
+
+### 261220 The alignment card: every design, Gaussian diffraction, GUI only (#448)
+D: (Rob, 261220) the "Card" tab shows the light on a card at a chosen plane (IP, EP, any surface)
+for every design, not only afocal ones; GUI only (no report figure, `Bench` or MCP tool). Beam
+size as D4-sigma (ISO 11146). (Rob, 261222) the picture adds an ideal Gaussian beam's
+diffraction to the rays, propagated from the source by the path's A and B (from traced pencils):
+a beam's angular spread lambda/(4 pi sigma) times B, a point's waist lambda/(4 pi sigma_theta)
+times A; what is left out (rings round a cut beam) is said in the user docs, not on the card
+(Rob 261221). A light guide's core: its centre traced once and spread over the core's image.
+Not with a tissue phantom (Rob, 261221): the tab is hidden, as the card would show the
+emitters' rays, not the phantom's light. The card has a fixed size, rings 5 to 25 mm across
+(Rob, 261221): it first scaled with the beam, which no real card does.
+W: Rob: a card is as useful for a spot pattern, or a beam going through focus, as for an afocal
+relay; an afocal-only tab would vanish under the user when a lens moved. A full wave
+calculation at every plane is too slow for a drag. The plan in the issue blurred by
+w0 = lambda/(pi theta) from the rays' convergence, which is infinite for a collimated beam (an
+afocal relay, the card's main use); propagating from the source is exact for a Gaussian beam
+through paraxial optics at every plane. 100 points over a light guide's core, each with the same
+pupil pattern, drew a sunflower spiral where the core is small (Rob's fibre, 261221); Monte
+Carlo sampling would swap it for noise and need more rays. Sparse rays smoothed wider (Rob,
+261222): the halo of strong spherical aberration was a scatter of dots; chosen per ray, by the
+rays near it, as a per-pixel choice pulls light out past a sharp edge; 4 rays, not 10, so that
+a beam's edge (half the count) does not count as sparse.
+
+### 261222 Seidel: an ideal lens's own terms are 0, its colour that of the media (#232)
+D: an ideal (paraxial) lens is no longer refused: its row has S1-S5 = 0 at every conjugate and
+stop position, and CL = h (dn' u' - dn u), CT = h (dn' ubar' - dn ubar) from the media on
+either side (0 in air). The sums are then the real surfaces', mixed by the stop shift through
+the ideal lens's paraxial rays.
+W: the terms are those that reproduce our own trace. OL (as Zemax's Paraxial surface) bends a
+ray as n' tan u' = n tan u - y/f, linear in heights and tangents as free space is, so every
+object point at any conjugate goes to one image point at a height in proportion: no third-order
+term of any kind. Checked against the traced fans (W040, W131, W220, W222 within 4 %, the rest
+5th order), the traced chief ray's distortion (1 %) and the paraxial focus shift in water
+(`test_seidel_ideal_lens`). Rejected: Welford's thin-lens terms (ch. 7, the issue's first idea),
+which describe a real lens of spherical faces (Petzval H^2 phi / n whatever its shape) and would
+disagree with the trace; and OL's own row, a flat refracting surface's, with a stray
+0.5 (ubar'^2 - ubar^2) distortion (50x the true S5 behind a singlet). Zemax's help lists the
+Paraxial surface among those its Seidel window does not describe, so what Zemax shows for it is
+for the #232 part 3 check to find out.

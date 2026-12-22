@@ -29,7 +29,6 @@ from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import (
     MirrorTools,
     light_guide_properties,
-    mirror_properties,
 )
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.objective_tools import ObjectiveTools
@@ -38,13 +37,15 @@ from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
+from raycrafter.control.scanner_tools import ScannerTools
 from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import analysis, availability, media, scan_mirror
+from raycrafter.core import analysis, availability, cage_cubes, media
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -52,20 +53,26 @@ from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
+from raycrafter.core.scanner_parts import scanner_warnings
+from raycrafter.core.scanners import check_may_set, fast_mirror, has_scanners, part_limit_deg
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
+    MirrorScan,
     ObjectPoint,
+    OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
     state_to_dict,
 )
+from raycrafter.core.user_parts import UserPart
 from raycrafter.core.windows import is_window
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog import whitebox
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog.catalog import CYLINDRICAL_LENSES, CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
@@ -83,6 +90,7 @@ READ_ONLY_TOOL_NAMES = [
     "list_media",
     "list_window_options",
     "list_instrument_kinds",
+    "list_scanners",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -101,6 +109,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_rms_vs_field",
     "get_vignetting",
     "get_psf",
+    "get_light_sheet",
     "get_seidel",
     "get_wavefront_vs_field",
     "get_polychromatic_spot",
@@ -109,6 +118,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_image_simulation",
     "get_star_field",
     "get_star_test",
+    "get_eyepiece_view",
     "get_back_aperture",
     "get_footprint_diagram",
     "get_plot",
@@ -140,9 +150,12 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_aperture",
     "add_mirror",
     "insert_mirror",
+    "add_scanner",
+    "insert_scanner",
     "set_mirror",
     "set_mirror_scan",
     "set_scan_pattern",
+    "set_fast_scanner",
     "add_obstruction",
     "insert_obstruction",
     "set_obstruction",
@@ -171,9 +184,11 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_label",
     "save_user_part",
     "insert_user_part",
+    "insert_from_file",
     "rename_user_part",
     "delete_user_part",
     "make_singlet_part",
+    "make_mirror_part",
     "set_field",
     "set_finite_object",
     "add_field",
@@ -194,7 +209,6 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_back_aperture",
     "set_fields_fill_stop",
     "set_stop_fill_fraction",
-    "set_scan_mirror",
     "set_light_guide",
     "set_beam_profile",
     "set_tissue_phantom",
@@ -234,6 +248,7 @@ BACKGROUND_TOOL_NAMES = [
     "get_rms_vs_field",
     "get_vignetting",
     "get_psf",
+    "get_light_sheet",
     "get_wavefront_vs_field",
     "get_polychromatic_spot",
     "get_polychromatic_mtf",
@@ -241,6 +256,7 @@ BACKGROUND_TOOL_NAMES = [
     "get_image_simulation",
     "get_star_field",
     "get_star_test",
+    "get_eyepiece_view",
     "get_back_aperture",
     "get_footprint_diagram",
     "get_plot",
@@ -279,9 +295,33 @@ def first_sentence(text: str) -> str:
     return f"{sentence}. (get_lens has the rest)" if separator and rest else text
 
 
+def fast_scanner_name(state: OpticalState) -> str | None:
+    """The name of the design's fast scanner (``scanners.fast_mirror``), None without scanners."""
+    return fast_mirror(state).name if has_scanners(state) else None
+
+
+def scan_properties(scan: MirrorScan | None) -> dict | None:
+    """A scanning mirror's settings for ``get_design``: its scan, ``part`` (the catalogue
+    scanner it is, with ``mirror_index``; null for a plain mirror) and
+    ``angle_limit_deg`` (the part's cap on ``max_angle_deg``, optical each way; null for a
+    plain mirror)."""
+    if scan is None:
+        return None
+    properties = asdict(scan)
+    properties["angle_limit_deg"] = None if scan.part is None else part_limit_deg(scan.part)
+    return properties
+
+
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens", "aperture", "fold_mirror", "curved_mirror" or
-    "obstruction") and the properties of that type."""
+    """An element's type ("lens", "aperture", "fold_mirror", "curved_mirror", "obstruction"
+    or "cube_section") and the properties of that type."""
+    if isinstance(element, PlacedCubeSection):
+        # A cage cube's openings either side of its optic (#450); the cube is an instrument.
+        return {
+            "type": "cube_section",
+            "part_number": element.part_number,
+            "clear_diameter_mm": json_number(cage_cubes.section_clear_diameter_mm(element)),
+        }
     if isinstance(element, PlacedObstruction):
         return {
             "type": "obstruction",
@@ -313,10 +353,17 @@ def _element_properties(element: AnyElement) -> dict:
             "conic": element.conic,
             "offset_mm": element.offset_mm,  # a flat face off centre (#369)
             "focal_length_mm": json_number(element.focal_length_mm),  # null for a flat one
-            "scan": None if element.scan is None else asdict(element.scan),  # a galvo, #375
+            "scan": scan_properties(element.scan),  # a galvo, #375
             "off_axis_deg": element.off_axis_deg,  # an off-axis parabola, #376
             "parent_focal_length_mm": json_number(element.parent_focal_length_mm),
             "collimates": element.collimates,
+            # The catalogue off-axis parabola it is (#481); null for a mirror made by hand
+            "part_number": None if element.oap_part is None else element.oap_part.part_number,
+            "vendor": None if element.oap_part is None else element.oap_part.vendor,
+            # The corners (u, v) of a polygon face, a scanner's plate (#451); null otherwise
+            "outline_mm": None
+            if element.outline_mm is None
+            else [list(pair) for pair in element.outline_mm],
         }
     return {
         "type": "lens",
@@ -390,6 +437,7 @@ class DesignTools(
     CollimationTools,
     DetectorTools,
     FoldMirrorTools,
+    ScannerTools,
     ObstructionTools,
     MirrorTools,
     GlassTools,
@@ -428,8 +476,7 @@ class DesignTools(
 
         ``detector`` is the sensor on the image plane (null if none; see ``get_detector``).
         ``stop`` says which element is the aperture stop and whether the fields fill it (see
-        ``set_stop`` and ``get_stop``). ``scan_mirror`` is the mirror on the source plane,
-        which makes the fields while ``enabled`` (see ``set_scan_mirror``).
+        ``set_stop`` and ``get_stop``).
 
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
@@ -467,8 +514,9 @@ class DesignTools(
         the last one; ``gap_after_locked`` says whether that gap is locked (see
         ``lock_gap``). A lens's ``vendor`` and ``mount_type`` are null where unknown.
         ``surface_range`` holds the numbers of the element's first and last surface, the
-        object being 0 (null for an open aperture, which has none; an exported ZMX file
-        numbers them one higher if its stop is at the source plane). ``source`` is the
+        object being 0 (null for an open aperture, which has none; an exported ZMX file may
+        number them higher: a surface for a stop at the source plane or at the beams' pivot,
+        fold mirrors' breaks). ``source`` is the
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
@@ -572,8 +620,10 @@ class DesignTools(
             "evaluation_plane": evaluation_plane_properties(self.model),
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
-            "scan_mirror": mirror_properties(self.model),
             "scan_pattern": str(state.scan_pattern),
+            # The scanning mirror the sweeps turn (``scanners.fast_mirror``), by name; null
+            # without scanners
+            "fast_scanner": fast_scanner_name(state),
             "instruments": instrument_properties(state),
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
@@ -602,7 +652,10 @@ class DesignTools(
         """Catalogue lenses matching all the given filters, nearest to the focal range first.
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
-        vendor and description.
+        vendor and description. The catalogue's off-axis parabolas (category "Off-axis
+        parabolas", e.g. query "OAP") are mirrors: their ``focal_length_mm`` is the reflected
+        focal length, and each result has ``mirror`` true; place one with ``add_mirror`` or
+        ``insert_mirror`` (``part_number``), not ``add_lens``.
         Focal lengths are signed: a diverging lens has a negative one. A design whose source
         states its object side also has ``numerical_aperture``, ``working_distance_mm``,
         ``immersion`` and the first sentence of its ``notes`` (``get_lens`` has them all).
@@ -647,6 +700,14 @@ class DesignTools(
         With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
         centroid of the image of its whole core.
 
+        Each spot's airy_half_widths_um is its first dark ring's half widths (x, y): equal for a
+        design of revolution, whose airy_radius_um they are; with a cylindrical lens the ring is
+        an ellipse and airy_radius_um is null (#477). With Gaussian light (``set_beam_profile``)
+        these are the *equivalent* Airy radius: the Airy radius of an evenly lit pupil whose
+        spot is as wide (FWHM) as that of the Gaussian pupil, so larger (1.10 times at the
+        default fill factor 1); airy_radius_name says which it is, "Airy radius" or
+        "Equivalent Airy radius".
+
         With a cylindrical lens (#365) the focal lengths, magnification and f-number are
         those of the y-z section, the one the side view shows, and ``sections`` gives the
         effective and back focal lengths, magnification and f-number of the y-z (``y``) and
@@ -666,13 +727,22 @@ class DesignTools(
         # A light guide's points are no fields of their own: its core image stands in (#331).
         spots = evaluated_trace.spots if state.light_guide is None else []
         for index, spot in enumerate(spots):
-            airy = analysis.airy_radius(spot)
+            ring = analysis.airy_ring(state, spot)  # an ellipse with a cylinder (#477)
             image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
                 {
                     "field_index": index,
                     "rms_radius_um": json_number(spot.rms_radius * 1000.0),
-                    "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
+                    "airy_radius_um": (
+                        None
+                        if ring is None or not ring.is_circle
+                        else json_number(ring.x_mm * 1000.0)
+                    ),
+                    "airy_half_widths_um": (
+                        None
+                        if ring is None
+                        else [json_number(ring.x_mm * 1000.0), json_number(ring.y_mm * 1000.0)]
+                    ),
                     "rays_transmitted": spot.pattern_rays_through,
                     "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }
@@ -694,11 +764,13 @@ class DesignTools(
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
             "image_z_mm": json_number(state.image_z),
             "evaluation_plane_z_mm": self.model.evaluation_z(),
+            "airy_radius_name": airy_name(airy_note(state)),
             "spots": spot_results,
             **self._core_image_summary(),
             **self._section_summary(),
             "warnings": black_box_warnings(self.model.evaluated_state())
-            + immersion_warnings(state),
+            + immersion_warnings(state)
+            + scanner_warnings(state),
         }
 
     def _core_image_summary(self) -> dict:
@@ -865,8 +937,8 @@ class DesignTools(
         """Remove a lens, aperture or fold mirror.
 
         A lens's assembly, if any, is dissolved. Removing an aperture or mirror leaves the lenses as
-        locked, and as assembled, as they were around it. Refused if it would leave a black box
-        beside an immersion medium.
+        locked, and as assembled, as they were around it. Any element of a cage cube removes the
+        whole cube. Refused if it would leave a black box beside an immersion medium.
         """
         element_index = self._element_index(element)
         self.model.delete_element(element_index)
@@ -1017,10 +1089,28 @@ class DesignTools(
         goes in as that instrument, with its inputs. The result includes
         ``new_element_indices``.
         """
-        part = self.model.user_part(name)
+        return self._place_part(self.model.user_part(name), front_z_mm)
+
+    def insert_from_file(self, file_path: str, front_z_mm: float) -> dict:
+        """Add the lenses of a Zemax .zmx or Optiland .json file to the design, with its front as
+        near ``front_z_mm`` as fits.
+
+        Its lenses, apertures and mirrors go in with their spacings, as one assembly named after
+        the file. Its fields, source plane and image plane are left behind. The result includes
+        ``new_element_indices`` and ``notes`` on anything simplified. To keep the lenses for
+        other designs, follow with ``save_user_part``.
+        """
+        try:
+            part, notes = self.model.part_from_file(file_path)
+        except (ZmxImportError, OSError) as error:
+            raise ValueError(f"Could not read {file_path}: {error}") from error
+        return {**self._place_part(part, front_z_mm), "notes": notes}
+
+    def _place_part(self, part: UserPart, front_z_mm: float) -> dict:
+        """Put a part on the bench as near ``front_z_mm`` as it fits."""
         free_z = self.model.free_front_z(part.elements, front_z_mm)
         if free_z is None:
-            raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
+            raise ValueError(f"{part.name!r} does not fit anywhere on the bench")
         new_elements = part.elements_at(free_z)
         if part.instrument is None:
             new_indices = self.model.insert_elements(new_elements, assembly_name=part.name)
@@ -1028,7 +1118,10 @@ class DesignTools(
             new_indices = self.model.insert_instrument(
                 part.instrument, new_elements, assembly_name=part.name
             )
-        return {**self.get_design(), "new_element_indices": new_indices}
+        placed = {**self.get_design(), "new_element_indices": new_indices}
+        if part.note:  # e.g. saved from an instrument RayCrafter no longer has (#453)
+            placed["notes"] = [part.note]
+        return placed
 
     # ------------------------------------------------------------------ editing fields, image
 
@@ -1059,7 +1152,7 @@ class DesignTools(
         ``round_across_beam`` true, the diameter is across the beam itself (a laser beam kept
         round by a mirror): a tilted beam is then diameter / cos(angle) tall in the source
         plane. False (default): round in the source plane, as Zemax has it. No effect while
-        the fields fill the stop or the scan mirror is on.
+        the fields fill the stop.
 
         An object point (kind "object_point", see ``set_finite_object``) has heights on the source
         plane and an object-space numerical aperture. Only a field's own kind of property
@@ -1115,7 +1208,8 @@ class DesignTools(
             )
 
         given = {name: value for name, value in numbers.items() if value is not None}
-        scan_mirror.check_may_set(self.model.state, list(given))  # before anything changes
+        for name, value in given.items():  # before anything changes
+            check_may_set(self.model.state, name, value)
         for name, value in given.items():
             self.model.set_field_value(field_index, name, value)
         if colour is not None:
@@ -1155,9 +1249,8 @@ class DesignTools(
         per wavelength given (ordered by position, then by wavelength), so every combination is
         traced. A field at a kept wavelength keeps its values; a new one is a copy of its
         position's first field. With several angles and several wavelengths the colour rule
-        becomes "wavelength". Under a scan mirror its angles take the wavelengths. Refused if
-        none is given, one is not positive or repeats, or a black box or medium has no data
-        there; nothing changes then. One undo step.
+        becomes "wavelength". Refused if none is given, one is not positive or repeats, or a black
+        box or medium has no data there; nothing changes then. One undo step.
         """
         self.model.set_field_wavelengths(wavelengths_nm)
         return self.get_design()
@@ -1196,7 +1289,7 @@ class DesignTools(
     def set_source_gap(self, gap_mm: float) -> dict:
         """Set the distance from the source plane to the first lens's front vertex.
 
-        The source plane is where every field is defined: a light source, a scan mirror or a
+        The source plane is where every field is defined: a light source or a
         stop. Every lens and the image plane shift together; the source plane stays put.
         Refused while the gap is locked (it is by default, at 0 mm, so the fields are
         defined at the first lens): unlock it with ``lock_source_gap(locked=False)``.
@@ -1223,7 +1316,7 @@ class DesignTools(
         return self.get_design()
 
     def put_source_on_focus(self) -> dict:
-        """Put the source plane (the scanner with the scan mirror on, or the object plane) on
+        """Put the source plane (or the object plane) on
         the front focal point (F) of the first lens or assembly: each beam then leaves it
         collimated, as the start of a 4f scan relay needs, and autofocus can put the image
         plane where the beams cross. Only the source plane moves.
@@ -1457,9 +1550,12 @@ class DesignTools(
         ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
         on its front), ``apertures_derived`` and ``notes`` (only their first sentence
         unless ``full_notes``); other lenses do not. A design with a ``provenance`` (patent
-        objectives, black boxes) says it.
+        objectives, black boxes) says it. A rectangular lens has ``rectangle_mm`` (width,
+        height), and a cylindrical one ``cylindrical`` (#365). An off-axis parabola (#481), a
+        mirror, has ``mirror`` true, its ``reflected_focal_length_mm`` (the ``focal_length_mm``),
+        ``parent_focal_length_mm``, ``off_axis_deg`` and ``sources``; place it with ``add_mirror``.
         """
-        summary = {
+        summary: dict = {
             "part_number": entry.part_number,
             "vendor": entry.vendor,
             "description": entry.description,
@@ -1479,6 +1575,21 @@ class DesignTools(
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})
+        if entry.rectangle_mm is not None:
+            # A rectangular lens: its clear diameter above is its height (#365).
+            summary["rectangle_mm"] = [json_number(size) for size in entry.rectangle_mm]
+        if entry.category == CYLINDRICAL_LENSES:
+            # Its focal length is that of its power section, along y until it is turned
+            # (set_lens_rotation); it has no power in the other.
+            summary["cylindrical"] = True
+        if entry.off_axis is not None:
+            summary.update(
+                mirror=True,
+                reflected_focal_length_mm=json_number(entry.focal_length),
+                parent_focal_length_mm=json_number(entry.off_axis.parent_focal_length_mm),
+                off_axis_deg=entry.off_axis.off_axis_deg,
+                sources=list(entry.off_axis.sources),
+            )
         return summary
 
     def _element_index(self, element: int | str) -> int:

@@ -41,9 +41,9 @@ class FoldMirrorTools:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
-        off_axis_deg: float | None = None,
-        reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
+        part_number: str | None = None,
+        vendor: str | None = None,
     ) -> dict:
         """Put a mirror (flat, or curved with ``radius_mm``) after the last element; see insert_mirror.
 
@@ -81,14 +81,15 @@ class FoldMirrorTools:
         radius_mm / 2 with a mirror's aberrations. It may be the aperture stop (a telescope's
         primary), never the back aperture, and is placed as a lens is (not into a locked gap).
 
-        An off-axis parabola (OAP, #376): give ``off_axis_deg``, its off-axis angle (0.5 to
-        150; 90 for the usual OAP), and ``reflected_focal_length_mm`` (RFL, as vendors list it,
-        from the face to the focus) or ``radius_mm`` (the parent's vertex radius, twice the
-        parent focal length). It turns the path by the off-axis angle towards ``turn_deg``, as a
-        fold mirror at half that incidence would, and focuses collimated light at its RFL (its
-        focal length in ``get_design``; ``parent_focal_length_mm`` is listed too). It is round
-        (``diameter_mm``), conic -1, concave. ``collimates`` true turns it round: light from
-        its focus leaves along its parent's axis, collimated (the second OAP of a pair).
+        An off-axis parabola (OAP, #376, #481) is a catalogue part, never made by hand: give
+        ``part_number`` (find them with ``search_lenses``, category "Off-axis parabolas";
+        ``vendor`` only if two vendors use the number). It turns the path by 90 degrees towards
+        ``turn_deg`` and focuses collimated light at its reflected focal length (its focal length
+        in ``get_design``; ``parent_focal_length_mm`` is listed too). Its size, focal length and
+        angle are the part's, so only ``turn_deg``, ``label`` and ``collimates`` may go with it:
+        ``collimates`` true turns it round, so that light from its focus leaves collimated (the
+        second OAP of a pair). ``get_design`` names the part; ``set_mirror`` can change only
+        those three afterwards.
         """
         settings = _given(
             incidence_deg=incidence_deg,
@@ -100,11 +101,9 @@ class FoldMirrorTools:
             label=label,
             radius_mm=radius_mm,
             conic=conic,
-            off_axis_deg=off_axis_deg,
-            reflected_focal_length_mm=reflected_focal_length_mm,
             collimates=collimates,
         )
-        self.model.add_mirror(**settings)
+        self.model.add_mirror(part_number, vendor, **settings)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
 
     def insert_mirror(
@@ -119,16 +118,17 @@ class FoldMirrorTools:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
-        off_axis_deg: float | None = None,
-        reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
+        part_number: str | None = None,
+        vendor: str | None = None,
     ) -> dict:
         """Put a flat fold mirror where the axis meets its face at ``z_mm``, along the light.
 
         It goes into the free position nearest ``z_mm`` (it may be in front of or between
         lenses, and into a locked gap or an assembly, moving nothing). All the settings are as
         for ``add_mirror``, which see: the design stays straight, positions stay distances
-        along the path, and 0 is +x and 90 up for ``turn_deg``. The result includes
+        along the path, and 0 is +x and 90 up for ``turn_deg``. ``part_number`` (and ``vendor``)
+        place a catalogue off-axis parabola, as for ``add_mirror``. The result includes
         ``new_element_index``.
         """
         settings = _given(
@@ -141,11 +141,9 @@ class FoldMirrorTools:
             label=label,
             radius_mm=radius_mm,
             conic=conic,
-            off_axis_deg=off_axis_deg,
-            reflected_focal_length_mm=reflected_focal_length_mm,
             collimates=collimates,
         )
-        new_mirror = self.model.make_mirror(z_mm, **settings)
+        new_mirror = self.model.make_mirror(z_mm, part_number, vendor, **settings)
         return self._place(new_mirror, float(z_mm), "A fold mirror does not fit anywhere")
 
     def set_mirror(
@@ -160,8 +158,6 @@ class FoldMirrorTools:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
-        off_axis_deg: float | None = None,
-        reflected_focal_length_mm: float | None = None,
         collimates: bool | None = None,
     ) -> dict:
         """Change a fold mirror's settings; the ones left out (null) stay as they are.
@@ -173,9 +169,8 @@ class FoldMirrorTools:
         ``radius_mm`` makes a flat mirror curved (at normal incidence and round, unless the
         request says otherwise, which is refused) or changes a curved one's radius; 0 makes a
         curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given).
-        ``off_axis_deg`` above 0 makes the mirror an off-axis parabola keeping its radius (the
-        parent's), 0 puts one back on the axis; ``reflected_focal_length_mm`` sets the radius
-        for that RFL at its (new) off-axis angle.
+        An off-axis parabola is a catalogue part (``add_mirror``): only its ``turn_deg``,
+        ``collimates`` and ``label`` can be set, and no other mirror can be made one.
         """
         element_index = self._element_index(element)
         settings = _given(
@@ -188,8 +183,6 @@ class FoldMirrorTools:
             label=label,
             radius_mm=radius_mm,
             conic=conic,
-            off_axis_deg=off_axis_deg,
-            reflected_focal_length_mm=reflected_focal_length_mm,
             collimates=collimates,
         )
         if settings.get("radius_mm") == 0.0:
@@ -217,11 +210,15 @@ class FoldMirrorTools:
 
         Scan positions are fields: while a mirror scans, the fields are every input beam at
         every scan position at every wavelength, and each field's ``scan_angles_deg`` gives
-        every scanner's optical angle (in the order the light meets them). Analyses of one
-        field use the selected one; those "against field" are against scan angle. Fields
+        every scanner's optical angle (in the order the light meets them; see ``get_design`` for
+        the scanners' names; ``fast_scanner`` is the one sweeps turn). Analyses of one field use the
+        selected one; those "against field" are against scan angle, the **fast** scanner's
+        (``get_design``'s ``fast_scanner``: a resonant scanner, the first mirror of a
+        close-coupled pair, a much smaller galvo, else the first on the path), and a
+        two-dimensional scan has its angle in y and the first other scanner's in x. Fields
         cannot then be added or removed; a value set on a field (``set_field``) is set at
-        every scan position of its beam. At most 100 fields. Not with the scan mirror on the
-        source plane or a light guide; a design with one cannot be saved as ZMX yet.
+        every scan position of its beam. At most 100 fields. Not with a light guide or object
+        points.
         """
         element_index = self._element_index(element)
         settings = _given(
@@ -231,8 +228,8 @@ class FoldMirrorTools:
         return self.get_design()
 
     def set_scan_pattern(self, pattern: str) -> dict:
-        """Choose which combinations of two or more scanning mirrors' angles are fields:
-        "lines_and_outline" (the default: each mirror swept with the others at 0, and the
+        """Choose which combinations of two or more scanning mirrors' angles are
+        fields: "lines_and_outline" (the default: each mirror swept with the others at 0, and the
         outline of the scan, its whole perimeter for two), "lines_and_corners" (the lines and
         the corners only) or "grid" (every combination). The corners are always there. With
         5 angles each, two mirrors give 21, 13 or 25 positions."""

@@ -28,8 +28,8 @@ surfaces, giving wrong results or NaN where a sphere does not reach that far (is
 
 A cylindrical surface (#365) is Optiland's toroid with a flat x-z section, turned about the
 axis with its lens by 0 or 90 degrees (``rz``, in radians); a rectangular lens's surfaces are
-clipped to its rectangle, turned with it. Optiland's paraxial trace sees only a surface's ``radius`` (see
-``_paraxial_section``).
+clipped to its rectangle, turned with it. ``cylinder_optiland`` then gives it its section along y
+for the paraxial trace, and a seed for the real one.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ import contextlib
 import functools
 import math
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -56,7 +56,13 @@ from optiland.physical_apertures import (
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
-from raycrafter.core import glass_catalogues, materials, obstructions
+from raycrafter.core import (
+    cage_cubes,
+    glass_catalogues,
+    materials,
+    mirror_outline,
+    obstructions,
+)
 from raycrafter.core.aberrated_lens import give_aberrations, set_arriving_vergences
 from raycrafter.core.black_box import (
     BlackBoxInteraction,
@@ -64,6 +70,7 @@ from raycrafter.core.black_box import (
     check_black_box_wavelengths,
 )
 from raycrafter.core.black_box_paraxial import use_black_box_paraxial
+from raycrafter.core.cylinder_optiland import give_cylinder_face
 from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.image_surface import (
     image_shape,
@@ -89,6 +96,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -145,6 +153,37 @@ class _InclusiveEllipse(_InclusiveRim, EllipticalAperture):
         self._widened = EllipticalAperture(
             a=a + RIM_TOLERANCE_MM, b=b + RIM_TOLERANCE_MM, offset_y=offset_y
         )
+
+
+class _InclusivePolygon(BaseAperture):
+    """Optiland's aperture for a convex polygon face (#451), inclusive to ``RIM_TOLERANCE_MM``.
+
+    The vertices are in the face's own axes (``mirror_outline``). Like the other inclusive rims
+    it does not support Optiland's ``scale``, ``to_dict`` or ``from_dict``.
+    """
+
+    def __init__(self, vertices: Sequence[Sequence[float]]) -> None:
+        self.vertices = tuple(tuple(point) for point in vertices)
+        self._outline = mirror_outline.ConvexOutline(self.vertices, RIM_TOLERANCE_MM)
+
+    @property
+    def extent(self) -> tuple[float, float, float, float]:
+        """The box (mm) that holds the polygon: x_min, x_max, y_min, y_max."""
+        points = np.asarray(self.vertices, dtype=float)
+        return (
+            float(points[:, 0].min()),
+            float(points[:, 0].max()),
+            float(points[:, 1].min()),
+            float(points[:, 1].max()),
+        )
+
+    def contains(self, x, y):
+        """True for each point inside the polygon, to ``RIM_TOLERANCE_MM``."""
+        return self._outline.contains(x, y)
+
+    def scale(self, scale_factor: float) -> None:
+        """Not used: RayCrafter rebuilds the system rather than scaling it."""
+        raise NotImplementedError("A polygon outline is not scaled")
 
 
 def _radial_aperture(r_max_mm: float) -> RadialAperture:
@@ -413,8 +452,11 @@ def _add_element_and_image_surfaces(
         return
 
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
-    # An obstruction is never the stop (#374), unless nothing else has a surface.
-    unobstructing = [e for e in surfaced if not isinstance(e, PlacedObstruction)] or surfaced
+    # An obstruction is never the stop (#374), nor a cage cube's section (#450), unless nothing
+    # else has a surface.
+    unobstructing = [
+        e for e in surfaced if not isinstance(e, (PlacedObstruction, PlacedCubeSection))
+    ] or surfaced
     stop_element = unobstructing[0] if first_lens is None else first_lens
     stop = filled_stop(state)
     if stop is not None:
@@ -449,6 +491,12 @@ def _add_element_and_image_surfaces(
                 **medium,
             )
             surface_index += 1
+            continue
+
+        if isinstance(element, PlacedCubeSection):  # a cage cube's openings (#450)
+            surface_index = cage_cubes.add_section_surfaces(
+                optic, element, surface_index, gap_after, medium
+            )
             continue
 
         if isinstance(element, PlacedMirror) and element.is_off_axis:
@@ -569,7 +617,7 @@ def _add_element_and_image_surfaces(
             )
             optic.surfaces.add(**surface_settings)
             if surface.is_cylinder:
-                _paraxial_section(optic, surface_index, surface, is_quarter_turned(element))
+                give_cylinder_face(optic, surface_index, surface, is_quarter_turned(element))
             elif surface.aspheric_coefficients:
                 _check_asphere_intersections(optic, surface_index)
             else:
@@ -735,29 +783,6 @@ def _shape_settings(surface: LensSurface) -> dict[str, object]:
     return settings
 
 
-# ------------------------------------------------ Optiland's paraxial trace of a cylinder
-# Workaround for Optiland 0.6.3 (see optiland_fix.md): its paraxial trace is of the y-z section
-# only, and reads a surface's ``geometry.radius`` alone, ignoring a toroid's x-z radius and the
-# surface's turn about the axis (``rz``). A cylinder turned by 90 degrees would still have its
-# power in y. So the ``radius`` of each cylinder's geometry is set to that of its section along
-# y: its own radius unturned, flat turned by 90 degrees (``cylinders``). Every paraxial result
-# (focal lengths, focal points, pupils, f-number) is then that of the y-z section, the one the
-# side view shows. The real trace does not read ``radius``, beyond starting its iteration on the
-# sphere of that radius. The x-z section's paraxial values come from a system with every lens
-# turned a further 90 degrees (``cylinder_focus``). Not an Optiland bug: its paraxial trace is
-# meant for systems of revolution. Keep this while Optiland has no paraxial trace of two
-# sections.
-
-
-def _paraxial_section(
-    optic: Optic, surface_index: int, surface: LensSurface, quarter_turned: bool
-) -> None:
-    """Give a cylinder's Optiland geometry the radius of its section along y, for the
-    paraxial trace (see above)."""
-    radius = math.inf if quarter_turned else surface.radius
-    optic.surfaces.surfaces[surface_index].geometry.radius = radius
-
-
 # ------------------------------------------------------------ Optiland's even asphere
 # Workaround for Optiland 0.6.3 (see optiland_fix.md; fixed upstream, not yet released). It
 # finds where a ray meets an even asphere by iteration, and a ray for which that fails keeps
@@ -900,13 +925,16 @@ def _face_outline(mirror: PlacedMirror) -> BaseAperture:
     """Optiland's aperture for a fold mirror, in the face's own axes: x across the tilt and y
     along it (+y towards the side the light turns to, so an offset face's centre is at
     -``offset_mm``, as in ``fold_mirrors.rim_points``)."""
+    if mirror.shape == MirrorShape.POLYGON:
+        return _InclusivePolygon(mirror.outline_mm or ())
     half_width, half_length = mirror.half_width_mm, mirror.half_length_mm
     centre_y = -mirror.offset_mm
     if mirror.shape == MirrorShape.RECTANGLE:
         return _InclusiveRectangle(
             -half_width, half_width, centre_y - half_length, centre_y + half_length
         )
-    if mirror.shape == MirrorShape.ELLIPSE or centre_y != 0.0:  # a round face off centre too
+    free = mirror.shape in (MirrorShape.ELLIPSE, MirrorShape.ELLIPSE_FREE)
+    if free or centre_y != 0.0:  # a round face off centre too
         return _InclusiveEllipse(a=half_width, b=half_length, offset_y=centre_y)
     return _radial_aperture(half_width)
 

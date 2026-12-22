@@ -1,7 +1,7 @@
 """The bench as an SVG drawing, to edit in a drawing program such as Affinity Designer.
 
 It draws what the side view shows on the rail: the optical axis, media, a tissue phantom, every
-field's rays, the elements, the scan mirror and the planes. There is no text, background, grid,
+field's rays, the elements and the planes. There is no text, background, grid,
 axes or gap dimensions. It is drawn to scale, 1 SVG unit = 1 mm, with the path
 straight past fold mirrors, from the side view's own geometry (``raycrafter.core.plot_geometry``).
 
@@ -26,8 +26,10 @@ from raycrafter import palette
 from raycrafter.core.analysis import FastTrace, trace_fast
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.cage_cube_drawing import section_cut
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -40,7 +42,6 @@ from raycrafter.core.plot_geometry import (
     mirror_swing_outlines_mm,
     obstruction_lines_mm,
     ray_polylines,
-    scan_mirror_outlines,
     source_caption,
 )
 from raycrafter.core.state import (
@@ -48,6 +49,7 @@ from raycrafter.core.state import (
     AnyElement,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -187,7 +189,6 @@ def save_svg(state: OpticalState, file_path: str | Path) -> Path:
         dashed=True,
     )
     _draw_media_and_phantom(drawing, state)
-    _draw_scan_mirror(drawing, state)
     _draw_rays(drawing, state, trace)
     _draw_elements(drawing, state, trace)
     _draw_planes(drawing, state, half_height)
@@ -218,6 +219,9 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
         elif isinstance(element, PlacedObstruction):
             lines = obstruction_lines_mm(state, element)
             heights += [float(np.abs(line[1]).max()) for line in (lines.body, lines.vanes) if line]
+        elif isinstance(element, PlacedCubeSection):
+            cut = section_cut(element)
+            heights += [float(np.abs(ring[:, 1]).max()) for ring in cut.rings] if cut else []
         elif not has_no_size(element):
             open_mm = trace.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
             heights.append(aperture_blade_mm(aperture_radius_mm(element, open_mm))[1])
@@ -250,25 +254,6 @@ def _draw_media_and_phantom(drawing: _Drawing, state: OpticalState) -> None:
         )
 
 
-def _draw_scan_mirror(drawing: _Drawing, state: OpticalState) -> None:
-    """The scan mirror's cross-section, faint where it is turned for the outermost beams."""
-    outlines = scan_mirror_outlines(state)
-    if not outlines:
-        return
-    layer = drawing.layer("Scan mirror")
-    for outline_z, outline_y, faint in outlines:
-        alpha = palette.FAINT_MIRROR_ALPHA if faint else 1.0
-        drawing.path(
-            layer,
-            outline_z,
-            outline_y,
-            stroke=palette.MIRROR,
-            width_px=1.4,
-            fill="none" if faint else palette.MIRROR,
-            stroke_alpha=alpha,
-        )
-
-
 def _draw_rays(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> None:
     """A group per field, holding its rays."""
     if not state.fields:
@@ -296,11 +281,15 @@ def _draw_elements(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> 
                 assembly_layers[element.assembly_id] = drawing.layer(name, elements)
             parent = assembly_layers[element.assembly_id]
         layer = drawing.layer(element.name, parent)
+        if isinstance(element, PlacedCubeSection):
+            _draw_cube_cut(drawing, layer, element)
+            continue
         if isinstance(element, PlacedObstruction):
             _draw_obstruction(drawing, layer, state, element)
             continue
         open_mm = trace.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
-        _draw_element(drawing, layer, element, open_mm)
+        hole_mm = hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0
+        _draw_element(drawing, layer, element, open_mm, hole_mm)
 
 
 def _draw_obstruction(
@@ -315,14 +304,43 @@ def _draw_obstruction(
         drawing.path(layer, *lines.body, stroke=colour, width_px=4.0)
 
 
+def _draw_cube_cut(
+    drawing: _Drawing, layer: ElementTree.Element, section: PlacedCubeSection
+) -> None:
+    """A cage cube cut through the middle (#450): brass pieces with an ink outline, drawn on
+    the cube's front section only (``section_cut``). Plain brass, without the side view's
+    engraving, so that the file stays easy to edit."""
+    cut = section_cut(section)
+    if cut is None:
+        return
+    footprint = cut.footprint()  # the cube's base, a light fill under the metal
+    drawing.path(
+        layer,
+        footprint[:, 0],
+        footprint[:, 1],
+        stroke=palette.CUBE_FOOTPRINT,
+        width_px=0.8,
+        fill=palette.CUBE_FOOTPRINT,
+        fill_alpha=palette.CUBE_FOOTPRINT_FILL_ALPHA,
+    )
+    for ring in cut.rings:
+        drawing.path(layer, ring[:, 0], ring[:, 1], fill=palette.TOOL_BRASS)
+    for edge in cut.edges:
+        drawing.path(layer, edge[:, 0], edge[:, 1], stroke=palette.TOOL_INK, width_px=0.8)
+
+
 def _draw_element(
-    drawing: _Drawing, layer: ElementTree.Element, element: AnyElement, open_diameter_mm: float
+    drawing: _Drawing,
+    layer: ElementTree.Element,
+    element: AnyElement,
+    open_diameter_mm: float,
+    hole_mm: float = 0.0,
 ) -> None:
     """One lens, aperture or mirror."""
     assert not isinstance(element, PlacedObstruction)  # ``_draw_obstruction``
     if isinstance(element, PlacedMirror):
         colour = palette.ASSEMBLY if element.assembly_id is not None else palette.FOLD_MIRROR
-        outline_z, outline_y = mirror_outline_mm(element)
+        outline_z, outline_y = mirror_outline_mm(element, hole_mm)
         drawing.path(layer, outline_z, outline_y, stroke=colour, width_px=2.4)
         for swing_z, swing_y in mirror_swing_outlines_mm(element):  # a scanning mirror's swing
             drawing.path(

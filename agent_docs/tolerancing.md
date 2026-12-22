@@ -22,13 +22,14 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `REFOCUS_TOLERANCE_MM` (cap `REFOCUS_MOST_STEPS`, then `BuildResult.refocus_converged` False, and a
   note and `MonteCarloResult.unconverged_builds`, #281). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
   whole angle (pivot and vignetting as in y). Source errors move the grid's light per build
-  (`moved_light`). Scanners (#375): y = first scanner's angle, x = second's; one scanner: the 5
+  (`moved_light`). Scanners (#375): y = fast scanner's angle, x = slow one's; one scanner: the 5
   `LINE_POINTS` along its scan only (#388), the focal surface then fitted along the line
   (`LINE_FOCI_SPREAD`); `half_field_mm` = half the distance between the +-y points' images
   (along the scan, also in x), wherever they are in the grid.
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
-  (`SensitivityRow`, x/y twins of a round design computed once, `is_round`), auto-pick of a
+  (`SensitivityRow`, x/y twins of a round design computed once, `is_round`: never with a
+  cylindrical or rectangular lens), auto-pick of a
   gap to shim (`AUTO_PICK_GAIN`), holder spec / inverse sensitivity (`HolderLimit`: the size
   at which the worst Strehl drops by `strehl_drop`, log-log bracket search to
   `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
@@ -52,6 +53,12 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
   `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
   `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
+  A cylindrical or rectangular lens (#402) also has `turn_deg`: turned about its own axis after
+  its placing (`misalign`: `rotation_xy(tilt) @ own_turn @ rotation_z(turn)`), default
+  `c.tolerance_set.DEFAULT_TURN_DEG` (0.5 deg, log 261220), 0 and no term for a round lens; the
+  report's Turn column only when some lens has one; a file without it reads as the default
+  (`OPTIONAL_ELEMENT_FILE_KEYS`, and an `included` of every older kind gains it). Checked
+  against Zemax: evaluation `cylinder_crossed_pair` `perturbed`.
   The source (#254) is "element -1" in terms and errors: never index a list with a term's
   `element_index` (-1 is the last element); `ToleranceResult.name_of`.
 

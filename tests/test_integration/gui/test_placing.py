@@ -2,11 +2,14 @@
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -40,15 +43,24 @@ def test_window_adds_pairs_and_deletes_lenses(application):
 
 
 def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(application):
-    """#70: the browser takes the bottom-right corner. Once the chosen lens is placed, the
-    tool goes back to Move with it selected: no second ghost appears beside it."""
+    """A fresh choice is required after each placement, but the drawer stays open."""
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, browser = window.side_view, window.lens_browser
     window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
-    assert window.bottom_right.currentWidget() is browser
-    assert window.context_bar.pages.currentWidget() is browser.filter_controls
+    assert not window.catalogue_drawer.isHidden()
+    assert browser.isAncestorOf(browser.filter_controls)
+    from raycrafter.gui.side_readouts import analysis_top
+
+    workspace = window.mode_buttons.parentWidget()
+    assert (
+        window.catalogue_drawer.y()
+        == workspace.mapTo(window, QPoint(0, analysis_top(window.mode_buttons))).y()
+    )
+    assert (
+        window.catalogue_drawer.geometry().bottom() < window.statusBar().mapTo(window, QPoint()).y()
+    )
     assert side_view.placement is None  # no lens chosen yet
 
     browser.search_box.setText("LA1050")
@@ -57,14 +69,50 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     part_number = side_view.placement.elements[0].part_number
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
     assert side_view.placement is None
-    assert window.tool_palette.current_tool() == Tool.MOVE
-    assert window.bottom_right.currentWidget() is window.right_tabs
+    assert window.tool_palette.current_tool() == Tool.ADD_CATALOGUE_LENS
+    assert browser.isVisible()
+    assert browser.search_box.text() == "LA1050"
     assert [lens.part_number for lens in window.model.state.elements].count(part_number) == 1
-    assert window.model.state.elements[side_view.selected_index].part_number == part_number
-
-    # Choosing the tool again offers the same lens, for the rare case of wanting another.
-    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    assert browser.select_part_number(part_number)
     assert side_view.placement.elements[0].part_number == part_number
+    window.tools.escape()
+    assert window.catalogue_drawer.isHidden()
+    assert side_view.placement is None
+    assert window.tool_palette.current_tool() == Tool.MOVE
+    window.close()
+
+
+def test_clicking_the_wash_beside_the_catalogue_closes_it(application):
+    """#454: the faded analysis beside the drawer dismisses it; the drawer itself does not."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    drawer = window.catalogue_drawer
+    drawer.slide.setCurrentTime(drawer.slide.duration())
+    QTest.mouseClick(drawer, Qt.MouseButton.LeftButton, pos=drawer.browser.geometry().center())
+    assert not drawer.isHidden()
+    QTest.mouseClick(
+        drawer, Qt.MouseButton.LeftButton, pos=drawer.rect().topRight() + QPoint(-5, 5)
+    )
+    assert drawer.isHidden()
+    assert window.tool_palette.current_tool() == Tool.MOVE
+    window.close()
+
+
+def test_the_catalogue_keeps_its_search_and_closes_for_direct_tools(application):
+    """#454: reopening finds the search as it was; a direct-placement tool closes the drawer."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    actions = window.tool_palette.tool_actions
+    actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    window.lens_browser.search_box.setText("LA1050")
+    actions[Tool.ADD_PARAXIAL_LENS].trigger()
+    assert window.catalogue_drawer.isHidden()
+    actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    assert not window.catalogue_drawer.isHidden()
+    assert window.lens_browser.search_box.text() == "LA1050"
     window.close()
 
 

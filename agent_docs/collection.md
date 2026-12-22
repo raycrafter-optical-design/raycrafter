@@ -69,7 +69,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   `set_tissue_phantom` put there; with none recorded, exactly `phantom_medium(phantom)`; never by index or kind) with no coverslip -> refused
   (`phantom_unavailable_reason`). `coverslip_element`. No back
   aperture marked -> `_with_objective` marks the first non-window element on a copy (never the coverslip), noted.
-  Photons refracted (Snell) into the SP gap's medium, stepped back to the SP (as `_rays_through_reference`); lost before
+  Photons refracted (Snell) into the SP gap's medium, stepped back to the SP (as `field_launch.rays_through_reference`); lost before
   the objective -> `escape["trapped_tir_above_tissue"]` (NaN direction) or `["lost_at_coverslip_rim"]`. OFA = front
   surface of `objective_front_element`. `phantom_objective_rays` (per depth; only rays at the OBA kept, with counts)
   and `_stage_a` runs are kept in the module's own `_kept` (`_KeptByBytes`, LRU within `KEPT_BYTES` = 1 GB, ~30 MB a

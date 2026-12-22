@@ -12,7 +12,9 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.ray_launch import beam_at_first_lens
+from raycrafter.core.field_launch import (
+    beam_at_first_lens,
+)
 from raycrafter.core.state import ColourRule, VignettingFactors
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 from tests.act508 import act508_model
@@ -420,12 +422,14 @@ def marginal_ray_height_at_stop_mm(zmx_path) -> float:
 
 def transmitted_share(state, field) -> float:
     """The share of a 217-ray hexapolar pattern of the field that reaches the image."""
+    from raycrafter.core.field_launch import (
+        pupil_points,
+        transmitted,
+    )
     from raycrafter.core.optic_builder import build_optic
     from raycrafter.core.ray_launch import (
         launch_rays,
-        pupil_points,
         trace_rays,
-        transmitted,
     )
 
     pupil_x, pupil_y = pupil_points("hexapolar", 8)
@@ -604,8 +608,14 @@ def test_a_stop_rim_wider_than_the_pupil_zemax_fills_gets_a_fill_fraction(tmp_pa
     (note,) = [note for note in loaded.notes if "stop's rim" in note]
     assert f"{pupil_mm:.4g} mm" in note and "fields fill" in note and "#204" in note
     # RayCrafter's pupil then is the pupil Optiland's real aiming fills (RMS about the centroid).
+    from raycrafter.core.field_launch import (
+        pupil_points,
+    )
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        trace_rays,
+    )
 
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
     with warnings.catch_warnings():
@@ -639,8 +649,15 @@ def test_a_patent_lens_with_real_ray_aiming_is_traced_as_optiland_aims_the_file(
     # as real image heights, and Optiland turns those into angles with its paraxial aiming; the
     # reference is therefore the file with the fields given as the angles RayCrafter solved
     # for its own (stop-centred) chief rays, which must land on the file's heights.
+    from raycrafter.core.field_launch import (
+        pupil_points,
+        transmitted,
+    )
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        trace_rays,
+    )
 
     original = Path(__file__).parent.parent / "data" / "zemax" / "US05917663-2_patent_lens.zmx"
     # The file's SK55 is Schott's (it lists SCHOTT first), which RayCrafter now uses, but
@@ -704,8 +721,15 @@ def test_a_patent_lens_with_aiming_off_is_launched_at_the_paraxial_pupil_as_opti
     # chief rays must land where Optiland's do. Its spots are not compared: its lens rims, sized
     # in the file by Zemax's own vignetting factors (VCY, VDY, ...), block rays that Optiland, which
     # does not read the rims, lets through (RayCrafter passes 1.00, 0.70 and 0.41 of the rays).
+    from raycrafter.core.field_launch import (
+        pupil_points,
+        transmitted,
+    )
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        trace_rays,
+    )
 
     path = Path(__file__).parent.parent / "data" / "zemax" / "US08964096-2_patent_lens.zmx"
     loaded = load_zmx(str(path), OpticalModel().catalog)
@@ -897,7 +921,10 @@ def test_a_file_with_a_field_of_90_degrees_or_more_is_refused(tmp_path):
 def chief_ray_heights_mm(state) -> list[float]:
     """Where each field's chief ray (the middle of its pupil) lands on the image plane."""
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_rays, trace_rays
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        trace_rays,
+    )
 
     optic = build_optic(state)
     heights = []

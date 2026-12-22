@@ -59,6 +59,28 @@ def test_the_image_simulation_tool_takes_its_settings_and_returns_an_image():
     assert result.content[0].type == "image"
 
 
+def test_the_eyepiece_view_tool_returns_an_image_of_the_telescopes_view():
+    async def view():
+        server = build_server()
+        await server.call_tool("new_design", {"discard_unsaved": True})
+        await server.call_tool(
+            "add_instrument",
+            {
+                "kind": "newtonian",
+                "inputs": {"eyepiece": "plossl", "eyepiece_focal_length_mm": 10.0},
+            },
+        )
+        tools = {tool.name: tool for tool in await server.list_tools()}
+        properties = set(tools["get_eyepiece_view"].input_schema["properties"])
+        return properties, await server.call_tool(
+            "get_eyepiece_view", {"target": "jupiter", "pickering": 6}
+        )
+
+    properties, result = anyio.run(view)
+    assert {"target", "pickering", "zoom"} <= properties
+    assert result.content[0].type == "image"
+
+
 def test_a_phantom_set_over_mcp_is_followed_through_the_design():
     async def set_then_follow():
         server = build_server()

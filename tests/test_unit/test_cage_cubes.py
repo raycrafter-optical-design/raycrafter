@@ -1,0 +1,448 @@
+"""Cage cubes on the bench (#450): a live instrument whose sections clip the light as the
+cube's bores do, holding a fold mirror, a dichroic or nothing."""
+
+import copy
+import dataclasses
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter.api import Bench
+from raycrafter.core import cage_cubes, instruments
+from raycrafter.core.cage_cubes import (
+    DICHROIC_PASSES,
+    DICHROIC_REFLECTS,
+    KIND_NAME,
+    MIRROR,
+    NOTHING,
+)
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.project_file import ProjectFileError, load_project, save_project
+from raycrafter.core.state import (
+    PlacedCubeSection,
+    PlacedLens,
+    PlacedMirror,
+    state_from_dict,
+    state_to_dict,
+)
+from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.windows import DICHROIC_COATING, coating_of
+from raycrafter.core.zmx_left_out import left_out_of_zmx
+from raycrafter.optomech import EMPTY, FACES, OPTIC, load_part, part_numbers
+
+
+def bench_with_cube(beam_diameter_mm: float = 10.0, **inputs) -> OpticalModel:
+    """An empty bench with a collimated beam of this diameter and one cube at z = 10 mm."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(model.state.fields[0], diameter_mm=beam_diameter_mm)
+    model.add_instrument(KIND_NAME, inputs, front_z=10.0)
+    return model
+
+
+def rays_through(model: OpticalModel) -> int:
+    """How many of the on-axis beam's pattern rays reach the image."""
+    return model.trace_fast().spots[0].pattern_rays_through
+
+
+# ------------------------------------------------------------------ orientation
+
+
+@pytest.mark.parametrize("face", list(FACES))
+@pytest.mark.parametrize("roll", range(4))
+def test_the_cube_is_turned_so_the_light_goes_in_through_its_entry_face(face, roll):
+    rotation = cage_cubes.bench_rotation(face, roll)
+    np.testing.assert_allclose(rotation @ rotation.T, np.eye(3), atol=1e-12)
+    assert np.linalg.det(rotation) == pytest.approx(1.0)  # turned, never mirrored
+    inward = -np.array(FACES[face], dtype=float)
+    np.testing.assert_allclose(rotation @ inward, [0.0, 0.0, 1.0], atol=1e-12)
+
+
+def test_each_roll_turns_the_cube_a_further_quarter_about_the_axis():
+    top = np.array([0.0, 1.0, 0.0])  # the cube's top, across the light entering at -x
+    directions = [cage_cubes.bench_rotation("-x", roll) @ top for roll in range(4)]
+    expected = [[0, 1, 0], [-1, 0, 0], [0, -1, 0], [1, 0, 0]]
+    np.testing.assert_allclose(directions, expected, atol=1e-12)
+
+
+def test_only_orientations_through_open_bores_are_offered():
+    # A DFM1 turns the light from its -x face to its -z face, and back: its optic faces them.
+    assert cage_cubes.usable_entry_faces("DFM1/M", MIRROR) == ["-x", "-z"]
+    assert cage_cubes.usable_entry_faces("DFM1L/M", MIRROR) == ["+x", "-z"]
+    assert cage_cubes.usable_entry_faces("DFM1/M", DICHROIC_PASSES) == ["+x", "-x", "+z", "-z"]
+    # Empty, a C4W has its top and bottom open too; a DFM passes the light straight on, as with
+    # a dichroic that passes it.
+    assert cage_cubes.usable_entry_faces("C4W", NOTHING) == list(FACES)
+    assert cage_cubes.usable_entry_faces("DFM1/M", NOTHING) == ["+x", "-x", "+z", "-z"]
+    assert "cannot be turned" in cage_cubes.orientation_problem("DFM1/M", "+x", MIRROR)
+    assert not cage_cubes.orientation_problem("DFM1/M", "-x", NOTHING)
+    with pytest.raises(ValueError, match="cannot be turned"):
+        bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="+x")
+
+
+# ------------------------------------------------------------------ what is built
+
+
+def test_a_mirror_cube_is_two_sections_either_side_of_a_fold_at_its_centre():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x", roll="90")
+    front, mirror, back = model.state.elements
+    assert isinstance(front, PlacedCubeSection) and isinstance(back, PlacedCubeSection)
+    assert isinstance(mirror, PlacedMirror)
+    assert front.z == pytest.approx(10.0)
+    assert mirror.z == pytest.approx(10.0 + 25.4)  # the DFM1 is 50.8 mm across
+    assert back.back_z == pytest.approx(10.0 + 50.8)
+    assert mirror.incidence_deg == 45.0
+    assert mirror.turn_deg == pytest.approx(90.0)  # turned up, in the side view's plane
+    assert (mirror.width_mm, mirror.length_mm) == (25.0, 36.0)  # its rectangular optic
+    assert model.state.assembly_names[front.assembly_id] == "DFM1/M"
+
+
+def test_the_roll_turns_the_fold():
+    turns = []
+    for roll in ("0", "90", "180", "270"):
+        model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x", roll=roll)
+        turns.append(model.state.elements[1].turn_deg)
+    assert turns == pytest.approx([0.0, 90.0, 180.0, 270.0])
+
+
+def test_a_passing_dichroic_is_a_plate_tilted_by_45_degrees_about_the_centre():
+    model = bench_with_cube(
+        part="DFM1/M", insert=DICHROIC_PASSES, entry_face="-z", dichroic_thickness_mm=2.0
+    )
+    front, plate, back = model.state.elements
+    assert isinstance(plate, PlacedLens) and plate.window is not None
+    assert plate.thickness == pytest.approx(2.0)
+    assert 0.5 * (plate.z + plate.back_z) == pytest.approx(10.0 + 25.4)
+    assert math.hypot(plate.tilt_x_deg, plate.tilt_y_deg) == pytest.approx(45.0)
+    assert front.back_z == pytest.approx(plate.z) and back.z == pytest.approx(plate.back_z)
+
+
+def test_a_reflecting_dichroic_is_a_fold_named_so():
+    model = bench_with_cube(part="DFM2", insert=DICHROIC_REFLECTS, entry_face="+x")
+    assert model.state.elements[1].name == "Dichroic"
+
+
+def test_an_empty_c4w_is_two_sections_meeting_at_its_centre():
+    model = bench_with_cube(part="C4W", insert=NOTHING, entry_face="-x")
+    front, back = model.state.elements
+    assert front.back_z == pytest.approx(back.z) == pytest.approx(10.0 + 25.4)
+
+
+@pytest.mark.parametrize("part", [name for name in part_numbers() if name != "C4W"])
+def test_an_empty_dfm_passes_the_light_as_a_passing_dichroic_does_without_the_window(part):
+    face = cage_cubes.usable_entry_faces(part, NOTHING)[0]
+    empty = cage_cubes.channel_of(part, face, EMPTY, False)
+    passing = cage_cubes.channel_of(part, face, OPTIC, False)
+    assert empty is not None and passing is not None
+    assert empty.length_mm == passing.length_mm
+    assert empty.narrowest_radius_mm() == passing.narrowest_radius_mm()
+    model = bench_with_cube(part=part, insert=NOTHING, entry_face=face)
+    front, back = model.state.elements  # two sections, and no optic between them
+    assert front.back_z == pytest.approx(back.z)
+
+
+@pytest.mark.parametrize("part", part_numbers())
+def test_every_part_has_few_opening_planes_on_each_path(part):
+    # Each opening plane is a surface to trace on every drag: a cube adds a handful.
+    for insert in (MIRROR, DICHROIC_PASSES):
+        for face in cage_cubes.usable_entry_faces(part, insert):
+            holder, turned = cage_cubes.holder_and_turn(insert)
+            planes = cage_cubes.channel_planes(part, face, holder, turned)
+            # Since the bores limit the light (Rob, 261220): at most 6 on any path (#478).
+            assert 2 <= len(planes) <= 6
+
+
+# ------------------------------------------------------------------ clipping
+
+
+def test_the_bore_clips_a_beam_wider_than_it_and_passes_a_narrower_one():
+    # The C4W's empty bore is 26.28 mm across (``test_optomech``).
+    narrower = bench_with_cube(26.0, part="C4W", insert=NOTHING, entry_face="-x")
+    wider = bench_with_cube(27.0, part="C4W", insert=NOTHING, entry_face="-x")
+    assert rays_through(narrower) == rays_through(narrower_without_cube(26.0))
+    assert rays_through(wider) < rays_through(narrower_without_cube(27.0))
+
+
+@pytest.mark.parametrize("part", part_numbers())
+def test_nothing_clips_narrower_than_the_bore(part):
+    # The bore limits the light, not the holder or the optic (Rob, 261220).
+    bore_radius_mm = load_part(part).bore_mm / 2.0
+    for insert in (MIRROR, DICHROIC_PASSES):
+        for face in cage_cubes.usable_entry_faces(part, insert):
+            holder, turned = cage_cubes.holder_and_turn(insert)
+            for _depth, radii in cage_cubes.channel_planes(part, face, holder, turned):
+                assert radii.min() >= bore_radius_mm - 1e-9
+
+
+@pytest.mark.parametrize("part", part_numbers())
+@pytest.mark.parametrize("insert", [MIRROR, DICHROIC_PASSES])
+def test_a_beam_just_inside_the_bore_passes_whatever_the_cube_holds(part, insert):
+    faces = cage_cubes.usable_entry_faces(part, insert)
+    if not faces:
+        pytest.skip(f"a {part} takes no {insert}")
+    # A passing dichroic shifts the beam sideways by about a third of its thickness (1 mm):
+    # half a millimetre of room on each side keeps it inside the bore behind the plate.
+    beam_mm = load_part(part).bore_mm - 1.0
+    model = bench_with_cube(beam_mm, part=part, insert=insert, entry_face=faces[0])
+    assert rays_through(model) == rays_through(narrower_without_cube(beam_mm))
+
+
+def test_the_fewest_planes_are_kept_where_ports_break_the_bore():
+    # A bore of radius 10, whole at its two ends, with an open sector between them that moves
+    # round the axis from plane to plane, between two wider ports: the bore's two whole ends
+    # bound every plane between them, so the ports and those two ends are all that is kept.
+    angles = 12
+    candidates = [(0.0, np.full(angles, 12.0)), (1.0, np.full(angles, 10.0))]
+    for number in range(6):
+        radii = np.full(angles, 10.0)
+        radii[number] = 20.0  # the open sector
+        candidates.append((2.0 + number, radii))
+    candidates += [(8.0, np.full(angles, 10.0)), (9.0, np.full(angles, 12.0))]
+    assert cage_cubes._needed_planes(candidates) == [0, 1, 8, 9]
+
+
+def test_a_passing_dichroic_is_coated():
+    model = bench_with_cube(part="DFM1/M", insert=DICHROIC_PASSES)
+    (plate,) = [element for element in model.state.elements if isinstance(element, PlacedLens)]
+    coating = coating_of(plate.window)
+    assert coating is DICHROIC_COATING
+    assert coating.coating_reflectance(1064.0) == pytest.approx(0.005)
+
+
+def narrower_without_cube(beam_diameter_mm: float) -> OpticalModel:
+    """The same beam on a bench with only a window, so that the image is reached."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(model.state.fields[0], diameter_mm=beam_diameter_mm)
+    return model
+
+
+def focus_behind_lens(cube_inputs: dict | None, mirror_z_mm: float | None = None) -> float:
+    """Where an AC254-100-A at z = 100 mm focuses, with a cube 8 mm behind it, or a bare fold
+    mirror at ``mirror_z_mm``."""
+    bench = Bench()
+    bench.add_lens("AC254-100-A", 100.0)
+    if cube_inputs is not None:
+        bench.add_instrument(KIND_NAME, 108.0, **cube_inputs)
+    if mirror_z_mm is not None:
+        bench.add_mirror(z_mm=mirror_z_mm)
+    return bench.autofocus()
+
+
+def test_the_light_runs_through_a_cube_as_far_as_the_cube_is_long():
+    # Each section starts with a plain surface at its front, so that its opening planes sit
+    # where they are in the cube: they used to start at its front, shortening the light's path.
+    with_cube = focus_behind_lens(
+        {"part": "DFM1/M", "insert": MIRROR, "entry_face": "-x", "roll": "90"}
+    )
+    with_bare_mirror = focus_behind_lens(None, mirror_z_mm=108.0 + 25.4)
+    assert with_cube == pytest.approx(with_bare_mirror, abs=1e-6)
+
+
+def test_a_passing_dichroic_moves_the_focus_as_a_45_degree_plate_does():
+    thickness_mm, n_bk7 = 1.0, 1.5168  # n at 587.6 nm
+    incidence = math.radians(45.0)
+    # A tilted plate lengthens the path to focus by t (1 - cos i / sqrt(n^2 - sin^2 i)).
+    expected_shift_mm = thickness_mm * (
+        1.0 - math.cos(incidence) / math.sqrt(n_bk7**2 - math.sin(incidence) ** 2)
+    )
+    with_dichroic = focus_behind_lens(
+        {
+            "part": "DFM1/M",
+            "insert": DICHROIC_PASSES,
+            "entry_face": "-x",
+            "roll": "90",
+            "dichroic_thickness_mm": thickness_mm,
+        }
+    )
+    without = focus_behind_lens(None)
+    assert with_dichroic - without == pytest.approx(expected_shift_mm, abs=0.02)
+
+
+@pytest.mark.parametrize("roll", ["90", "270"])
+def test_rays_through_a_passing_dichroic_are_drawn_only_forwards(roll):
+    # The plate at 45 degrees crosses the planes of the openings, which are traced in turn.
+    model = bench_with_cube(beam_diameter_mm=18.0, insert=DICHROIC_PASSES, roll=roll)
+    paths = model.trace_fast().paths[0]
+    assert np.isfinite(paths.z).all()
+    assert (np.diff(paths.z, axis=0) >= 0).all()
+
+
+def test_a_medium_behind_a_cube_begins_at_its_back_face():
+    # The gap behind the cube is the user's to fill; the cube itself stays air inside.
+    model = bench_with_cube(part="C4W", insert=NOTHING)
+    back = len(model.state.elements) - 1
+    model.set_gap_medium(back, "WATER")
+    optic = build_optic(model.state)
+    positions = optic.surfaces.positions.ravel()
+    indices = [surface.material_post.n(0.5876) for surface in optic.surfaces.surfaces]
+    # Optiland's positions start at the first surface, the cube's front.
+    back_z = model.state.elements[back].back_z - model.state.elements[0].z
+    for position, index in zip(positions[1:-1], indices[1:-1], strict=True):
+        if position < back_z - 1e-9:
+            assert float(np.ravel(index)[0]) == pytest.approx(1.0)  # inside the cube: air
+    assert float(np.ravel(indices[-2])[0]) > 1.3  # from its back face on: water
+    assert (
+        model.state.elements[back].surface_count
+        == len(cage_cubes.section_planes(model.state.elements[back])) + 2
+    )
+
+
+def test_the_opening_lets_through_what_is_inside_its_outline():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x")
+    section = model.state.elements[0]
+    (_depth, opening), *_rest = cage_cubes.section_apertures(section)
+    narrowest = float(opening.radii_mm.min())
+    angles = np.linspace(0.0, 2.0 * math.pi, 50)
+    inside, outside = 0.99 * narrowest, 1.01 * float(opening.radii_mm.max())
+    assert opening.contains(inside * np.cos(angles), inside * np.sin(angles)).all()
+    assert not opening.contains(outside * np.cos(angles), outside * np.sin(angles)).any()
+
+
+def test_a_large_cube_passes_a_beam_a_small_one_clips():
+    small = bench_with_cube(20.0, part="DFM05R1", insert=MIRROR, entry_face="+x")
+    large = bench_with_cube(20.0, part="DFM2", insert=MIRROR, entry_face="+x")
+    assert rays_through(large) == rays_through(narrower_without_cube(20.0))
+    assert rays_through(small) < rays_through(large) / 2
+
+
+def test_a_section_is_neither_the_stop_nor_the_back_aperture():
+    model = bench_with_cube(part="C4W", insert=NOTHING, entry_face="-x")
+    model.state.instruments.clear()  # so that the edit guard does not answer first
+    with pytest.raises(ValueError, match="cage cube cannot be the aperture stop"):
+        model.set_stop(0)
+    with pytest.raises(ValueError, match="cage cube cannot be the back aperture"):
+        model.set_back_aperture(0)
+
+
+# ------------------------------------------------------------------ one thing to the user
+
+
+def test_its_elements_change_only_through_its_inputs():
+    # Moving one moves the whole cube, as for any assembly; deleting one of its elements
+    # deletes the cube (test_scripts_and_agents_delete_and_name_it_as_one_part).
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x")
+    before = copy.deepcopy(model.state)
+    for edit in (
+        lambda: model.insert_element(model.make_aperture(30.0, 5.0)),
+        lambda: model.set_gap(0, 5.0),
+    ):
+        with pytest.raises(ValueError):
+            edit()
+        assert model.state == before
+
+
+def test_changing_the_part_renames_it_unless_the_user_named_it():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x")
+    assembly_id = model.state.elements[0].assembly_id
+    model.set_instrument_inputs(0, {"part": "DFM2", "entry_face": "+x"})
+    assert model.state.assembly_names[assembly_id] == "DFM2"
+    assert model.state.elements[-1].back_z == pytest.approx(10.0 + 88.9)
+    model.rename_assembly(0, "Laser combiner")
+    model.set_instrument_inputs(0, {"part": "DFM1L/M"})
+    assert model.state.assembly_names[assembly_id] == "Laser combiner"
+
+
+def test_it_is_placed_from_the_drawer_not_the_instruments_menu():
+    assert not instruments.KINDS[KIND_NAME].in_instruments_menu
+
+
+def test_it_is_one_part_that_cannot_be_detached():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR)
+    assert instruments.single_part_indices(model.state, 1) == [0, 1, 2]
+    with pytest.raises(ValueError, match="one part: it cannot be detached"):
+        model.detach_instrument(1)
+    assert model.state.instruments  # still a cube
+    assert instruments.describe_part(model.state, 0) == "DFM1/M · mirror, turns the light to +y"
+
+
+def test_scripts_and_agents_delete_and_name_it_as_one_part():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR)
+    model.set_label(1, "Fold to camera")
+    assert instruments.instrument_name(model.state, model.state.elements[0].assembly_id) == (
+        "Fold to camera"
+    )
+    assert all(not element.label for element in model.state.elements)
+    model.set_label(2, "  ")  # blank: its part number again
+    assert instruments.describe_part(model.state, 0).startswith("DFM1/M ·")
+    model.delete_element(1)  # its mirror: the whole cube goes
+    assert model.state.elements == [] and not model.state.instruments
+
+
+def test_refusals_never_suggest_detaching_a_cube():
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR)
+    with pytest.raises(ValueError) as refusal:
+        model.set_gap(0, 3.0)
+    assert "Detach" not in str(refusal.value) and "one part" in str(refusal.value)
+
+
+def test_tolerancing_leaves_the_gaps_inside_a_cube_alone():
+    model = bench_with_cube(part="DFM1/M", insert=DICHROIC_PASSES)
+    plate = next(
+        index
+        for index, element in enumerate(model.state.elements)
+        if isinstance(element, PlacedLens)
+    )
+    terms = error_terms(model.state, [])
+    assert any(term.element_index == plate for term in terms)  # its tilt and decentre
+    assert not any(term.element_index == plate and term.error == "gap_mm" for term in terms)
+
+
+def test_removing_it_takes_every_section_away():
+    model = bench_with_cube(part="DFM1/M", insert=DICHROIC_PASSES, entry_face="+x")
+    model.remove_instrument(1)
+    assert model.state.elements == [] and model.state.instruments == {}
+
+
+# ------------------------------------------------------------------ files
+
+
+def test_a_project_file_keeps_the_cube(tmp_path):
+    model = bench_with_cube(part="DFM32R1/M", insert=DICHROIC_PASSES, entry_face="-z")
+    path = tmp_path / "cube.raycrafter"
+    save_project(model.state, str(path))
+    loaded = OpticalModel(empty=True)
+    loaded.state = load_project(str(path))
+    assert loaded.state.elements == model.state.elements
+    assert loaded.state.instruments == model.state.instruments
+    assert rays_through(loaded) == rays_through(model)
+
+
+def test_the_state_copied_between_processes_keeps_the_cube():
+    model = bench_with_cube(part="C4W", insert=NOTHING, entry_face="+y")
+    copied = state_from_dict(state_to_dict(model.state))
+    assert copied.elements == model.state.elements
+
+
+def test_a_file_naming_a_part_this_raycrafter_lacks_is_refused(tmp_path):
+    model = bench_with_cube(part="DFM1/M", insert=MIRROR, entry_face="-x")
+    path = tmp_path / "cube.raycrafter"
+    save_project(model.state, str(path))
+    path.write_text(path.read_text().replace('"DFM1/M"', '"DFM9/M"'))
+    with pytest.raises(ProjectFileError, match="no cage cube 'DFM9/M'"):
+        load_project(str(path))
+
+
+def test_a_zmx_file_keeps_the_optic_and_says_the_bores_are_left_out(tmp_path):
+    from raycrafter.core import zmx_export
+
+    model = bench_with_cube(part="DFM1/M", insert=DICHROIC_PASSES, entry_face="-z")
+    model.add_lens("AC254-100-A")
+    assert any("cage cubes' bores" in note for note in left_out_of_zmx(model.state))
+    zmx_export.save_zmx(model.state, str(tmp_path / "cube.zmx"))
+    text = (tmp_path / "cube.zmx").read_text()
+    assert text.count("SURF") < 12  # the window's faces and the lens's, not the openings
+
+
+def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():
+    """A tiny negative angle must not come out as 360°, which a file round trip makes 0°
+    (review before main)."""
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")
+    model.add_instrument(
+        "cage_cube", {"part": "DFM1/M", "insert": "mirror", "entry_face": "-z", "roll": "180"}
+    )
+    turns_deg = [
+        element.turn_deg for element in model.state.elements if hasattr(element, "turn_deg")
+    ]
+    assert turns_deg and all(0.0 <= turn < 360.0 for turn in turns_deg)

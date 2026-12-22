@@ -28,8 +28,9 @@ dimension of that gap is left out while it is locked at 0 mm, as it says nothing
 the fields are points of a finite object, the source plane is the object plane and is
 captioned "object" instead.
 
-The axes have no titles: a small glyph in the bottom-left corner (``raycrafter.gui.axis_glyph``)
-shows that z runs right and y up, and every length on the bench is in mm.
+The axes have no titles: z runs right and y up (x, in the x-z section), and every length on the
+bench is in mm. The y/z button in the bottom-right corner (``raycrafter.gui.view_buttons``) names
+the section.
 
 A paraxial (ideal thin) lens is drawn as a line with arrowheads. It has no thickness, so it
 can be hovered and dragged a few pixels either side of its line.
@@ -41,18 +42,19 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QCursor, QFont
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QCursor, QFont, QPainter
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from raycrafter import palette
-from raycrafter.core import moving, obstructions
+from raycrafter.core import instruments, moving, obstructions
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
+from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
@@ -60,6 +62,7 @@ from raycrafter.core.gaps import (
     fixed_in_assembly_reason,
 )
 from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
+from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
@@ -71,27 +74,30 @@ from raycrafter.core.plot_geometry import (
     lens_label_text,
     mirror_text,
     ray_polylines,
+    scanner_hover_text,
     source_caption,
 )
+from raycrafter.core.section_view import Y_SECTION, drawn_state
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
     Instrument,
+    OpticalState,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
 )
-from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
-from raycrafter.gui.fold_tags import FoldTags
+from raycrafter.gui.focus_guide_lines import FocusGuideLines
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
     LensShape,
+    MirrorShapeOnPlot,
     ObstructionShapeOnPlot,
     Placement,
     drawn_extent_z,
@@ -107,13 +113,22 @@ from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
-from raycrafter.gui.side_readouts import SquareGrid, TimingReadout
+from raycrafter.gui.section_switch import SectionSwitch
+from raycrafter.gui.side_readouts import (
+    LEAST_GRID_CELL_PX,
+    DocumentNameReadout,
+    InstrumentCaption,
+    TimingReadout,
+    draw_grid,
+    grid_step_mm,
+)
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 from raycrafter.gui.teaching_overlays import TeachingOverlays
 
 SIDE_PLOT_MIN_HEIGHT_PX = 120  # fit the axes even above a tall editor on a small screen
-SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
+# Space between the top edge and the top of the y axis: the row of the document's name.
+SIDE_PLOT_TOP_GAP_PX = 22
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
@@ -199,8 +214,8 @@ class SideView(pg.PlotWidget):
         self.y_range: tuple[float, float] = DEFAULT_AXIS_Y_RANGE
         self.fit_closely = False  # see set_fit_closely
 
-        # No axis titles: the small glyph in the corner (AxisGlyph) shows which way z and y
-        # run, and every length on the bench is in mm. The titles took a lot of room.
+        # No axis titles: every length on the bench is in mm, and the y/z button names the
+        # section. The titles took a lot of room.
         style_plot(self)
         side = self.getPlotItem()
         side.getAxis("bottom").showLabel(False)
@@ -209,7 +224,9 @@ class SideView(pg.PlotWidget):
         # With no title the y axis would run right up to the top border; a few pixels of top
         # margin keep the plot visibly inside the frame.
         side.layout.setContentsMargins(0, SIDE_PLOT_TOP_GAP_PX, 0, PLOT_BOTTOM_GAP_PX)
-        side.showGrid(x=False, y=False)  # turn off the default grid; a square one is drawn below
+        side.showGrid(
+            x=False, y=False
+        )  # turn off the default grid; the workspace supplies the grid
         side.setXRange(*self.z_range, padding=0)
         side.setYRange(*self.y_range, padding=0)
         side.addLine(y=0, pen=pg.mkPen(palette.AXIS_LINE, width=1, style=Qt.PenStyle.DashLine))
@@ -219,7 +236,6 @@ class SideView(pg.PlotWidget):
 
         side.vb.sigResized.connect(self.update_grid)
         side.vb.sigResized.connect(self.on_view_resized)
-        side.vb.sigResized.connect(self.axis_glyph.place)
         self.image_line.sigPositionChanged.connect(self.on_image_dragged)
         # The signal passes the line itself; drag_finished takes no arguments.
         self.image_line.sigPositionChangeFinished.connect(lambda _line: self.drag_finished.emit())
@@ -236,9 +252,8 @@ class SideView(pg.PlotWidget):
 
     def _add_items(self, side: pg.PlotItem) -> None:
         """Create the grid, rays, image line, captions and lens name tag."""
-        self.grid = SquareGrid(side)
 
-        self.axis_glyph = AxisGlyph(side)
+        self.section_switch = SectionSwitch(self)  # y-z or x-z (#449)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
         # "Colour by height" (#360, set by the main window): the one field's rays are
@@ -246,12 +261,12 @@ class SideView(pg.PlotWidget):
         self.colour_by_height = False
         self.curves_by_height = False  # whether the curves are drawn so now
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
+        self.focus_guides = FocusGuideLines(side)  # likewise, on the slow path (#495)
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
         self.mirror = MirrorGraphics(self.getPlotItem())
         self.media = MediumGraphics(self)  # immersion media in the gaps
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
-        self.fold_tags = FoldTags(self)
         self.guide: PlaneGuide | None = None  # likewise
 
         self.image_surface = SideImageSurface(self)  # a curved image, and its selection
@@ -281,6 +296,12 @@ class SideView(pg.PlotWidget):
         self.evaluation_plane = SideEvaluationPlane(self)  # drawn while separate (#245)
 
         self.timings = TimingReadout(side)  # its font is set in showEvent
+        self.document_name = DocumentNameReadout(side)  # top-right corner of the plot
+        self.instrument_caption = InstrumentCaption(side)
+        self.instrument_caption.keep_clear = self.document_name.width_px
+        self.document_name.on_changed = (
+            self.instrument_caption.refit
+        )  # an instrument's results (#459)
 
         # Lens name tag: centred just above the hovered lens, text a little smaller than default.
         self.name_tag = TagLabel("", palette.LENS_HOVER, anchor=(0.5, 1))
@@ -293,11 +314,22 @@ class SideView(pg.PlotWidget):
         self.role_markers = RoleMarkers(self)
         self.guide = PlaneGuide(self)
 
+    @property
+    def section(self) -> str:
+        """The section shown: "y" (y-z) or "x" (x-z, the bench from above, #449)."""
+        return self.section_switch.section
+
+    @property
+    def drawn_state(self) -> OpticalState:
+        """The design as drawn: the model's, or its x-z section (``section_view``). For
+        drawing only; edits go to the model."""
+        return drawn_state(self.model.state, self.section)
+
     def _image_line_pen(self):
         """The image line's normal look: dashed green (solid when hovered); thin where the
         image is curved, as the surface is then drawn beside it; solid in the colour of a
         selection while the image is selected."""
-        curved = math.isfinite(self.model.state.image_tangential_radius_mm)
+        curved = math.isfinite(self.drawn_state.image_tangential_radius_mm)
         selected = self.image_surface.selected
         return pg.mkPen(
             palette.ACCENT if selected else palette.IMAGE,
@@ -317,7 +349,7 @@ class SideView(pg.PlotWidget):
         Nothing is redrawn if the ranges are unchanged, which is the usual case.
         """
         z_range, y_range = axis_ranges(
-            self.model.state,
+            self.drawn_state,
             close_z=self.fit_closely,
             reach_z=self.model.evaluation_z(),
             incoming=self.placement.elements if self.placement is not None else (),
@@ -401,14 +433,14 @@ class SideView(pg.PlotWidget):
             self.highlighted_field_index = None
         self.curves_by_height = self.colour_by_height and len(field_paths) == 1
         if self.curves_by_height:
-            field_rays = ray_polylines(field_paths[0])
+            field_rays = ray_polylines(field_paths[0], self.section)
             classes = fan_ray_classes(len(field_rays))
             ray_groups = [
                 [ray for ray, ray_class in zip(field_rays, classes) if ray_class == height_class]
                 for height_class in range(HEIGHT_CLASS_COUNT)
             ]
         else:
-            ray_groups = [ray_polylines(paths) for paths in field_paths]
+            ray_groups = [ray_polylines(paths, self.section) for paths in field_paths]
         self._match_ray_curve_count(len(ray_groups))
         for rays, curve in zip(ray_groups, self.ray_curves):
             ray_z, ray_y = join_with_gaps([z for z, _ in rays], [y for _, y in rays])
@@ -452,7 +484,7 @@ class SideView(pg.PlotWidget):
             highlighted_indices=highlighted,
             ray_total=ray_total,
             settled=self.rays_settled and self.placement is None,
-            faded=self.teaching.active,
+            faded=self.teaching.active and self.section == Y_SECTION,  # drawn in y-z only
         )
 
     def set_rays_settled(self, settled: bool) -> None:
@@ -488,9 +520,37 @@ class SideView(pg.PlotWidget):
         """Show the trace and draw times in the bottom-right corner."""
         self.timings.show(trace_ms, draw_ms)
 
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        """Paint in viewport pixels so the grid continues through the plot margins."""
+        painter.save()
+        painter.resetTransform()
+        draw_grid(
+            painter,
+            self.viewport().rect(),
+            self.grid_origin(self.viewport()),
+            self.grid_cell_px(),
+        )
+        painter.restore()
+
     def update_grid(self, *_args) -> None:
-        """Redraw the square grid (see ``SquareGrid.draw``)."""
-        self.grid.draw(self.z_range, self.y_range)
+        """Refresh the grid painted behind the plot and context controls."""
+        self.grid_changed.emit()
+
+    grid_changed = pyqtSignal()
+
+    def grid_cell_px(self) -> tuple[float, float]:
+        """The screen size of a major grid cell, whose lines fall on round z and y values, as
+        the axis ticks do. The two axes have their own scales, so it need not be square."""
+        box = self.getPlotItem().vb
+        if box.width() <= 0 or box.height() <= 0:  # not laid out yet
+            return (LEAST_GRID_CELL_PX, LEAST_GRID_CELL_PX)
+        z_mm, y_mm = box.viewPixelSize()
+        return (grid_step_mm(z_mm) / z_mm, grid_step_mm(y_mm) / y_mm)
+
+    def grid_origin(self, target: QWidget) -> QPoint:
+        """Map optical zero to a sibling widget through the common window."""
+        scene = self.getPlotItem().vb.mapViewToScene(QPointF())
+        return target.mapFromGlobal(self.viewport().mapToGlobal(self.mapFromScene(scene)))
 
     # ------------------------------------------------------------------ gaps
 
@@ -500,7 +560,13 @@ class SideView(pg.PlotWidget):
         The source gap is left out while it is locked at 0 mm (the fields are then simply
         defined at the first lens).
         """
-        shown_gaps = self.model.air_gaps()
+        state = self.model.state
+        # The gaps inside a cage cube are how it is built, not distances the user sets.
+        shown_gaps = [
+            gap
+            for gap in self.model.air_gaps()
+            if not (gap.in_assembly and single_part_indices(state, gap.element_index))
+        ]
         source_gap = self.model.source_gap()
         if source_gap is not None and not (source_gap.locked and source_gap.width_mm == 0.0):
             shown_gaps = [source_gap, *shown_gaps]
@@ -526,7 +592,6 @@ class SideView(pg.PlotWidget):
         self.update_gap_dimensions()
         if self.role_markers is not None:
             self.role_markers.update()  # placed in screen pixels too
-        self.fold_tags.update()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -596,7 +661,8 @@ class SideView(pg.PlotWidget):
                 side.getAxis(axis_name).setStyle(tickFont=scaled_font(axis_font, TICK_FONT_SCALE))
             self.tick_fonts_scaled = True
             self.timings.set_font(scaled_font(axis_font, TIMING_FONT_SCALE))
-        self.axis_glyph.place()
+            self.document_name.set_font(scaled_font(axis_font, TICK_FONT_SCALE))
+            self.instrument_caption.set_font(scaled_font(axis_font, TICK_FONT_SCALE))
 
     # ------------------------------------------------------------- hover and colours
 
@@ -633,7 +699,7 @@ class SideView(pg.PlotWidget):
 
     def drawn_half_height_mm(self, index: int) -> float:
         """How far above the axis the element at ``index`` is drawn (mm)."""
-        element = self.model.state.elements[index]
+        element = self.drawn_state.elements[index]
         if isinstance(element, PlacedObstruction):
             reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
             body, vanes = obstructions.side_profile_mm(element, reach_mm)
@@ -670,13 +736,17 @@ class SideView(pg.PlotWidget):
         """Redraw the elements in their current colours (no re-trace needed), and the name
         tag."""
         for index, (element, graphics) in enumerate(
-            zip(self.model.state.elements, self.element_graphics)
+            zip(self.drawn_state.elements, self.element_graphics)
         ):
             if isinstance(graphics.shape, ApertureShape):
                 graphics.shape.open_diameter_mm = self.open_diameter_mm(index)
             if isinstance(graphics.shape, ObstructionShapeOnPlot):
                 assert isinstance(element, PlacedObstruction)
                 graphics.shape.reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
+                graphics.shape.is_hole = is_mirror_hole(self.model.state, element)
+            if isinstance(graphics.shape, MirrorShapeOnPlot):
+                assert isinstance(element, PlacedMirror)
+                graphics.shape.hole_mm = hole_radius_mm(self.model.state, element)
             selected = index == self.selected_index
             graphics.update(element, self.element_colour(index), selected)
         self.place_name_tag()
@@ -701,7 +771,6 @@ class SideView(pg.PlotWidget):
         self._place_hover_tag()
         if self.role_markers is not None and self.guide is not None:
             self.role_markers.update()
-            self.fold_tags.update()
             self.guide.update()
 
     def _place_hover_tag(self) -> None:
@@ -742,7 +811,19 @@ class SideView(pg.PlotWidget):
             self.name_tag.hide()
             return
 
-        element = self.model.state.elements[self.hovered_index]
+        state = self.model.state
+        cube = single_part_indices(state, self.hovered_index)
+        if cube is not None:  # a cage cube is named as one part, above the whole of it
+            first, last = state.elements[cube[0]], state.elements[cube[-1]]
+            self._show_name_tag(
+                instruments.describe_part(state, self.hovered_index),
+                drawn_extent_z(first)[0],
+                drawn_extent_z(last)[1],
+                max(self.drawn_half_height_mm(index) for index in cube),
+                self.element_colour(self.hovered_index),
+            )
+            return
+        element = state.elements[self.hovered_index]
         name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
         if element.label and not isinstance(element, PlacedMirror):
             name = f"{element.label} · {element.usual_name}"  # the user's name, then the part
@@ -755,6 +836,8 @@ class SideView(pg.PlotWidget):
             if element.provenance:  # a datasheet objective: how far to trust it (#355)
                 name = f"{element.provenance}, {name}"
         assembly_name = self.model.assembly_name(self.hovered_index)
+        if isinstance(element, PlacedMirror) and element.scan is not None:
+            name, assembly_name = scanner_hover_text(element), None  # short, so not clipped
         text = name if assembly_name is None else f"{name} · {assembly_name}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
             text += f" · {black_box_side_text(element)}"

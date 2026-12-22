@@ -9,6 +9,10 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import compute_ray_fan
+from raycrafter.core.field_launch import (
+    transmitted,
+    vignetted_pupil,
+)
 from raycrafter.core.fields import (
     chief_ray_angle_deg,
     set_field_value,
@@ -17,7 +21,10 @@ from raycrafter.core.fields import (
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted, vignetted_pupil
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import BeamField, VignettingFactors, state_from_dict, state_to_dict
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx

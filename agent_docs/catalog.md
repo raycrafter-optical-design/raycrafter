@@ -1,16 +1,25 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection`
+`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection` `l.scanners`
+`l.off_axis_parabolas`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
-`whitebox.json.gz`),
-`c.lens_support` `c.user_parts` `c.singlet_design`, `scripts/make_catalogs.py`.
-Tests: unit `test_lenscatalog` `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
+`whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
+`scripts/make_oap_catalogue.py`,
+`c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+Tests: unit `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
+MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
+the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
+`test_scanner_catalogue` (#451: loads, pairs, angle conversions against datasheet
+figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_cylinder_catalogue` (#365: the vendors' cylinders read with
+their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
+the sections, not matched to a round lens on import, ZMX and project round trips, a replacement
+keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
 wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
-best form, third-order spherical aberration, asphere) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
+best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
-gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in the wheel (dev.md).
+gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places one). A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
@@ -18,6 +27,8 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   #318; `provenance`, one of `PROVENANCE_MEANINGS`: the fidelity tier of a design, below);
   `LensCatalog` (all vendors, looked up by part number and optional vendor);
   `read_packaged_catalog`; category constants (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
+  `CatalogEntry.rectangle_mm` (width, height from the file's `SQAP`, written by the build; a
+  rectangle's `semi_aperture` is half its height, `outer_diameter_mm` its longer side).
 - `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
   transmission load: read once and shared, so never change an entry.
 - `l.thorlabs`, `l.edmund_optics`: the vendor modules: records -> `CatalogEntry` (coating,
@@ -59,7 +70,12 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   each named in `KNOWN_BLACK_BOXES` (maker, category, family).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
-- `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? (`needs_own_stop` False: a
+  Tree groups by `size_key` (a diameter, or a rectangle's width and height), labelled by
+  `size_label` ("Ø 25.4 mm (1\")", "22 x 20 mm").
+- `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? (a plain
+  cylinder, `TOROIDAL` flat in x-z, yes: `c.prescription` reads it as the ZMX import does, power
+  in y; a toroid curved in both sections or with its power in x, no; its EFL is the power
+  section's); `file_rectangle_mm` (`SQAP`, inside all faces); (`needs_own_stop` False: a
   design with no stop of its own, the coma corrector); `paraxial_focal_length_mm`. In `c` as it
   needs the prescription reader and glass data. A model glass on `SURF 0` is the object's
   medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
@@ -68,7 +84,8 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
 - `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
   the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
-  lookups by them would give it that lens's coating and f); save/load, `rename_part`,
+  lookups by them would give it that lens's coating and f); save/load, `rename_part` (a designed
+  singlet's number and a designed mirror's label follow the name; never to a catalogue number),
   `delete_part`; inserted like a catalogue lens, two or more elements as an asm. A part keeps
   each element's stop and back-aperture marks (part format 13, #308); insertion hands them on
   only to a bench without one (`c.placement.insert_elements`). GUI: `g.user_part_dialog`.
@@ -76,7 +93,7 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   the optional part key in `ADDED_PART_KEYS`): reading it rebuilds the elements from the recipe
   (names and marks kept), placing it goes through `c.instruments.insert_instrument` (live again,
   as from the menu). A recipe this version cannot build refuses the part (`load_parts` problems;
-  OM `user_parts_and_problems`, read once per choice of the part tool (`ToolActions.read_user_parts`);
+  OM `user_parts_and_problems`, read once per choice of a custom part tool (`CustomPartActions.read_parts`);
   the hint then a count and the first reason in the status bar; MCP `list_user_parts` `unreadable`).
 - `c.singlet_design` (#368): a real glass singlet from f (+/-), diameter, glass, wavelength and
   shape (`SHAPES`: plano, equi, best form, meniscus by Coddington q), for an object at infinity;
@@ -85,10 +102,49 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   on-axis spherical aberration. `SingletSpec` -> `design_singlet` -> `SingletDesign` (`lens`: a
   plain `PlacedLens`, so no OS change); `save_singlet_part` saves it as a user part (OM
   `make_singlet_part`). `cylinder` makes the faces cylinders (power in its own y, #365) and
-  `width_mm` a rectangle (`rectangle_mm`); mirrors wait for #373/#376.
-  GUI: `g.singlet_dialog` ("New…" on the user part page). Bench/MCP: `make_singlet_part`.
+  `width_mm` a rectangle (`rectangle_mm`); curved mirrors: `c.mirror_design`.
+  GUI: `g.singlet_form` (in the custom parts drawer, Custom button > Add custom lens). Bench/MCP: `make_singlet_part`.
+- `c.oap_parts` (#481): `make_catalogue_mirror(entry, z, **settings)`, a catalogue OAP as a `PlacedMirror`
+  tagged with `OapPart(vendor, part_number)`; `part_of`. An OAP on the bench is only a catalogue part
+  or one read from a file or an old project (Rob 261221: real systems; hand-made OAPs removed): its
+  geometry is fixed, `fold_mirrors.set_mirror` refuses to change its radius, conic, angle, shape,
+  size or offset, or to make another mirror one (`_refuse_off_axis_change`); only its turn,
+  `collimates`, label and place change. `make_mirror` / `off_axis_settings` stay as internal builders
+  (the catalogue, tests).
+- `c.mirror_design` (#368): a curved mirror from f (+ concave, - convex; an OAP's RFL) and
+  diameter, face in `FACES` (sphere, paraboloid, other conic; no off-axis parabola, #481): `MirrorSpec` ->
+  `design_mirror` -> a plain `PlacedMirror` (`c.fold_mirrors.make_mirror`'s rules), labelled with
+  `mirror_name`; `save_mirror_part` saves it as a user part (OM `make_mirror_part`), the label
+  the part's name. GUI: `g.mirror_form` (Custom button > Add custom mirror). Bench/MCP:
+  `make_mirror_part`.
+- `l.off_axis_parabolas` (#481): catalogue off-axis parabolas (Thorlabs MPD, Edmund), 90 degree parts
+  only, as `CatalogEntry` with `off_axis` (`OffAxisData`: parent f, angle, sources) set, `zmx_text`
+  empty, `focal_length` = RFL, category `OFF_AXIS_PARABOLAS` (grouped by diameter like lenses),
+  `coating` a name only (mirrors reflect perfectly; `suits_wavelengths` is always true for them).
+  `load_off_axis_parabolas()`, `find`; `l.vendors.load_catalog` lists them after the lenses, so the
+  drawer, `search_catalog` and `search_lenses` find them (`is_mirror`; `LensFilter.lenses_only`
+  leaves them out when choosing a lens to replace). Placing is `c.oap_parts.make_catalogue_mirror`
+  (the Mirror tool's mirror from the same numbers, tagged `PlacedMirror.oap_part`; only `turn_deg`,
+  `label`, `collimates` may go with it); `OM.make_catalogue_part` is what the drawer places (a lens
+  or a mirror), `OM.make_mirror/add_mirror(part_number, vendor)` what Bench and MCP call; `make_lens`
+  / `add_lens` refuse an OAP's number. Not in the files: thickness (a `PlacedMirror` has none).
+  Source: the vendors' ZMX files (not shipped), read by `scripts/make_oap_catalogue.py FOLDER` (own
+  small reader of CURV, CLAP, OBDC: `zmx_import` refuses EO 36599, whose break is 0.1 mm off; checks
+  the vendor's stated size and stops if it differs). Edmund's stated size ("25.4 X 50.8") is the
+  parent f: the file's decentre (the RFL) is twice it. EO 36591 has only a ZDA: entered by hand.
+- `l.scanners` (#451): `load_scanners()` -> `ScannerEntry` (maker, part, `kind` galvo|resonant,
+  `mirrors` in beam order, `pivot_spacing_mm` / `face_spacing_mm` of a pair, `max_beam_diameter_mm` (the maker's rated beam, information only: the bench uses `c.scanner_parts.passing_beam_mm`; None for CRS; `beam_rating` keeps `value_mm`, `status`, `text`), `datasheet_angle`,
+  `sources` (vendor-folder file names only; no web links, Rob 261221: they go stale), `notes`); `ScannerMirror` (`outline`: `MirrorOutline` polygon in the face's u/v axes
+  tied to the shaft, or a free ellipse; thickness, pivot depth, `max_optical_angle_deg` to each side,
+  `turn_deg`, `travel_sign`: +1/-1, which way along the catalogue's v the light runs over the face, measured for a pair (-1 first, +1 second), -1 for a single, needed by `c.scanner_parts` to write the outline in a bench mirror's axes); `optical_angle_each_side_deg` (mechanical x 2, peak-to-peak / 2).
+  No Qt, no OCP. Source data: `scripts/data/scanners.json` (datasheet fields by hand; mirrors
+  written by `scripts/measure_scanners.py`, which reads the vendors' STEP files from a folder
+  given on the command line, needs OCP, finds each shaft as the line with the most cylindrical
+  face area and the plate beside it, and prints what it could not find); packaged by
+  `make_catalogs.py --scanners`. Not shipped: STEP files, housings.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
-  keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
+  keeping what `unsupported_reason` accepts; a singlet or doublet with `SQAP` gets `rectangle_mm`
+  and its height as its clear diameter. `--vendor` remakes only the named ones. A tuple
   `BUILD_INPUT_PATH` names several full catalogues, merged (`merged_catalogs`; `l.other`). A
   vendor module with `package` (`l.whitebox`) is given its `BUILD_INPUT_PATH` folder instead.
   Optional vendor hooks: `packaged_record` (the record shipped in place of the full catalogue's)
@@ -114,14 +170,48 @@ files.md Rules).
 2. Add it to `l.vendors.VENDORS`; run `scripts/make_catalogs.py`.
 3. Update #144 with what it leaves out.
 
+## How to add an off-axis parabola
+Put the vendor's `.zmx` (and `.step`, named as a source only) in the OAPs folder, add a rule to
+`scripts/make_oap_catalogue.py` if the vendor is new (what states the size and coating), run
+`uv run python scripts/make_oap_catalogue.py path/to/OAPs`, and add the part to `test_oap_catalogue`
+if its numbers are not covered by the parametrised checks. A part with no ZMX goes in `HAND_ENTERED`.
+
+## How to add a scanner
+1. Add the part to `scripts/data/scanners.json`: maker, part number, `kind`, `sources`,
+   `datasheet_angle` (the datasheet's figure, its `convention` from `ANGLE_CONVENTIONS`, `status`
+   and the words) and a `measure` block (`step_file`, `mirror_count`, `beam_order`; optional
+   `plate_beside_shaft` for the QS45 plates, which lie to one side of their shaft, and
+   `convex_hull`, which fills a notch in an outline: the catalogue's outlines must be convex;
+   `outlines_from`, mirror index -> single part number, where a pair's CAD simplifies a plate:
+   QS20XY's X mirror takes the QS20X-AG's outline, Rob 261220). A
+   part with no STEP file, or whose resonant mirror the script cannot find (GRS8-AG: read off the
+   CAD by hand), gets its `mirrors` by hand (`outline_ellipse_mm`, thickness, pivot depth,
+   `turn_deg`). A scan-head kit whose STEP file is only a housing cannot be measured: LSKGG4/M is
+   built by hand from the QG4X-AG and QG4Y-AG mirrors and the guide's 4.33 mm face gap (no CAD
+   pose in `CAD_MIRRORS`); LSK-GR08/M is left out (its guide names no galvo mirror). A pair also needs its plates' CAD pose in `CAD_MIRRORS` of
+   `tests/test_unit/test_scanner_parts.py`.
+2. `uv run python scripts/measure_scanners.py path/to/scanners --part "<part>"`; read what it says
+   it could not find, and add to `notes` anything uncertain.
+   Give it a `beam_rating` {value_mm (null if none stated), status (how sure: never invent), text}; it is required by `make_catalogs.py --scanners`.
+3. `uv run python scripts/make_catalogs.py --scanners`; add the part to the extents in
+   `tests/test_unit/test_scanner_catalogue.py`.
+
 ## Rules and pitfalls
 - `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`), and
   must not import `raycrafter.core` at module level: `c` imports `l` as it loads (cycle).
   `l.whitebox` imports `c.black_box` inside its functions.
-- Only lenses `c.lens_support` accepts are shipped: a `LensSurface` holds spheres, conics and
-  even aspheres, and would silently drop a toroid, say. Missing types are all listed in #144.
+- Only lenses `c.lens_support` accepts are shipped: a `LensSurface` holds spheres, conics, even
+  aspheres and cylinders with their power in y, and would silently drop a toroid curved in both
+  sections, say. Missing types are all listed in #144.
+- Cylinders (#365, log 261220): Thorlabs' and Edmund's are offered under `CYLINDRICAL_LENSES`,
+  Thorlabs' cylindrical achromats (ACY) too, not under Achromats. A catalogue lens is placed at a
+  turn of 0 (power in y); `c.replacement.replace_lens` gives a cylindrical or rectangular
+  replacement the old lens's turn. An imported ZMX lens is matched to a catalogue cylinder only
+  if its faces are cylinders too, and a rectangular one only to an entry of its rectangle (in
+  its own x, y); the match takes the file's turn (`c.zmx_import_catalogue`, #476). The file
+  holds no coating, so a coated part may come back as its uncoated twin (as round lenses do).
 - Edmund records left out by name (`exclusion_reason`): inked twins, relay lenses, the
-  categories not mapped (cylindrical, "Other": what lens-vault could not classify) and the
+  categories not mapped ("Other": what lens-vault could not classify) and the
   aspheres whose file has a wrong thickness (`WRONG_THICKNESS_PARTS`). Balls and half-balls are
   `BALL_LENSES`, drum lenses `ROD_LENSES`, eyepieces `EYEPIECES` (log 261213). The focal
   length check cannot find a wrong thickness or asphere term: after adding aspheres, trace

@@ -11,6 +11,9 @@ pupil and the warnings are shown under it (``readout``), worked out by
 
 The focal length box of a custom eyepiece keeps its room when it is not wanted, so that
 choosing a standard eyepiece moves nothing.
+
+``EyepieceBar`` is the compact version on the context bar (#459): the eyepiece and the view
+only, each choice rebuilding the instrument at once.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from raycrafter import palette
 from raycrafter.core import eyepieces
 from raycrafter.core.instrument_kinds import InstrumentResult
 from raycrafter.core.state import InstrumentInput
-from raycrafter.gui.bar_controls import drop_down, number_box
+from raycrafter.gui.bar_controls import drop_down, number_box, page_row
 
 NONE_TEXT = "None (focal plane)"
 FOCAL_PLANE_LABEL = "Focal plane"
@@ -34,7 +37,9 @@ VIEW_LABELS = {
 }
 CUSTOM_PREFIX = "custom:"
 BOX_WIDTH_PX = 233
-READOUT_HEIGHT_LINES = 3  # room for the three lines of a figure and its warnings
+READOUT_HEIGHT_LINES = 7  # room for the figures and every warning under them
+BAR_EYEPIECE_WIDTH_PX = 160  # holds "15 mm Erfle, 14403×" (the Hubble's) on the context bar
+BAR_VIEW_WIDTH_PX = 136  # holds "Eyepiece and eye"
 
 
 class EyepieceControl(QWidget):
@@ -135,13 +140,7 @@ class EyepieceControl(QWidget):
             data = str(self.eyepiece.itemData(index))
             if data == eyepieces.NO_EYEPIECE or data.startswith(CUSTOM_PREFIX):
                 continue
-            form_key, focal = data.split(":")
-            label = eyepieces.FORMS[form_key].label
-            text = f"{float(focal):g} mm {label}"
-            if self.telescope_focal_length_mm:
-                power = eyepieces.magnification(self.telescope_focal_length_mm, float(focal))
-                text += f", {eyepieces.power_text(power)}×"
-            self.eyepiece.setItemText(index, text)
+            self.eyepiece.setItemText(index, _entry_text(data, self.telescope_focal_length_mm))
 
     def readout(self, results: list[InstrumentResult]) -> None:
         """Show the magnification, true field and exit pupil in ``results`` (an empty list for
@@ -252,3 +251,132 @@ class EyepieceControl(QWidget):
         self.eyepiece.blockSignals(False)
         self._update_custom_box()
         self.changed.emit()
+
+
+class EyepieceBar(QWidget):
+    """The eyepiece and the view on the context bar (#459): two drop-downs, for switching
+    without opening the telescope's dialog.
+
+    The eyepiece drop-down lists None (the focal plane) and the standard eyepieces with their
+    magnification; a custom eyepiece on the instrument is listed after them while it is there
+    (it is made in the dialog). The view drop-down is that of ``EyepieceControl``, with the
+    same pairing: the focal plane means no eyepiece, an eyepiece brings back the view last
+    used, and a view with no eyepiece takes a 25 mm Plössl.
+
+    Signals
+    -------
+    changed(dict)
+        The user chose: the ``eyepiece*`` inputs to rebuild with (``eyepieces``).
+    """
+
+    changed = pyqtSignal(dict)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.telescope_focal_length_mm: float | None = None
+        self._last_view = eyepieces.EYEPIECE_VIEW
+        self._custom_data: str | None = None  # the entry of a custom eyepiece, while listed
+        layout = page_row(self)
+
+        self.eyepiece = drop_down(BAR_EYEPIECE_WIDTH_PX)
+        self.eyepiece.setToolTip("Eyepiece")
+        self.eyepiece.addItem(NONE_TEXT, eyepieces.NO_EYEPIECE)
+        for form_key, focal_length_mm, _text in eyepieces.entries(100.0):
+            self.eyepiece.addItem("", f"{form_key}:{focal_length_mm:g}")
+        layout.addWidget(self.eyepiece)
+
+        self.view = drop_down(BAR_VIEW_WIDTH_PX)
+        self.view.setToolTip("What the instrument shows")
+        for key, label in VIEW_LABELS.items():
+            self.view.addItem(label, key)
+        layout.addWidget(self.view)
+
+        self.eyepiece.currentIndexChanged.connect(self._eyepiece_changed)
+        self.view.currentIndexChanged.connect(self._view_changed)
+
+    def set_values(
+        self, inputs: Mapping[str, InstrumentInput], telescope_focal_length_mm: float | None
+    ) -> None:
+        """Show the instrument's eyepiece inputs and the magnifications its focal length
+        gives (None: leave them out), without emitting ``changed``."""
+        self.telescope_focal_length_mm = telescope_focal_length_mm
+        form_key = str(inputs.get("eyepiece", eyepieces.NO_EYEPIECE))
+        focal_length_mm = float(
+            inputs.get("eyepiece_focal_length_mm", eyepieces.DEFAULT_FOCAL_LENGTH_MM)
+        )
+        self._last_view = str(inputs.get("eyepiece_view", eyepieces.EYEPIECE_VIEW))
+        data = (
+            eyepieces.NO_EYEPIECE
+            if form_key == eyepieces.NO_EYEPIECE
+            else f"{form_key}:{focal_length_mm:g}"
+        )
+        for box in (self.eyepiece, self.view):
+            box.blockSignals(True)
+        self._list_custom(data)
+        self._show_entry_texts()
+        self.eyepiece.setCurrentIndex(self.eyepiece.findData(data))
+        shown = eyepieces.view_of({"eyepiece": form_key, "eyepiece_view": self._last_view})
+        self.view.setCurrentIndex(self.view.findData(shown))
+        for box in (self.eyepiece, self.view):
+            box.blockSignals(False)
+
+    def _list_custom(self, data: str) -> None:
+        """List the instrument's eyepiece last if it is none of the standard ones; drop the
+        custom entry listed before."""
+        if self._custom_data is not None:
+            self.eyepiece.removeItem(self.eyepiece.findData(self._custom_data))
+            self._custom_data = None
+        if self.eyepiece.findData(data) < 0:
+            self.eyepiece.addItem("", data)
+            self._custom_data = data
+
+    def _show_entry_texts(self) -> None:
+        for index in range(self.eyepiece.count()):
+            data = str(self.eyepiece.itemData(index))
+            if data != eyepieces.NO_EYEPIECE:
+                self.eyepiece.setItemText(index, _entry_text(data, self.telescope_focal_length_mm))
+
+    def _eyepiece_changed(self) -> None:
+        """None shows the focal plane; an eyepiece, the view last used."""
+        data = str(self.eyepiece.currentData())
+        if data == eyepieces.NO_EYEPIECE:
+            self.changed.emit({"eyepiece": eyepieces.NO_EYEPIECE})
+            return
+        form_key, focal = data.split(":")
+        self.changed.emit(
+            {
+                "eyepiece": form_key,
+                "eyepiece_focal_length_mm": float(focal),
+                "eyepiece_view": self._last_view,
+            }
+        )
+
+    def _view_changed(self) -> None:
+        """The focal plane takes the eyepiece out; another view needs one (the one chosen, else
+        a 25 mm Plössl)."""
+        view = str(self.view.currentData())
+        if view == eyepieces.FOCAL_PLANE:
+            self.changed.emit({"eyepiece": eyepieces.NO_EYEPIECE})
+            return
+        data = str(self.eyepiece.currentData())
+        if data == eyepieces.NO_EYEPIECE:
+            data = f"plossl:{eyepieces.DEFAULT_FOCAL_LENGTH_MM:g}"
+        form_key, focal = data.split(":")
+        self.changed.emit(
+            {
+                "eyepiece": form_key,
+                "eyepiece_focal_length_mm": float(focal),
+                "eyepiece_view": view,
+            }
+        )
+
+
+def _entry_text(data: str, telescope_focal_length_mm: float | None) -> str:
+    """The text of an eyepiece entry ("form:focal length"): "25 mm Plössl", with ", 40×"
+    if the telescope's focal length is known."""
+    form_key, focal = data.split(":")
+    text = f"{float(focal):g} mm {eyepieces.FORMS[form_key].label}"
+    if telescope_focal_length_mm:
+        power = eyepieces.magnification(telescope_focal_length_mm, float(focal))
+        text += f", {eyepieces.power_text(power)}×"
+    return text

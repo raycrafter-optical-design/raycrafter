@@ -49,7 +49,7 @@ def test_ticking_the_box_separates_the_plane_and_the_plots_stay_clear(window, ap
     assert line.isVisible() and line.value() == pytest.approx(z_mm)
     # No text laid over the plots, where it covered the axis labels (#297).
     assert window.findChildren(QLabel, "evaluationCaption") == []
-    for panel in (window.spot_panel, window.mtf_panel, window.curvature_distortion_panel):
+    for panel in (window.spot_panel, window.mtf_panel, window.distortion_panel):
         assert not any("evaluation plane" in label.text() for label in panel.findChildren(QLabel))
 
     bar.separate_box.setChecked(False)

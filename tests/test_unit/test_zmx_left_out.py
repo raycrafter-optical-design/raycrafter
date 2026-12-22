@@ -40,11 +40,9 @@ def test_each_unstorable_feature_is_listed_only_when_used():
     model.add_lens("AC254-050-A")
     model.set_detector(shape="round", diameter_mm=8.0)
     model.set_back_aperture(0)
-    model.set_beam_profile("gaussian")
-    model.set_scan_mirror(enabled=True)
     model.add_named_design("Other")
     text = " ".join(left_out_of_zmx(model.state, model.named_designs))
-    for word in ("detector", "back aperture", "Gaussian", "scan mirror", "1 named design"):
+    for word in ("detector", "back aperture", "1 named design"):
         assert word in text
     assert "named designs" not in text  # one design is singular
 
@@ -75,14 +73,11 @@ def test_the_bench_warns_and_the_tool_returns_the_list(tmp_path):
         bench.save_zmx(tmp_path / "design.zmx")
 
 
-def test_a_gaussian_profile_is_left_out_only_where_the_file_cannot_hold_it():
+def test_a_gaussian_profile_is_written_so_not_left_out():
     model = act508_model()
     model.add_lens("AC254-050-A")
     model.set_beam_profile("gaussian")
-    assert not any("Gaussian" in item for item in left_out_of_zmx(model.state))  # written
-
-    model.set_scan_mirror(enabled=True)  # its edge is then the mirror
-    assert any("Gaussian" in item for item in left_out_of_zmx(model.state))
+    assert not any("Gaussian" in item for item in left_out_of_zmx(model.state))
 
 
 def test_a_gaussian_profile_of_object_points_is_not_left_out():
@@ -104,11 +99,10 @@ def test_an_instruments_recipe_is_listed_only_while_it_is_live():
     assert not any("recipe" in item for item in left_out_of_zmx(model.state))
 
 
-def test_a_pivot_in_the_imported_files_pupil_is_listed_not_its_offsets():
+def test_a_pivot_in_the_imported_files_pupil_is_kept_and_its_offsets_are_not_listed():
     """US08964096-2 (aiming off) is imported with its beams pivoting in its paraxial entrance
-    pupil, inside the lens (#224); a file written from it has its stop at the first lens, so
-    the pivot is lost, and Save ZMX says so (#406). The beams' offsets are the pivot's, so they
-    are not listed again."""
+    pupil, inside the lens (#224); a file written from it keeps the pivot with a virtual stop
+    there (#433). The beams' offsets are the pivot's, so they are not listed either."""
     from pathlib import Path
 
     from raycrafter.core.model import OpticalModel
@@ -118,7 +112,7 @@ def test_a_pivot_in_the_imported_files_pupil_is_listed_not_its_offsets():
     state = load_zmx(str(path), OpticalModel(empty=True).catalog).state
     assert state.fields[1].pivot_z_mm is not None and state.fields[1].offset_mm != 0.0
     left_out = left_out_of_zmx(state)
-    assert any("where the beams pivot" in part for part in left_out)
+    assert not any("where the beams pivot" in part for part in left_out)
     assert not any("offsets" in part for part in left_out)
     state.fields[1].offset_mm += 0.5  # offset by hand as well
     assert any("offsets" in part for part in left_out_of_zmx(state))

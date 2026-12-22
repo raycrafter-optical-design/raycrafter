@@ -244,20 +244,19 @@ def test_a_beam_pivoting_at_a_fold_mirror_has_an_mtf():
     assert np.all(result.tangential <= result.limit_tangential + 0.01)
 
 
-def test_the_scan_mirror_changes_the_mtf_at_each_scan_angle():
-    """#134: with the mirror on, the beam is the laser the mirror sends, not a round beam."""
+def test_a_scanner_changes_the_mtf_at_each_scan_angle():
+    """#134: with a scanner, the beam is the laser the mirror sends, not a round beam."""
 
     def scan_bench(mirror: bool) -> Bench:
         bench = Bench(empty=True)
         bench.add_paraxial_lens(100.0, front_z_mm=150.0)
         bench.lock_source_gap(False)
-        bench.set_source_z(50.0)
+        bench.set_source_z(0.0)
         bench.set_image_z(250.0)
         bench.set_field(0, diameter_mm=8.0, wavelength_nm=WAVELENGTH_NM)
         if mirror:
-            bench.set_scan_mirror(
-                True, minor_diameter_mm=8.0, max_scan_angle_deg=10.0, angle_count=3
-            )
+            scanner = bench.add_mirror(z_mm=50.0, diameter_mm=8.0, turn_deg=90.0)
+            bench.set_mirror_scan(scanner.index, max_angle_deg=10.0, angle_count=3)
         return bench
 
     without, scanned = scan_bench(False), scan_bench(True)

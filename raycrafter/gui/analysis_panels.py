@@ -28,11 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.analysis import (
-    FastTrace,
-    RayFanResult,
-    airy_radius,
-)
+from raycrafter.core.analysis import AiryRing, FastTrace, RayFanResult
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.focus_curves import FieldCurvatureResult, ThroughFocusResult
@@ -59,7 +55,6 @@ HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#
 _PREVIEWS = {
     "spot": "spot_diagram",
     "field_of_view": "footprint",
-    "curvature_distortion": "field_curvature",
     "quality": "rms_vs_field",
 }
 
@@ -90,6 +85,23 @@ def _preview(key: str, checked: bool) -> QIcon:
                 painter.drawEllipse(QPoint(x, 36), radius, radius)
         painter.setBrush(QColor(palette.ACCENT_DARK))
         painter.drawEllipse(QPoint(36, 36), 3, 3)
+    elif key == "alignment_card":  # a card with its crosshair and rings, and a spot on it
+        painter.setBrush(QColor(palette.CARD))
+        painter.drawRoundedRect(8, 8, 56, 56, 6, 6)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(palette.CARD_PRINT), 1))
+        painter.drawLine(8, 36, 64, 36)
+        painter.drawLine(36, 8, 36, 64)
+        for radius in (8, 16, 24):
+            painter.drawEllipse(QPoint(36, 36), radius, radius)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(palette.wavelength_colour(633.0)))
+        painter.drawEllipse(QPoint(36, 36), 9, 9)
+    elif key == "eyepiece_view":  # the round field with a double star in it
+        painter.drawEllipse(QPoint(36, 36), 28, 28)
+        painter.setBrush(QColor(palette.ACCENT_DARK))
+        painter.drawEllipse(QPoint(31, 39), 4, 4)
+        painter.drawEllipse(QPoint(43, 31), 2, 2)
     else:
         folder = Path(__file__).parent / "assets" / "svg_thumbnails"
         painter.drawPixmap(picture.rect(), QPixmap(str(folder / f"{_PREVIEWS.get(key, key)}.png")))
@@ -304,9 +316,10 @@ def airy_note_item() -> pg.TextItem:
 
 
 def show_airy_note(item: pg.TextItem, note: str, half_width: float) -> None:
-    """Put what must be said of the Airy circle (``beam_profile.airy_note``; "" for nothing)
-    in the bottom left corner of a plot that reaches ``half_width`` from its centre."""
-    item.setText(f"Airy circle: {note}" if note else "")
+    """Name the circle "Equivalent Airy circle" if it is the equivalent one (``airy_note`` not
+    "", see ``beam_profile``; "" for nothing) in the bottom left corner of a plot that reaches
+    ``half_width`` from its centre."""
+    item.setText("Equivalent Airy circle" if note else "")
     item.setPos(-half_width, -half_width)
 
 
@@ -339,6 +352,8 @@ class SpotPanel(pg.PlotWidget):
         colours: list[str],
         airy_note: str = "",
         by_height: bool = False,
+        airy: AiryRing | None = None,
+        airy_scale: float = 1.0,
     ) -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
@@ -353,6 +368,11 @@ class SpotPanel(pg.PlotWidget):
         by_height : bool, optional
             Colour the rings of a single spot by their height in the pupil ("Colour rays by
             height", ``core.height_colours``), the others faint.
+        airy : AiryRing or None, optional
+            The selected field's first dark ring (``core.analysis.airy_ring``): a circle, or an
+            ellipse with a cylindrical lens; None draws none.
+        airy_scale : float, optional
+            ``core.beam_profile.airy_scale``: the view reaches the circle of that size.
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
@@ -366,15 +386,15 @@ class SpotPanel(pg.PlotWidget):
             scatter.setZValue(10 if index == selected_index else 5)
 
         spot = fast_trace.spot
-        airy = airy_radius(spot)
         if airy is None:
             self.airy_curve.setData([], [])
         else:
-            airy_um = airy * 1000.0
             angles = np.linspace(0.0, 2.0 * np.pi, 120)
-            self.airy_curve.setData(airy_um * np.cos(angles), airy_um * np.sin(angles))
+            self.airy_curve.setData(
+                airy.x_mm * 1000.0 * np.cos(angles), airy.y_mm * 1000.0 * np.sin(angles)
+            )
 
-        half_width = spot_view_half_width_um(fast_trace.spots, spot)
+        half_width = spot_view_half_width_um(fast_trace.spots, spot, airy_scale)
         plot = self.getPlotItem()
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
         show_airy_note(self.airy_note, airy_note if airy is not None else "", half_width)
@@ -466,7 +486,8 @@ class ThroughFocusPanel(pg.PlotWidget):
             y=0,
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine),
             label="Airy radius",
-            labelOpts={"position": 0.12, "color": palette.AIRY},
+            # Anchored by its left end: centred on its position, its start ran off the plot.
+            labelOpts={"position": 0.02, "anchors": [(0, 1), (0, 1)], "color": palette.AIRY},
         )
         self.current_curve = plot.plot(pen=pg.mkPen(palette.TANGENTIAL, width=2))
 
@@ -703,6 +724,8 @@ class FieldCurvaturePanel(pg.PlotWidget):
             curvature.unavailable_reason,
             "No field curvature (hover for why)",
         )
+        if not curvature.unavailable_reason and curvature.note:  # a section with no focus (#401)
+            self.getPlotItem().setTitle(curvature.note, size=TITLE_SIZE)
         self.current_angle_line.setVisible(not curvature.unavailable_reason)
         self.current_angle_line.setValue(abs(field_angle))
         self.result = curvature
@@ -809,78 +832,54 @@ class DistortionCurvePanel(pg.PlotWidget):
             self.legend.setOffset(corner_away_from_data(curves, (-limit, limit), (0.0, top)))
 
 
-class FieldCurvatureDistortionPanel(QWidget):
-    """The "Curv./dist." tab (#345): best focus against field angle and the
-    distortion beside it, as Zemax's "Field Curvature and Distortion" plot. While both are
-    against field angle (beams) they share the y axis; for a finite object the distortion is
-    against object height. Each plot says on its own if it has nothing to show.
+def _plot_with_choice(tab: QWidget, checkbox: QCheckBox, plot: pg.PlotWidget) -> None:
+    """Lay out a tab of one plot with its checkbox in the heading above it."""
+    checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
+    controls = QHBoxLayout()
+    controls.setContentsMargins(0, 0, 0, 0)
+    controls.addStretch()
+    controls.addWidget(checkbox)
+    heading = QWidget()
+    heading.setLayout(controls)
+    layout = QVBoxLayout(tab)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(2)
+    layout.addWidget(heading)
+    layout.addWidget(plot, stretch=1)
+    tab.heading_controls = heading
+    tab.plots = (plot,)
 
-    Above the curvature, "Zero on axial focus" measures its shifts from where its curves start
-    instead of from the image plane. Above the distortion, "Spot centroid" locates the image
-    points by spot centroid instead of chief ray, for the distortion here and in the "Field of
-    view" tab's title; ``settings_changed`` is emitted when it is used (the distortion must be
-    computed again).
-    """
+
+class FieldCurvatureTab(QWidget):
+    """The "Field curv." tab: best focus against field angle. "Zero on axial focus" measures
+    its shifts from where its curves start instead of from the image plane."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.field_curvature = FieldCurvaturePanel()
+        self.zero_checkbox = QCheckBox("Zero on axial focus")
+        self.zero_checkbox.setToolTip("Curvature from its on-axis focus, not the image plane")
+        self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
+        _plot_with_choice(self, self.zero_checkbox, self.field_curvature)
+
+
+class DistortionTab(QWidget):
+    """The "Distortion" tab. "Spot centroid" locates the image points by spot centroid instead
+    of chief ray, here and in the "Field of view" tab's title; ``settings_changed`` is emitted
+    when it is used (the distortion must be computed again)."""
 
     settings_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
-        self.field_curvature = FieldCurvaturePanel()
         self.distortion = DistortionCurvePanel()
-        self.plots = (self.field_curvature, self.distortion)
         self.centroid_checkbox = QCheckBox("Spot centroid")
         self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
-        self.centroid_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
         self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
-        self.zero_checkbox = QCheckBox("Zero on axial focus")
-        self.zero_checkbox.setToolTip("Curvature from its on-axis focus, not the image plane")
-        self.zero_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
-        controls = QHBoxLayout()
-        controls.addWidget(self.zero_checkbox)
-        controls.addStretch()
-        controls.addWidget(self.centroid_checkbox)
-        plots = QHBoxLayout()
-        plots.setContentsMargins(0, 0, 0, 0)
-        plots.setSpacing(2)
-        for plot_widget in self.plots:
-            plots.addWidget(plot_widget, stretch=1)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        self.heading_controls = QWidget()
-        controls.setContentsMargins(0, 0, 0, 0)
-        self.heading_controls.setLayout(controls)
-        layout.addWidget(self.heading_controls)
-        layout.addLayout(plots, stretch=1)
+        _plot_with_choice(self, self.centroid_checkbox, self.distortion)
 
     @property
     def reference(self) -> str:
         """How the image points are located for the distortion: ``"chief_ray"`` or
         ``"centroid"``."""
         return "centroid" if self.centroid_checkbox.isChecked() else "chief_ray"
-
-    def show_result(
-        self,
-        curvature: FieldCurvatureResult | None,
-        field_angle: float,
-        distortion: DistortionResult | None,
-        selected_value: float,
-    ) -> None:
-        """Draw either plot whose result is given (None leaves it as it is): the curvature
-        with the selected field's angle (degrees), the distortion with its angle or height."""
-        if curvature is not None:
-            self.field_curvature.show_result(curvature, field_angle)
-        if distortion is not None:
-            self.distortion.show_result(distortion, selected_value)
-            # One field-angle axis for both, as long as both are against angle: both run to the
-            # design's most oblique field (``fields.largest_field_angle_deg``).
-            angle_field = distortion.is_angle_field
-            curvature_plot = self.field_curvature.getPlotItem()
-            self.distortion.getPlotItem().setYLink(curvature_plot if angle_field else None)
-            if angle_field and distortion.has_grid:
-                top = float(distortion.curve_values[-1])
-                if curvature is not None and curvature.angles.size:
-                    top = max(top, curvature.max_angle_deg)
-                curvature_plot.setYRange(0, top, padding=0.02)

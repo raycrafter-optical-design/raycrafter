@@ -75,12 +75,17 @@ class UserPart:
         The file the part was read from or saved to.
     instrument : Instrument or None
         The recipe of the live instrument the elements are (#398), or None for plain elements.
+    note : str
+        What was put right as the part was read: a part saved from an instrument of a kind
+        that has been retired (``instruments.RETIRED_KINDS``) is its elements, plain. Empty
+        if nothing.
     """
 
     name: str
     elements: list[AnyElement] = field(default_factory=list)
     file_path: Path | None = None
     instrument: Instrument | None = None
+    note: str = ""
 
     @property
     def length_mm(self) -> float:
@@ -203,6 +208,25 @@ def part_from_bench(
     return part
 
 
+def copy_from_bench(state: OpticalState, element_index: int) -> UserPart:
+    """An unsaved part holding a copy of this element, to paste back onto the bench.
+
+    An element in an assembly copies the whole assembly, and an instrument keeps its recipe.
+    Unlike ``part_from_bench``, any element may be copied.
+    """
+    members = assembly_indices(state, element_index)
+    assembly_id = state.elements[element_index].assembly_id
+    name = (
+        state.elements[element_index].name
+        if assembly_id is None
+        else state.assembly_names[assembly_id]
+    )
+    part = part_from_elements(name, [state.elements[index] for index in members])
+    if assembly_id in state.instruments:
+        part.instrument = copy.deepcopy(state.instruments[assembly_id])
+    return part
+
+
 def part_file_path(name: str, folder: Path) -> Path:
     """The file a part of this name is saved in: the name with awkward characters replaced."""
     stem = re.sub(r"[^\w .()+-]", "_", name.strip()).strip(" .") or "part"
@@ -296,12 +320,18 @@ def _rebuild_instrument(part: UserPart, recipe_data: object) -> None:
     Building again, rather than keeping the saved elements, makes the part the instrument its
     inputs give, so changing an input after placing it never makes it jump.
 
+    A recipe of a retired kind (``instruments.RETIRED_KINDS``) is dropped, with a note: the
+    part is its saved elements, plain.
+
     Raises
     ------
     UserPartError
         If this RayCrafter cannot build the recipe.
     """
     assert part.file_path is not None  # it was read from a file
+    if isinstance(recipe_data, dict) and recipe_data.get("kind") in instruments.RETIRED_KINDS:
+        part.note = instruments.retired_note(recipe_data["kind"], f"part {part.name!r}")
+        return  # its saved elements are the part, plain
     try:
         part.instrument = instruments.recipe_from_file(recipe_data)
         kind = instruments.kind_of(part.instrument.kind)
@@ -371,17 +401,21 @@ def delete_part(name: str, folder: Path) -> None:
     _file_of_part(name, folder).unlink()
 
 
-def rename_part(name: str, new_name: str, folder: Path) -> Path:
+def rename_part(name: str, new_name: str, folder: Path, catalog: LensCatalog | None = None) -> Path:
     """Give a part another name, and its file the name that goes with it; return the file.
 
-    Only the name stored in the file changes: the rest is kept as it was written, in its
-    format version. Assemblies already on a bench keep the name they were inserted with.
+    Only the name stored in the file changes, and what a designed part names after it: the
+    part number of a lone lens of no vendor whose number is the old name (a designed singlet,
+    ``singlet_design``), and the label of a lone mirror labelled with the old name (a designed
+    mirror). The rest is kept as it was written, in its format version. Assemblies and lenses
+    already on a bench keep the name they were inserted with.
 
     Raises
     ------
     UserPartError
-        If there is no part called ``name``, the new name is blank, or another part (or
-        another file in the folder) already has it.
+        If there is no part called ``name``, the new name is blank, another part (or another
+        file in the folder) already has it, or a designed singlet's new name is the number of a
+        lens in ``catalog`` (a lens is looked up by its number).
     """
     old_path = _file_of_part(name, folder)
     new_name = new_name.strip()
@@ -400,6 +434,20 @@ def rename_part(name: str, new_name: str, folder: Path) -> Path:
 
     data = json.loads(old_path.read_text(encoding="utf-8"))
     data["name"] = new_name
+    # A designed part is named after its part: a singlet's number and a mirror's label follow.
+    elements = data.get("lenses")
+    if isinstance(elements, list) and len(elements) == 1 and isinstance(elements[0], dict):
+        element = elements[0]
+        lens_part = element.get("part")
+        if element.get("type") == "lens" and isinstance(lens_part, dict):
+            if lens_part.get("vendor") is None and lens_part.get("part_number") == name:
+                if catalog is not None and catalog.get(new_name) is not None:
+                    raise UserPartError(
+                        f"{new_name!r} is the number of a lens in the catalogue: name it otherwise"
+                    )
+                lens_part["part_number"] = new_name
+        if element.get("type") == "fold_mirror" and element.get("label") == name:
+            element["label"] = new_name
     _write_part_data(data, old_path)
     old_path.replace(new_path)
     return new_path

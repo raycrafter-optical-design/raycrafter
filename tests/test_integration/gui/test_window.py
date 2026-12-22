@@ -1,6 +1,8 @@
 """GUI tests: the main window: style, Help and About, the bench viewer and the agent link."""
 
 import gc
+import math
+from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QPoint, QRect, Qt
@@ -14,6 +16,8 @@ from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, PROJECT_URL, A
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.docked_views import DockedView
+from raycrafter.gui.field_editor import PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -21,10 +25,10 @@ from tests.act508 import act508_model
 from .helpers import element_menu_action
 
 
-def test_view_menu_has_shortcuts_for_the_bench_and_image_simulation(application):
+def test_shortcuts_for_the_bench_and_image_simulation(application):
     window = MainWindow(act508_model())
     assert window.web_report_action.shortcut().isEmpty()  # Rob: the web report needs none
-    assert window.view_bench_action.shortcut() == QKeySequence("Ctrl+B")
+    assert window.docked.buttons.buttons[DockedView.BENCH].shortcut() == QKeySequence("Ctrl+B")
     assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
 
 
@@ -38,8 +42,8 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     window.side_view.rebuild_element_graphics()
     window.show()
     window.recompute_and_redraw()
-    window.view_bench_action.trigger()
-    viewer = window.bench_viewer
+    window.docked.buttons.buttons[DockedView.BENCH].click()
+    viewer = window.docked.bench_viewer
     assert viewer.isVisible()
 
     # One row per lens and field, numbered as the Python API numbers them.
@@ -88,9 +92,12 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     # Closing the viewer removes the highlight.
     viewer.tree.setCurrentItem(viewer.element_section.child(0))
     assert window.side_view.highlighted_element_index == 0
-    viewer.close()
+    window.docked.buttons.buttons[DockedView.BENCH].click()  # clicked again: the plots come back
     assert window.side_view.highlighted_element_index is None
     window.close()
+
+
+LEFT_ALIGNED = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
 
 def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(application):
@@ -103,6 +110,11 @@ def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(
         name = f"{type(box).__name__} {box.toolTip()[:40]!r}"
         assert box.height() == BOX_HEIGHT_PX, name
         alignment = box.alignment() if isinstance(box, QAbstractSpinBox) else box.text_alignment
+        if box.objectName() == "fieldSelector":
+            # Rob, 261221: the Fields drop-down is left-aligned, its first letter under the
+            # side view's y axis.
+            assert alignment == LEFT_ALIGNED, name
+            continue
         assert alignment == RIGHT_ALIGNED, name
 
 
@@ -256,6 +268,23 @@ def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
     window.close()
 
 
+def test_the_footer_with_a_tissue_phantom_fits_a_small_laptop(application):
+    """#454: the longest footer (focus controls and the phantom's readouts) must not widen
+    the window."""
+    window = MainWindow(act508_model())
+    window.resize(NARROW_SCREEN_PX, 700)
+    window.show()
+    choose_light(window, PHANTOM_LIGHT)
+    application.processEvents()
+    assert window.source_button.button.text() == "Phantom"
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    application.processEvents()
+    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.width() == NARROW_SCREEN_PX
+    window.close()
+
+
 @pytest.mark.parametrize("keep_a_design", [False, True])
 def test_a_narrow_context_bar_keeps_the_tool_settings_and_designs(application, keep_a_design):
     """Issue #128: nothing the user needs drops into the toolbar's overflow menu."""
@@ -269,31 +298,46 @@ def test_a_narrow_context_bar_keeps_the_tool_settings_and_designs(application, k
         window.resize(width, 800)
         for tool, action in window.tool_palette.tool_actions.items():
             action.trigger()
-            bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
             for _ in range(3):
                 application.processEvents()
             kept = [bar.pages, window.design_bar]
-            if bar.document_title_action.isVisible():
-                kept.append(bar.document_title)
             assert all(widget.isVisible() for widget in kept), (width, tool)
             assert window.width() == width
     window.close()
 
 
-def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(application):
+def test_the_documents_name_stays_in_the_plots_top_right_corner(application):
     window = MainWindow(act508_model())
     window.show()
-    bar = window.context_bar
-    name = "a_very_long_design_file_name_" * 4 + ".raycrafter"
-    window.resize(NARROW_SCREEN_PX, 800)
-    bar.set_document_title(name, False)
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.resize(1200, 800)
+    side_view = window.side_view
+    readout = side_view.document_name
+    readout.set_name("my_design")
     application.processEvents()
-    assert "\u2026" in bar.document_title.text() and bar.document_title.toolTip() == name
 
-    window.resize(2400, 800)
+    def corner_px():
+        scene_box = readout.item.mapRectToScene(readout.item.boundingRect())
+        data_area = side_view.getPlotItem().vb.sceneBoundingRect()
+        return data_area.right() - scene_box.right(), data_area.top() - scene_box.bottom()
+
+    before = corner_px()
+    assert readout.item.textItem.toPlainText() == "my_design"
+    assert readout.item.textItem.font().italic()
+    assert corner_px()[1] >= 0  # above the data area, never over an element
+    side_view.getPlotItem().setXRange(-500, 3000, padding=0)  # other axis limits
+    side_view.getPlotItem().setYRange(-7, 90, padding=0)
     application.processEvents()
-    assert bar.document_title.text() == name and bar.document_title.toolTip() == ""
+    assert corner_px() == pytest.approx(before, abs=1)
+    window.close()
+
+
+def test_the_title_in_the_plot_has_no_extension(application):
+    window = MainWindow(act508_model())
+    window.show()
+    window.model.project_path = Path("a_design.raycrafter")
+    window.files.update_title()
+    assert window.side_view.document_name.full_name.startswith("a_design")
+    assert ".raycrafter" not in window.side_view.document_name.full_name
     window.close()
 
 
@@ -359,7 +403,10 @@ def test_right_clicking_the_focus_button_opens_its_menu(application):
     palette = window.tools.palette
     gc.collect()  # it once cleared what the right-click was connected to, which then crashed
 
-    button = palette.widgetForAction(palette.autofocus_action)
+    button = window.focus_button
+    assert button.parentWidget() is window.footer_row
+    assert button.menu() is palette.focus_criteria_menu
+    assert window.tool_palette.widgetForAction(palette.autofocus_action) is None
     place = QPoint(10, 10)
     reason = QContextMenuEvent.Reason.Mouse
     event = QContextMenuEvent(reason, place, button.mapToGlobal(place))
@@ -401,9 +448,9 @@ def test_an_element_is_named_by_double_clicking_its_name_in_the_bench_viewer(app
     window = MainWindow(act508_model())
     window.model.add_aperture(5.0)
     window.request_update()
-    window.open_bench_viewer()
+    window.docked.show_view(DockedView.BENCH)
     application.processEvents()
-    viewer = window.bench_viewer
+    viewer = window.docked.bench_viewer
     row = viewer.element_section.child(1)
     assert row.text(1) == "Aperture"
 
@@ -430,7 +477,136 @@ def test_focus_lock_sits_left_of_the_footer_readouts(application):
     window.show()
     application.processEvents()
     lock = window.lock_focus_button
-    assert lock.isVisible() and lock.parentWidget() is window.statusBar()
-    assert lock.geometry().right() < window.status_label.x()
+    assert lock.isVisible() and lock.parentWidget() is window.footer_row
+    label_x = window.status_label.mapTo(window.footer_row, QPoint()).x()
+    assert lock.geometry().right() < label_x
     assert lock.iconSize().height() <= 20
+    window.close()
+
+
+@pytest.mark.parametrize("width,height", [(1150, 760), (1450, 900), (2560, 1440)])
+def test_graph_paper_shares_optical_origin_across_window(application, width, height):
+    window = MainWindow(act508_model())
+    window.resize(width, height)
+    window.show()
+    application.processEvents()
+    side = window.side_view
+    viewport = side.viewport()
+    origin = viewport.mapTo(window, side.grid_origin(viewport))
+    for surface in (window.context_bar, window.centralWidget()):
+        assert surface.mapTo(window, side.grid_origin(surface)) == origin
+    footer = window.footer_row
+    toolbar = window.tool_palette
+    assert footer.mapTo(window, QPoint()).x() == toolbar.geometry().right() + 1
+    assert footer.mapTo(window, footer.rect().bottomLeft()).y() == toolbar.geometry().bottom()
+    assert side.height() > 0
+    assert window.left_tabs.width() > 0
+    assert window.middle_tabs.geometry().right() < window.bottom_right.x()
+    assert window.bottom_right.geometry().right() < window.centralWidget().width()
+
+
+@pytest.mark.parametrize("width,height", [(1150, 760), (2560, 1440)])
+def test_the_source_button_opens_the_editor_over_the_right_plot_only(application, width, height):
+    window = MainWindow(act508_model())
+    window.resize(width, height)
+    window.show()
+    application.processEvents()
+    button = window.source_button.button
+    plots = [window.left_tabs, window.middle_tabs]
+    before = [plot.geometry() for plot in plots]
+    shown = [pane.currentWidget() for pane in window.panes.panes]
+    assert button.text() == "Field" and not button.isChecked()
+    assert 8 <= window.width() - button.mapTo(window, button.rect().topRight()).x() <= 16
+    button.click()
+    application.processEvents()
+    assert window.field_editor.isVisible() and button.isChecked()
+    assert [plot.geometry() for plot in plots] == before
+    left_edge, wide = button.x(), button.width()
+    choose_light(window, True)
+    application.processEvents()
+    assert button.text() == "Object"
+    assert (button.x(), button.width()) == (left_edge, wide)  # nothing moves
+    button.click()
+    application.processEvents()
+    assert not window.field_editor.isVisible() and not button.isChecked()
+    assert window.model.state.has_finite_object
+    assert [plot.geometry() for plot in plots] == before
+    assert [pane.currentWidget() for pane in window.panes.panes] == shown
+
+
+def test_the_source_button_works_from_the_keyboard(application):
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    button = window.source_button.button
+    for opened in (True, False):
+        button.setFocus()
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        application.processEvents()
+        assert window.field_editor.isVisible() == opened
+    window.close()
+
+
+def choose_light(window: MainWindow, kind: object) -> None:
+    """Change the source as the editor's "Light" switch does."""
+    box = window.field_editor.light_kind_box
+    box.setCurrentIndex(box.findData(kind))
+
+
+def test_switching_to_object_points_and_back_keeps_the_beam(application):
+    """#454: the beam's width and offset, and the point's NA, survive the round trip."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    beam = window.model.state.selected_field
+    beam.diameter_mm, beam.offset_mm = 7.0, 1.0
+    choose_light(window, True)
+    window.model.state.selected_field.numerical_aperture = 0.2
+    choose_light(window, False)
+    beam = window.model.state.selected_field
+    assert (beam.diameter_mm, beam.offset_mm) == (7.0, 1.0)
+    choose_light(window, True)
+    assert window.model.state.selected_field.numerical_aperture == 0.2
+    window.close()
+
+
+def test_opening_the_catalogue_or_the_light_editor_closes_the_other(application):
+    """#454: only one of the two is open at a time."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    button = window.source_button.button
+    catalogue = window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS]
+    catalogue.trigger()
+    button.click()
+    application.processEvents()
+    assert window.field_editor.isVisible() and window.catalogue_drawer.isHidden()
+    catalogue.trigger()
+    application.processEvents()
+    assert not window.catalogue_drawer.isHidden()
+    assert not window.field_editor.isVisible() and not button.isChecked()
+    window.close()
+
+
+def test_the_bench_grid_lines_fall_on_round_values(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side = window.side_view
+    box = side.getPlotItem().vb
+    for cell_px, mm_per_px in zip(side.grid_cell_px(), box.viewPixelSize(), strict=True):
+        cell_mm = cell_px * mm_per_px
+        mantissa = cell_mm / 10 ** math.floor(math.log10(cell_mm) + 1e-9)
+        assert round(mantissa, 6) in (1, 2, 5)
+    window.close()
+
+
+def test_the_focus_button_and_lock_stay_while_the_footer_shows_a_message(application):
+    """#454: a status bar hides what it holds while it shows a temporary message."""
+    window = MainWindow(act508_model())
+    window.show()
+    window.statusBar().showMessage("Click on the axis to place the lens")
+    application.processEvents()
+    assert window.focus_button.isVisible()
+    assert window.lock_focus_button.isVisible()
     window.close()

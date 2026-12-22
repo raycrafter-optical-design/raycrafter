@@ -56,7 +56,7 @@ def settle(window, application):
 def test_the_light_drop_down_offers_the_tissue_phantom_and_starts_without_one(application):
     window, editor = phantom_window(application)
     light_box = window.field_editor.light_kind_box
-    assert window.bottom_right.currentWidget() is window.field_editor
+    assert window.bottom_right.currentWidget() is window.editor_scroll
     kinds = [light_box.itemData(i) for i in range(light_box.count())]
     assert kinds == [False, True, GUIDE_LIGHT, PHANTOM_LIGHT]  # #330 put the light guide in
     assert "(beta)" in light_box.itemText(kinds.index(PHANTOM_LIGHT))
@@ -532,6 +532,8 @@ def test_the_footprint_and_detector_show_the_phantoms_photons_and_follow_its_sca
     choose_light(window, PHANTOM_LIGHT)
     window.model.set_emitter(depth_um=300.0)
     settle(window, application)
+    window.show_tab(detector)  # its tab appears with the phantom
+    settle(window, application)
     finish_phantom_jobs(window, application)
     assert "Tissue phantom photons" in footprint.plot_widget.toolTip()
     assert "inside the \u00d820 mm aperture" in footprint.plot_widget.toolTip()
@@ -553,7 +555,7 @@ def test_the_footprint_and_detector_show_the_phantoms_photons_and_follow_its_sca
     settle(window, application)
     assert "Tissue phantom" not in footprint.plot_widget.toolTip()
     assert footprint.fill_beams_box.isEnabled()
-    assert not detector.density.item.isVisible()
+    assert window.tabs_holding(detector) is None  # no phantom, no detector: no tab
     window.close()
 
 
@@ -653,11 +655,12 @@ def test_an_afocal_phantom_design_greys_the_image_tabs_as_the_report_leaves_them
     # The phantom's light, the distortion and the other field plots stay.
     for panel in (
         window.detector_panel,
-        window.curvature_distortion_panel,
+        window.distortion_panel,
         window.vignetting_panel,
         window.back_aperture_panel,
     ):
         assert tab_state(panel)[0]
+    assert not tab_state(window.curvature_panel)[0]  # no focus to curve: greyed on its own
     # Every tab of Wavefront is greyed, so its button is, with the reason.
     button = window.mode_buttons.buttons[Mode.WAVEFRONT]
     assert not button.isEnabled() and button.toolTip() == AFOCAL_PHANTOM_REASON

@@ -138,16 +138,6 @@ def test_each_kind_of_light_has_its_own_controls(window):
     assert math.isinf(window.model.state.tissue_phantom.scattering_length_um)
 
 
-def test_a_scan_mirror_greys_the_beams_controls(window):
-    window.model.state.fields[:] = [BeamField()]
-    window.model.set_scan_mirror(True)
-    settle(window)
-    settings = window.context_bar.field_settings
-    assert not any(
-        settings.sliders[name].isEnabled() for name in ("diameter_mm", "angle_deg", "offset_mm")
-    )
-
-
 def test_the_fields_controls_fit_beside_the_designs_on_a_laptop(window, application, monkeypatch):
     monkeypatch.setattr(window.design_bar, "ask_name_and_note", lambda *_: ("Straight", ""))
     window.design_bar.add_button.click()

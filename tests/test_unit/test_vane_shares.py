@@ -299,7 +299,10 @@ def test_obstructions_seen_through_are_not_recorded():
     """Within ``obstructions_seen_through`` an obstruction is not there: no crossing is kept,
     so nothing would be weighed."""
     from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
-    from raycrafter.core.ray_launch import launch_rays, trace_rays
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        trace_rays,
+    )
 
     state = perfect_lens(0.3, vane_count=4, vane_width_mm=0.5)
     optic = build_optic(state)

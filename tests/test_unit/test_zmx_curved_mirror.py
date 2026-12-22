@@ -321,6 +321,27 @@ def test_a_mirror_with_only_a_semi_diameter_is_sized_to_the_rays(tmp_path):
     assert any("curved mirror at surface 1 has no aperture" in note for note in loaded.notes)
 
 
+@pytest.mark.parametrize(("fixed", "diameter_mm"), [(1, 10.0), (0, 105.0)])
+def test_a_mirrors_fixed_semi_diameter_clips_as_in_zemax(tmp_path, fixed, diameter_mm):
+    """#272: Zemax holds a floating aperture at a mirror's fixed DIAM (DIAM x 1) and stops the
+    same rays as with a CLAP (evaluation ``mirror_fixed_diam_no_aperture``). An automatic DIAM
+    (DIAM x 0) blocks nothing, so the mirror is sized to the rays."""
+    text = zmx_text(
+        [
+            surface("INFINITY"),
+            surface(10, 0.0, "STOP"),
+            surface(-500, -0.001, MIRROR_GLASS, f'DIAM 5 {fixed} 0 0 1 ""'),
+            surface(0),
+        ]
+    )
+    loaded = load_text(tmp_path, text)
+
+    mirror = next(element for element in loaded.state.elements if isinstance(element, PlacedMirror))
+    assert mirror.diameter_mm == pytest.approx(diameter_mm, abs=0.11)
+    blocked = any("curved mirror at surface 2 has no aperture" in note for note in loaded.notes)
+    assert blocked == (not fixed)
+
+
 @pytest.mark.parametrize(
     ("blocks", "reason"),
     [

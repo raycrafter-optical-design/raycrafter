@@ -73,3 +73,7 @@ W: the nested JSON was too easy to break by hand for a first-time user.
 
 ### 261216 File sizes after the obstruction (#374)
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261221 Catalogue scanners for scripts and agents (#451)
+D: `list_scanners`, `add_scanner` and `insert_scanner` (agent tools in `ct.scanner_tools`, `Bench` methods in `raycrafter.scanner_methods`), as the issue's Stage 6 brief asked. They are thin: placing is `c.scanner_parts`; a reply lists `new_element_indices` (one per mirror); an unknown part is a `ValueError`, as every refused edit. A scanner's role is no setting (the design's fast axis is chosen by rule, Rob 261220), so `set_mirror_scan` takes none.
+N: no tool sets the fast axis yet (`OpticalModel.set_fast_scanner` only); add one when an agent needs the override.

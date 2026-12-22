@@ -26,7 +26,7 @@ from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from typing import Any
 
-from raycrafter.core import collection, fields, media
+from raycrafter.core import collection, fields, media, scanners
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import material_label
 from raycrafter.core.scattered_collection import (
@@ -150,6 +150,7 @@ def set_tissue_phantom(
         the source gap (``media.set_gap_medium``), or a black box or medium has no data at its
         wavelength. Nothing is changed then.
     """
+    scanners.check_light_may_change(state)  # a scanner needs beams (#487)
     scaled = False
     if preset is not None and wavelength_nm is not None:
         scaled = True

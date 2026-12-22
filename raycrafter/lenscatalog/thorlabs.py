@@ -22,6 +22,7 @@ from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     AIR_SPACED_DOUBLETS,
     ASPHERES,
+    CYLINDRICAL_LENSES,
     MATCHED_ACHROMATIC_PAIRS,
     SPHERICAL_LENSES,
     UNCOATED,
@@ -47,11 +48,14 @@ FAMILY_TO_CATEGORY = {
     "Hastings achromatic triplets": ACHROMATIC_TRIPLETS,
     "Steinheil achromatic triplets": ACHROMATIC_TRIPLETS,
     "Matched achromatic pairs": MATCHED_ACHROMATIC_PAIRS,
+    # Cylinders go together, so that none is taken for a round achromat (#365).
+    "Cylindrical achromatic doublets": CYLINDRICAL_LENSES,
 }
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Spherical singlets": SPHERICAL_LENSES,
     "Achromats": ACHROMATS,
     "Aspheres": ASPHERES,
+    "Cylindrical lenses": CYLINDRICAL_LENSES,
 }
 
 # Thorlabs coating suffixes. The broadband anti-reflection coatings get their design
@@ -106,6 +110,9 @@ COATING_REFLECTANCE: dict[str, ReflectanceBands] = {
     # 7-12 µm", F "AR: 8 - 12 µm"); the 1% average is assumed (like D), not read from Thorlabs.
     "E3": (((7000.0, 12000.0), 0.01),),
     "F": (((8000.0, 12000.0), 0.01),),
+    # The zinc selenide cylinders offered since #365 (LJ7003RM-G, LJ7926RM-G): "-G", AR coated
+    # 7-12 µm, average below 1.0% (Thorlabs' page for that family, read 2026-12-20).
+    "G": (((7000.0, 12000.0), 0.01),),
     **{
         code: tuple(
             ((centre - V_COAT_HALF_WIDTH_NM, centre + V_COAT_HALF_WIDTH_NM), _V_COAT_REFLECTANCE)
@@ -167,7 +174,15 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         reflectance_bands=COATING_REFLECTANCE.get(lens_record["coating"], ()),
         description=lens_record["description"],
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
+        rectangle_mm=_rectangle(lens_record),
     )
+
+
+def _rectangle(lens_record: dict) -> tuple[float, float] | None:
+    """The width and height (mm) of a rectangular lens, from its packaged record; None if
+    round."""
+    rectangle = lens_record.get("rectangle_mm")
+    return None if rectangle is None else (float(rectangle[0]), float(rectangle[1]))
 
 
 def load_lenses() -> dict[str, CatalogEntry]:

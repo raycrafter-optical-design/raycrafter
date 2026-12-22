@@ -26,7 +26,9 @@ from raycrafter.core.perturbation import (
     moved_light,
     perturbed,
 )
-from raycrafter.core.ray_launch import launch_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+)
 from raycrafter.core.state import ObjectPoint, PlacedLens
 from raycrafter.core.wavefront import trace_wavefronts
 
@@ -218,11 +220,10 @@ def test_the_source_gap_moves_the_source_plane_only():
     }
 
 
-def test_a_scanner_off_the_axis_moves_every_ray_across():
+def test_a_beam_off_the_axis_moves_every_ray_across():
     bench = ideal_lens_bench()
     bench.lock_source_gap(False)
     bench.set_source_gap(30.0)
-    bench.set_scan_mirror(True)
     state = bench.state()
     optic = build_optic(state)
     pupil_x, pupil_y = np.array([0.0, 0.5, -0.3]), np.array([0.0, 0.2, 0.6])

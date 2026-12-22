@@ -14,6 +14,7 @@ import numpy as np
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import field_sweep, vignetting
 from raycrafter.core.analysis import SpotResult
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import unaimable_sweep_text, vignetting_notes
@@ -22,6 +23,14 @@ from raycrafter.core.plot_geometry import unaimable_sweep_text, vignetting_notes
 def _rounded(values, digits: int = 5) -> list[float | None]:
     """Numbers rounded for sending, with NaN turned into None (not valid JSON)."""
     return [round(float(value), digits) if np.isfinite(value) else None for value in values]
+
+
+def _rectangle(half_sides_mm: tuple[float, float] | None) -> dict:
+    """A rectangular lens's clear opening (#365), its full width along x and height along y,
+    as the bench has it; nothing for a round one (``clear_radius_mm`` is then the opening)."""
+    if half_sides_mm is None:
+        return {}
+    return {"clear_rectangle_mm": _rounded([2.0 * half for half in half_sides_mm])}
 
 
 def _landing(spot: SpotResult, chief_ray_point: np.ndarray) -> dict:
@@ -65,7 +74,7 @@ class SweepTools:
         points): walk_mm is how far the beam's centre is from where it is at 0 degrees, zero
         if the scanner is imaged onto this plane. With a Gaussian beam the shares count each
         part of the beam by its brightness (see ``set_beam_profile``). ``mirror_power`` is,
-        with a scan mirror and a Gaussian beam, the share of the whole laser's power that
+        with scanners and a Gaussian beam, the share of the whole laser's power that
         comes off the mirror at each angle (empty otherwise; it needs no back aperture);
         multiply it by ``fraction_inside`` for the share of the laser inside the aperture.
         """
@@ -88,6 +97,7 @@ class SweepTools:
         return {
             "element_index": result.element_index,
             "clear_radius_mm": _rounded([radius])[0],
+            **_rectangle(result.rectangle_half_sides_mm),
             "field_index": result.field_index,
             "fields": [
                 {"field_index": index, **beam(footprint)}
@@ -128,7 +138,9 @@ class SweepTools:
         first lens). For a lens, surface counts from 0 at its front. ``surfaces`` lists every
         choice, with the label the window's drop-down gives it. ``summary`` is what Zemax
         prints: the least and greatest x and y of any ray, the largest radius, the clear
-        aperture's diameter (null if it has none) and the share of the light inside it. ``fields``
+        aperture's diameter (null if it has none) and the share of the light inside it; a
+        rectangular lens's opening is ``clear_rectangle_mm`` (width along x, height along y).
+        ``fields``
         has, for each field (and wavelength), the ray extent, beam centre
         (the chief ray) and the share of its light inside the clear aperture. Rays the surface
         cuts off count in the extent. fields and wavelengths_nm choose which fields to show
@@ -142,6 +154,7 @@ class SweepTools:
             "clear_radius_mm": None
             if result.radius_mm is None
             else _rounded([result.radius_mm])[0],
+            **_rectangle(result.rectangle_half_sides_mm),
             "summary": {
                 "ray_x_range_mm": _rounded(result.ray_x_range_mm),
                 "ray_y_range_mm": _rounded(result.ray_y_range_mm),
@@ -282,7 +295,9 @@ class SweepTools:
 
         The selected field is swung from 0 to max_angle_deg (as for get_footprint) at every
         wavelength of the design's fields. Each spot is measured about its own centroid.
-        airy_radius_um is that on the axis (null for a parallel beam). vignetted_angles_deg
+        airy_radius_um is that on the axis (null for a parallel beam, or with a cylindrical lens,
+        whose Airy ring is an ellipse: see get_summary; the equivalent Airy radius with Gaussian
+        light, named by airy_radius_name). vignetted_angles_deg
         are those where some of the light is cut off, which can make a spot smaller. Focus
         first (autofocus) to compare designs.
         """
@@ -290,6 +305,7 @@ class SweepTools:
         return {
             "field_index": result.field_index,
             "image_z_mm": round(float(self.model.state.image_z), 4),
+            "airy_radius_name": airy_name(result.airy_note),
             "angle_deg": _rounded(result.angles_deg, 4),
             "curves": [
                 {

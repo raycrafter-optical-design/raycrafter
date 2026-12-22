@@ -28,7 +28,12 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
-from raycrafter.core.fold_mirrors import face_profile_mm, rim_points, swing_rims
+from raycrafter.core.fold_mirrors import (
+    face_profile_mm,
+    is_mirror_hole,
+    rim_points,
+    swing_rims,
+)
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, facing_surface
 from raycrafter.core.materials import (
     CARGILLE_FF,
@@ -46,7 +51,6 @@ from raycrafter.core.prescription import (
     surface_sag,
     surfaces_in_air,
 )
-from raycrafter.core.scan_mirror import scan_angles_deg, side_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -117,7 +121,8 @@ def axis_ranges(
     reach_z : float, optional
         A z (mm) to be shown too, e.g. an evaluation plane behind the image plane.
     incoming : sequence of elements, optional
-        Elements about to be placed: the height makes room for them already.
+        Elements about to be placed: the height makes room for them already, and for two
+        or more (an assembly) the z range leaves room behind the last element to put them.
 
     Returns
     -------
@@ -134,6 +139,10 @@ def axis_ranges(
         content_end_z = max(content_end_z, reach_z)
     for outline_z, _outline_y in mirror_outlines:
         content_end_z = max(content_end_z, float(outline_z.max()))  # its tilted face reaches on
+    if len(incoming) > 1:  # a long assembly or instrument would otherwise fit nowhere
+        length_mm = incoming[-1].back_z - incoming[0].z
+        behind_z = state.last_back_z() + length_mm + 2.0 * IMAGE_EDGE_GAP_MM
+        content_end_z = max(content_end_z, behind_z)
     z_max = DEFAULT_AXIS_Z_RANGE[1]
     if close_z:
         room_mm = CLOSE_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
@@ -151,8 +160,6 @@ def axis_ranges(
             tallest_semi_aperture = max(tallest_semi_aperture, shell.radius_mm)
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
-    for _z, outline_y, _faint in scan_mirror_outlines(state):
-        tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     for _outline_z, outline_y in mirror_outlines:
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     for element in elements:
@@ -550,18 +557,18 @@ def gap_outline(
         start_z = min(state.source_z, elements[0].z) - MEDIUM_BEYOND_PLANE_MM
         front = np.full_like(heights, start_z)
     else:
-        front = _face_z(elements[gap_index], heights, at_back=True)
+        front = face_z(elements[gap_index], heights, at_back=True)
     if gap_index == len(elements) - 1:
         end_z = max(state.image_z, elements[-1].back_z) + MEDIUM_BEYOND_PLANE_MM
         back = np.full_like(heights, end_z)
     else:
-        back = _face_z(elements[gap_index + 1], heights, at_back=False)
+        back = face_z(elements[gap_index + 1], heights, at_back=False)
     outline_z = np.concatenate([front, back[::-1], front[:1]])
     outline_y = np.concatenate([heights, heights[::-1], heights[:1]])
     return outline_z, outline_y
 
 
-def _face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarray:
+def face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarray:
     """z (mm) of an element's back or front face at these heights; flat beyond its rim, and
     flat for an aperture, a mirror or a paraxial lens."""
     vertex_z = element.back_z if at_back else element.z
@@ -657,33 +664,40 @@ def aperture_blade_mm(opening_radius_mm: float) -> tuple[float, float]:
     return opening_radius_mm, opening_radius_mm + length_mm
 
 
-# Where a fold mirror turns the light, as the side view is seen: the light path's x axis runs
-# away from the viewer (the viewer looks along +x, with z to the right and y up), so 0 degrees
-# is into the screen and 180 degrees out of it. First, the four named directions.
+# Where a fold mirror turns the light, named by the direction the light goes after it, in the
+# axes just in front of the mirror (Rob, 261220): ``turn_deg`` 0 is +x, 90 is +y, 180 is -x and
+# 270 is -y. (In the side view +x runs away from the viewer and +y is up.) First, the four
+# named directions.
 TURN_DIRECTIONS: tuple[tuple[float, str], ...] = (
-    (90.0, "up"),
-    (270.0, "down"),
-    (0.0, "away from the viewer"),
-    (180.0, "towards the viewer"),
+    (90.0, "+y"),
+    (270.0, "-y"),
+    (0.0, "+x"),
+    (180.0, "-x"),
 )
 
 
-def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+def mirror_outline_mm(
+    mirror: PlacedMirror, hole_radius_mm: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
     """The z and y (mm) of a mirror's face as the side view draws it, at true size: a fold
     mirror's outline at its true angle, closed; a curved mirror's profile as the unfolded path
     sees it (``fold_mirrors.face_profile_mm``: a concave one curves towards +z, where the rays
     go on); an off-axis parabola's rim as the unfolded path sees it, closed, as a fold
-    mirror's."""
+    mirror's. A central hole (``fold_mirrors.hole_radius_mm``) leaves a gap, a NaN point."""
     if mirror.is_curved and not mirror.is_off_axis:
-        return face_profile_mm(mirror)
+        return face_profile_mm(mirror, hole_radius_mm)
     rim = rim_points(mirror)
+    if hole_radius_mm > 0.0:  # a flat mirror at normal incidence, seen edge on
+        upper = np.array([hole_radius_mm, mirror.half_width_mm])
+        heights = np.concatenate([-upper[::-1], [np.nan], upper])
+        return np.full(heights.size, mirror.z), heights
     return rim[:, 2], rim[:, 1]
 
 
 def mirror_swing_outlines_mm(mirror: PlacedMirror) -> list[tuple[np.ndarray, np.ndarray]]:
     """The z and y (mm) of a scanning mirror's face turned to each end of its scan
-    (``fold_mirrors.swing_rims``), which the drawings show faint beside the face at rest (as
-    the scan mirror's, ``scan_mirror_poses``). Empty for a mirror that does not scan."""
+    (``fold_mirrors.swing_rims``), which the drawings show faint beside the face at rest. Empty
+    for a mirror that does not scan."""
     return [(rim[:, 2], rim[:, 1]) for rim in swing_rims(mirror)]
 
 
@@ -699,7 +713,9 @@ class ObstructionLines:
 
 def obstruction_lines_mm(state: OpticalState, obstruction: PlacedObstruction) -> ObstructionLines:
     """What the side view draws of an obstruction, its vanes out to
-    ``obstructions.drawn_reach_mm``."""
+    ``obstructions.drawn_reach_mm``; nothing of one that is a mirror's hole."""
+    if is_mirror_hole(state, obstruction):
+        return ObstructionLines(body=None, vanes=None)
     body, vanes = obstructions.side_profile_mm(
         obstruction, obstructions.drawn_reach_mm(state, obstruction)
     )
@@ -710,42 +726,44 @@ def obstruction_lines_mm(state: OpticalState, obstruction: PlacedObstruction) ->
     )
 
 
-def mirror_turn_text(turn_deg: float, short: bool = False) -> str:
-    """Which way a fold mirror turns the light, in words: "up", "down", "away from the
-    viewer", "towards the viewer", or for another direction its angle ("30\u00b0", counted from
-    away from the viewer towards up). ``short`` gives "away" and "towards you" for a tag."""
+def mirror_turn_text(turn_deg: float) -> str:
+    """The direction a fold mirror turns the light to: "+x", "+y", "-x" or "-y" (the direction
+    the light goes after it, in the axes in front of it), or for another direction its angle
+    from +x towards +y ("30\u00b0 from +x")."""
     for angle_deg, name in TURN_DIRECTIONS:
         if abs((turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
-            if short:
-                name = name.replace("away from the viewer", "away").replace(
-                    "towards the viewer", "towards you"
-                )
             return name
-    return f"{turn_deg % 360.0:g}\u00b0"
+    return f"{turn_deg % 360.0:g}\u00b0 from +x"
 
 
 def mirror_size_text(mirror: PlacedMirror) -> str:
     """A fold mirror's size: "\u00d825.4 mm", the minor diameter of an ellipse "\u00d825.4 mm minor",
-    or a rectangle's "25.4 x 36 mm" (across the tilt by along it)."""
+    a rectangle's "25.4 x 36 mm" (across the tilt by along it), a free ellipse's "25.4 x 36 mm
+    ellipse" or a polygon's "polygon 9.2 x 12.5 mm" (its overall size)."""
     if mirror.shape == MirrorShape.RECTANGLE:
         return f"{mirror.width_mm:g} x {mirror.length_mm:g} mm"
+    if mirror.shape == MirrorShape.ELLIPSE_FREE:
+        return f"{mirror.width_mm:g} x {mirror.length_mm:g} mm ellipse"
+    if mirror.shape == MirrorShape.POLYGON:
+        spans = np.ptp(np.asarray(mirror.outline_mm or ((0.0, 0.0),), dtype=float), axis=0)
+        return f"polygon {spans[0]:.3g} x {spans[1]:.3g} mm"
     minor = " minor" if mirror.shape == MirrorShape.ELLIPSE else ""
     return f"\u00d8{mirror.diameter_mm:g} mm{minor}"
 
 
 def mirror_text(mirror: PlacedMirror) -> str:
     """A mirror's name and what the unfolded drawing leaves out, e.g.
-    "Fold mirror: 45\u00b0, turns light up" (with ", offset 2.73 mm" for a face off centre; a flat
+    "Fold mirror: 45\u00b0, turns light to +y" (with ", offset 2.73 mm" for a face off centre; a flat
     mirror at normal incidence "Flat mirror: 0\u00b0, sends light back"),
     or for a curved one "Concave mirror f 100 mm: R 200 mm, sends light back", or for an
     off-axis parabola "Off-axis parabola 90\u00b0 RFL 50.8 mm: parent f 25.4 mm, turns light
-    down"."""
+    to -y"."""
     if mirror.is_off_axis:
         turns = mirror_turn_text(mirror.turn_deg)
         way = ", collimates" if mirror.collimates else ""
         return (
             f"{mirror.name}: parent f {mirror.parent_focal_length_mm:.4g} mm{way}, "
-            f"turns light {turns}"
+            f"turns light to {turns}"
         )
     if mirror.is_curved:
         conic = f", K {mirror.conic:g}" if mirror.conic != 0.0 else ""
@@ -754,42 +772,69 @@ def mirror_text(mirror: PlacedMirror) -> str:
         return f"{mirror.name}: 0\u00b0, sends light back"
     offset = f", offset {mirror.offset_mm:.3g} mm" if mirror.offset_mm != 0.0 else ""
     turns = mirror_turn_text(mirror.turn_deg)
-    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {turns}{offset}"
+    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light to {turns}{offset}"
+
+
+def scanner_hover_text(mirror: PlacedMirror) -> str:
+    """What the side view's name tag says of a scanning mirror, e.g. "GVS002: scans in y".
+
+    The side view shows the y-z plane: a mirror turning the light to +y or -y scans in y, one
+    turning it to +x or -x scans in x. Another direction gives its angle, as
+    ``mirror_turn_text`` does. A catalogue scanner is named by its part number.
+    """
+    assert mirror.scan is not None
+    part = mirror.scan.part
+    name = part.part_number if part is not None else mirror.name
+    turn = mirror_turn_text(mirror.turn_deg)
+    if turn in ("+y", "-y"):
+        axis = "in y"
+    elif turn in ("+x", "-x"):
+        axis = "in x"
+    else:
+        axis = f"at {turn}"
+    return f"{name}: scans {axis}"
 
 
 def mirror_tag_text(mirror: PlacedMirror) -> str:
     """The short tag the side view puts by a mirror to say that the path is drawn straight past
-    it, e.g. "fold, turns up", or "mirror, light back" for a curved one ("OAP, turns up" for an
-    off-axis parabola)."""
+    it, e.g. "fold, to +y", or "mirror, light back" for a curved one ("OAP, to +y" for an
+    off-axis parabola). A scanning mirror's says how it scans (``scanner_hover_text``)."""
+    if mirror.scan is not None:
+        return scanner_hover_text(mirror)
     if mirror.is_off_axis:
-        return f"OAP, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
+        return f"OAP, to {mirror_turn_text(mirror.turn_deg)}"
     if mirror.is_curved:
         return "mirror, light back"
-    return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
+    return f"fold, to {mirror_turn_text(mirror.turn_deg)}"
 
 
-def ray_polylines(paths: RayPaths) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Each traced side-view ray as a (z, y) pair of arrays, from the start of the axis.
+def ray_polylines(paths: RayPaths, along: str = "y") -> list[tuple[np.ndarray, np.ndarray]]:
+    """Each traced side-view ray as a (z, y) pair of arrays, from the start of the axis; (z, x)
+    with ``along`` "x" (the side view from above, #449).
 
     Points after a ray is blocked are NaN; drawing code should leave gaps there.
     """
-    return [(paths.z[:, ray_index], paths.y[:, ray_index]) for ray_index in range(paths.z.shape[1])]
+    across = paths.x if along == "x" else paths.y
+    return [(paths.z[:, ray_index], across[:, ray_index]) for ray_index in range(paths.z.shape[1])]
 
 
-def ray_extensions(paths: RayPaths, end_z: float) -> list[tuple[np.ndarray, np.ndarray]]:
+def ray_extensions(
+    paths: RayPaths, end_z: float, along: str = "y"
+) -> list[tuple[np.ndarray, np.ndarray]]:
     """Where side-view rays would go beyond their last point (on the image plane) with nothing
-    there: a straight (z, y) segment per ray, on to ``end_z`` (mm).
+    there: a straight (z, y) segment per ray, on to ``end_z`` (mm); (z, x) with ``along`` "x".
 
     A ray blocked on the way, or already as far as ``end_z``, has none.
     """
     if paths.z.shape[0] < 2:
         return []
-    last_z, last_y = paths.z[-1], paths.y[-1]
+    across = paths.x if along == "x" else paths.y
+    last_z, last_y = paths.z[-1], across[-1]
     run_z = last_z - paths.z[-2]
     reaching = np.isfinite(last_z) & np.isfinite(last_y) & np.isfinite(run_z) & (run_z > 0)
     segments = []
     for ray_index in np.flatnonzero(reaching & (last_z < end_z)):
-        slope = (last_y[ray_index] - paths.y[-2, ray_index]) / run_z[ray_index]
+        slope = (last_y[ray_index] - across[-2, ray_index]) / run_z[ray_index]
         end_y = last_y[ray_index] + slope * (end_z - last_z[ray_index])
         segments.append(
             (np.array([last_z[ray_index], end_z]), np.array([last_y[ray_index], end_y]))
@@ -797,12 +842,15 @@ def ray_extensions(paths: RayPaths, end_z: float) -> list[tuple[np.ndarray, np.n
     return segments
 
 
-def spot_view_half_width_um(spots: list[SpotResult], selected_spot: SpotResult) -> float:
+def spot_view_half_width_um(
+    spots: list[SpotResult], selected_spot: SpotResult, airy_scale: float = 1.0
+) -> float:
     """Half-width (um) of the square spot plot, in which every field's spot is centred.
 
     The view reaches 20% beyond the spots and is never smaller than MIN_SPOT_HALF_WIDTH_UM.
     It also widens to show the selected field's Airy circle, unless that is far bigger than
     the spots: then the circle is cropped rather than shrinking the spots to a dot.
+    ``airy_scale`` (``beam_profile.airy_scale``) makes it the equivalent Airy circle's.
     """
     extent_um = largest_magnitude(
         *[coordinate for spot in spots for coordinate in (spot.x, spot.y)]
@@ -812,6 +860,7 @@ def spot_view_half_width_um(spots: list[SpotResult], selected_spot: SpotResult) 
     half_width = max(extent_um * 1.2, MIN_SPOT_HALF_WIDTH_UM)
     airy = airy_radius(selected_spot)
     if airy is not None:
+        airy *= airy_scale
         half_width = max(half_width, min(airy * 1000.0 * 1.2, half_width * 3.0))
     return float(half_width)
 
@@ -908,8 +957,10 @@ def collimation_text(result: CollimationResult) -> str:
     text = (
         f"{state}: {result.divergence_urad:.0f} µrad RMS "
         f"(diffraction {result.diffraction_angle_urad:.0f}), "
-        f"Ø{result.output_diameter_mm:.2f} mm"
     )
+    if result.x_section is not None and result.y_section is not None:
+        return text + ", ".join(_section_beam_texts(result, 2))
+    text += f"Ø{result.output_diameter_mm:.2f} mm"
     if np.isfinite(result.diameter_ratio):
         text += f" ({result.diameter_ratio:.2f}x)"
     if np.isfinite(result.angular_magnification):
@@ -924,12 +975,36 @@ def collimation_status_texts(result: CollimationResult) -> list[str]:
     texts = [
         f"Collimated: {result.divergence_urad:.0f} µrad (limit {result.diffraction_angle_urad:.0f})"
     ]
+    if result.x_section is not None and result.y_section is not None:
+        return texts + _section_beam_texts(result, 1)
     diameter = f"Ø{result.output_diameter_mm:.1f} mm"
     if np.isfinite(result.diameter_ratio):
         diameter += f" ({result.diameter_ratio:.2f}x)"
     texts.append(diameter)
     if np.isfinite(result.angular_magnification):
         texts.append(f"angle {result.angular_magnification:.2f}x")
+    return texts
+
+
+def _section_beam_texts(result: CollimationResult, decimals: int) -> list[str]:
+    """A cylindrical design's output beam in each section (#365): its width along x and along
+    y, each with its ratio to the input, and each's angular magnification, e.g. "x 8.0 mm
+    (2.00x), y 4.0 mm (1.00x)" and "angle x -0.50x, y 1.00x". Only for a result that has
+    both sections."""
+    assert result.x_section is not None and result.y_section is not None
+    widths = []
+    for name, section in (("x", result.x_section), ("y", result.y_section)):
+        width = f"{name} {section.output_width_mm:.{decimals}f} mm"
+        if np.isfinite(section.width_ratio):
+            width += f" ({section.width_ratio:.2f}x)"
+        widths.append(width)
+    texts = [", ".join(widths)]
+    magnifications = (
+        result.x_section.angular_magnification,
+        result.y_section.angular_magnification,
+    )
+    if all(np.isfinite(each) for each in magnifications):
+        texts.append(f"angle x {magnifications[0]:.2f}x, y {magnifications[1]:.2f}x")
     return texts
 
 
@@ -1029,15 +1104,16 @@ def back_aperture_text(result: BackApertureResult, with_name: bool = True) -> st
 
 def power_curves(result: BackApertureResult) -> list[tuple[str, np.ndarray, str, bool]]:
     """The curves of the power plot, against ``power_angles_deg``: (name, values in percent,
-    colour, dashed). With the share of the laser off the scan mirror known, that and how much
+    colour, dashed). With the share of the laser off the scanners known, that and how much
     of the laser is in the back aperture; without it, the share of the beam's light there."""
     curves = []
     from_mirror = result.mirror_share
     if from_mirror.size:
-        curves.append(("off the mirror", 100.0 * from_mirror, palette.MIRROR, True))
+        curves.append((result.mirror_name, 100.0 * from_mirror, palette.MIRROR, True))
     if result.scan_footprints:
         there = "reaching" if result.radius_mm is None else "inside"
-        inside = result.share_inside * (from_mirror if from_mirror.size else 1.0)
+        launched = result.share_of_launched
+        inside = result.share_inside * (launched if launched.size else 1.0)
         name = f"{there} the back aperture"
         curves.append((name, 100.0 * inside, palette.BACK_APERTURE, False))
     return curves
@@ -1075,8 +1151,6 @@ def beam_profile_text(state: OpticalState) -> str:
     edge = "the beam's width"
     if state.light_guide is not None:
         edge = f"the light guide's NA ({state.light_guide.numerical_aperture:g})"
-    if state.scan_mirror.enabled:
-        edge = "the laser's width" if state.scan_mirror.underfilled else "the mirror at rest"
     if filled_stop(state) is not None:
         fraction = state.stop_fill_fraction
         edge = "the stop" if fraction == 1.0 else f"{fraction:.0%} of the stop's radius"
@@ -1103,6 +1177,20 @@ def circle_outline(radius_mm: float, points: int = 120) -> tuple[np.ndarray, np.
     return radius_mm * np.cos(angle), radius_mm * np.sin(angle)
 
 
+def opening_outline(
+    radius_mm: float, rectangle_half_sides_mm: tuple[float, float] | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """The (x, y) of a clear opening's closed outline: a rectangular lens's rectangle (#365)
+    if it has one, else a circle of this radius."""
+    if rectangle_half_sides_mm is None:
+        return circle_outline(radius_mm)
+    half_width, half_height = rectangle_half_sides_mm
+    return (
+        np.array([-half_width, half_width, half_width, -half_width, -half_width]),
+        np.array([-half_height, -half_height, half_height, half_height, -half_height]),
+    )
+
+
 def unaimable_sweep_text(angles_deg: list[float]) -> str:
     """The warning for the angles of a sweep that could not fill the stop ("" if none)."""
     if not angles_deg:
@@ -1113,48 +1201,12 @@ def unaimable_sweep_text(angles_deg: list[float]) -> str:
 
 def source_caption(state: OpticalState) -> str:
     """The side view's caption for the source plane: "light guide" for one (#330), "object"
-    for another finite object, else "scan mirror" if one is on it, else "source"."""
+    for another finite object, else "source"."""
     if state.light_guide is not None:
         return "light guide"
     if state.has_finite_object:
         return "object"
-    return "scan mirror" if state.scan_mirror.enabled else "source"
-
-
-def scan_mirror_text(state: OpticalState) -> str:
-    """The scan mirror's size and scan, e.g.
-    "10 mm minor axis, 0 mm thick; 3 angles to \u00b15 deg"."""
-    mirror = state.scan_mirror
-    count = scan_angles_deg(state).size
-    angles = (
-        "1 angle"
-        if count == 1
-        else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg optical"
-    )
-    laser = f", laser {mirror.laser_diameter_mm:g} mm" if mirror.underfilled else ""
-    return (
-        f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick{laser}; "
-        f"{angles}"
-    )
-
-
-def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
-    """What the side view draws of the scan mirror: the z and y (mm) of its cross-section at
-    each of ``scan_mirror_poses``, with whether it is drawn faint."""
-    return [(*side_outline(state, angle), faint) for angle, faint in scan_mirror_poses(state)]
-
-
-def scan_mirror_poses(state: OpticalState) -> list[tuple[float, bool]]:
-    """The positions the scan mirror is drawn in, as the angle (deg) of the beam it then
-    sends out, each with whether it is drawn faint: at rest, then turned for the two outermost
-    beams, faint. Empty with no mirror."""
-    if not state.scan_mirror.enabled:
-        return []
-    poses = [(0.0, False)]
-    angles = scan_angles_deg(state)
-    if angles.size > 1:
-        poses += [(float(angle), True) for angle in (angles[0], angles[-1])]
-    return poses
+    return "source"
 
 
 def field_position_text(light: AnyField) -> str:

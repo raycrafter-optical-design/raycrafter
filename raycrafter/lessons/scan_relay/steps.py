@@ -1,6 +1,6 @@
 """The steps of the lesson on 4f scan systems (#100).
 
-A scan mirror stands on the source plane at z = 50 mm, and three 3 mm beams leave it, at 0 and
+Three 3 mm beams leave the source plane at z = 50 mm, where a scanner stands, at 0 and
 5 degrees up and down. An objective of 20 mm has a 13 mm back aperture 20 mm in front of it
 (its back focal plane). The steps first aim the scanner straight at the objective, then build a
 relay of two ideal lenses, 50 and 200 mm, between them, and last move the objective out of

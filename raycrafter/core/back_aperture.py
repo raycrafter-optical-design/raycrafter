@@ -14,10 +14,14 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import numpy as np
+
+from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -48,6 +52,34 @@ def clear_radius_mm(element: AnyElement, surface_number: int = 0) -> float | Non
     return element.surface_semi_apertures_mm()[surface_number]
 
 
+def clear_rectangle_half_sides_mm(element: AnyElement) -> tuple[float, float] | None:
+    """Half the width along x and half the height along y (mm) of a rectangular lens's
+    opening on the bench, turned with the lens (#365); None for any other element, whose
+    opening is round (``clear_radius_mm``)."""
+    if not isinstance(element, PlacedLens) or element.rectangle_mm is None:
+        return None
+    width_mm, height_mm = element.rectangle_mm
+    if is_quarter_turned(element):
+        width_mm, height_mm = height_mm, width_mm
+    return 0.5 * width_mm, 0.5 * height_mm
+
+
+def inside_opening(
+    x: np.ndarray,
+    y: np.ndarray,
+    radius_mm: float | None,
+    rectangle_half_sides_mm: tuple[float, float] | None = None,
+) -> np.ndarray:
+    """Which of the points (mm) are inside a clear opening: a rectangle of these half sides
+    if given, else a circle of this radius, else (both None, an open aperture) all of them."""
+    if rectangle_half_sides_mm is not None:
+        half_width_mm, half_height_mm = rectangle_half_sides_mm
+        return (np.abs(x) <= half_width_mm) & (np.abs(y) <= half_height_mm)
+    if radius_mm is None:
+        return np.ones(np.shape(x), dtype=bool)
+    return np.hypot(x, y) <= radius_mm
+
+
 def has_no_size(element: AnyElement) -> bool:
     """Whether this is a back aperture that only marks a plane: an open aperture."""
     return element.is_back_aperture and clear_radius_mm(element) is None
@@ -58,6 +90,8 @@ def back_aperture_problem(element: AnyElement) -> str:
     (module docstring)."""
     if isinstance(element, PlacedObstruction):
         return "An obstruction cannot be the back aperture"
+    if isinstance(element, PlacedCubeSection):
+        return "A cage cube cannot be the back aperture"
     if isinstance(element, PlacedMirror):
         return "A mirror cannot be the back aperture"
     return ""

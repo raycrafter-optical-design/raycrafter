@@ -1,4 +1,4 @@
-"""GUI tests for cylindrical and rectangular lenses (#365): the singlet dialog makes one, the
+"""GUI tests for cylindrical and rectangular lenses (#365): the singlet form makes one, the
 context bar turns a selected one, the status line gives both sections' focal lengths, and the
 MTF panel says where a curve stops short (#400)."""
 
@@ -10,7 +10,7 @@ from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import BeamField, PlacedLens
 from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.singlet_dialog import SingletDialog
+from raycrafter.gui.singlet_form import SingletForm
 from raycrafter.gui.status_readouts import StatusReadouts
 
 WAVELENGTH_NM = 587.6
@@ -31,17 +31,17 @@ def cylinder_model() -> OpticalModel:
     return model
 
 
-def test_the_dialog_makes_a_rectangular_cylinder(application):
-    dialog = SingletDialog(None, WAVELENGTH_NM, lambda spec, name: None)
-    assert dialog.width_box.text() == "Round" and not dialog.spec().cylinder
-    dialog.focal_length_box.setValue(50.0)
-    dialog.diameter_box.setValue(20.0)
-    dialog.width_box.setValue(30.0)
-    dialog.cylinder_box.setChecked(True)
-    spec = dialog.spec()
+def test_the_form_makes_a_rectangular_cylinder(application):
+    form = SingletForm(WAVELENGTH_NM, lambda spec, name: None)
+    assert form.width_box.text() == "Round" and not form.spec().cylinder
+    form.focal_length_box.setValue(50.0)
+    form.diameter_box.setValue(20.0)
+    form.width_box.setValue(30.0)
+    form.cylinder_box.setChecked(True)
+    spec = form.spec()
     assert spec.cylinder and spec.width_mm == 30.0
-    assert dialog.name_box.placeholderText().endswith("30x20 best form cylinder")
-    assert "no power in x" in dialog.result_label.text()
+    assert form.name_box.placeholderText().endswith("30x20 best form cylinder")
+    assert "no power in x" in form.result_label.text()
 
 
 def test_the_status_line_gives_both_sections(application):
@@ -116,3 +116,106 @@ def test_the_mtf_panel_says_in_its_legend_which_curve_stops(application):
     panel.show_result(model.compute_mtf(), "0 deg")
     assert legend.getLabel(panel.tangential_curve).text == "tangential (stops short)"
     assert legend.getLabel(panel.sagittal_curve).text == "sagittal"
+
+
+# ------------------------------------------------------------ the bench seen from above (#449)
+
+
+def test_the_bench_turns_to_its_x_z_section_and_back(application):
+    import numpy as np
+
+    from raycrafter.core.plot_geometry import ray_polylines
+    from raycrafter.core.section_view import X_SECTION, Y_SECTION
+
+    model = cylinder_model()  # 30 mm wide along x, 20 mm high along y, power in y
+    window = MainWindow(model)
+    window.show()
+    application.processEvents()
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    view = window.side_view
+    switch = view.section_switch
+    assert switch.button.isEnabled() and switch.button.text() == "y/z"
+    assert view.drawn_half_height_mm(0) == 10.0  # half its height
+    pills = [widget.geometry() for widget in (view, window.field_editor)]
+
+    switch.button.click()
+    application.processEvents()
+
+    assert view.section == X_SECTION and switch.button.text() == "x/z"
+    assert view.drawn_half_height_mm(0) == 15.0  # half its width
+    fast = window.drawn_traces[0]
+    rays = ray_polylines(fast.paths[0], "x")
+    across = np.concatenate([x for _, x in rays])
+    assert np.nanmax(np.abs(across)) > 1.0  # a fan along x, spread across the beam
+    # the cylinder has no power in x: the fan runs straight on, as wide as it came in
+    last = np.array([x[np.isfinite(x)][-1] for _, x in rays])
+    first = np.array([x[np.isfinite(x)][0] for _, x in rays])
+    assert np.allclose(last, first, atol=1e-9)
+    assert [widget.geometry() for widget in (view, window.field_editor)] == pills
+
+    switch.button.click()
+    assert view.section == Y_SECTION and switch.button.text() == "y/z"
+    window.close()
+
+
+def test_the_x_z_section_is_not_drawn_with_a_mirror(application):
+    from raycrafter.core.section_view import Y_SECTION
+
+    model = cylinder_model()
+    window = MainWindow(model)
+    window.show()
+    application.processEvents()
+    window.recompute_and_redraw()
+    window.side_view.section_switch.button.click()
+    model.add_mirror()
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+
+    switch = window.side_view.section_switch
+    assert window.side_view.section == Y_SECTION
+    assert not switch.button.isEnabled() and switch.button.toolTip() == "Not with mirrors"
+    window.close()
+
+
+# ------------------------------------------------------------ the light sheet (#439)
+
+
+def test_the_psf_tab_shows_the_light_sheet_at_a_line_focus(application):
+    from tests.act508 import act508_model
+
+    window = MainWindow(cylinder_model())
+    window.show()
+    application.processEvents()
+    panel = window.psf_panel
+    panel.refresh(window.model)
+    # Worked out on a thread of its own: the title says so until it is drawn.
+    assert panel.pictures.currentWidget() is panel.light_sheet_plot
+    assert not panel.heading_controls.isEnabled()
+    assert "Working out" in panel.light_sheet_plot.getPlotItem().titleLabel.text
+    panel.wait_for_light_sheet()
+    assert "thick (FWHM)" in panel.light_sheet_plot.getPlotItem().titleLabel.text
+    window.close()
+
+    window = MainWindow(act508_model())  # round lenses: the PSF
+    window.show()
+    application.processEvents()
+    window.psf_panel.refresh(window.model)
+    assert window.psf_panel.pictures.currentWidget() is window.psf_panel.plot_widget
+    assert window.psf_panel.heading_controls.isEnabled()
+    window.close()
+
+
+def test_a_light_sheet_still_being_worked_out_is_stopped_by_a_change_or_closing(application):
+    window = MainWindow(cylinder_model())
+    window.show()
+    application.processEvents()
+    panel = window.psf_panel
+    panel.refresh(window.model)
+    first = panel._worker
+    panel.refresh(window.model)  # a change before it is done: the first is stopped
+    assert first.isFinished() and panel._worker is not first
+    application.processEvents()  # the first's late "finished" draws nothing
+    assert "Working out" in panel.light_sheet_plot.getPlotItem().titleLabel.text
+    window.close()  # stops the second, so no thread outlives the window
+    assert panel._worker is None

@@ -1,6 +1,6 @@
 """Where scanned beams cross behind the lenses, and how far the beam's centre moves.
 
-Beams that tilt about the source plane (a scan mirror) and leave collimated cross the axis
+Beams that tilt about the source plane and leave collimated cross the axis
 somewhere behind the lenses: the pupil, where an objective's back aperture would go. Two things
 decide how still the beam is there:
 
@@ -11,7 +11,7 @@ decide how still the beam is there:
   of the pupil), so no plane has every beam perfectly still.
 
 The selected field is swung from 0 to the largest angle of the design's fields. With scanning
-mirrors part way along the path (#375) the first scanner is turned instead
+mirrors part way along the path (#375) the fast scanner is turned instead
 (``fields.swung_to_angle``): the beams swing about it, so it takes the source plane's part
 below, and the centre is measured along the plane it scans in (``scanners.sweep_direction``). The centre of
 each beam (the centroid of its rays that get through) is a straight line behind the last lens,
@@ -36,7 +36,7 @@ from raycrafter.core.fields import chief_ray_angle_deg, has_one_beam_angle, swun
 from raycrafter.core.focal_links import ON_FOCUS_MM, on_focus_tolerance_mm
 from raycrafter.core.focusing import FURTHEST_IMAGE_MM
 from raycrafter.core.image_surface import on_vertex_plane
-from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit
+from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit, one_section
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -256,7 +256,8 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
     """How far the planes of a two-lens (or two-assembly) design are from a 4f relay's, and F'
     of the second; nothing for any other design."""
     units = dict.fromkeys(lens_unit(state, index) for index in range(len(state.elements)))
-    planes = [focal_planes(state, unit) for unit in units if unit]
+    # In one section (#404): a relay of cylinders is judged by its y-z section's focal points
+    planes = [one_section(focal_planes(state, unit)) for unit in units if unit]
     if len(planes) != 2 or not all(planes):
         return (), None
     (first_front, first_rear), (second_front, second_rear) = planes
@@ -274,10 +275,10 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
 
 
 def _pivot(state: OpticalState) -> tuple[str, float]:
-    """What the beams swing about, and its z (mm): the first scanning mirror part way along the
+    """What the beams swing about, and its z (mm): the fast scanning mirror part way along the
     path (#375), the aperture stop while the fields fill it, or the source plane."""
     if scanners.is_scanned(state, state.selected_field):
-        mirror = scanners.scanning_mirrors(state)[0]
+        mirror = scanners.fast_mirror(state)
         return mirror.name, mirror.z
     stop = filled_stop(state)
     if stop is not None:

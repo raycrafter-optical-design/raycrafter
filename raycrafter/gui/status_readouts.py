@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import QLabel, QPushButton
 
 from raycrafter import palette
-from raycrafter.core.analysis import FastTrace, airy_radius
+from raycrafter.core.analysis import FastTrace, airy_ring
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
@@ -29,6 +30,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     stop_warnings,
 )
+from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
@@ -46,7 +48,7 @@ def _parts(text: str) -> tuple[str, str]:
         if text.startswith(label + " "):
             return label, text[len(label) + 1 :]
     label, _, value = text.partition("=")
-    return ("Image z" if label == "image z" else label), value
+    return label, value
 
 
 def readout_width(item: str, metrics: QFontMetrics, values: QFontMetrics) -> int:
@@ -110,7 +112,7 @@ def paint_readouts(widget: QLabel | QPushButton) -> None:
         x += width
         if value:
             painter.setFont(bold)
-            painter.setPen(QColor(palette.ACCENT_DARK))
+            painter.setPen(QColor(palette.WARM_CHARCOAL))
             painter.drawText(x + 6, baseline, value)
             x += value_width
 
@@ -124,7 +126,7 @@ COLLIMATED_TOOLTIP = (
 
 
 class StatusReadouts(QLabel):
-    """One line of readouts: the image plane, then those of the image there or, while the
+    """One line of readouts: those of the image at the image plane or, while the
     output is collimated and they mean little, of the output; then any stop warnings.
 
     Some readouts take extra traces. During a drag their last values stay on show. The
@@ -154,7 +156,10 @@ class StatusReadouts(QLabel):
         self._stop_clipped_by: int | None = None
         self._black_box_warnings: list[str] = []
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
+        self._scanner_warnings: list[str] = []  # two fast scanners (#451)
         self._measured = False  # whether the f-number and output have been computed
+        # Afocal but for a little (#130, #459): its focal lengths are shown as infinite
+        self._nearly_afocal = False
         # With a cylindrical lens (#365): both sections' first-order properties, once settled
         self._sections: SectionSummaries | None = None
         self._fast_trace: FastTrace | None = None  # as last shown
@@ -186,6 +191,7 @@ class StatusReadouts(QLabel):
             self._stop_clipped_by = model.stop_clipped_by()
             self._black_box_warnings = black_box_warnings(model.state)
             self._immersion_warnings = immersion_warnings(model.state)
+            self._scanner_warnings = scanner_warnings(model.state)
         elif not fast_trace.stop_values:
             self._stop_clipped_by = None
         self._fast_trace = fast_trace
@@ -208,7 +214,8 @@ class StatusReadouts(QLabel):
         self._output = model.compute_collimation()
         self._f_number = None
         self._sections = model.compute_section_summaries()
-        if not self._output.is_collimated:
+        self._nearly_afocal = not self._output.is_collimated and model.is_nearly_afocal()
+        if not self._output.is_collimated and not self._nearly_afocal:
             sections = self._sections
             if sections is None:
                 f_number = model.compute_f_number()
@@ -228,13 +235,13 @@ class StatusReadouts(QLabel):
         output = self._output
         collimated = output is not None and output.is_collimated
 
-        readouts = [f"image z={state.image_z:.1f} mm"]
+        readouts: list[str] = []  # not the image plane's z: the ruler's zero is arbitrary (#454)
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
         else:
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
-        readouts += self._black_box_warnings + self._immersion_warnings
+        readouts += self._black_box_warnings + self._immersion_warnings + self._scanner_warnings
         self.setText(READOUT_SEPARATOR.join(readouts))
         if collimated:
             self.setToolTip(COLLIMATED_TOOLTIP)
@@ -260,6 +267,9 @@ class StatusReadouts(QLabel):
             readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
 
         summary = fast_trace.summary
+        if summary is not None and self._nearly_afocal:
+            infinite = float("inf")
+            summary = replace(summary, effective_focal_length=infinite, back_focal_length=infinite)
         sections = self._sections
         if summary is not None and has_cylinders(state):
             # Two sections (#365): y live, as the side view; x as last settled.
@@ -291,9 +301,10 @@ class StatusReadouts(QLabel):
             readouts.append(image_point_text(image_x, image_y) + at_ep)
         if self._f_number is not None:
             readouts.append(self._f_number)
-        airy = None if guide else airy_radius(spot_trace.spot)  # a core is not a point
+        airy = None if guide else airy_ring(state, spot_trace.spot)  # a core is not a point
         if airy is not None:
-            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} µm{at_ep}")
+            # A cylinder's ring is an ellipse: both half widths (#477)
+            readouts.append(f"{airy_name(airy_note(state))}={airy.text_um()}{at_ep}")
         return readouts
 
     def _core_rms_text(self, spot_trace: FastTrace, fields: list[AnyField]) -> str:

@@ -91,6 +91,8 @@ exclude = ["tests*"]
 [tool.setuptools.package-data]
 # The lens catalogues (gzipped JSON) ship inside the package.
 "raycrafter.lenscatalog" = ["data/*.json.gz"]
+# The optomechanical parts (cage cubes, #450), made from vendor STEP files (gzipped JSON).
+"raycrafter.optomech" = ["data/*.json.gz"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/*.png", "assets/three/*"]
 # Dispersion data of immersion oils that Optiland does not have (#186), and the glasses of

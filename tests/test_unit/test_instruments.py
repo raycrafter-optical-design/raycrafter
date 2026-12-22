@@ -398,8 +398,10 @@ UNGUARDED_METHODS = {
             "air_gaps", "assembly_indices", "assembly_name", "block_indices", "build_scene",
             "can_reimport_original_zmx", "current_design", "design_is_edited",
             "designs_as_shown", "evaluated_state", "evaluation_z", "free_front_z",
-            "has_unsaved_changes", "highest_source_z", "in_plossl_pair", "lens_focal_length_mm",
-            "optimise_gap", "reason_no_plossl", "source_gap", "source_image_z",
+            "has_unsaved_changes", "highest_source_z", "in_plossl_pair", "is_nearly_afocal",
+            "lens_focal_length_mm",
+            "optimise_gap", "part_from_file", "prepare_light_sheet", "reason_no_plossl", "source_gap",
+            "source_image_z",
             "stop_clipped_by", "trace_at_evaluation_plane", "trace_fast",
             "unavailable_analyses", "user_part", "user_parts", "user_parts_and_problems",
             "export_scattered_rays",
@@ -409,17 +411,19 @@ UNGUARDED_METHODS = {
     ),
     # It makes an element that is not yet on the bench.
     **dict.fromkeys(
-        ["make_aperture", "make_lens", "make_mirror", "make_objective", "make_obstruction",
-         "make_paraxial_lens", "make_window"],
+        ["make_aperture", "make_catalogue_part", "make_lens", "make_mirror", "make_objective",
+         "make_obstruction", "make_paraxial_lens", "make_window"],
         "not on the bench",
     ),
     # It changes the fields, light, planes, detector, phantom or tolerances: no element.
     **dict.fromkeys(
         [
             "add_field", "remove_fields", "select_field", "set_all_fields", "set_field_value",
+            "set_fields_value",
             "set_field_wavelengths", "set_field_colour", "set_colour_rule", "set_rays_per_field",
             "set_finite_object", "set_beam_profile", "set_gaussian_fill_factor",
-            "set_scan_mirror", "set_scan_pattern", "set_light_guide", "clear_light_guide",
+            "set_scan_pattern", "set_fast_scanner", "set_light_guide", "clear_light_guide",
+            "switch_light_to_beams",
             "set_fields_fill_stop", "set_stop_fill_fraction", "set_detector", "place_detector",
             "remove_detector", "set_image_radius", "set_image_semi_aperture",
             "set_evaluation_plane", "separate_evaluation_plane", "couple_evaluation_plane",
@@ -444,13 +448,16 @@ UNGUARDED_METHODS = {
             "clear_undo_history", "add_named_design", "update_named_design",
             "edit_named_design", "remove_named_design", "delete_named_design",
             "choose_named_design", "keep_bench_in_design", "save_user_part",
-            "rename_user_part", "delete_user_part", "make_singlet_part",
+            "rename_user_part", "delete_user_part", "make_singlet_part", "make_mirror_part",
         ],
         "whole design or none",
     ),
     # The instrument framework itself: these are the edits that may change its elements.
+    # ``delete_element`` removes a cage cube whole, by ``remove_instrument``, and anything else
+    # by the guarded ``_delete_one_element``.
     **dict.fromkeys(
-        ["add_instrument", "set_instrument_inputs", "detach_instrument", "remove_instrument"],
+        ["add_instrument", "set_instrument_inputs", "detach_instrument", "remove_instrument",
+         "delete_element"],
         "instruments",
     ),
 }  # fmt: skip

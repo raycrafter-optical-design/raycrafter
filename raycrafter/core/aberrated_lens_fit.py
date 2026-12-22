@@ -45,7 +45,7 @@ def fit_beams_to_lens(state: OpticalState, element_index: int) -> bool:
     Returns
     -------
     bool
-        False, and nothing changed, while the scan mirror or a light guide is on: it sets the
+        False, and nothing changed, while a light guide is on: it sets the
         light, so the fields cannot be made to fill the lens (``stop.fill_refusal``).
 
     Raises

@@ -128,7 +128,7 @@ class SideEvaluationPlane:
         if z_mm is not None and z_mm <= self.view.model.state.image_z:
             z_mm = None  # not behind the image plane: nothing to run on
         for paths, colour, curve in zip(field_paths, colours, self.ghost_curves):
-            segments = [] if z_mm is None else ray_extensions(paths, z_mm)
+            segments = [] if z_mm is None else ray_extensions(paths, z_mm, self.view.section)
             if not segments:
                 curve.setData([], [])
                 continue
@@ -211,6 +211,7 @@ class EvaluationPlaneBar(QWidget):
         super().__init__()
         layout = page_row(self)
         self.separate_box = QCheckBox("Evaluation plane")
+        self.separate_box.setMinimumHeight(BOX_HEIGHT_PX)  # match the adjacent controls' hit area
         self.separate_box.setToolTip(SEPARATE_TIP)
         layout.addWidget(self.separate_box)
         self.z_box = number_box(Z_BOX_WIDTH_PX, Z_LIMITS_MM, 1, " mm")

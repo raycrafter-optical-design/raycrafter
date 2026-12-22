@@ -84,6 +84,9 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core.aim_memory import (
+    ChiefMemory,
+)
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
     ray_weights,
@@ -98,6 +101,8 @@ from raycrafter.core.cylinder_wavefront import (
     narrowest_ratio,
 )
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.field_sweep import why_no_sweep
+from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
@@ -118,7 +123,6 @@ from raycrafter.core.pupil_fit import (
 )
 from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.ray_launch import (
-    ChiefMemory,
     join_rays,
     launch_fields_reporting,
     trace_rays,
@@ -270,6 +274,10 @@ class PupilWave:
     # resampled pupil falls to nothing across a cell at a body's edge, not at a step (#395).
     # None: no such ray.
     shaded: PupilWave | None = None
+    # For the MTF of a pupil no rim cuts: the same field traced on the pupil's edge
+    # (``mtf.with_pupil_edge``), so that the MTF's resampled pupil reaches the edge and does not
+    # stop at the grid's outer rays (#480). None: not traced.
+    edge: PupilWave | None = None
     # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
     # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
     # grid, for an RMS wavefront that does not depend on the grid's staircase (#271).
@@ -297,6 +305,9 @@ class PupilWave:
     plane_phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))
     across_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     unavailable_reason: str = ""
+    # The design's axial light leaves collimated, though aberration makes this field's rays
+    # diverge by more than the limit (``_mark_collimated_off_axis``).
+    axis_collimated: bool = False
 
     @property
     def wavelength_mm(self) -> float:
@@ -310,8 +321,9 @@ class PupilWave:
 
     @property
     def is_collimated(self) -> bool:
-        """True if the rays leave the lenses collimated."""
-        return self.divergence_urad < COLLIMATED_DIVERGENCE_URAD
+        """True if the rays leave the lenses collimated, or are an aberrated off-axis field of
+        a design whose axial light does."""
+        return self.axis_collimated or self.divergence_urad < COLLIMATED_DIVERGENCE_URAD
 
     def against_plane_wave(self) -> PupilWave:
         """This wavefront compared with a plane wave: as a perfect lens on the plane would
@@ -327,6 +339,7 @@ class PupilWave:
             image_index=1.0,  # the perfect lens focuses in air
             tilt_in_pupil=True,
             rim=None if self.rim is None else self.rim.against_plane_wave(),
+            edge=None if self.edge is None else self.edge.against_plane_wave(),
             quadrature=None if self.quadrature is None else self.quadrature.against_plane_wave(),
         )
 
@@ -725,6 +738,7 @@ def trace_wavefronts(
             fitted.fraction_through = wave.fraction_through
         fitted.some_rays_cut, fitted.rays_stopped = True, wave.rays_stopped
         waves[number] = fitted
+    _mark_collimated_off_axis(state, optic, lights, waves, pupil_mm)
     if edge_rays:
         waves = [with_edge_rays(state, light, wave) for light, wave in zip(lights, waves)]
     if quadrature:
@@ -732,13 +746,51 @@ def trace_wavefronts(
     return waves
 
 
+def _mark_collimated_off_axis(
+    state: OpticalState,
+    optic: Optic,
+    lights: list[AnyField],
+    waves: list[PupilWave],
+    pupil_mm: float,
+) -> None:
+    """Sets ``axis_collimated`` on the waves that make no image and are not collimated by
+    their own divergence, where the same light on the axis is. Whether the output is collimated
+    is the design's, not each field's: an off-axis field's aberrations spread its rays by more
+    than the limit, and against a sphere its wavefront error was that of a huge defocus (427
+    waves against Zemax's 11 for a collimating off-axis parabola, #406). The RMS against field
+    angle already decides on the axis (``wavefront_results``)."""
+    doubtful = [
+        number
+        for number, wave in enumerate(waves)
+        if not wave.unavailable_reason and not wave.has_image and not wave.is_collimated
+    ]
+    if not doubtful or has_cylinders(state) or why_no_sweep(state):
+        return
+    on_axis = [
+        replace(
+            swung_to_angle(state, lights[number], 0.0), wavelength_nm=lights[number].wavelength_nm
+        )
+        for number in doubtful
+    ]
+    grid_x, grid_y, row, column = pupil_grid(SWEEP_PUPIL_SAMPLES)
+    traced = _trace_lights(state, optic, on_axis, grid_x, grid_y, row, column, pupil_mm)
+    for number, axial in zip(doubtful, traced):
+        if not axial.unavailable_reason and not axial.has_image and axial.is_collimated:
+            waves[number].axis_collimated = True
+
+
 def trace_pupil_points(
-    state: OpticalState, lights: list[AnyField], pupil_x: np.ndarray, pupil_y: np.ndarray
+    state: OpticalState,
+    lights: list[AnyField],
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    chiefs: list[ChiefRay | None] | None = None,
 ) -> list[PupilWave]:
     """The pupil waves of fields traced through only the given points of the unit pupil
     (as ``trace_wavefronts``, but with no grid and no fitting to the light that gets
     through): for fans of rays across the pupil. Each ray's ``row`` and ``column`` are its
-    number in ``pupil_x``."""
+    number in ``pupil_x``. Given ``chiefs`` (``PupilWave.chief``, one for each field), the
+    phases share those waves' reference."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.focusing_elements:
         return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
@@ -752,6 +804,7 @@ def trace_pupil_points(
         numbers,
         numbers,
         _exit_pupil_to_image_mm(state),
+        chiefs=chiefs,
     )
 
 
@@ -975,7 +1028,7 @@ def _trace_lights(
         )
         # Lengths at the start and behind the last surface are in the media there (#188).
         index = image_index(state, light.wavelength_nm)
-        at_start = medium_index(source_medium, light.wavelength_nm) * _path_at_start(
+        at_start = medium_index(source_medium, light.wavelength_nm) * path_at_start(
             light, start[own], heading[own]
         )
         chief_cosine = (
@@ -1185,7 +1238,7 @@ def _rms_spread(points: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.sum((points - points.mean(axis=0)) ** 2, axis=1))))
 
 
-def _path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
+def path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
     """Each ray's optical path (mm) where it is launched, which puts the rays of a field on
     one wavefront; only differences matter."""
     if not isinstance(light, BeamField):  # they leave one point

@@ -254,10 +254,58 @@ def test_fewer_wavelengths_drop_fields_and_bad_ones_change_nothing():
     assert _angle_and_wavelength(model) == [(0.0, 600.0)]
 
 
-def test_wavelengths_under_a_scan_mirror_are_made_for_every_scan_angle():
+def test_several_fields_take_one_value_all_or_none(monkeypatch):
+    """#454: the value typed in the table for several selected rows goes to all of them, or,
+    if one refuses it, to none."""
+    from raycrafter.core import fields
+
     model = act508_model()
-    model.set_scan_mirror(True, angle_count=3)
-    model.set_field_wavelengths([486.0, 656.0])
-    angles = sorted({light.angle_deg for light in model.state.fields})
-    assert len(model.state.fields) == 6 and len(angles) == 3
-    assert {light.wavelength_nm for light in model.state.fields} == {486.0, 656.0}
+    for _ in range(2):
+        model.add_field()
+    model.set_fields_value([0, 2], "angle_deg", 2.5)
+    assert [light.angle_deg for light in model.state.fields] == [2.5, 0, 2.5]
+
+    original = fields.set_field_value
+
+    def refuse_the_last(state, index, attribute, value):
+        if index == 2:
+            raise ValueError("refused")
+        original(state, index, attribute, value)
+
+    monkeypatch.setattr(fields, "set_field_value", refuse_the_last)
+    with pytest.raises(ValueError):
+        model.set_fields_value([0, 1, 2], "angle_deg", 4.0)
+    assert [light.angle_deg for light in model.state.fields] == [2.5, 0, 2.5]
+
+
+@pytest.mark.parametrize("locked_beam", [True, False])
+def test_switching_to_object_points_and_back_puts_the_source_plane_back(locked_beam):
+    """#454: switching to object points moves the source plane; switching back returns it."""
+    model = act508_model()
+    model.state.source_gap_locked = locked_beam
+    model.set_field_value(0, "angle_deg", 5.0)
+    model.set_field_value(0, "offset_mm", 2.0)
+    before = (model.state.source_z, model.state.source_gap_locked)
+
+    model.set_finite_object(True)
+    assert model.state.source_z != before[0]
+    model.set_finite_object(False)
+
+    assert (model.state.source_z, model.state.source_gap_locked) == before
+    assert model.state.fields[0].offset_mm == 2.0
+    assert model.state.fields[0].angle_deg == pytest.approx(5.0)
+
+
+def test_set_aside_values_stay_with_their_own_field():
+    """#454: removing or adding a field between two switches must not hand on its width."""
+    model = act508_model()
+    model.set_field_value(0, "diameter_mm", 5.0)
+    model.add_field()
+    model.set_field_value(1, "diameter_mm", 20.0)
+
+    model.set_finite_object(True)
+    model.remove_fields([0])
+    model.add_field()
+    model.set_finite_object(False)
+
+    assert [light.diameter_mm for light in model.state.fields] == [20.0, 20.0]

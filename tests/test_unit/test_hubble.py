@@ -17,6 +17,7 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core import hubble, instruments
 from raycrafter.core.encircled_energy import compute_encircled_energy
+from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.hubble_design import (
     CORRECTED,
     ORIGINAL,
@@ -25,7 +26,7 @@ from raycrafter.core.hubble_design import (
     wavelengths_of_error,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.state import PlacedMirror, PlacedObstruction
+from raycrafter.core.state import PlacedAperture, PlacedMirror, PlacedObstruction
 
 HUBBLE = hubble.KIND.name
 ARCSEC_PER_RAD = 206264.806
@@ -78,7 +79,12 @@ def test_the_focus_is_about_1500_mm_behind_the_primary():
 def test_the_elements_are_an_obstruction_the_stop_and_the_secondary():
     model = OpticalModel(empty=True)
     model.add_instrument(HUBBLE, {})
-    shadow, primary, secondary = model.state.elements
+    shadow, hole, primary, secondary, back = model.state.elements
+    # ESA: a two-foot (0.6 m) hole, inside the secondary baffle's shadow.
+    assert isinstance(hole, PlacedObstruction) and isinstance(back, PlacedAperture)
+    assert hole.diameter_mm == back.diameter_mm == 600.0 < shadow.diameter_mm
+    assert hole_radius_mm(model.state, primary) == 300.0
+    assert back.z == pytest.approx(primary.z + 2 * 4906.888)
     assert isinstance(shadow, PlacedObstruction) and shadow.vane_count == 0
     # Lallo, Table 1: 33 % obscuration by diameter.
     assert shadow.diameter_mm / APERTURE_MM == pytest.approx(0.33)
@@ -97,10 +103,10 @@ def test_the_elements_are_an_obstruction_the_stop_and_the_secondary():
 def test_the_corrected_primary_has_the_intended_conic():
     model = OpticalModel(empty=True)
     model.add_instrument(HUBBLE, {"mirror": CORRECTED})
-    assert model.state.elements[1].conic == pytest.approx(-1.0022985)  # Table E-1
+    assert model.state.elements[2].conic == pytest.approx(-1.0022985)  # Table E-1
     # Only the primary's figure differs: the secondary and the spacing are the same.
-    assert model.state.elements[2].conic == pytest.approx(-1.496)
-    assert model.state.elements[2].z - model.state.elements[1].z == pytest.approx(4906.888)
+    assert model.state.elements[3].conic == pytest.approx(-1.496)
+    assert model.state.elements[3].z - model.state.elements[2].z == pytest.approx(4906.888)
 
 
 # ------------------------------------------------------------------ the flaw
@@ -158,9 +164,9 @@ def test_a_25_mm_plossl_gives_about_2300_times():
 def test_a_rebuild_follows_the_mirror_input():
     model = OpticalModel(empty=True)
     model.add_instrument(HUBBLE, {})
-    assert model.state.elements[1].conic == pytest.approx(-1.013236)
+    assert model.state.elements[2].conic == pytest.approx(-1.013236)
     model.set_instrument_inputs(0, {"mirror": CORRECTED})
-    assert model.state.elements[1].conic == pytest.approx(-1.0022985)
+    assert model.state.elements[2].conic == pytest.approx(-1.0022985)
 
 
 def test_a_mirror_that_is_neither_is_refused():
@@ -180,11 +186,11 @@ def test_the_telescope_has_a_real_focus_far_behind_its_last_mirror(mirror):
 
     telescope = bench(mirror)
     state = telescope._tools.model.state
-    last_z = state.last_back_z_ignoring_mirrors()
+    secondary_z = state.elements[3].z
     focus_z = focusing.real_focus_z(state, trace_spot(state))
 
     assert focus_z is not None
-    assert focus_z - last_z > focusing.FURTHEST_FOCUS_MM
+    assert focus_z - secondary_z > focusing.FURTHEST_FOCUS_MM
     assert focus_z == pytest.approx(state.image_z, abs=5.0)
     assert telescope.rays_through_focus().unavailable_reason == ""
     assert not telescope.through_focus().unavailable_reason

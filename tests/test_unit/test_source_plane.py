@@ -8,9 +8,11 @@ import pytest
 
 from raycrafter.core import analysis
 from raycrafter.core import mtf as mtf_module
+from raycrafter.core.field_launch import (
+    beam_at_first_lens,
+)
 from raycrafter.core.model import FIRST_ELEMENT_MIN_Z, OpticalModel
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import beam_at_first_lens
 from tests.act508 import act508_bench
 
 

@@ -15,6 +15,9 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis, focusing
 from raycrafter.core import mtf as mtf_module
 from raycrafter.core.examples import basic_microscope
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.fields import (
     DEFAULT_OBJECT_DISTANCE_MM,
     chief_ray_angle_deg,
@@ -30,7 +33,9 @@ from raycrafter.core.project_file import (
     project_to_dict,
     save_project,
 )
-from raycrafter.core.ray_launch import launch_rays, pupil_points
+from raycrafter.core.ray_launch import (
+    launch_rays,
+)
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,

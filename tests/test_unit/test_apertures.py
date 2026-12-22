@@ -9,9 +9,11 @@ import pytest
 from raycrafter.core import OpticalModel
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.examples import basic_microscope
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project
-from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
 from raycrafter.core.zmx_import import load_zmx
 from tests.act508 import act508_model

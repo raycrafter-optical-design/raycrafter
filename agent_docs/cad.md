@@ -13,8 +13,12 @@ Tests: unit `test_step_export` (curved mirrors: volume from the face formula, re
   No OCP import. OM wrapper: `save_step`.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z; spheres
   and flats exact, conics and aspheres a spline through `ASPHERE_PROFILE_POINTS`; validity
-  checked), `rods` (rays), `plate` (fold mirror), `mirror_solid` (a centred curved mirror, via
-  `glass_solid`), `off_axis_mirror_solid` (parent solid cut by a cylinder, #385), `write_assembly` (XDE document: names, colours, see-through).
+  checked), `rods` (rays), `plate` (fold mirror), `polygon_plate` (a polygon face, #451), `mirror_solid` (a centred curved mirror, via
+  `glass_solid`), `off_axis_mirror_solid` (parent solid cut by a cylinder, #385),
+  `shaped_glass_solid` (a cylindrical or rectangular lens's element, #475: the region behind
+  the front face and in front of the back face, each its exact profile revolved about z, or for a
+  cylinder face drawn across y and pushed along x, cut to the outline box or round cylinder),
+  `write_assembly` (XDE document: names, colours, see-through).
 - Glass pieces of a lens: `glass_elements` in `c.prescription`, shared with `c.scene`.
 
 ## Dependency
@@ -23,8 +27,8 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 
 ## Rules and pitfalls
 - Nothing but `c.step_kernel` imports OCP, and only `c.step_export` loads it, on
-  first use. A
-  base install must start and run without it.
+  first use. Outside the package, `scripts/make_optomech.py` imports it too: it reads
+  vendor STEP files offline (optomech.md). A base install must start and run without it.
 - OpenCascade prints to stdout unless its printers are silenced (`write_assembly` does): stdout
   is the MCP server's channel.
 - OCP names: static methods have an _s suffix; its collections count from 1.
@@ -33,7 +37,10 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
   placed by `Part.origin_mm` + `Part.rotation`: OCC refuses a reflection, and a left-handed leg
   is one, so a lens gets the proper rotation with the same z axis (`_lens_placement`; a tilted plate,
   #425: `_tilted_placement`, turned about its centre by `plate_tilt.own_turn`: y turned
-  over; a lens is symmetric about its axis). Mirrors are named solid plates built directly in
+  over; a lens is symmetric about its axis). A cylindrical or rectangular lens (#475) is made in
+  its own axes and turned by `rotation_deg` in its placement, between the two turns of y over
+  (`_own_turn_about_axis`), so that it stands as `c.scene` draws it (test: the 3D mesh lies on
+  the solid, turned 30 deg after one and two folds). Mirrors are named solid plates built directly in
   space (`plate`, `MIRROR_THICKNESS_MM` of `c.scene`, behind the face, centred `offset_mm` back along the
   tilt for an offset face), named by `mirror.name`.
   A curved mirror (#385) is a solid with its real face, as `c.scene` draws it (back
@@ -45,10 +52,12 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
   Rays use `rays_in_space`: they bend on the faces.
 - Rays: from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`), written as
   solid cylinders (`rods`, `RAY_DIAMETER_MM`): online viewers drew nothing for bare STEP lines.
-- No mounts or other mechanics: they are designed downstream, in CAD (see the log).
+- No mounts or other mechanics: they are designed downstream, in CAD (see the log). Exception:
+  the cage cubes of #450, read offline from vendor STEP files.
 - Not exported: paraxial lenses, apertures (a design's stop too), detector (`left_out`). Not modelled:
   catalogue flats and chamfers; the clear diameter is used even where the ZMX data gives a larger
-  mechanical one. Faces with their own clear diameters end flat at the wider one (#146).
+  mechanical one. Faces with their own clear diameters end flat at the wider one (#146); a
+  shaped lens's faces run to its outline, as in `c.scene`.
 - Exported solids are checked in tests by reading the file back (volume, z limits, names).
   Measure volumes with adaptive integration: OCP's default is 0.03% out on a spline surface.
 

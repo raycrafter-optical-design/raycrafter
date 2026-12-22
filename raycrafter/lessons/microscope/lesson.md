@@ -115,5 +115,5 @@ whole field, contains many lenses.
 
 **In RayCrafter**
 
-- Close the stop, pressing **Autofocus** after each change, until the achromats' spot on the
+- Close the stop, pressing the focus button (**Spot**) after each change, until the achromats' spot on the
   axis is no larger than the Airy disk. What NA have you got to?

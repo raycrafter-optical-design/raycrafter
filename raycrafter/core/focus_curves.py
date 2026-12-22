@@ -18,9 +18,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import availability, focusing, scanners
-from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
+from raycrafter.core.analysis import FastTrace, rms_through_focus, single_airy_radius
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinders import cylinder_reason
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
@@ -29,7 +32,6 @@ from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
     trace_reference_rays,
-    transmitted,
 )
 from raycrafter.core.state import OpticalState
 
@@ -74,6 +76,9 @@ class FieldCurvatureResult:
     sagittal_shift: np.ndarray
     unavailable_reason: str = ""
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    # What to say of a curve missing because its section comes to no focus at all (a
+    # cylinder's section with no power, #401), e.g. "No sagittal focus"; "" for none.
+    note: str = ""
 
     @property
     def max_angle_deg(self) -> float:
@@ -126,9 +131,14 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
         offsets=offsets,
         rms_current=rms_through_focus(spot, offsets),
         best_offset=best_offset,
-        airy_radius=airy_radius(spot),
+        airy_radius=single_airy_radius(state, spot),  # none with a cylinder (#477)
         airy_note=airy_note(state),
     )
+
+
+# Two rays whose slopes differ by less than this are parallel (rounding is about 1e-16; rays
+# FIELD_CURVATURE_PUPIL_STEP apart through a lens of 10 m focal length still differ by 1e-7).
+PARALLEL_SLOPE_DIFFERENCE = 1e-13
 
 
 def _crossing_shift(
@@ -144,8 +154,11 @@ def _crossing_shift(
     Each ray is at ``position`` (x or y) and ``z``, heading with ``slope`` (dx/dz or dy/dz).
     NaN where they are parallel or a value is not finite.
     """
+    converging = slope_a - slope_b
+    # Parallel but for rounding (a section with no power, #401): no crossing, not 1e34 mm.
+    converging = np.where(np.abs(converging) < PARALLEL_SLOPE_DIFFERENCE, np.nan, converging)
     with np.errstate(invalid="ignore", divide="ignore"):
-        crossing_z = (position_b - position_a + slope_a * z_a - slope_b * z_b) / (slope_a - slope_b)
+        crossing_z = (position_b - position_a + slope_a * z_a - slope_b * z_b) / converging
     return crossing_z - z_a
 
 
@@ -169,7 +182,7 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     version gave, mixes in spherical aberration and coma (#215).
     Optiland's ``FieldCurvature`` class is not used (see agent_docs/analyses.md).
 
-    With scanning mirrors part way along the path (#375) the first scanner is turned instead,
+    With scanning mirrors part way along the path (#375) the fast scanner is turned instead,
     and the tangential plane is the one it scans in: where that is nearer x than y (a mirror
     turning the light to the side), the fans in x and y swap roles.
 
@@ -221,12 +234,23 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     # first of its two rays, which are a hair either side of it).
     in_y = in_y + z[:, 1] - chief_z
     in_x = in_x + z[:, 3] - chief_z
+    # Rays that stay parallel never cross: a section with no power (a cylinder's, #401) has no
+    # focus, NaN as for a blocked ray (Zemax gives 0 there).
+    in_y, in_x = (np.where(np.isfinite(shift), shift, np.nan) for shift in (in_y, in_x))
     # The tangential plane is the plane of the sweep: y, unless a scanner sweeps nearer x.
     sweep_x, sweep_y = scanners.sweep_direction(state, state.selected_field)
     tangential, sagittal = (in_x, in_y) if abs(sweep_x) > abs(sweep_y) else (in_y, in_x)
+    tangential = np.where(chief_found, tangential, np.nan)
+    sagittal = np.where(chief_found, sagittal, np.nan)
+    unfocused = [
+        name
+        for name, shift in (("tangential", tangential), ("sagittal", sagittal))
+        if chief_found.any() and not np.isfinite(shift[chief_found]).any()
+    ]
     return FieldCurvatureResult(
         angles,
-        np.where(chief_found, tangential, np.nan),
-        np.where(chief_found, sagittal, np.nan),
+        tangential,
+        sagittal,
         angle_label=scanners.sweep_angle_label(state),
+        note=f"No {' or '.join(unfocused)} focus" if unfocused else "",
     )

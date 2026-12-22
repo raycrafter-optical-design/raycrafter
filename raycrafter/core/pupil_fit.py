@@ -28,13 +28,17 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import aiming
-from raycrafter.core.beam_profile import ray_weights
-from raycrafter.core.ray_launch import (
+from raycrafter.core.aim_memory import (
     AimMemory,
     ChiefMemory,
+)
+from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.field_launch import (
+    transmitted,
+)
+from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
-    transmitted,
 )
 from raycrafter.core.state import AnyField, OpticalState, PlacedMirror
 from raycrafter.core.stop import filled_stop, stop_index
@@ -137,7 +141,7 @@ def find_light_box(
     """Probe the pupil for the box that holds the light that gets through (see the module
     docstring); None if the probe finds no light.
 
-    ``chiefs`` keeps the field's chief ray between its traces (``ray_launch.ChiefMemory``):
+    ``chiefs`` keeps the field's chief ray between its traces (``aim_memory.ChiefMemory``):
     give one to share it with more traces of the same field on the same system."""
     if chiefs is None:
         chiefs = ChiefMemory()
@@ -158,6 +162,34 @@ def find_light_box(
     return LightBox(low, high, close.step, close.light / whole.launched)
 
 
+class FoundLight:
+    """One field's light box (``find_light_box``), searched for once, the first time it is
+    asked for, and its chief ray kept (``aim_memory.ChiefMemory``): for more than one trace
+    of the same field on the same system (the fitted pattern and the plain grid of
+    ``analysis.refit_sparse_spots``, #474 review). ``memory`` and ``effort``: as for
+    ``trace_fitted``."""
+
+    def __init__(
+        self,
+        state: OpticalState,
+        optic: Optic,
+        light: AnyField,
+        memory: AimMemory | None = None,
+        effort: aiming.AimingEffort = aiming.EXACT,
+    ) -> None:
+        self.state, self.optic, self.light = state, optic, light
+        self.chiefs = ChiefMemory(memory, effort)
+        self._searched = False
+        self._box: LightBox | None = None
+
+    def box(self) -> LightBox | None:
+        """The light box; None if the probe finds no light."""
+        if not self._searched:
+            self._box = find_light_box(self.state, self.optic, self.light, self.chiefs)
+            self._searched = True
+        return self._box
+
+
 def trace_fitted(
     state: OpticalState,
     optic: Optic,
@@ -166,19 +198,24 @@ def trace_fitted(
     pattern_y: np.ndarray,
     memory: AimMemory | None = None,
     effort: aiming.AimingEffort = aiming.EXACT,
+    found: FoundLight | None = None,
 ) -> FittedTrace | None:
     """Trace a pattern of pupil points (within the unit disc), squeezed into the part of the
     pupil whose light gets through; None if the probe finds no light.
 
     A point of the squeezed pattern that falls outside the pupil is not part of the beam, and
-    its ray is given no light. ``memory`` (``ray_launch.AimMemory``) may hold the field's
+    its ray is given no light. ``memory`` (``aim_memory.AimMemory``) may hold the field's
     aiming map from the redraw this is part of, which the first probe then starts from.
     ``effort`` is how hard the probes try for rays that will not aim (``aiming.AimingEffort``).
+    ``found``: the field's light box if it has been searched for already (then ``memory`` and
+    ``effort`` are those it was made with).
     """
     # The field's chief ray is solved once for all its traces (#293), and its aiming map
     # fitted once (``aim_maps``).
-    chiefs = ChiefMemory(memory, effort)
-    box = find_light_box(state, optic, light, chiefs)
+    if found is None:
+        found = FoundLight(state, optic, light, memory, effort)
+    chiefs = found.chiefs
+    box = found.box()
     if box is None:
         return None
     pupil_x = box.centre[0] + box.half_width[0] * pattern_x
@@ -198,7 +235,7 @@ def get_through(
     """Whether a ray launched at each pupil point reaches the image plane with light and an
     optical path (``wavefront`` keeps only those); points outside the unit disc get none.
 
-    ``chiefs`` keeps the field's chief ray between traces (``ray_launch.ChiefMemory``)."""
+    ``chiefs`` keeps the field's chief ray between traces (``aim_memory.ChiefMemory``)."""
     rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y, chiefs)
     return transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
 
@@ -215,7 +252,7 @@ def edge_locator(
     rows at pupil y ``line_y``: it bisects (``LOCATE_STEPS`` rays each, all sides together)
     between a lit point and an unlit one. Returned is the middle of the interval left, and the
     last lit point found is ``LOCATE_HALF_STEP`` of the side before it. ``chiefs`` keeps the
-    field's chief ray between its traces (``ray_launch.ChiefMemory``)."""
+    field's chief ray between its traces (``aim_memory.ChiefMemory``)."""
     if chiefs is None:
         chiefs = ChiefMemory()
 
@@ -306,7 +343,7 @@ def _trace_within_pupil(
     chiefs: ChiefMemory | None,
 ) -> RealRays:
     """Launch and trace one field's rays at the pupil points; those outside the unit disc are
-    launched from its rim and given no light. ``chiefs``: see ``ray_launch.ChiefMemory``."""
+    launched from its rim and given no light. ``chiefs``: see ``aim_memory.ChiefMemory``."""
     radius = np.hypot(pupil_x, pupil_y)
     inward = 1.0 / np.maximum(radius, 1.0)
     rays = launch_rays(state, light, optic, pupil_x * inward, pupil_y * inward, chiefs)

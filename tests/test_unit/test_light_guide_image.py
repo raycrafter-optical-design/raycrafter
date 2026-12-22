@@ -67,8 +67,10 @@ def test_a_uniform_guide_through_a_perfect_relay_images_as_a_uniform_disc():
 def test_the_analyses_of_one_field_do_not_apply_to_a_guide():
     state = relay()
     reasons = availability.unavailable_reasons(state)
-    # A relay of a near object has no stars at infinity (#379); everything else is available.
+    # A relay of a near object has no stars at infinity (#379) and is no telescope, so has no
+    # eyepiece view (#417); everything else is available.
     assert "at infinity" in reasons.pop("star_field") and "at infinity" in reasons.pop("star_test")
+    assert "needs a telescope" in reasons.pop("eyepiece_view")
     assert not any(reasons.values())
     set_light_guide(state)
     reasons = availability.unavailable_reasons(state)

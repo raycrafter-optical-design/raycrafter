@@ -93,13 +93,6 @@ def test_a_new_field_with_both_values_colours_by_wavelength_whatever_their_order
     assert (bench.colour_rule, bench.colour_rule_automatic) == ("wavelength", False)
 
 
-def test_the_scan_mirrors_angles_count(model):
-    model.set_scan_mirror(True, max_scan_angle_deg=3.0, angle_count=3)
-    assert rule_and_automatic(model) == (ColourRule.ANGLE, True)
-    model.set_field_value(0, "wavelength_nm", 650.0)  # a wavelength under a mirror: at every angle
-    assert rule_and_automatic(model) == (ColourRule.ANGLE, True)
-
-
 def test_choosing_a_rule_or_a_colour_turns_it_off(model):
     model.set_colour_rule("wavelength")
     assert not model.state.colour_rule_automatic

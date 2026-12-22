@@ -2,23 +2,59 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
-Tests (#375): gui `test_scanning_mirror` (the Scan popup, flds and list, pattern of two).
+Tests (#375): gui `test_scanning_mirror` (the Scan box, flds and list).
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
+- #454: the illumination editor uses the analysis paper. On wide windows its column spans
+  the spare analysis heading row; on small windows it stays below the heading and scrolls.
+  Beam/object lists are `field_table.FieldTable` (a list drawn as a table by its
+  `FieldRowDelegate`): always five rows high (`TABLE_ROWS`, empty or not, so nothing below
+  moves as flds are added), then scroll; values shown to 3 significant figures (`shown`); selected row warm paper and an
+  ink rule. The table's values have no box below it (`TABLE_ATTRIBUTES`: boxes kept hidden for
+  their limits and the context bar). Values edit in place like a spreadsheet: a click on a value makes it the current
+  cell (outlined), typing a number replaces it, a second click/Enter/F2 edits it, left/right
+  move it, Tab moves on while editing; the box has no arrows (`#fieldCellEditor` in `style`;
+  NoButtons collapses its text field). A click on a value of a selected row keeps the
+  selection, and the value goes to every selected row (`OM.set_fields_value`, all or none,
+  one undo step). A box opened and left alone sets nothing (Qt commits it regardless; its rounding
+  would reach every selected row). With "Fields fill the stop" the table shows the stop's widths or
+  NAs (`show_stop_values`, from `FastTrace.stop_values`), greyed. `field_sketch.FieldSketch` is the end view only (side view removed, #454):
+  a square plot, one scale for x and y; its half-width is 1.25x the side view's half-height
+  (`end_view_extent_mm`, set by `MW` after `fit_to_design`; lenses only, never the beam), held
+  during a drag; a beam beyond it is clipped, its handle on the edge; dragging sets x/y offset (beam) or height (object point) through
+  the value boxes, drag-finished feeding the slow path/undo. The context bar retains its sliders.
+  Columns: beams λ, width, angle, vergence; object points λ, height x, height y, NA. Every
+  kind of light has one layout (#454): Light row (with + - λ), the table (a guide's
+  wavelengths, styled the same), then a left column (form; values that share a row are in
+  `PAIRED_ROWS`: "Offset (mm)" x and y, a guide's "Core ⌀ (mm)" and NA; number boxes only,
+  the context bar has the sliders; then the settings panel: profile + fill, colour, rays,
+  stop box, round box) beside the end view
+  (`sketch_panel`). A guide's `fibre_sketch` (`fibre_drawing`) sits in the column under its
+  core and NA, with a gap before the settings; its caption gives only the half-angle (core and
+  NA are in the boxes). `_arrange` shows what the light has (a guide has no stop box; the end view hides for a guide) and spreads object
+  points' fewer settings (`OBJECT_ROW_SPACING_PX`). The values' height is their layout's
+  (`set_values_height`: no fixed height, which squeezed rows); spare height goes to the
+  drawing. Phantom results span the form.
+
+- `illumination`: `SourceButton`, far right of the footer, names the source and opens its editor
+  (R too); the source is changed by the editor's "Light" switch.
+  Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages, drawn in the title bar on macOS). The status bar starts with
-  `MW.lock_focus_button`, a 20 px drawing in a 28 × 22 px button.
+  per-tool pages, drawn in the title bar on macOS). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
+  `MW.lock_focus_button` (a 20 px drawing in a 28 × 22 px button), then the status bar. Both are
+  beside the status bar, not in it: a temporary message hides what a status bar holds.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
   `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the
   left of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
   panel:
-  `LensBrowser` or `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
-- Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
+  `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`). The bench
+  list or the 3D view can cover the middle and right panes (`docked_views`, #499).
+- Status bar: MW.statusBar() returns the status bar in the central column's footer, beside the full-height toolbar. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). With a light guide: "core image RMS" (its points' on the fast path, the whole core's from `show_settled`), no image height or Airy radius (#331). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.
@@ -68,10 +104,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   used), the eyepiece size where the kind has no `barrel`, and a readout (magnification, true
   field, exit pupil, warnings in the warning colour, from `c.eyepieces.readout`). `values` /
   `set_values` are the kind's `eyepiece*` inputs; the dialogs leave those out of their own boxes
-  (`InstrumentDialog._own_inputs`). Not on the context bar: the bar's "Inputs…" opens the dialog;
-  the instrument's results (magnification etc.) are in the bar's results label.
-  The Scanner and Optomechanical component actions open `component_previews.ComponentPreview`.
-  Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
+  (`InstrumentDialog._own_inputs`). On the context bar, `EyepieceBar` (#459): eyepiece and view
+  drop-downs only (a custom eyepiece listed last while it is on), each choice rebuilding at once
+  through `rebuild_requested`; custom focal length and barrel stay in the dialog ("Inputs…").
+  Tool `ADD_CAGE_CUBE` ("C") opens the optomech drawer (`g.optomech_browser`, see optomech).
+  Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both
@@ -83,32 +120,77 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Rebuild (`set_instrument_inputs`, one undo step, graphics rebuilt and the element reselected), Detach, and
   the element menu's Detach / Remove (`add_menu_entries`; `build_element_menu` leaves out every editing entry
   for an instrument's element). `instrument_settings`: `InstrumentSettings`, the bar page (name, a box per
-  input made for the kind (a choice by its `choice_label`, the drop-down as wide as the longest), results elided
-  (`show_results`: `c.instruments.instrument_results`, warnings first and the label in `palette.WARNING_TEXT`
-  if any; `InstrumentActions.refresh_results` redoes them on MW's slow path, as they depend on the beams, #405),
-  Rebuild and Detach pills); inputs apply on Rebuild only. A kind
+  input made for the kind (a choice by its `choice_label`, the drop-down as wide as the longest),
+  Rebuild and Detach pills); inputs apply on Rebuild only. Its results are not on the bar (#459): its
+  dialog shows them (telescopes their own readouts; a kind with no `summary` a live "Results" list,
+  `InstrumentDialog._show_results`), and only the warnings of every instrument go above the side view
+  (`InstrumentActions.refresh_results`, MW's slow path, as they depend on the beams, #405; `SV.instrument_caption`). A kind
   with more than `MAX_INPUTS_ON_BAR` inputs (the Newtonian, #369), or `inputs_in_dialog` (the refractor, #420), shows an "Inputs…" pill instead
   (`inputs_requested` -> `InstrumentActions.edit_selected_inputs`: `InstrumentDialog` with its inputs,
-  rebuild on OK), wider title and results, and Rebuild hidden with its room kept.
+  rebuild on OK), a wider title, and Rebuild hidden with its room kept; a telescope also gets
+  `EyepieceBar` there (#459).
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
+- `scanner_fill`: `ScannerFillControls` ("Fill [ 100 % ] (pictures) power 93 %" on the scanner page: the beam's width over the first
+  scanner's, in per cent; `FillPicture` draws the face as the beam sees it with the beam on it (brightness per pixel,
+  `ray_image`), `ProfilePicture` beside it the beam's profile across the face (Rob 261221: both, A then B); the group keeps its room when
+  hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Numbers: `c.scanners.beam_fill`.
+- `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
+  "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the
+  drawer; no "Scanner" title), an "Orientation" drop-down (Rob 261221; was "Light to") (`rotation_group`: +x/+y/-x/-y = rotation 0/90/180/270,
+  `scanner_parts.ROTATIONS_DEG`, named by `plot_geometry.mirror_turn_text`; hidden, its room kept, for a whole
+  close-coupled pair: `ScannerActions.is_pair_mirror` / `next_is_pair`), the quick scan boxes
+  (`scan_settings.QuickScanBoxes`: "Scan +-" and "Angles", off while placing) and, with 2+ scanners, the
+  pattern drop-down (`scan_settings.PatternBox`, room kept). No pivot depth (a catalogue part's is the part's), no
+  fast-axis control anywhere in the GUI (`scanners.fast_number` and `Bench.set_fast_scanner` stay for scripts).
+  `show_part` (placing), `show_scanner` (a placed scanner: the mirror's name). `scanner_actions`:
+  `ScannerActions` (`scanner_tool` of `ToolActions`): `start_placement` (ghost = `scanner_parts.make_scanner` for the
+  drawer's choice `(part_number, mirror_index)`; a whole pair is an assembly named by the part; the click, snapping
+  and refusals are the side view's, as for any assembly: no Bench path of its own), `on_scanner_chosen` (the
+  drawer: a new ghost), rotation choices (placing: a new ghost; placed: the unit's first mirror's
+  `turn_deg` via `set_mirror`, one undo step, merged by key), `show_selected`; `light_ready` (Rob 261220: the
+  Scanner tool, or a mirror's scan, on light that is not beams: an empty bench is switched to beams without asking,
+  else `ask_to_switch` asks "Switch to beams" / "Don't place"; declining chooses Move). A selected mirror with a
+  `ScannerPart` shows this page (`ToolActions.on_element_selected`, `show_selected_mirror`); other mirrors keep
+  `mirror_settings`. A placed pair is split by the element menu's "Split into two scanners" (the assembly split;
+  each mirror then turns on its own, names stay). Tests: `test_scanner_tool`.
+  Scan patterns (shown in the 3D view): lines and corners = each scanner swept alone through the centre, plus the
+  corners of the scan square (cheapest, the default when scanners are first added); lines and outline = those lines
+  plus the whole edge of the square; grid = every combination of the angles.
+- `scanner_browser` (#487): `ScannerBrowser`, the scanner drawer (`DrawerPage`; `MW.scanner_drawer`, share 0.82, opened
+  by the Scanner tool): list by maker (headings) with a `maker_filter` drop-down under it; a pair is a row and
+  under it "mirror 1 alone" / "mirror 2 alone" (rows' item = `(part_number, mirror_index or None)`; `chosen`,
+  `select`); `scanner_chosen(part_number, mirror_index)`; content = `ScannerPicture` + the specs grid (`spec_rows`).
+  `scanner_picture`: `ScannerPicture` (a `PaperPicture` of `optomech_browser`): each mirror face-on (the catalogue
+  outline, shaft line) and edge-on (thickness, shaft depth), width/length/thickness dimension lines, one scale;
+  `drawing_layout` is the pure geometry (pixels from the part and the picture's size; tests read it).
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
-  also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
+  never offers POLYGON or ELLIPSE_FREE (`READ_ONLY_SHAPES`, #451): such a mirror shows its size in
+  `outline_label`, in the drop-down's own slot (`shape_slot`), and also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
-  light turns, free angle, or a curved mirror's R (+ concave) and K, or an off-axis parabola's (#376,
-  "Off-axis parabola", or "Collimating OAP": a face of its own, as the bar has no room for a toggle)
-  RFL, theta and turn (emits theta and the parent radius that keeps the RFL shown); the slot keeps its width, so
-  the face changes nothing else's place), then a fixed-width "Scan" pill ("Scanning" while it
-  scans, #375) opening `g.scan_settings.ScanSettings` (a popup: the bar has no room at 1150 px):
-  Scans box, max optical angle, count, pivot depth, and the design's pattern (enabled with 2+
-  scanners; `pattern_changed` -> `ToolActions.on_scan_pattern_changed`); limits are
-  `c.fold_mirrors`' and `c.scanners`' (never repeat them). The field list names a scan field
-  "Field n  scan a°, b°" (`field_editor._list_name`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
+  light turns, free angle, or a curved mirror's R (+ concave) and K, or a catalogue off-axis parabola's (#481: no
+  OAP face is offered; its part number shows in `outline_label`, in the drop-down's slot, its RFL and theta as
+  labels, the diameter box disabled not hidden, and the turn and a "Flip orientation" button, which swaps the side of the true focus (`collimates`, #495), stay editable); the slot keeps its width, so
+  the face changes nothing else's place), then, for a flat mirror, the "Scan +-" check box (makes it
+  scan, #375) with the range, and the number of "Angles" (`scan_settings.QuickScanBoxes(with_scans_box=True)`;
+  the boxes are greyed out while it stands still). The page is at the 1150 px limit (`test_window`'s narrow-bar
+  test): the scan pattern is not on this page (the scanner page; scripts: `set_scan_pattern`). A plain scanning
+  mirror's pivot is fixed at `c.scanners.PLAIN_PIVOT_DEPTH_MM` (0.5 mm; Rob 261221: a part for trying ideas;
+  scripts may still set it, `Bench.set_mirror_scan`); limits are
+  `c.fold_mirrors`' and `c.scanners`' (never repeat them). The direction drop-down names where the light goes
+  after the mirror: "+x", "+y", "-x", "-y" (`plot_geometry.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
+  "Field n  scan <mirror name> a°, <name> b°" (`field_editor._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
-  edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
-  mirror saying that the side view is drawn straight (View > Folded side view draws it folded). The element menu
+  edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
+  tag names it; View > Folded side view draws it folded). The element menu
   leaves out Flip, stop and back aperture for a mirror, which it refuses.
-- `folded_view`: View > Folded side view (#156). `FoldedViewSwitch` (`MW.folded`) holds the
+- `view_buttons` (#498): `ViewButtons` (`MW.view_buttons`), over the stack of the SV and the folded
+  view, bottom-right of the data area: the y/z pill (anchored, never moves, greyed while folded)
+  and, to its left, "Fold"/"Unfold" (shown only while View > Folded side view is enabled, i.e. with
+  a fold mirror; its room is kept; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
+  after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
+  `InstrumentActions.add` call `folded.show_folded()`.
+- `folded_view`: View > Folded side view (#156; the action is made in `FoldedViewSwitch.__init__`). `FoldedViewSwitch` (`MW.folded`) holds the
   item (enabled only with fold mirrors, unticked when the last goes) and a stack in the SV's
   place; `FoldedSideView` draws `c.folded_drawing` read-only, equal scales, in the SV's element
   colours and ray pens; redrawn in `recompute_and_redraw` only while shown (~1 ms), refitted
@@ -139,11 +221,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   flat plate (an imported dichroic). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
   (a run of steps is one undo step; a refusal goes to the status bar). Side view: `lens_shapes`
   draws `LensOutline.faint_lines` dashed (`FAINT_LINE_ALPHA`).
-- `objective_settings`: the context bar's page for a datasheet objective (#355;
+- `objective_settings`: the settings of a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
-  distance and the field limit). A size of 0 is "not given" (None). Tool `ADD_OBJECTIVE`
-  (key O, Lens button's menu); `ToolActions.on_objective_changed` applies it with
+  distance and the field limit). A size of 0 is "not given" (None). Two of them: the context
+  bar's for a selected objective, and `MW.drawer_objective_settings` (`in_drawer`, rows) in the
+  custom parts drawer for the one being placed (#368). Tool `ADD_OBJECTIVE`
+  (key O, Custom button's menu); `ToolActions.on_objective_changed` applies either with
   `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
@@ -160,9 +244,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
-- `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
-  `c.plot_geometry.scan_mirror_outlines`), and each scanning mirror's face faint at the ends of
-  its scan (`mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
+- `mirror_graphics`: each scanning mirror's face faint at the ends of
+  its scan (`MirrorGraphics`; `mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
   draws the same as the mirror's `thin_lines` ("swing", faint).
 - `evaluation_plane_view`: the EP (#245; rules in `c.evaluation_plane`, bench.md):
   `SideEvaluationPlane` (`SV.evaluation_plane`: dashed `palette.EVALUATION_PLANE` line + "evaluation"
@@ -192,8 +275,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
-- `side_readouts`: the SV's square grid and trace/draw timings (timings hidden by default; View > Show
-  timings, kept in `window_settings`).
+- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`), and `InstrumentCaption` (#459): the instruments' warnings only, in `palette.WARNING_TEXT`, in the plot's title row (from the y axis across the plot; the row kept, empty when nothing warns, while the design holds an instrument, so a warning moves nothing), elided to the width (less the document's name's), whole in its tooltip. `DocumentNameReadout`: the file name (no `.raycrafter`), serif italic, right-aligned in the row above the plot (`SIDE_PLOT_TOP_GAP_PX`), outside the data area so it never covers an element; set by `FileActions.update_title`.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
@@ -206,7 +288,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
   the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
-- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
@@ -214,7 +296,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
   shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; brief tooltips on the values, CLAUDE.md "Tooltips are
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
-  points, or `switch_off` (clear) + beams/points; the list and settings below are hidden meanwhile (`bottom_part`; the
+  points, or `switch_off` (clear) + beams/points; the list and settings are hidden meanwhile (`list_panel`, and the values page the settings are on; the
   controls need the panel's height). `FieldEditor.follow_phantom` (slow path) follows a script's change. Preset, the
   phantom's values, the emitter's
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
@@ -284,18 +366,32 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
   Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
   brings a tab forward only if the mode shows it.
-- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49); `QualityVsFieldPanel` (the
+- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49; at a line focus its stack
+  shows `light_sheet_plot.LightSheetPlot` instead, #439, buttons greyed; worked out on a
+  `_LightSheetWorker` thread, stopped on a change or on closing: `stop_light_sheet`); `QualityVsFieldPanel` (the
   "Quality" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
   `sweep_panels.RmsVsFieldPanel` and `WavefrontVsFieldPanel`; `refresh` computes only the analysis
   shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
   sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
   (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
-- `star_panels` (#379): `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
+- `star_panels` (#379): `PicturePanel` (the base: settings row, picture, `NoteLine`, `PhantomJob`), `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
   "stars drawn" drop-down) and `StarTestPanel` ("Star test": the frames as one mosaic of
   `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage, there only while a telescope is on the bench (`AnalysisPanes.set_hidden(TELESCOPE_TABS)`,
-  `MW.show_telescope_tabs` on every redraw; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
+  `MW.show_present_tabs` on every redraw, which also leaves the Detector tab out without a detector or phantom; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
   `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
+- `eyepiece_view_panel` (#417): `EyepieceViewPanel` ("Eyepiece", Wavefront stage right pane, in
+  `TELESCOPE_TABS`; greyed without an eyepiece): a `star_panels.PicturePanel` (thread, notes line).
+  Target, seeing (Pickering or none), zoom drop-downs; the picture takes the pane's shape
+  (`aspect`, re-asked on resize); the corner `TextItem` at the picture's top left holds
+  `EyepieceViewResult.corner_lines`; its `EyepieceViewCache` keeps pupil, seeing and Jupiter's picture. Animate:
+  `frame_timer` (`FRAME_INTERVAL_MS` = the eye's 0.05 s) asks for the frame of the time now
+  (real speed whatever is dropped) of the last refresh's design copy; a tick is skipped while
+  hidden, busy or `is_paused` (= `MW.is_dragging`). The thread also makes the 8-bit
+  `screen_image`, so a frame draws in about 1 ms.
+  Jupiter: the UTC minute and the Red Spot's track are part of the settings; `clock_timer` (20 s)
+  asks again when the minute passes; the Red Spot's track is fetched once on a thread
+  (`fetch_red_spot`, `red_spot_fetched`).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it
@@ -307,6 +403,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
+- `focus_guide_lines` (#495): `FocusGuideLines` (`SV.focus_guides`, `FoldedSideView.focus_guides`), the
+  focus guides of `c.focus_guides`: one dotted 2 px `palette.KEY_PLANE` curve (`FOCUS_GUIDE_ALPHA` 0.9; 1 px dots at 0.55 were far too faint, Rob 261222), under the
+  rays. View > Focus guides (`MW.focus_guides_action`, on by default, kept in `window_settings`, `SHOWN_KEY`).
+  Slow path only (`MW.update_focus_guides`, well under 1 ms); the fast path clears them while `MW.is_dragging` (`MW.clear_focus_guides`), so a drag never computes
+  them. Drawn from `SV.drawn_state` (the x-z section in the view from above).
 - `lesson_actions`: Teaching > Optics tutorials (`LessonActions`: server, signals for the page's
   requests, "Switch to lesson", `show_plots`, which may switch the mode; the lesson's end puts the
   mode back); MW's `analysis_tab_widgets`,
@@ -314,20 +415,54 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
   `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
+- `element_clipboard`: `ElementClipboard` (`MW.clipboard`), Edit > Copy / Paste and the element
+  menu's Copy: the selected element (else the hovered one), its asm or instrument with it
+  (`c.user_parts.copy_from_bench`); paste is an ordinary placement ghost. Its own clipboard, not
+  the system's; text boxes keep the keys for their text.
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
-  `singlet_dialog`: `SingletDialog` (#368), opened by "New…" on the user part page
-  (`ToolActions.make_singlet_part`): designs a glass singlet (`c.singlet_design`) as the boxes
-  change, OK saves it as a user part (stays open with the reason if refused), then it is placed
-  like any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
+  `singlet_form`: `SingletForm` (#368), in the custom parts drawer while Add custom lens is on:
+  designs a glass singlet (`c.singlet_design`) as the boxes change; "Save part" saves it as a
+  user part (shows the reason if refused), which is then chosen and follows the pointer like
+  any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
   makes a cylinder (#365).
+- `drawer_page`: `DrawerPage`, the layout both parts drawers share (Rob 261220): a printed
+  title with a note at its right (what is chosen), a fixed-width list in the lens list's look
+  (`add_heading`, `add_row`, `add_note`, `chosen_item`, `choose`; rows keep their item in
+  `ITEM_ROLE`) with `list_column` for buttons under it, and `content` on the right.
+  `g.optomech_browser` and `custom_parts_panel` are both `DrawerPage`s.
+- `custom_parts_panel` (#368, Rob 261220): `CustomPartsPanel`, the drawer of the Custom
+  button's tools (held by a second `CatalogueDrawer`, `MW.custom_drawer`, share 0: as wide as
+  its content, opened by `MW.show_in_bottom_right`): the saved parts of the tool's kind in the
+  list (`show_kind`: lenses, mirrors, or saved assemblies and instruments with no form), Rename
+  and a red cross under it, and the kind's design form on the right at its natural width,
+  scrolling only on a short screen; `grid_form` lays a form out two pairs to a row, Name and
+  `save_row` (Save part, at the right) last. The objective has no list, only its settings
+  (`OBJECTIVE`). `width_changed` -> the drawer's `refit`, so an open drawer fits each form. `mirror_form`: `MirrorForm`, the
+  custom mirror's form (`c.mirror_design`; K enabled only for "other conic"; no off-axis parabola face, #481).
+  `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
+  (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs;
+  `parts_changed`: after an agent's part tool (`g.agent_link` `USER_PART_TOOL_NAMES`) the drawer
+  is read again (its tool chosen again: the redraw ended the ghost).
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
   title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
-  plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Curv./dist.
+  plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
+- `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field
+  stage): a `CurrentFirstComboBox` of `c.alignment_card.card_planes`, the light on a matte black
+  card (`palette.CARD`, print `palette.CARD_PRINT`, no vendor branding) glowing in each
+  wavelength's `palette.spectral_rgb` and whitening where brightest (`glowing_picture`), crosshair,
+  rings 5 to 25 mm across numbered by diameter (`ring_labels`), the print drawn once (fixed
+  card); the picture transparent past the rounded corners (`on_card`); no text on the card but
+  its print (Rob 261221: no foot line, no plane or z; with no light the heading says "no light",
+  the plot's tooltip why); the beam's D4-sigma in the heading as "beam ⌀ 12.0 mm", to 0.1, "<1 µm" below 1 µm
+  (`diameter_text`, `length_text`, Rob 261221). Offered for every design (Rob 261220)
+  but one with a tissue phantom, whose light it would not show: hidden (`MW.show_present_tabs`, Rob 261221).
+  Live: in `MW._recompute_and_redraw`'s `live_panels` while in front, with `DRAG_TOTAL_RAYS` while
+  dragging; never faded. Tests `test_alignment_card`.
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprints" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
   every fld, aperture circle, legend over the plot (Rob 261214; `fit_legend`: columns by height,
@@ -351,50 +486,67 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
-  `FieldCurvatureDistortionPanel` (the "Curv./dist." tab, #345: the curvature and
-  `DistortionCurvePanel` side by side, y linked while both are against field angle, as Zemax;
-  above the curvature "Zero on axial focus" (#443, redraws only, `FieldCurvatureResult.axial_shift_mm`;
-  the report stays from the image plane, SVG export follows the box), above the distortion "Spot centroid", whose `settings_changed` recomputes this tab and the field of view).
+  `FieldCurvatureTab` and `DistortionTab` (the "Field curv." and "Distortion" tabs, one pane
+  choosing between them: `FieldCurvaturePanel` with "Zero on axial focus" (#443, redraws only,
+  `FieldCurvatureResult.axial_shift_mm`; the report stays from the image plane, SVG export follows
+  the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
+  tab and the field of view).
   `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
-- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset; points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
-- `field_editor` (the Field tool's panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values are held at `VALUES_HEIGHT_PX` (5 rows, only two for a guide), the list and settings take the rest; `MW.showEvent` gives the pane the editor's least height. A new row must fit this. "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and below the ray count on the right `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
+- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
+- `field_editor` (the illumination panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values take their layout's height; `MW.showEvent` gives the pane the editor's least height; the editor's least width is measured in `__init__` after its nested layouts are invalidated (stale, it pushed the pane out of the heading row). "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own boxes `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
-  field again); `is_dragging` (part of `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
-  mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
-  profile's drop-down is beside "Light" (`show_profile`, #133). "Round across the beam" box
-  (`round_box`, `show_round_across_beam`, #208): beams only, greyed out under fill stop or mirror.
+  field again); `is_dragging` (part of `MW.is_dragging`). With scanners (`scanners.has_scanners`) the light is beams only: `show_light_kinds_allowed` greys
+  the other "Light" entries (item disabled, `BEAMS_ONLY_TIP`), and `show_scan_set_values` greys
+  the beam's angle and offset boxes (`SCAN_LOCKED_ATTRIBUTES`; room kept), the table's angle
+  column (`FieldTable.may_edit`) and the context bar's angle and y offset (`FieldSettings.refresh`);
+  width, wavelengths and profile stay editable. Core refuses the same (`scanners.check_may_set`,
+  `check_light_may_change`). The beam
+  profile's drop-down is in the settings panel for beams and beside the guide controls for fibre
+  (`show_profile`, #133). "Round across the beam" box
+  (`round_box`, `show_round_across_beam`, #208): beams only, hidden under fill stop.
   `show_tilt_in_x` (#210): a label only (no slider) when the beam has `angle_x_deg`; set it with
-  `Bench.set_field`. A beam's `offset_x_mm` has a box (no slider; a hidden `ScaledSlider`) in the
-  offset's row, after the y box (`_add_offset_x_box`, #399): the panel has no room for a row;
-  both greyed with the scan mirror.
-  Scan mirror: "Underfilled" box and laser diameter box (`underfilled_row`, `underfilled_box`,
-  `laser_box`) in the form row that `round_box` has while there is no mirror: the panel has no
-  room (or width) for another row or column. The same row holds "Fill [n] % of the stop"
-  (`fill_fraction_row`, `fill_fraction_box`, #204) while the flds fill the stop; `round_box` hides.
-- `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
-  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects. A complete
+  `Bench.set_field`. A beam's `offset_x_mm` has its own "Offset x" row below "Offset y" (#399);
+  both greyed with scanners. "Fill [n] % of the stop"
+  (`fill_fraction_row`, `fill_fraction_box`, #204) shows while the flds fill the stop; `round_box` hides.
+- `lens_browser`: catalogue search tree + filters (`LensFilterControls` live above the tree in the left CatalogueDrawer:
+  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects (an off-axis parabola, #481, is a row of its own category "Off-axis parabolas"; `ToolActions.on_catalogue_lens_chosen` places it as a mirror through `OM.make_catalogue_part`; replacing a lens hides them, `LensFilter.lenses_only`). Placement clears the choice but keeps the drawer open. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what
   its source states (`stated_values_line`: NA, WD; `immersion_line`), its `provenance_line` (catalog.md) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
-  `FAMILY_OF`): the Lens button `LENS_FAMILY` (catalogue lens, window, objective, immersion), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction); chosen by corner click or right-click,
-  one tool shown at a time (`show_in_button`), shortcuts (L W O I, A B) as `QShortcut`s since a
+  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys), objective;
+  #368), the
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Window and Immersion have
+  buttons of their own (Rob 261220); chosen by corner click or right-click,
+  one tool shown at a time (`show_in_button`), family shortcuts (U O, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 44 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
-  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part
-  page has Rename, Delete and New (`ToolActions.rename_chosen_user_part`,
-  `delete_chosen_user_part`, `make_singlet_part`).
+  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
+  parts (#368) have no context bar page: their controls are in their drawer (`custom_parts_panel`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`EXAMPLES` orders the checkboxes by expected use and supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
-  dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
-- `bench_viewer`: list of lenses/flds with API indices (Index header's tooltip); the asm or live
+  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
+- `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
+  time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is
+  not in the grid: it lies over the covered widgets (`place_over`: middle pane, `editor_rule`,
+  `bottom_right`, kept sized while hidden by `setRetainSizeWhenHidden`, set after their size
+  policies) and follows them (`fit_area`, event filter); over the middle pane only while the
+  illumination editor is open (`arrange`, called by `MW.show_in_bottom_right`). Switched only
+  by `DockedViewButtons` (Bench | 3D, after the mode buttons in the Analysis row, their shape in
+  dark blue `VIEW_BUTTON_INK` via property `docked`; Bench has Ctrl+B; the lit one clicked =
+  plots; no View menu items, Rob 261222). Covered
+  panes are not computed (`covers` in `MW.is_in_front`); `MW.show_tab` of a covered plot brings
+  the plots back; on hiding, the middle and right panes are updated. Costs: bench list refreshed
+  on the fast path only while shown (`refresh_bench`), 3D scene on the slow path only while shown
+  (`refresh_3d`); the 3D view (OpenGL) made on first show. Remembered (`SHOWN_KEY`).
+- `bench_viewer`: `BenchViewer`, docked (`docked_views`); its tree keeps Delete/Backspace from
+  `MW`'s delete-under-pointer shortcut (`eventFilter`, ShortcutOverride). List of lenses/flds with API indices (Index header's tooltip); the asm or live
   instrument an element is in (`assembly_text`, #398) in its Details; an element's
   name is edited by double-click (`name_requested` -> `MW.name_element`; blank = usual name);
   sections Elements, Fields, Other (the IP; more may join it); `BenchRowDelegate` draws section bands
@@ -435,9 +587,16 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `BOX_HEIGHT_PX`, text right-aligned), `group` (a label `LABEL_GAP_PX` from its controls),
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
-  `hue_strip` `axis_glyph` `undo_keys`.
-- `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
-  on top, the rest in their usual order; read and set it by data. Every drop-down is one
+  `hue_strip` `undo_keys`.
+- `light_sheet_plot` (#439): `LightSheetPlot`, a light sheet's FWHM (solid) and 1/e^2 width (dashed)
+  against z, the waist a dot, its length a band (`c.light_sheet`).
+- `section_switch` (#449): `SectionSwitch`, the y/z pill ("y/z" names the section shown,
+  "x/z" the other; there is no axis glyph any more, #498); its place is `view_buttons`'; `SideView.section`, `SideView.drawn_state` (`c.section_view`) is what
+  the side view, its image surface, detector and media draw. Greyed with the reason as tooltip
+  where `x_section_refusal` says so (checked before every fast-path trace, then back to y-z).
+  The teaching overlays are y-z only: hidden while x-z is shown. Not saved, not in undo.
+- `current_first_combo`: `CurrentFirstComboBox`, the drop-down (styled list; entries never
+  reorder, the name is historical). Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
   `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. `label_axes_inside` puts the axes' names inside the plot at the axis ends (Spot, Field of view; Rob 261213: more room for the plot). A new colour goes in `palette`, not here.
@@ -462,9 +621,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
    stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
-4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: f-number and
+4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: focus guides, f-number and
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
-   rays antialiased, live report, 3D view, plots that mean nothing greyed out
+   rays antialiased, live report, 3D view (if docked and shown), plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, given the selected spot of
    `MW.settled_trace`, the last exact redraw's, so it is not traced again; the reason as the tab's
    tooltip; 4-10 ms), and the plot in front of each pane (`MW.update_pane`, via `MW.plot_updates`; the right

@@ -19,6 +19,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
@@ -26,19 +27,35 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
+from optiland.surfaces import Surface
 
 from raycrafter.core import (
     aiming,
     detector,
+    grid_trace,
     light_cut_policy,
     obstructions,
     pupil_fit,
     ray_fan_vanes,
-    scan_mirror,
     shadow_quadrature,
 )
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.beam_profile import ray_weights, root_of_mean_square, weighted_mean
+from raycrafter.core.beam_profile import (
+    airy_scale,
+    ray_weights,
+    root_of_mean_square,
+    weighted_mean,
+)
+from raycrafter.core.cylinders import has_cylinders, is_shaped
+from raycrafter.core.field_launch import (
+    draws_guide_beams,
+    pupil_points,
+    transmitted,
+    vignetted_pupil,
+)
 from raycrafter.core.fold_mirrors import face_sag_mm, rim_points
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
@@ -56,18 +73,13 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
-    AimMemory,
-    draws_guide_beams,
     join_rays,
     launch_fields,
     launch_fields_reporting,
     launch_rays,
-    pupil_points,
     reference_copy,
     trace_rays,
     trace_reference_rays,
-    transmitted,
-    vignetted_pupil,
 )
 from raycrafter.core.spot_pupil import SPOT_RINGS, spot_pupil
 from raycrafter.core.state import (
@@ -77,6 +89,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedMirror,
     VignettingFactors,
     is_fold_mirror,
@@ -129,15 +142,15 @@ class SpotResult:
     obstructions cut the light, the rays that count are those of ``shadow_quadrature`` (#410,
     #412); the weights of those that take spider vanes' shadows off are negative (#414).
     ``measured_by`` says which rays: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
-    (``shadow_quadrature``'s), ``PLAIN_GRID`` (a grid over the light, where those were laid out
-    but their weights are not those of light: wide vanes) or ``FITTED_PATTERN`` (``pupil_fit``'s,
-    where they cannot be laid out).
+    (``shadow_quadrature``'s), ``PLAIN_GRID`` (a grid over the light, where those cannot be laid
+    out or their weights are not those of light: wide vanes) or ``FITTED_PATTERN``
+    (``pupil_fit``'s, where the plain grid finds no light either).
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
 
     Where the measuring rays of a cut beam cannot be laid out over its light, they are those of
-    a pattern fitted to it (``refit_sparse_spots``). ``pattern_rays_through`` still counts
+    a plain grid over it (``refit_sparse_spots``). ``pattern_rays_through`` still counts
     those of the pattern over the whole beam: its drawn rays that get through. Use it to ask
     how much is cut off.
     """
@@ -162,6 +175,10 @@ class SpotResult:
     # for ``trace_fast``'s spots, None for others (#360).
     drawn_pupil_radius: np.ndarray | None = None
     measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID or FITTED_PATTERN (see above)
+    # The NA of each section: n' times the largest sine across x (y) from the beam's mean
+    # direction. A cylinder's two sections differ (``airy_ring``, #477).
+    numerical_aperture_x: float = 0.0
+    numerical_aperture_y: float = 0.0
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -369,6 +386,8 @@ def spot_from_rays(
         slope_x=direction_x / direction_z,
         slope_y=direction_y / direction_z,
         numerical_aperture=image_index * float(cone_sine.max()),
+        numerical_aperture_x=image_index * float(np.abs(direction_x - direction_x.mean()).max()),
+        numerical_aperture_y=image_index * float(np.abs(direction_y - direction_y.mean()).max()),
         wavelength_um=wavelength_um,
         weight=weight,
         drawn=is_drawn,
@@ -425,7 +444,7 @@ def refit_sparse_spots(
     lights: list[AnyField],
     spots: list[SpotResult],
     rings: int = SPOT_RINGS,
-    grids: Sequence[shadow_quadrature.GridTrace | None] | None = None,
+    grids: Sequence[grid_trace.GridTrace | None] | None = None,
     memory: AimMemory | None = None,
 ) -> list[SpotResult]:
     """The spots, drawn and measured again where rims or obstructions cut their light.
@@ -440,13 +459,14 @@ def refit_sparse_spots(
       (#374), are then those laid out over the part of the pupil that gets through
       (``shadow_quadrature``, #410, #412): the edge of the light falls between the rings of
       ``spot_pupil``, and the fitted pattern is an ellipse in the box about the light. Where
-      they cannot be, those of the fitted pattern stay (``SpotResult.measured_by``).
+      they cannot be, those of a plain grid over the light (#365, #474), or failing that
+      those of the fitted pattern (``SpotResult.measured_by``).
 
     Either way the new spot's weights add up to the share of the light that gets through, so
     spots can still be added together. ``grids`` are the lights'
-    ``shadow_quadrature.GridTrace``, if the caller has traced them already (None for a light
+    ``grid_trace.GridTrace``, if the caller has traced them already (None for a light
     that needs none); else they are traced here. ``memory`` speeds up aiming their fields at
-    the stop (``ray_launch.AimMemory``).
+    the stop (``aim_memory.AimMemory``).
 
     This traces again, which overwrites what ``optic`` holds of its last trace.
     """
@@ -464,17 +484,20 @@ def refit_sparse_spots(
             for number, is_cut in enumerate(cut)
             if is_cut or obstructions.has_obstructions(state)
         ]
-        traced_grids: list[shadow_quadrature.GridTrace | None] = [None] * len(lights)
+        traced_grids: list[grid_trace.GridTrace | None] = [None] * len(lights)
         if needed:
             needed_lights = [lights[number] for number in needed]
-            traced = shadow_quadrature.trace_grids(state, optic, needed_lights, memory=memory)
+            traced = grid_trace.trace_grids(state, optic, needed_lights, memory=memory)
             for number, traced_grid in zip(needed, traced, strict=True):
                 traced_grids[number] = traced_grid
         grids = traced_grids
-    complete = shadow_quadrature.complete_grids(state, optic, lights, grids, memory)
+    complete = grid_trace.complete_grids(state, optic, lights, grids, memory)
     drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
+    shaped = any(is_shaped(lens) for lens in state.lenses)  # cylindrical or rectangular
+    obstructed = obstructions.has_obstructions(state)
     refitted = []
     for light, spot, is_cut, grid in zip(lights, spots, cut, complete, strict=True):
+        found = pupil_fit.FoundLight(state, optic, light, memory)  # searched for once at most
         shadow = None
         if grid is not None:
             shadow = shadow_quadrature.shadow_rays(
@@ -484,16 +507,28 @@ def refit_sparse_spots(
         # only obstructions cut keeps the pattern, whose light spans the whole pupil.
         fitted = is_cut and (shadow is None or shadow.cut_by_rims)
         if fitted:
-            spot = _fitted_spot(state, optic, light, spot, rings, memory)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
         measured = None
         if shadow is not None:
             measured = shadow_quadrature.measured_spot(state, light, spot, shadow)
         if measured is None and shadow is not None:
             # The shadow rays' weights are not those of light (``measured_spot``; wide vanes,
             # #423 review): measured by a plain grid over the light instead.
-            measured = _plain_grid_spot(state, optic, light, spot)
+            measured = _plain_grid_spot(state, optic, light, spot, found)
         if measured is None and is_cut and not fitted:
-            spot = _fitted_spot(state, optic, light, spot, rings, memory)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
+        if measured is None and is_cut and (shaped or not obstructed):
+            # No shadow rays: the light's edge is not where a rim stops rays (total internal
+            # reflection at a steep face, a cylinder's slab, which the shadow rays' disc may not
+            # cover), or they could not be laid out. The fitted pattern (an ellipse in the box
+            # about the light) measures such a spot small: 2 % for a cone overfilling a steep
+            # plano-convex, 6 % for a light guide's NA 0.59 cone on a curved face, 17 % for a
+            # rectangular cylinder (#365, #474). A plain grid over the light measures them to
+            # 0.2 % (1 % off axis) of a grid 6 times finer. Off the drag path only
+            # (``exact_lit_pupil``): a grid's trace more per such spot per settled change
+            # (0.3 s on an Olympus objective, where the fitted pattern takes 1.5 s). With
+            # obstructions the pattern stays (vanes narrower than the grid's cells, #413).
+            measured = _plain_grid_spot(state, optic, light, spot, found)
         refitted.append(spot if measured is None else measured)
     return refitted
 
@@ -532,7 +567,7 @@ def quickly_refit_spots(
     well (#410). No grid is traced. The rays that will not aim are given up on sooner
     (``aiming.WHILE_DRAGGING``, #447).
 
-    ``memory`` speeds up aiming their fields at the stop (``ray_launch.AimMemory``). This
+    ``memory`` speeds up aiming their fields at the stop (``aim_memory.AimMemory``). This
     traces again, which overwrites what ``optic`` holds of its last trace.
     """
     refitted = []
@@ -544,14 +579,22 @@ def quickly_refit_spots(
 
 
 def _plain_grid_spot(
-    state: OpticalState, optic: Optic, light: AnyField, spot: SpotResult
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    spot: SpotResult,
+    found: pupil_fit.FoundLight | None = None,
 ) -> SpotResult | None:
     """``spot`` with its measuring rays those of a plain square grid over the box of the pupil
     its light gets through (``pupil_fit.find_light_box``, widened by ``PLAIN_GRID_MARGIN``),
     ``PLAIN_GRID_SAMPLES`` across, each through it standing for its cell: no negative weights,
     so a sound measure, if coarser than the shadow rays (the grid's staircase at the edges of
-    the light). None if no light is found."""
-    box = pupil_fit.find_light_box(state, optic, light)
+    the light). None if no light is found. ``found``: the field's light box, if the fitted
+    pattern searched for it already, and its chief ray (searched for again, the box took an
+    objective's spot 1 s more, #474 review)."""
+    if found is None:
+        found = pupil_fit.FoundLight(state, optic, light)
+    box = found.box()
     if box is None:
         return None
     margin = PLAIN_GRID_MARGIN * (box.high - box.low)
@@ -566,7 +609,7 @@ def _plain_grid_spot(
     )
     inside = np.hypot(pupil_x, pupil_y) <= 1.0
     pupil_x, pupil_y = pupil_x[inside], pupil_y[inside]
-    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y, found.chiefs))
     through = transmitted(rays)
     if not through.any():
         return None
@@ -593,13 +636,14 @@ def _fitted_spot(
     rings: int,
     memory: AimMemory | None = None,
     effort: aiming.AimingEffort = aiming.EXACT,
+    found: pupil_fit.FoundLight | None = None,
 ) -> SpotResult:
     """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
     is better (``fit_is_better``); else the spot as it is. ``memory``: a start for aiming
-    the field, and ``effort`` how hard to try for rays that will not aim
-    (``pupil_fit.trace_fitted``)."""
+    the field, and ``effort`` how hard to try for rays that will not aim, or ``found`` its
+    light box already searched for (``pupil_fit.trace_fitted``)."""
     pattern = spot_pupil(rings)
-    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory, effort)
+    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory, effort, found)
     if fit is None:
         return spot
     new = spot_from_rays(
@@ -655,10 +699,73 @@ def airy_radius(spot: SpotResult) -> float | None:
     return 0.61 * spot.wavelength_um * 1e-3 / spot.numerical_aperture
 
 
+@dataclass(frozen=True)
+class AiryRing:
+    """The first dark ring of a spot's diffraction pattern: its half widths (mm) along x and y.
+
+    A circle for a design of revolution (``x_mm == y_mm``). With a cylindrical lens the two
+    sections have their own NA, the round pupil is squeezed into an ellipse of directions, and
+    the pattern is an Airy pattern stretched the same way: its first dark ring is the ellipse of
+    half widths 0.61 lambda / NA of each section (#477).
+    """
+
+    x_mm: float
+    y_mm: float
+
+    @property
+    def mean_radius_mm(self) -> float:
+        """The radius of the circle of the same area, sqrt(x y): the scale a spot's RMS radius is
+        judged against (the Airy radius for a circle)."""
+        return math.sqrt(self.x_mm * self.y_mm)
+
+    @property
+    def is_circle(self) -> bool:
+        """True if the ring is a circle (the design is one of revolution)."""
+        return self.x_mm == self.y_mm
+
+    def text_um(self, digits: int = 1) -> str:
+        """The radius, or both half widths, in µm: "2.3 µm" or "x 2.3, y 4.6 µm"."""
+        if self.is_circle:
+            return f"{self.x_mm * 1000:.{digits}f} µm"
+        return f"x {self.x_mm * 1000:.{digits}f}, y {self.y_mm * 1000:.{digits}f} µm"
+
+
+def airy_ring(state: OpticalState, spot: SpotResult) -> AiryRing | None:
+    """The first dark ring of ``spot``: a circle of ``airy_radius`` for a design of revolution,
+    or each section's 0.61 lambda / NA with a cylindrical lens (``AiryRing``). None if a
+    section's light is parallel (its NA is effectively zero: no ring).
+
+    With Gaussian light it is the *equivalent* Airy ring, ``beam_profile.airy_scale`` times
+    larger (#139): not a dark ring but the size of an evenly lit pupil's with the same FWHM.
+    """
+    return airy_ring_of(spot, has_cylinders(state), airy_scale(state))
+
+
+def airy_ring_of(spot: SpotResult, anamorphic: bool, scale: float = 1.0) -> AiryRing | None:
+    """``airy_ring`` where whether the design has a cylindrical lens (``anamorphic``) is
+    already known, and the radii are ``scale`` times the Airy radii (``airy_scale``)."""
+    if not anamorphic:
+        radius = airy_radius(spot)
+        return None if radius is None else AiryRing(scale * radius, scale * radius)
+    apertures = (spot.numerical_aperture_x, spot.numerical_aperture_y)
+    if min(apertures) < 1e-6:
+        return None
+    width_x, width_y = (0.61 * spot.wavelength_um * 1e-3 / aperture for aperture in apertures)
+    return AiryRing(scale * width_x, scale * width_y)
+
+
+def single_airy_radius(state: OpticalState, spot: SpotResult) -> float | None:
+    """``airy_radius`` (the equivalent one with Gaussian light, as ``airy_ring``), where one
+    radius describes the ring: None with a cylindrical lens, whose ring is an ellipse
+    (``airy_ring``, #477), as for a parallel beam."""
+    radius = None if has_cylinders(state) else airy_radius(spot)
+    return None if radius is None else airy_scale(state) * radius
+
+
 def _trace_field(
     state: OpticalState, optic: Optic, beam: AnyField, distribution: str, ray_count: int
 ) -> RealRays:
-    """Launch one field's rays in the given pattern (see ``ray_launch.pupil_points``), trace them."""
+    """Launch one field's rays in the given pattern (see ``field_launch.pupil_points``), trace them."""
     pupil_x, pupil_y = pupil_points(distribution, ray_count)
     return trace_rays(optic, launch_rays(state, beam, optic, pupil_x, pupil_y))
 
@@ -679,30 +786,6 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
     return refit_sparse_spots(state, optic, [beam], [spot])[0]
 
 
-def _start_on_mirror(
-    state: OpticalState,
-    paths: RayPaths,
-    light: AnyField,
-    pupil_x: np.ndarray,
-    pupil_y: np.ndarray,
-) -> RayPaths:
-    """With a scan mirror, a field's rays drawn from where they leave its face, not from the
-    start of the axis (``paths`` changed in place and returned)."""
-    if state.scan_mirror.enabled and isinstance(light, BeamField):
-        face = scan_mirror.mirror_rays(
-            state,
-            pupil_x,
-            pupil_y,
-            light.angle_deg,
-            light.vergence_dioptres / 1000.0,
-            light.angle_x_deg,
-        )
-        paths.x[0] = face.face_x + light.offset_x_mm  # a scanner moved across (#254)
-        paths.y[0] = face.face_y + light.offset_mm
-        paths.z[0] = face.face_z
-    return paths
-
-
 def _guide_beam_paths(
     state: OpticalState, optic: Optic, fan_x: np.ndarray, fan_y: np.ndarray
 ) -> list[RayPaths] | None:
@@ -715,15 +798,21 @@ def _guide_beam_paths(
     )
     trace_rays(optic, join_rays(launched))
     return [
-        _start_on_mirror(
-            state,
-            _ray_paths(state, optic, slice(n * fan_x.size, (n + 1) * fan_x.size)),
-            light,
-            fan_x,
-            fan_y,
-        )
-        for n, light in enumerate(state.fields)
+        _ray_paths(state, optic, slice(n * fan_x.size, (n + 1) * fan_x.size))
+        for n in range(len(state.fields))
     ]
+
+
+def _rim_sag(surface: Surface) -> float:
+    """How far (mm) a lens surface's rim is from its vertex along the axis, at its edge in the
+    y-z section: round, or a rectangle turned with its lens by 0 or 90 degrees (#365), whose
+    edge in that section is along its own y or its own x."""
+    aperture = surface.aperture
+    if hasattr(aperture, "r_max"):
+        return float(surface.geometry.sag(0.0, aperture.r_max))
+    if abs(math.sin(float(surface.geometry.cs.rz))) > 0.5:  # turned a quarter turn
+        return float(surface.geometry.sag(aperture.x_max, 0.0))
+    return float(surface.geometry.sag(0.0, aperture.y_max))
 
 
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
@@ -780,7 +869,7 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
             elif surface_index in curved_mirror_rims:
                 end_z = vertex_z + curved_mirror_rims[surface_index]
             else:
-                end_z = vertex_z + float(surface.geometry.sag(0.0, surface.aperture.r_max))
+                end_z = vertex_z + _rim_sag(surface)
             z_local[surface_index, ray_index] = end_z
             distance_z = end_z - z_local[previous, ray_index]
             for position, slope in ((x_local, slope_x), (y_local, slope_y)):
@@ -790,10 +879,39 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
         for coordinate in (z_local, x_local, y_local):
             coordinate[surface_index + 1 :, ray_index] = np.nan
 
+    _skip_planes_out_of_order(state, z_local, x_local, y_local)
+
     # Shift z so that the first surface sits at the first lens (or the start of the axis).
     first_vertex_z = first_vertex_local_z(state, optic)
     z_absolute = z_local - first_vertex_z + state.first_surface_z()
     return RayPaths(z=z_absolute, y=y_local, x=x_local)
+
+
+def _skip_planes_out_of_order(
+    state: OpticalState, z: np.ndarray, x: np.ndarray, y: np.ndarray
+) -> None:
+    """Keep drawn rays running forwards past the opening planes of cage cubes, in place.
+
+    A cube's dichroic at 45 degrees reaches along the axis across some of the flat planes of
+    the cube's openings, which Optiland still traces in list order. Where the plate is met
+    beyond the next plane, or behind the last one, the ray steps back to it along its line,
+    and would be drawn as a second, shifted ray beside itself. Such a plane's point is moved
+    onto the plate's point, in the arrays of ``_ray_paths`` (one row per surface).
+    """
+    cube_rows: list[int] = []
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedCubeSection):
+            first, last = state.surface_range(index)
+            cube_rows.extend(range(first, last + 1))
+
+    other_rows = [row for row in range(z.shape[0]) if row not in cube_rows]
+    for row in cube_rows:
+        before = max(other for other in other_rows if other < row)  # at least the object
+        after = min(other for other in other_rows if other > row)  # at least the image
+        for neighbour, out_of_order in ((before, z[row] < z[before]), (after, z[row] > z[after])):
+            # A NaN (the ray is blocked there) compares False: such points stay as they are.
+            for coordinate in (z, x, y):
+                coordinate[row, out_of_order] = coordinate[neighbour, out_of_order]
 
 
 def _aperture_open_diameters(
@@ -817,7 +935,7 @@ def _aperture_open_diameters(
             np.asarray(getattr(optic.surfaces, name)[previous], dtype=float)
             for name in ("x", "y", "z", "L", "M", "N", "intensity")
         )
-        # Optiland's local z of the aperture (see ``ray_launch.local_z``).
+        # Optiland's local z of the aperture (see ``field_launch.local_z``).
         first_surface_local_z = first_vertex_local_z(state, optic)
         aperture_z = first_surface_local_z + (element.z - state.first_surface_z())
         distance = aperture_z - z
@@ -879,13 +997,15 @@ def trace_fast(
     spot_rings: int = SPOT_RINGS,
     ray_count: int | None = None,
     exact_lit_pupil: bool = True,
+    fan_along: str = "y",
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
     Each field gets a spot (``spot_pupil``) and a fan of ``state.rays_per_field`` rays for the
-    side view, or of ``ray_count`` if given (an odd number; "Colour by height", #360). All of
+    side view, or of ``ray_count`` if given (an odd number; "Colour by height", #360), across
+    the pupil along y, or along x with ``fan_along`` "x" (the side view from above, #449). All of
     them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
-    With obstructions, each field also launches the grid of ``shadow_quadrature``, traced with
+    With obstructions, each field also launches the grid of ``grid_trace``, traced with
     them and the rims seen through, which measures its spot (``refit_sparse_spots``, #410).
 
     ``exact_lit_pupil`` False is for while something is dragged (``MainWindow.is_dragging``):
@@ -895,7 +1015,7 @@ def trace_fast(
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
 
-    ``memory`` speeds up aiming the fields at the stop (see ``ray_launch.AimMemory``).
+    ``memory`` speeds up aiming the fields at the stop (see ``aim_memory.AimMemory``).
     ``spot_rings`` is the number of hexapolar rings of the drawn spot; the spot's numbers
     (RMS, centroid) come from other rays and do not depend on it.
     """
@@ -903,7 +1023,7 @@ def trace_fast(
     pattern = spot_pupil(spot_rings)
     spot_x, spot_y = pattern.x, pattern.y
     fan_ray_count = state.rays_per_field if ray_count is None else ray_count
-    fan_x, fan_y = pupil_points("line_y", fan_ray_count)
+    fan_x, fan_y = pupil_points(f"line_{fan_along}", fan_ray_count)
     if state.detector is None:
         detector_ray_count = 0
     detector_x, detector_y = detector.pupil_points(detector_ray_count)
@@ -913,7 +1033,7 @@ def trace_fast(
     # With obstructions, the grid whose rays measure the spot where they cut it (#410).
     grid_x, grid_y = np.empty(0), np.empty(0)
     if exact_lit_pupil and obstructions.has_obstructions(state):
-        grid_x, grid_y = shadow_quadrature.grid_pupil()
+        grid_x, grid_y = grid_trace.grid_pupil()
     # Each field's rays are its spot's, then its fan's, its detector's (if any), its grid's.
     pupil_x = np.concatenate([spot_x, fan_x, detector_x, grid_x])
     pupil_y = np.concatenate([spot_y, fan_y, detector_y, grid_y])
@@ -922,7 +1042,7 @@ def trace_fast(
     )
     joined = join_rays(launched)
     # Each field's chief ray, the middle of its fan, which an obstruction does not stop (#374);
-    # and its grid rays, which nothing must stop (``shadow_quadrature``).
+    # and its grid rays, which nothing must stop (``grid_trace``).
     field_starts = np.arange(len(state.fields)) * pupil_x.size
     chief_rays = field_starts + spot_x.size + fan_ray_count // 2
     grid_start = pupil_x.size - grid_x.size
@@ -973,9 +1093,7 @@ def trace_fast(
             )
         )
         if beam_paths is None:
-            paths.append(
-                _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
-            )
+            paths.append(_ray_paths(state, optic, fan_rays))
         else:
             paths.append(beam_paths[field_number])
         chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan
@@ -989,11 +1107,11 @@ def trace_fast(
     if reference is not None:  # read after the paths and diameters above, as it traces again
         # Traced with the rims seen through as well, for the grids; the chief rays are still
         # stopped by them, as an ordinary reference trace would (``trace_reference_rays``).
-        with shadow_quadrature.apertures_seen_through(optic) as crossings:
+        with grid_trace.apertures_seen_through(optic) as crossings:
             optic.surfaces.trace(reference)
         field_count = len(state.fields)
         reference_through = transmitted(reference)
-        reference_through &= ~shadow_quadrature.stopped_by_rims(crossings, reference_through.size)
+        reference_through &= ~grid_trace.stopped_by_rims(crossings, reference_through.size)
         chief_ray_image_points = [
             (float(x), float(y)) if through else (float("nan"), float("nan"))
             for x, y, through in zip(
@@ -1004,7 +1122,7 @@ def trace_fast(
             )
         ]
         if exact_lit_pupil:
-            grids = shadow_quadrature.grid_traces(reference, crossings, field_count, field_count)
+            grids = grid_trace.grid_traces(reference, crossings, field_count, field_count)
         else:
             drawn_through = reference_through[field_count:].reshape(field_count, -1)
             keep_pattern = [
@@ -1108,10 +1226,9 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     )
     trace_rays(optic, join_rays(launched))
     paths = []
-    for number, light in enumerate(state.fields):
+    for number in range(len(state.fields)):
         first = number * pupil_x.size
-        traced = _ray_paths(state, optic, slice(first, first + pupil_x.size))
-        paths.append(_start_on_mirror(state, traced, light, pupil_x, pupil_y))
+        paths.append(_ray_paths(state, optic, slice(first, first + pupil_x.size)))
     return paths
 
 

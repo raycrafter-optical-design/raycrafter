@@ -1,20 +1,20 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
   `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
-  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, `ScanMirror` (optics.md), OS
+  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
   `colour_rule` + `colour_rule_automatic`, #284).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
@@ -44,12 +44,58 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   mirror), `OS.focusing_elements` (what "the first lens" and the "no lens" refusals use).
   Off-axis parabola (#376): `off_axis_deg` (theta, 0.5-150) and `collimates` on a curved mirror;
   `radius_mm` is the parent's 2 f_p, conic -1, incidence theta/2, round, centred (`_check_off_axis`,
-  `off_axis_settings(rfl, theta)`; `set_mirror(reflected_focal_length_mm=...)` keeps theta).
+  `off_axis_settings(rfl, theta)`). Only catalogue parts or files make one; `set_mirror` refuses
+  to reshape it (#481, `c.oap_parts`).
   `focal_length_mm` is RFL (paraxial about the path; Zemax's EFL is the parent f), `parent_focal_length_mm`.
+  `oap_part` (#481, `OapPart`) tags a catalogue OAP (`c.oap_parts`, catalog.md): `usual_name` is then
+  "Thorlabs MPD129-P01"; `set_mirror` drops it when radius, conic, angle, shape, size or offset change.
   `rim_points` is the unfolded true rim.
+  Outlines (`MirrorShape`): ROUND, RECTANGLE, ELLIPSE (diameter = width across the tilt, length
+  = that x sqrt 2, for 45 deg), ELLIPSE_FREE (#451: its own `width_mm` x `length_mm`; chosen over an
+  optional length on ELLIPSE because old files and every `ELLIPSE` branch stay as they are) and
+  POLYGON (#451: `PlacedMirror.outline_mm`, a tuple of (u, v) mm, None for the others; only parts
+  make one, the Mirror tool's drop-down shows it read-only). Face axes u (= x, across the tilt, along
+  a scanner's shaft) and v (= y, along the tilt, + towards the side the light turns to), origin
+  where the path's axis meets the face at rest; right-handed with the normal on the side the unfolded
+  light goes on to, so a vendor outline (counter-clockwise from the front) takes v or u negated.
+  Documented in `c.mirror_outline`: `check_polygon` (convex, area > 0, either winding;
+  `fold_mirrors._check_outline`; a polygon is flat, never offset, a changed shape forgets the corners),
+  `ConvexOutline.contains` (numpy, the clip test: `optic_builder._InclusivePolygon`, at rest and, via
+  `scanner_optiland`'s outline, on the turned face), `rim_uv_mm` (`rim_points` draws exactly the
+  corners). `half_width_mm` / `half_length_mm` of a polygon = its reach from the axis point.
   A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
   `set_mirror(scan=...)` hands to `scanners.set_scan`; a scanning mirror cannot be made curved.
   `placement.append_element` / `insert_elements` / `delete_element` make the scan's flds again.
+- `c.scanner_parts` (#451, Stage 3): catalogue scanners on the bench, no new element type: one or two
+  scanning `PlacedMirror`s whose face is the measured outline (`face_settings`: polygon, or
+  `ELLIPSE_FREE` for CRS) and whose `MirrorScan` has `part` (`ScannerPart`: maker, part number,
+  mirror index), the measured pivot depth and max = min(5, part max); each mirror's `label` is the part
+  number, or "<part> fast" / "<part> slow" for a pair (first, smaller mirror = fast; made unique by
+  `_unique_labels`). `make_scanner(entry, z,
+  rotation_deg, mirrors_before, state)` (rotation None = `default_rotation_deg`: 90 for a single, so it
+  scans in the side view's y-z like a new fold mirror; 0 for a pair; Rob 261220); `fit_beams_to_scanners` (`placement.insert_elements`/
+  `append_element` call it: a newly placed catalogue scanner in front of any power sets every beam to its rated
+  width, the smallest of such parts; Rob 261220); `light_is_beams`, `switch_light_to_beams`
+  (OM wrapper: phantom and light guide off, object points made beams, each beam straight and centred, one per
+  width and wavelength; #487), `place_scanner` (behind the last element) /
+  `insert_scanner` (at z; `placement.insert_elements`, so the front-of-bench and overlap rules and
+  `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the beam wider than the part passes at its scan range (`passing_beam_mm`): the fields' widest diameter
+  in front of any power; behind a lens or curved mirror that width scaled by Optiland's paraxial marginal ray (#485;
+  on axis, at rest; one `build_optic`, ~1-50 ms, only when a catalogue scanner is behind power); plus
+  `c.scan_fold_plane.fold_plane_warnings` (#495); all surfaced with the
+  black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.
+  A pair is a locked assembly named after the part. Orientation and gap: the module docstring (read it
+  before touching signs; `test_scanner_parts` fits the plates to the CAD's by a rigid motion, for every
+  pair, with 0-2 mirrors in front). OM `add_scanner`, `insert_scanner` (both take `mirror_index`),
+  `set_fast_scanner`.
+- `c.scan_fold_plane` (#495): `fold_plane_warnings(state)`: a scanning mirror whose turn direction (= its scan
+  direction, unfolded) is nearer the turn of each of the next two OAPs behind it than across it
+  (`scans_in_plane`) is warned about: a PSE or Z relay corrects only a scan across the OAPs' plane. The hand-built
+  warning for a relay built by hand.
+  Rules elsewhere: `scanners.check_part_limit` / `part_limit_deg` (the cap, in `make_scan` and
+  `set_scan`; a tagged mirror's range is the part's), `scanners.fast_number` / `automatic_fast_number` / `set_fast_scanner` (the design's fast axis,
+  below), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
+  resizing, reshaping or stopping a tagged mirror; values sent back unchanged are fine), `scan_label`.
 - `c.obstructions`: opaque obstructions with spider vanes (`PlacedObstruction`, #374): a body
   (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
   1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state`; 0 allowed) running outwards from the body's
@@ -64,8 +110,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
   (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
-  apertures, obstructions and curved mirrors), `open_aperture_problem`, `curved_mirror_problem`
-  (#382), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
+  apertures, obstructions and mirrors, #432), `open_aperture_problem`, `mirror_problem`,
+  `edge_mirror_problem` (a mirror at an instrument's edge between two media is refused: by
+  `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
   medium of the gap in front, so moves and deletions never leave them two media; nothing joins
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
@@ -88,8 +135,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (0 or None removes it), `inside_image_aperture` (what the share of light uses; the trace does not),
   `image_aperture_marks` (the bars the side view and report draw). It moves with the image.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
-  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; never while the scan mirror
-  or a light guide sets the light (`fill_refusal`, `light_set_elsewhere`: the setter raises, automatic triggers skip,
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; never while a light guide sets the light (`fill_refusal`, `light_set_elsewhere`: the setter raises, automatic triggers skip,
   `filled_stop` is None under a guide; `with_stop_filled` drops the guide from its copy); where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
   stop, else the front). A design brings its stop (`take_up_own_stop`, called by
@@ -98,20 +144,32 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   of each); a kept own stop (`has_own_stop`) has the flds fill it, as `take_up_own_stop` would;
   otherwise `fields_fill_stop` is untouched (`c.moving` re-inserts apertures this way). `OS.stop_fill_fraction` (#204,
   0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
-  `FilledStop.filled_radius_mm` is what `ray_launch._Aim` aims at (and scales its tolerance and
+  `FilledStop.filled_radius_mm` is what `stop_aiming.Aim` aims at (and scales its tolerance and
   warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")
   sets it to 1 in its copy. Uses that follow it by themselves: the rays (width, NA in
   `StopSetValues`), f-number (the beam through, so ~1/f), Gaussian edge (`ray_weights` use pupil
   coordinates; `beam_profile_text` says so), 3D/side view/report (they draw the rays).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`, `back_aperture_problem` (a lens or an
-  aperture only: never a mirror or an obstruction). Analysed by `c.field_sweep`.
-- `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
-  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
-  the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
+  aperture only: never a mirror or an obstruction). Analysed by `c.field_sweep`. A rectangular lens
+  (#365): `clear_rectangle_half_sides_mm` (turned with it) is the opening, `inside_opening` tests points;
+  the footprint diagram and back aperture results carry `rectangle_half_sides_mm`, drawn by
+  `plot_geometry.opening_outline`.
+- `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`: a telescope's eyepiece
+  and eye are units of their own, its lenses none if it has mirrors, #459; `is_nearly_afocal`: none for an asm
+  1000x longer than its strongest lens), foci of the
+  selected fld (`foci`; with a cylinder, a line focus in either section counts, `_line_foci`, labelled
+  "..., x line"); with a cylinder in a lens or asm, the focal points of each section (#404:
+  `KeyPlane.section` "y"/"x", symbol "F′ (x-z)"; the x-z ones from `cylinders.x_section_state`; a
+  section with no power has none); `one_section` (y-z, else x-z) for callers wanting one pair
+  (`focal_links`, `beam_crossing`); an off-axis parabola's own F and F′ one RFL either side
+  (`off_axis_focal_planes`, #495: in `all_focal_planes` and its anchors, not in `lens_unit`, so
+  `focal_links` and `beam_crossing` see lenses only; `own_focal_planes`: an element's lens unit's or
+  OAP's); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
+  the source as a target when it has a place of its own: the object plane, the pivot of beams
   at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
   (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
-  lens's focal points go on it. `placement.source_gap_holds`: with no lens the lock holds only where
+  lens's focal points go on it. `scanner_planes` (#483): each scanning mirror's z and a close-coupled pair's midpoint, for focal points only (a lens's or an OAP's, `takes`); a pair's mirror anchors also "its partner" and "its pair's midpoint" (`_pair_anchors`, from the catalogue gap). `placement.source_gap_holds`: with no lens the lock holds only where
   `fields.source_plane_is_placeless` (collimated beams at one angle, no scanner; #300).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
@@ -172,28 +230,24 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
   `front_z`, asm named after the kind), `insert_instrument` (elements a recipe built, placed live: how
   `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
-  `instrument_results` (the kind's results plus `c.instrument_clipping`'s warnings, warnings first; traces: not for
-  the fast path), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
-  `instruments_from_file` (files.md), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
+  `instrument_results` (the kind's results, warnings first), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
+  `instruments_from_file` (files.md; a kind in `RETIRED_KINDS`, #453, is left out of the instruments with a note: its assembly stays plain), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
   Save ZMX writes plain elements and lists the recipe as left out (`c.zmx_left_out`). Rules in its docstring. A kind's `stop_index` element becomes the
   stop (filled) when placed on a bench with none; with `focus_behind_mm` the IP goes to its focus when it
   is placed last, and a rebuild of the last instrument keeps the IP's distance from that focus (unless
   the IP gap is locked).
-  Scanning mirrors in a kind (#366): `add_instrument` and `set_inputs` run
-  `scanners.check_design_may_scan` and `check_field_count` (`_check_scanners`); both remake the scan
-  fields (`scanners.sync_fields`).
   A gap inside an instrument is refused with `gaps.fixed_in_assembly_reason` (its inputs or Detach, not
   "split it", #398).
-- `c.instrument_clipping` (#405, #408): `clipping_results`: for a kind with `element_roles`, traces the rim
-  (0.999) of every field of the bench and names each element of the instrument that first loses rays
-  ("mirror 2 clips the beam", value the share of the rim rays reaching it). Rays lost in front, and designs
-  that cannot be traced, give nothing. ~2 ms.
 - `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`, optionally shown by
-  `choice_labels`; `may_be_absent` for an input added after release, which older files lack, opening with `when_absent` if that is not the default (`value_when_absent`); `minimum_text`, e.g. "auto", for a minimum that means something else),
+  `choice_labels`; `may_be_absent` for an input added after release, which older files lack, opening with its default; `minimum_text`, e.g. "auto", for a minimum that means something else),
   `InstrumentResult` (`display`: words in place of "label = value"; `warning`: shown first), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
-  `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check), `is_telescope` (the window shows the star
-  tabs while one is on the bench: `instruments.has_telescope`)).
+  `focus_behind_mm`, `is_telescope` (the window shows the star
+  tabs while one is on the bench: `instruments.has_telescope`), `assembly_name(inputs)` (its name follows
+  its inputs until renamed: a cage cube's part number, `default_name`), `in_instruments_menu` (False: placed
+  from a window of its own, the optomech drawer, #450), `single_part` (True: the user sees one
+  part, listed, named and deleted whole, never detached: a cage cube; `single_part_indices`,
+  `describe_part`)).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
   menu (Rob does not need it there); scripts, agents and files still have it.
@@ -231,8 +285,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `field_mm` 0-46 (18, fully lit at focus; sizes the secondary), `corrector` (`c.sct_design.CORRECTORS`:
   asphere, flat), `secondary` (`SECONDARIES`: convex, flat_same_primary, flat_slower_primary).
   `build` = `design(inputs).elements()` (`c.sct_design`, cached): corrector lens (stop, z = 0),
-  the secondary's shadow (round, no vanes), spherical primary, secondary (convex, or a flat mirror
-  at incidence 0), unfolded; `focus_behind_mm` from the secondary to the d line's best focus.
+  the secondary's shadow (round, no vanes), the primary's hole (#456: an obstruction just in front
+  of the primary; as wide as the secondary's shadow, wider
+  only if the lit field needs it), spherical primary, secondary (convex, or a flat mirror at incidence 0), a set
+  aperture where the light goes back through the hole, unfolded; no hole or aperture with the focus
+  inside the tube. `focus_behind_mm` from the last element to the d line's best focus.
   A focus inside the tube (flat secondary, same primary) is built: the back-focus result is a
   `warning`. Results: f, N, D, focus, primary N, secondary, obstruction %, corrector to primary,
   RMS spot (C, d, F), Airy radius; `summary`, `prescription_rows`, `asphere_text` (the dialog's).
@@ -244,13 +301,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.hubble` (#422): `KIND` "hubble", the 2.4 m f/24 Ritchey-Chretien. One input `mirror`
   (`c.hubble_design.MIRRORS`: `original` as flown, `corrected`; default original). `build` =
   `design(inputs).elements()` (`c.hubble_design`, cached): the secondary's baffle (round, 33 % of D,
-  no vanes), the primary (the stop, `stop_index` 1, 2400 mm, conic as `mirror`), the secondary
-  (281 mm), unfolded; `focus_behind_mm` from the secondary to the wavefront's best focus. Results:
+  no vanes), the primary's 0.6 m hole (#466: obstruction, then a set aperture where the light goes
+  back through it, as the SCT), the primary (the stop, `stop_index` 2, 2400 mm, conic as `mirror`),
+  the secondary (281 mm), unfolded; `focus_behind_mm` from the hole's aperture to the wavefront's
+  best focus. Results:
   f, N, D, focus behind primary, obstruction %, RMS wavefront (nm), Airy radius; `summary`,
   `prescription_rows`, `source_text` (the dialog's). No COSTAR, no atmosphere, no spider (width not
   in the sources). `inputs_in_dialog`: `g.telescope_dialogs.TelescopeDialog`. Raised for it: a
   mirror may be 3000 mm (`c.fold_mirrors.SIZE_RANGE_MM`), a stop 2000 mm in radius can be filled
-  (`c.ray_launch.MAX_AIMED_BEAM_RADIUS_MM`). Physics tests in `test_hubble` (EFL and f/24, the
+  (`c.stop_aiming.MAX_AIMED_BEAM_RADIUS_MM`). Physics tests in `test_hubble` (EFL and f/24, the
   obstruction, the as-built RMS wavefront against the Allen report's 0.4 wave / 253 nm, encircled
   energy at 0.1", corrected Strehl > 0.95, a 25 mm Plössl 2304x).
 - `c.eyepieces` (#419, stage 1: core): the eyepiece every telescope kind shares. `with_eyepiece(KIND,
@@ -268,66 +327,18 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   stop imaged by all behind it; build refused if it is not behind the eyepiece). The assembled
   elements are remembered per inputs (`lru_cache`); never on the drag path. Results: `eyepiece`,
   `magnification`, `true_field_deg` (field stop capped by the barrel), `exit_pupil_mm`, and warnings
-  `exit_pupil_too_large` (> 7 mm), `field_stop_exceeds_barrel`. Helpers for the window: `entries(f)`,
+  `exit_pupil_too_large` (> 7 mm), `field_stop_exceeds_barrel`, `glass_exceeds_barrel` (glass wider
+  than the barrel's nominal diameter, `BARREL_DIAMETERS_MM`) and `lit_field_deg` (#458: the true field
+  is wider than `TelescopeOptics.lit_field_mm`, the Newtonian's and SCT's illuminated field; the
+  reported true field stays the eyepiece's). Helpers for the window: `entries(f)`,
   `entry_text` ("25 mm Plössl, 80×"), `STANDARD_FOCAL_LENGTHS_MM`. An SCT whose
   focus is inside the tube refuses an eyepiece (`sct.focus_problem`). `Bench` and MCP need nothing new:
   `add_instrument` / `set_instrument_inputs` take these inputs (`list_instrument_kinds` shows them).
-- `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
-  ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
-  Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"
-  (`mirror_input`), mirror 2 auto-sized (`second_mirror_diameter_mm`: mirror 1 x f2/f1, up to a 0.5 mm
-  step, never smaller than mirror 1; #405, Rob 261216); scan axis x/y = `turn_deg` 0/90
-  (`TURN_BY_AXIS_DEG`), so one axis twice folds in a Z.
-  Lenses auto-sized (`lens_diameter_mm`: 1.1 (2 f1 tan a + mirror max(1, f2/f1))). Results: beam
-  f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), mirror 2 ⌀, lens ⌀; elements that
-  clip the beams (`element_roles`, `c.instrument_clipping`): a warning, not a refusal. Mirror 1 defaults to
-  `DEFAULT_MIRROR_MM` (12): the smallest round size with no clip of the empty bench's 10 mm beam at the 5 degree
-  scan in both relays (the scan tilts the face against the beam; 10 clips, 11 clips the OAP relay's mirror 2, 11.5 just holds it). Ideal lenses only
-  (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
-  (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
-  close-coupled d tan a for contrast; with f2 = 2 f1 the doubled mirror 2 loses nothing where one the
-  size of mirror 1 clips). `make_scanner`, `scanner_inputs`, `mirror_input` and
-  `second_mirror_diameter_mm` are shared with `c.oap_scanner_relay`; `make_scanner`,
-  `scanner_inputs`, `DEFAULT_MIRROR_MM` and `rounded_up_mm` with `c.galvo_pair`.
-- `c.oap_scanner_relay` (#367): `KIND` "oap_scanner_relay", the scanner relay with two OAPs
-  (`fold_mirrors.off_axis_settings`) where the lenses were, RFL as f: scanner 1 (0), OAP 1
-  (RFL1), OAP 2 (2 RFL1 + RFL2), scanner 2 (2 RFL1 + 2 RFL2). Input `layout` (Rob 261216):
-  `AT_FOCI` (default), the parabolic scan engine (PSE) of Holdsworth et al. 2011 (doi
-  10.1117/12.903430): scanners at the parent foci, OAP 1 `collimates`, OAP 2 focuses; every
-  chief ray meets the scanner 2 pivot exactly; in the U the parents share one axis, so a scan
-  across the OAPs' plane (scanner 1 x) leaves the beam unchanged; in their plane or in a Z it is
-  aberrated. `ON_AXES` (the relay as first built, the paper's Fig. 9): scanners RFL out along the
-  parent axes, OAP 1 focuses, OAP 2 `collimates`; walks. Files and parts without `layout` open `ON_AXES`
-  (`when_absent`). Other inputs: the scanners' (as `c.scanner_relay`), RFL1, RFL2 (152.4: MPD269,
-  f/15 for the empty bench's 10 mm beam; at 50.8 the PSE is 1.4 waves and clips), OAP angle (90),
-  OAP ⌀ (50.8, both), `arrangement` Z (OAP 2 the same `turn_deg` as OAP 1, `OAP_TURN_DEG` 90) or
-  U (+180, default). Results: beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, mirror 2 ⌀
-  (RFL2/RFL1, as the lens relay), OAP ⌀ needed (2 `chief_ray_offset_mm` + beam; no room added; a
-  warning when more than the OAP ⌀, #408; the chief rays traced to the paraboloid), parent f's,
-  and in the PSE a warning when scanner 1 scans in the OAPs' plane (`scan_in_fold_plane_warning`);
-  clipping as the lens relay. A new kind
-  rather than a choice on "scanner_relay", whose inputs and files stay as they were. Physics
-  tests: `test_oap_scanner_relay` (on the axes: on axis perfect in both (the U's beam a few %
-  out of round: pupil distortion); scanned, the Z's walk grows as a^3 and its WFE as a^2, the
-  U's as a^2 and a (Z cancels coma and linear astigmatism); slopes -(RFL1/RFL2) tan a near the
-  axis; no chromatic shift; the old file) and `test_oap_scanner_relay_paper` (against the
-  paper and an independent trace: one pivot, Fig. 9's walk, single-OAP Figs. 5 and 6, Fig. 10
-  diffraction limited). ZMX export: `test_zmx_off_axis_mirror`.
-- `c.galvo_pair` (#428): `KIND` "galvo_pair", "X-Y galvo pair": close-coupled scanners, no relay.
-  Unfolded: x mirror (scanner 1, elliptical, `turn_deg` 0; z = 0), y mirror (scanner 2, RECTANGLE,
-  90) the input `gap_mm` (pivot to pivot) behind; axes fixed (`FIXED_AXES`), pivots on the faces.
-  Input `mirror_diameter_mm` ("x mirror ⌀") is bought; y is sized from it (Rob 261216, log) by
-  `needed_second_mirror_mm` in real folded 3D space (`_Face`), not the unfolded trace: the edge of
-  what the turned x face reflects of a round axial beam D wide (`_edge_of_reflected_beam`), at
-  `SIZING_ANGLE_COUNT` angles of each scan, on the turned y face: width 2 max|u|, length 2 max|v|,
-  each rounded up to 0.5 mm (`second_mirror_size_mm`). At rest D x D sqrt 2; defaults 12 mm, 15 mm
-  gap, 5 deg: 14.72 x 17.76 -> 15 x 18. `room_problems` (warnings, first): faces crossing (edge
-  crossings) or y in the incoming beam (grid over y; clear past d ~ D / sqrt 2); faces only, no
-  thickness. Results: y width, y length, walk d tan(a_x) (`walk_mm`, along y's turning axis);
-  clipping as the relays (`element_roles` "x mirror", "y mirror"). Results ~11 ms (slow path only).
-  Physics tests in `test_galvo_pair` (the unfolded Optiland trace over the grid of both scans: edge
-  rays all pass y at the needed size + 1e-4, some lost 1e-4 narrower or shorter; chief rays d tan(a)
-  on y; room thresholds).
+  `visible_field_stop_mm`: the field seen (eyepiece's stop capped by the barrel's, or the barrel's).
+- `c.telescope_fields` (#459): `set_telescope_fields`, called by `c.instruments` after placing or
+  rebuilding a telescope kind: the fields become on axis + edge (`edge_field_deg`: half the visible
+  field, capped by `lit_field_mm`), each at every wavelength the fields had; the user's fields are
+  replaced. Object points, scanners, light guide: left alone. Tests `test_telescope_fields`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
@@ -359,8 +370,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (makes room for an aperture off either end: shifts the whole design, or moves the IP back).
   `put_source_on_focus` (#279; `source_link`, `source_noun`, `put_source_on_focus_text` = the
   action's words, None when nothing to do): SP onto the first unit's F, SP only; refused for a
-  locked source gap or an F in front of the axis start. With the scan mirror on, `gap_notes`
-  warns of a source gap off F however far (Rob, 261206).
+  locked source gap or an F in front of the axis start.
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld.
@@ -371,7 +381,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   in OS. The one on the bench (`OM.current_design`) takes its changes only when left or saved
   (`keep_bench`); a comparison reads `OM.designs_as_shown` (`with_bench`) (#81).
 - `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
-  `parabolic_scan_engine` (a live OAP scanner relay, the paper's PSE), `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
+  `parabolic_scan_engine` (the paper's PSE by hand, #453: 2 x MPD249-P01, RFL 101.6 mm, the catalogue's nearest to the paper's 100, between two plain 7 mm scanning mirrors on the foci; the PSE of Holdsworth et al. 2011, doi 10.1117/12.903430) and `parabolic_scan_engine_catalogue` (the same with a QS7X-AG and a QS7Y-AG, the QS7Y-AG to -y, and in place of the aperture a scan lens, Edmund 49390 flipped, F on the second galvo, the back aperture, image at its focus; both are `_parabolic_scan_engine(galvos)`; `_catalogue_lens` takes a vendor), `galvo_pair_scan_tube_catalogue` (GVS002, AC508-100-A, ACT508-300-A flipped, back aperture; lenses placed by `_put_lens_on_plane`: focal point on a key plane) and `relay_4f_galvos_catalogue` (QS7X-AG, AC254-075-A, AC508-150-A flipped, QS10Y-AG: the lens relay by hand), `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
   the Zinter phantom or a fibre, `_relay_4f`), parts on the bench with no teaching text; Help > Examples and File >
   New from Example. Collimating gaps are solved when built, then locked.
 
@@ -390,6 +400,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 6. New OS field or component: README "Checklist: adding something to a design" (project file,
    `state_from_dict`, window, scripts, report). Undo needs nothing (snapshots).
 
+## How to add a scanner part (#451)
+1. The part goes in the scanner catalogue (catalog.md "How to add a scanner"): `scripts/measure_scanners.py`
+   writes its outlines, pivot depths, `turn_deg` and `travel_sign`; `make_catalogs.py --scanners`.
+2. Nothing else: `scanner_parts` reads the entry. Add the part to `CAD_MIRRORS` in `test_scanner_parts`
+   if it is a pair (its origin, shaft `u` and normal `n` per mirror, which `measure_scanners.py` has in
+   `mirror["_origin"]`, `["_u"]`, `["_normal"]`) so that its plates are fitted to the CAD's.
+3. A part whose geometry the rules do not hold (not 45 degrees at rest, shafts not at 90 degrees) needs
+   `scanner_parts` changed, not worked round.
+
 ## How to add an instrument kind (#377)
 1. A Qt-free module `c.<kind>` with `KIND = InstrumentKind(...)`: inputs (`InputSpec`), `build`
    (elements in axis order, front at z = 0; raise `ValueError` for inputs that make no instrument),
@@ -402,10 +421,43 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 4. A telescope: set `telescope_optics`, then wrap the kind: `KIND = eyepieces.with_eyepiece(InstrumentKind(...))`.
    Optional: `inputs_in_dialog=True` (inputs behind "Inputs…" even if few; the refractor's dialog
    shows its design), `is_telescope=True` (shows the "Stars" and "Star test" tabs), `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
-   own: the IP is put there), `InputSpec.minimum_text`, `element_roles` (names its elements; the results
-   then warn of any that clips the bench's beams: only for a kind none of whose elements should block light).
+   own: the IP is put there), `InputSpec.minimum_text`.
 
 ## Rules and pitfalls
+- Scanner parts (#451): rigid hardware. A tagged mirror's outline and a pair's second `turn_deg` are
+  derived, not free: `scanner_parts.resync_parts` (run by `scanners.sync_fields`, `set_mirror` of a
+  tagged mirror, `moving.move_element` when the order changed, file load) recomputes them from the part,
+  the first mirror's `turn_deg` (the unit's rotation; user-free) and the number of mirrors in front
+  (`fold_path`'s axes after a mirror are mirror images), leaving right values alone (2 us per call).
+  Editing a pair's second `turn_deg` is refused; a single's turn is free. A pair is a pair only while
+  its mirrors share an assembly (`assembly_id` not None): a split pair's mirrors, and one mirror placed
+  alone (`make_scanner/place_scanner/insert_scanner(mirror_index=)`, #487; label "<part> mirror 1/2",
+  default rotation 90), are single scanners with free turns (outline still per mirror from the part).
+  Rule (b) of `automatic_fast_number`, `scanner_planes`' midpoint, `_pair_anchors` and the rated-beam
+  warning's "first mirror stands for the pair" all check the assembly. New edit paths that reorder
+  or add mirrors must reach `sync_fields`.
+  A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
+  distance between the face points). Splitting a pair's assembly keeps the tags and names.
+  **One wavelength, cheapest pattern, rated beam** (Rob 261220): with scanners the fields have one
+  wavelength (`scanners.keep_first_wavelength`, run by `sync_fields`: a new scanner keeps the first;
+  `fields.set_wavelengths` refuses several, `scanners.check_one_wavelength`; `switch_light_to_beams` ends with
+  one); when the bench goes from no scanners to some, `scanners.start_scanning_cheaply` (placement and
+  `set_scan`) sets `ScanPattern.LINES_AND_CORNERS`, also `OpticalState`'s default and a file's missing key;
+  `scanner_parts.rated_beam_mm(state)` is the smallest `passing_beam_mm` of the catalogue scanners the beam meets
+  before any power (also what `fit_beams_to_scanners` uses); the window caps the width there. `passing_beam_mm(part,
+  mirror_index, max_angles_deg)` (Rob 261221: realistic for the scan set, no margin): the part alone on a probe bench,
+  grid of each mirror's ends and centre, `analysis.trace_ray_bundles` with the rim, bisection to 0.05 mm, floored to
+  0.1 mm; lru-cached (20-70 ms a miss: only when a scan range changes). The catalogue's `max_beam_diameter_mm` is the
+  maker's statement, shown nowhere and used by nothing on the bench.
+  **The fast axis** (Rob 261220): fast/slow is not a per-mirror property (only inside a close-coupled pair
+  is it meaningful, and there the first, smaller mirror is fast). The design has one fast axis, the
+  scanner sweeps and "against scan angle" plots turn: `OS.fast_scanner_id` (an `element_id`, None =
+  automatic; a gone or non-scanning mirror falls back to automatic; file key `fast_scanner` = its
+  element index), else `scanners.automatic_fast_number`: (a) the first resonant scanner, (b) the first
+  mirror of the first close-coupled pair, (c) a galvo whose face area is at most
+  `MUCH_SMALLER_AREA_RATIO` (0.8) of the next smallest's, (d) the first scanning mirror. `slow_number` =
+  the first scanner on the path that is not the fast one (the 2D grids' second axis). Scanners are
+  named by element name everywhere (`scan_label`, get_design `fast_scanner`).
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
   can change elements carry `_keeps_instruments` (model.py): with an instrument on the bench they
   deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`
@@ -431,7 +483,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
 - A curved mirror (#373) is at normal incidence and round only (tilted waits for #365's
-  two-section paraxial trace; rectangular: #442 lists what it needs). It focuses: not a thin insert (placed as a paraxial lens is), it is
+  two-section paraxial trace; rectangular is not offered, Rob #442). It focuses: not a thin insert (placed as a paraxial lens is), it is
   in `OS.focusing_elements` (so a mirror alone is a design to analyse, and the first one keeps the
   source gap), may be the stop (`c.stop.stop_radius_mm`: its half diameter; an OAP's is a disc across the path at P,
   `c.off_axis_parabola.stop_radius_mm`, #406: a collimating one's is the smallest disc about the
@@ -482,15 +534,25 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - Several elements may share a z (an aperture touching a lens): z alone gives no order
   (`placement._insertion_index`). A drag never brings the first element or the image gap
   inside their limits (`moving._end_limits`).
-- SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
-  Edits that can move the first lens go through `c.placement` (e.g. `placement.set_gap`, not
-  `gaps.set_gap`). `project_file.save_project` refuses a design that would not load.
+- SP never behind the first lens, mirror or scanner (`placement.first_path_element`: the first
+  element that is not an aperture/obstruction; with object points any element; #486).
+  SP gap locked at 0 mm by default, so SP follows the first lens. The lock ties SP to a first lens with
+  nothing but apertures in front: a lens appended or inserted behind a mirror does not hold it
+  (`_append_element`, `front_limits`), and a mirror/scanner inserted in front of a locked SP that would
+  then be behind it releases the lock and puts SP back where it was, else at the start of the axis
+  (`release_source_behind_front`). An unlocked SP behind a new mirror is refused
+  (`source_plane_problem`). File load repairs a design with SP behind a mirror the same way, with a
+  note (`put_source_in_front`). Autofocus's "SP on the first lens" skips a bench with a mirror in
+  front (`focusing.source_may_go_to_first_lens`). Edits that can move the first lens go through
+  `c.placement` (e.g. `placement.set_gap`, not `gaps.set_gap`). `project_file.save_project` refuses a
+  design that would not load.
 - The IP is moved only to a real focus, or for a collimated output to where `c.focusing` puts
   it (one beam angle: just behind the last element; else the image of the SP). With neither
   (diverging light; several angles with the SP at the first lens) autofocus raises and "Lock
   focus" leaves it. Never clamp it to the last lens.
-- A scanner is presumed to belong on the scan lens's F; a bare source plane is not (#279):
-  only with `OS.scan_mirror.enabled` does the source gap label warn of "off F" at any distance.
+- A bare source plane is not presumed to belong on the first lens's F (#279): its gap label warns of
+  "off F" only when near. (A scanner at the source plane once warned at any distance; the scan
+  mirror is gone, #482, and a scanner on the bench has no such warning.)
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in

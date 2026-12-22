@@ -15,9 +15,9 @@ A field has one angle, in y, so the spots and RMS are swept along y. The footpri
 makes a two-dimensional scan, of the chief ray over a square grid of x and y angles (each
 the angle of the ray's slope in that direction, as Zemax's field angles are).
 
-With scanning mirrors part way along the path (#375) the sweeps turn the first scanner
-(``scanners.with_swept_angle``), and the two-dimensional scan is of the first two scanners'
-angles (rows the first, columns the second); with one scanner there is none. As elsewhere,
+With scanning mirrors part way along the path (#375) the sweeps turn the fast scanner
+(``scanners.with_swept_angle``), and the two-dimensional scan is of the fast and the slow
+scanner's angles (rows the fast, columns the slow); with one scanner there is none. As elsewhere,
 a field that cannot fill the stop is launched as described; the results say where that
 happened.
 
@@ -30,12 +30,16 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 from optiland.optic import Optic
+from optiland.rays import RealRays
 
 from raycrafter.core import detector, scanners
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.analysis import (
     SpotResult,
-    airy_radius,
     refit_sparse_spots,
+    single_airy_radius,
     spot_from_rays,
     transmitted,
 )
@@ -43,10 +47,11 @@ from raycrafter.core.back_aperture import (
     back_aperture_index,
     back_aperture_problem,
     clear_radius_mm,
+    clear_rectangle_half_sides_mm,
+    inside_opening,
 )
 from raycrafter.core.beam_profile import (
     airy_note,
-    mirror_power_shares,
     ray_weights,
     share,
     weighted_mean,
@@ -60,7 +65,6 @@ from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
-    AimMemory,
     join_rays,
     launch_fields_reporting,
     reference_copy,
@@ -186,6 +190,12 @@ class PlaneFootprint:
     # aperture, which has none, the share that reaches the plane).
     fraction_inside: float
     weight: np.ndarray  # the brightness of each of the rays at x, y (``beam_profile``)
+    # Where the light starts (the source plane), as launched: its weighted standard deviations
+    # across (x, y, mm) and in direction (the direction cosines L, M), and its chief ray
+    # (x, y, L, M). None where it was not recorded. The alignment card works out the
+    # diffraction the rays leave out from them (``alignment_card``).
+    source_spread: tuple[float, float, float, float] | None = None
+    source_chief: tuple[float, float, float, float] | None = None
 
     @property
     def centre(self) -> tuple[float, float]:
@@ -211,11 +221,24 @@ class BackApertureResult:
     scan_footprints: list[PlaneFootprint]
     unaimable_angles_deg: list[float] = field(default_factory=list)
     unavailable_reason: str = ""
-    # The share of the whole laser that comes off the scan mirror at each of these angles
-    # (``beam_profile.mirror_power_shares``): empty without a mirror and a Gaussian beam.
-    # It needs no back aperture.
+    # A rectangular lens's opening (#365), half its sides along x and y: the clear opening in
+    # place of ``radius_mm`` (``back_aperture.clear_rectangle_half_sides_mm``).
+    rectangle_half_sides_mm: tuple[float, float] | None = None
+    # The share of the whole laser that comes off the scanners at each of these angles
+    # (``_scanner_power_shares``): empty without scanners. It needs no back aperture.
     mirror_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
     mirror_share: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The share of the laser's power that the launched rays carry, at the same angles: what the
+    # first face passes (the rays are launched across it; later scanners clip them in the trace,
+    # so ``share_inside`` counts those already).
+    launched_share: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The name of ``mirror_share``'s curve: off the mirror, or off two or more scanners.
+    mirror_name: str = "off the mirror"
+
+    @property
+    def share_of_launched(self) -> np.ndarray:
+        """What each ray's share of the laser's power is scaled by (``launched_share``)."""
+        return self.launched_share
 
     @property
     def share_inside(self) -> np.ndarray:
@@ -278,6 +301,57 @@ def checked_max_angle(state: OpticalState, max_angle_deg: float | None, points: 
     return float(max_angle_deg)
 
 
+def _scanner_power_shares(
+    state: OpticalState, angles_deg: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """With scanners, the share of the beam's power that comes off them at each angle of the
+    selected beam's sweep. Returns what the launched rays carry (``scanners.launched_power_share``:
+    what the first face passes, #492, or the beam within its launch, #494), then what comes off
+    the scanners: that times the traced share left past the last, where the faces clip the rays
+    in the trace (#493, #494). Both empty without scanners, or where they do not set the launch
+    (fields filling the stop)."""
+    if not angles_deg.size or not scanners.has_scanners(state):
+        return np.empty(0), np.empty(0)
+    lights = [swung_to_angle(state, state.selected_field, angle) for angle in angles_deg]
+    shares = [scanners.launched_power_share(state, light) for light in lights]
+    if any(launched is None for launched in shares):
+        return np.empty(0), np.empty(0)
+    launched = np.array(shares, dtype=float)
+    across_first_face = all(scanners.face_window(state, light) is not None for light in lights)
+    if across_first_face and len(scanners.scanning_mirrors(state)) == 1:
+        return launched, launched  # launched across the only face: nothing more is clipped
+    return launched, launched * _share_past_scanners(state, lights)
+
+
+def _share_past_scanners(state: OpticalState, lights: list[AnyField]) -> np.ndarray:
+    """For each light, the share of its launched power still there past the last scanner.
+
+    The rays are launched across the first scanner's face (``scanners.face_window``), whose
+    loss ``scanners.face_power_share`` counts; a later scanner (the second of a pair, met off its
+    centre by a beam the first has turned, its face seen at its own angle) clips them in the
+    trace (``scanner_optiland``), as does anything between them (#493).
+    """
+    optic = build_optic(state)
+    # The rays ``trace_to_surface`` spreads over the pupil's area, so that a back aperture that
+    # loses nothing more has exactly this share inside.
+    half_x, half_y = detector.pupil_points(BACK_APERTURE_RAYS // 2)
+    pupil_x, pupil_y = np.concatenate([half_x, -half_x]), np.concatenate([half_y, -half_y])
+    launched, _unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    trace_rays(optic, join_rays(launched))
+    last = state.elements.index(scanners.scanning_mirrors(state)[-1])
+    surface = state.surface_range(last)[1]
+    still_there = np.asarray(optic.surfaces.intensity, dtype=float)[surface] > 0.0
+    return np.array(
+        [
+            share(
+                still_there[number * pupil_x.size : (number + 1) * pupil_x.size],
+                ray_weights(state, light, pupil_x, pupil_y),
+            )
+            for number, light in enumerate(lights)
+        ]
+    )
+
+
 def why_no_sweep(state: OpticalState) -> str:
     """Why the selected field cannot be swung through angles ("" if it can)."""
     if state.has_finite_object and source_to_lens_mm(state) <= 0.0:
@@ -287,13 +361,13 @@ def why_no_sweep(state: OpticalState) -> str:
 
 def _grid_lights(state: OpticalState, light: AnyField, angles_deg: np.ndarray) -> list[AnyField]:
     """The field at every pair of x and y angles: row by row, y angle changing last. A scanned
-    field takes the first scanner's angle for y and the second's for x."""
+    field takes the fast scanner's angle for y and the slow one's for x."""
     lights: list[AnyField] = []
     for angle_y in angles_deg:
         swung = swung_to_angle(state, light, angle_y)
         for angle_x in angles_deg:
             if scanners.is_scanned(state, swung):
-                lights.append(scanners.with_scan_angle(swung, 1, angle_x))
+                lights.append(scanners.with_slow_angle(state, swung, angle_x))
             elif isinstance(swung, BeamField):
                 lights.append(replace(swung, angle_x_deg=float(angle_x)))
             else:  # an object point moves in x as it does in y
@@ -487,7 +561,8 @@ def compute_rms_vs_field(
         [spot.pattern_rays_through < ray_count for spot in spots], shape
     )
     for row in range(len(wavelengths)):
-        airy = airy_radius(spots[row * angles.size])  # on the axis; None with no light
+        # On the axis; None with no light, or a cylinder's (an ellipse, #477)
+        airy = single_airy_radius(state, spots[row * angles.size])
         if airy is not None:
             result.airy_radius[row] = airy
     result.unaimable_angles_deg = sorted({float(angles[n % angles.size]) for n in unaimable})
@@ -500,6 +575,7 @@ def trace_to_surface(
     lights: list[AnyField],
     surface_number: int = 0,
     area_rays: int = BACK_APERTURE_RAYS,
+    rim_rays: int = BACK_APERTURE_RIM_RAYS,
 ) -> tuple[list[PlaneFootprint], list[int]]:
     """Every light's footprint on one surface, from a single trace, and the numbers of the
     lights that could not fill the stop.
@@ -507,7 +583,7 @@ def trace_to_surface(
     The surface is number ``surface_number`` of the element (counted from its front, 0 the
     front), or the image surface if ``element_index`` is None, whose clear opening is the
     image's (none if unset). ``area_rays`` rays of each light are spread over its pupil's area
-    (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
+    and ``rim_rays`` round its rim (none for 0: ``PlaneFootprint.rim_x`` is then empty).
 
     Not for a fold mirror, whose face is tilted: the callers refuse what they cannot look at
     (``compute_back_aperture`` by ``back_aperture.back_aperture_problem``, the footprint
@@ -518,7 +594,8 @@ def trace_to_surface(
     # centroid is exactly its centre.
     half_x, half_y = detector.pupil_points(area_rays // 2)
     area_x, area_y = np.concatenate([half_x, -half_x]), np.concatenate([half_y, -half_y])
-    rim_angle = np.linspace(0.0, 2.0 * np.pi, BACK_APERTURE_RIM_RAYS + 1)  # closed
+    # Closed: the first point again at the end.
+    rim_angle = np.linspace(0.0, 2.0 * np.pi, rim_rays + 1) if rim_rays else np.empty(0)
     # Each light's rays: its chief ray, those over the pupil's area, then the rim's.
     pupil_x = np.concatenate([[0.0], area_x, np.cos(rim_angle)])
     pupil_y = np.concatenate([[0.0], area_y, np.sin(rim_angle)])
@@ -529,6 +606,7 @@ def trace_to_surface(
         name: np.asarray(getattr(optic.surfaces, name), dtype=float)
         for name in ("x", "y", "z", "L", "M", "N", "intensity")
     }
+    rectangle_half_sides_mm = None
     if element_index is None:
         element = None
         surface = records["x"].shape[0] - 1  # the image surface is the last
@@ -537,6 +615,7 @@ def trace_to_surface(
         element = state.elements[element_index]
         surface = state.surface_range(element_index)[0] + surface_number
         radius_mm = clear_radius_mm(element, surface_number)
+        rectangle_half_sides_mm = clear_rectangle_half_sides_mm(element)
     previous = surface - 1  # 0: the object surface, where the rays start
     arrives = records["intensity"][previous] > 0
     if element is None or element.surface_count:  # where the rays meet the surface
@@ -551,7 +630,7 @@ def trace_to_surface(
             for name, direction in (("x", "L"), ("y", "M"))
         )
     arrives = arrives & np.isfinite(x) & np.isfinite(y)
-    inside = arrives if radius_mm is None else arrives & (np.hypot(x, y) <= radius_mm)
+    inside = arrives & inside_opening(x, y, radius_mm, rectangle_half_sides_mm)
 
     footprints = []
     for number in range(len(lights)):
@@ -559,6 +638,7 @@ def trace_to_surface(
         area = slice(chief + 1, chief + 1 + area_x.size)
         rim = slice(area.stop, chief + pupil_x.size)
         weights = ray_weights(state, lights[number], area_x, area_y)
+        start = launched[number]
         footprints.append(
             PlaneFootprint(
                 weight=weights[arrives[area]],
@@ -570,9 +650,31 @@ def trace_to_surface(
                 if arrives[chief]
                 else (float("nan"), float("nan")),
                 fraction_inside=share(inside[area], weights),
+                source_spread=_source_spread(start, weights),
+                source_chief=tuple(  # type: ignore[arg-type]
+                    float(np.asarray(getattr(start, name))[0]) for name in ("x", "y", "L", "M")
+                ),
             )
         )
     return footprints, unaimable
+
+
+def _source_spread(launched: RealRays, weights: np.ndarray) -> tuple[float, float, float, float]:
+    """The weighted standard deviations of launched rays over the pupil's area (all but the
+    first, the chief ray, and the rim's, which ``weights`` leaves out): across, in x and y (mm),
+    and in direction, of L and M."""
+    count = weights.size
+    spreads = []
+    for name in ("x", "y", "L", "M"):
+        values = np.asarray(getattr(launched, name), dtype=float)[1 : 1 + count]
+        finite = np.isfinite(values)
+        if not finite.any() or weights[finite].sum() <= 0:
+            spreads.append(0.0)
+            continue
+        mean = np.average(values[finite], weights=weights[finite])
+        variance = np.average((values[finite] - mean) ** 2, weights=weights[finite])
+        spreads.append(float(np.sqrt(max(variance, 0.0))))
+    return spreads[0], spreads[1], spreads[2], spreads[3]
 
 
 def compute_back_aperture(
@@ -619,12 +721,16 @@ def compute_back_aperture(
     # A light guide has no field to scan: its points are not swung (#331).
     reason = light_guide_reason(state, "pupil_walk") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
-    mirror_share = mirror_power_shares(state, angles)
+    launched_share, mirror_share = _scanner_power_shares(state, angles)
     mirror_angles = angles if mirror_share.size else np.empty(0)
+    several = len(scanners.scanning_mirrors(state)) > 1 and launched_share.size > 0
+    mirror_name = "off the scanners" if several else "off the mirror"
     if element_index is None:
         return BackApertureResult(
             mirror_angles_deg=mirror_angles,
             mirror_share=mirror_share,
+            launched_share=launched_share,
+            mirror_name=mirror_name,
             element_index=None,
             element_name="",
             z_mm=float("nan"),
@@ -643,10 +749,13 @@ def compute_back_aperture(
     return BackApertureResult(
         mirror_angles_deg=mirror_angles,
         mirror_share=mirror_share,
+        launched_share=launched_share,
+        mirror_name=mirror_name,
         element_index=element_index,
         element_name=element.name,
         z_mm=element.z,
         radius_mm=clear_radius_mm(element),
+        rectangle_half_sides_mm=clear_rectangle_half_sides_mm(element),
         field_footprints=footprints[:field_count],
         field_index=state.selected_field_index,
         angles_deg=angles,

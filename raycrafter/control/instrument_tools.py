@@ -107,7 +107,9 @@ class InstrumentTools:
         (``set_instrument_inputs``): editing one of them in any other way is refused. It may
         be moved as a whole; ``detach_instrument`` makes it a plain assembly. ``get_design``
         lists the instruments (``instruments``: id, kind, name, element_indices, inputs,
-        results). The result includes ``instrument``, the new instrument's id.
+        results). The result includes ``instrument``, the new instrument's id. A telescope
+        replaces the fields by beams on the axis and at the edge of its field, at the
+        wavelengths they had; ``set_instrument_inputs`` does so again.
         """
         instrument_id = self.model.add_instrument(kind, inputs or {}, front_z_mm)
         return {**self.get_design(), "instrument": instrument_id}
@@ -117,6 +119,7 @@ class InstrumentTools:
 
         ``inputs`` maps input names to new values; the others keep theirs. The instrument's
         front stays where it is and everything behind it moves by the change in its length.
+        A telescope makes the fields again: on the axis and at the edge of its field.
         """
         self.model.set_instrument_inputs(self._element_index(element), inputs)
         return self.get_design()

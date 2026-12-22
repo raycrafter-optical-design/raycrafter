@@ -21,8 +21,17 @@ Optiland reads too (it ignores ``SCBD``)::
                thickness to P's plane
     COORDBRK   decentre to P and tilt onto the reflected path's axes, then the thickness on
 
-The thickness of the surface in front is lengthened (or shortened) by the path distance from
-P to the vertex's plane. A stop on the mirror is written one of two ways (#406):
+A collimating OAP (light from its focus) behind an odd number of mirrors is written with the
+parent's axes turned half a turn about x (y and z reversed, so the curvature changes sign): the
+same mirror. Light from the focus meets the paraboloid twice, on opposite sides of the surface,
+and Zemax takes the meeting point by the side the light comes from, expecting the other side
+after an odd number of mirrors. Written the usual way it met the paraboloid behind the ray and
+stopped every ray (#367; evaluation's Zemax probes of parabolic_scan_engine and of
+oap_stop_filled_collimating behind a fold, 2026-12-21). Light along the parent's axis (a
+focusing OAP) meets the paraboloid once, so it needs nothing.
+
+The thickness of the surface in front is lengthened (or shortened) by the path distance from P
+to the vertex's plane. A stop on the mirror is written one of two ways (#406):
 
 - On a flat surface at P, in front of the first break, a disc across the path of the stop's
   radius (``off_axis_parabola.stop_radius_mm``), which RayCrafter's fields fill when they fill
@@ -147,6 +156,10 @@ def off_axis_blocks(
     # The mirror's axes: the parent's, with x turned over after an odd number of mirrors, so
     # that they are a turn of Zemax's axes in front (and the paraboloid is the same).
     at_mirror = np.column_stack([sign * frame.axes[0], frame.axes[1], frame.axes[2]])
+    # The paraboloid's z along its axis (towards the focus), or against it: see the module
+    # docstring (#367). Reversed, the axes are still a turn of Zemax's axes in front.
+    axis_sign = -1.0 if mirror.collimates and sign < 0.0 else 1.0
+    at_mirror = at_mirror @ np.diag([1.0, axis_sign, axis_sign])
     hit = at_mirror.T @ (-vertex)  # P in the mirror's axes
     normal = off_axis_parabola.tangent_normal(mirror)
     behind = _reflected(np.eye(3), normal) @ np.diag([1.0, 1.0, -sign])
@@ -158,7 +171,7 @@ def off_axis_blocks(
         "SURF 0",
         *([f"  COMM {comment}"] if comment else []),
         "  TYPE STANDARD",
-        f'  CURV {_number(-1.0 / (2.0 * focal_mm))} 0 0 0 0 ""',
+        f'  CURV {_number(-axis_sign / (2.0 * focal_mm))} 0 0 0 0 ""',
         "  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0",
         "  MIRR 2 0",
         *(["  STOP"] if stop is not None and stop.on_face else []),

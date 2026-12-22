@@ -9,19 +9,20 @@ from raycrafter import palette
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.state import BeamField
 from raycrafter.gui import report_actions
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.report.html_report import REPORT_TITLE_KEY
 
 
 def test_the_3d_view_follows_the_bench_once_changes_settle(application):
-    """Issue #52: View > Show 3D View opens a window that is not updated during a drag."""
+    """Issue #52, #499: the 3D button shows the bench in 3D, not updated during a drag."""
     window = MainWindow()
     window.show()
     application.processEvents()
-    assert window.view_3d is None  # OpenGL is loaded only when asked for
+    assert window.docked.view_3d is None  # OpenGL is loaded only when asked for
 
-    window.view_3d_action.trigger()
-    view = window.view_3d
+    window.docked.buttons.buttons[DockedView.VIEW_3D].click()
+    view = window.docked.view_3d
     assert view.isVisible()
     assert [item.name for item in view.scene.objects if item.kind == "lens"] == ["ACT508-200-A"]
     item_count = len(view.gl_view.items)
@@ -45,11 +46,13 @@ def test_the_3d_view_follows_the_bench_once_changes_settle(application):
     assert view.gl_view.opts["azimuth"] == -90 and view.gl_view.opts["elevation"] == 0
     assert view.gl_view.opts["distance"] != camera_distance
 
-    view.close()
+    window.docked.buttons.buttons[DockedView.VIEW_3D].click()  # clicked again: the plots come back
     window.model.delete_element(1)
     window.update_slow_plots()
     assert view.scene is scene_before  # a closed view costs nothing
-    window.view_3d_action.trigger()  # opening it again brings it up to date
+    window.docked.buttons.buttons[
+        DockedView.VIEW_3D
+    ].click()  # opening it again brings it up to date
     assert len([item for item in view.scene.objects if item.kind == "lens"]) == 1
     window.close()
 
@@ -58,19 +61,19 @@ def test_the_3d_view_frames_a_folded_design_and_draws_its_mirror(application):
     """#155: the camera fits the folded design, whose light goes up out of the straight path."""
     from raycrafter.core import fold_mirrors
     from raycrafter.core.scene import build_scene
-    from raycrafter.gui.view_3d import View3DWindow, to_view
+    from raycrafter.gui.view_3d import View3D, to_view
 
     window = MainWindow()
     window.model.state.elements.append(fold_mirrors.make_mirror(300.0))
     window.model.state.image_z = 400.0
     scene = build_scene(window.model.state)
-    view = View3DWindow()
+    view = View3D()
     view.show_scene(scene)
     assert [item.kind for item in scene.objects].count("mirror") == 1
     low, high = scene.bounds()
     assert high[1] > 90.0  # up to the image plane after the fold at 45 degrees, turning +y
     # The camera looks at the middle of the folded design's bounding box.
-    centre = 0.5 * (to_view(low) + to_view(high))
+    centre = 0.5 * (to_view(low, view.lying) + to_view(high, view.lying))
     looked_at = view.gl_view.opts["center"]
     assert [looked_at.x(), looked_at.y(), looked_at.z()] == pytest.approx(centre, abs=1e-3)
     view.close()
@@ -166,7 +169,7 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     window.show_replaced_design()
     window.update_slow_plots()
     field_of_view = window.footprint_panel
-    combined = window.curvature_distortion_panel
+    combined = window.distortion_panel
     plot_widget = field_of_view.plot_widget
 
     # The field of view: the largest distortion in the title, and the chief rays' grid alone,
@@ -178,15 +181,14 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     lines = plot_widget.getPlotItem().listDataItems()
     assert not [item for item in lines if item.opts["pen"].style() == Qt.PenStyle.DashLine]
 
-    # "Spot centroid" lives in the Curv./dist. tab and applies to both (Rob 261213).
+    # "Spot centroid" lives in the Distortion tab and applies to both (Rob 261213).
     combined.centroid_checkbox.setChecked(True)
     assert combined.reference == "centroid"
     assert "distortion" in plot_widget.getPlotItem().titleLabel.text
 
-    # Beside the field curvature, against object height (no shared axis with it).
+    # Against object height.
     window.show_tab(combined)
     assert combined.distortion.curve.getData()[1][-1] == pytest.approx(0.5)
-    assert combined.distortion.getPlotItem().getViewBox().linkedView(1) is None
 
     # With beams that pivot where the microscope images, there is nothing to show, and the
     # title says why.
@@ -211,16 +213,14 @@ def test_the_distortion_of_beams_follows_either_rule(application):
     assert "<br>" not in title
     assert "f-tan θ, " in title and title.endswith(" f-θ")
 
-    # Against field angle, on the field curvature's axis, both rules drawn.
-    combined = window.curvature_distortion_panel
+    # Against field angle, both rules drawn.
+    combined = window.distortion_panel
     window.show_tab(combined)
     assert combined.distortion.theta_curve.getData()[1][-1] == pytest.approx(5.0)
-    linked = combined.distortion.getPlotItem().getViewBox().linkedView(1)
-    assert linked is combined.field_curvature.getPlotItem().getViewBox()
 
 
 def test_the_narrow_plots_keep_their_legends_off_the_curves(application):
-    """In the Curv./dist. tab the legends sat on the curves and the curvature's axis label was
+    """When the two shared a tab the legends sat on the curves and the curvature's axis label was
     clipped (#345 review): short names, a short label, the legend in an empty corner; both
     plots reach the design's most oblique field (12 degrees, the curvature stopped at 10)."""
     from raycrafter.gui.analysis_panels import corner_away_from_data
@@ -229,17 +229,19 @@ def test_the_narrow_plots_keep_their_legends_off_the_curves(application):
     window.model.state.fields.append(BeamField(angle_deg=12.0))
     window.show_replaced_design()
     window.recompute_and_redraw()
-    combined = window.curvature_distortion_panel
-    window.show_tab(combined)
+    window.show_tab(window.curvature_panel)
     window.update_shown_plots()
-    curvature = combined.field_curvature
+    curvature = window.curvature_panel.field_curvature
     assert curvature.tangential_curve.getData()[1][-1] == pytest.approx(12.0)
-    assert combined.distortion.curve.getData()[1][-1] == pytest.approx(12.0)
+    window.show_tab(window.distortion_panel)
+    window.update_shown_plots()
+    distortion = window.distortion_panel.distortion
+    assert distortion.curve.getData()[1][-1] == pytest.approx(12.0)
     names = [label.text for _sample, label in curvature.legend.items]
     assert names == ["T", "S"]
     assert curvature.getPlotItem().getAxis("bottom").labelText.startswith("focus shift (")
     # The legend's corner has no curve point under it.
-    for plot in (curvature, combined.distortion):
+    for plot in (curvature, distortion):
         (x_low, x_high), (y_low, y_high) = plot.getPlotItem().getViewBox().viewRange()
         curves = [item.getData() for item in plot.getPlotItem().listDataItems()]
         offset = plot.legend.opts["offset"]
@@ -276,3 +278,27 @@ def test_the_spot_and_field_of_view_name_their_axes_inside_the_plot(application)
         ]
         assert any(name.startswith("x (") for name in names)
         assert any(name.startswith("y (") for name in names)
+
+
+def test_a_design_folded_upwards_opens_lying_across_a_wide_window(application):
+    """A periscope is taller than wide: the opening view lays it on its side, so its length
+    runs across a wide window; the named views still show it upright."""
+    from raycrafter.core import fold_mirrors
+    from raycrafter.core.scene import build_scene
+    from raycrafter.gui.view_3d import View3D, is_tall
+
+    window = MainWindow()
+    window.model.state.elements.append(fold_mirrors.make_mirror(50.0))
+    window.model.state.image_z = 400.0  # 350 mm up after the fold, 50 mm along the axis
+    scene = build_scene(window.model.state)
+    assert is_tall(scene)
+    view = View3D()
+    view.resize(1200, 500)
+    view.show_scene(scene)
+    assert view.lying
+    view.set_view("Side")
+    assert not view.lying
+    view.set_view("3D")
+    assert view.lying
+    view.close()
+    window.close()

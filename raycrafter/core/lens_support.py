@@ -1,10 +1,12 @@
 """Whether RayCrafter can model a catalogue lens faithfully.
 
-A ``LensSurface`` holds spheres, conics and even aspheres of revolution. Anything else in a
-lens file (a toroid, a mirror, ...) would be dropped silently and the lens traced with the
-wrong shape, so ``scripts/make_catalogs.py`` leaves out every lens that
-``unsupported_reason`` rejects. See https://github.com/raycrafter-optical-design/raycrafter/issues/144
-for what is missing as a result.
+A ``LensSurface`` holds spheres, conics and even aspheres of revolution, and cylinders with
+their power in y (Zemax's ``TOROIDAL`` flat in its x-z section, #365). Anything else in a lens
+file (a toroid curved in both sections, a mirror, ...) would be dropped silently and the lens
+traced with the wrong shape, so ``scripts/make_catalogs.py`` leaves out every lens that
+``unsupported_reason`` rejects. A cylinder's focal length is that of its power section. See
+https://github.com/raycrafter-optical-design/raycrafter/issues/144 for what is missing as a
+result.
 
 It has no Qt code.
 """
@@ -27,8 +29,10 @@ from raycrafter.core.prescription import (
     model_glass_of_line,
     prescription_from_zmx_text,
     surface_sag,
+    surface_sag_xy,
     unsupported_asphere_reason,
 )
+from raycrafter.core.zmx_toroid import take_out_lens_toroids
 
 # How far the focal length RayCrafter computes may be from the vendor's, as a share of it.
 FOCAL_LENGTH_TOLERANCE = 0.005
@@ -55,11 +59,22 @@ def unsupported_feature(zmx_text: str) -> str | None:
     water-immersion objective), not part of the lens: the bench drops the object surface and
     puts the medium in the gap on the design's object side (``immersion``).
 
+    A ``TOROIDAL`` lens surface flat in its x-z section is a cylinder with its power in y,
+    which the bench holds (``prescription.prescription_from_zmx_text``); it is read here as
+    the surface of revolution of its curve, as Optiland is given it.
+
     Example
     -------
-    >>> unsupported_feature("SURF 1\\n  TYPE TOROIDAL\\n")
-    'TOROIDAL surface'
+    >>> unsupported_feature("SURF 1\\n  TYPE TOROIDAL\\n  CURV 0.1\\n  PARM 1 20\\n")
+    'a toroid curved in both sections'
     """
+    try:
+        zmx_text, toroids = take_out_lens_toroids(zmx_text)
+    except ValueError:
+        return "a toroid curved in both sections"
+    if any(toroid.power_along_x for toroid in toroids.values()):
+        return "a cylinder with its power in x"
+
     surface_type = "STANDARD"
     surface_number = None
     for line in zmx_text.splitlines():
@@ -88,6 +103,25 @@ def unsupported_feature(zmx_text: str) -> str | None:
             except ValueError as problem:
                 return f"model glass: {problem}"
     return None
+
+
+def file_rectangle_mm(zmx_text: str) -> tuple[float, float] | None:
+    """The width and height (mm, along the lens's own x and y) of the rectangle a lens file
+    clips its faces to (``SQAP``), or None for a round lens.
+
+    Where faces have different rectangles it is the one inside them all, as the ZMX import
+    takes it (``zmx_import_lenses.file_rectangle``). ``SQAP`` gives the half-widths in x and y.
+    """
+    half_sizes = [
+        (float(x_half), float(y_half))
+        for x_half, y_half in re.findall(r"(?m)^\s*SQAP\s+(\S+)\s+(\S+)", zmx_text)
+    ]
+    if not half_sizes:
+        return None
+    return (
+        2.0 * min(x_half for x_half, _y_half in half_sizes),
+        2.0 * min(y_half for _x_half, y_half in half_sizes),
+    )
 
 
 def mechanical_diameter_mm(zmx_text: str) -> float | None:
@@ -161,6 +195,8 @@ def unsupported_reason(
         return "clear aperture wider than a surface's sphere"
     if surface_apertures and _surfaces_cross(surfaces, semi_apertures_mm):
         return "surfaces cross within their clear apertures"
+    if _shaped_glass_crosses(surfaces, clear_semi_diameter_mm, file_rectangle_mm(zmx_text)):
+        return "a cylindrical or rectangular lens's faces cross within its outline"
 
     if _glass_looked_up_differently(zmx_text, surfaces):
         return "a glass name means another glass to RayCrafter"
@@ -211,6 +247,42 @@ def _surfaces_cross(surfaces: list[LensSurface], semi_apertures_mm: list[float])
         heights = np.linspace(0.0, narrower_mm, SAG_SAMPLE_COUNT)
         gaps = front.thickness_after + surface_sag(back, heights) - surface_sag(front, heights)
         if gaps.min() < -AIR_CROSSING_MM:
+            return True
+    return False
+
+
+def _shaped_glass_crosses(
+    surfaces: list[LensSurface],
+    clear_semi_diameter_mm: float,
+    rectangle_mm: tuple[float, float] | None,
+) -> bool:
+    """True if a cylindrical or rectangular lens has glass thinner than nothing somewhere
+    within its outline (its rectangle, or its circle): no such glass can be made, and the
+    trace through it is wrong. Five of Edmund's cylinders are so (34621: -3.9 mm at the rim;
+    #475 review). Each face is taken as it is over the whole outline, as the 3D view and the
+    STEP file draw it (``prescription.surface_sag_xy``). A round lens of revolution is not
+    checked here (``_surfaces_cross`` checks a complete design's)."""
+    if rectangle_mm is None and not any(surface.is_cylinder for surface in surfaces):
+        return False
+    if rectangle_mm is not None:
+        half_width, half_height = (0.5 * size for size in rectangle_mm)
+    else:
+        half_width = half_height = clear_semi_diameter_mm
+    x, y = np.meshgrid(
+        np.linspace(-half_width, half_width, SAG_SAMPLE_COUNT),
+        np.linspace(-half_height, half_height, SAG_SAMPLE_COUNT),
+    )
+    if rectangle_mm is None:
+        inside = np.hypot(x, y) <= half_height
+        x, y = x[inside], y[inside]
+    for element in glass_elements(surfaces, clear_semi_diameter_mm):
+        thickness = (
+            element.back_z
+            + surface_sag_xy(element.back, x, y)
+            - element.front_z
+            - surface_sag_xy(element.front, x, y)
+        )
+        if thickness.min() < -GLASS_CROSSING_MM:
             return True
     return False
 

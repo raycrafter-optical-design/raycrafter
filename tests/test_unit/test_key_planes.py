@@ -213,14 +213,11 @@ def test_scripts_and_agents_find_the_planes_and_move_onto_them():
     assert tools.move_element_to(0, 80.0)["moved_element_index"] == 0
 
 
-@pytest.mark.parametrize("kind", ["scanner", "object plane"])
-def test_a_lens_is_put_with_its_front_focal_point_on_the_scanner_or_object(kind):
-    """#260: the scanner was no plane to snap to."""
+def test_a_lens_is_put_with_its_front_focal_point_on_the_object():
+    """#260: the object plane is a plane to snap to."""
+    kind = "object plane"
     model = relay()
-    if kind == "scanner":
-        model.set_scan_mirror(enabled=True)
-    else:
-        model.set_finite_object(True)
+    model.set_finite_object(True)
     model.set_source_gap_locked(False)
     model.set_source_z(20.0)
     state = model.state
@@ -230,14 +227,14 @@ def test_a_lens_is_put_with_its_front_focal_point_on_the_scanner_or_object(kind)
     found = key_planes.snap(69.5, key_planes.anchors(state, 0), [source], 1.0)
     assert found is not None
     assert (found[0], found[1].name) == (pytest.approx(70.0), "its F")  # 20 + f of 50
-    # The thin lens itself is not put into the scanner or the object.
+    # The thin lens itself is not put into the object.
     assert key_planes.snap(20.5, key_planes.anchors(state, 0), [source], 1.0) is None
 
 
 def test_the_source_plane_is_a_target_only_where_it_stays_put():
     model = relay()
     assert key_planes.source_planes(model.state) == []  # a plain beam: nothing to build on
-    model.set_scan_mirror(enabled=True)
+    model.set_finite_object(True)
     model.set_source_gap_locked(False)
     model.set_source_gap(40.0)
     model.set_source_gap_locked(True)
@@ -247,7 +244,7 @@ def test_the_source_plane_is_a_target_only_where_it_stays_put():
 
     model.delete_element(1)
     model.delete_element(0)
-    (free,) = key_planes.source_planes(model.state)  # a lone scanner stays put
+    (free,) = key_planes.source_planes(model.state)  # a lone object plane stays put
     assert free.element_indices == ()
 
 
@@ -392,3 +389,205 @@ def test_move_to_puts_a_lens_with_its_f_on_the_point_source():
     model.move_to(0, point.z_mm - anchor.offset_mm)
     assert model.state.elements[0].z == pytest.approx(source_z + 100.0)
     assert model.state.source_z == source_z
+
+
+# ------------------------------------------------------------- telescopes (#459)
+
+
+def telescope_planes(kind: str, **inputs) -> list[tuple[str, str, float]]:
+    """(owner, kind, distance) of every focal point of an empty bench with this telescope."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(kind, inputs)
+    return [
+        (plane.owner, plane.kind, plane.distance_mm)
+        for plane in key_planes.all_focal_planes(model.state)
+    ]
+
+
+@pytest.mark.parametrize("wavelength_nm", [486.1, 587.5618, 656.3])
+def test_a_refractor_s_eyepiece_has_its_own_focal_points_not_the_afocal_whole_s(wavelength_nm):
+    """The objective and the eyepiece are afocal together at the d line only: at other
+    wavelengths they had F kilometres in front and F' metres behind (#459)."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(
+        "refractor",
+        {"eyepiece": "plossl", "eyepiece_focal_length_mm": 15.0, "eyepiece_view": "eye"},
+    )
+    for light in model.state.fields:
+        light.wavelength_nm = wavelength_nm
+    planes = key_planes.all_focal_planes(model.state)
+    owners = {plane.owner for plane in planes}
+    assert owners == {"Refractor telescope", "15 mm Plössl eyepiece", "Eye"}
+    assert all(abs(plane.distance_mm) < 1100.0 for plane in planes)
+    [prime_focus] = [
+        p for p in planes if p.owner == "Refractor telescope" and p.kind == "rear focal point"
+    ]
+    [eyepiece_front] = [
+        p for p in planes if p.owner == "15 mm Plössl eyepiece" and p.kind == "front focal point"
+    ]
+    # The eyepiece's front focal point is on the objective's focus (at the d line exactly).
+    assert prime_focus.z_mm == pytest.approx(eyepiece_front.z_mm, abs=2.0)
+
+
+def test_a_telescope_with_mirrors_gives_its_corrector_no_focal_points():
+    """The SCT's Schmidt plate alone would have them about 100 m away."""
+    assert telescope_planes("sct") == []
+    planes = telescope_planes("sct", eyepiece="plossl", eyepiece_focal_length_mm=15.0)
+    assert {owner for owner, _kind, _distance in planes} == {"15 mm Plössl eyepiece"}
+
+
+def test_a_nearly_afocal_assembly_has_no_focal_points():
+    model = act508_model()
+    model.add_lens("AC254-050-A")
+    lenses = [element for element in model.state.elements]
+    assert not key_planes.is_nearly_afocal(lenses, 120.0, 587.6, "air")
+    assert key_planes.is_nearly_afocal(lenses, 3.0e5, 587.6, "air")  # over 1000 x 50 mm
+    assert not key_planes.is_nearly_afocal(lenses[:1], 3.0e5, 587.6, "air")  # one lens: real
+
+
+# ------------------------------------------------------------------ scanners (#483)
+
+
+def scanner_relay(part_number: str = "GVS002") -> OpticalModel:
+    """The relay's scan lens alone at z = 100 (f = 50 mm), with a catalogue scanner inserted at
+    z = 20, in front of it."""
+    model = relay()
+    model.delete_element(1)
+    model.insert_scanner(part_number, 20.0)
+    return model
+
+
+def scanner_targets(state) -> list:
+    return [each for each in key_planes.targets(state) if each.kind == key_planes.SCANNER]
+
+
+def test_a_pair_offers_both_mirrors_and_their_midpoint_to_focal_points():
+    state = scanner_relay().state
+    fast, slow = (state.elements[index] for index in (0, 1))
+    targets = scanner_targets(state)
+    assert [each.label for each in targets] == [
+        "the GVS002 fast",
+        "the GVS002 slow",
+        "the midpoint of GVS002",
+    ]
+    assert [each.z_mm for each in targets] == pytest.approx(
+        [fast.z, slow.z, 0.5 * (fast.z + slow.z)]
+    )
+
+
+def test_a_single_scanner_offers_itself():
+    state = scanner_relay("QS7X-AG").state
+    (target,) = scanner_targets(state)
+    assert target.label == "the QS7X-AG"
+    assert target.z_mm == state.elements[0].z
+
+
+def test_a_lens_snaps_its_front_focal_point_onto_a_scanner_or_a_pairs_midpoint():
+    model = scanner_relay()
+    state = model.state
+    lens_index = 2
+    own = key_planes.anchors(state, lens_index)
+    planes = key_planes.targets(state, key_planes.moving_with(state, lens_index))
+    midpoint = 0.5 * (state.elements[0].z + state.elements[1].z)
+    # The lens's F is 50 mm in front of it: dragged near midpoint + 50, it snaps there.
+    snapped_z, anchor, target = key_planes.snap(midpoint + 50.4, own, planes, 1.0)
+    assert snapped_z == pytest.approx(midpoint + 50.0)
+    assert (anchor.name, target.label) == ("its F", "the midpoint of GVS002")
+    key_planes.move_to(state, lens_index, snapped_z)
+    focal_point = key_planes.focal_planes(state, (lens_index,))[0]
+    assert focal_point.z_mm == pytest.approx(midpoint)
+
+
+def test_only_a_focal_point_goes_on_a_scanner_and_a_pairs_own_planes_move_with_it():
+    state = scanner_relay().state
+    iris = OpticalModel().make_aperture(0.0)
+    iris_anchors = key_planes.new_element_anchors(state, iris)
+    assert not any(
+        key_planes.takes(each, anchor) for each in scanner_targets(state) for anchor in iris_anchors
+    )
+    # Dragging the pair (a locked block) leaves its own planes out.
+    moving = key_planes.moving_with(state, 0)
+    assert set(moving) >= {0, 1}
+    assert not [
+        each for each in key_planes.targets(state, moving) if each.kind == key_planes.SCANNER
+    ]
+
+
+def test_a_dragged_pair_puts_its_midpoint_or_partner_on_a_lens_focal_point():
+    state = scanner_relay().state
+    fast, slow = state.elements[0], state.elements[1]
+    gap_mm = slow.z - fast.z
+    anchors = {each.name: each.offset_mm for each in key_planes.anchors(state, 0)}
+    assert anchors == pytest.approx(
+        {"itself": 0.0, "its partner": gap_mm, "its pair's midpoint": 0.5 * gap_mm}
+    )
+    from_slow = {each.name: each.offset_mm for each in key_planes.anchors(state, 1)}
+    assert from_slow["its pair's midpoint"] == pytest.approx(-0.5 * gap_mm)
+    # Put the pair's midpoint on the scan lens's F (50 mm in front of it at z = 100).
+    planes = key_planes.targets(state, key_planes.moving_with(state, 0))
+    snapped_z, anchor, target = key_planes.snap(
+        50.0 - 0.5 * gap_mm + 0.3, key_planes.anchors(state, 0), planes, 1.0
+    )
+    assert (anchor.name, target.label) == ("its pair's midpoint", "F of Paraxial f=+50 mm")
+    assert snapped_z + 0.5 * gap_mm == pytest.approx(50.0)
+
+
+# ------------------------------------------------- off-axis parabolas (#495): a relay by hand
+
+OAP_PART = "MPD249-P01"  # 90 degrees, RFL 101.6 mm
+OAP_RFL_MM = 101.6
+
+
+def test_an_off_axis_parabola_has_its_focal_points_one_rfl_either_side():
+    """Paraxially about the path an OAP is a thin lens of focal length RFL, whichever way round
+    it is used: its parent focus is F when it collimates, F′ when it focuses."""
+    for collimates in (False, True):
+        model = OpticalModel(empty=True)
+        model.insert_element(model.make_mirror(200.0, OAP_PART, collimates=collimates))
+        planes = key_planes.all_focal_planes(model.state)
+        front, rear = (
+            plane(planes, key_planes.FRONT_FOCAL, 0),
+            plane(planes, key_planes.REAR_FOCAL, 0),
+        )
+        assert (front.z_mm, rear.z_mm) == pytest.approx((200.0 - OAP_RFL_MM, 200.0 + OAP_RFL_MM))
+        assert front.distance_mm == rear.distance_mm == pytest.approx(OAP_RFL_MM)
+        assert rear.label == "F′ of Thorlabs MPD249-P01"
+        anchors = {each.name: each.offset_mm for each in key_planes.anchors(model.state, 0)}
+        assert anchors == pytest.approx({"itself": 0.0, "its F": -OAP_RFL_MM, "its F′": OAP_RFL_MM})
+
+
+def test_a_parabolic_scan_engine_is_laid_out_by_snapping_alone():
+    """Scanner, OAP, OAP, scanner, each dropped a little off and snapped: OAP 1's F onto the
+    first scanner, OAP 2's F onto OAP 1's F′, the second scanner onto OAP 2's F′. That is the
+    PSE's 1, 2, 2, 1 RFL layout (``test_hand_built_oap_relays``). The beam's traced focus
+    behind OAP 1 is offered too, 0.12 mm in front of its F′ (the OAP's aberrations, used the
+    reversed way round): the one nearer the pointer is taken."""
+    model = OpticalModel(empty=True)
+    model.insert_scanner("QS7X-AG", 60.0, rotation_deg=0.0)
+    state = model.state
+
+    def drop(new_element, near_z: float, anchor_name: str, plane_label: str) -> float:
+        own = key_planes.new_element_anchors(state, new_element)
+        snapped_z, anchor, target = key_planes.snap(near_z, own, key_planes.targets(state), 2.0)
+        assert (anchor.name, target.label) == (anchor_name, plane_label)
+        return snapped_z
+
+    first_z = drop(
+        model.make_mirror(0.0, OAP_PART, collimates=True),
+        60.0 + OAP_RFL_MM + 1.3,
+        "its F",
+        "the QS7X-AG",
+    )
+    assert first_z == pytest.approx(60.0 + OAP_RFL_MM)
+    model.insert_element(model.make_mirror(first_z, OAP_PART, collimates=True))
+    second_z = drop(
+        model.make_mirror(0.0, OAP_PART, turn_deg=270.0),
+        60.0 + 3.0 * OAP_RFL_MM + 0.5,
+        "its F",
+        "F′ of Thorlabs MPD249-P01",
+    )
+    assert second_z == pytest.approx(60.0 + 3.0 * OAP_RFL_MM)
+    model.insert_element(model.make_mirror(second_z, OAP_PART, turn_deg=270.0))
+    iris = model.make_aperture(0.0)  # anything put by itself: a scanner's anchor is itself
+    last_z = drop(iris, 60.0 + 4.0 * OAP_RFL_MM + 0.8, "itself", "F′ of Thorlabs MPD249-P01")
+    assert last_z == pytest.approx(60.0 + 4.0 * OAP_RFL_MM)

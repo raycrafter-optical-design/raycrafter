@@ -14,6 +14,9 @@ taken to fall (uniformly, in the Monte Carlo):
 - **Manufacturing** (set by the vendor): focal length, centre thickness and wedge. Each lens
   takes them from its vendor's specification (``tolerances.vendor_tolerances``) unless it has
   its own.
+- **Turn** (#402): how far a cylindrical or rectangular lens may be turned about the axis from
+  its place (its axis set in its holder), ``DEFAULT_TURN_DEG`` unless it has its own; 0 for a
+  round lens, which turning changes nothing.
 - **The source** (#254): where the light comes from, placed by hand: the scanner, the input
   beam or the object. Its decentre (in x and y), tilt (about x and y) and its distance to the
   first lens, one value each for the design (``ToleranceSet.source_decentre_mm`` ...). They
@@ -46,6 +49,9 @@ DEFAULT_STREHL_DROP = 0.02
 DEFAULT_SOURCE_DECENTRE_MM = 0.1
 DEFAULT_SOURCE_TILT_DEG = 5.0 / 60.0
 DEFAULT_SOURCE_GAP_MM = 0.5
+# A cylindrical or rectangular lens's turn about the axis (#402): its axis set by eye, or against
+# the flat of its holder, to 0.5 deg (30'): no vendor states it (Rob agreed, 2026-12-20).
+DEFAULT_TURN_DEG = 0.5
 
 # The kinds of tolerance, as each lens's are named (``ElementTolerances``), and the errors of
 # ``perturbation.ElementErrors`` each one draws (a decentre is one in x and one in y).
@@ -56,6 +62,7 @@ TOLERANCE_NAMES = (
     "focal_length_percent",
     "centre_thickness_mm",
     "wedge_deg",
+    "turn_deg",
 )
 MOUNTING_TOLERANCE_NAMES = ("decentre_mm", "tilt_deg", "gap_mm")
 # The kind of tolerance of the source's placing, in ``ToleranceSet.included_tolerances``; its
@@ -74,6 +81,7 @@ ERRORS_OF_TOLERANCE = {
     "focal_length_percent": ("focal_length_percent",),
     "centre_thickness_mm": ("centre_thickness_mm",),
     "wedge_deg": ("wedge_x_deg", "wedge_y_deg"),
+    "turn_deg": ("turn_deg",),
 }
 
 
@@ -95,6 +103,8 @@ class ElementTolerances:
         Of its first glass.
     wedge_deg : float or None
         Of its back surface against its front (centring), about x and about y each.
+    turn_deg : float or None
+        About the axis (a cylindrical or rectangular lens's, #402).
     """
 
     decentre_mm: float | None = None
@@ -103,6 +113,7 @@ class ElementTolerances:
     focal_length_percent: float | None = None
     centre_thickness_mm: float | None = None
     wedge_deg: float | None = None
+    turn_deg: float | None = None
 
     @property
     def is_empty(self) -> bool:
@@ -187,6 +198,7 @@ FILE_KEYS = [
 # The source's tolerances (#254).
 SOURCE_FILE_KEYS = ["source_decentre_mm", "source_tilt_deg", "source_gap_mm"]
 ELEMENT_FILE_KEYS = ["element", *TOLERANCE_NAMES]
+OPTIONAL_ELEMENT_FILE_KEYS = ("turn_deg",)  # added in #402
 
 
 def tolerances_to_file(tolerances: ToleranceSet, element_ids: list[str]) -> dict:
@@ -246,7 +258,10 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
         setattr(tolerances, key, _tolerance(entries[key], f"{where} {key}"))
     for number, entry in enumerate(_list(entries["elements"], f"{where} elements")):
         here = f"{where} elements {number}"
-        values = _object(entry, here, ELEMENT_FILE_KEYS)
+        # A file from before the turn tolerance (#402) has none: the lens takes the default
+        values = {"turn_deg": None} | _object(
+            entry, here, ELEMENT_FILE_KEYS, optional=OPTIONAL_ELEMENT_FILE_KEYS
+        )
         element_id = element_ids[_element_number(values["element"], element_ids, here)]
         tolerances.element_tolerances[element_id] = ElementTolerances(
             **{
@@ -262,6 +277,9 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     unknown = [name for name in included if name not in INCLUDED_NAMES]
     if unknown:
         raise ValueError(f"{where} included has unknown kinds {unknown}")
+    if set(INCLUDED_NAMES) - set(included) == {"turn_deg"}:
+        # Every kind there was before the turn (#402): it is included as they all were
+        included = [*included, "turn_deg"]
     tolerances.included_tolerances = list(included)
     tolerances.wavelengths_nm = [
         _positive(value, f"{where} wavelengths_nm")
@@ -270,11 +288,11 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     return tolerances
 
 
-def _object(data: object, where: str, keys: list[str]) -> dict:
-    """``data`` as a dictionary with exactly these keys."""
+def _object(data: object, where: str, keys: list[str], optional: tuple[str, ...] = ()) -> dict:
+    """``data`` as a dictionary with exactly these keys (those ``optional`` may be missing)."""
     if not isinstance(data, dict):
         raise ValueError(f"{where} must be an object")
-    missing = [key for key in keys if key not in data]
+    missing = [key for key in keys if key not in data and key not in optional]
     unknown = [key for key in data if key not in keys]
     if missing or unknown:
         raise ValueError(f"{where} has missing keys {missing} or unknown keys {unknown}")

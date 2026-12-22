@@ -20,9 +20,17 @@ from raycrafter.core.prescription import (
     surface_sag,
 )
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import launch_fields
+from raycrafter.core.ray_launch import (
+    launch_fields,
+)
 from raycrafter.core.scene import element_meshes, lens_object
-from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    LightGuide,
+    PlacedAperture,
+    PlacedLens,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.stop import (
     filled_stop,
     stop_index,
@@ -283,9 +291,9 @@ def test_a_catalogue_lens_brings_no_stop():
     assert stop_index(bench_model.state) is None
 
 
-def test_with_the_scan_mirror_on_a_design_is_the_stop_but_the_beams_are_not_aimed():
+def test_with_a_light_guide_on_a_design_is_the_stop_but_the_beams_are_not_aimed():
     bench_model = OpticalModel(empty=True)
-    bench_model.state.scan_mirror.enabled = True
+    bench_model.state.light_guide = LightGuide()
 
     bench_model.add_lens("Note60-Fig1")
 

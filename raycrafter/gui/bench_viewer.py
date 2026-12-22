@@ -1,28 +1,27 @@
 """The bench viewer: a list of everything on the bench, numbered as the Python API numbers it.
 
 Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element=0``),
-so the user needs a way to see which number is which. This small, non-modal window lists the
+so the user needs a way to see which number is which. This list, docked in place of the
+middle and right plots (``raycrafter.gui.docked_views``, #499), lists the
 lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
 vendor, diameter, focal length and the assembly or live instrument it is in), the fields and
 the image plane, and keeps the positions up to date while elements are dragged. Clicking a row
 highlights that item in the side view. The selected element or fields can be deleted from here,
 and an element named by double-clicking its name (#109); nothing else is edited.
 
-The window shows the model; it does not change it. Highlighting, deleting and naming are
+The list shows the model; it does not change it. Highlighting, deleting and naming are
 requested with signals, which the main window carries out.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QModelIndex, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QModelIndex, QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QKeyEvent, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -34,7 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import instruments, obstructions
+from raycrafter.core import cage_cubes, instruments, obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -50,6 +49,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -64,9 +64,9 @@ ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
 ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
 NAME_ROLE = Qt.ItemDataRole.UserRole + 1  # an element's name cell keeps (label, usual name)
 NAME_COLUMN = 1
-WINDOW_SIZE_PX = (760, 410)
-WINDOW_MARGIN_PX = 16  # round the list, which takes the rest of the window
 DELETE_ICON_PX = 14
+HEADING_TOP_PX = 6  # room above the heading, which then lines up with the plots' headings
+DELETE_KEYS = (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)  # Backspace is "delete" on a Mac
 INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0] or element=0"
 
 
@@ -81,11 +81,13 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         return [f"Ø{element.diameter_mm:g} mm"]
     if isinstance(element, PlacedObstruction):
         return [obstructions.description(element)]
+    if isinstance(element, PlacedCubeSection):
+        return [f"clear \u00d8{cage_cubes.section_clear_diameter_mm(element):.3g} mm"]
     if isinstance(element, PlacedMirror) and element.is_off_axis:  # (#376)
         return [
             f"{mirror_size_text(element)}, {element.off_axis_deg:g}\u00b0 off axis, "
             f"parent f {element.parent_focal_length_mm:.4g} mm",
-            f"turns light {mirror_turn_text(element.turn_deg)}"
+            f"turns light to {mirror_turn_text(element.turn_deg)}"
             + (", collimates" if element.collimates else ""),
         ]
     if isinstance(element, PlacedMirror) and element.is_curved:
@@ -98,7 +100,7 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         turns = (
             "0\u00b0, sends light back"
             if element.is_normal_incidence
-            else f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}"
+            else f"{element.incidence_deg:g}\u00b0, turns light to {mirror_turn_text(element.turn_deg)}"
         )
         return [
             f"{element.shape.value}, {mirror_size_text(element)}",
@@ -128,6 +130,15 @@ def assembly_text(state: OpticalState, assembly_id: int) -> str:
     return f"in instrument {name} ({assembly_id}{kind_note})"
 
 
+def single_part_row(state: OpticalState, index: int, members: list[int]) -> list[str]:
+    """The cell texts of a single-part instrument's row (a cage cube): its name, where it
+    runs from and to, and its summary."""
+    first, last = state.elements[members[0]], state.elements[members[-1]]
+    name, _, summary = instruments.describe_part(state, index).partition(" \u00b7 ")
+    position = f"{first.z:.1f} – {last.back_z:.1f}"
+    return [str(index), name, position, summary]
+
+
 def element_rows(
     state: OpticalState, focal_lengths_mm: dict[int, float]
 ) -> list[tuple[str, int, list[str]]]:
@@ -137,6 +148,11 @@ def element_rows(
     """
     rows = []
     for index, element in enumerate(state.elements):
+        cube = instruments.single_part_indices(state, index)
+        if cube is not None:  # a cage cube: one row, from its first element
+            if index == cube[0]:
+                rows.append((ELEMENT, index, single_part_row(state, index, cube)))
+            continue
         details = part_details(element, focal_lengths_mm.get(index))
         if element.is_stop:
             details.append("aperture stop")
@@ -209,7 +225,7 @@ class BenchRowDelegate(QStyledItemDelegate):
             painter.fillRect(rect.left(), rect.top(), 3, rect.height(), QColor(palette.ACCENT_DARK))
 
 
-class BenchViewer(QDialog):
+class BenchViewer(QWidget):
     """A list of the elements, fields and image plane, with their API indices; only the
     elements' names can be edited.
 
@@ -218,7 +234,7 @@ class BenchViewer(QDialog):
     model : OpticalModel
         The bench to list.
     parent : QWidget, optional
-        The main window; the viewer stays on top of it.
+        The widget it is docked in.
 
     Signals
     -------
@@ -241,12 +257,6 @@ class BenchViewer(QDialog):
     def __init__(self, model: OpticalModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.model = model
-        self.setWindowTitle("Bench")
-        # A tool window floats above the main window without taking over the keyboard, so
-        # the bench stays usable while it is open (as for the field window).
-        self.setWindowFlag(Qt.WindowType.Tool)
-        self.setModal(False)
-        self.resize(*WINDOW_SIZE_PX)
 
         self.tree = QTreeWidget()
         self.tree.setObjectName("benchTree")  # its row colours are in raycrafter.gui.style
@@ -293,25 +303,23 @@ class BenchViewer(QDialog):
         self.count_label = QLabel()
         self.count_label.setObjectName("panelValue")
         heading = QHBoxLayout()
-        heading.addWidget(section_label("Bench", 21))
+        heading.addWidget(section_label("Bench", 15))  # as a plot pane's heading
         heading.addStretch()
         heading.addWidget(self.count_label)
-        close_button = QPushButton("Close")
-        close_button.setAutoDefault(False)
-        close_button.clicked.connect(self.close)
         self.delete_button.setToolTip("Delete the selected element or fields (Del)")
         buttons = QHBoxLayout()
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
-        buttons.addWidget(close_button)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(*[WINDOW_MARGIN_PX] * 4)
-        layout.setSpacing(10)
+        # Aligned with the plots beside it: its heading on a level with theirs.
+        layout.setContentsMargins(0, HEADING_TOP_PX, 0, 0)
+        layout.setSpacing(8)
         layout.addLayout(heading)
         layout.addWidget(self.tree, stretch=1)
         layout.addLayout(buttons)
 
+        self.tree.installEventFilter(self)  # see eventFilter
         self.tree.itemSelectionChanged.connect(self.on_selection_changed)
         self.tree.itemDoubleClicked.connect(self.on_double_click)
         self.tree.itemChanged.connect(self.on_item_changed)
@@ -453,7 +461,6 @@ class BenchViewer(QDialog):
             bool(field_indices)
             and not element_indices
             and len(field_indices) < len(self.model.state.fields)
-            and not self.model.state.scan_mirror.enabled  # it makes the fields
         )
         label = "Delete"
         if field_indices:
@@ -475,12 +482,25 @@ class BenchViewer(QDialog):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Delete or Backspace (delete on Mac keyboards) deletes the selection."""
-        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+        if event.key() in DELETE_KEYS:
             self.delete_selected()
         else:
             super().keyPressEvent(event)
 
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Keep Delete and Backspace for the list while it has the keyboard focus. Docked in the
+        main window, the window's own shortcut for them (delete what is under the pointer)
+        would otherwise take them first."""
+        if (
+            watched is self.tree
+            and event.type() == QEvent.Type.ShortcutOverride
+            and event.key() in DELETE_KEYS
+        ):
+            event.accept()  # the key then comes to keyPressEvent
+            return True
+        return super().eventFilter(watched, event)
+
     def hideEvent(self, event) -> None:
-        """Closing the window removes the highlight from the side view."""
+        """Hiding the list removes the highlight from the side view."""
         super().hideEvent(event)
         self.highlight_requested.emit(None, None)

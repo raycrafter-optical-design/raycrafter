@@ -197,18 +197,16 @@ def _focal_length_number(focal_length_mm: float) -> str:
 
 def _spot_radius_text(state: OpticalState, spot: analysis.SpotResult) -> str:
     """The RMS radius and, where there is one, the Airy radius, in µm, e.g.
-    "RMS = 1.23, Airy = 2.34 µm (uniform pupil)"."""
+    "RMS = 1.23, Airy = 2.34 µm", or "Equivalent Airy" with Gaussian light."""
     if not spot.has_light:
         return "no light"
     text = f"RMS = {spot.rms_radius * 1000:.2f}"
-    airy = analysis.airy_radius(spot)
+    airy = analysis.airy_ring(state, spot)  # an ellipse with a cylinder (#477)
     if airy is not None:
-        text += f", Airy = {airy * 1000:.2f}"
-    text += " µm"
-    note = airy_note(state)  # in the text, so that compared designs share the row
-    if airy is not None and note:
-        text += f" ({note})"
-    return text
+        # Named in the text, so that compared designs share the row
+        kind = "Equivalent Airy" if airy_note(state) else "Airy"
+        text += f", {kind} = {airy.text_um(2).removesuffix(' µm')}"
+    return text + " µm"
 
 
 def share_axis_limits(row: list[Figure]) -> None:

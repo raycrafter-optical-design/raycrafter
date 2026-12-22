@@ -11,7 +11,7 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter.core import ray_launch
+from raycrafter.core import field_launch
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.perturbation import ElementErrors, perturbed
@@ -23,7 +23,10 @@ from raycrafter.core.plate_tilt import (
     tilt_problem,
     total_tilt_deg,
 )
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import BeamField, ObjectPoint
 from raycrafter.core.zmx_plate import ZmxTiltedPlate, astigmatism_waves, plate_shift_mm
 
@@ -177,7 +180,7 @@ def test_a_tilted_first_plate_leaves_optilands_z_anchored_where_the_bench_has_it
     set_plate_tilt(model.state, 0, 45.0, 0.0)
     optic = build_optic(model.state)
     image_local_z = float(optic.surfaces.surfaces[-1].geometry.cs.z)
-    assert ray_launch.local_z(model.state, optic, model.state.image_z) == pytest.approx(
+    assert field_launch.local_z(model.state, optic, model.state.image_z) == pytest.approx(
         image_local_z, abs=1e-12
     )
 

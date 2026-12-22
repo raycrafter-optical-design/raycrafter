@@ -12,7 +12,9 @@ Each wavelength's **best focus** is where the RMS spot radius of the whole beam 
 as for autofocus. Off axis it need not be where the drawn fan crosses (e.g. with
 astigmatism). A wavelength has none where autofocus would find none
 (``focusing.real_focus_z``), e.g. its light is blocked, its focus is virtual or its output is
-collimated.
+collimated. With a cylindrical lens (#365) it is still the whole beam's best focus, which need
+not be where the y-z fan crosses: with the power in x, the fan is parallel and the best focus is
+the line focus in x. The plot's height axis says y.
 
 It has no Qt code.
 """
@@ -32,11 +34,18 @@ from raycrafter.core.analysis import (
     transmitted,
 )
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.image_surface import image_shape, on_vertex_plane
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
 

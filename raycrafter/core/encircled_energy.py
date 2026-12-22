@@ -35,7 +35,7 @@ import numpy as np
 from scipy.special import j0, j1
 
 from raycrafter.core import obstructions
-from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.beam_profile import airy_note, airy_scale
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
@@ -50,7 +50,8 @@ from raycrafter.core.wavefront import (
     widest_without_aliasing_mm,
 )
 
-RADII = 200  # points along each curve
+RADII = 200  # points along each curve out to its reach ...
+NEAR_RADII = 800  # ... and within REACH_AIRY_RADII Airy radii of the centre (#472)
 PIXELS = 256  # across the square the PSF is summed over
 REACH_AIRY_RADII = 10.0  # the square reaches at least this many Airy radii from its centre ...
 REACH_SPOT_RADII = 3.0  # ... and this many RMS radii of the geometric spot
@@ -100,7 +101,7 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     unfocused = wave.fresnel_number < MIN_FRESNEL_NUMBER
     diffracts = wave.is_resolved and not unfocused
 
-    result.airy_radius_um = wave.airy_radius_mm * 1000.0
+    result.airy_radius_um = wave.airy_radius_mm * 1000.0 * airy_scale(state)
     result.airy_note = airy_note(state)
     weights = wave.ray_light
     centroid = np.average(wave.image_mm, axis=0, weights=weights)
@@ -111,7 +112,11 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
         reach_mm = min(reach_mm, widest_without_aliasing_mm(wave))
     else:
         reach_mm = max(reach_mm, float(distances_mm.max()))
-    radius_mm = np.linspace(0.0, reach_mm, RADII)
+    # Fine near the centre as well as out to the reach (#472): where the spot is many Airy
+    # radii across, a step of reach / RADII is near an Airy radius, and the perfect lens's
+    # curve (or a sharp core in a wide halo) would rise within a point or two.
+    near_mm = min(reach_mm, REACH_AIRY_RADII * wave.airy_radius_mm)
+    radius_mm = np.union1d(np.linspace(0.0, reach_mm, RADII), np.linspace(0.0, near_mm, NEAR_RADII))
     result.radius_um = radius_mm * 1000.0
 
     order = np.argsort(distances_mm)
@@ -128,13 +133,13 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     # sections' NAs differ, and the Airy curve of the larger would be no limit.
     anamorphic = wave.has_cylinder and diffracts
     if (obstructions.has_obstructions(state) and holes) or anamorphic:
-        result.limit = _from_psf(_without_aberrations(wave), radius_mm)
+        result.limit = _from_psf_near_and_far(_without_aberrations(wave), radius_mm, near_mm)
     if unfocused:  # no lens of its NA would be a limit: not drawn
         result.limit = np.empty(0)
         why = NOT_FOCUSED_REASON.split(". ")[0]
         result.notes.append(f"{why}: the geometric curve alone is given")
     elif diffracts:
-        result.diffraction = _from_psf(wave, radius_mm)
+        result.diffraction = _from_psf_near_and_far(wave, radius_mm, near_mm)
         if result.diffraction[-1] < 0.98:
             result.notes.append(
                 f"{1.0 - result.diffraction[-1]:.0%} of the light falls beyond the largest "
@@ -156,6 +161,17 @@ def _without_aberrations(wave: PupilWave) -> PupilWave:
     return replace(
         wave, phase_mm=np.zeros_like(wave.phase_mm), wavelet_l=np.empty(0), wavelet_m=np.empty(0)
     )
+
+
+def _from_psf_near_and_far(wave: PupilWave, radius_mm: np.ndarray, near_mm: float) -> np.ndarray:
+    """``_from_psf`` at each radius, from a PSF on a square of PIXELS reaching ``near_mm``
+    within that radius and from one reaching the last radius beyond it: one square of the
+    whole reach has pixels too coarse for the middle where it is many Airy radii (#472)."""
+    shares = _from_psf(wave, radius_mm)
+    near = radius_mm <= near_mm
+    if near_mm < radius_mm[-1] and near.sum() > 1:
+        shares[near] = _from_psf(wave, radius_mm[near])
+    return shares
 
 
 def _from_psf(wave: PupilWave, radius_mm: np.ndarray) -> np.ndarray:

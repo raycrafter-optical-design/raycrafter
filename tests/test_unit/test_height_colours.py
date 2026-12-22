@@ -7,6 +7,9 @@ import pytest
 from raycrafter.core import OpticalModel
 from raycrafter.core.aberrated_lens import from_waves
 from raycrafter.core.analysis import SPOT_RINGS, trace_fast
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.height_colours import (
     HEIGHT_CLASS_COUNT,
     HEIGHT_RAY_COUNT,
@@ -18,7 +21,6 @@ from raycrafter.core.height_colours import (
     fan_ray_classes,
     spot_ray_classes,
 )
-from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.state import LightGuide
 
 FOCAL_LENGTH_MM = 100.0

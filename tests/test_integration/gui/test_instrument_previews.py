@@ -11,8 +11,7 @@ from raycrafter.core.objective_design import ED_DOUBLET
 from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
 from raycrafter.core.project_file import project_to_dict
 from raycrafter.core.sct_design import FLAT_PLATE, FLAT_SAME_PRIMARY, FLAT_SLOWER_PRIMARY
-from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
-from raycrafter.gui.component_previews import OPTOMECH, PAIR, SCANNER, ComponentPreview
+from raycrafter.core.state import PlacedAperture, PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
 from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
@@ -34,7 +33,7 @@ def select(box, value):
     box.setCurrentIndex(index)
 
 
-def test_the_two_preview_actions_leave_the_bench_and_tool_alone(application, monkeypatch):
+def test_the_instruments_menu_lists_the_telescopes_and_leaves_the_bench_alone(application):
     window = MainWindow(act508_model())
     window.resize(1150, 700)
     window.show()
@@ -43,32 +42,12 @@ def test_the_two_preview_actions_leave_the_bench_and_tool_alone(application, mon
     toolbar.tool_actions[Tool.ADD_FIELD].trigger()
     menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Instruments")
     before = project_to_dict(window.model.state)
-    opened = []
-
-    def try_dialog(dialog):
-        opened.append(dialog.kind)
-        if isinstance(dialog, TelescopeDialog):
-            dialog.eyepiece_control.view.setCurrentIndex(
-                dialog.eyepiece_control.view.findData(EYE_VIEW)
-            )
-        else:
-            dialog.rotation.setCurrentIndex(dialog.rotation.findData("90°"))
-        return dialog.DialogCode.Accepted
-
-    monkeypatch.setattr(TelescopeDialog, "exec", try_dialog)
-    monkeypatch.setattr(ComponentPreview, "exec", try_dialog)
     texts = [action.text() for action in menu.actions()]
     refractor_at = texts.index("Refractor telescope…")
     assert texts[refractor_at + 1 : refractor_at + 3] == [
         "Schmidt-Cassegrain telescope…",
         HUBBLE + "…",
     ]
-    for action in (toolbar.scanner_action, toolbar.optomech_action):
-        assert not action.icon().isNull()
-        assert toolbar.widgetForAction(action).isVisible()
-        action.trigger()
-    assert opened == [SCANNER, OPTOMECH]
-    assert toolbar.current_tool() == Tool.ADD_FIELD
     assert project_to_dict(window.model.state) == before
     window.close()
 
@@ -184,19 +163,6 @@ def test_telescope_specific_controls_update_the_section(application):
     original = hubble.sketch.grab().toImage()
     select(hubble.mirror, "corrected")
     assert hubble.sketch.grab().toImage() != original
-
-
-def test_scanner_pair_and_cube_orientation(application):
-    scanner = ComponentPreview(None, SCANNER)
-    select(scanner.part, PAIR)
-    assert scanner.order.isEnabled() and not scanner.axis.isEnabled()
-    select(scanner.order, "Slow then fast")
-    assert "Slow then fast" in scanner.caption.text()
-    cube = ComponentPreview(None, OPTOMECH)
-    original = cube.picture.pixmap().toImage()
-    select(cube.face, "Left")
-    select(cube.rotation, "90°")
-    assert "Left" in cube.caption.text() and cube.picture.pixmap().toImage() != original
 
 
 def test_the_refractor_dialog_shows_the_designed_objective(application):
@@ -320,10 +286,12 @@ def test_the_sct_menu_entry_puts_the_telescope_on_the_bench(application, monkeyp
     assert [type(element) for element in state.elements] == [
         PlacedLens,
         PlacedObstruction,
+        PlacedObstruction,  # the primary's hole (#456)
         PlacedMirror,
         PlacedMirror,
+        PlacedAperture,  # the light back through the hole
     ]
-    assert state.elements[3].radius_mm is None and state.elements[3].incidence_deg == 0.0
+    assert state.elements[4].radius_mm is None and state.elements[4].incidence_deg == 0.0
     [instrument] = state.instruments.values()
     assert instrument.inputs["secondary"] == FLAT_SLOWER_PRIMARY
     settings = window.context_bar.instrument_settings
@@ -337,7 +305,7 @@ def test_the_sct_menu_entry_puts_the_telescope_on_the_bench(application, monkeyp
 
     monkeypatch.setattr(TelescopeDialog, "exec", back_to_convex)
     settings.inputs_button.click()
-    assert window.model.state.elements[3].radius_mm < 0
+    assert window.model.state.elements[4].radius_mm < 0  # the secondary
     window.close()
 
 
@@ -383,12 +351,14 @@ def test_the_hubble_menu_entry_puts_the_telescope_on_the_bench(application, monk
     next(a for a in menu.actions() if a.text() == HUBBLE + "…").trigger()
     window.recompute_and_redraw()
     state = window.model.state
-    assert [type(element) for element in state.elements[:3]] == [
+    assert [type(element) for element in state.elements[:5]] == [
+        PlacedObstruction,
         PlacedObstruction,
         PlacedMirror,
         PlacedMirror,
+        PlacedAperture,
     ]
-    assert state.elements[1].conic == pytest.approx(-1.0022985) and state.elements[1].is_stop
+    assert state.elements[2].conic == pytest.approx(-1.0022985) and state.elements[2].is_stop
     [instrument] = state.instruments.values()
     assert instrument.kind == "hubble"
     assert instrument.inputs["mirror"] == "corrected"
@@ -404,5 +374,5 @@ def test_the_hubble_menu_entry_puts_the_telescope_on_the_bench(application, monk
 
     monkeypatch.setattr(TelescopeDialog, "exec", back_to_the_original)
     settings.inputs_button.click()
-    assert window.model.state.elements[1].conic == pytest.approx(-1.013236)
+    assert window.model.state.elements[2].conic == pytest.approx(-1.013236)
     window.close()

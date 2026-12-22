@@ -72,4 +72,5 @@ def test_the_3d_buttons_cover_every_kind_of_scene_object():
         scene.RAYS,
         scene.PLANE,
         scene.AXIS,
+        scene.MOUNT,  # a cage cube's body (#450)
     }

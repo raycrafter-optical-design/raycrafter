@@ -12,13 +12,16 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap, to_rgba
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
+from matplotlib.patches import PathPatch, Rectangle
+from matplotlib.path import Path as MplPath
 
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
+from raycrafter.core.cage_cube_drawing import section_cut
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.plot_geometry import (
@@ -40,13 +43,13 @@ from raycrafter.core.plot_geometry import (
     overlay_plane_labels,
     principal_plane_half_height_mm,
     ray_polylines,
-    scan_mirror_outlines,
     stamp_font_px,
 )
 from raycrafter.core.scattered_paths import ScatteredPaths
 from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -171,12 +174,14 @@ def draw_box_shell(axes, shell: BoxShell, blades) -> None:
     axes.plot(*shell.silhouette, color=palette.TOOL_INK, linewidth=1.1, zorder=4)
 
 
-def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
+def draw_fold_mirror(
+    axes, mirror: PlacedMirror, y_range: tuple[float, float], hole_mm: float = 0.0
+) -> None:
     """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
     is drawn straight past it (as the window's side view does); a scanning mirror's face also
     faint at the ends of its scan."""
     colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
-    outline_z, outline_y = mirror_outline_mm(mirror)
+    outline_z, outline_y = mirror_outline_mm(mirror, hole_mm)
     axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
     for swing_z, swing_y in mirror_swing_outlines_mm(mirror):  # a scanning mirror's swing
         axes.plot(
@@ -187,14 +192,26 @@ def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -
             alpha=palette.FAINT_MIRROR_ALPHA,
             zorder=4,
         )
+    # The second mirror of a close-coupled pair is a few mm behind the first: its tag goes
+    # below its face, so that the two do not overlap.
+    below = (
+        mirror.scan is not None
+        and mirror.scan.part is not None
+        and mirror.scan.part.mirror_index == 1
+    )
+    tag_y = (
+        max(float(np.nanmin(outline_y)) - 1.0, y_range[0] * 0.95)
+        if below
+        else min(float(np.nanmax(outline_y)) + 1.0, y_range[1] * 0.95)
+    )
     axes.text(
         mirror.z,
-        min(float(outline_y.max()) + 1.0, y_range[1] * 0.95),
+        tag_y,
         mirror_tag_text(mirror),
         color="white",
         fontsize=9.0,
         ha="center",
-        va="bottom",
+        va="top" if below else "bottom",
         zorder=6,
         bbox={"boxstyle": "round,pad=0.25", "facecolor": colour, "edgecolor": "none"},
     )
@@ -210,13 +227,59 @@ def draw_obstruction(axes, state: OpticalState, element: PlacedObstruction) -> N
         axes.plot(*lines.body, color=colour, linewidth=3.2, solid_capstyle="butt", zorder=4)
 
 
-def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, float]) -> None:
+def draw_cube_cut(axes, section: PlacedCubeSection) -> None:
+    """A cage cube cut through the middle (#450), as the side view draws it: engraved brass
+    with an ink outline. Drawn on the cube's front section only (``section_cut``)."""
+    cut = section_cut(section)
+    if cut is None:
+        return
+    path = MplPath.make_compound_path(*(MplPath(ring, closed=True) for ring in cut.rings))
+    footprint = cut.footprint()  # the cube's base, a light grey fill under the metal
+    axes.fill(
+        footprint[:, 0],
+        footprint[:, 1],
+        facecolor=palette.CUBE_FOOTPRINT,
+        edgecolor=palette.CUBE_FOOTPRINT,
+        alpha=palette.CUBE_FOOTPRINT_FILL_ALPHA,
+        linewidth=0.8,
+        zorder=2.5,
+    )
+    # The brass, stroked in its own colour so that no seam shows where the halves either side
+    # of a mirror's plane meet; then the engraving over it. Both under the rays.
+    axes.add_patch(
+        PathPatch(
+            path,
+            facecolor=palette.TOOL_BRASS,
+            edgecolor=palette.TOOL_BRASS,
+            linewidth=0.6,
+            zorder=2.6,
+        )
+    )
+    # The engraving: wavy horizontal lines, clipped to the metal (as the window draws them).
+    clip = PathPatch(path, facecolor="none", edgecolor="none")
+    axes.add_patch(clip)
+    all_points = np.vstack(cut.rings)
+    low, high = all_points.min(axis=0), all_points.max(axis=0)
+    along = np.linspace(low[0], high[0], 40 * max(2, int((high[0] - low[0]) / WAVE_LENGTH_MM)))
+    wave = WAVE_HEIGHT_MM * np.sin(2.0 * np.pi * along / WAVE_LENGTH_MM)
+    for line_y in np.arange(low[1], high[1] + WAVE_PITCH_MM, WAVE_PITCH_MM):
+        (line,) = axes.plot(
+            along, line_y + wave, color=palette.TOOL_HATCH, linewidth=0.4, alpha=0.6, zorder=2.65
+        )
+        line.set_clip_path(clip)
+    for edge in cut.edges:
+        axes.plot(edge[:, 0], edge[:, 1], color=palette.TOOL_INK, linewidth=0.8, zorder=2.7)
+
+
+def draw_element(
+    axes, element, open_diameter_mm: float, y_range: tuple[float, float], hole_mm: float = 0.0
+) -> None:
     """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``)."""
     if isinstance(element, PlacedAperture):
         draw_aperture(axes, element, open_diameter_mm)
         return
     if isinstance(element, PlacedMirror):
-        draw_fold_mirror(axes, element, y_range)
+        draw_fold_mirror(axes, element, y_range, hole_mm)
         return
     colour = palette.ASSEMBLY if element.assembly_id is not None else palette.LENS
     if element.is_ideal_thin_lens:
@@ -283,6 +346,10 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
     return boxes
 
 
+# The wavy engraving of a cube's cut metal (the window's, ``gui.lens_shapes``, scaled to mm).
+WAVE_PITCH_MM = 1.0
+WAVE_LENGTH_MM = 2.6
+WAVE_HEIGHT_MM = 0.28
 LABEL_CLEARANCE_MM = 1.5  # kept clear of the lenses, in z
 
 
@@ -438,18 +505,6 @@ def draw_ray_diagram(
             )
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
-    for outline_z, outline_y, faint in scan_mirror_outlines(state):  # its cross-section
-        alpha = palette.FAINT_MIRROR_ALPHA if faint else 1.0
-        axes.fill(
-            outline_z,
-            outline_y,
-            facecolor=palette.MIRROR if not faint else "none",
-            edgecolor=palette.MIRROR,
-            linewidth=1.4,
-            alpha=alpha,
-            zorder=2.8,  # under the rays, so that where each starts on a face is seen
-        )
-
     for region in medium_regions(state):  # immersion media: a wash behind lenses and rays
         alpha = palette.MEDIUM_ALPHA / 255
         axes.fill(region.z, region.y, color=region.colour, alpha=alpha, linewidth=0, zorder=1.5)
@@ -460,11 +515,15 @@ def draw_ray_diagram(
             if isinstance(element, PlacedObstruction):
                 draw_obstruction(axes, state, element)
                 continue
+            if isinstance(element, PlacedCubeSection):
+                draw_cube_cut(axes, element)  # the whole cube's, on its front section (#450)
+                continue
             draw_element(
                 axes,
                 element,
                 fast_trace.aperture_open_diameters_mm.get(element_index, 0.0),
                 y_range,
+                hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0,
             )
 
     stop = stop_index(state)

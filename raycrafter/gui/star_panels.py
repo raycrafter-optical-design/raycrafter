@@ -71,7 +71,7 @@ class NoteLine(QLabel):
         )
 
 
-class _StarPanel(QWidget):
+class PicturePanel(QWidget):
     """A row of settings, a picture and a note line; the work on a thread."""
 
     settings_changed = pyqtSignal()  # the main window redraws the panel if it is in front
@@ -125,7 +125,7 @@ class _StarPanel(QWidget):
         raise NotImplementedError
 
 
-class StarFieldPanel(_StarPanel):
+class StarFieldPanel(PicturePanel):
     """The "Stars" tab: a field of stars on the image plane, each star traced (geometric),
     their images drawn enlarged about their centres. Zoom with the wheel; drag to pan."""
 
@@ -191,7 +191,7 @@ class StarFieldPanel(_StarPanel):
         self.notes.show_notes([result.evaluation_plane, *result.notes, result.image_orientation])
 
 
-class StarTestPanel(_StarPanel):
+class StarTestPanel(PicturePanel):
     """The "Star test" tab: a row of frames for the star on the axis (and one for the selected
     field if it is off the axis), from inside focus to outside it, each titled with its
     defocus and its width under it."""

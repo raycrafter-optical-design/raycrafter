@@ -16,6 +16,10 @@ from raycrafter.core.evaluation_plane import (
     separate_evaluation_plane,
     set_evaluation_plane,
 )
+from raycrafter.core.field_launch import (
+    pupil_points,
+    transmitted,
+)
 from raycrafter.core.materials import WATER
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
@@ -23,9 +27,7 @@ from raycrafter.core.plot_geometry import ray_extensions
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
-    pupil_points,
     trace_rays,
-    transmitted,
 )
 from raycrafter.core.state import BeamField, EvaluatedState, OpticalState
 from raycrafter.core.stop import aiming_design, filled_stop

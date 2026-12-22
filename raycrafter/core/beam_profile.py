@@ -17,40 +17,34 @@ across it is more even and more is lost; below 1 it is underfilled. The edge is:
 
 - the beam's own width, about its own centre wherever it is offset;
 - the stop, while the fields fill it (or the part of its radius they fill,
-  ``OpticalState.stop_fill_fraction``);
-- under a scan mirror, the mirror at rest. The laser then stands still in front of the mirror,
-  its 1/e^2 radius F times half the minor axis, and a ray is as bright as the part of the laser it was
-  reflected from. So as the mirror turns, the power coming off it changes
-  (``mirror_power_shares``). A converging or diverging laser is taken to be as wide at the
-  mirror as a collimated one. An underfilled laser (``ScanMirror.underfilled``) is the edge
-  itself: its own diameter, and the mirror only clips it (also ``mirror_power_shares``).
+  ``OpticalState.stop_fill_fraction``).
 
 Object points are uniform, unless they are a light guide's (``raycrafter.core.light_guide``):
 their cones are then Gaussian across the entrance pupil, the edge being the cone of the guide's
 NA. Light from a scene is uniform too: relative illumination and image
-simulation. The Airy radius is always that of an evenly lit pupil (a Gaussian one gives a
-slightly wider core with fainter rings); where the beams are Gaussian, what shows it says so
-(``airy_note``, ``airy_name``).
+simulation. The Airy radius is that of an evenly lit pupil. Where the beams are Gaussian a
+pupil cut from one gives a wider core with fainter rings, so what shows the diffraction size
+shows the *equivalent Airy radius* instead (``airy_scale``, ``airy_name``): the Airy radius
+of an evenly lit pupil whose spot is as wide (FWHM) as that of the Gaussian pupil (#139).
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
-import numpy as np
-from scipy.special import erf
+from functools import lru_cache
 
-from raycrafter.core import scan_mirror
+import numpy as np
+from scipy.optimize import brentq
+from scipy.special import erf, j0
+
+from raycrafter.core import scanners
 from raycrafter.core.state import AnyField, BeamField, BeamProfile, OpticalState
-from raycrafter.core.stop import aimed_stop
 
 DEFAULT_FILL_FACTOR = 1.0  # the 1/e^2 diameter is the edge's
 # The fill factors allowed: from an edge at 10 times the 1/e^2 radius (all the light, sharply
 # peaked) to one at a tenth of it (very nearly even, 2% of the light through).
 FILL_FACTOR_RANGE = (0.1, 10.0)
-# Points of the integral over the mirror's outline: rings of equal area, and places round each.
-POWER_RINGS = 16
-POWER_SPOKES = 48
 LIMIT_NODES = 64  # of the integral of the Gaussian diffraction limit
 
 
@@ -93,15 +87,60 @@ def is_gaussian(state: OpticalState) -> bool:
     return not state.has_finite_object or state.light_guide is not None
 
 
+def airy_scale(state: OpticalState) -> float:
+    """What the Airy radius of this design is multiplied by to give the radius shown: 1 for
+    uniform light, else ``equivalent_airy_ratio`` of its fill factor."""
+    if not is_gaussian(state):
+        return 1.0
+    return equivalent_airy_ratio(state.gaussian_fill_factor)
+
+
 def airy_note(state: OpticalState) -> str:
-    """What must be said of the Airy radius of this design: "uniform pupil" where its beams
-    are Gaussian, as the radius is still that of an evenly lit pupil; otherwise ""."""
-    return "uniform pupil" if is_gaussian(state) else ""
+    """What must be said of the diffraction radius of this design: "equivalent" where its
+    beams are Gaussian (the radius is then ``equivalent_airy_ratio`` times the Airy radius);
+    otherwise ""."""
+    return "equivalent" if is_gaussian(state) else ""
 
 
 def airy_name(note: str) -> str:
-    """ "Airy radius", with an ``airy_note`` after it in brackets."""
-    return f"Airy radius ({note})" if note else "Airy radius"
+    """ "Airy radius", or "Equivalent Airy radius" for an ``airy_note``."""
+    return "Equivalent Airy radius" if note else "Airy radius"
+
+
+def equivalent_airy_ratio(fill_factor: float) -> float:
+    """The FWHM of the diffraction spot of a Gaussian pupil over that of an evenly lit one.
+
+    Both pupils are circular and aberration free; the Gaussian one is cut from a beam of fill
+    factor ``fill_factor`` (see the module docstring), its amplitude across the pupil being
+    exp(-r^2 / F^2) at r pupil radii. Multiplying the Airy radius 0.61 lambda / NA by this
+    gives the *equivalent Airy radius*. About 1.02 at F = 2, 1.10 at 1, 1.23 at 0.7, 1.50 at
+    0.5, and 1 for large F.
+    """
+    return _equivalent_airy_ratio(round(float(fill_factor), 4))
+
+
+# The first half-maximum of the intensity of an evenly lit circular pupil, 2 J1(x) / x, in
+# x = 2 pi NA d / lambda (d the distance from the peak): 1.6163, so its FWHM is twice that.
+UNIFORM_HALF_MAXIMUM_X = 1.6163458
+_RADIAL_NODES, _RADIAL_WEIGHTS = np.polynomial.legendre.leggauss(96)
+
+
+@lru_cache(maxsize=256)
+def _equivalent_airy_ratio(fill_factor: float) -> float:
+    """``equivalent_airy_ratio`` for a rounded fill factor, remembered (it may be asked on every
+    drag event; the first call takes about a millisecond)."""
+    radius = 0.5 * (_RADIAL_NODES + 1.0)  # Gauss-Legendre nodes on 0..1
+    weight = 0.5 * _RADIAL_WEIGHTS * radius * np.exp(-(radius**2) / fill_factor**2)
+    peak = weight.sum()
+
+    def intensity_less_half(x: float) -> float:
+        amplitude = (weight * j0(x * radius)).sum() / peak
+        return amplitude**2 - 0.5
+
+    # The pattern falls below half before the first dark ring of the uniform one (x = 3.83),
+    # or, with a narrow Gaussian (the pattern is then a Gaussian of width about 1 / F), by 4 / F.
+    half_maximum_x = brentq(intensity_less_half, 1e-6, max(3.8317, 4.0 / fill_factor))
+    return float(half_maximum_x / UNIFORM_HALF_MAXIMUM_X)
 
 
 def gaussian_intensity(radius_squared: np.ndarray, fill_factor: float) -> np.ndarray:
@@ -136,14 +175,12 @@ def ray_weights(
     if not isinstance(light, BeamField):
         # A light guide's point: the edge is that of its cone, the edge of the pupil.
         return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
-    across, along = pupil_x, pupil_y
-    # An underfilled laser's pupil is its own section, whose edge is the Gaussian's.
-    overfilled_mirror = state.scan_mirror.enabled and not state.scan_mirror.underfilled
-    if overfilled_mirror and aimed_stop(state) is None:
-        across, along = scan_mirror.laser_coordinates(
-            state, pupil_x, pupil_y, light.angle_deg, light.angle_x_deg
-        )
-    return gaussian_intensity(across**2 + along**2, state.gaussian_fill_factor)
+    # A scanned beam (``scanners.launch_window``): the rays start across the first face or out
+    # to 1.5 radii, and the beam's width is the Gaussian's own 1/e^2 diameter, with no edge.
+    if scanners.launch_window(state, light) is not None:
+        across, along = scanners.windowed_pupil(state, light, pupil_x, pupil_y)
+        return gaussian_intensity(across**2 + along**2, 1.0)
+    return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
 
 
 def weighted_mean(values: np.ndarray, weights: np.ndarray) -> float:
@@ -211,54 +248,3 @@ def gaussian_diffraction_limit(
     overlap = np.sum(integrand * node_weights, axis=1) * widest[:, 0] / 2.0
     values = np.exp(-((k * shifts[:, 0]) ** 2) / 2.0) * overlap
     return values[1:] / values[0]
-
-
-def mirror_power_shares(state: OpticalState, angles_deg: np.ndarray) -> np.ndarray:
-    """The share (0 to 1) of the whole laser's power that comes off the scan mirror, for a
-    beam at each angle.
-
-    Empty where there is no answer: without a mirror, for uniform light (whose laser has no
-    known width), or while the fields fill the stop.
-    """
-    if not (state.scan_mirror.enabled and is_gaussian(state)) or aimed_stop(state) is not None:
-        return np.empty(0)
-    # Points over the unit pupil, with the weights of their mean: Gauss-Legendre in the
-    # square of the radius (equal areas), even steps round.
-    nodes, node_weights = np.polynomial.legendre.leggauss(POWER_RINGS)
-    radius = np.sqrt((nodes + 1.0) / 2.0)[:, None]
-    spoke = 2.0 * np.pi * np.arange(POWER_SPOKES)[None, :] / POWER_SPOKES
-    pupil_x, pupil_y = (radius * np.cos(spoke)).ravel(), (radius * np.sin(spoke)).ravel()
-    mean_weights = np.repeat(node_weights / 2.0, POWER_SPOKES) / POWER_SPOKES
-
-    fill_factor = state.gaussian_fill_factor
-    if state.scan_mirror.underfilled:
-        return _underfilled_power_shares(state, angles_deg, pupil_x, pupil_y, mean_weights)
-    # The laser's whole power, its brightness 1 at its centre, in units of half the minor axis
-    # (its 1/e^2 radius is ``fill_factor`` of those): the integral of exp(-2 r^2 / F^2).
-    whole_power = np.pi * fill_factor**2 / 2.0
-    shares = []
-    for angle_deg in np.asarray(angles_deg, dtype=float):
-        across, along = scan_mirror.laser_coordinates(state, pupil_x, pupil_y, angle_deg)
-        mean = np.sum(mean_weights * gaussian_intensity(across**2 + along**2, fill_factor))
-        area = np.pi * scan_mirror.outline_width_along(state, angle_deg)  # of the outline
-        shares.append(float(mean) * area / whole_power)
-    return np.array(shares)
-
-
-def _underfilled_power_shares(
-    state: OpticalState,
-    angles_deg: np.ndarray,
-    pupil_x: np.ndarray,
-    pupil_y: np.ndarray,
-    mean_weights: np.ndarray,
-) -> np.ndarray:
-    """``mirror_power_shares`` for an underfilled laser: the share of its (edge-cut) Gaussian
-    power that falls on the face, from where its rays meet the turned face."""
-    brightness = gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
-    shares = []
-    for angle_deg in np.asarray(angles_deg, dtype=float):
-        hits = scan_mirror.mirror_rays(state, pupil_x, pupil_y, angle_deg).hits_face
-        shares.append(
-            float(np.sum(mean_weights * brightness * hits) / np.sum(mean_weights * brightness))
-        )
-    return np.array(shares)

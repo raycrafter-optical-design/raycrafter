@@ -33,7 +33,7 @@ class LabelMethods:
 
         The name replaces the usual one (a lens's part number, "Aperture", "Fold mirror")
         wherever the bench is described, as in the window and in ``key_planes``. It changes
-        no optics.
+        no optics. Naming any element of a cage cube names the cube.
 
         Raises
         ------

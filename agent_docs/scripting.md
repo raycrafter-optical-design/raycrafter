@@ -1,11 +1,11 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
 `raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.plate_tilt_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -26,12 +26,16 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `fill` (default False for both: only the lens changes) fits the beams to the lens
   (`c.aberrated_lens_fit`, optics.md; "Fill this lens"); the reply has `filled`.
   Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
+- `insert_from_file(file_path, front_z_mm)` (#479, `ct.tools`): a ZMX or Optiland file's lenses
+  into the design (`c.zmx_insert`, files.md). Bench side: `raycrafter.assembly_methods`, returns
+  (elements, notes).
 - `ct.objective_tools` (#355): `DesignTools` mixin: `add_objective(focal_length_mm, numerical_aperture, immersion_index, working_distance_mm, pupil_diameter_mm, pupil_distance_mm, field_limit, front_z_mm, label)`, `set_objective` (null keeps; `remove_field_limit`, `reset_pupil`). `get_design` elements have `objective` (datasheet values) and `provenance`. Bench side: `raycrafter.objective_methods` (`ElementInfo.is_objective`, `.objective`, `.provenance`).
 - `ct.singlet_tools` (#368): `DesignTools` mixin: `make_singlet_part` (designs a glass singlet,
   `c.singlet_design`, saves it as a user part; `wavelength_nm` defaults to the selected field's;
   the reply has `name`, `file`, `design`). Bench side: `raycrafter.assembly_methods`
   `make_singlet_part` (returns the part's name). `cylinder`, `width_mm` make a cylinder or a
-  rectangle (#365).
+  rectangle (#365). `make_mirror_part` (#368): a curved mirror (`c.mirror_design`) as a user
+  part; reply `name`, `file`, `mirror`; Bench side the same module, returns the name.
 - `ct.cylinder_tools` (#365): `DesignTools` mixin: `set_lens_rotation` (0 or 90 deg, #403);
   `cylinder_properties` in `get_design`'s lenses (`is_cylindrical`, `power_angle_deg`,
   `rotation_deg`, `rectangle_mm`); `get_summary`'s `sections` (y and x: focal lengths,
@@ -47,6 +51,13 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   results, warnings: `c.instruments.instrument_results`, so with the clipping check). Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
   `instrument_kinds`, `add_instrument(kind, front_z_mm, **inputs)`, `set_instrument_inputs(element,
   **inputs)`, `detach_instrument`, `remove_instrument`).
+- `ct.scanner_tools` (#451, Stage 6): `DesignTools` mixin: `list_scanners(maker)` (read-only; the
+  catalogue's parts with mirror sizes, angle caps, rated beam), `add_scanner` / `insert_scanner(part_number,
+  z_mm, light_to, mirror_index)`; `light_to` "+y" "-y" "+x" "-x" as the window's Orientation (-> rotation): `c.scanner_parts` places the tagged mirror(s); reply has
+  `new_element_indices`; an unknown part is a `ValueError`. Roles and caps show in `get_design`'s mirror
+  `scan`. Bench side: `raycrafter.scanner_methods` (`list_scanners`, `add_scanner(part_number, z_mm=None, ...)`
+  and `insert_scanner`, returning the mirrors' `ElementInfo`s). `set_fast_scanner(element=None)` (both sides;
+  None: automatic) sets the design's fast axis (`c.scanners.set_fast_scanner`).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
 - `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),
@@ -70,11 +81,13 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors and curved ones: `radius_mm` + concave, `conic`; in `set_mirror` a radius of 0 makes it
   flat, #373; `c.fold_mirrors`), `set_mirror_scan`, `set_scan_pattern` (#375, `c.scanners`;
-  `get_design`: a mirror's `scan`, a fld's `scan_angles_deg`, the design's `scan_pattern`;
+  `get_design`: a mirror's `scan` (with `role`, `part`, `angle_limit_deg` = the part's cap; `control.tools.scan_properties`), a fld's `scan_angles_deg`, the design's `scan_pattern`;
   `ElementInfo.scan`, `FieldInfo.scan_angles_deg`), `get_position_in_space` (`c.fold_path`). `get_design` and
   `ElementInfo.kind`: "curved_mirror" for a curved one, with `radius_mm`, `conic`, `focal_length_mm`
-  (an off-axis parabola, #376: `off_axis_deg`, `collimates`, set by `off_axis_deg`,
-  `reflected_focal_length_mm`, `collimates`; f is the RFL, `get_design` adds `parent_focal_length_mm`); `get_design`
+  (an off-axis parabola, #376: `off_axis_deg`, `collimates`; f is the RFL, `get_design` adds `parent_focal_length_mm`;
+  made only by `add_mirror` / `insert_mirror` with `part_number` (and `vendor`) for a catalogue OAP, #481 (no `off_axis_deg` or
+  `reflected_focal_length_mm` parameters; `set_mirror` changes only its `turn_deg`, `collimates`, `label`): `get_design` and `ElementInfo` give
+  its `part_number` and `vendor`, `search_lenses` finds the parts with `mirror` true, `add_lens` refuses them); `get_design`
   also gives a flat mirror's `offset_mm` (#369; set only by an instrument, not by `set_mirror`). Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `set_mirror_scan`, `set_scan_pattern`, `position_in_space`).
@@ -82,7 +95,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `set_obstruction` (`c.obstructions`); `get_design` type "obstruction" with its body and vane
   keys, `ElementInfo` `height_mm`, `centre_x_mm`, `centre_y_mm`, `vane_*`. Bench side:
   `raycrafter.obstruction_methods`.
-- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
+- `ct.mirror_tools`: the light guide and the beam profile, not fold mirrors. `DesignTools` mixin: `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
   it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every
   angle with every wavelength (`ct.tools` `DesignTools`, `field_methods`).
@@ -117,8 +130,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   their spectra; local, on a copy).
 - `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
   wraps it as an image); `get_star_field`, `get_star_test` (#379: the results' `summary()`; the
-  pictures by `get_plot`; background tools). Bench side: `raycrafter.image_methods`
-  (`image_simulation`, `star_field`, `star_test`).
+  pictures by `get_plot`; background tools); `get_eyepiece_view` (#417: a PNG of
+  `r.star_figures.draw_eyepiece_view`, wrapped by `m.server`; background tool). Bench side:
+  `raycrafter.image_methods` (`image_simulation`, `star_field`, `star_test`, `eyepiece_view`).
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
 - `ct.tolerance_tools` (#252): `DesignTools` mixin: `get_tolerances`, `set_tolerances` and

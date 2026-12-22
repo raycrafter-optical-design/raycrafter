@@ -24,11 +24,27 @@ entry to "Retired".
 
 ## Active workarounds
 
+### The Zemax writer silently loses non-round apertures
+- **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479);
+  [evaluation#218](https://github.com/raycrafter-optical-design/evaluation/issues/218) (entry 49
+  of its `upstream/optiland_issues_found.md`).
+- **Where:** `raycrafter/core/optiland_json.py`, `WRITTEN_APERTURES`.
+- **Problem (0.6.3):** `save_zemax_file` writes a rectangular aperture as a circle of radius
+  `x_max`, and leaves out elliptical, polygon and combined apertures, with no error or warning.
+- **Workaround:** an Optiland JSON file with any aperture but a round one is refused before it
+  is written as ZMX.
+- **Upstream status:** rectangular and elliptical are fixed on `master`
+  ([#954](https://github.com/optiland/optiland/pull/954), not released). Polygon and combined
+  apertures are still dropped on `master` 275821c: draft in evaluation#218, not filed.
+- **Remove when:** on upgrading past #954, accept rectangular and elliptical apertures (and check
+  the importer reads them back); keep refusing the rest until the writer writes them or says it
+  cannot.
+
 ### The paraxial trace of a cylinder (toroid) uses its sphere seed
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
   (stage 0 findings).
-- **Where:** `raycrafter/core/optic_builder.py`, `_paraxial_section` (marked block "Optiland's
-  paraxial trace of a cylinder").
+- **Where:** `raycrafter/core/cylinder_optiland.py`, `give_cylinder_face` (its module docstring,
+  "The paraxial section").
 - **Problem (0.6.3):** the paraxial trace (`surface_group.radii`) reads only a surface's
   `geometry.radius`; for a `ToroidalGeometry` that is `radius_y`, whatever `rz` turns it by, and
   `radius_x` is never used. So a turned cylinder had the paraxial power of an unturned one.
@@ -40,6 +56,27 @@ entry to "Retired".
   toroid-aware y section is a possible feature request, not drafted.
 - **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
   (`test_cylinders.py` checks each section's paraxial focus against real rays at 0 and 90 deg).
+
+### A toroid's ray intersection starts on the sphere of its y radius
+- **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
+  (audit of 2026-12-20).
+- **Where:** `raycrafter/core/cylinder_optiland.py`, `_SeededToroid` (module docstring, "Where a
+  ray meets the face").
+- **Problem (0.6.3):** `NewtonRaphsonGeometry._solve_distance_primal` seeds Newton's method with
+  the ray's meeting point on the sphere of `geometry.radius` (`StandardGeometry.distance`). A ray
+  further than `|radius|` from the axis misses that sphere, the seed is NaN, and the ray is lost,
+  though a cylinder (flat in x) is defined there for `|y| < |radius|`. A 30 mm beam on LJ1075L1-A
+  (R = 12.86 mm, 22 x 20 mm) at turn 0: 59.8 % through instead of 62.2 %.
+- **Workaround:** rays whose distance is NaN are traced again with `radius` set to infinity for
+  the call (the seed is the vertex plane), then `radius` is put back (the paraxial trace reads it).
+- **Upstream status:** fixed on `master`, not released: a ray that misses the base conic is
+  seeded on the vertex plane (`NewtonRaphsonGeometry._solve_distance_primal`, `no_seed`), from
+  [#935](https://github.com/optiland/optiland/pull/935) (merged 2026-10-13). Checked 2026-12-20
+  with a ray at (11, 8) mm on a cylinder of radius_y 12.86 mm: NaN on 0.6.3, the right
+  distance on `master` 275821c. No report needed.
+- **Remove when:** a release contains #935: then
+  `test_cylinder_catalogue.py::test_a_steep_rectangular_cylinder_passes_light_at_its_corners`
+  passes without `_SeededToroid` (give the face the plain toroid).
 
 ### The paraxial trace ignores a surface's interaction model (black boxes)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
@@ -323,7 +360,23 @@ entry to "Retired".
 
 ## Waiting for a release
 
-Gaps RayCrafter does not work around, but refuses.
+Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits for).
+
+### Material index lookups and paraxial path rebuilds are slow (speed only)
+- **Tracked in:** RayCrafter [#478](https://github.com/raycrafter-optical-design/raycrafter/issues/478)
+  (a profile of a cage cube's cost per trace).
+- **Where:** every trace: no workaround in RayCrafter.
+- **Problem (0.6.3):** each lookup of n or k, even of a constant material such as air,
+  fingerprints the material's state and builds a cache key from the wavelength array, at
+  several times the cost of the index itself; and the paraxial path is rebuilt several times
+  per trace. About 20 % of a trace (ACT508-200-A bench: 2.05 ms on 0.6.3, 1.65 ms on `master`
+  275821c) and 40 % of a cage cube's added cost.
+- **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
+  fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
+  [#939](https://github.com/optiland/optiland/pull/939) and
+  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
+  13-14 October, after 0.6.3).
+- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
 
 ### Paraxial trace ignores an asphere's r^2 term
 - **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).

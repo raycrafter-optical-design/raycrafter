@@ -9,9 +9,16 @@ the error of a ray-by-ray comparison with Zemax: it was 2e-5 of the radius, whic
 import numpy as np
 import pytest
 
-from raycrafter.core import analysis, ray_launch
+from raycrafter.core import analysis, ray_launch, stop_aiming
+from raycrafter.core.field_launch import (
+    pupil_points,
+    transmitted,
+)
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import BeamField
 from raycrafter.core.stop import STOP_FILL_FRACTION, filled_stop
 from tests.test_unit.test_stop import bench, fill
@@ -39,7 +46,7 @@ def rim_rays_at_the_stop(model, field_number: int):
 def test_the_inset_is_wider_than_the_aiming_tolerances():
     # Otherwise a rim ray solved to its tolerance can land outside the stop and be blocked.
     inset = 1.0 - STOP_FILL_FRACTION
-    assert inset >= 2.0 * max(ray_launch.AIM_TOLERANCE, ray_launch.WARM_AIM_TOLERANCE)
+    assert inset >= 2.0 * max(stop_aiming.AIM_TOLERANCE, stop_aiming.WARM_AIM_TOLERANCE)
 
 
 @pytest.mark.parametrize(

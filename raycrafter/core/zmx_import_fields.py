@@ -7,7 +7,7 @@ ray, then, where the fields fill a stop, solved again through the stop's centre:
 angle becomes a RayCrafter field at the primary wavelength, and each other wavelength an on-
 axis field. When there are several angles, the fields are coloured by angle, as Zemax does.
 A file whose object is at a finite distance has object points instead (``zmx_import_object``).
-When the stop is in air in front of the first lens (a scan mirror, say), the source plane,
+When the stop is in air in front of the first lens, the source plane,
 where the beams are defined, is put at the stop: each beam's chief ray passes through its
 centre, so it reaches the first lens off axis. Otherwise the source plane is at the first
 lens and the beams are centred on it, as RayCrafter's own fields are. Either way the gap
@@ -35,10 +35,16 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, set_beam_profile, set_fill_factor
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.fields import check_field_angle
 from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import (
     AnyField,
     BeamField,
@@ -821,6 +827,18 @@ def aiming_notes(
             )
         return notes
     if not state.fields_fill_stop:
+        stop = None if index is None else state.elements[index]
+        if kind == "real" and getattr(stop, "off_axis_deg", 0.0) != 0.0:
+            # Zemax run of evaluation ``oap_MPD129_real_ray_aiming`` (#463): RAIM real on
+            # Thorlabs' MPD129-G01 aims every chief ray at the stop surface's own origin, the
+            # parent's vertex, off the mirror; 406 of 469 rays miss it on the axis, and the 1 deg
+            # chief ray lands 25.4 mm off. That is not reproduced.
+            return [
+                "The file has Zemax's real ray aiming with its stop on an off-axis parabola. "
+                "Zemax then aims each beam at the parent paraboloid's vertex, off the mirror, so "
+                "most of the light misses the mirror there. RayCrafter does not reproduce that: "
+                "the beams pivot on the mirror, where the light meets it."
+            ]
         if kind in ("paraxial", "real"):
             return [
                 f"The file has Zemax's ray aiming on ({kind}), which makes no difference here: the "

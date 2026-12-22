@@ -29,7 +29,9 @@ from functools import lru_cache
 import numpy as np
 
 from raycrafter.core.beam_profile import ray_weights
-from raycrafter.core.ray_launch import pupil_points
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.state import AnyField, OpticalState
 
 SPOT_RINGS = 6  # hexapolar rings of the drawn spot (127 rays)

@@ -62,6 +62,18 @@ The image is then put at the d line's best focus (least RMS spot), as for the re
 The mirrors are as wide as the beams need to fully light the field asked for, at its edge
 (``_Trace.footprint_mm``): the secondary, and so the central obstruction, grows with the field.
 
+The primary's hole (#456)
+-------------------------
+The hole is as wide as the secondary's shadow (Rob, #456), so that it takes no more of the light
+coming in than the secondary already does, and clips as little as it can on the way back. The
+fully lit field's light crosses the primary's vertex plane at most about
+h + (s - h) b / (d + b) from the axis, with h half the field and s the secondary's
+semi-aperture; only where h is more than s does it need more than the shadow, and then the hole
+is as wide as the light needs and the results warn. It is two elements: an obstruction
+just in front of the primary (the light coming in that lands on the hole is not reflected) and
+a set aperture where the unfolded path crosses the primary again. A focus inside the tube has
+no hole, as no light goes through the primary there.
+
 This module has no Qt code.
 """
 
@@ -79,7 +91,12 @@ from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.materials import AIR
 from raycrafter.core.objective_design import C_LINE_NM, D_LINE_NM, F_LINE_NM
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import AnyElement, ObstructionShape, PlacedLens
+from raycrafter.core.state import (
+    AnyElement,
+    ObstructionShape,
+    PlacedAperture,
+    PlacedLens,
+)
 
 # The corrector and secondary choices (their names are saved in files: never rename them).
 ASPHERE = "asphere"
@@ -113,6 +130,9 @@ _SOLVE_TOLERANCE = 1e-12
 _NEWTON_STEPS = 8  # to find where a ray meets a surface
 _PARAXIAL_HEIGHT_SHARE = 1e-4  # of D: the height of the ray that stands for a paraxial one
 _FAN_RAYS = 41  # across the pupil, for the mirrors' sizes
+HOLE_LABEL = "Primary's hole"
+_HOLE_CLEARANCE_MM = 0.5  # the hole's obstruction stands this far in front of the face's rim
+_LEAST_BACK_FOCUS_FOR_APERTURE_MM = 1.0  # nearer, the aperture would sit on the image
 _SEMI_APERTURE_STEP_MM = 0.1
 _START_Z_MM = -10.0  # where rays are launched, in front of the corrector
 
@@ -148,6 +168,9 @@ class SctDesign:
         The paraxial focal length at the d line.
     primary_semi_aperture_mm, secondary_semi_aperture_mm : float
         Half the mirrors' diameters: wide enough to fully light the field.
+    hole_semi_aperture_mm : float
+        Half the diameter of the primary's central hole (module docstring); 0 for a focus
+        inside the tube, which has none.
     field_diameter_mm : float
         The field fully lit, at the focus.
     rms_spot_um : float
@@ -169,6 +192,7 @@ class SctDesign:
     focal_length_mm: float
     primary_semi_aperture_mm: float
     secondary_semi_aperture_mm: float
+    hole_semi_aperture_mm: float
     field_diameter_mm: float
     rms_spot_um: float
     rms_spot_d_um: float
@@ -200,6 +224,24 @@ class SctDesign:
         return self.secondary_semi_aperture_mm / (0.5 * self.diameter_mm)
 
     @property
+    def hole_wider_than_secondary(self) -> bool:
+        """True if the primary's hole takes light outside the secondary's shadow."""
+        return self.hole_semi_aperture_mm > self.secondary_semi_aperture_mm
+
+    @property
+    def has_return_aperture(self) -> bool:
+        """True if the elements hold the aperture where the light goes back through the hole."""
+        return (
+            self.hole_semi_aperture_mm > 0.0
+            and self.back_focus_mm >= _LEAST_BACK_FOCUS_FOR_APERTURE_MM
+        )
+
+    @property
+    def focus_behind_last_element_mm(self) -> float:
+        """From the last element (the aperture in the hole, else the secondary) to the image."""
+        return self.back_focus_mm if self.has_return_aperture else self.image_distance_mm
+
+    @property
     def secondary_z_mm(self) -> float:
         """Where the secondary's vertex is, from the corrector's front (the tube's front)."""
         return self.corrector_thickness_mm + SECONDARY_GAP_MM
@@ -210,8 +252,9 @@ class SctDesign:
         return self.secondary_z_mm + self.spacing_mm
 
     def elements(self) -> list[AnyElement]:
-        """The corrector (z = 0, the stop), the secondary's shadow, the primary and the
-        secondary, unfolded along the light (module docstring)."""
+        """The corrector (z = 0, the stop), the secondary's shadow, the primary's hole, the
+        primary, the secondary and the hole again, unfolded along the light (module
+        docstring)."""
         front = LensSurface(
             radius=self.corrector_front_radius_mm,
             thickness_after=self.corrector_thickness_mm,
@@ -264,7 +307,27 @@ class SctDesign:
                 diameter_mm=secondary_diameter_mm,
                 label="Secondary",
             )
-        return [corrector, shadow, primary, secondary]
+        if self.hole_semi_aperture_mm == 0.0:
+            return [corrector, shadow, primary, secondary]
+        hole_diameter_mm = 2.0 * self.hole_semi_aperture_mm
+        rim_sag_mm = float(fold_mirrors.face_sag_mm(primary, self.primary_semi_aperture_mm))
+        hole = obstructions.make_obstruction(
+            primary_z - rim_sag_mm - _HOLE_CLEARANCE_MM,
+            shape=ObstructionShape.ROUND,
+            diameter_mm=hole_diameter_mm,
+            vane_count=0,
+            label=HOLE_LABEL,
+        )
+        elements: list[AnyElement] = [corrector, shadow, hole, primary, secondary]
+        if self.has_return_aperture:
+            elements.append(
+                PlacedAperture(
+                    z=primary_z + 2.0 * self.spacing_mm,
+                    diameter_mm=hole_diameter_mm,
+                    label=HOLE_LABEL,
+                )
+            )
+        return elements
 
 
 @dataclass(frozen=True)
@@ -365,7 +428,11 @@ def design_sct(
         image_z = _solve(trace, secondary, image_z, focal_ratio * diameter_mm)
     _check_paraxial(trace)
     image_z = trace.best_focus_z(image_z)
-    secondary_semi_mm, primary_semi_mm = trace.footprint_mm(field_diameter_mm)
+    secondary_semi_mm, primary_semi_mm, hole_semi_mm = trace.footprint_mm(field_diameter_mm)
+    if image_z < trace.primary_z:  # the focus is inside the tube: nothing goes through
+        hole_semi_mm = 0.0
+    else:  # as wide as the shadow, wider only where the fully lit field's light needs it
+        hole_semi_mm = max(hole_semi_mm, secondary_semi_mm)
     if secondary_semi_mm > LARGEST_SECONDARY_SHARE * 0.5 * diameter_mm:
         raise ValueError(
             f"The secondary would be {200.0 * secondary_semi_mm / diameter_mm:.0f} % of the "
@@ -393,6 +460,7 @@ def design_sct(
         focal_length_mm=trace.paraxial(D_LINE_NM)[0],
         primary_semi_aperture_mm=primary_semi_mm,
         secondary_semi_aperture_mm=secondary_semi_mm,
+        hole_semi_aperture_mm=hole_semi_mm,
         field_diameter_mm=field_diameter_mm,
         rms_spot_um=1000.0 * trace.rms_spot_mm(image_z, (F_LINE_NM, D_LINE_NM, C_LINE_NM)),
         rms_spot_d_um=1000.0 * trace.rms_spot_mm(image_z, (D_LINE_NM,)),
@@ -572,23 +640,28 @@ class _Trace:
         )
         return float(np.sqrt(np.mean(heights**2)))
 
-    def footprint_mm(self, field_diameter_mm: float) -> tuple[float, float]:
-        """The semi-apertures of the secondary and the primary that pass every ray of a field
-        of this diameter at the focus, fully lit: meridional fans across the whole pupil on the
+    def footprint_mm(self, field_diameter_mm: float) -> tuple[float, float, float]:
+        """The semi-apertures of the secondary, the primary and the primary's hole that pass
+        every ray of a field of this diameter at the focus, fully lit: meridional fans across the whole pupil on the
         axis and at the field's edge, either side (rounded up to ``_SEMI_APERTURE_STEP_MM``)."""
         focal_length_mm, _ = self.paraxial(D_LINE_NM)
         edge_rad = math.atan(0.5 * field_diameter_mm / focal_length_mm)
         heights = np.linspace(-0.5, 0.5, _FAN_RAYS) * self.diameter_mm
-        on_secondary, on_primary = [], []
+        on_secondary, on_primary, in_hole = [], [], []
         for angle_rad in (0.0, edge_rad, -edge_rad):
             for wavelength_nm in (F_LINE_NM, D_LINE_NM, C_LINE_NM):
-                *_, primary, secondary = self.trace(heights, angle_rad, wavelength_nm)
+                y, z, direction_y, direction_z, primary, secondary = self.trace(
+                    heights, angle_rad, wavelength_nm
+                )
+                # Back from the secondary to the primary's vertex plane: the hole.
+                in_hole.append(np.abs(y + (self.primary_z - z) * direction_y / direction_z))
                 on_primary.append(np.abs(primary))
                 on_secondary.append(np.abs(secondary))
         step = _SEMI_APERTURE_STEP_MM
         return (
             step * math.ceil(np.max(on_secondary) / step),
             step * math.ceil(np.max(on_primary) / step),
+            step * math.ceil(np.max(in_hole) / step),
         )
 
 

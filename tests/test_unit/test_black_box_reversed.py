@@ -18,10 +18,16 @@ from raycrafter.core import project_file
 from raycrafter.core.black_box import BlackBoxInteraction
 from raycrafter.core.black_box_inverse import solve_input_ray
 from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.plot_geometry import black_box_facing, black_box_side_text, lens_outline
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.lenscatalog import vendors, whitebox
 

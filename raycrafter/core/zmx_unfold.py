@@ -664,7 +664,14 @@ class _Unfolder:
             self._leave_out_after_backward_step(surface, along_path)
             return
         if not is_last and along_path < -ZERO_TOLERANCE:
-            if is_dummy_in_air(surface, self.kept[-1].glass) and len(self.kept) > 1:
+            # A step back to an off-axis parabola's breaks (from P to its focus, as a
+            # collimating OAP is written) is cancelled by the parabola's own group behind it.
+            in_front_of_oap = is_off_axis_group(self.surfaces, self._position(surface) + 1)
+            if (
+                is_dummy_in_air(surface, self.kept[-1].glass)
+                and len(self.kept) > 1
+                and not in_front_of_oap
+            ):
                 self._leave_out_stepping_back(surface, along_path)
                 return
             self.backward = surface  # fine if a dummy follows to cancel it (checked in run)

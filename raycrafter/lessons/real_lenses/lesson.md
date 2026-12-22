@@ -67,7 +67,7 @@ ray and the other only **123 µm**, so the spot is drawn out to one side like a 
 **In RayCrafter**
 
 - Look at the **Spot**, **Focus rays**, **Ray fan** and **Field curvature** tabs.
-- The ray fan shows the selected field. Open the **Add field** tool and click the 10° field.
+- The ray fan shows the selected field. Open the **Field** button at the bottom right and click the 10° field.
 - Right-click the lens, choose **Swap lens…** and pick the plano-convex LA1131. Then
   **Flip** it. Which way round gives the smaller spot on the axis, and why?
 

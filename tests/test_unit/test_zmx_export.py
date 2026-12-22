@@ -10,17 +10,25 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
+from raycrafter.core.fields import pivoted
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
+from raycrafter.core.state import BeamField, PlacedAperture
 from raycrafter.core.zmx_export import (
+    file_pivot_z_mm,
     glass_catalogues,
     save_zmx,
     set_afocal_image_space,
     set_glass_catalogues,
     source_plane_stop_gap_mm,
-    writes_gaussian_apodization,
+    virtual_stop_pivot_z,
 )
 from raycrafter.core.zmx_import import _read_optic, load_zmx
+from raycrafter.core.zmx_left_out import left_out_of_zmx
+from raycrafter.core.zmx_virtual_stop import take_out_virtual_stop
 from raycrafter.lenscatalog import vendors
 from tests.act508 import act508_model
 
@@ -348,14 +356,156 @@ def test_object_points_are_uniform_so_have_no_apodization(tmp_path):
     model.state = state
     model.set_beam_profile("gaussian")
 
-    assert not writes_gaussian_apodization(model.state)
     assert not any(line.startswith("GFAC") for line in exported_lines(model.state, tmp_path))
 
 
-def test_a_gaussian_beam_under_a_scan_mirror_is_not_written(tmp_path):
-    # Its edge is the mirror, which the file does not hold.
-    model = gaussian_bench_with_stop_at_source_plane()
-    model.set_scan_mirror(enabled=True)
+def _pivoting_act508(source_gap_mm: float, pivot_behind_lens_mm: float) -> OpticalModel:
+    """The ACT508-200-A bench with three tilted beams that pivot ``pivot_behind_lens_mm``
+    behind the lens's front vertex (negative: in front of it), as a ZMX import gives them."""
+    model = act508_model()
+    state = model.state
+    state.source_z = state.first_surface_z() - source_gap_mm
+    pivot_z = state.first_surface_z() + pivot_behind_lens_mm
+    state.fields = [
+        pivoted(
+            state,
+            BeamField(diameter_mm=10.0, angle_deg=angle, wavelength_nm=587.6, pivot_z_mm=pivot_z),
+        )
+        for angle in (0.0, 2.0, 4.0)
+    ]
+    return model
 
-    assert not writes_gaussian_apodization(model.state)
-    assert not any(line.startswith("GFAC") for line in exported_lines(model.state, tmp_path))
+
+def _chief_ray_image_y_mm(state, beam) -> float:
+    system = build_optic(state)
+    rays = launch_rays(state, beam, system, np.zeros(1), np.zeros(1))
+    trace_rays(system, rays)
+    return float(system.surfaces.y[-1][0])
+
+
+@pytest.mark.parametrize(
+    "source_gap_mm, pivot_behind_lens_mm", [(0.0, 6.0), (40.0, 6.0), (40.0, -20.0), (40.0, -60.0)]
+)
+def test_beams_that_pivot_off_the_source_plane_keep_their_pivot(
+    source_gap_mm, pivot_behind_lens_mm, tmp_path
+):
+    """The file's stop is a virtual one, surface 1 at the pivot, with the distance back to the
+    source plane behind it (negative when the pivot is behind it): Zemax's paraxial pupil is
+    then the pivot. Read back, the beams pivot there again; Optiland, aiming at that pupil as
+    Zemax does with aiming off, gives the bench's chief rays. A pivot in front of the source
+    plane reads back as an ordinary stop in front of the lens: the source plane moves onto it,
+    and the rays are the same."""
+    state = _pivoting_act508(source_gap_mm, pivot_behind_lens_mm).state
+    assert left_out_of_zmx(state) == []
+    path = tmp_path / "pivot.zmx"
+    save_zmx(state, str(path))
+
+    blocks = surface_blocks(state, tmp_path)
+    assert [number for number, block in enumerate(blocks) if "STOP" in block] == [1]
+    pivot_z = state.fields[0].pivot_z_mm
+    assert float(values(blocks[1], "DISZ")[0]) == pytest.approx(state.source_z - pivot_z)
+
+    back = load_zmx(str(path), OpticalModel(empty=True).catalog).state
+    lens_z, back_lens_z = state.first_surface_z(), back.first_surface_z()
+    assert back_lens_z - back.source_z == pytest.approx(max(source_gap_mm, -pivot_behind_lens_mm))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    for beam, read in zip(state.fields, back.fields):
+        read_pivot_z = back.source_z if read.pivot_z_mm is None else read.pivot_z_mm
+        assert read_pivot_z - back_lens_z == pytest.approx(pivot_z - lens_z)
+        ours_mm = _chief_ray_image_y_mm(state, beam)
+        assert _chief_ray_image_y_mm(back, read) == pytest.approx(ours_mm, abs=1e-9)
+        optic.trace_generic(0.0, beam.angle_deg / 4.0, 0.0, 0.0, beam.wavelength_um)
+        assert float(optic.surfaces.y[-1][0]) == pytest.approx(ours_mm, abs=1e-6)
+
+
+def test_an_imported_pupil_inside_the_lens_survives_a_round_trip(tmp_path):
+    """US08964096-2's beams pivot in its paraxial pupil, 29.6 mm inside the lens (#224): saved
+    and read back, they pivot there again and their chief rays meet the image as before."""
+    catalog = OpticalModel(empty=True).catalog
+    path = Path(__file__).parents[1] / "data" / "zemax" / "US08964096-2_patent_lens.zmx"
+    state = load_zmx(str(path), catalog).state
+    written = tmp_path / "again.zmx"
+    save_zmx(state, str(written))
+    back = load_zmx(str(written), catalog).state
+    for beam, read in zip(state.fields, back.fields):
+        assert read.pivot_z_mm - back.first_surface_z() == pytest.approx(
+            beam.pivot_z_mm - state.first_surface_z()
+        )
+        assert _chief_ray_image_y_mm(back, read) == pytest.approx(
+            _chief_ray_image_y_mm(state, beam), abs=1e-6
+        )
+
+
+def test_converging_or_mixed_pivots_are_still_left_out(tmp_path):
+    """A file has one object and one stop: beams with a vergence, or pivoting in two places,
+    keep the stop at the source plane, and Save ZMX lists the pivot as left out."""
+    for change in ("vergence", "two pivots"):
+        state = _pivoting_act508(40.0, 6.0).state
+        if change == "vergence":
+            for beam in state.fields:
+                beam.vergence_dioptres = 2.0
+        else:
+            state.fields[1].pivot_z_mm += 3.0
+        assert virtual_stop_pivot_z(state) is None
+        assert file_pivot_z_mm(state) == state.source_z
+        assert any("where the beams pivot" in part for part in left_out_of_zmx(state))
+
+
+def test_only_a_stop_that_leads_back_is_read_as_virtual():
+    """An ordinary stop in front of the lens (a positive thickness behind it) or one with an
+    aperture of its own is read as the file has it (#433)."""
+    surfaces = [
+        "SURF 0",
+        "  DISZ INFINITY",
+        "SURF 1",
+        "  STOP",
+        "  CURV 0.0",
+        "  DISZ {thickness}",
+        "{extra}",
+        "SURF 2",
+        "  DISZ 5",
+    ]
+    text = "\n".join(surfaces)
+    virtual = text.format(thickness="-12.5", extra="")
+    read, thickness_mm = take_out_virtual_stop(virtual)
+    assert thickness_mm == -12.5 and "  DISZ 0" in read.split("\n")
+    for thickness, extra in (("12.5", ""), ("-12.5", "  CLAP 0 5"), ("-12.5", "  TYPE EVENASPH")):
+        other = text.format(thickness=thickness, extra=extra)
+        assert take_out_virtual_stop(other) == (other, None)
+
+
+def test_a_virtual_stop_counts_from_an_aperture_in_front_of_the_source_plane(tmp_path):
+    """An aperture in front of the source plane is the first surface, and the source plane's
+    surface is written on it (gap 0): the virtual stop's thickness leads back to it, not to
+    the source plane, so Zemax's pupil is still the pivot (the review of #433)."""
+    model = _pivoting_act508(40.0, 6.0)
+    state = model.state
+    state.elements.insert(0, PlacedAperture(z=state.source_z - 20.0, diameter_mm=30.0))
+    path = tmp_path / "aperture_in_front.zmx"
+    save_zmx(state, str(path))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    for beam in state.fields:
+        optic.trace_generic(0.0, beam.angle_deg / 4.0, 0.0, 0.0, beam.wavelength_um)
+        ours_mm = _chief_ray_image_y_mm(state, beam)
+        assert float(optic.surfaces.y[-1][0]) == pytest.approx(ours_mm, abs=1e-6)
+
+
+def test_a_virtual_stop_saved_again_by_zemax_is_still_read(tmp_path):
+    """OpticStudio adds its own lines to every surface when it saves (SSID, FIMP, MEMA, POPS,
+    FLAP, a PARM of 0): the stop is still virtual, and the beams keep their pivot."""
+    state = _pivoting_act508(40.0, 6.0).state
+    path = tmp_path / "pivot.zmx"
+    save_zmx(state, str(path))
+    lines = path.read_text().split("\n")
+    stop_at = lines.index("SURF 1")
+    zemax_lines = ["  SSID 0", "  FIMP ", "  MEMA 0 0 0 0 1 \"\"", "  POPS 0 0 0 0 0 0 0 0 1 1 1 1 0 0 0 0",
+                   "  FLAP 0 0 0", "  PARM 1 0"]  # fmt: skip
+    path.write_text("\n".join(lines[: stop_at + 1] + zemax_lines + lines[stop_at + 1 :]))
+    back = load_zmx(str(path), OpticalModel(empty=True).catalog).state
+    lens_z = state.first_surface_z()
+    for beam, read in zip(state.fields, back.fields):
+        assert read.pivot_z_mm - back.first_surface_z() == pytest.approx(beam.pivot_z_mm - lens_z)

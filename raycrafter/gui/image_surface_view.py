@@ -285,8 +285,9 @@ class SideImageSurface:
         return pg.mkPen(colour, width=CURVE_WIDTH_PX, style=Qt.PenStyle.SolidLine)
 
     def update(self, image_z_mm: float) -> None:
-        """Draw the surface with its vertex at ``image_z_mm``, or nothing for a flat image."""
-        state = self.view.model.state
+        """Draw the surface with its vertex at ``image_z_mm``, or nothing for a flat image (in
+        the section shown, #449)."""
+        state = self.view.drawn_state
         self._update_opening(state, image_z_mm)
         if math.isinf(state.image_tangential_radius_mm):
             self.curve.setVisible(False)
@@ -309,7 +310,7 @@ class SideImageSurface:
         view_box = self.view.getPlotItem().vb
         if not view_box.sceneBoundingRect().contains(scene_position):
             return False
-        state = self.view.model.state
+        state = self.view.drawn_state
         height_mm = view_box.mapSceneToView(scene_position).y()
         surface_z = [state.image_z]
         curved = math.isfinite(state.image_tangential_radius_mm)

@@ -15,14 +15,20 @@ paraxial numbers of its own; it is refused.
 
 **Analyses.** The bench is otherwise rotationally symmetric. With a cylinder on it, what is
 traced ray by ray (spots, ray fans, footprints, autofocus, ...) is right, and so are the
-wavefront, PSF, MTF and encircled energy, with their pupil laid out on the
-reference sphere (``cylinder_wavefront``, #400). What assumes symmetry about the axis or one
-paraxial section (image simulation, Seidel, field curvature, distortion, the teaching overlays)
-and the star test
-are refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``, ``cylinder_reason``), until they
-work with two sections. The effective and back focal lengths
-and the f-number are given for both sections (``cylinder_focus``); any other single paraxial
-number (focal points, pupils) is that of the y-z section, the one the side view shows.
+wavefront, PSF, MTF and encircled energy, with their pupil laid out on the reference sphere
+(``cylinder_wavefront``, #400). Checked in the audit of #365: a cut spot is measured by a plain
+grid over its light (``analysis.refit_sparse_spots``); a rectangle is the clear opening of the
+footprint diagram and the back aperture (``back_aperture.clear_rectangle_half_sides_mm``); the
+collimated output is given for each section (``collimation``); a line focus counts as a focus
+(``key_planes.foci``). Field curvature is that of the two sections (a section with no power
+has no curve) and distortion that of the y-z section, with the grid's ideal points scaled by
+each section's own focal length, as Zemax's (#401). What assumes symmetry about the axis or
+one paraxial section (image simulation, Seidel sums, the teaching overlays), the star test and
+the eyepiece view are refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``,
+``cylinder_reason``): Rob's decision (2026-12-20, #401, #452). The effective and back focal lengths and the f-number are
+given for both sections (``cylinder_focus``); any other single paraxial number (focal points,
+pupils) is that of the y-z section, the one the side view shows (#404), and so are the rays
+through focus (labelled "height in y").
 
 It has no Qt code and does not use Optiland.
 """
@@ -33,24 +39,24 @@ import math
 from dataclasses import replace
 
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
-CYLINDER_REASON = "Not yet for cylindrical lenses"
+CYLINDER_REASON = "Not for cylindrical lenses"
 QUARTER_TURN_DEG = 90.0
 # How far from a multiple of 90 degrees a turn may be and still count as one (rounding only).
 TURN_TOLERANCE_DEG = 1e-9
 # The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume symmetry about the axis
-# or one paraxial section, so are refused for a design with a cylindrical lens (#401; the image
-# simulation traces one radius of the picture and turns it); the star test, a telescope's, is
-# left out too (its spots follow the rays' own directions).
+# or one paraxial section, so are refused for a design with a cylindrical lens (#401, #452: the
+# image simulation traces one radius of the picture and turns it; Seidel sums have no meaning
+# without that symmetry); the star test, a telescope's, is left out too (its spots follow the
+# rays' own directions), and the eyepiece view, whose pupil is found with the teaching
+# overlays' entrance pupil.
 NOT_FOR_CYLINDERS = (
     "image_simulation",
     "seidel",
-    "field_curvature",
-    "grid_distortion",
-    "distortion",
     "teaching",
     "star_test",
+    "eyepiece_view",
 )
 
 
@@ -159,6 +165,23 @@ def side_section(lens: PlacedLens) -> PlacedLens:
         rotation_deg=0.0,
         rectangle_mm=None,
     )
+
+
+def quarter_turned(element: AnyElement) -> AnyElement:
+    """A cylindrical or rectangular lens turned by a further quarter turn (0 to 90 degrees and
+    90 to 0, the same as 180), so that its y-z section is its x-z section where it was; any
+    other element as it is (a round lens is the same turned)."""
+    if isinstance(element, PlacedLens) and is_shaped(element):
+        return replace(element, rotation_deg=QUARTER_TURN_DEG - element.rotation_deg)
+    return element
+
+
+def x_section_state(state: OpticalState) -> OpticalState:
+    """A copy of the design with every cylindrical or rectangular lens turned by a further
+    quarter turn (``quarter_turned``): its y-z section is the design's x-z section. For the
+    paraxial trace, the f-number and the focal points (#404): nothing else of the design (its
+    fields, say) is turned."""
+    return replace(state, elements=[quarter_turned(element) for element in state.elements])
 
 
 def check_rectangle(width_mm: float, height_mm: float) -> None:

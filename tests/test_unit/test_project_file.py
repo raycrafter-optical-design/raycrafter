@@ -3,10 +3,11 @@
 import copy
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from raycrafter.core import OpticalModel, project_file
+from raycrafter.core import OpticalModel, project_file, scanner_parts, scanners
 from raycrafter.core.project_file import (
     FORMAT_VERSION,
     ProjectFileError,
@@ -324,3 +325,55 @@ def test_a_failed_save_leaves_the_earlier_file_intact(model, tmp_path):
         save_project(model.state, project_path)
     assert project_path.read_bytes() == earlier
     assert list(tmp_path.iterdir()) == [project_path]  # no temporary file left behind
+
+
+def old_scan_mirror_block(enabled: bool) -> dict:
+    """The ``scan_mirror`` block files had before the mirror was removed (#482)."""
+    return {
+        "enabled": enabled,
+        "minor_diameter_mm": 5.0,
+        "thickness_mm": 2.0,
+        "max_scan_angle_deg": 5.0,
+        "angle_count": 3,
+        "underfilled": False,
+        "laser_diameter_mm": 4.0,
+    }
+
+
+def test_an_old_file_with_a_scan_mirror_loads_with_a_note_and_its_beams(tmp_path):
+    data = project_to_dict(act508_model().state)
+    data["scan_mirror"] = old_scan_mirror_block(True)
+    path = tmp_path / "old.raycrafter"
+    path.write_text(json.dumps(data))
+    project = project_file.read_project(path)
+    assert any("scan mirror" in note for note in project.notes)
+    assert len(project.state.fields) == len(act508_model().state.fields)
+
+
+def test_an_old_file_with_the_scan_mirror_off_loads_with_no_note(tmp_path):
+    data = project_to_dict(act508_model().state)
+    data["scan_mirror"] = old_scan_mirror_block(False)
+    path = tmp_path / "old.raycrafter"
+    path.write_text(json.dumps(data))
+    assert project_file.read_project(path).notes == []
+
+
+def test_a_saved_file_has_no_scan_mirror_key():
+    assert "scan_mirror" not in project_to_dict(act508_model().state)
+
+
+@pytest.mark.parametrize(
+    "file_name", ["scanner_with_microscope", "scanner_with_phantom", "scanner_two_wavelengths"]
+)
+def test_a_file_from_before_487_with_a_scanner_opens_with_beams_of_one_wavelength(file_name):
+    """Files saved on main before #487 could put object points, a tissue phantom or several
+    wavelengths in front of a scanner; they open with the light made beams of one wavelength,
+    and a note says so (review before main: they were refused)."""
+    path = Path(__file__).parents[1] / "data" / "before_487" / f"{file_name}.raycrafter"
+    project = project_file.read_project(path)
+    state = project.state
+    assert scanners.has_scanners(state)
+    assert scanner_parts.light_is_beams(state)
+    assert len({light.wavelength_nm for light in state.fields}) == 1
+    assert scanners.make_scan_fields(state) == state.fields
+    assert any("#487" in note for note in project.notes)

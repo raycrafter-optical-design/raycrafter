@@ -136,7 +136,7 @@ def test_a_collimated_output_takes_the_place_of_the_image_readouts(window):
     assert "Ø5.0 mm (0.50x)" in status.text() and "angle -2.00x" in status.text()
     for meaningless in ("RMS=", "EFL=", "BFL=", "f/", "Airy"):
         assert meaningless not in status.text()
-    assert "image z=" in status.text()
+    assert "image z=" not in status.text()
     assert "image-plane plots say little" in status.toolTip()
 
 

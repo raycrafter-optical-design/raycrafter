@@ -70,7 +70,7 @@ of light coming to the focus. Here it is **3.4 µm**.
 - The **Field of view** tab shows the image plane face-on, and where each beam lands on it.
 - Open the **Spot** tab to see the dashed Airy circle.
 - Click the lens, change its focal length in the bar at the top, then press the
-  **Autofocus** button on the left. Watch where the tilted beam lands.
+  focus button at the bottom left (**Spot**). Watch where the tilted beam lands.
 
 ## A 250 mm lens
 
@@ -113,7 +113,7 @@ sports ground carries a long lens so that a distant player fills the sensor.
 
 - Each step is kept as a named design. Press **Option + ← or →** (Alt on Windows and Linux)
   to flip between them, or **Compare** to see them side by side.
-- Change the angle of the tilted beam to 1° (the **Add field** tool shows the fields). Where
+- Change the angle of the tilted beam to 1° (the **Field** button at the bottom right shows the fields). Where
   does it land?
 
 What would happen to the f-number, and to the Airy disk, if the 250 mm lens had a beam five

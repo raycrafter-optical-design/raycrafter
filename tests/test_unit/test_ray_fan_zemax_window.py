@@ -20,9 +20,15 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.zmx_import import load_zmx
 
 COLLECTION = Path(__file__).parents[1] / "data" / "zemax" / "twinkle_collection.zmx"

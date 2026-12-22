@@ -29,7 +29,14 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import obstructions, shadow_quadrature
+from raycrafter.core import (
+    analysis,
+    grid_trace,
+    obstructions,
+    pupil_grid_map,
+    pupil_light,
+    shadow_quadrature,
+)
 from raycrafter.core.analysis import (
     FITTED_PATTERN,
     LIT_PUPIL,
@@ -40,9 +47,15 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens, make_paraxial_lens
-from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog import vendors
 from tests.vane_references import vaned_bench
@@ -177,9 +190,7 @@ def test_an_obstruction_that_misses_the_beam_changes_nothing():
     missed.set_obstruction(0, diameter_mm=1.0, centre_y_mm=100.0, vane_count=0)
     expected = clear.spots()[0].rms_radius
     assert missed.spots()[0].rms_radius == pytest.approx(expected, rel=1e-5)
-    assert missed.spots()[0].measuring_ray_count == shadow_quadrature.SPOKES * (
-        shadow_quadrature.RINGS
-    )
+    assert missed.spots()[0].measuring_ray_count == pupil_grid_map.SPOKES * (pupil_light.RINGS)
 
 
 # ------------------------------------------------------------------ spider vanes (#414)
@@ -213,7 +224,7 @@ def test_vanes_whose_pupil_points_cannot_be_found_leave_the_pattern(monkeypatch)
     """If Newton's method does not find where on the pupil the rays that meet a vane come
     from, the lit pupil's rays are not laid out (``shadow_rays`` returns None): the spot,
     cut by obstructions only, keeps the pattern of ``spot_pupil``."""
-    monkeypatch.setattr(shadow_quadrature, "_pupil_points", lambda *arguments: None)
+    monkeypatch.setattr(pupil_light, "_pupil_points", lambda *arguments: None)
     spot = vaned_bench("off-centre hub").spots()[0]
     assert spot.measured_by == PATTERN
 
@@ -286,7 +297,7 @@ def overlap_rms_mm(state: OpticalState, stop_radius_mm: float) -> tuple[float, f
     optic = build_optic(state)
     pupil_x, pupil_y = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
     rays = launch_rays(state, state.fields[0], optic, pupil_x, pupil_y)
-    with shadow_quadrature.apertures_seen_through(optic) as crossings:
+    with grid_trace.apertures_seen_through(optic) as crossings:
         trace_rays(optic, rays)
     stop = crossings[0]
     stop_scale = stop.x[1] - stop.x[0]  # mm of the stop per unit of pupil (no shear here)
@@ -352,14 +363,18 @@ def test_a_small_obstruction_in_an_aberrated_beam():
     assert spot.rms_radius * 1e3 == pytest.approx(631.4897, rel=3e-4)
 
 
-def test_the_pupil_fit_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypatch):
-    """Where the lit pupil's rays cannot be laid out, the spot is measured by the pattern
-    fitted to the light (``pupil_fit``), as before #412; and a beam nothing cuts keeps the
-    pattern of ``spot_pupil``."""
+def test_a_plain_grid_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypatch):
+    """Where the lit pupil's rays cannot be laid out, the spot is measured by a plain grid over
+    the light (#474; the pattern fitted to it, ``pupil_fit``, before); and a beam nothing cuts
+    keeps the pattern of ``spot_pupil``. With no plain grid either, the fitted pattern."""
     bench = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter")
     spots = bench.spots()
     assert spots[0].measured_by == PATTERN
     monkeypatch.setattr(shadow_quadrature, "shadow_rays", lambda *arguments: None)
+    gridded = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
+    assert gridded[1].measured_by == PLAIN_GRID
+    assert gridded[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)
+    monkeypatch.setattr(analysis, "_plain_grid_spot", lambda *arguments: None)
     fitted = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
     assert fitted[1].measured_by == FITTED_PATTERN
     assert fitted[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)
@@ -367,10 +382,10 @@ def test_the_pupil_fit_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypat
 
 def test_an_incomplete_grid_is_not_laid_out():
     """A grid with a ray that did not get through cannot be interpolated."""
-    grid_x, _grid_y = shadow_quadrature.grid_pupil()
+    grid_x, _grid_y = grid_trace.grid_pupil()
     through = np.ones(grid_x.size, dtype=bool)
     through[3] = False
-    grid = shadow_quadrature.GridTrace(crossings=(), through=through)
+    grid = grid_trace.GridTrace(crossings=(), through=through)
     assert not grid.complete
     # It is refused before anything is traced: no design is needed.
     shadow = shadow_quadrature.shadow_rays(None, None, None, grid, np.zeros(1), np.zeros(1), 1)
@@ -411,17 +426,17 @@ def test_a_rim_cut_spot_is_measured_where_its_rays_really_land():
 
 
 def count_grids(monkeypatch) -> list[int]:
-    """Count the grids of ``shadow_quadrature`` laid out: in ``trace_fast``'s own trace, or
+    """Count the grids of ``grid_trace`` laid out: in ``trace_fast``'s own trace, or
     traced by ``refit_sparse_spots``."""
     laid_out: list[int] = []
     for name in ("grid_pupil", "trace_grids"):
-        original = getattr(shadow_quadrature, name)
+        original = getattr(grid_trace, name)
 
         def counted(*arguments, original=original, **settings):
             laid_out.append(1)
             return original(*arguments, **settings)
 
-        monkeypatch.setattr(shadow_quadrature, name, counted)
+        monkeypatch.setattr(grid_trace, name, counted)
     return laid_out
 
 

@@ -21,12 +21,15 @@ HOVER = "#ddc89f"  # a flat button under the pointer
 PRESSED = "#d1b887"  # a flat button that is latched on
 TEXT = "#3b2f22"  # sepia ink
 ON_DARK = "#ffffff"  # lettering over a black picture (the PSF's axis names)
+CARD = "#1f1d1c"  # the alignment card's matte black (#448)
+CARD_PRINT = "#e6e0d4"  # the lines and lettering printed on the alignment card
 TEXT_SECONDARY = "#66553f"  # labels beside controls
 TEXT_MUTED = "#8c7961"  # hints, unselected tabs
 TEXT_DISABLED = "#b3a185"
 ACCENT = "#4a6f86"  # slate blue: selections, slider fill, the current tab
 ACCENT_DARK = "#35546a"
 ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
+VIEW_BUTTON_INK = "#1d3b63"  # dark blue: the Bench | 3D buttons, lettering or (lit) ground
 LOCK_TINT = "#f3d9c8"  # background for focus and update notices
 
 # A black box's housing, pale anodised blue: lit, plain, and turning away (core.box_shells).
@@ -49,6 +52,8 @@ TOOL_GLASS = "#b5bba0"
 TOOL_LIGHT = "#faebcb"
 TOOL_WOOD = "#d0b38a"
 TOOL_BRASS = "#dbb574"
+CUBE_FOOTPRINT = "#bfbfbf"  # 25% black: the base of a cage cube, filled lightly and outlined
+CUBE_FOOTPRINT_FILL_ALPHA = 0.35  # how much of it the fill shows (0-1)
 TOOL_WATER = "#9fbebc"
 TOOL_BLADE = "#a49a7e"
 TOOL_BLADE_LIGHT = "#d9c69e"
@@ -82,6 +87,7 @@ STOP = "#753a6e"  # plum: the tag marking the aperture stop
 BACK_APERTURE = "#5c4033"  # brown: the back aperture's tag, and its plane with no size
 BACK_APERTURE_HOVER = "#2f201a"
 KEY_PLANE = "#b8521c"  # burnt orange: focal points, foci and what is snapped to them
+FOCUS_GUIDE_ALPHA = 0.9  # the focus guides (#495): KEY_PLANE, from each focal point
 # The teaching overlays (raycrafter.core.overlays).
 CHIEF_RAY = "#a83a5e"  # pink-red
 MARGINAL_RAY = "#2c6388"  # strong blue
@@ -96,7 +102,7 @@ HEIGHT_OTHER = "#c9bda6"  # spot points between the coloured rings
 GHOST_RAY_ALPHA = 0.55  # rays run on behind the image plane, to the evaluation plane
 DETECTOR = "#2a6e70"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#123d3f"
-MIRROR = "#5c5750"  # warm grey: the scan mirror
+MIRROR = "#5c5750"  # warm grey: flat mirrors in 3D, and the power off a mirror
 FOLD_MIRROR = "#4d6670"  # cool steel: a fold mirror on the bench
 FOLD_MIRROR_HOVER = "#27363d"
 FAINT_MIRROR_ALPHA = 0.45  # of a scanning mirror turned to the ends of its scan
@@ -113,6 +119,8 @@ FAINT = "#d6c39c"  # zero lines of the sweep plots, and slider grooves
 FOOTPRINT_GRID = "#c1b08c"  # the field of view's chief-ray grid: FAINT 10% darker (Rob 261213)
 ZERO_LINE = "#e0d0ac"  # the cross through the middle of the spot diagram
 AXIS_LINE = "#b09c7c"  # dashed optical axis in the side view
+WARM_CHARCOAL = "#47443f"  # footer values and lower edge of the optical bench
+GRID_MINOR = "#f7efdd"  # subdivisions on the bench paper
 SIDE_GRID = "#efe3c8"  # faint square grid behind the side view
 TIMING = "#b3a185"  # trace/draw timing text
 GAP_LINE = "#8f7d65"  # gap dimension lines in the side view
@@ -232,6 +240,22 @@ def curve_colours(wavelengths_nm: list[float]) -> list[str]:
     return colours
 
 
+def spectral_rgb(wavelength_nm: float) -> tuple[float, float, float]:
+    """The approximate colour of light of this wavelength at full brightness: red, green and
+    blue from 0 to 1, interpolated between ``_SPECTRUM_STOPS``."""
+    stop_wavelengths = [stop_wavelength for stop_wavelength, _rgb in _SPECTRUM_STOPS]
+    red, green, blue = (
+        # np.interp holds the end values beyond either end of the spectrum.
+        float(
+            np.interp(
+                wavelength_nm, stop_wavelengths, [rgb[channel] for _w, rgb in _SPECTRUM_STOPS]
+            )
+        )
+        for channel in range(3)
+    )
+    return red, green, blue
+
+
 def wavelength_colour(wavelength_nm: float) -> str:
     """An approximate colour for light of the given wavelength, as a hex string.
 
@@ -245,12 +269,7 @@ def wavelength_colour(wavelength_nm: float) -> str:
     str
         A colour such as ``"#83cc00"`` (for 555 nm), darkened by BEAM_COLOUR_BRIGHTNESS.
     """
-    stop_wavelengths = [stop_wavelength for stop_wavelength, _rgb in _SPECTRUM_STOPS]
-    channels = []
-    for channel in range(3):  # red, green, blue
-        channel_values = [stop_rgb[channel] for _wavelength, stop_rgb in _SPECTRUM_STOPS]
-        # np.interp holds the end values beyond either end of the spectrum.
-        value = float(np.interp(wavelength_nm, stop_wavelengths, channel_values))
-        channels.append(round(255 * BEAM_COLOUR_BRIGHTNESS * value))
-    red, green, blue = channels
+    red, green, blue = (
+        round(255 * BEAM_COLOUR_BRIGHTNESS * value) for value in spectral_rgb(wavelength_nm)
+    )
     return f"#{red:02x}{green:02x}{blue:02x}"

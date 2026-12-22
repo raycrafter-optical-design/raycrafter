@@ -2,6 +2,29 @@
 
 Decisions behind `gui.md` (format: README "Maintaining these docs").
 
+### 261218 Continuous bench (#454)
+D: Rob chose graph paper through the context bar and one charcoal hairline above the open analysis surface.
+W: the grid distinguishes manipulation from observation without panel frames or a heavy divider.
+
+### 261219 Curvature, distortion and detector tabs (#454)
+D: field curvature and distortion are two tabs of one pane; the Detector tab is there only with a
+detector or a tissue phantom. Rob's requests.
+W: side by side each was too narrow; a tab with nothing to show invites a wasted click.
+X: 261129 combined "Curv./dist." tab with a shared y axis.
+
+### 261218 Two side drawers (#454)
+D: the catalogue and its filters slide over the left half of Analysis; the source editor takes the
+right column, opened by a button at the footer's far right that names the source. Neither moves
+the other plots.
+W: hardware picking may interrupt reading the analysis, but illumination is adjusted while watching
+it. X: catalogue filters in the context bar; source tabs sliding out from the right edge on hover
+(built and tried; Rob: "just not good").
+
+### 261218 Focus lives in the footer (#454)
+D: the focus action, its criterion menu and the lock sit at the left of the status bar, not in the
+toolbar.
+W: the toolbar is for placing parts.
+
 ### 261218 Tissue phantom section
 D: Rob chose a schematic brass housing, hatched glass, emitter matching the bench ray colour and a separate property block.
 W: match the toolbar drawings and keep numerical labels legible against the tissue stippling.
@@ -71,11 +94,11 @@ W: the next ghost, snapped beside the new lens, looked like a second lens placed
 Keeping the browser open with no ghost rejected.
 X: #70's add tools staying active until another tool.
 
-### 261128 Every drop-down opens with the selected entry on top
-D: all drop-downs are `CurrentFirstComboBox`; the other entries keep their usual order. A test
-refuses a plain `QComboBox`. Rob's rule.
-W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
-narrow reading.
+### 261219 Drop-downs keep one order (#454)
+D: all drop-downs are `CurrentFirstComboBox`; entries never reorder with the choice. A test
+refuses a plain `QComboBox`. Rob's trial on `feature/454-workspace`.
+W: lists that rearranged by the last choice were confusing.
+X: 261128 "current choice on top" (kept the highlight from jumping as the list opened).
 
 ### 261129 Panels for the field sweeps (#44, #45, #46)
 D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only while shown.
@@ -114,12 +137,12 @@ W: spin-box auto-repeat paid for them at every tick. Counting auto-repeat as a d
 (Rob). The stop check names an element, which a change may remove before it is refreshed.
 X: 261124 "Responsiveness first" (f-number computed at once when nothing is dragged).
 
-### 261202 Windows and immersion share the Lens button (#187)
-D: the Lens button holds three tools (catalogue lens, window, immersion), chosen by its
-right-click menu, each with its own icon and corner triangle. Media are drawn as a wash in
-their gap, following the lens faces; the Immersion tool stays active; a filled gap can be
-selected with Move and edited in the context bar. Rob asked for the menu and the context bar.
-W: three more buttons would crowd the palette; a medium is set per gap, not placed.
+### 261202 Windows and immersion media (#187)
+D: Window and Immersion are tools of their own, each with its own icon (buttons since 261220,
+below; first they shared the Lens button's menu). Media are drawn as a wash in their gap,
+following the lens faces; the Immersion tool stays active; a filled gap can be selected with
+Move and edited in the context bar. W: a medium is set per gap, not placed. Rejected
+(261220): hiding them in the Lens button's menu, where they were not found.
 
 ### 261202 A medium is removed with Delete, not by choosing Air (#187)
 D: neither the bar's drop-down nor the gap menu offers Air; select the gap with Move, then
@@ -329,7 +352,7 @@ memory of the last phantom's values.
 ### 261209 Field editor: room kept for what comes and goes; taller drop-downs and boxes (Rob)
 D: the profile drop-down and the fill factor keep their room while hidden (`_keep_room`: `setRetainSizeWhenHidden`),
 so a Gaussian profile or object points move and resize nothing. "Fill N % of the stop" moved from the values to the
-settings, under "Fields fill the stop", in the row the scan mirror's first box has (the two are never both on).
+settings, under "Fields fill the stop", in the row the (since removed) scan mirror's first box had.
 The "Light"/profile drop-downs are `COMBO_HEIGHT_PX` (32) high, every number box `SPIN_BOX_HEIGHT_PX` (26). The phantom
 page's vertical policy is Ignored, so its height is not in the stack's least. Least height of the editor 398 px
 (412 before). CLAUDE.md: "A control appearing or disappearing moves nothing else". Test: `test_fields`
@@ -390,8 +413,7 @@ Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
 D: no Distortion tab. The field of view keeps its faint chief-ray grid alone, adds the largest distortion in
 its one-line title by both rules (f-tan θ, f-θ), with no controls and axes fitted to the grid (Rob 261213: on a laptop a
 controls row, a second title line and loose margins shrank the plot; the rule drop-down only changed the title's number, and
-the curve tab draws both rules); "Spot centroid" sits in the Curv./dist. tab. The distortion curve sits beside the field curvature
-("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
+the curve tab draws both rules); "Spot centroid" sits in the Distortion tab (261219). RMS/field and Strehl/field are one "Quality/field" tab with
 RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.
 W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. An undistorted
 reference over it was tried (dashed grid, then points under a blue grid) and dropped: Rob 261213 found the plain grid
@@ -437,11 +459,8 @@ Rays a step naming the field of view or back aperture showed nothing.
 ### 261212 Field curvature spans the design's fields (#345 review)
 D: `c.focus_curves.compute_field_curvature` runs from 0 to `fields.largest_field_angle_deg` (the distortion curve's range,
 as Zemax's plot), 11 angles in one trace as before; the window, report figure and chart follow `max_angle_deg`.
-W: it stopped at a fixed 10 deg while the distortion beside it reached 12 deg in a 12 deg design (and showed 0-10 deg
-for a 2 deg design).
-
 ### 261212 Analysis tabs fit at 1450 px; narrow plots' legends (#345 review)
-D: tab labels "Footprints", "Curv./dist.", "Quality" (were "Footprint diagram", "Field curvature / distortion",
+D: tab labels "Footprints", "Quality" (were "Footprint diagram",
 "Quality/field") and narrower tabs in the analysis panes (`QTabWidget#analysisPane`: min-width 28 px, padding 5 px):
 Summary's six middle tabs take 417 of 438 px at 1450 px (agent's choice of labels). The field curvature's legend is "T"/"S"
 and its axis "focus shift (unit)"; both narrow plots put their legend in the corner with fewest curve points
@@ -453,7 +472,7 @@ D: the inside y-axis name reads bottom to top (`angle=90`, anchored at its end a
 view's chief-ray grid is `palette.FOOTPRINT_GRID`, `FAINT` 10% darker (Rob 261213). The fields' chief-ray rings stay for now.
 
 ### 261213 The datasheet objective's GUI (#355)
-D: one bar page and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
+D: one set of boxes (the bar's for a selected objective; for placing one, the custom parts drawer's since 261220, #368) and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
 D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.
 W: Flip, Aberrations, Replace, Plossl, Save as user part and Aperture stop are left out of its menu, as the core refuses them; F says why in the status bar.
 Tests: `test_objective_gui.py`.
@@ -482,3 +501,46 @@ dialog, its results label shows magnification, true field and exit pupil). W: th
 for eyepiece, custom focal length and view beside the results; one place is simpler. Custom focal
 length box sits in an always-shown row (a form layout drops the room of a hidden row). A bar control for quick
 eyepiece swaps is deferred (Rob, 261219; #459).
+
+### 261219 An instrument's warnings above the side view; its results in its dialog (#459)
+D: off the bar. Only warnings (clipping, exit pupil, barrel, lit field) go in the side view's title
+row, from the y axis across the plot; the row is kept, empty, while the design holds an instrument.
+The full results are in the instrument's dialog; a kind with no summary lists them live (Rob, 261219).
+W: on the bar they were cut to a few words and hidden by Detach. All results above the plot was too
+much text (Rejected, Rob 261219); also rejected: a Summary-tab section, a "Results…" pill.
+
+### 261220 A Custom button and its drawer; Window and Immersion buttons of their own (#368)
+D: "My parts" became "Add custom lens" (U) on a Custom button with "Add custom mirror" (no key)
+and the datasheet objective (O). Their controls live in a drawer over Analysis, like the
+catalogue's: saved parts, Rename, delete, then the design form; the objective's settings for
+placing (a selected one's stay on the bar). Window (W) and Immersion (I) are buttons, before the
+Aperture. Saved assemblies (and live instruments) have a tool of their own in the same menu,
+"Add saved assembly" (no key), whose drawer has the list and no form (Rob, 261220: at first a
+heading in the custom lens list, then "sort out"). The custom mirror form starts with a sphere,
+as `MirrorSpec`, the MCP tool and the mirror tool do (agent's choice when Rob asked for one
+default, 261220).
+W: the singlet designer (behind My parts > New…) could not be found. Assemblies under the lens
+list mixed two kinds of part in one list.
+
+### 261220 The parts drawers share one layout
+D: the custom parts drawer is laid out as the cage cube drawer is, from shared code
+(`drawer_page`): title row, the saved parts in a narrow list on the left, the form on the right
+at its natural width, the drawer as wide as that (no wider). Name and Save part end each form.
+Two drawers and two tools stay. Rob's decision.
+W: the stacked layout (a fixed-height list over the form) scrolled the lens form for a few
+pixels and left the mirror's and objective's drawers mostly empty.
+
+### 261222 Focus guides on the side view (#495)
+D: (Rob, 261221-22) View > Focus guides, on by default: dotted `palette.KEY_PLANE` rays from each
+off-axis parabola's parent focus to its rim, parallel for RFL/3 on the other side, on the straight and
+folded views. OAPs only (Rob 261222): a lens's or on-axis mirror's two foci are equally real, so the
+lines meant little there; the first version drew them for every powered element;
+slow path only (cleared while dragging). A view aid: not in the SVG or the report (Rob). 2 px dots at
+0.9: 1 px at 0.55 was far too faint (Rob).
+
+### 261222 The bench list and the 3D view are docked over the right-hand plots (#499)
+D: (Rob's issue; the layout and the switch were chosen overnight under Rob's go-ahead of 261222, open
+to change) one at a time over the middle and right panes, the spot pane kept; the separate windows
+are gone; switched by Bench | 3D buttons beside the mode buttons and the View menu; covered panes are
+not computed. W: rejected mock-ups: tabs at the right of the Analysis row (the illumination editor
+covers them), buttons in the side view's corner (they hit the image tag).

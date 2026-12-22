@@ -1,4 +1,5 @@
-"""The side view drawn folded, for looking at only (View > Folded side view, #156).
+"""The side view drawn folded, for looking at only (View > Folded side view, #156; the Fold
+button, #498).
 
 ``FoldedViewSwitch`` holds the menu item and puts the folded view in the side view's place.
 
@@ -26,6 +27,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.fold_path import is_folded
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
+from raycrafter.gui.focus_guide_lines import FocusGuideLines
 from raycrafter.gui.lens_shapes import (
     APERTURE_LINE_WIDTH_PX,
     LENS_FILL_ALPHA,
@@ -34,6 +36,7 @@ from raycrafter.gui.lens_shapes import (
     OBSTRUCTION_LINE_WIDTH_PX,
     PARAXIAL_LINE_WIDTH_PX,
     VANE_LINE_WIDTH_PX,
+    MetalFill,
     StampLabel,
 )
 from raycrafter.gui.mirror_graphics import LINE_WIDTH_PX as MIRROR_SWING_LINE_WIDTH_PX
@@ -42,7 +45,7 @@ from raycrafter.gui.style import colour_with_alpha, join_with_gaps, style_plot
 FIT_PADDING = 0.06  # room round the design, as a fraction of its size
 OUT_OF_PLANE_NOTE = (
     "A fold mirror turns the light out of the plane of this view, so it cannot be drawn "
-    "folded here. View > Show 3D View shows it in space."
+    "folded here. The 3D button shows it in space."
 )
 # Pen widths (px) of what the straight view draws with an InfiniteLine or its own items.
 PLANE_LINE_WIDTH_PX = 2
@@ -103,6 +106,7 @@ class FoldedSideView(pg.PlotWidget):
         for item in (self.axis_curve, self.source_curve, self.image_curve, self.detector_curve):
             plot.addItem(item)
         self.element_items: list = []  # remade on each drawing: a handful of items
+        self.focus_guides = FocusGuideLines(plot)  # drawn by the main window (#495)
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field
 
         self.note = QLabel(OUT_OF_PLANE_NOTE, self)
@@ -176,6 +180,23 @@ class FoldedSideView(pg.PlotWidget):
         """One element in the side view's colour for it."""
         plot = self.getPlotItem()
         colour = side_view.element_colour(index)
+        if kind == "cube":  # a cage cube's cut: engraved brass, as in the straight view
+            path = QPainterPath()
+            for horizontal, vertical in bodies:
+                path.addPath(pg.arrayToQPath(horizontal, vertical, connect="all"))
+            path.setFillRule(Qt.FillRule.OddEvenFill)
+            fill = MetalFill(path)
+            fill.setPen(pg.mkPen(None))
+            fill.setBrush(pg.mkBrush(palette.TOOL_BRASS))
+            plot.addItem(fill)
+            self.element_items.append(fill)
+            if lines:
+                outline = pg.PlotCurveItem(
+                    *_joined(lines), connect="finite", pen=pg.mkPen(palette.TOOL_INK, width=1.0)
+                )
+                plot.addItem(outline)
+                self.element_items.append(outline)
+            return
         if bodies:
             path = QPainterPath()
             for horizontal, vertical in bodies:
@@ -202,6 +223,8 @@ class FoldedSideView(pg.PlotWidget):
         pen = pg.mkPen(colour, width=widths[kind], style=style)
         if kind in ("aperture", "mirror", "obstruction", "vanes"):
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # as the straight view draws them
+        if not lines:  # a mirror's hole, which the mirror's outline shows
+            return
         outline = pg.PlotCurveItem(*_joined(lines), connect="finite", pen=pen)
         plot.addItem(outline)
         self.element_items.append(outline)
@@ -255,27 +278,32 @@ class FoldedViewSwitch:
         self.stack = QStackedWidget()
         self.stack.addWidget(window.side_view)
         self.stack.addWidget(self.view)
-        self.action: QAction | None = None
-
-    def add_menu_action(self, menu: QMenu) -> QAction:
-        """Add the checkable item to a menu (View) and return it."""
-        self.action = menu.addAction("Folded side view")
+        # The item is made here, not with the menu, for the Fold button (``ViewButtons``) to
+        # share it: the two always agree.
+        self.action = QAction("Folded side view", window)
         self.action.setCheckable(True)
         self.action.setEnabled(False)  # until the design has a fold mirror
         self.action.setToolTip(
             "Draw the bench with its fold mirrors folded, to look at; edit it in the straight view"
         )
         self.action.toggled.connect(self._show)
+
+    def add_menu_action(self, menu: QMenu) -> QAction:
+        """Add the checkable item to a menu (View) and return it."""
+        menu.addAction(self.action)
         return self.action
 
     def is_shown(self) -> bool:
         """True while the folded drawing is shown in place of the side view."""
         return self.stack.currentWidget() is self.view
 
+    def show_folded(self) -> None:
+        """Show the folded drawing (redrawn at the next update), as a telescope opens (#498)."""
+        self.action.setChecked(True)
+
     def show_straight(self) -> None:
         """Go back to the straight side view, e.g. when a tool that edits on it is chosen."""
-        if self.action is not None:
-            self.action.setChecked(False)
+        self.action.setChecked(False)
 
     def _show(self, folded: bool) -> None:
         """Show the folded drawing (redrawn at the next update) or the straight view."""
@@ -287,8 +315,6 @@ class FoldedViewSwitch:
         """After a trace: enable the item if the design has fold mirrors (else untick it), and
         redraw the folded drawing if it is shown. ``fit`` refits its axes (not while
         dragging)."""
-        if self.action is None:
-            return
         folded = is_folded(self.window.model.state)
         self.action.setEnabled(folded)
         if not folded:

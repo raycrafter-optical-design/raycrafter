@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core.light_sheet import LightSheetResult, compute_light_sheet
 from raycrafter.core.seidel import SeidelResult, compute_seidel
 from raycrafter.core.wavefront import WAVEFRONT_POINTS
 from raycrafter.core.wavefront_results import (
@@ -59,6 +60,23 @@ class WavefrontMethods:
             If there is no such field.
         """
         return compute_psf(self._evaluated(field_index), pixel_um)
+
+    def light_sheet(self, field_index: int | None = None) -> LightSheetResult:
+        """The light sheet of one field (default: selected): its profile across the line focus
+        of a cylindrical lens, along the light (``light_sheet.compute_light_sheet``).
+
+        The result has ``across`` (the thin direction), ``z_mm`` (from the image plane) with
+        ``fwhm_um`` and ``e2_width_um`` there, ``waist_z_mm``, ``waist_fwhm_um``,
+        ``waist_e2_width_um``, ``length_mm`` (over which the FWHM stays within sqrt(2) of the
+        waist's), and the profile on the image plane (``image_offset_um``, ``image_profile``).
+        With none, ``unavailable_reason`` says why.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field.
+        """
+        return compute_light_sheet(self._evaluated(field_index))
 
     def wavefront_vs_field(
         self,
@@ -107,18 +125,18 @@ class WavefrontMethods:
 
         The result has ``surface_labels``, ``terms`` (one row per surface; columns S1 spherical,
         S2 coma, S3 astigmatism, S4 field curvature, S5 distortion, CL axial colour and CT
-        lateral colour, in mm, Welford's and Zemax's signs: ``seidel.TERM_NAMES``), ``sums``,
+        lateral colour, in mm, Zemax's signs: ``seidel.TERM_NAMES``), ``sums``,
         ``wavefront_coefficients_waves`` (W040, W131, W222, W220, W311 of the sums, in waves at
         ``wavelength_nm``) and ``waves_by_surface`` (the same for each surface).
         ``to_dict()`` gives all of it as plain numbers. At a separate evaluation plane the
         rows are the surfaces in front of it.
 
-        With no coefficients to give (a plain paraxial lens or a black box in front of the
-        evaluation plane, a collimated output, no lens) ``unavailable_reason`` says why and
-        ``terms`` is empty. A paraxial lens with aberrations (``add_aberrated_lens``) has its
-        terms as the design's pupil and field read them; ``lens_notes`` says when that is not
-        the set value (the beam does not fill the lens, or the largest field is not its full
-        field).
+        With no coefficients to give (a black box in front of the evaluation plane, a collimated
+        output, no lens) ``unavailable_reason`` says why and ``terms`` is empty. An ideal lens
+        has a row of zeros, but for colour in a medium (#232). A paraxial lens with aberrations
+        (``add_aberrated_lens``) has its terms as the design's pupil and field read them;
+        ``lens_notes`` says when that is not the set value (the beam does not fill the lens, or
+        the largest field is not its full field).
 
         Raises
         ------

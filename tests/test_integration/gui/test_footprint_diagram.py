@@ -202,3 +202,15 @@ def test_choosing_a_plot_tab_never_shrinks_the_side_view(application):
         assert side_row.isVisible()
         assert side_row.height() == height_before, tabs.tabText(index)
     window.close()
+
+
+def test_with_scanners_the_footprints_have_no_legend(window):
+    # Rob (261221): a field per scan point makes a legend that hides the plot
+    panel = window.footprint_diagram_panel
+    window.show_tab(panel)
+    assert legend_entries(panel)
+    window.model.insert_scanner("QS7X-AG", 20.0)
+    window.side_view.rebuild_element_graphics()  # as after a placement in the window
+    settle(window)
+    assert scatter_count(panel) > 0
+    assert legend_entries(panel) == []

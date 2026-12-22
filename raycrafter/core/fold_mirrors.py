@@ -22,12 +22,13 @@ assembly that holds one cannot be turned round. Nothing keeps a tilted face clea
 neighbours.
 
 A curved mirror is for now at normal incidence only (``incidence_deg`` 0: it sends the light
-straight back) and round: a tilted one has different focal lengths in its two sections, which
-the paraxial trace (one section) cannot hold (#365). It focuses, so it is placed as a lens is,
+straight back): a tilted one has different focal lengths in its two sections, which the
+paraxial trace (one section) cannot hold (#365). It is round: rectangular curved mirrors are
+not offered (Rob, #442). It focuses, so it is placed as a lens is,
 with its face kept clear of its neighbours (``gaps.facing_surface``, #384), and may be the
 aperture stop (the primary of a telescope), but not the back aperture (Rob, #385: it never
 needs to be). It is coated on one side and never turned round (#383); the gaps either side of it hold
-one medium (``media``, #382). The sign of its radius is defined in ``PlacedMirror`` (positive =
+one medium (``media``, #382; flat ones too, #432). The sign of its radius is defined in ``PlacedMirror`` (positive =
 concave, converging).
 
 An off-axis parabola (#376, ``off_axis_deg`` > 0; its geometry is ``off_axis_parabola``) is a
@@ -46,9 +47,17 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core import media, off_axis_parabola, scanners, stop
+from raycrafter.core import mirror_outline, off_axis_parabola, scanners, stop
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
-from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
+from raycrafter.core.state import (
+    MirrorScan,
+    MirrorShape,
+    OapPart,
+    ObstructionShape,
+    OpticalState,
+    PlacedMirror,
+    PlacedObstruction,
+)
 
 # A tilted flat mirror's angle of incidence (lowest, highest): the axis meets the face at that
 # angle to the normal; nearly along the normal, the tilt is too small to tell from none, and
@@ -95,8 +104,23 @@ def check_mirror(mirror: PlacedMirror) -> None:
                 f"A mirror's {name} must be from {smallest:g} to {largest:g} mm, "
                 f"not {getattr(mirror, name)!r}"
             )
+    _check_outline(mirror)
     if not mirror.is_curved:
         _check_offset(mirror)
+
+
+def _check_outline(mirror: PlacedMirror) -> None:
+    """Raise ValueError unless a polygon mirror has a convex outline (``mirror_outline``) and
+    no other mirror has one. Only a flat mirror may be a polygon."""
+    if mirror.shape != MirrorShape.POLYGON:
+        if mirror.outline_mm is not None:
+            raise ValueError("Only a polygon mirror has an outline: its shape must be polygon")
+        return
+    if mirror.outline_mm is None:
+        raise ValueError("A polygon mirror needs its outline (outline_mm: a list of (u, v) mm)")
+    mirror_outline.check_polygon(mirror.outline_mm)
+    if mirror.is_curved:
+        raise ValueError("A curved mirror is round: other outlines are not offered")
 
 
 def _check_normal_incidence(mirror: PlacedMirror) -> None:
@@ -135,10 +159,7 @@ def _check_curved(mirror: PlacedMirror) -> None:
             "one needs a paraxial trace in two sections (#365)"
         )
     if mirror.shape != MirrorShape.ROUND:
-        raise ValueError(
-            "A curved mirror is round for now: a rectangular one's rim, clearance, drawing and "
-            "stop are not worked out yet (#442)"
-        )
+        raise ValueError("A curved mirror is round: other outlines are not offered")
     if mirror.offset_mm != 0.0:
         raise ValueError("A curved mirror is centred on the axis: its offset must be 0")
     if not math.isfinite(face_sag_mm(mirror, 0.5 * mirror.diameter_mm)):  # on axis only
@@ -224,6 +245,8 @@ def _check_offset(mirror: PlacedMirror) -> None:
     mirror, and small enough that the axis still meets the face."""
     if not math.isfinite(mirror.offset_mm):
         raise ValueError("A mirror's offset must be a finite number of mm")
+    if mirror.offset_mm != 0.0 and mirror.shape == MirrorShape.POLYGON:
+        raise ValueError("A polygon mirror's outline is placed by its own vertices: no offset")
     if mirror.offset_mm != 0.0 and mirror.scan is not None:
         raise ValueError("A scanning mirror is centred on the axis: its offset must be 0")
     if mirror.offset_mm != 0.0 and abs(mirror.offset_mm) >= mirror.half_length_mm:
@@ -252,7 +275,9 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
         Where the axis meets its face (its vertex).
     **settings
         Any of ``incidence_deg``, ``turn_deg``, ``shape`` (a ``MirrorShape`` or its value),
-        ``diameter_mm``, ``width_mm``, ``length_mm``, ``radius_mm`` (None = flat), ``conic``,
+        ``diameter_mm``, ``width_mm``, ``length_mm`` (the size of a rectangular or
+        ``ellipse_free`` face), ``outline_mm`` (the corners of a ``polygon`` face), ``radius_mm``
+        (None = flat), ``conic``,
         ``offset_mm`` (a flat mirror off centre on its face), ``off_axis_deg`` and
         ``collimates`` (an off-axis parabola), ``reflected_focal_length_mm`` (instead of a
         radius) and ``label`` (see ``PlacedMirror``). A curved mirror is at incidence 0 and
@@ -277,7 +302,7 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
 
 def curved_settings(radius_mm: float, conic: float = 0.0) -> dict[str, Any]:
     """The settings (for ``set_mirror``) that make a mirror curved, with this radius (mm, +
-    concave) and conic constant: at normal incidence and round, as a curved mirror is for now."""
+    concave) and conic constant: at normal incidence and round, as a curved mirror is."""
     return {
         "radius_mm": radius_mm,
         "conic": conic,
@@ -314,25 +339,22 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     ``DEFAULT_FOLD_INCIDENCE_DEG``. A mirror made flat stops being the stop
     (``_drop_refused_roles``).
 
-    An off-axis angle (``off_axis_deg`` > 0) makes the mirror an off-axis parabola (a flat one
-    gets ``DEFAULT_CURVED_RADIUS_MM``): conic -1, round, centred, incidence half the angle, the
-    radius (the parent's) kept. An angle of 0 puts an off-axis parabola back on axis, at
-    normal incidence. ``reflected_focal_length_mm`` sets the radius that gives that reflected
-    focal length at the (new or present) off-axis angle (``off_axis_settings``).
+    An off-axis parabola's geometry is fixed (``_refuse_off_axis_change``): only its turn,
+    ``collimates``, label and place change, and no other mirror may become one (#481).
 
     Raises
     ------
     IndexError
         If there is no such element.
     ValueError
-        If the element is not a mirror, or as ``make_mirror``, or if it would become curved
-        between two different media (``media.curved_mirror_problem``). Nothing is changed then.
+        If the element is not a mirror, or as ``make_mirror``. Nothing is changed then.
     """
     if not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
     element = state.elements[element_index]
     if not isinstance(element, PlacedMirror):
         raise ValueError(f"Element {element_index} ({element.name}) is not a mirror")
+    _refuse_changes_to_a_scanner_part(element, settings)
     if "radius_mm" in settings:
         if settings["radius_mm"] is not None and not element.is_curved:
             settings = {
@@ -362,11 +384,13 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     trial = copy.copy(element)
     if scan_given and scan is None:
         trial.scan = None  # so that it may become curved
-    _apply(trial, settings)  # tried on a copy first: a refusal changes nothing
-    if trial.is_curved and not element.is_curved:
-        # A mirror sends the light back into the medium in front of it (#382)
-        if problem := media.curved_mirror_problem(state, element_index):
-            raise ValueError(f"{element.name} cannot be made curved. {problem}.")
+    try:
+        _apply(trial, settings)  # tried on a copy first: a refusal changes nothing
+    except ValueError:
+        if element.is_off_axis and settings.keys() & OFF_AXIS_SHAPE_SETTINGS:
+            _refuse_off_axis_change(element, None)  # its own, clearer reason
+        raise
+    _refuse_off_axis_change(element, trial)
     if scan_given and scan is None:
         scanners.set_scan(state, element_index, None)  # before it may become curved
     before = copy.copy(element)
@@ -378,6 +402,119 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
             element.__dict__.update(before.__dict__)
             raise
     _drop_refused_roles(state, element)
+    if element.scan is not None and element.scan.part is not None:
+        from raycrafter.core import scanner_parts  # here: scanner_parts imports this module
+
+        scanner_parts.resync_parts(state)  # turning the first mirror turns its pair's second
+
+
+# What a mirror of a catalogue scanner (``MirrorScan.part``) keeps as the part has it: its face,
+# which is measured, and that it is flat and scans.
+SCANNER_PART_FIXED = (
+    "shape",
+    "diameter_mm",
+    "width_mm",
+    "length_mm",
+    "outline_mm",
+    "radius_mm",
+    "conic",
+    "offset_mm",
+    "off_axis_deg",
+    "collimates",
+)
+
+
+def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
+    """ValueError, with the reason, if the settings would make a mirror of a catalogue scanner
+    (``scanner_parts``) curved, resize or reshape it, or stop it scanning. Settings that are
+    what the mirror has already are allowed (a window sends them all back). Its angles, its
+    scan and its place are the user's."""
+    if mirror.scan is None or mirror.scan.part is None:
+        return
+    part = mirror.scan.part
+    if "scan" in settings and settings["scan"] is None:
+        raise ValueError(
+            f"{mirror.name} is a mirror of the {part.part_number}: it scans whatever its "
+            "settings; delete the scanner to take it away"
+        )
+    if (
+        part.mirror_index == 1
+        and mirror.assembly_id is not None  # only a pair's second follows; a lone mirror is single
+        and "turn_deg" in settings
+        and float(settings["turn_deg"]) % 360.0 != mirror.turn_deg
+    ):
+        raise ValueError(
+            f"Turn the {part.part_number} by its first mirror: this one's turn follows it"
+        )
+    for name in SCANNER_PART_FIXED:
+        if name not in settings:
+            continue
+        given, has = settings[name], getattr(mirror, name)
+        if name == "shape":
+            given = str(given)
+            has = str(has)
+        elif name == "outline_mm":
+            given = None if given is None else tuple(tuple(pair) for pair in given)
+        if given != has:
+            raise ValueError(
+                f"{mirror.name} is a mirror of the {part.part_number}: its {name.replace('_', ' ')}"
+                " is the part's, measured from its drawing, and cannot be changed"
+            )
+
+
+def _off_axis_shape(mirror: PlacedMirror) -> tuple:
+    """What makes an off-axis parabola the one it is: its face's radius, conic, angle, shape,
+    size and offset. These cannot be changed on the bench (``_refuse_off_axis_change``)."""
+    return (
+        mirror.radius_mm,
+        mirror.conic,
+        mirror.off_axis_deg,
+        mirror.shape,
+        mirror.diameter_mm,
+        mirror.offset_mm,
+    )
+
+
+# The settings that would reshape an off-axis parabola.
+OFF_AXIS_SHAPE_SETTINGS = frozenset(
+    {
+        "radius_mm",
+        "conic",
+        "off_axis_deg",
+        "shape",
+        "diameter_mm",
+        "offset_mm",
+        "incidence_deg",
+        "reflected_focal_length_mm",
+    }
+)
+
+
+def _refuse_off_axis_change(before: PlacedMirror, after: PlacedMirror | None) -> None:
+    """ValueError if a change would reshape an off-axis parabola, or make another mirror one.
+
+    An off-axis parabola on the bench is a catalogue part (``oap_parts``) or one read from a
+    file (#481, Rob 261221: real systems are built from real parts): its geometry is fixed. Its
+    turn, which way round it is (``collimates``), its name and its place may change.
+    """
+    if after is not None and not before.is_off_axis and not after.is_off_axis:
+        return
+    if (
+        after is not None
+        and before.is_off_axis
+        and _off_axis_shape(before) == _off_axis_shape(after)
+    ):
+        return
+    if before.is_off_axis:
+        if before.oap_part is not None:
+            who = f"{before.oap_part.vendor} {before.oap_part.part_number} is a catalogue part"
+        else:
+            who = f"{before.name} is an off-axis parabola, whose shape is fixed"
+        raise ValueError(f"{who}: only its turn, which way round and name can change")
+    raise ValueError(
+        "A mirror cannot be made an off-axis parabola: place one from the lens catalogue "
+        "(an off-axis parabola is a catalogue part)"
+    )
 
 
 def _drop_refused_roles(state: OpticalState, mirror: PlacedMirror) -> None:
@@ -399,6 +536,7 @@ def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
         "conic": mirror.conic,
         "offset_mm": mirror.offset_mm,
         "scan": mirror.scan,
+        "outline_mm": mirror.outline_mm,
         "off_axis_deg": mirror.off_axis_deg,
         "collimates": mirror.collimates,
     }
@@ -415,12 +553,18 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
                 raise ValueError(f"A mirror's shape is one of {names}, not {value!r}") from None
         elif name == "label":
             mirror.label = "" if value is None else str(value).strip()
+        elif name == "outline_mm":  # the corners of a polygon face (``mirror_outline``)
+            mirror.outline_mm = None if value is None else mirror_outline.check_polygon(value)
         elif name == "radius_mm" and value is None:
             mirror.radius_mm = None
         elif name == "scan":  # a MirrorScan or None (``scanners.set_scan`` sets it on the bench)
             if value is not None and not isinstance(value, MirrorScan):
                 raise ValueError(f"A mirror's scan is a MirrorScan or None, not {value!r}")
             mirror.scan = value
+        elif name == "oap_part":  # an ``OapPart`` or None (``oap_parts`` sets it)
+            if value is not None and not isinstance(value, OapPart):
+                raise ValueError(f"A mirror's oap_part is an OapPart or None, not {value!r}")
+            mirror.oap_part = value
         elif name == "collimates":
             if not isinstance(value, (bool, np.bool_)):
                 raise ValueError(f"A mirror's collimates is True or False, not {value!r}")
@@ -440,6 +584,8 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
                 raise ValueError(f"A mirror's {name} must be a number, not {value!r}") from None
         else:
             raise ValueError(f"A mirror has no setting {name!r}")
+    if mirror.shape != MirrorShape.POLYGON and "outline_mm" not in settings:
+        mirror.outline_mm = None  # a polygon made another shape forgets its corners
     check_mirror(mirror)
     mirror.turn_deg %= 360.0
     if mirror.turn_deg == 360.0:  # as a tiny negative angle rounds to
@@ -530,10 +676,60 @@ def face_sag_mm(mirror: PlacedMirror, height_mm: float | np.ndarray) -> float | 
     return curvature * squared / (1.0 + root)
 
 
-def face_profile_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+HOLE_REACH_MM = 1.0  # an obstruction this close in front of a face (beyond its sag) is a hole
+
+
+def is_mirror_hole(state: OpticalState, obstruction: PlacedObstruction) -> bool:
+    """True if this obstruction is a hole in a mirror (``hole_radius_mm``): the drawings leave
+    it out and leave the mirror open there instead."""
+    return any(
+        _is_hole_in(element, obstruction)
+        for element in state.elements
+        if isinstance(element, PlacedMirror)
+    )
+
+
+def hole_radius_mm(state: OpticalState, mirror: PlacedMirror) -> float:
+    """The radius (mm) of the mirror's central hole, 0 if it has none.
+
+    A hole is traced as an opaque disc on the face, so it is any obstruction that acts as one:
+    round, centred, without vanes, narrower than the mirror and just in front of it (no
+    further than the face's sag and ``HOLE_REACH_MM``). Only for a mirror at normal incidence.
+    """
+    return max(
+        (
+            0.5 * element.diameter_mm
+            for element in state.elements
+            if isinstance(element, PlacedObstruction) and _is_hole_in(mirror, element)
+        ),
+        default=0.0,
+    )
+
+
+def _is_hole_in(mirror: PlacedMirror, obstruction: PlacedObstruction) -> bool:
+    """True if the obstruction is a hole in this mirror (``hole_radius_mm``)."""
+    if mirror.is_off_axis or not (mirror.is_curved or mirror.is_normal_incidence):
+        return False
+    if obstruction.shape != ObstructionShape.ROUND or obstruction.has_vanes:
+        return False
+    if not obstruction.has_body or obstruction.centre_x_mm or obstruction.centre_y_mm:
+        return False
+    if obstruction.diameter_mm >= mirror.diameter_mm:
+        return False
+    sag_mm = abs(float(face_sag_mm(mirror, mirror.half_width_mm))) if mirror.is_curved else 0.0
+    return 0.0 <= mirror.z - obstruction.z <= sag_mm + HOLE_REACH_MM
+
+
+def face_profile_mm(
+    mirror: PlacedMirror, hole_radius_mm: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
     """The z and y (mm) of a curved mirror's face in the y-z plane of the unfolded path (see
-    ``face_sag_mm``), from the bottom of its rim to the top."""
+    ``face_sag_mm``), from the bottom of its rim to the top; with a central hole, the two
+    halves with a NaN point between them."""
     heights = np.linspace(-0.5, 0.5, PROFILE_POINTS) * mirror.diameter_mm
+    if hole_radius_mm > 0.0:
+        upper = np.linspace(hole_radius_mm, mirror.half_width_mm, PROFILE_POINTS // 2)
+        heights = np.concatenate([-upper[::-1], [np.nan], upper])
     return mirror.z + face_sag_mm(mirror, heights), heights
 
 
@@ -547,18 +743,23 @@ def rim_points(mirror: PlacedMirror) -> np.ndarray:
         # The real rim mirrored through the tangent plane, as the unfolded path sees it.
         rim = off_axis_parabola.unfolded(mirror, off_axis_parabola.rim_local(mirror, RIM_POINTS))
         return rim + np.array([0.0, 0.0, mirror.z])
-    if mirror.shape == MirrorShape.RECTANGLE:
-        across = np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
-        along = np.array([-1.0, -1.0, 1.0, 1.0, -1.0])
+    if mirror.shape == MirrorShape.POLYGON:
+        # The corners as they are (not scaled by the half sizes), on the face's own axes.
+        corners = mirror_outline.rim_uv_mm(mirror.outline_mm or ())
+        on_face = np.column_stack([corners, np.zeros(len(corners))])
     else:
-        angle = np.linspace(0.0, 2.0 * np.pi, RIM_POINTS + 1)
-        across, along = np.cos(angle), np.sin(angle)
-    on_face = np.column_stack(
-        [
-            across * mirror.half_width_mm,
-            along * mirror.half_length_mm - mirror.offset_mm,
-            np.zeros_like(across),
-        ]
-    )
+        if mirror.shape == MirrorShape.RECTANGLE:
+            across = np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
+            along = np.array([-1.0, -1.0, 1.0, 1.0, -1.0])
+        else:
+            angle = np.linspace(0.0, 2.0 * np.pi, RIM_POINTS + 1)
+            across, along = np.cos(angle), np.sin(angle)
+        on_face = np.column_stack(
+            [
+                across * mirror.half_width_mm,
+                along * mirror.half_length_mm - mirror.offset_mm,
+                np.zeros_like(across),
+            ]
+        )
     rim_sag_mm = float(face_sag_mm(mirror, mirror.half_width_mm)) if mirror.is_curved else 0.0
     return on_face @ face_axes(mirror).T + np.array([0.0, 0.0, mirror.z + rim_sag_mm])

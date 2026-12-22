@@ -8,11 +8,12 @@ switch (``set_finite_object``) converts every field at once.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import light_guide, media, scan_mirror, scanners
+from raycrafter.core import light_guide, media, scanners
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
@@ -25,6 +26,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedLens,
+    SetAsideSource,
     VignettingFactors,
 )
 
@@ -108,10 +110,10 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     (rising) for a point below the axis. It is 0 for a point on the lens's vertex plane.
 
     A scan position of scanning mirrors part way along the path (#375) has the angle of the
-    first scanner instead (``scanners.swept_angle_deg``): its field angle is the scan angle.
+    fast scanner instead (``scanners.swept_angle_deg``): its field angle is the scan angle.
     """
     if scanners.is_scanned(state, light):
-        return scanners.swept_angle_deg(light)
+        return scanners.swept_angle_deg(state, light)
     if isinstance(light, BeamField):
         if light.angle_x_deg == 0.0:
             return light.angle_deg
@@ -226,12 +228,12 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
     that angle (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every
     angle gives the point on the axis.
 
-    A scan position (#375) is swept by its first scanner instead: the light before the
+    A scan position (#375) is swept by its fast scanner instead: the light before the
     scanners is kept, and that scanner is turned to the (optical) angle
     (``scanners.with_swept_angle``).
     """
     if scanners.is_scanned(state, light):
-        return scanners.with_swept_angle(light, angle_deg)
+        return scanners.with_swept_angle(state, light, angle_deg)
     if isinstance(light, BeamField):
         if light.angle_x_deg == 0.0:
             swung = replace(light, angle_deg=float(angle_deg))
@@ -312,7 +314,7 @@ def _factors_lean_in_x(state: OpticalState) -> bool:
 
 def _turned(factors: VignettingFactors, turn_deg: float) -> VignettingFactors:
     """The window of ``factors`` turned by ``turn_deg`` about the pupil's centre, the way
-    ``ray_launch.vignetted_pupil`` turns it by the tilt (VAN): its decentre turned and the
+    ``field_launch.vignetted_pupil`` turns it by the tilt (VAN): its decentre turned and the
     tilt added, so every point of the window is turned. The compressions are kept."""
     if turn_deg == 0.0 or factors.is_default:
         return factors
@@ -326,20 +328,29 @@ def _turned(factors: VignettingFactors, turn_deg: float) -> VignettingFactors:
     )
 
 
-def tilted_across(beam: BeamField, step_deg: float) -> BeamField:
+def tilted_across(
+    beam: BeamField, step_deg: float, leaning_as: BeamField | None = None
+) -> BeamField:
     """A copy of a beam with a further slope, tan(``step_deg``), at right angles to the way it
-    leans: in x for a beam that leans in y alone (or not at all), as an analysis's "turned to
-    the side"."""
+    leans (or the way ``leaning_as`` leans, if given): in x for a beam that leans in y alone (or
+    not at all), as an analysis's "turned to the side". Give ``leaning_as`` for a beam swung
+    through 0 along another's lean (``swung_to_angle``): at 0 it leans no way, and x would be
+    along the swing for a beam leaning in x (#473)."""
     slope_x, slope_y = (
         float(np.tan(np.radians(beam.angle_x_deg))),
         float(np.tan(np.radians(beam.angle_deg))),
     )
     step = float(np.tan(np.radians(step_deg)))
-    lean = float(np.hypot(slope_x, slope_y))
-    if beam.angle_x_deg == 0.0 or lean == 0.0:
+    leaning = beam if leaning_as is None else leaning_as
+    lean_x, lean_y = (
+        float(np.tan(np.radians(leaning.angle_x_deg))),
+        float(np.tan(np.radians(leaning.angle_deg))),
+    )
+    lean = float(np.hypot(lean_x, lean_y))
+    if leaning.angle_x_deg == 0.0 or lean == 0.0:
         across_x, across_y = 1.0, 0.0
     else:
-        across_x, across_y = slope_y / lean, -slope_x / lean
+        across_x, across_y = lean_y / lean, -lean_x / lean
     return replace(
         beam,
         angle_x_deg=float(np.degrees(np.arctan(slope_x + step * across_x))),
@@ -358,27 +369,27 @@ def set_field_value(
 ) -> None:
     """Set one value of a field, e.g. its ``angle_deg`` (or ``round_across_beam``, a flag).
 
-    Under a scan mirror a wavelength changes at every angle and a vergence in every beam
-    (``scan_mirror.fields_sharing``); with scanning mirrors part way along the path a value
-    changes at every scan point (``scanners.fields_sharing``); under a light guide a wavelength at each of its points
+    With scanning mirrors part way along the path a value changes at every scan point
+    (``scanners.fields_sharing``); under a light guide a wavelength at each of its points
     (``light_guide.fields_sharing``).
 
     Raises
     ------
     ValueError
-        If the scan mirror or the light guide sets that value, a beam angle is 90 degrees or more
+        If the light guide or the scanners set that value
+        (``scanners.check_may_set``), a beam angle is 90 degrees or more
         (``check_field_angle``), or an object point's NA would not be less than the index of
         the medium it is in (``media.check_numerical_apertures``).
     """
-    scan_mirror.check_may_set(state, [attribute])
     light_guide.check_may_set(state, [attribute])
+    scanners.check_may_set(state, attribute, value)
     if attribute in ("angle_deg", "angle_x_deg"):
         check_field_angle(float(value))
     sharing = light_guide.fields_sharing(state, field_index, attribute)
     if sharing is None:
         sharing = scanners.fields_sharing(state, field_index, attribute)
     if sharing is None:
-        sharing = scan_mirror.fields_sharing(state, field_index, attribute)
+        sharing = [state.fields[field_index]]  # a field is changed on its own
     old_values = [getattr(light, attribute) for light in sharing]
     old_pivots = [getattr(light, "pivot_z_mm", None) for light in sharing]
     for light in sharing:
@@ -398,17 +409,48 @@ def set_field_value(
         raise
 
 
+def set_fields_value(
+    state: OpticalState, field_indices: list[int], attribute: str, value: float
+) -> None:
+    """Give several fields the same value, e.g. the same ``angle_deg`` (#454): all of them or,
+    if any refuses it (``set_field_value``), none.
+
+    Raises
+    ------
+    ValueError
+        If a field refuses the value; no field is changed then.
+    """
+    before = copy.deepcopy(state.fields)
+    try:
+        for index in field_indices:
+            set_field_value(state, index, attribute, value)
+    except ValueError:
+        state.fields[:] = before
+        raise
+
+
+def rearrange_set_aside(state: OpticalState, sources: list[int]) -> None:
+    """Keep the set-aside values (``OpticalState.set_aside_fields``) with their own fields.
+
+    Call it before the fields change: ``sources[i]`` is the present field that the new field
+    ``i`` comes from.
+    """
+    if len(state.set_aside_fields) == len(state.fields):
+        state.set_aside_fields = tuple(state.set_aside_fields[index] for index in sources)
+    else:
+        state.set_aside_fields = ()
+
+
 def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
     """Give every angle (or object point) every one of these wavelengths (#137).
 
     The design's fields are grouped by position: those that differ only in wavelength and
     colour are one position, and the positions keep the order they first appear in. Each
     becomes one field per wavelength, ordered by position and then by the wavelengths given
-    (as the scan mirror's fields are). A new field is a copy of its position's first field at
+    (as the scanners' fields are). A new field is a copy of its position's first field at
     the new wavelength; a field of a wavelength that stays keeps its own values and colour. The
     selected field stays at its position and, if its wavelength is kept, at it, else at the
-    first wavelength. A scan mirror keeps its angles and takes the wavelengths
-    (``scan_mirror.set_wavelengths``).
+    first wavelength.
 
     Raises
     ------
@@ -424,17 +466,18 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
         raise ValueError("A wavelength must be a positive number of nanometres")
     if len(set(wavelengths)) != len(wavelengths):
         raise ValueError("A wavelength is given more than once")
+    if scanners.has_scanners(state):
+        scanners.check_one_wavelength(wavelengths)
     check_black_box_wavelengths(state.lenses, wavelengths)
     old_fields, old_selected = state.fields, state.selected_field_index
+    old_set_aside = state.set_aside_fields
     try:
-        if state.scan_mirror.enabled:
-            scan_mirror.set_wavelengths(state, wavelengths)
-        else:
-            _cross_with_wavelengths(state, wavelengths)
+        _cross_with_wavelengths(state, wavelengths)
         scanners.check_field_count(state)
         media.check_numerical_apertures(state)
     except ValueError:
         state.fields, state.selected_field_index = old_fields, old_selected
+        state.set_aside_fields = old_set_aside
         raise
 
 
@@ -469,6 +512,15 @@ def _cross_with_wavelengths(state: OpticalState, wavelengths: list[float]) -> No
         within = wavelengths.index(selected.wavelength_nm)
     else:
         within = 0
+    old_index = {id(light): index for index, light in enumerate(state.fields)}
+    rearrange_set_aside(
+        state,
+        [
+            old_index[id(existing.get((number, wavelength), firsts[number]))]
+            for number in range(len(numbers))
+            for wavelength in wavelengths
+        ],
+    )
     state.fields = crossed
     state.selected_field_index = selected_number * len(wavelengths) + within
 
@@ -479,9 +531,10 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     Each field keeps its wavelength and colour, and its chief ray keeps its angle (see
     ``chief_ray_angle_deg``): a beam at angle a becomes a point at height -d tan(a), d in
     front of the first lens (and -d tan of its angle in x, in x), with the default NA; a point
-    becomes a beam of the default width. Other properties (a beam's offset and vergence, a
-    point's x height) have no counterpart and are not kept. Nothing changes if the fields are
-    already of the asked kind. Beams have no light guide (``light_guide``): it goes.
+    becomes a beam of the default width. What the other kind cannot hold (a beam's width,
+    offset and vergence, a point's NA) is set aside (``OpticalState.set_aside_fields``) and
+    comes back on switching back, though not from a saved file. Nothing changes if the fields
+    are already of the asked kind. Beams have no light guide (``light_guide``): it goes.
 
     An object on the first lens would make no image, so when switching to object points with
     the source plane there (the default, a locked gap of 0 mm), the source gap is first
@@ -492,7 +545,8 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     if finite == state.has_finite_object:
         return
     if finite:
-        state.scan_mirror.enabled = False  # a mirror turns beams
+        scanners.check_light_may_change(state)  # scanners need beams (#487)
+    source_before = (state.source_z, state.source_gap_locked, source_to_lens_mm(state))
     if finite and state.lenses and source_to_lens_mm(state) <= 0.0:
         place_object_in_front(state)
     if finite and state.elements:
@@ -500,32 +554,80 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
         state.source_z = min(state.source_z, state.elements[0].z)
     distance_mm = source_to_lens_mm(state)
     converted: list[AnyField] = []
-    for light in state.fields:
+    earlier = state.set_aside_fields
+    state.set_aside_fields = tuple(copy.deepcopy(state.fields))
+    for number, light in enumerate(state.fields):
+        before = earlier[number] if number < len(earlier) else None
         if finite:
             # A beam tilted in x too becomes a point off the axis in x too.
             if isinstance(light, BeamField):
                 angle_deg, angle_x_deg = light.angle_deg, light.angle_x_deg
             else:
                 angle_deg, angle_x_deg = chief_ray_angle_deg(state, light), 0.0
+            point = before if isinstance(before, ObjectPoint) else ObjectPoint()
+            # An NA kept from before may no longer fit the medium the object is in.
+            if point.numerical_aperture >= media.medium_index(
+                state.medium_at_source(), light.wavelength_nm
+            ):
+                point = ObjectPoint()
             converted.append(
-                ObjectPoint(
+                replace(
+                    point,
                     height_x_mm=-distance_mm * float(np.tan(np.radians(angle_x_deg))) + 0.0,
                     height_y_mm=-distance_mm * float(np.tan(np.radians(angle_deg))) + 0.0,
                     wavelength_nm=light.wavelength_nm,
                     colour=light.colour,
+                    scan_angles_deg=(),
                 )
             )
         else:
+            angle_deg = chief_ray_angle_deg(state, light)
+            beam = BeamField()
+            if isinstance(before, BeamField):
+                x_height_mm = light.height_x_mm if isinstance(light, ObjectPoint) else 0.0
+                angle_x_deg = float(np.degrees(np.arctan2(-x_height_mm, distance_mm)))
+                beam = replace(before, angle_x_deg=angle_x_deg + 0.0, scan_angles_deg=())
             converted.append(
-                BeamField(
-                    angle_deg=chief_ray_angle_deg(state, light),
+                replace(
+                    beam,
+                    angle_deg=angle_deg,
                     wavelength_nm=light.wavelength_nm,
                     colour=light.colour,
                 )
             )
     state.fields = converted
+    if finite:
+        source_after = (state.source_z, state.source_gap_locked)
+        moved = source_after != source_before[:2]
+        state.set_aside_source = SetAsideSource(*source_before, *source_after) if moved else None
+    else:
+        put_source_back(state)
     if finite and state.colour_rule == ColourRule.OFFSET:
         state.colour_rule = ColourRule.WAVELENGTH  # object points have no offset
+
+
+def put_source_back(state: OpticalState) -> None:
+    """Undo the source plane's move to object points (``OpticalState.set_aside_source``), on
+    switching back to beams, unless it has been moved again since.
+
+    A locked gap comes back as that gap in front of the first lens, wherever the lens is now.
+    A beam that pivots (``BeamField.pivot_z_mm``) is aimed at its pivot again from there.
+    """
+    before, state.set_aside_source = state.set_aside_source, None
+    if before is None or (state.source_z, state.source_gap_locked) != (
+        before.moved_z,
+        before.moved_locked,
+    ):
+        return
+    source_z = before.z
+    if before.locked and state.elements:
+        source_z = max(state.first_lens_z() - before.gap_mm, AXIS_START_Z)
+    if state.elements and source_z > state.elements[0].z:
+        return  # something stands in front of where it was
+    state.source_z, state.source_gap_locked = source_z, before.locked
+    state.fields = [
+        pivoted(state, light) if isinstance(light, BeamField) else light for light in state.fields
+    ]
 
 
 def place_object_in_front(state: OpticalState) -> None:
@@ -571,14 +673,14 @@ def has_angled_beams(state: OpticalState) -> bool:
 def source_plane_is_placeless(state: OpticalState) -> bool:
     """True if where the source plane stands means nothing optically (#300).
 
-    That is so only for collimated beams that all come in at one angle with no scan mirror:
+    That is so only for collimated beams that all come in at one angle:
     such a beam is the same at every z, so "the beam is defined at the first lens" is as good
     as anywhere, and a lock may tie the plane to a lens not yet placed. Everything else has a
-    place of its own: a scan mirror, the pivot of beams at several angles, an object plane, a
+    place of its own: the pivot of beams at several angles, an object plane, a
     beam with vergence (its point is a set distance from the plane) or with a pivot z. A new
     kind of source is placed by default, and has to say it is placeless to be anything else.
     """
-    if state.has_finite_object or state.scan_mirror.enabled or not has_one_beam_angle(state):
+    if state.has_finite_object or not has_one_beam_angle(state):
         return False
     return all(
         light.vergence_dioptres == 0.0 and light.pivot_z_mm is None

@@ -1,10 +1,12 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
+`c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
+`c.zmx_virtual_stop`
 `c.zmx_plate_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
@@ -12,7 +14,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_scanner` `test_zmx_out_of_order`
-`test_plate_tilt_files`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_plate_tilt_files`, `test_zmx_insert`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -22,9 +24,16 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   and New from Example are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
+- `c.zmx_insert` (#479): File > Insert custom optics, `Bench.insert_from_file`, MCP `insert_from_file`.
+  `part_from_file` runs the ordinary `load_zmx` and returns its elements as a `UserPart` (not
+  saved), named after the file; fields, SP and IP are dropped, scanning mirrors refused. An
+  Optiland JSON file goes through `c.optiland_json` (Optiland writes it as a ZMX first), which
+  refuses what that writer loses or cannot name.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 35, user parts 13).
   Reads only the current version (`_check_version`; older: "save it with RayCrafter 0.0.15
-  first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`. A
+  first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`; one in
+  `LEGACY_DESIGN_KEYS` (the removed `scan_mirror`, #482; also `scan_mirror_enabled` in a guide's `light_before`) is read and
+  dropped, with a `Project.notes` line if the mirror was on. A
   refused file written by another RayCrafter gets "update RayCrafter" added to the message.
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; `ProjectFileError`.
@@ -39,15 +48,19 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` and
   `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
   format 35, #27, so older files load with null). A `fold_mirror` element has `radius_mm` (null = flat; a
-  curved mirror, #373), `conic` and `offset_mm` (a face off centre, #369), in `ADDED_FOLD_MIRROR_KEYS`
-  (older files: flat and centred), and `scan`
-  (null, or `MIRROR_SCAN_KEYS`, #375). Fields have `scan_angles_deg` (a list, one per scanning mirror in
-  path order; `ADDED_FIELD_KEYS`), the design `scan_pattern` (`ADDED_DESIGN_KEYS`); `instruments` (#377, `ADDED_DESIGN_KEYS`: []; a list of
-  {assembly, kind, inputs}, `c.instruments.instruments_from_file` checks them (with `_checked_recipe`, as for a user part's recipe); an input marked `InputSpec.may_be_absent` (added later, e.g. the Newtonian's `coma_corrector`, #411) may be missing and takes `value_when_absent` (its default, or `when_absent`: the OAP relay's `layout` opens "on_axes" in old files and parts, #367), any other missing one is refused; the elements are kept, not rebuilt); `_read_scanners`
-  refuses fields that are not the scan (`scanners.make_scan_fields`). ZMX: `c.zmx_scanner` (#387). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
+  curved mirror, #373), `conic` and `offset_mm` (a face off centre, #369) and `outline_mm` (null, or a list of [u, v]: a polygon face, #451),
+  in `ADDED_FOLD_MIRROR_KEYS` (older files: flat, centred, no outline), `oap_part` (null, or {vendor, part_number} of a catalogue off-axis parabola, #481: a part not in the catalogue is refused; kept in user parts too) and `scan`
+  (null, or `MIRROR_SCAN_KEYS`, #375; `part` {maker, part_number, mirror_index} is in `ADDED_MIRROR_SCAN_KEYS` (#451): older files have null = a plain scanner; a part not in the catalogue is refused). Fields have `scan_angles_deg` (a list, one per scanning mirror in
+  path order; `ADDED_FIELD_KEYS`), the design `scan_pattern` and `fast_scanner` (`ADDED_DESIGN_KEYS`; the fast scanner's element index or null = automatic); `instruments` (#377, `ADDED_DESIGN_KEYS`: []; a list of
+  {assembly, kind, inputs}, `c.instruments.instruments_from_file` checks them (with `_checked_recipe`, as for a user part's recipe); an input marked `InputSpec.may_be_absent` (added later, e.g. the Newtonian's `coma_corrector`, #411) may be missing and takes its default, any other missing one is refused; an entry of a kind in `instruments.RETIRED_KINDS` (#453) is skipped with a note (`retired_note`): its assembly stays a plain one; the elements are kept, not rebuilt); `_read_scanners`
+  switches a pre-#487 file's object points, phantom, light guide or extra wavelengths in front of
+  a scanner to beams of the first wavelength (with a note; `tests/data/before_487`), then refuses
+  fields that are not the scan (`scanners.make_scan_fields`). ZMX: `c.zmx_scanner` (#387). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
   `flipped`, #299; an `objective` element (#355): `front_z_mm` and an `objective` dict of the datasheet values, `field_limit` typed `FrontAperture` or `FieldFalloff`; no format bump, not in the added-keys tables) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
-  lens and `c.zmx_left_out` says so).
+  lens and `c.zmx_left_out` says so), and `cube_section` (#450: a cage cube's section,
+  `CUBE_SECTION_KEYS`, checked against its packaged part by `cage_cubes.section_problem`; no format
+  bump). ZMX export leaves sections out (`cage_cubes.without_sections`); STEP leaves cube bodies out.
 - `c.project_elements` (split from `project_file`, #389): the element types' file keys (`*_KEYS`,
   `ADDED_*_KEYS`, `ABERRATION_KEYS`, `OBJECTIVE_*`, `FOLD_MIRROR_KEYS`, `MIRROR_SCAN_KEYS`, ...) and
   `element_to_dict`/`element_from_dict` (+ `_lens_from_dict`, `_surface_from_dict`, ...; `c.user_parts`
@@ -55,7 +68,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `field_from_dict`, the light guide (`light_guide_to_dict`, `read_light_guide`, `_read_light_before`,
   `LIGHT_*_KEYS`). `c.project_values`: `ProjectFileError` and the value checks (`check_keys`,
   `read_number`, `read_text`, ...). `project_file` keeps the header, `DESIGN_KEYS`, save/load, the
-  design, detector, scan mirror, scanners, stop/lock/assembly checks and the imported source, and
+  design, detector, scanners, stop/lock/assembly checks and the imported source, and
   re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses.
   OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
@@ -64,7 +77,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_catalogue` (split from `zmx_import`, #380): glasses (`material_name`: air, own
   material, model glass, or a catalogue glass via `read_catalogues`/`catalogue_glass_name`, #213,
   #358) and catalogue lens matching (`match_catalogue`: curvature key, then prescription and
-  apertures, either orientation; tolerances `RADIUS_TOLERANCE` etc.).
+  apertures, either orientation; a rectangular lens by its rectangle instead of its apertures,
+  turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.).
 - `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
   `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
@@ -118,8 +132,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   gives it the OAP). Size from CLAP + OBDC at P, else from the rays. A stop on it with aiming
   not real: beams pivot at Zemax's paraxial pupil, the mirror surface's own plane
   (`zmx_curved_mirror.pivot_at_zemax_pupil`, note); Thorlabs MPD129/MPD269 then give Zemax's
-  1-degree spots. Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
-  vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it
+  1-degree spots. With RAIM real (a vendor-style stop on the mirror, no disc), Zemax aims at the
+  parent's vertex, off the mirror (#463, Zemax-checked): not copied; beams pivot on the mirror, with
+  a note (`zmx_import_fields.aiming_notes`). Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
+  vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path (a collimating OAP behind an odd
+  number of mirrors with the parent's axes turned 180 deg about x, CURV > 0: #367, log); a stop on it
   (`WrittenStop`, `zmx_fold_export._written_stop`) is a flat STOP surface at P in front (DIAM fixed:
   the disc the flds fill, `c.off_axis_parabola.stop_radius_mm`, else the mirror's), read back onto the
   mirror (`kept_lines`, keeping the disc's DIAM in `ZmxOffAxisMirror.stop_disc_radius_mm`; a backward
@@ -211,7 +228,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_scanner` (#387): scanning mirrors part way along the path both ways. Export
   (`write_scanners`, after `zmx_fold_export.insert_folds`): the fold's breaks keep the mirror at rest;
   inside them `[pivot break, DISZ p]`, the scanner's break (tilt `galvo_tilt_deg` = sign(fold tilt) x
-  angle/2 about the fold's own axis, DISZ -p, COMM `SCANNER_MARKER`), MIRROR, `[pivot break, DISZ p]`,
+  angle/2 about the fold's own axis, DISZ -p, COMM `SCANNER_MARKER` + the mirror's name, "(fast axis)" after the design's fast scanner; import reads only the marker and makes its own automatic choice, no override), MIRROR, `[pivot break, DISZ p]`,
   return break (-g, DISZ -p); p = +depth before an even number of mirrors, -depth after an odd one.
   `MNUM` = `scanners.scan_points` (active: nearest rest), `PRAM` rows for both breaks. Import:
   `zmx_unfold._fold` calls `read_scanner` (marked, or with pivot breaks, or a turned mirror anywhere but
@@ -252,7 +269,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
   model glass followed by glass is a lens layer; behind a paraxial surface and surface 0 always): behind a
   lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
-  `MediumFace` -> an aperture holding it; an object's -> `source_medium`. So an image in a model
+  `MediumFace` -> an aperture holding it; an object's -> `source_medium`, at infinity too (#489:
+  beam angles are in the source medium, as Zemax's are in object space; `_medium_at_infinity`:
+  air + note if the glass is no medium or unreadable, or the medium ends before the first
+  element, whose flat faces in front are left out). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
   Glass that cannot be a medium up to the image (catalogue glass, or a curved front) still gets
   a flat face at the image (#178; gap 0, an edit that moves that lens restores
@@ -290,18 +310,23 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files and, for lenses with none,
   the catalogue `find_glass` finds each glass in,
   `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_gaussian_apodization` (`GFAC 1 1`)
-  where `writes_gaussian_apodization` (Gaussian profile, and the file's pupil is the beam's
-  edge: not under a scan mirror, not object points), then `set_afocal_image_space` if the output is
+  where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
-  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
+  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). Beams that all pivot at one
+  `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
+  written even at gap 0 (or on an aperture in front of the source plane), and after the folds and
+  spiders (before `write_scanners`) a virtual STOP goes in as surface 1 at the pivot, DISZ = z of
+  that written surface - pivot (negative behind it), flat, no
+  aperture (`virtual_stop_pivot_z`, `put_stop_at_pivot`): Zemax's paraxial pupil is the pivot
+  (nothing in front). `file_pivot_z_mm` returns it. Read back by `c.zmx_virtual_stop`. The system written has no
   fold mirrors (`without_fold_mirrors`); their folds are inserted last (below). Writes to a scratch file
   first, so a refusal leaves no file.
 - `c.zmx_fold_export`: `insert_folds` puts each fold mirror (COORDBRK, MIRROR, COORDBRK) into
   the text from its path z and the path z of the text's surfaces (so it works with and without
   the stop surface at the source plane; ties in z follow the bench's order). The inverse of
   `c.zmx_unfold`: signs reversed after an odd number of mirrors, tilt from `turn_deg` for the
-  file's axes there; turn 0/90/180/270 only, and no offset face (`check_foldable`, `ValueError`). A curved mirror
+  file's axes there; turn 0/90/180/270 only, and no offset face or POLYGON outline (#451: Zemax takes a polygon only as a `.uda` user aperture file, which is not written; `check_foldable`, `ValueError`); ELLIPSE_FREE is `ELAP` of its width and length. A curved mirror
   (#380) stays in the system OL writes (`without_fold_mirrors` drops flat ones only), which
   writes it STANDARD (CURV = -1/radius_mm, CONI, air); `_as_curved_mirror` adds the MIRROR glass
   and its label, and counts it as a mirror passed (turned back itself after an odd number, then
@@ -325,7 +350,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`ZmxObscuration`); a flat surface in air passes it to `AirAperture.obscuration`, and
   `obstructions_from_air` (before `apertures_from_air`) makes a `PlacedObstruction` (a spider:
   vanes at the file's turn, 0 unless turned, no body), joins a spider to a body at the same z and centre, and notes
-  each after joining; kept also in front of the SP (beams are traced back through it; not with a
+  each after joining (in a medium both are medium faces: `zmx_import_apertures.elements_for_media`
+  joins them the same way, `takes_vanes` / `with_vanes`, #436); kept also in front of the SP (beams are traced back through it; not with a
   finite object). `OBSC` with r_min > 0 (a ring) is left out with a note. On a lens's outer face,
   a paraxial lens or a centred curved mirror (#396, `zmx_import._take_face_obscuration` ->
   `SurfaceGrouping.face_obscurations`) it becomes an obstruction at the surface's vertex, in
@@ -341,7 +367,16 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   format bump (a new element type).
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208); beams pivoting
-  (`pivot_z_mm`) off `zmx_export.file_pivot_z_mm` are (#406), offsets only beyond their pivot's.
+  (`pivot_z_mm`) off `zmx_export.file_pivot_z_mm` are (#406: only beams pivoting in two places,
+  or with a vergence, since #433), offsets only beyond their pivot's.
+- `c.zmx_virtual_stop` (#433): `take_out_virtual_stop` (text pass at the start of `load_zmx`: a flat
+  plain STOP as surface 1 (Zemax's resave lines allowed, `_PLAIN_LINES`; no fixed aperture), object
+  at infinity, negative DISZ -> DISZ 0 and the thickness, so the
+  unfolder and the lens grouping see a stop in front of the first lens; the file is then read from the
+  text), `pivot_at_virtual_stop` (after the bench is made, not with a galvo or filled stop: each beam's
+  `pivot_z_mm` = source z - thickness, offset by `fields.pivoted`, a note; else
+  `virtual_stop_not_used`'s note). A positive DISZ is an
+  ordinary stop in front: the source plane goes on it (same rays, no `pivot_z_mm`).
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
@@ -383,7 +418,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   is checked by the round trip and an independent trace only.
 - Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,
   `zmx_import.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
-  CLAP/FLAP/SQAP) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
+  CLAP/FLAP/SQAP; a curved mirror's too, #272, Zemax-checked) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
   catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).

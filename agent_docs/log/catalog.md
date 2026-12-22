@@ -129,3 +129,34 @@ is shared, so a key is only proposed). Names stay neutral (trademarks). Generic 
 W: Rob cleared publication (2026-12-15). lens-vault first gave apertures wider than their
 spheres (two designs refused) and ones that clipped most of the stated field; it now searches
 field and eye relief for 95 % passing. Rejected: cutting apertures here.
+
+### 261220 The vendors' cylindrical lenses are offered (#365)
+D: Thorlabs (713) and Edmund (555) cylinders, read as plain cylinders with their power in y
+(`TOROIDAL`, radius of rotation 0, as the ZMX import reads them); a rectangle from `SQAP` (the one
+inside all faces). Category `CYLINDRICAL_LENSES`, Thorlabs' 12 cylindrical achromats included.
+Thorlabs 3166 -> 3879, Edmund 5719 -> 6274; no other lens changed.
+W: Rob's plan (2026-12-20). Every file is a plain cylinder; each passes the vendor EFL check in its
+power section. ACY under Cylindrical lenses so that none is taken for a round achromat.
+
+### 261220 Custom mirrors from f and diameter (#368)
+D: `c.mirror_design`: sphere, paraboloid or other conic from f and diameter (no OAP: catalogue
+parts only, 261221), saved as a one-mirror user part labelled with its name (no vendor). GUI in the Custom
+button's drawer (gui log 261220). W: the mirror tool sets radius, not focal length; a designed,
+saved mirror is placed like a lens part (Rob, 261220).
+
+### 261221 Off-axis parabolas are catalogue parts, listed with the lenses (#481)
+D: Thorlabs' 14 MPD (-P01) and Edmund's 17 90° OAPs are `CatalogEntry`s with `off_axis` set, in
+the category "Off-axis parabolas" of the one catalogue, so the drawer, search, vendor filter and
+`search_lenses` work unchanged; placing one makes the mirror `off_axis_settings` gives, tagged
+`PlacedMirror.oap_part`. 90° only; coating a name (mirrors reflect perfectly); no thickness.
+Edmund's stated size is the parent focal length (RFL twice it; the files' curvature and decentre
+agree); its "AL" is protected aluminium. EO 36591 (no ZMX) entered by hand. Built by
+`scripts/make_oap_catalogue.py`, with its own reader (`zmx_import` refuses EO 36599).
+W: Rob's choices (261221): a part field, the lens drawer, `search_lenses` + `add_mirror(part_number=)`.
+
+### 261221 Off-axis parabolas only from real parts (#481)
+D: no hand-made OAP: the Mirror tool, the Custom mirror form and `add_mirror`/`set_mirror`/
+`make_mirror_part` offer no off-axis angle or RFL; `set_mirror` refuses to reshape an OAP (only
+turn, `collimates`, name, place). Old files and ZMX files with one still open.
+W: Rob (261221): real systems are built from real parts; the hand-made OAP was a stop-gap.
+Rejected: dropping the part tag on edit.

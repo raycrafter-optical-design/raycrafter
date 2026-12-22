@@ -55,7 +55,7 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     window.save_as_user_part(0)
     assert [part.name for part in window.model.user_parts()] == ["Pair"]
 
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()  # starts placing the part
+    window.tool_palette.tool_actions[Tool.ADD_ASSEMBLY].trigger()  # starts placing the part
     placement = window.side_view.placement
     assert placement is not None and placement.name == "Pair" and len(placement.ghosts) == 2
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
@@ -67,10 +67,11 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     window.close()
 
 
-def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
+def test_user_parts_are_renamed_and_deleted_from_the_custom_drawer(
     application, monkeypatch, tmp_path
 ):
-    """Issue #62: Rename and Delete beside the part drop-down; Delete asks first."""
+    """Issue #62, #368: Rename and the red cross under the drawer's list; the cross asks first.
+    Saved assemblies have a tool of their own, Custom > Add saved assembly."""
     window = MainWindow(act508_model())
     window.model.parts_folder = tmp_path
     window.model.add_lens("LA1509-A")
@@ -78,34 +79,45 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
     window.model.save_user_part(0, "first")
     window.model.save_user_part(0, "second")
     window.show()
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
-    bar = window.context_bar
-    assert bar.chosen_user_part() == "first"
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
+    panel = window.custom_parts_panel
+    assert [row.text(0) for row in panel.rows()] == ["No custom lenses yet"]
+    window.tool_palette.tool_actions[Tool.ADD_ASSEMBLY].trigger()
+    assert not window.custom_drawer.isHidden()
+    assert panel.title_label.text() == "Saved assemblies" and panel.shown_form() is None
+    assert not panel.form_scroll.isVisible()
+    rows = [row.text(0) for row in panel.rows()]
+    assert [row.split("  (")[0] for row in rows] == ["first", "second"]
+    assert panel.chosen_part() == "first"
 
     monkeypatch.setattr(
-        "raycrafter.gui.tool_actions.QInputDialog.getText", lambda *_args, **_kw: ("third", True)
+        "raycrafter.gui.custom_part_actions.QInputDialog.getText",
+        lambda *_args, **_kw: ("third", True),
     )
-    bar.rename_part_button.click()
-    assert bar.chosen_user_part() == "third"
+    panel.rename_button.click()
+    assert panel.chosen_part() == "third"
     assert window.side_view.placement.name == "third"  # the ghost is of the renamed part
-    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+    assert window.tool_palette.current_tool() == Tool.ADD_ASSEMBLY
 
     answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
     monkeypatch.setattr(
-        "raycrafter.gui.tool_actions.QMessageBox.question", lambda *_args: answers.pop(0)
+        "raycrafter.gui.custom_part_actions.QMessageBox.question", lambda *_args: answers.pop(0)
     )
-    bar.delete_part_button.click()  # answered No
+    panel.delete_button.click()  # answered No
     assert len(window.model.user_parts()) == 2
-    bar.delete_part_button.click()
+    panel.delete_button.click()
     assert [part.name for part in window.model.user_parts()] == ["second"]
     assert window.side_view.placement.name == "second"
 
     answers.append(QMessageBox.StandardButton.Yes)
-    bar.delete_part_button.click()
+    panel.delete_button.click()
     assert window.model.user_parts() == [] and window.side_view.placement is None
-    assert not bar.rename_part_button.isEnabled() and not bar.delete_part_button.isEnabled()
-    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+    assert not panel.rename_button.isEnabled() and not panel.delete_button.isEnabled()
+    assert window.tool_palette.current_tool() == Tool.ADD_ASSEMBLY
     assert len(window.model.state.elements) == 2
+
+    window.tools.escape()
+    assert window.custom_drawer.isHidden()
     window.close()
 
 
@@ -118,7 +130,7 @@ def test_replacing_a_lens_from_the_lens_menu(application, monkeypatch):
     browser = window.lens_browser
     browser.search_box.setText("LA1")  # the user's own filters, put back afterwards
     element_menu_action(window, 0, "Replace with same f…").trigger()
-    assert browser.replacing and window.bottom_right.currentWidget() is browser
+    assert browser.replacing and not window.catalogue_drawer.isHidden()
     shown = {item.text(0): item for item in browser._lens_items()}
     focal_lengths = [float(item.text(1)) for item in shown.values()]
     assert focal_lengths and all(180.0 <= f <= 220.0 for f in focal_lengths)
@@ -174,7 +186,7 @@ def test_a_single_lens_is_saved_as_a_user_part_from_its_menu(application, monkey
     (part,) = window.model.user_parts()
     assert part.name == "My lens" and len(part.elements) == 1
 
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
     assert len(window.model.state.elements) == 2
     assert all(element.assembly_id is None for element in window.model.state.elements)

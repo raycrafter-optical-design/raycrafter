@@ -8,8 +8,17 @@ from ``raycrafter.core.project_file`` (#389).
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
-from raycrafter.core import cylinders, fold_mirrors, obstructions, plate_tilt, scanners, windows
+from raycrafter.core import (
+    cage_cubes,
+    cylinders,
+    fold_mirrors,
+    obstructions,
+    plate_tilt,
+    scanners,
+    windows,
+)
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.objective import AplanaticObjective
@@ -33,12 +42,17 @@ from raycrafter.core.project_values import (
 from raycrafter.core.state import (
     AnyElement,
     LensAberrations,
+    MirrorScan,
+    OapPart,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
+    ScannerPart,
 )
-from raycrafter.lenscatalog import whitebox
+from raycrafter.lenscatalog import off_axis_parabolas, whitebox
+from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 # An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
@@ -105,6 +119,18 @@ OBSTRUCTION_KEYS = [
     "vane_width_mm",
     "vane_angle_deg",
 ]
+# A cage cube's section (#450): which stretch of which of the part's channels it is.
+CUBE_SECTION_KEYS = [
+    "type",
+    "front_z_mm",
+    "part_number",
+    "entry_face",
+    "roll",
+    "holder",
+    "turned",
+    "from_mm",
+    "to_mm",
+]
 WINDOW_KEYS = [
     "type",
     "front_z_mm",
@@ -135,9 +161,15 @@ FOLD_MIRROR_KEYS = [
     "offset_mm",
     "off_axis_deg",
     "collimates",
+    "outline_mm",
+    "oap_part",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
-MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm"]
+MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm", "part"]
+# A scan's keys added without a new format version (#451, as ``ADDED_DESIGN_KEYS``): key -> its
+# value in a file that lacks it. A null part is a plain scanning mirror (``MirrorScan.part``).
+ADDED_MIRROR_SCAN_KEYS: dict[str, object] = {"part": None}
+SCANNER_PART_KEYS = ["maker", "part_number", "mirror_index"]
 # Mirror keys added without a new format version (#373, a curved mirror: as
 # ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a flat mirror. Never change a
 # value here. A curved mirror is still of type "fold_mirror", with ``radius_mm`` set (+ concave,
@@ -149,7 +181,10 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "offset_mm": 0.0,  # a face off centre (#369)
     "off_axis_deg": 0.0,  # an off-axis parabola (#376)
     "collimates": False,  # (#376)
+    "outline_mm": None,  # the corners of a polygon face: null, or a list of [u, v] (#451)
+    "oap_part": None,  # the catalogue off-axis parabola: null, or {vendor, part_number} (#481)
 }
+OAP_PART_KEYS = ["vendor", "part_number"]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
 # which hands it on only to a design that has none (``placement.insert_elements``, #308)
 ROLE_KEYS = ["is_stop", "is_back_aperture"]
@@ -172,7 +207,7 @@ ADDED_SURFACE_KEYS: dict[str, object] = {"cylinder": False}
 
 
 def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
-    """One lens, aperture, obstruction or mirror as a dictionary ready for JSON.
+    """One lens, aperture, obstruction, mirror or cage cube section as a dictionary ready for JSON.
 
     With ``on_bench`` False, for an element of a user part, the keys that join it to its
     neighbours (its assembly and lock) are left out; its role (``ROLE_KEYS``) is kept.
@@ -182,6 +217,18 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "type": "aperture",
             "front_z_mm": element.z,
             "diameter_mm": element.diameter_mm,  # null while open
+        }
+    elif isinstance(element, PlacedCubeSection):
+        data = {
+            "type": "cube_section",
+            "front_z_mm": element.z,
+            "part_number": element.part_number,
+            "entry_face": element.entry_face,
+            "roll": element.roll,
+            "holder": element.holder,
+            "turned": element.turned,
+            "from_mm": element.from_mm,
+            "to_mm": element.to_mm,
         }
     elif isinstance(element, PlacedObstruction):
         data = {
@@ -212,10 +259,14 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "offset_mm": element.offset_mm,
             "off_axis_deg": element.off_axis_deg,
             "collimates": element.collimates,
-            "scan": (
+            "outline_mm": (
+                None if element.outline_mm is None else [list(pair) for pair in element.outline_mm]
+            ),
+            "scan": None if element.scan is None else _scan_to_dict(element.scan),
+            "oap_part": (
                 None
-                if element.scan is None
-                else {key: getattr(element.scan, key) for key in MIRROR_SCAN_KEYS}
+                if element.oap_part is None
+                else {key: getattr(element.oap_part, key) for key in OAP_PART_KEYS}
             ),
         }
     elif element.objective is not None:
@@ -320,6 +371,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "aberrated_paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS + ["aberrations"],
         "aperture": APERTURE_KEYS,
         "obstruction": OBSTRUCTION_KEYS,
+        "cube_section": CUBE_SECTION_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
         "black_box": BLACK_BOX_KEYS,
@@ -341,6 +393,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _aperture_from_dict(data, where)
     elif element_type == "obstruction":
         element = _obstruction_from_dict(data, where)
+    elif element_type == "cube_section":
+        element = _cube_section_from_dict(data, where)
     elif element_type == "fold_mirror":
         element = _fold_mirror_from_dict(data, where)
     elif element_type == "window":
@@ -362,6 +416,47 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     element.is_stop = read_boolean(data["is_stop"], f"{where} is_stop")
     element.is_back_aperture = read_boolean(data["is_back_aperture"], f"{where} is_back_aperture")
     return element
+
+
+def _scan_to_dict(scan: MirrorScan) -> dict:
+    """A scanning mirror's ``scan`` as a dictionary ready for JSON."""
+    data = {key: getattr(scan, key) for key in MIRROR_SCAN_KEYS if key != "part"}
+    data["part"] = (
+        None if scan.part is None else {key: getattr(scan.part, key) for key in SCANNER_PART_KEYS}
+    )
+    return data
+
+
+def _scan_from_dict(scan_data: object, where: str) -> MirrorScan:
+    """The ``MirrorScan`` of a file's ``scan`` object; ValueError or ProjectFileError says
+    what is wrong with it."""
+    if not isinstance(scan_data, dict):
+        raise ValueError("its scan is not a JSON object")
+    scan_data = {**ADDED_MIRROR_SCAN_KEYS, **scan_data}
+    check_keys(scan_data, MIRROR_SCAN_KEYS, f"{where} scan")
+    numbers = ("max_angle_deg", "angle_count", "pivot_depth_mm")
+    part = None
+    if scan_data["part"] is not None:
+        part_data = scan_data["part"]
+        if not isinstance(part_data, dict):
+            raise ValueError("its scan part is not a JSON object")
+        check_keys(part_data, SCANNER_PART_KEYS, f"{where} scan part")
+        part = ScannerPart(
+            read_text(part_data["maker"], f"{where} scan part maker"),
+            read_text(part_data["part_number"], f"{where} scan part part_number"),
+            int(read_number(part_data["mirror_index"], f"{where} scan part mirror_index")),
+        )
+        try:
+            entry = scanner_catalogue.find_scanner(part.part_number)
+        except KeyError as error:
+            raise ValueError(f"the scanner {part.part_number!r} is not in the catalogue") from error
+        if not 0 <= part.mirror_index < len(entry.mirrors):
+            raise ValueError(f"the {part.part_number} has no mirror {part.mirror_index}")
+    scan = scanners.make_scan(
+        {key: read_number(scan_data[key], f"{where} scan {key}") for key in numbers},
+        replace(scanners.DEFAULT_SCAN, part=part),
+    )
+    return scan
 
 
 def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
@@ -388,6 +483,26 @@ def _obstruction_from_dict(data: dict, where: str) -> PlacedObstruction:
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _cube_section_from_dict(data: dict, where: str) -> PlacedCubeSection:
+    """A cage cube's section, checked against its packaged part: a file may only name a part
+    and channel this RayCrafter has. Whether the section is the one its cube's inputs build is
+    checked with the cube (``instruments.instruments_from_file``)."""
+    section = PlacedCubeSection(
+        z=read_number(data["front_z_mm"], f"{where} front_z_mm"),
+        part_number=read_text(data["part_number"], f"{where} part_number"),
+        entry_face=read_text(data["entry_face"], f"{where} entry_face"),
+        roll=read_integer(data["roll"], f"{where} roll"),
+        holder=read_text(data["holder"], f"{where} holder"),
+        turned=read_boolean(data["turned"], f"{where} turned"),
+        from_mm=read_number(data["from_mm"], f"{where} from_mm"),
+        to_mm=read_number(data["to_mm"], f"{where} to_mm"),
+    )
+    problem = cage_cubes.section_problem(section)
+    if problem:
+        raise ProjectFileError(f"{where}: {problem}.")
+    return section
 
 
 def _window_from_dict(data: dict, where: str) -> PlacedLens:
@@ -467,28 +582,53 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     radius = data["radius_mm"]
     radius_mm = None if radius is None else read_number(radius, f"{where} radius_mm")
     scan_data = data["scan"]
+    outline_data = data["outline_mm"]
     try:
-        scan = None
-        if scan_data is not None:
-            if not isinstance(scan_data, dict):
-                raise ValueError("its scan is not a JSON object")
-            check_keys(scan_data, MIRROR_SCAN_KEYS, f"{where} scan")
-            scan = scanners.make_scan(
-                {
-                    key: read_number(scan_data[key], f"{where} scan {key}")
-                    for key in MIRROR_SCAN_KEYS
-                }
-            )
+        outline = None
+        if outline_data is not None:
+            if not isinstance(outline_data, list) or not all(
+                isinstance(pair, list) and len(pair) == 2 for pair in outline_data
+            ):
+                raise ValueError("its outline_mm is not a list of [u, v] pairs")
+            outline = [
+                [read_number(value, f"{where} outline_mm") for value in pair]
+                for pair in outline_data
+            ]
+        scan = None if scan_data is None else _scan_from_dict(scan_data, where)
+        oap_part = _oap_part_from_dict(data["oap_part"], where)
         return fold_mirrors.make_mirror(
             read_number(data["front_z_mm"], f"{where} front_z_mm"),
             shape=read_text(data["shape"], f"{where} shape"),
             radius_mm=radius_mm,
             scan=scan,
             collimates=collimates,
+            outline_mm=outline,
+            oap_part=oap_part,
             **numbers,
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _oap_part_from_dict(part_data: object, where: str) -> OapPart | None:
+    """The ``OapPart`` of a mirror's ``oap_part`` (null: a mirror made by hand); ValueError
+    says what is wrong, e.g. a part this RayCrafter's catalogue lacks."""
+    if part_data is None:
+        return None
+    if not isinstance(part_data, dict):
+        raise ValueError("its oap_part is not a JSON object")
+    check_keys(part_data, OAP_PART_KEYS, f"{where} oap_part")
+    part = OapPart(
+        read_text(part_data["vendor"], f"{where} oap_part vendor"),
+        read_text(part_data["part_number"], f"{where} oap_part part_number"),
+    )
+    try:
+        off_axis_parabolas.find(part.part_number, part.vendor)
+    except KeyError as error:
+        raise ValueError(
+            f"the off-axis parabola {part.vendor} {part.part_number} is not in the catalogue"
+        ) from error
+    return part
 
 
 def _lens_from_dict(data: dict, where: str) -> PlacedLens:

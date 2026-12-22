@@ -24,6 +24,7 @@ from PyQt6.QtGui import (
     QPolygonF,
 )
 from PyQt6.QtWidgets import QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
+from pyqtgraph.graphicsItems.ScatterPlotItem import drawSymbol
 
 from raycrafter import palette
 
@@ -42,11 +43,17 @@ MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons
 STYLE_SHEET = """
 QWidget { font-size: 13px; }
 QMainWindow, QDialog { background: $window; }
+QToolButton#focusButton { border: none; padding: 0px 15px 0px 2px; background: transparent; }
+QToolButton#focusButton::menu-button { width: 14px; border: none; }
+QToolButton#focusButton::menu-arrow { image: url($spin_down); width: 10px; height: 7px; }
+QToolButton#focusButton:hover, QToolButton#focusButton:focus { background: $panel; }
 QToolButton#lockFocusButton { background: transparent; border: none; border-radius: 4px;
     padding: 0px; }
 QToolButton#lockFocusButton:hover { background: $paper; }
 QToolButton#lockFocusButton:checked { background: $tool_chosen; }
-QStatusBar { background: $window; color: $text; border-top: 1px solid $border_soft; }
+QStatusBar { background: $paper; color: $text; border-top: 1px solid $border_soft; }
+QWidget#footerRow { background: $paper; border-top: 1px solid $border_soft; }
+QStatusBar#footer { border: none; }
 QMenu { background: $paper; color: $text; border: 1px solid $border; border-radius: 6px;
         padding: 4px; }
 QMenu::item { padding: 4px 22px; border-radius: 4px; }
@@ -76,6 +83,11 @@ QFrame#controls QLabel { border: none; background: transparent; }
 /* The aberrations panel beside the side view (#323): framed as the side view's plot is. */
 QFrame#aberrationPanel { background: $paper; border: 1px solid $border; border-radius: 6px; }
 QFrame#aberrationPanel QScrollArea, QWidget#aberrationContent { background: transparent; }
+QCheckBox::indicator { width: 14px; height: 14px; image: url($box); }
+QCheckBox::indicator:checked { image: url($tick); }
+QCheckBox::indicator:disabled { image: url($box_dim); }
+QCheckBox::indicator:checked:disabled { image: url($tick_dim); }
+QCheckBox::indicator:hover:enabled, QCheckBox::indicator:focus { background: $accent_tint; }
 QCheckBox#aberrationTitle { font-weight: 600; color: $text; }
 QToolButton#closeButton { border: none; border-radius: 4px; padding: 2px; }
 QToolButton#closeButton:hover { background: $accent_tint; }
@@ -87,6 +99,9 @@ QWidget#figureChoices QCheckBox:hover:enabled, QWidget#figureChoices QCheckBox:f
 QPushButton#writeSvg:enabled { color: $paper; background: $accent_dark; border-color: $accent_dark;
     font-weight: bold; }
 QPushButton#writeSvg:enabled:hover { background: $accent; }
+/* The field's colour: its square in the middle, with no room given to a menu arrow. */
+QPushButton#colourButton { padding: 0px; }
+QPushButton#colourButton::menu-indicator { image: none; width: 0px; }
 QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }
@@ -100,8 +115,12 @@ QPushButton#modeButton[position="first"] { border-left-width: 1px;
 QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
     border-bottom-right-radius: 6px; }
 QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
-QPushButton#modeButton:checked { background: $accent_dark; color: $paper; }
+QPushButton#modeButton:checked { background: $text; color: $paper; }
 QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
+/* Bench | 3D (gui.docked_views): the same shape in dark blue, so the eye tells them apart. */
+QPushButton#modeButton[docked="true"], QPushButton#modeButton[docked="true"]:hover {
+    color: $view_button_ink; }
+QPushButton#modeButton[docked="true"]:checked { background: $view_button_ink; color: $paper; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
 QPushButton#switchToLessonButton { background: $accent; color: $paper;
@@ -125,6 +144,14 @@ QLineEdit:focus { border: 1px solid $accent; }
 QTreeView { background: $paper; border: 1px solid $border; border-radius: 4px; outline: 0; }
 QTreeView::item { padding: 2px 0px; }
 QTreeView#lensTree::item { padding: 4px 3px; border-bottom: 1px solid $table_rule; }
+/* A styled scroll bar takes its own room; macOS's own lies over the numbers at the right. */
+QTreeView#lensTree QScrollBar:vertical { width: 10px; background: $paper; border: none; }
+QTreeView#lensTree QScrollBar::handle:vertical { background: $border; border-radius: 3px;
+    min-height: 24px; margin: 1px 2px; }
+QTreeView#lensTree QScrollBar::add-line:vertical, QTreeView#lensTree QScrollBar::sub-line:vertical {
+    height: 0px; }
+QTreeView#lensTree QScrollBar::add-page:vertical, QTreeView#lensTree QScrollBar::sub-page:vertical {
+    background: none; }
 QLabel#panelValue { color: $accent_dark; font-weight: bold; }
 QTreeView#benchTree::item { padding: 5px 7px; }
 QTreeView#benchTree::item:selected, QTreeView#lensTree::item:selected {
@@ -139,12 +166,14 @@ QToolButton#deleteButton:hover { background: $accent_tint; }
 QLabel#sliderLabel { color: $text_secondary; }
 QLabel#hintLabel { color: $text_muted; font-size: 11px; }
 QTabWidget::pane { border: none; }
+QWidget#columnRule { background: $border_soft; }
+QWidget#dockedViews { background: $paper; }
 QTabWidget::tab-bar { alignment: left; }
 QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
 /* Integrated plot headings, with one row for the title and controls. */
-QTabWidget#analysisPane QTabBar { background: $paper; border-top: 1px solid $border; }
+QTabWidget#analysisPane QTabBar { background: $paper; border: none; }
 QPushButton#plotSelector { font: bold 15px "$serif_family"; color: $text;
     background: transparent; border: none; padding: 3px 20px 3px 6px; }
 QPushButton#plotSelector:disabled { background: transparent; color: $text; padding-right: 3px; }
@@ -158,9 +187,19 @@ QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
 QTabBar::tab:disabled { color: $text_disabled; }
 
 /* The tool palette and the context bar: compact and flat, as in a graphics editor. */
-QToolBar#contextBar { background: $bar; border: none; border-bottom: 1px solid $border;
+QToolBar#contextBar { background: transparent; border: none;
                       spacing: 6px; }
 QToolBar#contextBar::separator { width: 1px; background: $border; margin: 12px 2px; }
+QPushButton#sourceButton { background: $panel; border: 1px solid $border; border-radius: 6px;
+    padding: 0px; font-family: "$serif_family"; }
+QPushButton#sourceButton:hover { background: $accent_tint; }
+QPushButton#sourceButton:checked { background: $text; color: $paper; }
+QWidget#fieldEditor { background: $paper; }
+QWidget#fieldTableHeadings { border-bottom: 1px solid $border_soft; }
+QWidget#fieldTableHeadings QLabel { font-weight: 600; }
+QListWidget#fieldTable { background: $paper; border: none; border-bottom: 1px solid $border_soft; }
+QScrollArea#illuminationEditor { border: none; background: $paper; }
+QWidget#catalogueDrawer { background: $bar; border-right: 1px solid $border; }
 QToolBar#toolPalette { background: $bar; border: none; border-right: 1px solid $border;
                        spacing: 0px; padding: 4px 1px; }
 QToolBar QToolButton { border: none; border-radius: 5px; padding: 3px; color: $text; }
@@ -183,19 +222,28 @@ QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_seconda
 /* The min-height is room for the f's tail: where the font lacks the glyph (Linux) another draws
    it, deeper than the label would be, and its foot was cut off. */
 QToolBar#contextBar QComboBox#fieldSelector {
-    font-size: 16px; font-weight: bold; background: transparent; border: none; }
+    font-size: 16px; font-weight: bold; background: transparent; border: none;
+    padding-left: 5px; }  /* the first letter is in line with the side view's y axis */
 QToolBar#contextBar QComboBox#fieldSelector:hover { background: $paper; }
+/* One field: the name stays dark, as a title; only the arrow is greyed. */
+QToolBar#contextBar QComboBox#fieldSelector:disabled { color: $text; background: transparent; }
+QToolBar#contextBar QComboBox#fieldSelector::down-arrow:disabled { image: url($down_arrow_dim); }
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
                                      font-size: 20px; color: $text; min-height: 34px; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
-QToolBar#contextBar QLabel#documentTitle { font-size: 15px; font-style: italic;
-                                           color: $text_muted; padding: 0px 4px; }
+/* The field editor's two checkboxes under the settings: a little room above each (Rob, 261221). */
+QCheckBox#settingCheck { margin-top: 3px; }
 /* Buttons with words are pills. */
 QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px solid $border;
     border-radius: 11px; background: $panel; padding: 0px 2px; min-height: 20px;
     max-height: 20px; }
 /* Room inside a pill's ends for its words ("Remove" was cramped against them, Rob 261209). */
 QToolBar#contextBar QPushButton { padding: 0px 9px; }
+/* The pills in the side view's corner (#449, #498): the y/z section button and Fold. */
+QPushButton#viewPill { border: 1px solid $border; border-radius: 9px; background: $panel;
+    padding: 0px 8px; min-height: 16px; max-height: 16px; font-size: 11px; color: $text; }
+QPushButton#viewPill:hover { background: $paper; border-color: $medallion_ring; }
+QPushButton#viewPill:disabled { color: $text_disabled; background: transparent; }
 QToolBar#contextBar QToolButton:hover, QToolBar#contextBar QPushButton:hover {
     background: $paper; border-color: $medallion_ring; }
 QToolBar#contextBar QToolButton:pressed, QToolBar#contextBar QToolButton:checked {
@@ -239,6 +287,14 @@ QAbstractSpinBox::up-arrow { image: url($spin_up); width: 12px; height: 8px; }
 QAbstractSpinBox::down-arrow { image: url($spin_down); width: 12px; height: 8px; }
 QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url($spin_up_dim); }
 QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url($spin_down_dim); }
+/* The boxes for typing a gap on the bench and a value in the field table: no arrows. */
+QDoubleSpinBox#gapEditor, QDoubleSpinBox#fieldCellEditor { padding-right: 0px; }
+QDoubleSpinBox#gapEditor::up-button, QDoubleSpinBox#gapEditor::down-button,
+QDoubleSpinBox#fieldCellEditor::up-button, QDoubleSpinBox#fieldCellEditor::down-button {
+    width: 0px; }
+QDoubleSpinBox#gapEditor::up-arrow, QDoubleSpinBox#gapEditor::down-arrow,
+QDoubleSpinBox#fieldCellEditor::up-arrow, QDoubleSpinBox#fieldCellEditor::down-arrow {
+    width: 0px; height: 0px; }
 QSlider::groove:horizontal { height: 3px; background: $border; border-radius: 1px; }
 QSlider::sub-page:horizontal { background: $accent; border-radius: 1px; }
 QSlider::handle:horizontal { background: $medallion; border: 1px solid $medallion_ring;
@@ -257,6 +313,28 @@ def colour_with_alpha(colour: str, alpha: int) -> QColor:
     qt_colour = pg.mkColor(colour)
     qt_colour.setAlpha(alpha)
     return qt_colour
+
+
+def _checkbox_image(*, checked: bool, dim: bool) -> str:
+    """A fine square with a pen stroke that narrows as it leaves the box."""
+    pixmap = QPixmap(56, 56)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    ink = QColor(palette.TEXT_DISABLED if dim else palette.TEXT_SECONDARY)
+    painter.setPen(QPen(ink, 4))
+    painter.drawRect(4, 7, 44, 44)
+    if checked:
+        stroke = QPainterPath(QPointF(10, 25))
+        stroke.quadTo(17, 26, 23, 33)
+        stroke.quadTo(36, 14, 55, 0)
+        stroke.quadTo(35, 22, 24, 43)
+        stroke.quadTo(15, 35, 10, 25)
+        painter.fillPath(stroke, ink)
+    painter.end()
+    path = Path(tempfile.gettempdir()) / f"raycrafter_checkbox_{checked}_{dim}.png"
+    pixmap.save(str(path))
+    return path.as_posix()
 
 
 def write_arrow_image(*, spin: bool = False, up: bool = False, dim: bool = False) -> str:
@@ -279,10 +357,13 @@ def write_arrow_image(*, spin: bool = False, up: bool = False, dim: bool = False
         if dim:
             name += "_dim"
     else:
-        name = "combo_arrow"
+        name = "combo_arrow_dim" if dim else "combo_arrow"
+        colour = QColor(palette.TEXT_SECONDARY)
+        if dim:
+            colour = QColor(0, 0, 0, 128)  # 50 % black: nothing to choose
         painter.setPen(
             QPen(
-                QColor(palette.TEXT_SECONDARY),
+                colour,
                 2.4,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
@@ -377,7 +458,11 @@ def style_sheet() -> str:
     values = {name.lower(): value for name, value in vars(palette).items() if name.isupper()}
     values["tool_icon_size"] = TOOL_ICON_SIZE_PX
     values["serif_family"] = serif_family()
+    for name, checked in (("box", False), ("tick", True)):
+        values[name] = _checkbox_image(checked=checked, dim=False)
+        values[name + "_dim"] = _checkbox_image(checked=checked, dim=True)
     values["down_arrow"] = write_arrow_image()
+    values["down_arrow_dim"] = write_arrow_image(dim=True)
     for key, up in (("spin_up", True), ("spin_down", False)):
         values[key] = write_arrow_image(spin=True, up=up)
         values[key + "_dim"] = write_arrow_image(spin=True, up=up, dim=True)
@@ -457,9 +542,7 @@ def style_plot(
     The wheel is also switched off, so a trackpad swipe cannot move the plot. A ``zoomable``
     plot keeps both: the wheel zooms it and dragging pans it.
     """
-    widget.setStyleSheet(
-        f"QGraphicsView {{ border: 1px solid {palette.CANVAS_BORDER}; border-radius: 4px; }}"
-    )
+    widget.setStyleSheet("QGraphicsView { border: none; }")
     plot = widget.getPlotItem()
     plot.setMouseEnabled(zoomable, zoomable)
     plot.hideButtons()
@@ -480,12 +563,30 @@ def style_plot(
         widget.viewport().installEventFilter(WheelIgnorer(widget.viewport()))
 
 
+class LegendSample(pg.ItemSample):
+    """A legend's sample with the symbol on its line: pyqtgraph draws the line at y = 11 and
+    the symbol at y = 10, which shows in a legend, though not on a plot."""
+
+    def paint(self, painter, *args) -> None:
+        options = self.item.opts
+        symbol = options.get("symbol")
+        if not (symbol and isinstance(self.item, pg.PlotDataItem) and self.item.isVisible()):
+            super().paint(painter, *args)
+            return
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        painter.setPen(pg.mkPen(options["pen"]))
+        painter.drawLine(0, 11, 20, 11)
+        dots = self.item.scatter.opts
+        painter.translate(10, 11)
+        drawSymbol(painter, symbol, dots["size"], pg.mkPen(dots["pen"]), pg.mkBrush(dots["brush"]))
+
+
 def add_legend(plot: pg.PlotItem, **options) -> pg.LegendItem:
     """A plot's legend (``PlotItem.addLegend`` and its options) with a tight border.
 
     Every legend is made here: pyqtgraph's own pads it by 12 px all round (Rob 261214).
     """
-    legend = plot.addLegend(**options)
+    legend = plot.addLegend(sampleType=LegendSample, **options)
     legend.layout.setContentsMargins(*LEGEND_MARGINS_PX)
     return legend
 

@@ -9,10 +9,7 @@ the other field sweeps), and at each angle two things are found:
   cannot reach a stop the fields are to fill.
 - **The relative illumination**: how bright the image of an evenly bright scene is there,
   compared with on the axis. The aperture is taken to be filled (the stop if one is chosen,
-  else the front of the first lens), whatever the field's own width. With the scan mirror on,
-  the mirror sets the beams, so its face as it is seen at each angle is the aperture (an
-  underfilled laser: the laser, cut by the face), and the light gathered falls with the face's
-  foreshortening too (#134). It follows from the
+  else the front of the first lens), whatever the field's own width. It follows from the
   conservation of energy: the light a small patch of the scene sends through the system,
   divided by the area of the image plane that patch covers.
 
@@ -30,10 +27,10 @@ the other field sweeps), and at each angle two things are found:
   the distance over which the brightness changes, and gives nothing where there is no image
   (a collimated output) or for a beam that converges or diverges.
 
-With scanning mirrors part way along the path (#375) the sweep turns the first scanner, and
+With scanning mirrors part way along the path (#375) the sweep turns the fast scanner, and
 the relative illumination is that of a scan at an even rate: the light of the laser beam that
 gets through per area of the image plane the scan covers, compared with on the axis. The
-step to the side is the beam tilted across the scan about the first scanner.
+step to the side is the beam tilted across the scan about the fast scanner.
 
 Losses in the glass and at surfaces (``transmission``) are not included.
 
@@ -73,7 +70,6 @@ FIELD_STEP_DEG = 0.05  # the small turn of a field that measures the area its im
 # fewest rays it is fitted to.
 FIT_ORDER = 6
 FEWEST_RAYS_TO_FIT = 60
-SCAN_MIRROR_STOP_NAME = "scan mirror"  # what the relative illumination calls its aperture
 
 
 @dataclass
@@ -227,23 +223,15 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
 
 
 def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
-    """Fill in the relative illumination, from a copy of the bench with its aperture filled (with
-    the scan mirror on, the bench itself: the mirror's face is the aperture)."""
-    if state.scan_mirror.enabled:
-        # The mirror sets the beams (the fields cannot be aimed at a stop while it is on), so
-        # its face as it is seen at each angle is the aperture that is filled (#134).
-        filled = state
-        result.stop_name = SCAN_MIRROR_STOP_NAME
-        result.stop_chosen = True
-    else:
-        filled = with_stop_filled(state)
-        # With the evaluation plane in front of the stop, the stop is not in the cut-off design
-        # but in the whole one, which also aims the fields at it (``stop.stop_holder``).
-        holder = stop_holder(filled)
-        index = stop_index(holder)
-        assert index is not None  # set by with_stop_filled
-        result.stop_name = holder.elements[index].name
-        result.stop_chosen = stop_index(stop_holder(state)) is not None
+    """Fill in the relative illumination, from a copy of the bench with its aperture filled."""
+    filled = with_stop_filled(state)
+    # With the evaluation plane in front of the stop, the stop is not in the cut-off design
+    # but in the whole one, which also aims the fields at it (``stop.stop_holder``).
+    holder = stop_holder(filled)
+    index = stop_index(holder)
+    assert index is not None  # set by with_stop_filled
+    result.stop_name = holder.elements[index].name
+    result.stop_chosen = stop_index(stop_holder(state)) is not None
     light = filled.selected_field
     if isinstance(light, BeamField) and light.vergence_dioptres != 0.0:
         result.illumination_note = (
@@ -330,7 +318,7 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
             steps_up.append(up.height_y_mm - down.height_y_mm)
             steps_side.append(across_mm)
         else:  # measured by the slopes (dx/dz, dy/dz) of the beam
-            side = _turned_to_the_side(state, here)
+            side = _turned_to_the_side(state, here, light)
             slopes = np.tan(np.radians([angle - FIELD_STEP_DEG, angle + FIELD_STEP_DEG]))
             steps_up.append(slopes[1] - slopes[0])
             steps_side.append(np.tan(np.radians(FIELD_STEP_DEG)))
@@ -354,19 +342,21 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
     return area
 
 
-def _turned_to_the_side(state: OpticalState, beam: BeamField) -> BeamField:
-    """The beam turned FIELD_STEP_DEG to the side: across the way it leans
-    (``fields.tilted_across``), or for a scanned beam across the scan, pivoting on the first
-    scanner (#375) as the scan does.
+def _turned_to_the_side(state: OpticalState, beam: BeamField, swept: AnyField) -> BeamField:
+    """The beam (``swept`` swung to some angle) turned FIELD_STEP_DEG to the side: across the
+    way ``swept`` leans, the way it is swung (``fields.tilted_across``; at 0 the beam itself
+    leans no way, #473), or for a scanned beam across the scan, pivoting on the fast scanner
+    (#375) as the scan does.
 
     A scanner at angle a turns a beam that meets it along the axis about the line across the
     scan, which stretches a slope s across it to s / cos(a); the beam is tilted by
     tan(step) cos(a) so that it leaves the scanner tilted by tan(step), as a beam at that angle
     is. (For a beam meeting the scanner at an angle of its own this is not exact.)"""
     if not scanners.is_scanned(state, beam):
-        return tilted_across(beam, FIELD_STEP_DEG)
+        leaning_as = swept if isinstance(swept, BeamField) else None
+        return tilted_across(beam, FIELD_STEP_DEG, leaning_as)
     scan_x, scan_y = scanners.sweep_direction(state, beam)
-    scan_angle = np.radians(scanners.swept_angle_deg(beam))
+    scan_angle = np.radians(scanners.swept_angle_deg(state, beam))
     step = float(np.tan(np.radians(FIELD_STEP_DEG)) * np.cos(scan_angle))
     slope_x = float(np.tan(np.radians(beam.angle_x_deg))) - step * scan_y
     slope_y = float(np.tan(np.radians(beam.angle_deg))) + step * scan_x
@@ -374,7 +364,7 @@ def _turned_to_the_side(state: OpticalState, beam: BeamField) -> BeamField:
         beam,
         angle_x_deg=float(np.degrees(np.arctan(slope_x))),
         angle_deg=float(np.degrees(np.arctan(slope_y))),
-        pivot_z_mm=scanners.scanning_mirrors(state)[0].z,
+        pivot_z_mm=scanners.fast_mirror(state).z,
     )
     return pivoted(state, turned)
 

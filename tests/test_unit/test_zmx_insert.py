@@ -1,0 +1,92 @@
+"""Inserting the lenses of a ZMX or Optiland JSON file into the open design (#479)."""
+
+import numpy as np
+import pytest
+from optiland.fileio import save_optiland_file, save_zemax_file
+from optiland.materials import IdealMaterial
+from optiland.optic import Optic
+from optiland.physical_apertures import RectangularAperture
+
+from raycrafter.api import Bench
+from raycrafter.core.model import OpticalModel
+
+RADII = [(61.3, -44.1, -128.7), (80.2, np.inf)]  # a cemented doublet, then a plano-convex lens
+
+
+def designed_optic(**first_surface) -> Optic:
+    """A lens group that is in no catalogue, as a designer might make it in Optiland."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    first = {"radius": 61.3, "thickness": 7, "material": "N-BK7", "is_stop": True}
+    optic.surfaces.add(index=1, **{**first, **first_surface})
+    optic.surfaces.add(index=2, radius=-44.1, thickness=2.5, material="N-SF5")
+    optic.surfaces.add(index=3, radius=-128.7, thickness=15)
+    optic.surfaces.add(index=4, radius=80.2, thickness=5, material="N-BK7")
+    optic.surfaces.add(index=5, radius=np.inf, thickness=50)
+    optic.surfaces.add(index=6)
+    optic.set_aperture("EPD", 15)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def write(optic: Optic, path):
+    """Save the system in the format the file's suffix asks for."""
+    save = save_optiland_file if path.suffix == ".json" else save_zemax_file
+    save(optic, str(path))
+    return path
+
+
+@pytest.mark.parametrize("suffix", [".zmx", ".json"])
+def test_the_lenses_go_in_as_one_assembly_named_after_the_file(tmp_path, suffix):
+    path = write(designed_optic(), tmp_path / f"mine{suffix}")
+    bench = Bench()
+    fields = bench.fields
+
+    doublet, singlet = bench.insert_from_file(path, front_z_mm=400.0)[0]
+
+    assert [doublet.part_number, singlet.part_number] == ["mine lens 1", "mine lens 2"]
+    assert doublet.assembly_name == singlet.assembly_name == "mine"
+    assert doublet.front_z_mm == pytest.approx(400.0)
+    assert doublet.thickness_mm == pytest.approx(9.5)
+    assert doublet.gap_after_mm == pytest.approx(15.0)
+    assert bench.fields == fields  # the file's fields are left behind
+
+
+@pytest.mark.parametrize("suffix", [".zmx", ".json"])
+def test_the_part_keeps_the_files_radii_and_glasses(tmp_path, suffix):
+    path = write(designed_optic(), tmp_path / f"mine{suffix}")
+    part, _notes = OpticalModel(empty=True).part_from_file(str(path))
+    for lens, radii in zip(part.elements, RADII, strict=True):
+        assert [surface.radius for surface in lens.surfaces] == pytest.approx(list(radii))
+    assert [surface.material_after for surface in part.elements[0].surfaces] == [
+        "N-BK7",
+        "N-SF5",
+        "air",
+    ]
+
+
+def test_the_files_stop_is_used_only_by_a_design_with_none(tmp_path):
+    path = write(designed_optic(), tmp_path / "mine.zmx")
+    bench = Bench(empty=True)
+    first = bench.insert_from_file(path, front_z_mm=100.0)[0][0]
+    second = bench.insert_from_file(path, front_z_mm=400.0)[0][0]
+    assert first.is_stop and not second.is_stop
+
+
+@pytest.mark.parametrize(
+    "first_surface, reason",
+    [
+        ({"aperture": RectangularAperture(-4, 4, -3, 3)}, "RectangularAperture"),
+        ({"material": IdealMaterial(n=1.6)}, "n = 1.6000"),
+        ({"dy": 2.0}, "Could not read"),
+    ],
+)
+def test_what_a_json_file_would_lose_is_refused(tmp_path, first_surface, reason):
+    path = write(designed_optic(**first_surface), tmp_path / "bad.json")
+    bench = Bench()
+    before = bench.elements
+    with pytest.raises(ValueError, match=reason):
+        bench.insert_from_file(path, front_z_mm=400.0)
+    assert bench.elements == before

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from raycrafter.api import FieldInfo
-    from raycrafter.core.state import LightGuide, OpticalState, ScanMirror
+    from raycrafter.core.state import LightGuide, OpticalState
 
 
 class FieldMethods:
@@ -88,8 +88,8 @@ class FieldMethods:
             ``diameter_mm`` wide and ``diameter_mm`` / cos(angle to the axis) long along the
             projection of its tilt. False (the default): the
             beam is round in the source plane, as when a round iris at right angles to the axis
-            cuts it, which is what Zemax does. It has no effect while the fields fill the stop
-            or the scan mirror is on. A ZMX file cannot hold it (the export says so).
+            cuts it, which is what Zemax does. It has no effect while the fields fill the stop.
+            A ZMX file cannot hold it (the export says so).
         colour : str, optional
             A hex colour such as ``"#ff8800"``, or ``"wavelength"`` for the colour of its
             wavelength. Setting one switches ``colour_rule`` to "custom".
@@ -199,7 +199,7 @@ class FieldMethods:
         Fields that differ only in wavelength are one position. Each position becomes one field
         per wavelength given, ordered by position and then by wavelength, so every combination
         is traced. A field at a wavelength that is kept keeps its values; a new field is a copy
-        of its position's first field. Under a scan mirror its angles take the wavelengths. With
+        of its position's first field. With
         several angles and several wavelengths the automatic colour rule colours by wavelength.
 
         Raises
@@ -275,12 +275,12 @@ class FieldMethods:
         beam fills the edge that cuts it; leave out what is not to change.
 
         A Gaussian beam is cut off at its edge: the beam's width, the stop while the fields
-        fill it, or a scan mirror at rest. ``fill_factor`` is its 1/e^2 diameter over the
+        fill it. ``fill_factor`` is its 1/e^2 diameter over the
         edge's diameter, from 0.1 to 10: 1 (the default) cuts it at the 1/e^2 radius, above 1
         overfills the edge, below 1 underfills it. Spot sizes, best focus, the shares of light
         and the diffraction results (MTF, PSF, Strehl ratio, wavefront error) then count each
-        ray by its brightness. Object points stay uniform, and the Airy radius is that of an
-        evenly lit pupil.
+        ray by its brightness, and the Airy radius is scaled to the cut Gaussian's (an equivalent
+        Airy radius). Object points stay uniform.
 
         Raises
         ------
@@ -300,80 +300,6 @@ class FieldMethods:
             profile=None if profile is None else str(profile),
             fill_factor=None if fill_factor is None else float(fill_factor),
         )
-
-    @property
-    def scan_mirror(self) -> ScanMirror:
-        """A copy of the scan mirror's settings (see ``set_scan_mirror``)."""
-        return self._state().scan_mirror
-
-    def set_scan_mirror(
-        self,
-        enabled: bool = True,
-        minor_diameter_mm: float | None = None,
-        thickness_mm: float | None = None,
-        max_scan_angle_deg: float | None = None,
-        angle_count: int | None = None,
-        underfilled: bool | None = None,
-        laser_diameter_mm: float | None = None,
-    ) -> None:
-        """Scan the beams with a mirror on the source plane, or stop doing so.
-
-        By default the mirror is overfilled by the laser, so its outline sets each beam (see
-        ``underfilled`` for the other case); switching it on
-        makes the beam profile Gaussian (see ``set_beam_profile``). While it is on, the
-        fields are its scan: ``angle_count`` angles out to ``max_scan_angle_deg`` on each
-        side, each at every wavelength. Switching it on takes these and the minor diameter
-        from the fields unless they are given, and replaces the fields; switching it off
-        leaves them as ordinary beams. The ZMX export leaves the mirror out (and says so).
-
-        Parameters
-        ----------
-        enabled : bool
-            Whether there is a mirror.
-        minor_diameter_mm : float, optional
-            The short axis of the elliptical face: the beams' width out of the side view.
-            The face is the square root of 2 times as long, so a beam at angle a is that
-            length times the cosine of 45 + a / 2 degrees wide along the scan.
-        thickness_mm : float, optional
-            The mirror turns about an axis half of this behind its face (at first 0).
-        max_scan_angle_deg : float, optional
-            Optical angle of the outermost beams to the axis: twice the mirror's turn, so
-            twice a galvo's mechanical angle.
-        angle_count : int, optional
-            How many angles, evenly spread; an odd number includes 0.
-        underfilled : bool, optional
-            True: the laser is narrower than the face, ``laser_diameter_mm`` across and round
-            across itself at every angle, as a mirror leaves a laser beam; the face clips it
-            only where it is too small, and the beams have the laser's diameter. False (at
-            first): the laser overfills the face, whose outline sets the beams.
-        laser_diameter_mm : float, optional
-            The underfilled laser's diameter (at first 4 mm); unused while overfilled.
-
-        Raises
-        ------
-        ValueError
-            If a value is out of range, or the design has object points.
-
-        Example
-        -------
-        >>> bench = Bench()
-        >>> bench.set_scan_mirror(max_scan_angle_deg=6.0, angle_count=5)
-        >>> sorted({field.angle_deg for field in bench.fields})  # at each of the 3 wavelengths
-        [-6.0, -3.0, 0.0, 3.0, 6.0]
-        >>> bench.set_scan_mirror(False)
-        >>> len(bench.fields), bench.scan_mirror.enabled
-        (15, False)
-        """
-        settings = {
-            "minor_diameter_mm": minor_diameter_mm,
-            "thickness_mm": thickness_mm,
-            "max_scan_angle_deg": max_scan_angle_deg,
-            "angle_count": angle_count,
-            "underfilled": None if underfilled is None else bool(underfilled),
-            "laser_diameter_mm": laser_diameter_mm,
-        }
-        arguments = {name: value for name, value in settings.items() if value is not None}
-        self._call("set_scan_mirror", enabled=bool(enabled), **arguments)
 
     @property
     def light_guide(self) -> LightGuide | None:

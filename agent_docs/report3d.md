@@ -2,9 +2,9 @@
 
 ## Scope
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
-`c.folded_drawing`, `c.phantom_layout`. GUI ends:
+`c.folded_drawing`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -19,8 +19,10 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   such as `f_number_text`). Change a drawing here once. A mirror's drawing: `mirror_outline_mm`
   (the face seen from the side, true angle and size; a curved one's profile as the unfolded path
   sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
+  a central hole (an obstruction on the face: `c.fold_mirrors.hole_radius_mm`, `is_mirror_hole`,
+  #456) leaves a gap, and the obstruction is not drawn,
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
-  `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
+  `TURN_DIRECTIONS` (named by where the light goes: 0 deg is +x, 90 +y, 180 -x, 270 -y). The report draws a
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
 - `c.svg_export`: the side view's rail as an SVG to edit in Affinity (`OM.save_svg`; the window's File > Export > Export SVG reaches it through `r.svg_figures`): its
   own writer over `plot_geometry`, a named group per field, element (assemblies nested) and plane, in mm,
@@ -44,9 +46,19 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   view's plane (`folded_drawing` -> `FoldedDrawing`; nothing drawn, `in_side_plane` False, if a
   fold leaves it; `ElementDrawing.stamp` for a black box). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
   `g.folded_view`; the report's ray diagram and lesson pictures stay straight.
+- `c.focus_guides` (#495): faint rays from each off-axis parabola's parent focus (`collimates`)
+  to its rim, parallel for RFL/3 on its other side (`focus_guides` -> `FocusGuide`;
+  `straight_polylines`, and `folded_polylines`, split where a ray crosses a mirror's face). OAPs
+  only: a lens's or on-axis mirror's two foci are equally real (Rob 261222). First order, no ray
+  traced. Drawn by
+  `g.focus_guide_lines` (gui.md); not in the SVG, the report or 3D (a view aid, like the
+  teaching overlays).
 - An obstruction (#374) is drawn alike everywhere from `c.plot_geometry.obstruction_lines_mm`
   (side view, SVG, report, folded view: body thick, vanes thin, out to
   `c.obstructions.drawn_reach_mm`) and in 3D by `c.scene.obstruction_object` (kind `OBSTRUCTION`).
+- A cage cube (#450) is drawn cut, from `c.cage_cube_drawing.section_cut` on its front section
+  only (side view, report: engraved brass), and whole in 3D (`c.scene.cube_object`, kind
+  `MOUNT`, report layer "Mounts"). The report's table gives it one row. See optomech.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
@@ -74,9 +86,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
   draw both sides, so it only matters to code reading the normals). A mirror is a plate
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
-  The scan mirror is a `MIRROR` plate too (`scan_mirror_objects`, in the poses of
-  `plot_geometry.scan_mirror_poses`: at rest and faint at the ends of the scan, as the side view),
-  in place of the source plane's disc. A scanning mirror part way along the path (#388) is drawn at
+  A scanning mirror part way along the path (#388) is drawn at
   rest with its face faint at the ends of its scan (`swing_objects`; ray diagram
   `draw_fold_mirror`, SVG, folded drawing's `thin_lines`: `plot_geometry.mirror_swing_outlines_mm`),
   not at the selected fld's angle.
@@ -193,6 +203,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   "image_simulation"; takes seconds, so it is not a report card).
 - `r.star_figures` (#379): `draw_star_field`, `draw_star_test` (`PLOT_KINDS` "star_field",
   "star_test"; up to a second each, so not report cards; left out of SVG export).
+  `draw_eyepiece_view` (#417, for the agents' `get_eyepiece_view`; not a plot kind).
 - `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).

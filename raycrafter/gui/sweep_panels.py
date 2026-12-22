@@ -27,7 +27,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
     back_aperture_view_half_width_mm,
-    circle_outline,
     detector_fraction_text,
     detector_outline,
     field_name,
@@ -35,6 +34,7 @@ from raycrafter.core.plot_geometry import (
     footprint_view_ranges_mm,
     grid_polylines,
     largest_magnitude,
+    opening_outline,
     power_angles_deg,
     power_axis_label,
     power_curves,
@@ -75,7 +75,7 @@ class FootprintPanel(QWidget):
     the largest distortion, for beams by both rules (f-tan θ and f-θ).
 
     It has no controls of its own, so that the plot gets all the room (Rob 261213): the
-    distortion's "Spot centroid" choice is in the "Curv./dist." tab.
+    distortion's "Spot centroid" choice is in the "Distortion" tab.
     """
 
     def __init__(self) -> None:
@@ -192,8 +192,8 @@ class RmsVsFieldPanel(pg.PlotWidget):
         for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
             name = f"{wavelength:g} nm"
             if np.isfinite(airy_um[row]):
-                kind = f"{result.airy_note} " if result.airy_note else ""
-                name += f" ({kind}Airy {airy_um[row]:.2f})"
+                kind = "Equivalent Airy" if result.airy_note else "Airy"
+                name += f" ({kind} {airy_um[row]:.2f})"
                 plot.addLine(y=airy_um[row], pen=pg.mkPen(colour, style=Qt.PenStyle.DashLine))
             # Paper-coloured inside where some of the light is cut off.
             brushes = [
@@ -320,7 +320,8 @@ class BackAperturePanel(QWidget):
 
         if result.radius_mm is not None:
             footprint_plot.plot(
-                *circle_outline(result.radius_mm), pen=pg.mkPen(palette.APERTURE, width=2)
+                *opening_outline(result.radius_mm, result.rectangle_half_sides_mm),
+                pen=pg.mkPen(palette.APERTURE, width=2),
             )
         for footprint, colour in zip(result.field_footprints, colours):
             footprint_plot.plot(

@@ -34,7 +34,6 @@ _CHANGE_WORDS = {
     "image_semi_aperture_mm": "the image surface",
     "source_z": "the source plane",
     "source_medium": "the medium at the source",
-    "scan_mirror": "the scan mirror",
     "beam_profile": "the beam profile",
     "gaussian_fill_factor": "the beam profile",
     "fields_fill_stop": "the fields filling the stop",

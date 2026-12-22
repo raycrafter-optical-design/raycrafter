@@ -72,8 +72,9 @@ class SideDetector:
     # ------------------------------------------------------------------ drawing
 
     def update(self) -> None:
-        """Draw the bench's detector on the image plane; deselect one that has gone."""
-        state = self.view.model.state
+        """Draw the bench's detector on the image plane (in the section shown, #449); deselect
+        one that has gone."""
+        state = self.view.drawn_state
         if state.detector is None:
             was_selected = self.selected
             self.hovered = self.selected = False
@@ -105,7 +106,7 @@ class SideDetector:
         margin_mm = GRAB_HALF_WIDTH_PX * self.plot_item.vb.viewPixelSize()[0]
         if abs(view_point.y()) > self.half_height_mm:
             return False
-        shape = image_shape(self.view.model.state)
+        shape = image_shape(self.view.drawn_state)
         sag_mm = float(image_sag_mm(shape, 0.0, view_point.y()))
         return bool(abs(view_point.x() - self.z - np.nan_to_num(sag_mm)) <= margin_mm)
 

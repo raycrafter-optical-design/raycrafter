@@ -64,10 +64,13 @@ from raycrafter.core import detector as detector_module
 from raycrafter.core import light_guide, scanners
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.field_launch import (
+    local_z,
+    transmitted,
+)
 from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import local_z, transmitted
 from raycrafter.core.state import ObjectPoint, OpticalState, state_to_dict
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.lenscatalog.catalog import LensCatalog

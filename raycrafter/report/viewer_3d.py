@@ -44,6 +44,7 @@ def json_for_script(data: object) -> str:
 # What the layer buttons switch, by the kinds of scene object (``core.scene``) each holds.
 LAYERS = {
     "Optics": ("lens", "aperture", "mirror", "obstruction", "detector"),
+    "Mounts": ("mount",),
     "Rays": ("rays",),
     "Planes": ("plane",),
     "Axis": ("axis",),

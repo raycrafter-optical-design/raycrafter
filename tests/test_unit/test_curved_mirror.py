@@ -38,7 +38,10 @@ from raycrafter.core.project_file import (
     project_to_dict,
     save_project,
 )
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import (
     BeamField,
@@ -253,8 +256,11 @@ def test_a_curved_mirror_is_round_and_at_normal_incidence():
     assert is_focusing(mirror) and not is_thin_insert(mirror)
     with pytest.raises(ValueError, match="normal incidence"):
         fold_mirrors.make_mirror(50.0, radius_mm=300.0, incidence_deg=45.0)
-    for shape in ("rectangle", "ellipse"):  # #385 kept these refused, with the reason (#442)
-        with pytest.raises(ValueError, match=r"round for now: .*\(#442\)"):
+    for shape in ("rectangle", "ellipse"):  # refused, not offered (Rob, #442)
+        with pytest.raises(
+            ValueError,
+            match="A curved mirror is round: other outlines are not offered",
+        ):
             fold_mirrors.make_mirror(50.0, radius_mm=300.0, shape=shape)
     with pytest.raises(ValueError, match="does not reach"):
         fold_mirrors.make_mirror(50.0, radius_mm=10.0, diameter_mm=25.4)
@@ -477,14 +483,12 @@ def test_on_the_bench_a_mirror_in_water_focuses_f_behind_it():
     assert model.state.image_z == pytest.approx(100.0 + FOCAL_LENGTH_MM, abs=1e-3)
 
 
-def test_a_mirror_is_not_made_curved_between_two_media():
+def test_a_flat_mirror_in_water_can_be_made_curved():
+    """A mirror's two gaps hold one medium, flat (#432) as curved (#382)."""
     model = OpticalModel(empty=True)
     model.add_mirror()
-    model.set_gap_medium(0, WATER)  # behind the flat mirror only
-    with pytest.raises(ValueError, match="sends the light back into the medium in front"):
-        model.set_mirror(0, radius_mm=500.0)
-    assert model.state.elements[0].radius_mm is None
-    model.set_gap_medium(-1, WATER)
+    model.set_gap_medium(0, WATER)
+    assert model.state.source_medium == WATER
     model.set_mirror(0, radius_mm=500.0)
     assert model.state.elements[0].is_curved
 
@@ -741,7 +745,11 @@ def test_seidel_of_a_mirror_in_water_is_optilands_for_its_folded_mirror():
 
 def test_seidel_is_refused_with_an_off_axis_parabola():
     model = mirror_bench()
-    model.set_mirror(0, off_axis_deg=30.0)
+    mirror = model.state.elements[0]
+    settings = fold_mirrors.off_axis_settings(0.5 * RADIUS_MM, 30.0)
+    model.state.elements[0] = fold_mirrors.make_mirror(
+        mirror.z, diameter_mm=mirror.diameter_mm, **settings
+    )
     result = compute_seidel(model.state)
     assert "off-axis parabola" in result.unavailable_reason
 
@@ -793,21 +801,6 @@ def test_deleting_the_lens_in_front_keeps_its_gaps_one_medium(kind):
     model.add_lens("LA1509-A")
     model.delete_element(0)
     _still_works(model)
-
-
-def test_a_refused_set_mirror_changes_nothing():
-    """The medium is checked before a scan is stopped, so the refusal leaves the scan on."""
-    model = OpticalModel(empty=True)
-    model.add_mirror()
-    model.set_mirror_scan(0)
-    model.set_gap_medium(0, WATER)
-    scan = model.state.elements[0].scan
-    fields = list(model.state.fields)
-    assert scan is not None
-    with pytest.raises(ValueError, match="cannot be made curved"):
-        model.set_mirror(0, radius_mm=500.0, scan=None)
-    assert model.state.elements[0].scan == scan
-    assert model.state.fields == fields
 
 
 def test_the_image_orientation_sentence_counts_a_curved_mirror():

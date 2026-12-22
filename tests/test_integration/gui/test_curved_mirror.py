@@ -9,8 +9,6 @@ from raycrafter.core.plot_geometry import mirror_outline_mm
 from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.mirror_settings import (
-    OFF_AXIS,
-    OFF_AXIS_COLLIMATING,
     OTHER_CONIC,
     PARABOLA,
     SPHERE,
@@ -96,45 +94,74 @@ def test_a_curved_mirror_is_drawn_curved_and_folded_back(application):
     window.close()
 
 
-def test_the_shape_drop_down_makes_an_off_axis_parabola(application):
-    """#376: "Off-axis parabola" shows RFL, the off-axis angle and the turn in place of the
-    curved mirror's boxes, moving nothing else; "Collimating OAP" turns it round; it is drawn by
-    its true rim."""
+def window_with_a_placed_oap(application) -> MainWindow:
+    """A window whose bench (the default lens, then) has a catalogue off-axis parabola behind
+    it, selected."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    window.model.insert_element(window.model.make_mirror(200.0, "MPD129-P01"))
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    window.side_view.set_selected_element(1)
+    window.recompute_and_redraw()
+    application.processEvents()
+    return window
+
+
+def test_the_shape_drop_down_no_longer_offers_an_off_axis_parabola(application):
+    """Off-axis parabolas are catalogue parts only (#481)."""
     window = window_with_a_placed_mirror(application)
     settings = window.context_bar.mirror_settings
+    offered = [settings.shape_box.itemText(row) for row in range(settings.shape_box.count())]
+    assert not any("off-axis" in text.lower() or "OAP" in text for text in offered)
+    window.close()
+
+
+def test_a_catalogue_off_axis_parabola_is_shown_read_only_but_turns_and_flips(application):
+    """Its part, RFL and angle are labels (the diameter box is disabled, not hidden, so nothing
+    moves); the direction and which way round it is stay editable; it is drawn by its true rim."""
+    window = window_with_a_placed_oap(application)
+    settings = window.context_bar.mirror_settings
     mirror = window.model.state.elements[1]
-    assert isinstance(mirror, PlacedMirror)
-    others = [settings.shape_box, *settings.size_groups.values()]
-    choose(window, settings.shape_box, MirrorShape.ROUND)
-    before = [widget.geometry() for widget in others]
-    slot_before = settings.face_settings.geometry()
-
-    choose(window, settings.shape_box, OFF_AXIS)
-    assert mirror.is_off_axis
-    assert (mirror.off_axis_deg, mirror.incidence_deg, mirror.conic) == (90.0, 45.0, -1.0)
+    assert mirror.oap_part is not None and mirror.is_off_axis
+    assert settings.shape_slot.currentWidget() is settings.outline_label
+    assert settings.outline_label.text() == "MPD129-P01"
     assert settings.face_settings.currentIndex() == 2
-    assert [widget.geometry() for widget in others] == before
-    assert settings.face_settings.geometry() == slot_before
+    assert settings.reflected_label.text() == "50.8 mm" and settings.off_axis_label.text() == "90°"
+    assert not settings.size_boxes["diameter_mm"].isEnabled()
+    assert settings.size_groups["diameter_mm"].isVisible()
 
-    settings.reflected_box.setValue(150.0)
-    assert mirror.focal_length_mm == pytest.approx(150.0)
-    settings.off_axis_box.setValue(60.0)
-    assert (mirror.off_axis_deg, mirror.incidence_deg) == (60.0, 30.0)
-    assert mirror.focal_length_mm == pytest.approx(150.0)  # the RFL shown is kept
-    choose(window, settings.shape_box, OFF_AXIS_COLLIMATING)
-    assert mirror.collimates
-    assert (mirror.off_axis_deg, mirror.focal_length_mm) == (60.0, pytest.approx(150.0))
+    settings.off_axis_direction_box.setCurrentIndex(settings.off_axis_direction_box.findData(0.0))
+    settings.off_axis_direction_box.activated.emit(settings.off_axis_direction_box.currentIndex())
+    assert mirror.turn_deg == 0.0
+    was_collimating = mirror.collimates
+    settings.flip_button.click()
+    assert mirror.collimates != was_collimating and mirror.oap_part is not None
+    settings.flip_button.click()  # the button reads the mirror as it now is
+    assert mirror.collimates == was_collimating
+    settings.flip_button.click()
     window.recompute_and_redraw()
     outline_z, _ = window.side_view.element_graphics[1].shape.outline.getData()
     expected_z, _ = mirror_outline_mm(mirror)
     np.testing.assert_allclose(outline_z, expected_z)
     window.folded.action.setChecked(True)
     window.recompute_and_redraw()
+    window.close()
 
-    parent_radius_mm = mirror.radius_mm
-    choose(window, settings.shape_box, PARABOLA)  # back on the axis, the same parent
-    assert (mirror.is_off_axis, mirror.collimates, mirror.incidence_deg) == (False, False, 0.0)
-    assert mirror.radius_mm == pytest.approx(parent_radius_mm)
+
+def test_selecting_an_oap_then_a_sphere_moves_nothing_else(application):
+    window = window_with_a_placed_oap(application)
+    settings = window.context_bar.mirror_settings
+    others = [settings.shape_slot, *settings.size_groups.values()]
+    before = [widget.geometry() for widget in others]
+    window.model.delete_element(1)
+    window.model.insert_element(window.model.make_mirror(200.0, radius_mm=200.0, diameter_mm=25.4))
+    window.side_view.rebuild_element_graphics()
+    window.side_view.set_selected_element(1)
+    window.recompute_and_redraw()
+    QApplication.processEvents()
+    assert [widget.geometry() for widget in others] == before
     window.close()
 
 
@@ -143,8 +170,30 @@ def test_the_menu_of_a_curved_mirror_offers_the_stop_but_never_the_back_aperture
     aperture (Rob, #373, #385)."""
     window = window_with_a_placed_mirror(application)
     settings = window.context_bar.mirror_settings
-    for face in (SPHERE, OFF_AXIS):
-        choose(window, settings.shape_box, face)
-        texts = [action.text() for action in window.build_element_menu(1).actions()]
-        assert "Aperture stop" in texts and "Back aperture" not in texts
+    choose(window, settings.shape_box, SPHERE)
+    texts = [action.text() for action in window.build_element_menu(1).actions()]
+    assert "Aperture stop" in texts and "Back aperture" not in texts
+    window.close()
+    window = window_with_a_placed_oap(application)
+    texts = [action.text() for action in window.build_element_menu(1).actions()]
+    assert "Aperture stop" in texts and "Back aperture" not in texts
+    window.close()
+
+
+def test_each_flip_of_an_off_axis_parabola_is_its_own_undo_step(application):
+    # Two flips merged into one step undid to the state already shown (review, 261222).
+    window = window_with_a_placed_oap(application)
+    settings = window.context_bar.mirror_settings
+    window.model.clear_undo_history()
+    window.recompute_and_redraw()
+    first = window.model.state.elements[1].collimates
+    for _ in range(2):
+        settings.flip_button.click()
+        window.recompute_and_redraw()
+    assert window.model.state.elements[1].collimates == first
+
+    window.undo()
+    window.recompute_and_redraw()
+
+    assert window.model.state.elements[1].collimates != first
     window.close()

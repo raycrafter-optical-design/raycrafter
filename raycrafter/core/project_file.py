@@ -32,7 +32,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core import media, scanners
+from raycrafter.core import media, scanner_parts, scanners
 from raycrafter.core.back_aperture import back_aperture_problem
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
@@ -48,7 +48,7 @@ from raycrafter.core.phantom_settings import (
     phantom_from_file,
     phantom_to_file,
 )
-from raycrafter.core.placement import source_plane_problem
+from raycrafter.core.placement import put_source_in_front, source_plane_problem
 from raycrafter.core.project_elements import element_from_dict, element_to_dict
 from raycrafter.core.project_fields import (
     field_from_dict,
@@ -66,7 +66,6 @@ from raycrafter.core.project_values import (
     read_number,
     read_text,
 )
-from raycrafter.core.scan_mirror import check_settings, fields_match_mirror
 from raycrafter.core.state import (
     AnyElement,
     ColourRule,
@@ -74,10 +73,10 @@ from raycrafter.core.state import (
     ImportedSource,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
-    ScanMirror,
     ScanPattern,
     raycrafter_version,
 )
@@ -111,7 +110,6 @@ DESIGN_KEYS = [
     "detector",
     "fields_fill_stop",
     "stop_fill_fraction",
-    "scan_mirror",
     "beam_profile",
     "gaussian_fill_factor",
     "source_medium",
@@ -124,14 +122,20 @@ DESIGN_KEYS = [
     "source_gap_tissue",
     "light_guide",
     "scan_pattern",
+    "fast_scanner",
     "instruments",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
 ADDED_DESIGN_KEYS: dict[str, object] = {
     "scan_pattern": "lines_and_outline",
+    "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
 }
+# Design keys that older files have and that mean nothing now (#482): the scan mirror on the source
+# plane is gone, and a scanner at the front of the bench does its work. They are read and left out;
+# if the mirror was on, its beams stay as ordinary beams and the project says so in its notes.
+LEGACY_DESIGN_KEYS = ["scan_mirror"]
 TOP_LEVEL_KEYS = [
     "format",
     "format_version",
@@ -146,13 +150,6 @@ DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half
 # Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
 # value in a file that lacks it. Never change a value here.
 ADDED_DETECTOR_KEYS: dict[str, object] = {"acceptance_half_angle_deg": None}
-MIRROR_SIZE_KEYS = [
-    "minor_diameter_mm",
-    "thickness_mm",
-    "max_scan_angle_deg",
-    "laser_diameter_mm",
-]
-MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
 ASSEMBLY_KEYS = ["id", "name"]
 SOURCE_KEYS = [
     "format",
@@ -283,7 +280,6 @@ def _design_to_dict(state: OpticalState) -> dict:
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
         "stop_fill_fraction": state.stop_fill_fraction,
-        "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
         "beam_profile": str(state.beam_profile),
         "gaussian_fill_factor": state.gaussian_fill_factor,
         "source_medium": state.source_medium,
@@ -298,6 +294,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_gap_tissue": state.source_gap_tissue,
         "light_guide": light_guide_to_dict(state.light_guide),
         "scan_pattern": str(state.scan_pattern),
+        "fast_scanner": fast_scanner_to_file(state),
         "instruments": instruments_to_file(state),
     }
 
@@ -396,8 +393,8 @@ def project_contents_from_dict(data: object) -> Project:
         raise ProjectFileError("This is not a RayCrafter project file.")
     _check_version(data)
     try:
-        check_keys(_with_added_keys(data), TOP_LEVEL_KEYS, "the project")
         notes: list[str] = []
+        check_keys(_with_added_keys(data, notes), TOP_LEVEL_KEYS, "the project")
         state = _design_from_dict(data, prefix="", notes=notes)
         state.imported_from = _source_from_dict(data["imported_from"])
         designs = _named_designs_from_list(data["named_designs"], notes)
@@ -425,7 +422,7 @@ def _named_designs_from_list(data: object, notes: list[str]) -> list[NamedDesign
         design_data = entry["design"]
         if not isinstance(design_data, dict):
             raise ProjectFileError(f"{where} design is not a JSON object.")
-        check_keys(_with_added_keys(design_data), DESIGN_KEYS, f"{where} design")
+        check_keys(_with_added_keys(design_data, notes), DESIGN_KEYS, f"{where} design")
         state = _design_from_dict(design_data, prefix=f"named design {name!r}: ", notes=notes)
         try:
             add_design(designs, state, name, read_text(entry["note"], f"{where} note"))
@@ -518,7 +515,6 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     except ValueError as error:
         raise ProjectFileError(f"{prefix}stop_fill_fraction: {error}.") from error
     state.stop_fill_fraction = fraction
-    _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")
     profile = read_text(data["beam_profile"], f"{prefix}beam_profile")
     try:
         set_beam_profile(state, profile)
@@ -551,14 +547,22 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     if tissue is not None:
         state.source_gap_tissue = read_medium(tissue, f"{prefix}source_gap_tissue")
     read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
-    _read_scanners(state, data["scan_pattern"], prefix)
+    _read_scanners(state, data["scan_pattern"], data["fast_scanner"], prefix, notes)
     try:
-        state.instruments = instruments_from_file(data["instruments"], state.assembly_names)
+        state.instruments = instruments_from_file(
+            data["instruments"], state.assembly_names, notes, prefix
+        )
     except ValueError as error:
         raise ProjectFileError(f"{prefix}instruments: {error}.") from error
     _drop_fold_mirror_stop(state, prefix, notes)
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
+    if put_source_in_front(state, state.source_z, mirrors_only=True) and notes is not None:
+        notes.append(
+            f"The {prefix}design had its source plane behind a mirror or scanner (#486): the "
+            "gap from the source plane is no longer locked, and the plane is at the start of "
+            "the axis."
+        )
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
@@ -568,9 +572,10 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")
         if isinstance(element, PlacedMirror) and element.is_curved:
-            problem = media.curved_mirror_problem(state, index)
+            problem = media.mirror_problem(state, index)
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is a curved mirror. {problem}.")
+    _join_fold_mirror_media(state, prefix, notes)
     try:
         media.check_numerical_apertures(state)
         # A black box with no data for a beam would stop every trace (#268).
@@ -579,6 +584,28 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     except ValueError as error:
         raise ProjectFileError(f"{prefix}{error}.") from error
     return state
+
+
+def _join_fold_mirror_media(state: OpticalState, prefix: str, notes: list[str] | None) -> None:
+    """Earlier files could hold a flat mirror between two media (#432): the medium in front of
+    it now fills the gap behind it too, with a note; an instrument's mirror is refused."""
+    mismatched = [
+        index
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror) and media.mirror_problem(state, index) is not None
+    ]
+    if not mismatched:
+        return
+    media.join_gap_media(state)
+    if problem := media.edge_mirror_problem(state):
+        raise ProjectFileError(f"{prefix}{problem}.")
+    if notes is None:
+        return
+    for index in mismatched:
+        notes.append(
+            f"{prefix}element {index} is a mirror that had two different media either side; a "
+            "mirror reflects in one medium, so the medium in front of it is now behind it too."
+        )
 
 
 def _read_evaluation_plane(state: OpticalState, data: dict, prefix: str) -> None:
@@ -623,36 +650,37 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         raise ProjectFileError(f"{where}: {error}.") from error
 
 
-def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
-    """Set the design's scan mirror from the file's ``scan_mirror``."""
-    if not isinstance(data, dict):
-        raise ProjectFileError(f"{where} is not a JSON object.")
-    check_keys(data, MIRROR_KEYS, where)
-    sizes = {key: read_number(data[key], f"{where}: {key}") for key in MIRROR_SIZE_KEYS}
-    angle_count = read_integer(data["angle_count"], f"{where}: angle_count")
-    try:
-        check_settings(angle_count=angle_count, **sizes)
-    except ValueError as error:
-        raise ProjectFileError(f"{where}: {error}.") from error
-    enabled = read_boolean(data["enabled"], f"{where}: enabled")
-    underfilled = read_boolean(data["underfilled"], f"{where}: underfilled")
-    state.scan_mirror = ScanMirror(
-        enabled=enabled, angle_count=angle_count, underfilled=underfilled, **sizes
-    )
-    if enabled and (state.fields_fill_stop or not fields_match_mirror(state)):
-        raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
+def _read_scanners(
+    state: OpticalState, pattern: object, fast: object, prefix: str, notes: list[str] | None
+) -> None:
+    """Set the scan pattern and the fast scanner, and check that the fields are those the
+    scanning mirrors make.
 
-
-def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
-    """Set the scan pattern, and check that the fields are those the scanning mirrors make."""
+    Files from before #487 may have scanners with object points, a tissue phantom or a light
+    guide, or with several wavelengths: they open with the light switched to beams of the
+    first wavelength (``scanner_parts.switch_light_to_beams``), as the window would do before
+    placing a scanner, and a note says so.
+    """
     try:
         state.scan_pattern = ScanPattern(read_text(pattern, f"{prefix}scan_pattern"))
     except ValueError as error:
         raise ProjectFileError(f"{prefix}scan_pattern: {error}.") from error
+    state.fast_scanner_id = _read_fast_scanner(state, fast, prefix)
     if not scanners.has_scanners(state):
         if any(light.scan_angles_deg for light in state.fields):
             raise ProjectFileError(f"The {prefix}fields have scan angles, but nothing scans.")
         return
+    scanner_parts.resync_parts(state)
+    several_wavelengths = len({light.wavelength_nm for light in state.fields}) > 1
+    if not scanner_parts.light_is_beams(state) or several_wavelengths:
+        scanner_parts.switch_light_to_beams(state)
+        scanners.keep_first_wavelength(state)
+        scanners.sync_fields(state)
+        if notes is not None:
+            notes.append(
+                f"The {prefix}design has scanning mirrors, which now take laser beams of one "
+                "wavelength only (#487): its light was made beams of the first wavelength."
+            )
     try:
         scanners.check_design_may_scan(state)
     except ValueError as error:
@@ -661,6 +689,27 @@ def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
         raise ProjectFileError(
             f"The {prefix}design has scanning mirrors, but its fields are not those they make."
         )
+
+
+def fast_scanner_to_file(state: OpticalState) -> int | None:
+    """The index of the mirror the user chose as the fast scanner, or None (automatic, or the
+    chosen mirror no longer scans). The file holds the index: element ids are not saved."""
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedMirror) and element.scan is not None:
+            if element.element_id == state.fast_scanner_id:
+                return index
+    return None
+
+
+def _read_fast_scanner(state: OpticalState, value: object, prefix: str) -> str | None:
+    """The element id of the scanning mirror at element index ``value`` (None: automatic)."""
+    if value is None:
+        return None
+    index = int(read_number(value, f"{prefix}fast_scanner"))
+    element = state.elements[index] if 0 <= index < len(state.elements) else None
+    if not isinstance(element, PlacedMirror) or element.scan is None:
+        raise ProjectFileError(f"{prefix}fast_scanner: element {index} is not a scanning mirror.")
+    return element.element_id
 
 
 def _drop_fold_mirror_stop(state: OpticalState, prefix: str, notes: list[str] | None) -> None:
@@ -699,6 +748,10 @@ def _check_stop(elements: list[AnyElement], prefix: str) -> None:
         if isinstance(element, PlacedObstruction) and (element.is_stop or element.is_back_aperture):
             raise ProjectFileError(
                 f"The {prefix}design has an obstruction as its stop or back aperture."
+            )
+        if isinstance(element, PlacedCubeSection) and (element.is_stop or element.is_back_aperture):
+            raise ProjectFileError(
+                f"The {prefix}design has a cage cube as its stop or back aperture."
             )
     stops = [element for element in elements if element.is_stop]
     if len(stops) > 1:
@@ -818,10 +871,19 @@ def _source_from_dict(data: object) -> ImportedSource | None:
 # -------------------------------------------------------------- checking each value
 
 
-def _with_added_keys(design_data: dict) -> dict:
-    """The design's data with each of ``ADDED_DESIGN_KEYS`` it lacks set to its value."""
+def _with_added_keys(design_data: dict, notes: list[str] | None = None) -> dict:
+    """The design's data with each of ``ADDED_DESIGN_KEYS`` it lacks set to its value, and
+    without its ``LEGACY_DESIGN_KEYS``; a scan mirror that was on is said in ``notes``."""
     for key, value in ADDED_DESIGN_KEYS.items():
         design_data.setdefault(key, value)
+    for key in LEGACY_DESIGN_KEYS:
+        legacy = design_data.pop(key, None)
+        if notes is not None and isinstance(legacy, dict) and legacy.get("enabled") is True:
+            notes.append(
+                "The file had a scan mirror on the source plane, which RayCrafter no longer has "
+                "(#482): its beams are kept as ordinary beams. A scanning mirror at the front of "
+                "the bench does the same."
+            )
     return design_data
 
 

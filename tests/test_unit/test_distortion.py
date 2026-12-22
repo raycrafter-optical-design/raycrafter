@@ -5,6 +5,8 @@ a thick flat plate, whose distortion follows from Snell's law. A real pair of do
 pinned to a value and compared point by point with Optiland's ``GridDistortion``.
 """
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
@@ -15,7 +17,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.examples import EXAMPLES, basic_microscope
-from raycrafter.core.fields import set_finite_object
+from raycrafter.core.fields import pivoted, set_finite_object
 from raycrafter.core.optic_builder import build_optic_for_object, glass
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.plot_geometry import distortion_title, grid_polylines
@@ -46,6 +48,39 @@ def relay():
 
 
 # ----------------------------------------------------------------------- physics checks
+
+
+def beams_of_one_lens(source_z: float, pivot_z: float | None) -> OpticalState:
+    """Collimated beams of up to 5 degrees into an AC254-100-A, focused at the image plane,
+    starting at ``source_z``; ``pivot_z`` None pivots them at the source plane."""
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    lens_z = model.state.elements[0].z
+    model.state.source_z = source_z
+    beam = BeamField(diameter_mm=5.0, angle_deg=5.0, pivot_z_mm=pivot_z)
+    model.state.fields = [replace(beam, offset_mm=0.0), beam]
+    model.state.image_z = lens_z + 97.1
+    return model.state
+
+
+def test_beams_pivoting_away_from_the_source_plane_keep_their_pivot():
+    # The same beams, pivoting 10 mm in front of the lens, written two ways: the source plane at
+    # the pivot, or 60 mm in front of it with the pivot given (#490). Before, the grid's beams
+    # kept the selected beam's offset at every angle, so they did not pivot there.
+    at_pivot = beams_of_one_lens(source_z=-10.0, pivot_z=None)
+    lens_z = at_pivot.elements[0].z
+    at_pivot.source_z = lens_z - 10.0
+    given = beams_of_one_lens(source_z=lens_z - 70.0, pivot_z=lens_z - 10.0)
+    given.fields = [pivoted(given, field) for field in given.fields]
+    given.selected_field_index = 1
+
+    expected = compute_distortion(at_pivot)
+    result = compute_distortion(given)
+
+    assert result.f_tan_percent[-1] != pytest.approx(0.0, abs=1e-3)  # there is some to compare
+    # ``pivoted`` rounds offsets to 1e-9 mm, which shows near the axis.
+    assert result.f_tan_percent == pytest.approx(expected.f_tan_percent, abs=1e-5)
+    assert result.image_y == pytest.approx(expected.image_y, abs=1e-8)
 
 
 @pytest.mark.parametrize("reference", ["chief_ray", "centroid"])

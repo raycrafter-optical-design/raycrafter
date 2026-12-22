@@ -34,11 +34,12 @@ from matplotlib.figure import Figure
 
 import raycrafter
 from raycrafter.core import availability, instruments
-from raycrafter.core.analysis import StopSetValues, airy_radius
+from raycrafter.core.analysis import StopSetValues, airy_ring
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
-from raycrafter.core.beam_profile import airy_name, airy_note
+from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -68,13 +69,13 @@ from raycrafter.core.plot_geometry import (
     power_text,
     psf_text,
     rms_radius_text,
-    scan_mirror_text,
     stop_warnings,
     strehl_text,
     unaimable_sweep_text,
     vignetting_notes,
     vignetting_text,
 )
+from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -110,7 +111,11 @@ from raycrafter.report.polychromatic_figures import (
 )
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
-from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
+from raycrafter.report.wavefront_figures import (
+    draw_light_sheet,
+    draw_psf,
+    draw_wavefront_vs_field,
+)
 
 
 def with_orientation(state: OpticalState, subtitle_html: str) -> str:
@@ -159,15 +164,27 @@ def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
     """The cards of the point spread function and of the Strehl ratio across the field (the
     results, ``model.compute_psf()`` and ``model.compute_wavefront_vs_field()``)."""
     against = " &middot; against a plane wave" if sweep.collimated else ""
-    return [
-        analysis_card_html(
+    sheet = model.compute_light_sheet()
+    if sheet.unavailable_reason:
+        psf_card = analysis_card_html(
             "psf",
             "Point spread function",
             psf.unavailable_reason,
             with_orientation(model.state, html.escape(psf_text(psf)).replace("   ", " &middot; ")),
             lambda: figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
             "span-3",
-        ),
+        )
+    else:  # a line focus: the light sheet's thickness in the PSF's place, as in the window
+        psf_card = analysis_card_html(
+            "psf",
+            "Light sheet",
+            "",
+            html.escape(sheet.summary_text()),
+            lambda: figures.figure_to_inline_svg(draw_light_sheet(sheet)),
+            "span-3",
+        )
+    return [
+        psf_card,
         analysis_card_html(
             "wavefront_vs_field",
             "Strehl ratio and wavefront error against field angle",
@@ -383,9 +400,9 @@ def spot_readouts(state: OpticalState, trace, has_image: bool) -> dict[str, tupl
     if state.has_finite_object:
         image_x, image_y = trace.chief_ray_image_points[state.selected_field_index]
         readouts["image height"] = ("Image height", image_point_text(image_x, image_y))
-    airy = airy_radius(trace.spot)
+    airy = airy_ring(state, trace.spot)  # an ellipse with a cylinder: both half widths (#477)
     if airy is not None and has_image:
-        readouts["airy"] = (airy_name(airy_note(state)), f"{airy * 1000:.1f} µm")
+        readouts["airy"] = (airy_name(airy_note(state)), airy.text_um())
     return readouts
 
 
@@ -551,8 +568,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
     for assembly_id in sorted(state.instruments):  # live instruments: kind and inputs (#377)
         chips.append(chip_html("Instrument", html.escape(instruments.describe(state, assembly_id))))
-    if state.scan_mirror.enabled:
-        chips.append(chip_html("Scan mirror", html.escape(scan_mirror_text(state))))
     if beam_profile_text(state):
         chips.append(chip_html("Beam profile", html.escape(beam_profile_text(state))))
     if collimation.is_collimated:
@@ -580,6 +595,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
         + black_box_warnings(state)
         + immersion_warnings(state)
+        + scanner_warnings(state)
     )
     ray_subtitle = " &middot; ".join(
         [element_names]
@@ -810,7 +826,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 "span-3",
             ),
         ]
-    # The power off a scan mirror needs no back aperture to be marked; with nothing scanned
+    # The power off a scanner needs no back aperture to be marked; with nothing scanned
     # (e.g. a light guide) there is no card.
     if back_aperture.angles_deg.size or back_aperture.mirror_share.size:
         cards.append(
@@ -953,6 +969,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         light_guide=state.light_guide is not None,
         phantom=phantom_run is not None,
         afocal_phantom=afocal_phantom,
+        cylinders=has_cylinders(state),
+        diffraction_scale=airy_scale(state),
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
     parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
@@ -982,6 +1000,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             ballistic=phantom_run is not None,
             afocal_phantom=afocal_phantom,
             section_note="of the y-z section" if sections is not None else "",  # (#365)
+            cylinders=facts.cylinders,
+            diffraction_scale=facts.diffraction_scale,
         ),
         report_header.indicators(facts),
         "".join(chips),

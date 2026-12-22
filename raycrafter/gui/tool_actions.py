@@ -9,10 +9,11 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add paraxial lens: a ghost of a paraxial lens (default focal length and diameter) follows
   the pointer and the context bar stays empty; a click places it and goes back to Move with
   the new lens selected, when the bar shows its settings. Another needs the tool chosen again.
-- Add user part: a ghost of the part chosen in the context bar's drop-down follows the
-  pointer; a click places it. Rename and Delete beside the drop-down act on the saved part
-  it shows (``rename_chosen_user_part``, ``delete_chosen_user_part``); Delete asks first.
-  New designs a glass singlet and saves it as a part (``make_singlet_part``, #368).
+- Add custom lens (the Custom button, #368): the custom parts drawer opens over Analysis,
+  with the saved parts and the form that designs a glass singlet; the part chosen there
+  follows the pointer and a click places it (``custom_part_actions``). Add custom mirror: the
+  same, with the saved mirrors and the form that designs a curved mirror. Add saved assembly:
+  the same, with the saved assemblies and live instruments, and no form.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
 - Add obstruction (#374): the same, for an obstruction with the body and spider vanes in the
@@ -24,16 +25,16 @@ Choosing a tool shows its settings in the context bar and starts it:
   its ghost follows the pointer; the click puts the image plane there with it, and goes back
   to Move with the detector selected, when the bar shows the same settings and Remove. With
   a detector on the bench already, the tool starts from that one, and moves it.
-- Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
-  filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
-  follows the pointer; a click places it.
-- Add window (from the Lens button's menu): the same as a mirror, for a window of the
-  diameter, thickness, material and coating in the context bar (``window_settings``).
-- Add objective (from the Lens button's menu): a datasheet objective (#355) of the values in
-  the context bar (``objective_settings``): the same as a window. Its principal plane is
-  where the click is; the body is drawn out in front of it to the object's working distance.
-- Immersion (from the Lens button's menu): the gap under the pointer is outlined in the
-  colour of the medium chosen in the context bar, and a click fills it with that medium
+- Add catalogue lens: choose a lens from the left drawer. A click places the ghost
+  and leaves the catalogue open for another choice. Escape or V returns to Move.
+- Add window: the same as a mirror, for a window of the diameter, thickness, material and
+  coating in the context bar (``window_settings``).
+- Add objective (from the Custom button's menu): a datasheet objective (#355) of the values
+  in the custom parts drawer (``objective_settings``, #368): otherwise the same as a window.
+  Its principal plane is where the click is; the body is drawn out in front of it to the
+  object's working distance.
+- Immersion: the gap under the pointer is outlined in the colour of the medium chosen in the
+  context bar, and a click fills it with that medium
   (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
   in a row, until Escape, V or another tool ends it. With Move, a click in a filled gap
   selects it, and the bar shows and changes its medium; Delete empties it
@@ -58,9 +59,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
-
-from raycrafter.core import instruments, scanners
+from raycrafter.core import cage_cubes, instruments
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
@@ -71,7 +70,6 @@ from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.plate_tilt import is_flat_plate, tilt_angles_deg
-from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     Detector,
@@ -81,11 +79,12 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
-from raycrafter.core.user_parts import UserPart
 from raycrafter.core.windows import is_window
+from raycrafter.gui.custom_part_actions import CustomPartActions
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR, OBJECTIVE
 from raycrafter.gui.medium_settings import FILLING_MEDIA
-from raycrafter.gui.singlet_dialog import SingletDialog
-from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.scanner_actions import ScannerActions
+from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -115,8 +114,6 @@ class ToolActions:
         # True while a placement is replaced by a new one: the side view then reports the
         # old one as cancelled, which must not end the tool.
         self.restarting_placement = False
-        # The user parts as last read from disk (``read_user_parts``), for the part page.
-        self.user_parts_read: list[UserPart] = []
         # The focal length and diameter (mm) of the next paraxial lens to be placed.
         # (Changed only here: the context bar shows no settings while one is being placed.)
         self.next_paraxial_mm = (DEFAULT_PARAXIAL_FOCAL_LENGTH_MM, DEFAULT_PARAXIAL_DIAMETER_MM)
@@ -139,17 +136,16 @@ class ToolActions:
         # The values of the next datasheet objective: a 20x, NA 0.8 objective of a 180 mm tube lens.
         self.next_objective = AplanaticObjective(9.0, 0.8, working_distance_mm=0.6)
 
+        # The Custom button's part tools and their drawer (#368).
+        self.custom_parts = CustomPartActions(self)
+        self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
+
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
         self.palette.focus_criterion_chosen.connect(window.choose_focus_criterion)
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
-        self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
-        self.bar.user_part_rename_requested.connect(self.rename_chosen_user_part)
-        self.bar.user_part_delete_requested.connect(self.delete_chosen_user_part)
-        self.bar.user_part_new_requested.connect(self.make_singlet_part)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
-        self.bar.mirror_settings.pattern_changed.connect(self.on_scan_pattern_changed)
         self.bar.obstruction_settings.settings_changed.connect(self.on_obstruction_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
@@ -158,6 +154,7 @@ class ToolActions:
         self.bar.plate_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.window_settings.tilt.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
+        window.drawer_objective_settings.settings_changed.connect(self.on_objective_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
         window.side_view.media.gap_clicked.connect(self.fill_gap)
         window.side_view.media.medium_selected.connect(self.on_medium_selected)
@@ -170,6 +167,8 @@ class ToolActions:
         browser.lens_selected.connect(self.on_catalogue_lens_chosen)
         browser.replace_confirmed.connect(self.on_replacement_confirmed)
         browser.replace_cancelled.connect(lambda: self.choose_tool(Tool.MOVE))
+        window.optomech_browser.cube_chosen.connect(self.on_cube_chosen)
+        window.scanner_browser.scanner_chosen.connect(self.scanner_tool.on_scanner_chosen)
 
     @property
     def tool(self) -> Tool:
@@ -177,7 +176,11 @@ class ToolActions:
         return self.palette.current_tool()
 
     def choose_tool(self, tool: Tool) -> None:
-        """Make ``tool`` the active tool: show its settings and start it."""
+        """Make ``tool`` the active tool: show its settings and start it. The Scanner tool
+        needs beams: if the light is not beams and the user will not switch it, Move is chosen
+        instead (``ScannerActions.light_ready``)."""
+        if tool == Tool.ADD_SCANNER and not self.scanner_tool.light_ready():
+            tool = Tool.MOVE
         window = self.window
         side_view = window.side_view
         just_placed = side_view.last_placed_elements
@@ -193,31 +196,38 @@ class ToolActions:
         side_view.media.stop_picking()
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
-        # The paraxial lens's ghost has no settings to show: the bar is empty until it is placed.
-        if tool == Tool.ADD_PARAXIAL_LENS:
+        # The paraxial lens's ghost has no settings to show: the bar is empty until it is
+        # placed. The Custom button's tools have theirs in its drawer (#368).
+        if tool in (Tool.ADD_PARAXIAL_LENS, *CUSTOM_FAMILY):
             self.bar.show_empty_page()
         else:
             self.bar.show_page(tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
-        panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_editor}
+        panels = {
+            Tool.ADD_CATALOGUE_LENS: window.lens_browser,
+            Tool.ADD_CAGE_CUBE: window.optomech_browser,
+            Tool.ADD_SCANNER: window.scanner_browser,
+            **dict.fromkeys(CUSTOM_FAMILY, window.custom_parts_panel),
+            Tool.ADD_FIELD: window.field_editor,
+        }
         window.show_in_bottom_right(panels.get(tool, window.right_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:
             self.select_element(just_placed[0])
         if tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
-        elif tool == Tool.ADD_USER_PART:
-            problems = self.read_user_parts()
-            self.bar.set_user_parts(self.user_part_labels())
-            self.start_user_part_placement()
-            if problems:  # e.g. an instrument this version cannot build (#398)
-                hint = window.statusBar().currentMessage()  # how to place the part, if any
-                count = f"{len(problems)} part{'s' if len(problems) > 1 else ''} unreadable"
-                window.statusBar().showMessage(f"{hint}  {count}: {problems[0]}".strip())
+        elif tool == Tool.ADD_CUSTOM_LENS:
+            self.custom_parts.start(LENS)
+        elif tool == Tool.ADD_CUSTOM_MIRROR:
+            self.custom_parts.start(MIRROR)
+        elif tool == Tool.ADD_ASSEMBLY:
+            self.custom_parts.start(ASSEMBLY)
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
             self.start_mirror_placement()
+        elif tool == Tool.ADD_SCANNER:
+            self.scanner_tool.start_placement()
         elif tool == Tool.ADD_OBSTRUCTION:
             self.start_obstruction_placement()
         elif tool == Tool.ADD_WINDOW:
@@ -233,6 +243,8 @@ class ToolActions:
                 [beam.wavelength_nm for beam in window.model.state.fields]
             )
             self.on_catalogue_lens_chosen(window.lens_browser.selected_lens())
+        elif tool == Tool.ADD_CAGE_CUBE:
+            self.on_cube_chosen(window.optomech_browser.inputs())
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
         # The aberrations panel shows the next paraxial lens, or keeps its lens (#323).
@@ -282,7 +294,21 @@ class ToolActions:
 
     def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
-        in the context bar; an element of an instrument shows the instrument's (#377)."""
+        in the context bar; an element of an instrument shows the instrument's (#377).
+
+        With the catalogue or the custom parts drawer open and nothing to place, selecting an
+        element ends the tool: a click on the bench is then for that element (#454, #368).
+        """
+        side_view = self.window.side_view
+        if (
+            self.tool in (Tool.ADD_CATALOGUE_LENS, *CUSTOM_FAMILY)
+            and element_index is not None
+            and side_view.placement is None
+            and not self.window.lens_browser.replacing
+        ):
+            side_view.last_placed_elements = [self.window.model.state.elements[element_index]]
+            self.choose_tool(Tool.MOVE)  # which selects it again
+            return
         if self.tool != Tool.MOVE:
             return
         self.window.aberrations.follow_selection(element_index)  # (#323)
@@ -291,13 +317,16 @@ class ToolActions:
         if element is not None:  # one thing is selected at a time
             self.window.side_view.media.set_selected_gap(None)
             self.window.side_view.image_surface.set_selected(False)
+        self.window.instruments.show_cube_in_drawer(element_index)
         if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
             return
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
         elif isinstance(element, PlacedMirror):
-            self.bar.show_page(Tool.ADD_MIRROR)  # the same controls edit the selected mirror
+            # The same controls edit the selected mirror; a catalogue scanner's are its own.
+            is_scanner = self.scanner_tool.selected_mirror() is not None
+            self.bar.show_page(Tool.ADD_SCANNER if is_scanner else Tool.ADD_MIRROR)
             self.show_selected_mirror()
         elif isinstance(element, PlacedObstruction):
             self.bar.show_page(Tool.ADD_OBSTRUCTION)  # the same controls edit the selected one
@@ -406,17 +435,22 @@ class ToolActions:
         """Bring the context bar up to date with the selected fold mirror, if one is."""
         index = self.selected_mirror_index()
         if index is not None:
+            if self.scanner_tool.selected_mirror() is not None:
+                self.scanner_tool.show_selected()  # a catalogue scanner's mirror (#451)
+                return
             state = self.window.model.state
             mirror = state.elements[index]
             assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
-            count = len(scanners.scanning_mirrors(state))
-            self.bar.mirror_settings.show_mirror(mirror, state.scan_pattern, count)
+            self.bar.mirror_settings.show_mirror(mirror)
 
     def on_mirror_changed(self, settings: dict) -> None:
         """The context bar's shape, size or angle: change the mirror being placed, or the
         selected one. A refused value is explained in the status bar and not applied."""
         side_view = self.window.side_view
         model = self.window.model
+        if settings.get("scan") is not None and not self.scanner_tool.light_ready():
+            self._restore_mirror_settings()  # scanning needs beams, and the user kept the light
+            return
         try:
             if self.tool == Tool.ADD_MIRROR:
                 wanted = {**self.next_mirror_settings, **settings}
@@ -434,11 +468,13 @@ class ToolActions:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             self._restore_mirror_settings()
             return
-        # A run of small steps (arrow presses) in one box is one undo step.
-        self.window.request_update(undo_merge_key=("mirror", index, *settings))
+        # A run of small steps (arrow presses) in one box is one undo step; each flip of an
+        # off-axis parabola is one of its own (two merged would undo to the state shown).
+        merge_key = None if "collimates" in settings else ("mirror", index, *settings)
+        self.window.request_update(undo_merge_key=merge_key)
 
     def on_scan_pattern_changed(self, pattern: str) -> None:
-        """The scan's popup chose another pattern for two or more scanners (#375)."""
+        """The pattern drop-down chose another pattern for two or more scanners (#375)."""
         try:
             self.window.model.set_scan_pattern(pattern)
         except ValueError as error:
@@ -600,9 +636,10 @@ class ToolActions:
     # ------------------------------------------------------------------ datasheet objectives
 
     def start_objective_placement(self) -> None:
-        """A ghost of an objective with the context bar's values follows the pointer."""
+        """A ghost of an objective with the drawer's values follows the pointer."""
+        self.window.custom_parts_panel.show_kind(OBJECTIVE)
         new_objective = self.window.model.make_objective(self.next_objective)
-        self.bar.objective_settings.show_objective(new_objective)
+        self.window.drawer_objective_settings.show_objective(new_objective)
         self._replace_placement([new_objective])
 
     def selected_objective_index(self) -> int | None:
@@ -615,7 +652,8 @@ class ToolActions:
         return index if isinstance(element, PlacedLens) and element.is_objective else None
 
     def on_objective_changed(self, settings: dict) -> None:
-        """The context bar's values: change the objective being placed, or the selected one.
+        """The drawer's values: change the objective being placed; or the context bar's: the
+        selected one.
         A refused value is explained in the status bar and not applied."""
         side_view = self.window.side_view
         model = self.window.model
@@ -626,7 +664,8 @@ class ToolActions:
                 ghost = side_view.placement
                 new_objective = model.make_objective(wanted, ghost.elements[0].z if ghost else 0.0)
                 self.next_objective = wanted  # only now it is known to be valid
-                self.bar.objective_settings.show_objective(wanted)  # e.g. the index of a medium
+                # e.g. the index of a medium
+                self.window.drawer_objective_settings.show_objective(wanted)
                 if ghost is not None:
                     side_view.update_ghost_elements([new_objective])  # cheap: no new placement
                 return
@@ -651,7 +690,7 @@ class ToolActions:
         if isinstance(shown, PlacedLens) and shown.objective is not None:
             self.bar.objective_settings.show_objective(shown)
         else:
-            self.bar.objective_settings.show_objective(self.next_objective)
+            self.window.drawer_objective_settings.show_objective(self.next_objective)
 
     # ------------------------------------------------------------------ immersion media
 
@@ -787,106 +826,35 @@ class ToolActions:
         elif self.bar.is_showing_image_page():  # else another selection has its page up
             self.show_unselected_page()
 
-    def read_user_parts(self) -> list[str]:
-        """Read the saved user parts from disk, once for the drop-down and the ghost
-        (``user_parts_read``), and return why each unreadable part file was refused. (Reading
-        builds each instrument part again: a few ms for some.)"""
-        self.user_parts_read, problems = self.window.model.user_parts_and_problems()
-        return problems
-
-    def user_part_labels(self) -> list[tuple[str, str]]:
-        """(label, name) of each user part last read, for the drop-down. A live instrument's
-        names its kind."""
-        labels = []
-        for part in self.user_parts_read:
-            details = f"{part.length_mm:.1f} mm"
-            if part.instrument is not None:
-                details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
-            labels.append((f"{part.name}  ({details})", part.name))
-        return labels
-
-    def start_user_part_placement(self) -> None:
-        """The part chosen in the context bar follows the pointer, as one assembly (a live
-        instrument, if it holds one)."""
-        name = self.bar.chosen_user_part()
-        parts = {part.name: part for part in self.user_parts_read}
-        if name not in parts:
-            self._replace_placement(None)
-            return
-        part = parts[name]
-        self._replace_placement(part.elements_at(0.0), name, part.instrument)
-
-    def rename_chosen_user_part(self) -> None:
-        """Ask for a new name for the part shown in the context bar, and rename it."""
-        name = self.bar.chosen_user_part()
-        if name is None:
-            return
-        new_name, accepted = QInputDialog.getText(
-            self.window, "Rename user part", f"New name for {name!r}:", text=name
-        )
-        new_name = new_name.strip()
-        if not accepted or not new_name or new_name == name:
-            return
-        try:
-            self.window.model.rename_user_part(name, new_name)
-        except (OSError, ValueError) as error:
-            self._refresh_user_parts(f"Could not rename the part: {error}")
-            return
-        self._refresh_user_parts(f"Renamed user part {name!r} to {new_name!r}", new_name)
-
-    def delete_chosen_user_part(self) -> None:
-        """Delete the part shown in the context bar, after asking: it cannot be undone."""
-        name = self.bar.chosen_user_part()
-        if name is None:
-            return
-        answer = QMessageBox.question(
-            self.window,
-            "Delete user part?",
-            f"Delete the user part {name!r}? This cannot be undone. Lenses already on the "
-            "bench stay.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        try:
-            self.window.model.delete_user_part(name)
-        except (OSError, ValueError) as error:
-            self._refresh_user_parts(f"Could not delete the part: {error}")
-            return
-        self._refresh_user_parts(f"Deleted user part {name!r}")
-
-    def make_singlet_part(self) -> None:
-        """Design a glass singlet in the "New lens" dialog and save it as a user part, which
-        is then shown in the drop-down and follows the pointer."""
-        saved_names: list[str] = []
-
-        def save(spec: SingletSpec, name: str | None) -> None:
-            _design, part = self.window.model.make_singlet_part(spec, name)
-            saved_names.append(part.name)
-
-        wavelength_nm = self.window.model.state.selected_field.wavelength_nm
-        dialog = SingletDialog(self.window, wavelength_nm, save)
-        if dialog.exec() != QDialog.DialogCode.Accepted or not saved_names:
-            return
-        self._refresh_user_parts(f"Saved user part {saved_names[-1]!r}", saved_names[-1])
-
-    def _refresh_user_parts(self, message: str, chosen_name: str | None = None) -> None:
-        """Read the saved parts again, restart the ghost, then show ``message``."""
-        self.read_user_parts()
-        self.bar.set_user_parts(self.user_part_labels(), chosen_name)
-        self.start_user_part_placement()
-        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
-
     def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:
-        """A lens was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
+        """A part was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
         if self.tool != Tool.ADD_CATALOGUE_LENS or self.window.lens_browser.replacing:
             return
         if entry is None:
             self._replace_placement(None)
         else:
-            lens = self.window.model.make_lens(entry.part_number, vendor=entry.vendor)
-            self._replace_placement([lens])
+            # A lens, or for an off-axis parabola a mirror (#481)
+            part = self.window.model.make_catalogue_part(entry.part_number, vendor=entry.vendor)
+            self._replace_placement([part])
+
+    def on_cube_chosen(self, inputs: dict | None) -> None:
+        """A cage cube was chosen or changed in the drawer (#450). With the cube tool, its ghost
+        follows the pointer, to go on as a live instrument; with Move, the selected cube is
+        rebuilt from it (or, if that is refused, the drawer shows the cube as it is)."""
+        if self.tool == Tool.MOVE and inputs is not None:
+            self.window.instruments.change_selected_cube(inputs)
+            return
+        if self.tool != Tool.ADD_CAGE_CUBE:
+            return
+        if inputs is None:
+            self._replace_placement(None)
+            return
+        kind = instruments.kind_of(cage_cubes.KIND_NAME)
+        checked = kind.checked_inputs(inputs)
+        new_elements = instruments.built_elements(kind, checked, 0.0)
+        self._replace_placement(
+            new_elements, kind.default_name(checked), Instrument(kind.name, checked)
+        )
 
     # ------------------------------------------------------------------ replacing
 
@@ -937,8 +905,13 @@ class ToolActions:
             self.restarting_placement = False
 
     def on_placement_finished(self, placed: bool) -> None:
-        """After a click, or a cancel, go back to Move (selecting what was placed)."""
+        """Keep the catalogue open between placements. Other tools return to Move."""
         if self.restarting_placement:
             return
         self.window.statusBar().clearMessage()
+        if placed and self.tool == Tool.ADD_CATALOGUE_LENS:
+            # Disarm after one click. A fresh choice (including the same row) arms the next.
+            self.window.lens_browser.tree.setCurrentItem(None)
+            self.window.side_view.last_placed_elements = []
+            return
         self.choose_tool(Tool.MOVE)  # which selects what was just placed

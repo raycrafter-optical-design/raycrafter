@@ -17,12 +17,14 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_set import (
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_SOURCE_GAP_MM,
     DEFAULT_SOURCE_TILT_DEG,
+    DEFAULT_TURN_DEG,
     INCLUDED_NAMES,
     MAX_MONTE_CARLO_BUILDS,
     SOURCE_TOLERANCE_OF,
@@ -96,6 +98,8 @@ SOURCE_OWN_BASIS = "set for the design's source"
 STOP_FILLED_BASIS = "the fields fill the stop: the light is a scene, not a placed source"
 OBJECT_TILT_BASIS = "an object point fills the pupil whatever its tilt"
 SOURCE_ON_LENS_BASIS = "the source plane is on the first lens"
+TURN_BASIS = "assumed: its axis set to 30′ (by eye, or against its holder's flat)"
+ROUND_TURN_BASIS = "a round lens: turning it changes nothing"
 NOT_A_LENS_BASIS = ""  # the source has no focal length, thickness or wedge: no footnote
 # The bases of a source tolerance that means nothing for the design.
 NOT_APPLICABLE_BASES = (STOP_FILLED_BASIS, OBJECT_TILT_BASIS, SOURCE_ON_LENS_BASIS)
@@ -107,7 +111,7 @@ class LensTolerances:
 
     A tolerance that means nothing for the lens is 0: an ideal (paraxial) lens has no thickness
     or wedge, a flat window no focal length, and the last element no gap behind it (the gap to
-    the image plane is refocused).
+    the image plane is refocused). Only a cylindrical or rectangular lens has a turn (#402).
     """
 
     decentre_mm: float
@@ -116,6 +120,7 @@ class LensTolerances:
     focal_length_percent: float
     centre_thickness_mm: float
     wedge_deg: float
+    turn_deg: float
     basis: dict[str, str]
 
     def to_dict(self) -> dict:
@@ -166,12 +171,15 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         ),
         "centre_thickness_mm": fixed if ideal else thickness,
         "wedge_deg": fixed if ideal else (vendor.wedge_deg, vendor.wedge_basis),
+        "turn_deg": (DEFAULT_TURN_DEG, TURN_BASIS) if is_shaped(lens) else (0.0, ROUND_TURN_BASIS),
     }
     values, basis = {}, {}
     for name in TOLERANCE_NAMES:
         own_value = getattr(own, name)
         if lens.is_black_box and name in BLACK_BOX_FIXED:
             own_value = None  # not applied (``perturbation._changed_lens``), so not shown
+        if name == "turn_deg" and not is_shaped(lens):
+            own_value = None  # a round lens turned is the same lens
         values[name], basis[name] = defaults[name] if own_value is None else (own_value, OWN_BASIS)
     if element_index == len(state.elements) - 1:
         values["gap_mm"], basis["gap_mm"] = 0.0, "the gap to the image plane is refocused"
@@ -179,10 +187,8 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
 
 
 def source_name(state: OpticalState) -> str:
-    """What the source of the design's light is called in a tolerance analysis: "Scanner"
-    with the scan mirror on, "Object" for object points, else "Input beam"."""
-    if state.scan_mirror.enabled:
-        return "Scanner"
+    """What the source of the design's light is called in a tolerance analysis: "Object" for
+    object points, else "Input beam"."""
     return "Object" if state.has_finite_object else "Input beam"
 
 
@@ -201,7 +207,7 @@ def source_tolerances(state: OpticalState) -> LensTolerances:
         values[name] = value
         basis[name] = SOURCE_BASIS[name] if value == SOURCE_DEFAULTS[name] else SOURCE_OWN_BASIS
     is_beam = isinstance(state.fields[0], BeamField) if state.fields else True
-    if is_beam and state.fields_fill_stop and not state.scan_mirror.enabled:
+    if is_beam and state.fields_fill_stop:
         for name in SOURCE_TOLERANCE_OF:
             values[name], basis[name] = 0.0, STOP_FILLED_BASIS
     if not is_beam:

@@ -9,6 +9,7 @@ from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.analysis_modes import FRONT_KEY, MODE_TIPS, PANES, Mode, mode_for_plots
 from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
 
 
 def tab_labels(window: MainWindow) -> list[list[str]]:
@@ -38,11 +39,13 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
     assert window.mode_buttons.buttons[Mode.SUMMARY].isChecked()
     assert window.mode_actions[Mode.SUMMARY].isChecked()
     assert tab_labels(window) == [
-        ["Spot", "Detector", "Ray fan", "Through-focus", "Focus rays"],
+        ["Spot", "Ray fan", "Through-focus", "Focus rays"],  # no detector: no tab
         [
             "Field of view",
             "Footprints",
-            "Curv./dist.",
+            "Card",
+            "Field curv.",
+            "Distortion",
             "Quality",
             "Vignetting",
             "Back aperture",
@@ -57,12 +60,12 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
 @pytest.mark.parametrize(
     "mode, labels",
     [
-        (Mode.RAYS, [["Spot", "Detector"], ["Ray fan"], ["Through-focus", "Focus rays"]]),
+        (Mode.RAYS, [["Spot"], ["Ray fan"], ["Through-focus", "Focus rays"]]),
         (
             Mode.FIELD,
             [
-                ["Field of view", "Footprints"],
-                ["Curv./dist."],
+                ["Field of view", "Footprints", "Card"],
+                ["Field curv.", "Distortion"],
                 ["Quality", "Vignetting", "Back aperture"],
             ],
         ),
@@ -258,7 +261,7 @@ def test_the_evaluation_plane_works_in_every_mode(application):
         (["field_of_view"], Mode.RAYS, Mode.SUMMARY),
         (["back_aperture"], Mode.RAYS, Mode.SUMMARY),
         (["spot", "field_of_view", "psf"], Mode.WAVEFRONT, Mode.SUMMARY),
-        (["curvature_distortion", "quality"], Mode.SUMMARY, Mode.FIELD),
+        (["distortion", "quality"], Mode.SUMMARY, Mode.FIELD),
         (["spot"], Mode.FIELD, Mode.SUMMARY),
         (["mtf"], Mode.WAVEFRONT, Mode.WAVEFRONT),  # kept when it shows them all
         # No mode shows all: the most, with the first named, the current one of equals.
@@ -354,4 +357,19 @@ def test_field_controls_follow_their_plot_into_the_narrow_menu(application):
     window.show_tab(panel)
     application.processEvents()
     assert window.middle_tabs.heading.isAncestorOf(panel.surface_box)
+    window.close()
+
+
+def test_the_airy_radius_label_starts_inside_the_through_focus_plot(application):
+    """#454: centred near the left edge, the label's start ran off the axis."""
+    window = MainWindow(act508_model())
+    window.resize(1150, 700)
+    window.show()
+    window.show_tab(window.through_focus_panel)
+    window.update_shown_plots()
+    application.processEvents()
+    label = window.through_focus_panel.airy_line.label
+    box = window.through_focus_panel.getPlotItem().vb.sceneBoundingRect()
+    assert label.isVisible()
+    assert label.sceneBoundingRect().left() >= box.left()
     window.close()

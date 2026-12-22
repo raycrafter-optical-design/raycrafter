@@ -26,6 +26,7 @@ AIR_SPACED_DOUBLETS = "Air-spaced doublets"
 ACHROMATIC_TRIPLETS = "Achromatic triplets"
 MATCHED_ACHROMATIC_PAIRS = "Matched achromatic pairs"
 ASPHERES = "Aspheres"
+CYLINDRICAL_LENSES = "Cylindrical lenses"  # power in one section only (#365)
 BALL_LENSES = "Ball lenses"  # balls and half-balls
 ROD_LENSES = "Rod and drum lenses"
 MICROSCOPE_OBJECTIVES = "Microscope objectives"
@@ -33,6 +34,7 @@ EYEPIECES = "Eyepieces"
 COMA_CORRECTORS = "Coma correctors"  # placed behind a telescope's paraboloid (#397)
 CAMERA_LENSES = "Camera lenses"
 SCAN_LENSES = "Scan lenses"
+OFF_AXIS_PARABOLAS = "Off-axis parabolas"  # mirrors, not lenses: placed as a mirror (#481)
 CATEGORY_ORDER = [
     SPHERICAL_LENSES,
     ACHROMATS,
@@ -40,6 +42,7 @@ CATEGORY_ORDER = [
     ACHROMATIC_TRIPLETS,
     MATCHED_ACHROMATIC_PAIRS,
     ASPHERES,
+    CYLINDRICAL_LENSES,
     BALL_LENSES,
     ROD_LENSES,
     MICROSCOPE_OBJECTIVES,
@@ -47,6 +50,7 @@ CATEGORY_ORDER = [
     COMA_CORRECTORS,
     CAMERA_LENSES,
     SCAN_LENSES,
+    OFF_AXIS_PARABOLAS,
 ]
 # Complete designs rather than single parts. Hardly any two share a diameter, so the lens
 # picker lists them without diameter groups.
@@ -98,6 +102,27 @@ PROVENANCE_MEANINGS = {
 ReflectanceBands = tuple[tuple[tuple[float, float], float], ...]
 
 
+@dataclass(frozen=True)
+class OffAxisData:
+    """What an off-axis parabola's catalogue entry says beyond a lens's (#481).
+
+    Attributes
+    ----------
+    parent_focal_length_mm : float
+        The focal length of the parent paraboloid. The entry's ``focal_length`` is the reflected
+        focal length 2 f_p / (1 + cos theta), measured from the face to the focus.
+    off_axis_deg : float
+        The angle between the parent's axis and the light it sends to its focus (90 for all the
+        parts catalogued so far).
+    sources : tuple of str
+        The vendor's files it was read from (names only, no web links).
+    """
+
+    parent_focal_length_mm: float
+    off_axis_deg: float
+    sources: tuple[str, ...] = ()
+
+
 @dataclass
 class CatalogEntry:
     """One selectable lens, with the data needed to list it and to place it on the bench.
@@ -109,9 +134,11 @@ class CatalogEntry:
     zmx_text : str
         The lens prescription as the text of a Zemax .zmx file.
     semi_aperture : float
-        Half the clear diameter, in mm.
+        Half the clear diameter, in mm; of a rectangular lens (``rectangle_mm``), half its
+        height.
     focal_length : float
-        Effective focal length in mm; negative for a diverging lens.
+        Effective focal length in mm; negative for a diverging lens. Of a cylindrical lens,
+        that of its power section.
     category : str
         One of CATEGORY_ORDER.
     family : str
@@ -161,6 +188,15 @@ class CatalogEntry:
     provenance : str
         How far the design can be trusted: a key of ``PROVENANCE_MEANINGS``, e.g.
         "patent-pre-2010"; empty for a part with no tier (a vendor's lens file).
+    rectangle_mm : tuple of float or None
+        The clear width and height (mm) of a rectangular lens, along its own x and y (of a
+        cylinder: along its axis, and across it in its power section), as its file's ``SQAP``
+        gives them; None for a round lens. Worked out when the catalogue is built
+        (``scripts/make_catalogs.py``).
+    off_axis : OffAxisData or None
+        Set for an off-axis parabola (#481), a mirror: ``zmx_text`` is then empty, ``focal_length``
+        is its reflected focal length, ``semi_aperture`` is its face's radius, and the
+        ``coating`` is a name only (mirrors stay perfectly reflecting). None for a lens.
     """
 
     part_number: str
@@ -185,6 +221,8 @@ class CatalogEntry:
     apertures_derived: bool = False
     notes: str = ""
     provenance: str = ""
+    rectangle_mm: tuple[float, float] | None = None
+    off_axis: OffAxisData | None = None
 
     def __post_init__(self) -> None:
         if self.provenance and self.provenance not in PROVENANCE_MEANINGS:
@@ -209,7 +247,10 @@ class CatalogEntry:
     @property
     def outer_diameter_mm(self) -> float:
         """The size the lens is listed and filtered by, in mm: its mechanical diameter, or
-        the clear diameter if that is unknown (or larger, as in a few lens files)."""
+        the clear diameter if that is unknown (or larger, as in a few lens files). For a
+        rectangular lens, its longer side (a lens file's mechanical size is a radius)."""
+        if self.rectangle_mm is not None:
+            return max(self.rectangle_mm)
         return max(self.mechanical_diameter_mm or 0.0, self.clear_diameter_mm)
 
     @property
@@ -217,15 +258,21 @@ class CatalogEntry:
         """True for a diverging lens."""
         return self.focal_length < 0
 
+    @property
+    def is_mirror(self) -> bool:
+        """True for an off-axis parabola (#481): placed as a mirror, not a lens."""
+        return self.off_axis is not None
+
     def suits_wavelengths(self, wavelengths_nm: Iterable[float]) -> bool:
         """True if the lens can be used at every one of these wavelengths (nm).
 
         An uncoated lens suits any wavelength: it only reflects a little more light. A coated
         lens suits the wavelengths inside its coating's range; outside it, the coating can
         reflect more than bare glass. A coating with no known range suits none, so that it
-        is never offered as suitable without reason.
+        is never offered as suitable without reason. A mirror suits any wavelength: it reflects
+        all of them perfectly, whatever its coating's name says.
         """
-        if self.coating == UNCOATED:
+        if self.coating == UNCOATED or self.is_mirror:
             return True
         if self.coating_range_nm is None:
             return False

@@ -16,7 +16,10 @@ import pytest
 from raycrafter.core import black_box, user_parts
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.replacement import focal_length_mm, replace_lens
 from raycrafter.core.state import BeamField
 from raycrafter.core.tolerance_set import ElementTolerances

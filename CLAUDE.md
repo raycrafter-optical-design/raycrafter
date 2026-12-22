@@ -77,12 +77,9 @@ raycrafter/
 - **Visual design.** Before modifying the GUI or building a new element, panel or window,
   read `visual_design_templates.md`: how controls, spacing, colours and tables should look.
   Otherwise there is no need to read it.
-- **Every drop-down**, anywhere in RayCrafter, opens with the currently selected entry at the
-  top, as the "Beams" drop-down of the field editor does. Otherwise the focus moves
-  distractingly when the user returns to the drop-down. Always make one with
-  `CurrentFirstComboBox` (`gui/current_first_combo.py`), never a plain `QComboBox` (a test
-  checks this), and read or set its choice by data (`currentData`, `findData`), as its rows
-  change order.
+- **Every drop-down**, anywhere in RayCrafter, lists its entries in one consistent order, whatever
+  is selected. Always make one with `CurrentFirstComboBox` (`gui/current_first_combo.py`; the
+  name is historical), never a plain `QComboBox` (a test checks this).
 - **A control appearing or disappearing moves nothing else.** Showing or hiding a control (a
   box that applies to only one setting, a note, a button) must not shift or resize the controls
   that stay. Give the control its room from the start, so that it just pops in and out: the
@@ -117,8 +114,8 @@ raycrafter/
   design there (`designs/from_raycrafter/`) that Zemax is run on by script
   (`make_zemax_reference.py`; its `RUN_ZEMAX.md` says how). Nothing is read, set or saved by hand
   in OpticStudio: if a check needs a step the script lacks, add it to the script. Rob runs it:
-  label the issue `Test in Zemax` (Rob finds his work by that label), add it to the tracking issue
-  #176, and say in the issue which designs to run, the numbers expected and what counts as a pass.
+  label the issue `Test in Zemax` (Rob finds his work by that label), and say in the issue which
+  designs to run, the numbers expected and what counts as a pass.
 
 
 # Workflow
@@ -146,6 +143,15 @@ raycrafter/
 - Before committing, run `uv run pre-commit run --all-files`. Then run the tests for the
   modules you changed (and the topics that use them), not the whole suite. Name in the commit
   message which tests were run.
+- **Sub-agents run only the tests for the files they touched**, never the whole suite (a full
+  run takes about a quarter of an hour, and a sub-agent tends to repeat it). The session that
+  delegated the work runs the whole suite once, before committing it.
+- **Delegate large jobs, do small ones yourself** (a soft rule, judged case by case). A
+  sub-agent starts with no context: it reads the docs and the code, and its work must be briefed
+  and reviewed. That pays off for a large, self-contained job (measuring a batch of parts,
+  building a new panel). A small change (a label, moving a control, a few lines in code already
+  read) is usually cheaper and faster done directly. Start a separate sub-agent for a new request
+  rather than adding it to one that is running.
 - **Check at merge time.** When a feature is finished and about to go onto `dev`, the session
   that built it re-reads its own diff for slips while its context is still loaded: a stale doc,
   a missing test, an unhandled case (a medium, a finite object, a mirror, no light). This is a

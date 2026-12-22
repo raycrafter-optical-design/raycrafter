@@ -567,7 +567,8 @@ class TelescopeDialog(QDialog):
         if not focal:
             self.eyepiece_control.readout([])
             return
-        scope = TelescopeOptics(focal_length_mm=focal, aperture_mm=diameter)
+        lit_mm = self.design.field_diameter_mm if isinstance(self.design, SctDesign) else None
+        scope = TelescopeOptics(focal_length_mm=focal, aperture_mm=diameter, lit_field_mm=lit_mm)
         results = eyepieces.readout(scope, self.eyepiece_control.values())
         self.eyepiece_control.readout(results)
         figures = {result.name: result for result in results}

@@ -55,12 +55,8 @@ class InputSpec:
         "ROSS-CC-F4, designed for f/4"; empty to show the choices themselves.
     may_be_absent : bool
         True for an input added to the kind after files were saved with it: a file or part
-        that lacks it opens with ``value_when_absent``, which must build what the kind built
+        that lacks it opens with its default, which must build what the kind built
         before. Any other input missing from a file is refused.
-    when_absent : float or str or None
-        For an input that ``may_be_absent``, the value a file that lacks it opens with, where
-        that is not the default (new instruments get a new default, older files keep what they
-        were built with); None to open with the default.
     """
 
     name: str
@@ -75,13 +71,6 @@ class InputSpec:
     minimum_text: str = ""
     choice_labels: tuple[str, ...] = ()
     may_be_absent: bool = False
-    when_absent: InstrumentInput | None = None
-
-    @property
-    def value_when_absent(self) -> InstrumentInput:
-        """The value a file or user part that lacks this input opens with (``when_absent``, else
-        the default)."""
-        return self.default if self.when_absent is None else self.when_absent
 
     @property
     def is_choice(self) -> bool:
@@ -173,10 +162,14 @@ class TelescopeOptics:
         The telescope's effective focal length, with any corrector (mm).
     aperture_mm : float
         Its clear aperture, the diameter of its entrance pupil (mm).
+    lit_field_mm : float or None
+        The diameter at the focus of the field the telescope's design lights fully (mm);
+        None for a design that sets no such limit.
     """
 
     focal_length_mm: float
     aperture_mm: float
+    lit_field_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -213,10 +206,6 @@ class InstrumentKind:
         the d line's paraxial focus (a refractor's is a compromise), where that focus is, which
         an eyepiece's front focal point goes on so that the d line leaves it collimated. None:
         the eyepiece goes on ``focus_behind_mm``.
-    element_roles : tuple of str
-        What its elements are called, in order, e.g. ("mirror 1", "lens 1", ...), for a kind
-        whose elements should pass all the light the bench sends through them: those that clip
-        it are then named in its results (``instrument_clipping``). Empty: not checked.
     is_telescope : bool
         True for a telescope: while one is on the bench, the window shows the star pictures
         (the "Stars" and "Star test" tabs; ``has_telescope``).
@@ -230,11 +219,25 @@ class InstrumentKind:
     telescope_optics : callable or None
         ``telescope_optics(inputs)``: the ``TelescopeOptics`` of a telescope kind, which an
         eyepiece (``raycrafter.core.eyepieces.with_eyepiece``) needs; None for any other.
+    assembly_name : callable or None
+        ``assembly_name(inputs)``: what the instrument is called on the bench, for a kind
+        whose name depends on its inputs (a cage cube's part number); None for its title.
+        While the user has not renamed it, it is renamed when its inputs change.
+    in_instruments_menu : bool
+        False for a kind placed from a window of its own (cage cubes, from the optomechanics
+        drawer) rather than from the Instruments menu.
+    single_part : bool
+        True for a kind the user sees as one part, whose elements are only how it is built (a
+        cage cube's openings and optic): it is listed, named and deleted as one, and cannot
+        be detached, since its elements mean nothing apart.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
         shows the objective designed from them. A kind with more inputs than the bar holds
         has them in the dialog anyway.
+    opens_folded : bool
+        True for a kind whose bench the window opens in the folded side view (#498), because
+        the straight view of its mirrors is the more confusing one (SCT, Newtonian, Hubble).
     """
 
     name: str
@@ -246,12 +249,20 @@ class InstrumentKind:
     stop_index: int | None = None
     focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
     collimating_focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
-    element_roles: tuple[str, ...] = ()
     is_telescope: bool = False
     retired_inputs: tuple[str, ...] = ()
     summary: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     inputs_in_dialog: bool = False
     telescope_optics: Callable[[Mapping[str, InstrumentInput]], TelescopeOptics] | None = None
+    assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
+    in_instruments_menu: bool = True
+    single_part: bool = False
+    opens_folded: bool = False
+
+    def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
+        """What an instrument of this kind with these inputs is called on the bench until the
+        user renames it (``assembly_name``, else the title)."""
+        return self.title if self.assembly_name is None else self.assembly_name(inputs)
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

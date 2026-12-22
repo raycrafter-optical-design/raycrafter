@@ -12,6 +12,7 @@ from raycrafter.gui.lens_browser import (
     DERIVED_APERTURES_NOTE,
     LENS_ROLE,
     SUITS_BEAMS,
+    TYPE_NAMES,
     VENDOR_COLUMN,
     LensBrowser,
 )
@@ -20,6 +21,7 @@ from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.lenscatalog import other, thorlabs
 from raycrafter.lenscatalog.catalog import CAMERA_LENSES, UNCOATED, LensCatalog
+from raycrafter.lenscatalog.vendors import load_catalog
 
 
 def test_lens_browser_filters_and_selects(application):
@@ -260,3 +262,16 @@ def test_range_slider_handles_follow_the_mouse_and_cannot_cross(application):
     QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=QPoint(210, middle_y))
     assert slider.values() == (high, high)
     slider.close()
+
+
+def test_the_type_column_renames_families_that_the_catalogue_has(application):
+    """#454: a family renamed by a catalogue update would silently show its long name."""
+    catalog = load_catalog()
+    families = {entry.family for entry in catalog.values()}
+    assert set(TYPE_NAMES) <= families
+
+
+def test_no_type_is_shown_with_brackets():
+    """#454: series numbers and other asides are left out of the "Type" column."""
+    shown = {TYPE_NAMES.get(entry.family, entry.family) for entry in load_catalog().values()}
+    assert not [name for name in shown if "(" in name]

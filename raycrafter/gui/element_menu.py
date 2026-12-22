@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
-from raycrafter.core.instruments import instrument_id
+from raycrafter.core.instruments import instrument_id, single_part_indices
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
@@ -95,9 +96,19 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             flip_action.setToolTip("An assembly that holds a mirror cannot be turned round")
             menu.setToolTipsVisible(True)
 
+    copy_keys = QKeySequence(QKeySequence.StandardKey.Copy).toString(
+        QKeySequence.SequenceFormat.NativeText
+    )
+    copy_action = menu.addAction(f"Copy\t{copy_keys}")
+    copy_action.triggered.connect(lambda: window.clipboard.copy_element(element_index))
+
+    single_part = single_part_indices(window.model.state, element_index) is not None
     name_action = menu.addAction("Name\u2026")
-    name_action.triggered.connect(lambda: ask_element_name(window, element_index))
-    if in_assembly:
+    if single_part:  # a cage cube is named as a whole
+        name_action.triggered.connect(lambda: ask_assembly_name(window, element_index))
+    else:
+        name_action.triggered.connect(lambda: ask_element_name(window, element_index))
+    if in_assembly and not single_part:
         assembly_name_action = menu.addAction(
             "Name instrument\u2026" if in_instrument else "Name assembly\u2026"
         )
@@ -164,7 +175,15 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     )
     assembly_action.triggered.connect(lambda: window.make_assembly(element_index))
     if in_assembly:
-        split_action = menu.addAction("Split assembly")
+        is_scanner_pair = (
+            isinstance(element, PlacedMirror)
+            and element.scan is not None
+            and element.scan.part is not None
+        )
+        # A catalogue pair's galvos can be used apart (#487): each becomes a scanner of its own.
+        split_action = menu.addAction(
+            "Split into two scanners" if is_scanner_pair else "Split assembly"
+        )
         split_action.triggered.connect(lambda: window.split_assembly(element_index))
     elif isinstance(element, PlacedLens) and not is_objective:
         plossl_action = menu.addAction("Make Plossl")

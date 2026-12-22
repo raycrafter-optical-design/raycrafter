@@ -1,4 +1,5 @@
-"""The context bar's controls for a datasheet objective (#355), selected or being placed.
+"""The controls for a datasheet objective (#355): in the context bar for a selected one, and
+in the custom parts drawer for the one being placed (``in_drawer``, #368).
 
 Its focal length, NA, the medium the object is in, working distance and back aperture size,
 and a button for the rest (where the back aperture is and the field limit), which opens
@@ -15,7 +16,6 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
-    QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.objective import AplanaticObjective, FieldLimitType
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
+from raycrafter.gui.custom_parts_panel import QWIDGETSIZE_MAX, grid_form
 
 NUMBER_BOX_WIDTH_PX = 70
 SIZE_BOX_WIDTH_PX = 108  # holds "1000.00 mm", with room for Linux's wider serif
@@ -106,6 +107,12 @@ def falloff_from_text(text: str) -> FieldFalloff:
 class ObjectiveSettings(QWidget):
     """The settings of one datasheet objective.
 
+    Parameters
+    ----------
+    in_drawer : bool
+        True to lay the boxes out in rows for the custom parts drawer; False (the default)
+        for one row in the context bar.
+
     Signals
     -------
     settings_changed(dict)
@@ -117,26 +124,20 @@ class ObjectiveSettings(QWidget):
 
     settings_changed = pyqtSignal(dict)
 
-    def __init__(self) -> None:
+    def __init__(self, in_drawer: bool = False) -> None:
         super().__init__()
         self.objective: AplanaticObjective | None = None  # as last shown
-        layout = page_row(self)
-        layout.addWidget(QLabel("Objective"))
 
         self.focal_length_box = number_box(SIZE_BOX_WIDTH_PX, FOCAL_LENGTH_RANGE_MM, 2, " mm")
         self.focal_length_box.setToolTip("Focal length")
         self.focal_length_box.valueChanged.connect(
             lambda value: self.settings_changed.emit({"focal_length_mm": value})
         )
-        layout.addWidget(group("f =", self.focal_length_box))
-
         self.na_box = number_box(NUMBER_BOX_WIDTH_PX, NA_RANGE, 2)
         self.na_box.setToolTip("Numerical aperture")
         self.na_box.valueChanged.connect(
             lambda value: self.settings_changed.emit({"numerical_aperture": value})
         )
-        layout.addWidget(group("NA", self.na_box))
-
         self.medium_box = drop_down(MEDIUM_BOX_WIDTH_PX)
         for name, index in MEDIA:
             self.medium_box.addItem(name, index)
@@ -148,26 +149,44 @@ class ObjectiveSettings(QWidget):
         self.index_box.valueChanged.connect(
             lambda value: self.settings_changed.emit({"object_index": value})
         )
-        layout.addWidget(group("in", self.medium_box, self.index_box))
-
-        self.working_distance_box = self._size_box("working_distance_mm", "WD =", layout)
+        self.working_distance_box = self._size_box("working_distance_mm")
         self.working_distance_box.setToolTip("Working distance, object to front (0: not stated)")
-        self.pupil_diameter_box = self._size_box("pupil_diameter_mm", "⌀ =", layout)
+        self.pupil_diameter_box = self._size_box("pupil_diameter_mm")
         self.pupil_diameter_box.setToolTip("Back aperture diameter (0: 2 f NA)")
-
         self.limits_button = QPushButton("Limits…")
         self.limits_button.setFixedSize(LIMITS_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
         self.limits_button.clicked.connect(self.ask_limits)
+
+        if in_drawer:  # the Objective tool's, in the custom parts drawer (#368)
+            # A drawer's button, as tall as its others (the bar's slim height clips its text).
+            self.limits_button.setMinimumHeight(0)
+            self.limits_button.setMaximumHeight(QWIDGETSIZE_MAX)
+            grid_form(
+                self,
+                [
+                    [("f =", self.focal_length_box), ("NA", self.na_box)],
+                    [("in", self.medium_box), ("n =", self.index_box)],
+                    [("WD =", self.working_distance_box), ("⌀ =", self.pupil_diameter_box)],
+                    [("", self.limits_button)],
+                ],
+            )
+            return
+        layout = page_row(self)  # a selected objective's, in the context bar
+        layout.addWidget(QLabel("Objective"))
+        layout.addWidget(group("f =", self.focal_length_box))
+        layout.addWidget(group("NA", self.na_box))
+        layout.addWidget(group("in", self.medium_box, self.index_box))
+        layout.addWidget(group("WD =", self.working_distance_box))
+        layout.addWidget(group("⌀ =", self.pupil_diameter_box))
         layout.addWidget(self.limits_button)
 
-    def _size_box(self, key: str, label: str, layout: QHBoxLayout) -> QDoubleSpinBox:
+    def _size_box(self, key: str) -> QDoubleSpinBox:
         """A box in mm for the setting ``key`` (0 shows its "not given" text)."""
         box = number_box(SIZE_BOX_WIDTH_PX, SIZE_RANGE_MM, 2, " mm")
         box.setSpecialValueText(NOT_GIVEN_TEXT[key])
         box.valueChanged.connect(
             lambda value, key=key: self.settings_changed.emit({key: value or None})
         )
-        layout.addWidget(group(label, box))
         return box
 
     def _on_medium_chosen(self, row: int) -> None:

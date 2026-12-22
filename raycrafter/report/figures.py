@@ -24,9 +24,9 @@ from raycrafter.core.analysis import (
     DetectorLight,
     FastTrace,
     RayFanResult,
-    airy_radius,
+    airy_ring,
 )
-from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
@@ -60,7 +60,6 @@ from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     back_aperture_view_half_width_mm,
-    circle_outline,
     detector_outline,
     detector_view_half_width_mm,
     distortion_current_value,
@@ -71,6 +70,7 @@ from raycrafter.core.plot_geometry import (
     footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
+    opening_outline,
     power_angles_deg,
     power_axis_label,
     power_curves,
@@ -165,10 +165,12 @@ def figure_to_png_bytes(figure: Figure, dots_per_inch: int = 100) -> bytes:
 
 
 def note_airy(axes, note: str, what: str = "Airy circle", colour: str = palette.AIRY) -> None:
-    """Say in a plot's bottom left corner what must be said of its Airy circle or line
-    (``beam_profile.airy_note``; nothing for "")."""
+    """Say in a plot's bottom left corner that its Airy circle or line (``what``) is the
+    equivalent one, if ``note`` (``beam_profile.airy_note``) is not ""."""
     if note:
-        axes.text(0.02, 0.02, f"{what}: {note}", transform=axes.transAxes, color=colour, fontsize=8)
+        axes.text(
+            0.02, 0.02, f"Equivalent {what}", transform=axes.transAxes, color=colour, fontsize=8
+        )
 
 
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
@@ -194,19 +196,18 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             gid=f"field-{index}",
         )
 
-    airy = airy_radius(fast_trace.spot)
+    airy = airy_ring(state, fast_trace.spot)  # an ellipse with a cylinder (#477)
     if airy is not None:
-        airy_um = airy * 1000.0
         angles = np.linspace(0.0, 2.0 * np.pi, 160)
         axes.plot(
-            airy_um * np.cos(angles),
-            airy_um * np.sin(angles),
+            airy.x_mm * 1000.0 * np.cos(angles),
+            airy.y_mm * 1000.0 * np.sin(angles),
             color=palette.AIRY,
             linewidth=1.3,
             linestyle="--",
         )
         note_airy(axes, airy_note(state))
-    half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot)
+    half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot, airy_scale(state))
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
     return figure
@@ -394,6 +395,8 @@ def draw_field_curvature(
     if curvature.unavailable_reason:
         _say_why(axes, curvature.unavailable_reason)
         return figure
+    if curvature.note:  # a section with no focus (#401)
+        _say_why(axes, curvature.note)
     axes.axvline(-zero_mm * scale, color=palette.IMAGE, linewidth=2)  # may be off the plot
     axes.axhline(abs(current_angle), color=palette.FAINT, linewidth=1, linestyle="--")
     axes.plot(
@@ -562,14 +565,14 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
         style = dict(color=colour, linestyle="none", marker=marker, markersize=4)
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
-            kind = f"{result.airy_note} " if result.airy_note else ""
-            label += f" ({kind}Airy {airy_um[row]:.2f} µm)"
+            kind = "Equivalent Airy" if result.airy_note else "Airy"
+            label += f" ({kind} {airy_um[row]:.2f} µm)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
             # Named on the plot, above its dashed line, as well as in the legend.
             axes.text(
                 result.angles_deg[-1] * 1.02,
                 airy_um[row],
-                "Airy radius",
+                airy_name(result.airy_note),
                 color=colour,
                 fontsize=8,
                 ha="right",
@@ -611,7 +614,8 @@ def draw_back_aperture(state: OpticalState, result: BackApertureResult) -> Figur
         return figure
     axes.set_title(result.element_name, fontsize=10, color=palette.TEXT)
     if result.radius_mm is not None:
-        axes.plot(*circle_outline(result.radius_mm), color=palette.APERTURE, linewidth=1.8)
+        outline = opening_outline(result.radius_mm, result.rectangle_half_sides_mm)
+        axes.plot(*outline, color=palette.APERTURE, linewidth=1.8)
 
     colours = field_colours(state)
     for footprint, colour in zip(result.field_footprints, colours):
@@ -689,7 +693,7 @@ def draw_pupil_walk(result: BackApertureResult) -> Figure:
 
 
 def draw_pupil_power(result: BackApertureResult) -> Figure:
-    """The power off the scan mirror and in the back aperture against scan angle."""
+    """The power off the scanners and in the back aperture against scan angle."""
     curves = power_curves(result)
     label = power_axis_label(result)
     figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "optical scan angle (deg)", label)
@@ -728,7 +732,7 @@ def draw_focal_rays(
     the result's, draws the rays out to fill it (``extended_rays``), so that plots of several
     designs sharing an axis are all filled (comparison). ``size`` (inches) and ``margins`` are by
     default those of the report's card, shaped as the ray fan's."""
-    figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height (µm)")
+    figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height in y (µm)")
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure

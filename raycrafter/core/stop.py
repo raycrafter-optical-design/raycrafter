@@ -13,13 +13,13 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
   as a Zemax file holds it, #406), which the face's rim trims.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
-stop, or ``stop_fill_fraction`` of its radius (``ray_launch`` aims them): a beam keeps its
+stop, or ``stop_fill_fraction`` of its radius (``stop_aiming`` aims them): a beam keeps its
 angle and vergence, and the stop sets its offset and width; an object point keeps its
 position, and the stop sets its direction and cone. The chief ray passes through the centre
 of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
-The scan mirror and a light guide set their own light, so the fields never fill the stop while
-either is on (``fill_refusal``; a light guide's points keep its NA, and a setting left on
-is ignored under one, ``filled_stop``).
+A light guide sets its own light, so the fields never fill the stop while it is on
+(``fill_refusal``; its points keep its NA, and a setting left on is ignored under one,
+``filled_stop``).
 
 A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
 and the fields fill it (``take_up_own_stop``).
@@ -40,6 +40,7 @@ from raycrafter.core.state import (
     EvaluatedState,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -47,7 +48,7 @@ from raycrafter.core.state import (
 )
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
-# are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
+# are solved only to a tolerance (``stop_aiming.AIM_TOLERANCE``), never end up outside it,
 # where they would be blocked. It must be nearer the edge than 1 by more than any aiming
 # tolerance (``test_stop_fill_fraction`` checks), and as near as that allows: Zemax's outermost
 # rays are at exactly the edge, and a ray pairs with Zemax's only as well as it is aimed there
@@ -115,7 +116,7 @@ def has_own_stop(element: AnyElement) -> bool:
 def take_up_own_stop(state: OpticalState, added: Sequence[AnyElement]) -> None:
     """If the bench has no stop and one of these elements, just put on it, is a lens with a
     stop of its own, make the first such the stop and have the fields fill it, as in the real
-    lens. The fields are left as typed while the scan mirror or a light guide is on, which
+    lens. The fields are left as typed while a light guide is on, which
     sets the light (``fill_refusal``).
     """
     if stop_index(state) is not None:
@@ -135,7 +136,8 @@ def stop_radius_mm(element: AnyElement) -> float:
         if element.is_off_axis:
             return off_axis_parabola.stop_radius_mm(element)  # a disc across the path (#406)
         return element.half_width_mm
-    assert not isinstance(element, PlacedObstruction)  # never the stop (``set_stop``)
+    # Never the stop (``set_stop``).
+    assert not isinstance(element, (PlacedObstruction, PlacedCubeSection))
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
 
 
@@ -172,6 +174,9 @@ def set_stop(
             raise ValueError("A fold mirror cannot be the aperture stop")
         if isinstance(element, PlacedObstruction):
             raise ValueError("An obstruction cannot be the aperture stop")
+        if isinstance(element, PlacedCubeSection):
+            # Its openings clip the light as vignetting does (#450); a lens or aperture is the stop.
+            raise ValueError("A cage cube cannot be the aperture stop")
         if isinstance(element, PlacedLens) and element.is_objective:
             raise ValueError("An objective's stop is its back aperture, not a stop to set")
         if isinstance(element, PlacedAperture) and element.is_open:
@@ -185,16 +190,13 @@ def set_stop(
 
 
 def light_set_elsewhere(state: OpticalState) -> bool:
-    """Whether the scan mirror or a light guide sets the light, so the fields cannot fill the
-    stop."""
-    return state.scan_mirror.enabled or state.light_guide is not None
+    """Whether a light guide sets the light, so the fields cannot fill the stop."""
+    return state.light_guide is not None
 
 
 def fill_refusal(state: OpticalState) -> str:
     """Why the fields cannot be made to fill a stop now, in words for the user ("" if they
-    can): the scan mirror sets the beams, or a light guide its cone."""
-    if state.scan_mirror.enabled:
-        return "The scan mirror sets the beams: switch it off to fill the stop"
+    can): a light guide sets its cone."""
     if state.light_guide is not None:
         return "The light guide sets its NA: switch it off to fill the stop"
     return ""
@@ -206,7 +208,7 @@ def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
     Raises
     ------
     ValueError
-        If ``fill`` is True and there is no stop, or the scan mirror or a light guide is on
+        If ``fill`` is True and there is no stop, or a light guide is on
         (``fill_refusal``).
     """
     if fill and fill_refusal(state):

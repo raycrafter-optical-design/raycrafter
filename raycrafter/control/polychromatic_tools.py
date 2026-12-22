@@ -11,6 +11,7 @@ import numpy as np
 
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import polychromatic
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.model import OpticalModel
 
 MTF_VALUES = 11  # frequencies reported, from 0 to the cutoff
@@ -39,6 +40,7 @@ class PolychromaticTools:
             "field_index": result.field_index,
             "rms_radius_um": _number(result.rms_radius_um),
             "lateral_colour_um": _number(result.lateral_colour_um),
+            "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": _number(result.airy_radius_um),
             "wavelengths": [
                 {

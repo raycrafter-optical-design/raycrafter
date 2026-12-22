@@ -27,17 +27,35 @@ copying its value.
   and the focus lock sits at the left of the footer.
 
 
+## Main workspace
+
+- Keep one faint grid from the context controls through the optical bench. Anchor it to
+  optical zero, including outside the axes, with major lines at round z and y values (1, 2 or
+  5 times a power of ten) so that they match the axis ticks; cells need not be square. A single logical pixel of warm charcoal ends the grid above Analysis.
+- Keep analysis plots unboxed on paper, with fine rules between columns, at the tool
+  palette and above the footer. Check laptop and desktop sizes on macOS, Windows and Linux.
+
+- The field editor shows a compact scrollable table (five visible rows) whose values
+  edit in place. Below it, the offsets and the ray settings (profile, colour, ray count, stop
+  and stop) in one column, beside a square end view of the source (one scale for x
+  and y, a frame with ticks); dragging it moves the source. No drill-down. The context bar
+  retains quick sliders.
+- Analysis modes and joined plot choices use a warm ink selection and cream text.
+  Use the shared checkbox indicator with a fine square and tapered tick.
+- The toolbar extends to the bottom. Focus and the lock start the footer to its right.
+
 ## Analysis and lists
 
 - Use a compact serif plot selector with a right-aligned blue numerical readout where available.
   Keep all panes aligned. Share the heading with the controls and move them into a popup when
   narrow. Only offer a menu where plots can be switched. Reuse the SVG export illustrations.
-  Footer labels use muted ink, values use bold blue and fine brass rules divide the readings.
+  Footer labels use muted ink, values use bold warm charcoal and fine brass rules divide the readings.
   Use `style.section_label` for section headings, including catalogue and bench viewer titles.
 - Group rows carry their counts separately from the label. Catalogue sliders share the width
   freed by removing the sign buttons. Keep the sign constraint for same-focal-length replacement.
 - Glass hatching is faint and alternates by 90° across adjacent pieces. Its density tracks
   the magnitude of the piece’s GDD at the selected field wavelength.
+- Cut metal (cage cubes) is brass with faint horizontal wavy lines, not hatching (Rob, 261220).
 
 ## The context bar
 
@@ -56,8 +74,9 @@ The rules behind them:
 - **Slim and even.** Every number box, drop-down and word button ("Remove", "Rename…") is
   `BOX_HEIGHT_PX` high. The old 28 px boxes looked heavy.
 - **Text on the right.** Numbers and drop-down choices are right-aligned, in every box on
-  every page. A test (`tests/test_integration/gui/test_window.py`) checks every box on every
-  page.
+  every page, except the Fields drop-down, which is left-aligned so that its first letter is
+  under the side view's y axis (Rob, 261221). A test (`tests/test_integration/gui/test_window.py`)
+  checks every box on every page.
 - **A label belongs to the control on its right.** It sits plainly closer to its own box
   than to the control before it: that is what the label gap and the group gap are for. Write
   labels as "width =", "⌀ =", "angle =".
@@ -103,7 +122,7 @@ The rules behind them:
 
 ## Drop-downs everywhere
 
-- Every drop-down is a `CurrentFirstComboBox`, which opens with the current choice at the top
+- Every drop-down is a `CurrentFirstComboBox`, whose entries never change order
   (CLAUDE.md, "GUI conventions"). In the context bar make it with `drop_down`.
 - A drop-down never offers "none" or "air" to remove something. Removing is done by
   selecting the thing and pressing Delete.

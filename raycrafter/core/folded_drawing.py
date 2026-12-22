@@ -30,6 +30,8 @@ from raycrafter.core import fold_path
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.cage_cube_drawing import folded_section_cut
+from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_profile
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -41,13 +43,13 @@ from raycrafter.core.plot_geometry import (
     mirror_outline_mm,
     mirror_swing_outlines_mm,
     obstruction_lines_mm,
-    scan_mirror_outlines,
 )
 from raycrafter.core.scene import MINIMUM_PLANE_RADIUS_MM, rays_in_space
 from raycrafter.core.state import (
     AXIS_START_Z,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -72,7 +74,8 @@ class ElementDrawing:
         Its index in ``OpticalState.elements``, so the view can give it the side view's colour.
     kind : str
         "lens", "paraxial", "aperture", "no size" (a back aperture with no size, drawn as a
-        dashed plane), "mirror" or "obstruction" (#374).
+        dashed plane), "mirror", "obstruction" (#374) or "cube" (a cage cube's cut, #450:
+        its bodies are metal, filled even-odd).
     bodies : list of Polyline
         Closed shapes to fill as glass (lenses with glass only).
     lines : list of Polyline
@@ -110,7 +113,7 @@ class FoldedDrawing:
     axis : Polyline
         The optical axis, bending at each mirror.
     source : list of Polyline
-        The source plane (or the scan mirror's poses); empty where the straight view draws no
+        The source plane; empty where the straight view draws no
         plane either (a beam's source plane on the first lens).
     image : Polyline or None
         The image surface.
@@ -157,7 +160,16 @@ def folded_drawing(
     elements = []
     mirrors_before = 0
     for index, element in enumerate(state.elements):
-        if isinstance(element, PlacedObstruction):
+        if isinstance(element, PlacedCubeSection):
+            # The real cut, not unfolded, drawn once on the front section (#450).
+            cut = folded_section_cut(element)
+            drawn = ElementDrawing(
+                index,
+                "cube",
+                bodies=[] if cut is None else [(ring[:, 0], ring[:, 1]) for ring in cut.rings],
+                lines=[] if cut is None else [(edge[:, 0], edge[:, 1]) for edge in cut.edges],
+            )
+        elif isinstance(element, PlacedObstruction):
             lines = obstruction_lines_mm(state, element)
             drawn = ElementDrawing(
                 index,
@@ -166,7 +178,8 @@ def folded_drawing(
                 thin_lines=[] if lines.vanes is None else [lines.vanes],
             )
         else:
-            drawn = _element_drawing(index, element, open_diameters_mm.get(index))
+            hole_mm = hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0
+            drawn = _element_drawing(index, element, open_diameters_mm.get(index), hole_mm)
         straight_body = drawn.bodies[0] if drawn.bodies else None
         # A curved mirror's outline is its face as the unfolded path sees it (the mirror image
         # of the real face), so it is the real face put on the leg after the mirror.
@@ -194,12 +207,7 @@ def folded_drawing(
     )
     source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
     source = []
-    if state.scan_mirror.enabled:  # it stands where the source plane would be drawn
-        source = [
-            _placed(legs_list, (outline_z, outline_y), source_leg)
-            for outline_z, outline_y, _faint in scan_mirror_outlines(state)
-        ]
-    elif state.has_finite_object or not (
+    if state.has_finite_object or not (
         state.focusing_elements and state.source_z == state.first_lens_z()
     ):
         plane = (np.full(2, state.source_z), np.array([-1.0, 1.0]) * plane_half_height_mm)
@@ -224,14 +232,17 @@ def folded_drawing(
 
 
 def _element_drawing(
-    index: int, element: PlacedLens | PlacedAperture | PlacedMirror, open_diameter_mm: float | None
+    index: int,
+    element: PlacedLens | PlacedAperture | PlacedMirror,
+    open_diameter_mm: float | None,
+    hole_mm: float = 0.0,
 ) -> ElementDrawing:
     """An element's outlines in path coordinates (z, y), as the straight side view draws it."""
     if isinstance(element, PlacedMirror):
         return ElementDrawing(
             index,
             "mirror",
-            lines=[mirror_outline_mm(element)],
+            lines=[mirror_outline_mm(element, hole_mm)],
             thin_lines=mirror_swing_outlines_mm(element),
         )
     if isinstance(element, PlacedAperture):

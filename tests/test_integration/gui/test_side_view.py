@@ -1,13 +1,18 @@
 """GUI tests: the side view: drawing, fitting, and what is done during a drag."""
 
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from raycrafter import palette
+from raycrafter.gui import main_window
 from raycrafter.gui.analysis_panels import MtfPanel
+from raycrafter.gui.gap_dimensions import GapEditor
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.ray_curves import (
     HIGHLIGHTED_RAY_WIDTH_PX,
@@ -16,11 +21,12 @@ from raycrafter.gui.ray_curves import (
     RAY_WIDTH_PX,
     THIN_RAY_WIDTH_PX,
 )
+from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
 
-def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
+def test_side_view_has_no_axis_titles(application):
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
@@ -28,12 +34,6 @@ def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
     side = window.side_view.getPlotItem()
     assert not side.getAxis("bottom").label.isVisible()
     assert not side.getAxis("left").label.isVisible()
-
-    # The glyph sits just inside the bottom-left corner of the data area.
-    data_area = side.vb.geometry()
-    glyph_position = window.side_view.axis_glyph.pos()
-    assert data_area.left() < glyph_position.x() < data_area.left() + 20
-    assert data_area.bottom() - 20 < glyph_position.y() < data_area.bottom()
     window.close()
 
 
@@ -435,4 +435,62 @@ def test_glass_hatching_uses_each_pieces_dispersion(application):
     assert hatch_pitch(float("nan")) is None
     assert hatch_pitch(-650) == hatch_pitch(650) == 9
     assert hatch_pitch(0) == 13 and hatch_pitch(10000) == 5
+    window.close()
+
+
+def test_the_typed_gap_can_be_seen(application):
+    """#454: the styled gap box had a text field 1 px wide, so typing showed nothing."""
+    before = application.styleSheet()
+    application.setStyleSheet(style_sheet())
+    host = QWidget()
+    host.resize(400, 200)
+    host.show()
+    editor = GapEditor(SimpleNamespace(element_index=0, width_mm=190.6), QPointF(200, 100), host)
+    application.processEvents()
+    assert editor.lineEdit().width() > 70
+    host.close()
+    application.setStyleSheet(before)
+
+
+def test_focus_guides_are_drawn_on_the_slow_path_cleared_in_drags_and_switched_off(
+    application, monkeypatch
+):
+    """The faint rays from an off-axis parabola's focus (#495), and none for a lens: never
+    worked out on the fast path, gone while something is dragged, back on release; View >
+    Focus guides hides them, remembered."""
+    model = act508_model()
+    lens_z = model.state.elements[0].z
+    model.insert_element(model.make_mirror(lens_z + 400.0, "MPD249-P01"))  # RFL 101.6 mm
+    window = MainWindow(model)
+    lines = window.side_view.focus_guides
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert lines.is_drawn
+    drawn_z = lines.curve.xData[~np.isnan(lines.curve.xData)]
+    # Parallel in for a third of the RFL to its face (drawn at 45 degrees, so its near rim is
+    # half its 50.8 mm across in front of it), and on to its focus one RFL behind.
+    assert min(drawn_z) == pytest.approx(lens_z + 400.0 - 25.4 - 101.6 / 3.0, abs=1)
+    assert max(drawn_z) == pytest.approx(lens_z + 400.0 + 101.6, abs=1)
+
+    calls = []
+    original = main_window.focus_guides
+    monkeypatch.setattr(
+        main_window, "focus_guides", lambda state: calls.append(state) or original(state)
+    )
+    window.side_view.element_drag_active = True  # as during a drag
+    window.recompute_and_redraw()
+    assert not lines.is_drawn and calls == []
+    window.side_view.element_drag_active = False
+    window.recompute_and_redraw()
+    assert calls == []  # only the slow path works them out
+    window.update_slow_plots()
+    assert lines.is_drawn and len(calls) == 1
+
+    window.focus_guides_action.setChecked(False)
+    assert not lines.is_drawn
+    window.update_slow_plots()
+    assert not lines.is_drawn
+    assert not MainWindow(act508_model()).focus_guides_action.isChecked()  # remembered
+    window.focus_guides_action.setChecked(True)
+    assert lines.is_drawn
     window.close()

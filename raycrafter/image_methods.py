@@ -1,5 +1,5 @@
 """The ``Bench`` methods for pictures of what the design images: image simulation (a picture
-as the design images it) and the star pictures (#379).
+as the design images it), the star pictures (#379) and the eyepiece view (#417).
 
 ``Bench`` (``raycrafter.api``) inherits them. It is kept apart from ``raycrafter.api`` to keep
 that file a manageable size.
@@ -14,17 +14,27 @@ that file a manageable size.
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 
+from raycrafter.core.eyepiece_sky import (
+    AUTOMATIC,
+    EyepieceViewResult,
+    compute_eyepiece_view,
+)
+from raycrafter.core.eyepiece_sky import (
+    DEFAULT_PIXELS as EYEPIECE_PIXELS,
+)
 from raycrafter.core.image_simulation import (
     DEFAULT_PIXELS,
     ImageSimulationResult,
     compute_image_simulation,
     load_picture,
 )
+from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.star_field import StarFieldResult, compute_star_field
 from raycrafter.core.star_test import (
     DEFAULT_LARGEST_DEFOCUS_WAVES,
@@ -137,3 +147,35 @@ class ImageMethods:
             If there is no such field, or the defocus is out of range.
         """
         return compute_star_test(self._state(field_index), largest_defocus_waves)
+
+    def eyepiece_view(
+        self,
+        target: str = "albireo",
+        pickering: int | None = DEFAULT_PICKERING,
+        zoom: float | None = AUTOMATIC,
+        frame: int = 0,
+        when: datetime | None = None,
+        pixels: int = EYEPIECE_PIXELS,
+        aspect: float = 1.0,
+    ) -> EyepieceViewResult:
+        """The view through a telescope's eyepiece (#417): a double star or Jupiter in the
+        eyepiece's field, north up and east left, through the design's own pupil (obstruction,
+        spider, aberrations) and the seeing. Needs a telescope with an eyepiece.
+
+        ``target`` is a key of ``raycrafter.core.eyepiece_sky.target_names()`` (the double
+        stars, e.g. "albireo", "double_double", "eta_crb", and "jupiter"); ``pickering`` the
+        seeing, 1 (worst) to 10 (perfect), or None for none; ``zoom`` 1 for the whole field,
+        more to enlarge, None to fit the target; ``frame`` the frame of the seeing's animation
+        (0.2 s each); ``when`` Jupiter's moment (UTC; now by default). The result has
+        ``picture`` (``light``; ``shown`` for a screen), ``setup`` (magnification, true and
+        apparent field), ``corner_lines()`` and ``notes``; ``summary()`` gives the numbers. See
+        ``raycrafter.core.eyepiece_sky``.
+
+        Raises
+        ------
+        ValueError
+            If the target, the seeing or the zoom is unknown.
+        """
+        return compute_eyepiece_view(
+            self._state(), target, pickering, zoom, pixels, aspect, frame, when=when
+        )

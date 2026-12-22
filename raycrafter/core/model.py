@@ -56,6 +56,7 @@ import numpy as np
 
 from raycrafter.core import (
     aberrated_lens_fit,
+    alignment_card,
     all_fields,
     analysis,
     apertures,
@@ -90,10 +91,13 @@ from raycrafter.core import (
     labels,
     light_guide,
     light_guide_image,
+    light_sheet,
     media,
+    mirror_design,
     moving,
     mtf,
     named_designs,
+    oap_parts,
     obstructions,
     overlays,
     phantom_settings,
@@ -104,7 +108,7 @@ from raycrafter.core import (
     project_file,
     ray_export,
     replacement,
-    scan_mirror,
+    scanner_parts,
     scanners,
     scattered_collection,
     scattered_rays_at,
@@ -125,10 +129,15 @@ from raycrafter.core import (
     windows,
     zmx_export,
     zmx_import,
+    zmx_insert,
     zmx_left_out,
     zmx_reimport,
 )
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.history import UndoHistory, same_design
+from raycrafter.core.mirror_design import MirrorSpec
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     FIRST_ELEMENT_MIN_Z,
@@ -136,7 +145,6 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     LENS_GAP_MM,
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
-from raycrafter.core.ray_launch import AimMemory
 from raycrafter.core.singlet_design import SingletDesign, SingletSpec
 from raycrafter.core.state import (
     AnyElement,
@@ -153,6 +161,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.tissue_scattering import Emitter
 from raycrafter.core.user_parts import UserPart
+from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog import thorlabs, vendors
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
 
@@ -181,8 +190,8 @@ def _keeps_instruments(method: _Edit) -> _Edit:
     The bench is copied before the edit only while it holds an instrument (~0.3 ms).
 
     Every edit it marks is also followed by ``media.join_gap_media``, so that gaps joined across
-    an open aperture, obstruction or curved mirror never hold two media after a move or a
-    deletion (#382).
+    an open aperture, obstruction or mirror never hold two media after a move or a
+    deletion (#382); one that would leave an instrument's mirror between two is refused (#432).
     """
 
     @functools.wraps(method)
@@ -194,7 +203,9 @@ def _keeps_instruments(method: _Edit) -> _Edit:
         before = copy.deepcopy(self.state)
         result = method(self, *args, **kwargs)
         media.join_gap_media(self.state)
-        problem = instruments.edit_problem(before, self.state)
+        problem = instruments.edit_problem(before, self.state) or media.edge_mirror_problem(
+            self.state
+        )
         if problem is not None:
             # In place, so that whatever holds the state object sees it as it was.
             for state_field in dataclass_fields(before):
@@ -293,7 +304,19 @@ class OpticalModel:
         before ``insert_element`` puts it on the bench. Raises ValueError for a part number
         that is unknown, or that two vendors use while ``vendor`` is not given.
         """
-        return placement.make_lens(self.catalog.find(part_number, vendor), front_z)
+        entry = self.catalog.find(part_number, vendor)
+        if entry.is_mirror:
+            raise ValueError(f"{part_number} is an off-axis parabola, a mirror: use add_mirror")
+        return placement.make_lens(entry, front_z)
+
+    def make_catalogue_part(
+        self, part_number: str, front_z: float = INITIAL_LENS_Z, vendor: str | None = None
+    ) -> PlacedLens | PlacedMirror:
+        """What a catalogue part is on the bench, not yet placed: a lens (``make_lens``) or, for
+        an off-axis parabola, a mirror (``make_mirror``). The lens browser places both."""
+        if self.catalog.find(part_number, vendor).is_mirror:
+            return self.make_mirror(front_z, part_number, vendor)
+        return self.make_lens(part_number, front_z, vendor)
 
     @staticmethod
     def make_paraxial_lens(
@@ -407,10 +430,18 @@ class OpticalModel:
         """Put a run of elements on the bench as one block (see ``placement.insert_elements``)."""
         return placement.insert_elements(self.state, new_elements, max_image_z, assembly_name)
 
+    def delete_element(self, element_index: int) -> None:
+        """Remove one element and the locks either side of it (``placement.delete_element``);
+        an element of a cage cube, which is one part, removes the whole cube
+        (``instruments.single_part_indices``)."""
+        if instruments.single_part_indices(self.state, element_index) is not None:
+            self.remove_instrument(element_index)
+        else:
+            self._delete_one_element(element_index)
+
     @_edits_fields
     @_keeps_instruments
-    def delete_element(self, element_index: int) -> None:
-        """Remove one element and the locks either side of it (``placement.delete_element``)."""
+    def _delete_one_element(self, element_index: int) -> None:
         placement.delete_element(self.state, element_index)
 
     @_keeps_instruments
@@ -456,15 +487,32 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- fold mirrors
 
-    def make_mirror(self, z: float, **settings: Any) -> PlacedMirror:
-        """A fold mirror not yet on the bench (see ``fold_mirrors.make_mirror``)."""
-        return fold_mirrors.make_mirror(z, **settings)
+    def make_mirror(
+        self, z: float, part_number: str | None = None, vendor: str | None = None, **settings: Any
+    ) -> PlacedMirror:
+        """A mirror not yet on the bench (see ``fold_mirrors.make_mirror``); with a
+        ``part_number``, the catalogue off-axis parabola (``oap_parts.make_catalogue_mirror``)."""
+        if part_number is None:
+            return fold_mirrors.make_mirror(z, **settings)
+        return oap_parts.make_catalogue_mirror(
+            self._catalogue_mirror(part_number, vendor), z, **settings
+        )
+
+    def _catalogue_mirror(self, part_number: str, vendor: str | None) -> CatalogEntry:
+        """The catalogue's off-axis parabola of this number; ValueError if it is a lens or none."""
+        entry = self.catalog.find(part_number, vendor)
+        if not entry.is_mirror:
+            raise ValueError(f"{part_number} is a lens, not an off-axis parabola: use add_lens")
+        return entry
 
     @_edits_fields
     @_keeps_instruments
-    def add_mirror(self, **settings: Any) -> PlacedMirror:
-        """Put a fold mirror just behind the last element (see ``placement.append_element``)."""
-        new_mirror = fold_mirrors.make_mirror(0.0, **settings)
+    def add_mirror(
+        self, part_number: str | None = None, vendor: str | None = None, **settings: Any
+    ) -> PlacedMirror:
+        """Put a mirror (or a catalogue off-axis parabola) just behind the last element (see
+        ``placement.append_element``)."""
+        new_mirror = self.make_mirror(0.0, part_number, vendor, **settings)
         placement.append_element(self.state, new_mirror)
         return new_mirror
 
@@ -477,11 +525,49 @@ class OpticalModel:
     @_edits_fields
     @_keeps_instruments
     def set_mirror_scan(self, element_index: int, scanning: bool = True, **settings: Any) -> None:
-        """Make a flat mirror scan, change its scan or stop it (see ``scanners.set_scan``)."""
-        mirror = self.state.elements[element_index]
-        old_scan = getattr(mirror, "scan", None)
-        scan = scanners.make_scan(settings, old_scan) if scanning else None
-        scanners.set_scan(self.state, element_index, scan)
+        """Make a flat mirror scan, change its scan or stop it (see ``scanners.change_scan``)."""
+        scanners.change_scan(self.state, element_index, scanning, settings)
+
+    @_edits_fields
+    @_keeps_instruments
+    def add_scanner(
+        self,
+        part_number: str,
+        rotation_deg: float | None = None,
+        mirror_index: int | None = None,
+    ) -> list[int]:
+        """Put a catalogue scanner just behind the last element (one mirror of a pair if
+        ``mirror_index``); the new mirrors' indices (see ``scanner_parts.place_scanner``)."""
+        entry = scanner_catalogue.find_scanner(part_number)
+        return scanner_parts.place_scanner(self.state, entry, rotation_deg, mirror_index)
+
+    @_edits_fields
+    @_keeps_instruments
+    def insert_scanner(
+        self,
+        part_number: str,
+        z: float,
+        rotation_deg: float | None = None,
+        max_image_z: float = np.inf,
+        mirror_index: int | None = None,
+    ) -> list[int]:
+        """Put a catalogue scanner (or one mirror of a pair) on the bench with its face at ``z``
+        (see ``scanner_parts.insert_scanner``)."""
+        entry = scanner_catalogue.find_scanner(part_number)
+        return scanner_parts.insert_scanner(
+            self.state, entry, z, rotation_deg, max_image_z, mirror_index
+        )
+
+    @_edits_fields
+    def switch_light_to_beams(self) -> None:
+        """Make the light beams that scanners can take (see
+        ``scanner_parts.switch_light_to_beams``)."""
+        scanner_parts.switch_light_to_beams(self.state)
+
+    def set_fast_scanner(self, element_index: int | None) -> None:
+        """Choose the scanner the sweeps turn, None for the automatic choice (see
+        ``scanners.set_fast_scanner``)."""
+        scanners.set_fast_scanner(self.state, element_index)
 
     @_edits_fields
     def set_scan_pattern(self, pattern: str) -> None:
@@ -724,9 +810,13 @@ class OpticalModel:
         """The user part with this name (``user_parts.find_part``)."""
         return user_parts.find_part(name, self.parts_folder)
 
+    def part_from_file(self, file_path: str) -> tuple[UserPart, list[str]]:
+        """A ZMX or Optiland JSON file's elements as a part (``zmx_insert.part_from_file``)."""
+        return zmx_insert.part_from_file(file_path, self.catalog)
+
     def rename_user_part(self, name: str, new_name: str) -> Path:
         """Rename a user part and its file (``user_parts.rename_part``)."""
-        return user_parts.rename_part(name, new_name, self.parts_folder)
+        return user_parts.rename_part(name, new_name, self.parts_folder, self.catalog)
 
     def delete_user_part(self, name: str) -> None:
         """Delete a user part's file, for good (``user_parts.delete_part``)."""
@@ -739,6 +829,12 @@ class OpticalModel:
         return singlet_design.save_singlet_part(
             spec, self.parts_folder, name, overwrite, self.catalog
         )
+
+    def make_mirror_part(
+        self, spec: MirrorSpec, name: str | None = None, overwrite: bool = False
+    ) -> tuple[PlacedMirror, UserPart]:
+        """Design a curved mirror; save it as a user part (``mirror_design.save_mirror_part``)."""
+        return mirror_design.save_mirror_part(spec, self.parts_folder, name, overwrite)
 
     # ---------------------------------------------------------------- fields
 
@@ -755,10 +851,11 @@ class OpticalModel:
         BeamField or ObjectPoint
             The new field (the last in ``state.fields``).
         """
-        scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
         scanners.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
+        kept = list(range(len(self.state.fields)))
+        fields.rearrange_set_aside(self.state, [*kept, self.state.selected_field_index])
         self.state.fields.append(new_field)
         self.state.selected_field_index = len(self.state.fields) - 1
         return new_field
@@ -775,7 +872,6 @@ class OpticalModel:
         IndexError
             If any index is not a field; nothing is removed then.
         """
-        scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
         scanners.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
@@ -787,6 +883,8 @@ class OpticalModel:
             to_remove = to_remove[1:]  # keep the first field
         if not to_remove:
             return
+        kept = [index for index in range(len(all_fields)) if index not in to_remove]
+        fields.rearrange_set_aside(self.state, kept)
         for index in reversed(to_remove):
             del all_fields[index]
         self.state.selected_field_index = min(max(to_remove[0] - 1, 0), len(all_fields) - 1)
@@ -801,6 +899,11 @@ class OpticalModel:
     def set_field_value(self, field_index: int, attribute: str, value: float | bool) -> None:
         """Set one value of a field (see ``fields.set_field_value``)."""
         fields.set_field_value(self.state, field_index, attribute, value)
+
+    @_edits_fields
+    def set_fields_value(self, field_indices: list[int], attribute: str, value: float) -> None:
+        """Give several fields one value, all or none (see ``fields.set_fields_value``)."""
+        fields.set_fields_value(self.state, field_indices, attribute, value)
 
     @_edits_fields
     def set_all_fields(
@@ -862,11 +965,6 @@ class OpticalModel:
     def set_gaussian_fill_factor(self, fill_factor: float) -> None:
         """Set how much Gaussian beams overfill their edge (see ``beam_profile.set_fill_factor``)."""
         beam_profile.set_fill_factor(self.state, fill_factor)
-
-    @_edits_fields
-    def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
-        """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
-        scan_mirror.set_scan_mirror(self.state, enabled, **settings)
 
     @_edits_fields
     def set_light_guide(
@@ -1003,6 +1101,7 @@ class OpticalModel:
         detector_ray_count: int = 0,
         ray_count: int | None = None,
         exact_lit_pupil: bool = True,
+        fan_along: str = "y",
     ) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
         return analysis.trace_fast(
@@ -1011,6 +1110,7 @@ class OpticalModel:
             self.aim_memory,
             ray_count=ray_count,
             exact_lit_pupil=exact_lit_pupil,
+            fan_along=fan_along,
         )
 
     def trace_at_evaluation_plane(
@@ -1125,6 +1225,10 @@ class OpticalModel:
         """The teaching overlays (see ``overlays.compute_annotations``)."""
         return overlays.compute_annotations(self.state)
 
+    def is_nearly_afocal(self) -> bool:
+        """True if the design is afocal but for a little (``availability.design_is_nearly_afocal``)."""
+        return availability.design_is_nearly_afocal(self.state)
+
     def compute_collimation(self) -> collimation.CollimationResult:
         """The light leaving the last lens (see ``collimation.compute_collimation``)."""
         return collimation.compute_collimation(self.state)
@@ -1161,6 +1265,16 @@ class OpticalModel:
     def compute_psf(self) -> wavefront_results.PsfResult:
         """The selected field's PSF (see ``wavefront_results.compute_psf``)."""
         return wavefront_results.compute_psf(self.evaluated_state())
+
+    def compute_light_sheet(self) -> light_sheet.LightSheetResult:
+        """The selected field's light sheet across a line focus
+        (``light_sheet.compute_light_sheet``)."""
+        return light_sheet.compute_light_sheet(self.evaluated_state())
+
+    def prepare_light_sheet(self) -> light_sheet.LightSheetPlan:
+        """The selected field's light sheet traced, its sums left to do
+        (``light_sheet.prepare_light_sheet``)."""
+        return light_sheet.prepare_light_sheet(self.evaluated_state())
 
     def compute_star_field(
         self, width_deg: float | None = None, magnification: float | None = None
@@ -1243,6 +1357,12 @@ class OpticalModel:
         return footprint_diagram.compute_footprint_diagram(
             self.state, element, surface, fields, wavelengths_nm
         )
+
+    def compute_alignment_card(
+        self, plane: str | None = None, total_rays: int = alignment_card.SETTLED_TOTAL_RAYS
+    ) -> alignment_card.AlignmentCardResult:
+        """The light on an alignment card held at a plane (``alignment_card``)."""
+        return alignment_card.compute_alignment_card(self.state, plane, total_rays)
 
     def compute_footprint(
         self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS
@@ -1328,8 +1448,7 @@ class OpticalModel:
         if not on_bench:
             return
         if successor is None:
-            # The import record belongs to the project, so it stays (as when choosing a design).
-            self.state = OpticalState(imported_from=self.state.imported_from)
+            self.state = named_designs.empty_bench(self.state)
         else:
             self.choose_named_design(successor)
 

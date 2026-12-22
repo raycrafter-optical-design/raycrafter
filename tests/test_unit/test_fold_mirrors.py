@@ -8,9 +8,15 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, analysis, fold_mirrors, scanners
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import (
     BeamField,
     MirrorShape,
@@ -106,11 +112,17 @@ def expected_passes(mirror: PlacedMirror, x, y, z, direction) -> np.ndarray:
     u, v = across @ hit, along @ hit + mirror.offset_mm
     if mirror.shape == MirrorShape.RECTANGLE:
         return (abs(u) <= mirror.width_mm / 2) & (abs(v) <= mirror.length_mm / 2)
+    if mirror.shape == MirrorShape.ELLIPSE_FREE:
+        return (u / (mirror.width_mm / 2)) ** 2 + (v / (mirror.length_mm / 2)) ** 2 <= 1
     stretch = math.sqrt(2.0) if mirror.shape == MirrorShape.ELLIPSE else 1.0
     return (u / (mirror.diameter_mm / 2)) ** 2 + (v / (mirror.diameter_mm * stretch / 2)) ** 2 <= 1
 
 
-@pytest.mark.parametrize("shape", list(MirrorShape))
+# The shapes set by diameter, width and length; a polygon has corners instead (test_mirror_polygon)
+SIZED_SHAPES = [shape for shape in MirrorShape if shape != MirrorShape.POLYGON]
+
+
+@pytest.mark.parametrize("shape", SIZED_SHAPES)
 @pytest.mark.parametrize("turn_deg", [0.0, 37.0, 90.0, 180.0, 270.0])
 @pytest.mark.parametrize("incidence_deg", [30.0, 45.0, 60.0])
 @pytest.mark.parametrize("angle_deg", [-4.0, 0.0, 4.0])
@@ -136,7 +148,7 @@ def test_clipping_matches_hand_calculation(shape, turn_deg, incidence_deg, angle
     np.testing.assert_array_equal(np.asarray(folded.i) > 0, expected)
 
 
-@pytest.mark.parametrize("shape", list(MirrorShape))
+@pytest.mark.parametrize("shape", SIZED_SHAPES)
 @pytest.mark.parametrize("turn_deg", [0.0, 90.0, 217.0])
 @pytest.mark.parametrize("offset_mm", [-2.5, 3.0])
 def test_an_offset_face_clips_as_worked_out_by_hand(shape, turn_deg, offset_mm):

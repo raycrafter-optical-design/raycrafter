@@ -54,10 +54,14 @@ Of a tilted fold only the directions up, down, towards and away (``turn_deg`` 0,
 270) can be written: the break tilts about x or y only. Anything else is refused with ``ValueError`` before
 any file is written (``check_foldable``).
 
-The outline: a rectangle is ``SQAP``, an ellipse ``ELAP`` (its half-widths x and y in the
-mirror's own axes: for a tilt about x, x runs across the tilt and y along it) and a round one
-``CLAP 0 r 0``. ``DIAM`` and ``MEMA`` hold a semi-diameter that covers the face, as
-``zmx_export.fix_semi_diameters`` does for lenses. The label is the comment (``COMM``), in ASCII.
+The outline: a rectangle is ``SQAP``, an ellipse (or a free one, #451) ``ELAP`` (its half-widths
+x and y in the mirror's own axes: for a tilt about x, x runs across the tilt and y along it) and
+a round one ``CLAP 0 r 0``. A polygon (a scanner's plate, #451) is written as the smallest
+rectangle centred on the mirror that holds it (``SQAP``): Zemax takes a polygon only from a
+user-defined aperture (``.uda``) file, which is not written (Rob, 261220); ``zmx_left_out``
+says so. ``DIAM`` and ``MEMA`` hold a
+semi-diameter that covers the face, as ``zmx_export.fix_semi_diameters`` does for lenses. The
+label is the comment (``COMM``), in ASCII.
 
 This module has no Qt code and does not use Optiland.
 """
@@ -522,10 +526,11 @@ def _mirror_block(mirror: PlacedMirror, axis: str) -> list[str]:
     """The lines of the mirror surface: flat, glass MIRROR, with its outline and label."""
     across, along = mirror.half_width_mm, mirror.half_length_mm
     x_half, y_half = (across, along) if axis == "x" else (along, across)
-    if mirror.shape == MirrorShape.RECTANGLE:
+    if mirror.shape in (MirrorShape.RECTANGLE, MirrorShape.POLYGON):
+        # A polygon's half-width and half-length are those of the rectangle that holds it.
         outline = f"  SQAP {_number(x_half)} {_number(y_half)} 0"
         radius = math.hypot(across, along)
-    elif mirror.shape == MirrorShape.ELLIPSE:
+    elif mirror.shape in (MirrorShape.ELLIPSE, MirrorShape.ELLIPSE_FREE):
         outline = f"  ELAP {_number(x_half)} {_number(y_half)} 0"
         radius = max(across, along)
     else:

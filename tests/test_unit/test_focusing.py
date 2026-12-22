@@ -20,7 +20,7 @@ TUBE_F_MM = 200.0
 def four_f(source_in_front_mm: float = SCAN_F_MM) -> Bench:
     """Three beams at infinity, a scan lens, and a tube lens 10 mm behind it, not yet collimated.
 
-    The source plane (a scan mirror) stands ``source_in_front_mm`` in front of the scan lens;
+    The source plane stands ``source_in_front_mm`` in front of the scan lens;
     0 puts it on the lens, which a lens placed on the bench no longer does by itself (#286).
     """
     bench = Bench(empty=True)
@@ -91,16 +91,6 @@ def test_autofocus_names_a_source_plane_off_the_front_focal_point_as_the_cause()
     )
 
 
-def test_the_refusal_says_scanner_when_the_scan_mirror_is_on():
-    bench = virtual_source_image()
-    bench.set_scan_mirror(True, max_scan_angle_deg=5.0, angle_count=3)
-
-    with pytest.raises(
-        focusing.SourceOffFocusError, match="The scanned beams cross nowhere.*the scanner is"
-    ):
-        bench.autofocus()
-
-
 def test_putting_the_source_plane_on_the_focal_point_makes_autofocus_work():
     bench = virtual_source_image()
 
@@ -144,22 +134,21 @@ SCANNER_OFF_FOCUS_DESIGN = Path(__file__).parent.parent / "data" / "scanner_off_
 
 def test_the_scanner_off_focus_design_of_issue_279():
     """A scanner 32.3 mm in front of F of a whitebox scan lens, a tube lens whose F is on its F':
-    autofocus refused without a reason; with the scanner on F it puts the image on the tube
-    lens's F'."""
+    autofocus refuses (the scanner has no real image); with the scanner moved onto F it puts the
+    image on the tube lens's F'. (The scanner was the source plane then; #482 made it a mirror
+    on the bench, so it is moved, not the source plane.)"""
     bench = Bench.from_project(SCANNER_OFF_FOCUS_DESIGN)
-    tube_rear_focus_z = max(plane.z_mm for plane in key_planes.focal_planes(bench.state(), (1,)))
+    scan_lens_front_focal_z = key_planes.focal_planes(bench.state(), (1,))[0].z_mm
 
-    with pytest.raises(focusing.SourceOffFocusError) as refusal:
+    with pytest.raises(ValueError, match="first scanning mirror has no real image"):
         bench.autofocus()
-    assert str(refusal.value) == (
-        "The scanned beams cross nowhere behind the lenses: the scanner is 32.3 mm in front of "
-        "the front focal point (F) of Thorlabs SL50-2P2. Put it on F (37.4 mm from the glass) "
-        "and they cross at z = 652.7 mm."
-    )
 
-    assert bench.put_source_on_focus() == pytest.approx(32.31, abs=0.01)
+    assert scan_lens_front_focal_z - bench.elements[0].front_z_mm == pytest.approx(32.31, abs=0.01)
+    bench.lock_source_gap(False)
+    bench.move_element_to(0, scan_lens_front_focal_z)
+    tube_rear_focus_z = max(plane.z_mm for plane in key_planes.focal_planes(bench.state(), (2,)))
     assert bench.autofocus() == pytest.approx(tube_rear_focus_z, abs=0.05)
-    assert bench.image_z_mm == pytest.approx(652.7, abs=0.1)
+    assert bench.image_z_mm == pytest.approx(653.7, abs=0.1)
 
 
 def beam_expander(source_in_front_mm: float = 0.0) -> Bench:
@@ -373,11 +362,16 @@ def test_a_telescope_eyepiece_output_is_collimated_not_focused_metres_away(kind)
         kind, eyepiece="plossl", eyepiece_focal_length_mm=25.0, eyepiece_view="eyepiece"
     )
     state = bench._tools.model.state
+    exit_pupil_z = state.image_z  # where the eyepiece put the image plane
     spot = trace_spot(state)
     last_z = state.last_back_z_ignoring_mirrors()
 
     assert focusing.real_focus_z(state, spot) is None
     assert availability.focus_reason(state, spot) == "No focus: the output is collimated"
+    # With the telescope's edge field (#459) the beams cross at the exit pupil: it stays there.
+    assert bench.autofocus() == pytest.approx(exit_pupil_z, abs=0.5)
+    # With beams on the axis alone, the image plane goes just behind the last lens.
+    bench.remove_fields([index for index, light in enumerate(bench.fields) if light.angle_deg])
     assert bench.autofocus() - last_z < 3.0
 
 

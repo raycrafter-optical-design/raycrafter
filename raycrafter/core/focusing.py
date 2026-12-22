@@ -21,7 +21,7 @@ The image plane is moved only to somewhere that means something (#57):
      of the source plane, where the beams cross: the back focal plane of the tube lens when
      the source plane is at the front focal plane of the scan lens.
    - **Scanning mirrors part way along the path** (#375, #388) that turn through two or more
-     angles: the image of the first scanner (``scanner_image_z``), where its scan's beams
+     angles: the image of the first scanner on the path (``scanner_image_z``), where its scan's beams
      cross whatever angle they come in at, e.g. the back aperture behind a scan lens and tube
      lens. The source plane is never moved then: on the first lens it could be behind the
      scanner.
@@ -68,6 +68,7 @@ from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.placement import first_path_element
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
@@ -161,8 +162,7 @@ def no_source_image_error(state: OpticalState) -> ValueError:
     if state.has_finite_object:
         head, they = "The object points have no real image behind the lenses", "they are imaged"
     else:
-        scanned = "scanned " if state.scan_mirror.enabled else ""
-        head, they = f"The {scanned}beams cross nowhere behind the lenses", "they cross"
+        head, they = "The beams cross nowhere behind the lenses", "they cross"
     direction = "behind" if link.offset_mm > 0 else "in front of"
     return SourceOffFocusError(
         f"{head}: the {focal_links.source_noun(state)} is {abs(link.offset_mm):.1f} mm "
@@ -228,12 +228,15 @@ def collimated_image_z(state: OpticalState) -> float | None:
 
 def source_may_go_to_first_lens(state: OpticalState) -> bool:
     """True if putting the source plane on the first lens would change no beam: the source gap
-    is unlocked, every field is a collimated beam along the axis, and no mirror scans (the
-    first lens may be behind it, #388)."""
+    is unlocked, every field is a collimated beam along the axis, no mirror scans (the
+    first lens may be behind it, #388) and nothing but apertures stands in front of the lens
+    (#486)."""
     if state.source_gap_locked or state.has_finite_object or not state.focusing_elements:
         return False
     if scanners.has_scanners(state):  # the first lens may be behind a scanner
         return False
+    if first_path_element(state) is not state.focusing_elements[0]:
+        return False  # a fold mirror stands in front of the first lens (#486)
     return all(
         light.angle_to_axis_deg == 0.0
         and light.offset_mm == 0.0

@@ -2,13 +2,14 @@
 
 import pytest
 from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtGui import QShortcut
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QStyle
 
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tool_palette import APERTURE_FAMILY, PALETTE_WIDTH_PX, Tool, ToolPalette
 
-MENU_NAMES = ["lens_family_menu", "aperture_family_menu", "focus_criteria_menu"]
+MENU_NAMES = ["custom_family_menu", "aperture_family_menu", "focus_criteria_menu"]
 
 
 @pytest.fixture
@@ -28,12 +29,11 @@ def _click(palette, action, in_corner):
     QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=place)
 
 
-@pytest.mark.parametrize("menu_name", MENU_NAMES)
+@pytest.mark.parametrize("menu_name", MENU_NAMES[:2])
 def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name):
     action = {
-        "lens_family_menu": palette.tool_actions[Tool.ADD_CATALOGUE_LENS],
+        "custom_family_menu": palette.tool_actions[Tool.ADD_CUSTOM_LENS],
         "aperture_family_menu": palette.tool_actions[Tool.ADD_APERTURE],
-        "focus_criteria_menu": palette.autofocus_action,
     }[menu_name]
     used = []
     action.triggered.connect(lambda: used.append(True))
@@ -44,13 +44,13 @@ def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name)
 
 
 def test_a_click_elsewhere_on_the_button_chooses_the_tool(palette):
-    _click(palette, palette.tool_actions[Tool.ADD_CATALOGUE_LENS], in_corner=False)
-    assert palette.current_tool() == Tool.ADD_CATALOGUE_LENS
-    assert not palette.lens_family_menu.isVisible()
+    _click(palette, palette.tool_actions[Tool.ADD_CUSTOM_LENS], in_corner=False)
+    assert palette.current_tool() == Tool.ADD_CUSTOM_LENS
+    assert not palette.custom_family_menu.isVisible()
 
 
 def test_every_button_fits_the_narrow_palette(palette):
-    for action in [*palette.tool_actions.values(), palette.autofocus_action]:
+    for action in palette.tool_actions.values():
         button = palette.widgetForAction(action)
         if button.isVisible():
             assert button.geometry().right() < PALETTE_WIDTH_PX
@@ -105,3 +105,38 @@ def test_the_aperture_button_holds_the_obstruction(palette):
     )
     assert menu.isVisible()  # the triangle opens the same menu from either tool
     menu.close()
+
+
+def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(palette):
+    """#368: the lens, window and immersion tools are buttons of their own, each shown, and
+    the custom parts' button (with the objective) comes before them."""
+    visible = [
+        tool
+        for tool, action in palette.tool_actions.items()
+        if palette.widgetForAction(action) is not None and action.isVisible()
+    ]
+    order = [
+        Tool.ADD_CATALOGUE_LENS,
+        Tool.ADD_CUSTOM_LENS,
+        Tool.ADD_WINDOW,
+        Tool.ADD_MEDIUM,
+        Tool.ADD_APERTURE,
+    ]
+    assert [tool for tool in visible if tool in order] == order
+
+
+def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
+    """#368: W and I are the buttons' own shortcuts; U and O (in the Custom button's menu)
+    are shortcuts of their own, as a hidden action takes none. Custom mirror has no key."""
+    assert palette.tool_actions[Tool.ADD_WINDOW].shortcut().toString() == "W"
+    assert palette.tool_actions[Tool.ADD_MEDIUM].shortcut().toString() == "I"
+    chosen = []
+    palette.tool_chosen.connect(chosen.append)
+    family_keys = {
+        shortcut.key().toString(): shortcut for shortcut in palette.findChildren(QShortcut)
+    }
+    for key, tool in (("U", Tool.ADD_CUSTOM_LENS), ("O", Tool.ADD_OBJECTIVE)):
+        family_keys[key].activated.emit()
+        assert chosen[-1] == tool
+    assert palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].shortcut().isEmpty()
+    assert "" not in family_keys

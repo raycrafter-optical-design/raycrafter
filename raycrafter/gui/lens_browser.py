@@ -1,10 +1,7 @@
 """The lens browser: find a catalogue lens and pick it, inside the main window.
 
-It has two parts. The browser itself (``LensBrowser``: a search box and a tree of lenses)
-takes the place of the bottom-right plots while the "Add catalogue lens" tool is active. Its
-filters (``LensFilterControls``) are shown in the context bar: the |f| and diameter ranges, the vendor,
-and the coating (the chosen vendor's coatings). Both parts stay in the window, so the user can filter while watching
-the list.
+The browser slides over the left half of Analysis. Its filters sit above the tree,
+leaving the bench and context controls available during placement.
 
 The tree is category -> diameter -> lenses, positive lenses before negative ones and
 shortest focal length first. A category of complete designs (objectives, eyepieces, camera
@@ -24,7 +21,8 @@ import math
 import textwrap
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QVariantAnimation, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -38,20 +36,24 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter import palette
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
-from raycrafter.gui.bar_controls import drop_down, group, page_row
+from raycrafter.gui.bar_controls import drop_down, group
 from raycrafter.gui.range_slider import RangeSlider
+from raycrafter.gui.side_readouts import analysis_top
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import ITALIC_F
 from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
     LensFilter,
+    SizeKey,
     available_coatings,
     available_vendors,
-    diameter_label,
     diameter_span_mm,
     focal_length_span_mm,
     group_for_tree,
+    size_key,
+    size_label,
 )
 
 ALL_COATINGS = "All coatings"  # the coating drop-down's "no filter" option
@@ -62,11 +64,11 @@ EXPAND_ALL_BELOW = 40  # with fewer lenses shown than this, every group is opene
 # with more, only the categories are, as building so many rows would be slow.
 AUTO_OPEN_AT_MOST = 500
 SLIDER_STEPS = 1000  # resolution of the range sliders
-RANGE_SLIDER_WIDTH_PX = 115  # the filters must fit a narrow window's context bar
+RANGE_SLIDER_WIDTH_PX = 115  # two ranges share a row on laptops
 RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
 RANGE_TEXT_WIDTH_PX = 96  # room for "4.0-2500 mm", with room for Linux's wider serif
 COATING_COMBO_WIDTH_PX = (
-    216  # room for "Suits the beams (555 nm)", with room for Linux's wider serif
+    278  # room for "Suits the beams (555 nm)", with room for Linux's wider serif
 )
 VENDOR_COMBO_WIDTH_PX = 130  # room for "Edmund Optics"
 SEARCH_TO_TREE_PX = 6
@@ -80,6 +82,8 @@ TOOLTIP_NOTES_WIDTH = 90  # characters: a design's notes are a paragraph, wrappe
 LENS_ROLE = Qt.ItemDataRole.UserRole  # where a lens row keeps its CatalogEntry
 GROUP_KEY_ROLE = Qt.ItemDataRole.UserRole + 1  # where a group row keeps its key (see below)
 LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
+# The drawer's share of the analysis width: the "Type" column needs no more (#454).
+DRAWER_SHARE = 0.44
 
 
 def stated_values_line(entry: CatalogEntry) -> str:
@@ -141,6 +145,21 @@ def format_mm(value_mm: float) -> str:
     return f"{value_mm:.1f}" if value_mm < 10 else f"{value_mm:.0f}"
 
 
+# What the "Type" column shows where a supplier's family name is not used as it is (#454).
+# Only the text shown: categories go by the family itself.
+TYPE_NAMES = {
+    "Molded glass aspheres, mounted (C series)": "Molded glass aspheres, mounted",
+    "Molded glass aspheres (numbered, e.g. 354xxx)": "Molded glass aspheres",
+    "Positive meniscus lenses": "Meniscus",
+    "Meniscus lenses": "Meniscus",
+    "Molded glass aspheres (N series)": "Molded glass aspheres",
+    "Air-spaced doublets (high power)": "Air-spaced doublets",
+    "Negative meniscus lenses": "Meniscus",
+    "Molded glass aspheres, unmounted (A series)": "Molded glass aspheres",
+    'Achromatic doublets, Ø2" long focal length': "Achromatic doublets",
+}
+
+
 @dataclass
 class ChosenRange:
     """The ends of a range the user chose on a slider, in mm.
@@ -198,7 +217,7 @@ class ChosenRange:
 
 
 class LensFilterControls(QWidget):
-    """The lens filters, laid out in a row for the context bar.
+    """The lens filters, laid out in two rows above the results.
 
     Parameters
     ----------
@@ -247,11 +266,17 @@ class LensFilterControls(QWidget):
         diameter_label_widget = QLabel("⌀")
         diameter_label_widget.setObjectName("diameterSign")
 
-        layout = page_row(self)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(0, 0, 0, 0)
+        layout = QHBoxLayout()
+        rows.addLayout(layout)
         layout.addWidget(
             group(focal_length_label, self.focal_length_slider, self.focal_length_text)
         )
         layout.addWidget(group(diameter_label_widget, self.diameter_slider, self.diameter_text))
+        layout.addStretch()
+        layout = QHBoxLayout()
+        rows.addLayout(layout)
         layout.addWidget(self.vendor_combo)
         layout.addWidget(self.coating_combo)
         layout.addStretch(1)
@@ -291,7 +316,7 @@ class LensBrowser(QWidget):
     Attributes
     ----------
     filter_controls : LensFilterControls
-        The filters, for the main window to put in the context bar.
+        The range, vendor and coating controls.
 
     Signals
     -------
@@ -377,11 +402,12 @@ class LensBrowser(QWidget):
         self._show_replace_buttons(False)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(10, 8, 10, 0)
         layout.setSpacing(0)  # the gaps are set one by one
         layout.addLayout(heading)
         layout.addSpacing(6)
         layout.addLayout(search_row)
+        layout.addWidget(self.filter_controls)
         layout.addSpacing(SEARCH_TO_TREE_PX)
         layout.addWidget(self.tree, stretch=1)
         layout.addSpacing(TREE_TO_COUNT_PX)
@@ -415,7 +441,7 @@ class LensBrowser(QWidget):
         self.design_wavelengths_nm = tuple(sorted(set(wavelengths_nm)))
         listed = ", ".join(f"{wavelength:g}" for wavelength in self.design_wavelengths_nm)
         coatings = self.filter_controls.coating_combo
-        suits_row = coatings.findData(SUITS_BEAMS)  # its row changes with the choice
+        suits_row = coatings.findData(SUITS_BEAMS)
         coatings.setItemText(suits_row, f"Suits the beams ({listed} nm)")
         self.refresh()
 
@@ -437,6 +463,7 @@ class LensBrowser(QWidget):
             (self.focal_length_range.low, self.focal_length_range.high),
         )
         self.replacing = True
+        self.lens_filter.lenses_only = True  # a lens cannot be replaced by a mirror
         self.expanded_group_keys.clear()
         if focal_length_mm is None:
             self._set_filters("", False, False, (None, None))
@@ -462,6 +489,7 @@ class LensBrowser(QWidget):
         if not self.replacing:
             return
         self.replacing = False
+        self.lens_filter.lenses_only = False
         self.open_every_group = False
         self._show_replace_buttons(False)
         if self.filters_before_replacing is not None:
@@ -627,25 +655,25 @@ class LensBrowser(QWidget):
 
         # Create the groups first, then populate only the open ones.
         groups_to_open = []
-        for category, by_diameter in group_for_tree(shown_entries).items():
-            category_count = sum(len(lenses) for lenses in by_diameter.values())
+        for category, by_size in group_for_tree(shown_entries).items():
+            category_count = sum(len(lenses) for lenses in by_size.values())
             category_item = self._add_group_item(
                 self.tree.invisibleRootItem(), category, category, category_count
             )
             category_item.setExpanded(
                 open_all or wants_open or category in self.expanded_group_keys
             )
-            for diameter_mm, lenses in by_diameter.items():
-                if diameter_mm is None:  # the lens rows go straight under the category
+            for size, lenses in by_size.items():
+                if size is None:  # the lens rows go straight under the category
                     self.unfilled_groups[category] = lenses
                     if category_item.isExpanded():
                         groups_to_open.append(category_item)
                     else:
                         _show_indicator(category_item)
                     continue
-                key = _diameter_group_key(category, diameter_mm)
+                key = _size_group_key(category, size)
                 diameter_item = self._add_group_item(
-                    category_item, diameter_label(diameter_mm), key, len(lenses)
+                    category_item, size_label(size), key, len(lenses)
                 )
                 _show_indicator(diameter_item)
                 self.unfilled_groups[key] = lenses
@@ -686,7 +714,8 @@ class LensBrowser(QWidget):
     def _add_lens_item(parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
         """One lens row: part number, focal length, vendor and product family. A complete
         design has a short name for its part number, which its tooltip gives."""
-        texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, entry.family]
+        family = TYPE_NAMES.get(entry.family, entry.family)
+        texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, family]
         item = QTreeWidgetItem(parent, texts)
         item.setTextAlignment(
             FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
@@ -752,16 +781,19 @@ class LensBrowser(QWidget):
         self.update_expand_button()
 
 
-def _diameter_group_key(category: str, diameter_mm: float) -> str:
-    """What a diameter group of the tree is known by across rebuilds."""
-    return f"{category}|{diameter_mm:g}"
+def _size_group_key(category: str, size: SizeKey) -> str:
+    """What a size group of the tree (a diameter, or a rectangle's width and height) is known
+    by across rebuilds."""
+    if isinstance(size, tuple):
+        return f"{category}|{size[0]:g}x{size[1]:g}"
+    return f"{category}|{size:g}"
 
 
 def _group_key(entry: CatalogEntry) -> str:
     """The key of the group a lens's row is directly under."""
     if entry.category in DESIGN_CATEGORIES:
         return entry.category
-    return _diameter_group_key(entry.category, entry.outer_diameter_mm)
+    return _size_group_key(entry.category, size_key(entry))
 
 
 def _show_indicator(group: QTreeWidgetItem) -> None:
@@ -772,3 +804,85 @@ def _show_indicator(group: QTreeWidgetItem) -> None:
 def _children(item: QTreeWidgetItem) -> list[QTreeWidgetItem]:
     """The rows directly under a row."""
     return [item.child(index) for index in range(item.childCount())]
+
+
+class CatalogueDrawer(QWidget):
+    """Cover only Analysis, leaving the bench available for ghost placement. It holds the
+    lens browser, the custom parts panel (#368), or the optomechanics drawer's (#450) at a
+    ``share`` of its own.
+
+    The drawer lives outside the plots' layout. Its leftmost pixel covers the
+    toolbar rule below the bench, joining the browser to the palette.
+    """
+
+    dismissed = pyqtSignal()
+
+    def __init__(
+        self, workspace: QWidget, modes: QWidget, browser: QWidget, share: float = DRAWER_SHARE
+    ) -> None:
+        super().__init__(workspace.window())
+        # Of the analysis width; never narrower than the content needs, so 0 fits the content.
+        self.share = share
+        self.workspace = workspace
+        self.modes = modes
+        self.browser = browser
+        browser.setParent(self)
+        browser.setObjectName("catalogueDrawer")
+        browser.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.slide = QVariantAnimation(self)
+        self.slide.setDuration(160)
+        self.slide.setStartValue(0.0)
+        self.slide.setEndValue(1.0)
+        self.slide.valueChanged.connect(self._position_browser)
+        self.hide()
+        workspace.installEventFilter(self)
+        modes.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Track changes to the analysis row even when the window size stays fixed."""
+        if event.type() in (QEvent.Type.Move, QEvent.Type.Resize) and not self.isHidden():
+            self._fit()
+        return False
+
+    def set_open(self, opened: bool) -> None:
+        """Slide in on selection. Dismiss immediately when returning to the bench."""
+        if opened == (not self.isHidden()):
+            return
+        self.slide.stop()
+        if opened:
+            self._fit()
+            self.show()
+            self.raise_()
+            self.slide.start()
+        else:
+            self.hide()
+
+    def refit(self) -> None:
+        """Fit the drawer again to its content's width, if open (a custom form changed)."""
+        if not self.isHidden():
+            self._position_browser()
+
+    def _fit(self) -> None:
+        area = self.workspace
+        top = analysis_top(self.modes)
+        origin = area.mapTo(self.parentWidget(), QPoint(-1, top))
+        self.setGeometry(origin.x(), origin.y(), area.width() + 1, area.height() - top)
+        self._position_browser()
+
+    def _position_browser(self) -> None:
+        fraction = self.slide.currentValue() or 0.0
+        wanted = round(self.width() * self.share)
+        width = min(self.width(), max(wanted, self.browser.minimumSizeHint().width()))
+        self.browser.setGeometry(round((fraction - 1) * width), 0, width, self.height())
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        """Wash out the analysis plots as the catalogue enters."""
+        wash = QColor(palette.PAPER)
+        wash.setAlphaF(0.78 * (self.slide.currentValue() or 0.0))
+        QPainter(self).fillRect(self.rect(), wash)
+
+    def mousePressEvent(self, event) -> None:
+        """Clicking the exposed wash returns to Move."""
+        if not self.browser.geometry().contains(event.pos()):
+            self.dismissed.emit()

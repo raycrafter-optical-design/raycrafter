@@ -15,8 +15,15 @@ import pytest
 from optiland.rays import RealRays
 
 from raycrafter.core import focusing, optic_builder
-from raycrafter.core.analysis import system_summary, trace_fast, trace_spot
-from raycrafter.core.cylinder_focus import section_summaries, x_section_state
+from raycrafter.core.analysis import (
+    airy_radius,
+    airy_ring,
+    single_airy_radius,
+    system_summary,
+    trace_fast,
+    trace_spot,
+)
+from raycrafter.core.cylinder_focus import section_summaries
 from raycrafter.core.cylinders import (
     CYLINDER_REASON,
     NOT_FOR_CYLINDERS,
@@ -26,7 +33,10 @@ from raycrafter.core.cylinders import (
     power_axis,
     set_lens_rotation,
     side_section,
+    x_section_state,
 )
+from raycrafter.core.distortion import compute_distortion
+from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.singlet_design import PLANO, SingletSpec, design_singlet
@@ -405,3 +415,160 @@ def test_each_section_has_the_f_number_of_its_own_beam_width():
 def test_a_section_with_no_power_has_no_f_number():
     both = section_summaries(bench(plano_convex(cylinder=True)))
     assert both.y_f_number is not None and both.x_f_number is None
+
+
+# ------------------------------------------------------------ the Airy ring (#477)
+
+
+def test_the_airy_ring_of_crossed_cylinders_is_each_sections_own():
+    """Each section's half width is 0.61 lambda / NA of that section alone, the NA being the
+    sine of the angle of the beam's edge ray in that section (traced here on its own)."""
+    state = separated_crossed_pair()
+    state.image_z = state.lenses[-1].back_z + 40.0
+    ring = airy_ring(state, trace_fast(state).spot)
+    edge = 0.999 * state.fields[0].diameter_mm / 2.0
+    rays = trace_rays(state, [edge, 0.0], [0.0, edge])
+    wavelength_mm = WAVELENGTH_NM * 1e-6
+    assert ring.x_mm == pytest.approx(0.61 * wavelength_mm / abs(float(rays.L[0])), rel=2e-3)
+    assert ring.y_mm == pytest.approx(0.61 * wavelength_mm / abs(float(rays.M[1])), rel=2e-3)
+    assert not ring.is_circle  # the sections differ (3 % here)
+    assert single_airy_radius(state, trace_fast(state).spot) is None
+
+
+def test_a_single_cylinder_has_no_airy_ring_as_one_section_is_parallel():
+    state = bench(plano_convex(cylinder=True))
+    assert airy_ring(state, trace_fast(state).spot) is None
+
+
+def test_a_round_lens_keeps_its_airy_circle():
+    state = bench(plano_convex(cylinder=False))
+    spot = trace_fast(state).spot
+    ring = airy_ring(state, spot)
+    assert ring.is_circle and ring.x_mm == airy_radius(spot)
+    assert ring.text_um() == f"{airy_radius(spot) * 1000:.1f} µm"
+
+
+# ------------------------------------------------------------ field curvature, distortion (#401)
+
+
+def off_axis(state, angle_deg: float = 2.0):
+    """``state`` with a second beam at ``angle_deg`` in y, so there is a field to sweep."""
+    state.fields = [*state.fields, BeamField(diameter_mm=4.0, angle_deg=angle_deg)]
+    for light in state.fields:
+        light.wavelength_nm = WAVELENGTH_NM
+    return state
+
+
+def test_field_curvature_on_the_axis_is_each_sections_own_focus():
+    """On the axis the tangential (y) and sagittal (x) foci are the sections' own back foci,
+    traced alone, as Zemax's Field Curvature gives them (checked against Zemax on the
+    evaluation's cylinder designs)."""
+    state = off_axis(separated_crossed_pair())
+    curvature = compute_field_curvature(state)
+    assert not curvature.unavailable_reason and not curvature.note
+    for shift, section in ((curvature.tangential_shift, "y"), (curvature.sagittal_shift, "x")):
+        _focal, back_mm = real_section_numbers(state, section)
+        focus_z = state.lenses[-1].back_z + back_mm
+        assert shift[0] == pytest.approx(focus_z - state.image_z, abs=2e-3)
+
+
+def test_a_section_with_no_power_has_no_field_curvature():
+    state = off_axis(bench(plano_convex(cylinder=True)))
+    curvature = compute_field_curvature(state)
+    assert (
+        np.isnan(curvature.sagittal_shift).all() and np.isfinite(curvature.tangential_shift).all()
+    )
+    assert curvature.note == "No sagittal focus"
+
+
+def test_the_grid_distortion_scales_each_axis_by_its_own_section():
+    """Zemax's Grid Distortion predicts each axis by its section's paraxial image height at the
+    image plane (checked against Zemax on the evaluation's cylinder designs). With the image at
+    the y-z section's focus, y's scale is that section's focal length; x's is not, as the x-z
+    section's focus is elsewhere."""
+    state = off_axis(separated_crossed_pair())
+    focal_y, back_y = real_section_numbers(state, "y")
+    state.image_z = state.lenses[-1].back_z + back_y
+    distortion = compute_distortion(state)
+    assert distortion.magnification == pytest.approx(focal_y, rel=1e-4)
+    assert distortion.magnification_x != pytest.approx(distortion.magnification, rel=0.01)
+    assert np.nanmax(np.abs(distortion.grid_distortion_percent)) < 0.1  # a nearly ideal pair
+
+
+def test_the_grid_distortion_of_a_round_lens_is_its_radial_distortion():
+    """For a design of revolution the image point moves along its radius only, so Zemax's
+    measure (the distance moved) is the radial distortion, as before #401; it is kept."""
+    state = off_axis(bench(plano_convex(cylinder=False)), 8.0)
+    distortion = compute_distortion(state)
+    assert distortion.magnification_x is None
+    with np.errstate(invalid="ignore", divide="ignore"):  # 0 / 0 on the axis
+        radial = 100.0 * (
+            np.hypot(distortion.image_x, distortion.image_y)
+            / np.hypot(distortion.ideal_x, distortion.ideal_y)
+            - 1.0
+        )
+    finite = np.isfinite(radial)
+    np.testing.assert_allclose(
+        distortion.grid_distortion_percent[finite], radial[finite], atol=1e-9
+    )
+
+
+def test_with_a_cylinder_the_grid_distortion_is_the_distance_moved():
+    """Zemax's Grid Distortion: 100 |real - ideal| / |ideal|, signed by the radial change
+    (checked against Zemax's listing of the evaluation's cylinder designs to 1e-6 %)."""
+    state = off_axis(separated_crossed_pair())
+    distortion = compute_distortion(state)
+    moved = np.hypot(
+        distortion.image_x - distortion.ideal_x, distortion.image_y - distortion.ideal_y
+    )
+    ideal = np.hypot(distortion.ideal_x, distortion.ideal_y)
+    corner = (0, 0)
+    assert abs(distortion.grid_distortion_percent[corner]) == pytest.approx(
+        100.0 * moved[corner] / ideal[corner], rel=1e-9
+    )
+
+
+# ------------------------------------------------------------ focal points of each section (#404)
+
+
+def test_each_cylinders_focal_points_are_in_its_power_section_alone():
+    from raycrafter.core import key_planes
+
+    state = crossed_pair_far_apart()
+    first = key_planes.focal_planes(state, (0,))
+    second = key_planes.focal_planes(state, (1,))
+
+    assert [plane.symbol for plane in first] == ["F (y-z)", "F′ (y-z)"]
+    assert [plane.symbol for plane in second] == ["F (x-z)", "F′ (x-z)"]
+    for lens, planes in zip(state.lenses, (first, second), strict=True):
+        rear = planes[1]
+        assert rear.z_mm - lens.back_z == pytest.approx(BACK_FOCAL_LENGTH_MM, abs=0.01)
+        assert rear.label == f"{rear.symbol} of PCX"
+
+
+def test_a_round_lens_has_one_pair_of_focal_points_with_no_section():
+    from raycrafter.core import key_planes
+
+    state = bench(plano_convex(False))
+    planes = key_planes.focal_planes(state, (0,))
+    assert [(plane.symbol, plane.section) for plane in planes] == [("F", ""), ("F′", "")]
+
+
+def test_the_source_goes_on_f_of_a_cylinder_with_its_power_in_x():
+    from raycrafter.core import focal_links
+
+    state = bench(plano_convex(True, rotation_deg=90.0, z=60.0))
+    state.fields = [
+        BeamField(diameter_mm=4.0, wavelength_nm=WAVELENGTH_NM, angle_deg=1.0),
+        BeamField(diameter_mm=4.0, wavelength_nm=WAVELENGTH_NM),
+    ]
+    state.source_z = 0.0
+    state.source_gap_locked = False
+    focal_links.put_source_on_focus(state)
+    front = focal_links.source_link(state)
+    assert front is not None and front.is_on
+
+
+def crossed_pair_far_apart():
+    """A cylinder with its power in y at z = 10 mm, and one with its power in x at 100 mm."""
+    return bench(plano_convex(True), plano_convex(True, rotation_deg=90.0, z=100.0))

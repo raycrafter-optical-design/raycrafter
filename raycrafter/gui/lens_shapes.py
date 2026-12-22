@@ -23,6 +23,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QBrush,
+    QColor,
     QFontMetricsF,
     QLinearGradient,
     QPainter,
@@ -30,6 +31,7 @@ from PyQt6.QtGui import (
     QPainterPathStroker,
     QPen,
     QPixmap,
+    QPolygonF,
     QTransform,
 )
 from PyQt6.QtWidgets import QGraphicsPathItem
@@ -39,6 +41,8 @@ from raycrafter.core import obstructions
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
+from raycrafter.core.cage_cube_drawing import cut_on_bench_mm, section_cut
+from raycrafter.core.cage_cubes import NOTHING
 from raycrafter.core.cylinders import side_section
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -57,6 +61,7 @@ from raycrafter.core.state import (
     AnyElement,
     Instrument,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -66,6 +71,10 @@ from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 SHELL_FILL_ALPHA = 150  # of a black box's housing
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
+METAL_FILL_ALPHA = (
+    150  # fill opacity of a cage cube's cut metal (#450): brass, a little paper through
+)
+METAL_ENGRAVING_PITCH_PX = 4  # the line spacing of the wavy engraving across cut metal
 FAINT_LINE_ALPHA = 110  # opacity (0-255) of what is behind the view's plane: a far plate rim
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
@@ -412,15 +421,112 @@ class ApertureShape(ElementShape):
         self.outline.setPen(pen)
 
 
+# The engraving's wave: its wavelength and its height, in line spacings.
+ENGRAVING_WAVELENGTH = 2.6
+ENGRAVING_AMPLITUDE = 0.28
+
+
+@lru_cache(maxsize=2)
+def engraving_brush(pitch: int) -> QBrush:
+    """Fine wavy engraving across a cut metal face, as the instrument sketches draw it:
+    horizontal lines ``pitch`` pixels apart, each a sine wave."""
+    wavelength = round(ENGRAVING_WAVELENGTH * pitch * 2)  # whole pixels, so the tile repeats
+    tile = QPixmap(wavelength, pitch)
+    tile.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tile)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(colour_with_alpha(palette.TOOL_HATCH, 150), 0.65))
+    samples = np.linspace(0.0, wavelength, 4 * wavelength + 1)
+    heights = ENGRAVING_AMPLITUDE * pitch * np.sin(2.0 * np.pi * samples / wavelength)
+    # A line a pitch above and below too, so that a wave leaving the tile enters its neighbour.
+    for line in (-pitch, 0, pitch):
+        painter.drawPolyline(
+            QPolygonF([QPointF(x, 0.5 * pitch + line + h) for x, h in zip(samples, heights)])
+        )
+    painter.end()
+    return QBrush(tile)
+
+
+class MetalFill(QGraphicsPathItem):
+    """A cut metal face: brass, engraved at a pitch fixed in screen pixels."""
+
+    def paint(self, painter, option, widget=None) -> None:
+        # Not antialiased, or a faint seam shows where a cube's unfolded halves meet; the
+        # ink outline smooths the edges.
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        super().paint(painter, option, widget)
+        outline = painter.worldTransform().map(self.path())
+        painter.save()
+        painter.setWorldTransform(QTransform())
+        painter.fillPath(outline, engraving_brush(METAL_ENGRAVING_PITCH_PX))
+        painter.restore()
+
+
+class CubeSectionShape(ElementShape):
+    """A cage cube (#450), drawn by its front section: the cube cut through its centre by the
+    view's plane (``cage_cube_drawing.section_cut``), its metal brass and engraved, outlined
+    in ink. The back section draws nothing: the cube is drawn once."""
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__(plot_item)
+        self.footprint = QGraphicsPathItem()  # the cube's base, a light fill under the metal
+        self.footprint.setZValue(-10)
+        self.fill = MetalFill()
+        self.fill.setPen(pg.mkPen(None))
+        self.outline = pg.PlotCurveItem(connect="finite")
+        self.items = [self.footprint, self.fill, self.outline]
+        for item in self.items:
+            plot_item.addItem(item)
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the cube's cut, or nothing for its back section."""
+        assert isinstance(element, PlacedCubeSection)
+        cut = section_cut(element)
+        if cut is None:
+            self.fill.setPath(QPainterPath())
+            self.outline.setData([], [])
+            self.footprint.setPath(QPainterPath())
+            return
+        base = QPainterPath()
+        base.addPolygon(QPolygonF([QPointF(z, y) for z, y in cut.footprint()]))
+        self.footprint.setPath(base)
+        grey = QColor(palette.CUBE_FOOTPRINT)
+        self.footprint.setPen(pg.mkPen(grey, width=1.0, cosmetic=True))
+        fill = QColor(grey)
+        fill.setAlphaF(palette.CUBE_FOOTPRINT_FILL_ALPHA * (0.4 if dashed else 1.0))
+        self.footprint.setBrush(fill)
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.OddEvenFill)  # a ring inside another is a hole
+        for ring in cut.rings:
+            path.addPolygon(QPolygonF([QPointF(z, y) for z, y in ring]))
+            path.closeSubpath()
+        self.fill.setPath(path)
+        alpha = GHOST_FILL_ALPHA if dashed else METAL_FILL_ALPHA
+        self.fill.setBrush(pg.mkBrush(colour_with_alpha(palette.TOOL_BRASS, alpha)))
+        self.outline.setData(*_joined([(edge[:, 0], edge[:, 1]) for edge in cut.edges]))
+        # Ink, as the sketches; the element's colour while it is hovered, blocked or placed.
+        ink = colour in (palette.ASSEMBLY, palette.LENS)
+        line_style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
+        self.outline.setPen(
+            pg.mkPen(palette.TOOL_INK if ink else colour, width=1.1, style=line_style)
+        )
+
+
 class MirrorShapeOnPlot(ElementShape):
     """A fold mirror: the outline of its tilted face, as seen from the side.
 
     The face is drawn at its true angle and size; the light path is drawn straight on past it
     (the side view is unfolded), which the mirror's tag says (``side_view``).
+
+    Attributes
+    ----------
+    hole_mm : float
+        The radius of its central hole (``fold_mirrors.hole_radius_mm``), left open.
     """
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         super().__init__(plot_item)
+        self.hole_mm = 0.0
         self.outline = pg.PlotCurveItem(connect="finite")
         self.items = [self.outline]
         plot_item.addItem(self.outline)
@@ -428,7 +534,7 @@ class MirrorShapeOnPlot(ElementShape):
     def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
         """Draw the outline of the face at its true angle and size."""
         assert isinstance(element, PlacedMirror)
-        outline_z, outline_y = mirror_outline_mm(element)
+        outline_z, outline_y = mirror_outline_mm(element, self.hole_mm)
         self.outline.setData(outline_z, outline_y)
         style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine
         pen = pg.mkPen(colour, width=MIRROR_LINE_WIDTH_PX, style=style)
@@ -445,11 +551,14 @@ class ObstructionShapeOnPlot(ElementShape):
     ----------
     reach_mm : float
         How far from the axis the vanes are drawn (``obstructions.drawn_reach_mm``).
+    is_hole : bool
+        True if it is a mirror's hole (``fold_mirrors.is_mirror_hole``): nothing is drawn.
     """
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         super().__init__(plot_item)
         self.reach_mm = obstructions.MINIMUM_REACH_MM
+        self.is_hole = False
         self.outline = pg.PlotCurveItem(connect="finite")
         self.vanes = pg.PlotCurveItem(connect="finite")
         self.items = [self.vanes, self.outline]
@@ -459,6 +568,10 @@ class ObstructionShapeOnPlot(ElementShape):
     def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
         """Draw the body and the vanes at the obstruction's z."""
         assert isinstance(element, PlacedObstruction)
+        if self.is_hole:
+            self.outline.setData([], [])
+            self.vanes.setData([], [])
+            return
         body, vanes = obstructions.side_profile_mm(element, self.reach_mm)
         z = [element.z, element.z]
         style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine
@@ -476,6 +589,8 @@ class ObstructionShapeOnPlot(ElementShape):
 
 def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
     """A new shape of the right kind for this element, on the plot."""
+    if isinstance(element, PlacedCubeSection):
+        return CubeSectionShape(plot_item)
     if isinstance(element, PlacedObstruction):
         return ObstructionShapeOnPlot(plot_item)
     if isinstance(element, PlacedAperture):
@@ -498,6 +613,11 @@ def drawn_half_height_mm(
     if isinstance(element, PlacedObstruction):
         body, vanes = obstructions.side_profile_mm(element, obstructions.MINIMUM_REACH_MM)
         return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
+    if isinstance(element, PlacedCubeSection):
+        rings = cut_on_bench_mm(
+            element.part_number, element.entry_face, element.roll, NOTHING, 0.0
+        ).rings
+        return max((float(np.abs(ring[:, 1]).max()) for ring in rings), default=1.0)
     if isinstance(element, PlacedLens) and element.is_objective:
         return objective_shape(element).barrel_radius
     if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:

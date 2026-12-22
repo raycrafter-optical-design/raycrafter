@@ -21,8 +21,16 @@ from optiland.fileio import load_zemax_file
 from optiland.rays import RealRays
 
 from raycrafter.core import OpticalModel, fold_mirrors, fold_path, scanners
+from raycrafter.core.field_launch import (
+    local_z,
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, local_z, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.state import (
     BeamField,
     MirrorScan,
@@ -318,7 +326,7 @@ def test_a_scanner_is_its_fold_with_breaks_that_turn_the_mirror_about_the_pivot(
     assert parm(fold, 3) == parm(second, 3) == -45.0  # folding down (turn 270)
     assert (thickness(to_pivot), thickness(turning)) == (5.0, -5.0)
     assert (thickness(back_to_pivot), thickness(returning)) == (5.0, -5.0)
-    assert f"COMM {SCANNER_MARKER} 1" in turning
+    assert any(line.startswith(f"COMM {SCANNER_MARKER} ") for line in turning)
     # Saved in the configuration at rest; 5 configurations, the third active.
     assert parm(turning, 3) == parm(returning, 3) == 0.0
     text = path.read_text(encoding="ascii")
@@ -400,7 +408,7 @@ def test_a_mirror_turned_part_way_along_comes_back_as_a_scanner_without_the_mark
     """Another program's file: no marker, but the mirror is not first, so it is a scanner."""
     state = behind_a_lens(pivot_mm=2.0)
     path = exported(state, tmp_path)
-    text = re.sub(rf"(?m)^  COMM {SCANNER_MARKER} \d+\n", "", path.read_text(encoding="ascii"))
+    text = re.sub(rf"(?m)^  COMM {SCANNER_MARKER} .*\n", "", path.read_text(encoding="ascii"))
     assert SCANNER_MARKER not in text
     path.write_text(text, encoding="ascii")
     assert_same_scan(state, load_zmx(str(path), CATALOG).state)
@@ -485,3 +493,13 @@ def test_a_mirror_tilted_in_its_fold_with_no_configurations_is_refused_as_such(t
     with pytest.raises(ZmxImportError, match="tilted 1.5 degrees more than its fold") as error:
         load_zmx(str(path), CATALOG)
     assert "configuration" in str(error.value) and "-max" not in str(error.value)
+
+
+def test_a_scanner_s_name_is_written_as_an_ascii_comment(tmp_path):
+    """A user's name for a scanner goes into the ZMX comment as ASCII on one line, as a fold
+    mirror's does (review before main)."""
+    state = pivot_behind_the_face()
+    scanner = next(element for element in state.elements if getattr(element, "scan", None))
+    scanner.label = "Galvo é\n1"
+    text = exported(state, tmp_path).read_text(encoding="utf-8", errors="replace")
+    assert f"COMM {SCANNER_MARKER} Galvo e 1" in text

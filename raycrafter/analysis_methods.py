@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability, focus_curves
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
@@ -22,6 +23,7 @@ from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
+from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spot_pupil import SPOT_RINGS
 from raycrafter.report import figures
 
@@ -36,10 +38,11 @@ class DesignSummary:
     A value is NaN when it cannot be computed because no light gets through, and the
     first-order values are None when there are no lenses.
 
-    The first-order properties and the f-number are those of the whole design. The spot sizes
-    and the chief ray are those of the evaluation plane while it is separate from the image
-    plane (``evaluation_plane_z_mm``), as for the spots and every other image-plane analysis
-    (#282); otherwise of the image plane.
+    The first-order properties and the f-number are those of the whole design; with a
+    cylindrical lens, those of its y-z section alone (``OpticalModel.compute_section_summaries``
+    gives both sections, #365). The spot sizes and the chief ray are those of the evaluation
+    plane while it is separate from the image plane (``evaluation_plane_z_mm``), as for the
+    spots and every other image-plane analysis (#282); otherwise of the image plane.
 
     Attributes
     ----------
@@ -69,9 +72,18 @@ class DesignSummary:
         RMS spot radius at the evaluation plane (the image plane unless
         ``evaluation_plane_z_mm`` is given), one per field.
     airy_radius_um : list of float or None
-        Airy disc radius, one per field, always that of an evenly lit (uniform) pupil, also
-        with a Gaussian beam; None for a field that is not focused (parallel light reaching
-        the evaluation plane).
+        Airy disc radius, one per field; with Gaussian light (#139) the *equivalent* Airy
+        radius, ``airy_radius_name``: that of an evenly lit pupil whose spot is as wide (FWHM) as
+        the Gaussian pupil's, ``beam_profile.equivalent_airy_ratio`` times the Airy radius
+        (aberrations, obstructions and scan mirrors ignored). None for a field that is not focused
+        (parallel light reaching the evaluation plane), and for every field of a design with a cylindrical lens, whose
+        Airy ring is an ellipse (``airy_half_widths_um``).
+    airy_half_widths_um : list of tuple of float, or None
+        The half widths (x, y) of each field's first dark ring, which is an ellipse with a
+        cylindrical lens (#477) and a circle (x = y = ``airy_radius_um``) otherwise; None as
+        for ``airy_radius_um`` where a section is not focused.
+    airy_radius_name : str
+        "Airy radius", or "Equivalent Airy radius" with Gaussian light.
     chief_ray_image_mm : list of tuple of float
         Where each field's chief ray meets the evaluation plane (the image plane unless
         ``evaluation_plane_z_mm`` is given), (x, y): the real image height. NaN if the chief
@@ -98,6 +110,8 @@ class DesignSummary:
     chief_ray_image_mm: list[tuple[float, float]]
     warnings: list[str] = field(default_factory=list)
     evaluation_plane_z_mm: float | None = None
+    airy_half_widths_um: list[tuple[float, float] | None] = field(default_factory=list)
+    airy_radius_name: str = "Airy radius"  # "Equivalent Airy radius" with Gaussian light
 
 
 # ----------------------------------------------------------------------------- the bench
@@ -137,7 +151,8 @@ class AnalysisMethods:
         # it is the image plane, else that of the design cut off at it.
         evaluated = evaluated_state(state)
         evaluated_trace = fast_trace if evaluated is state else analysis.trace_fast(evaluated)
-        airy_radii_mm = [analysis.airy_radius(spot) for spot in evaluated_trace.spots]
+        airy_radii_mm = [analysis.single_airy_radius(state, spot) for spot in evaluated_trace.spots]
+        airy_rings = [analysis.airy_ring(state, spot) for spot in evaluated_trace.spots]
 
         def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
             return None if value is None else float(value)
@@ -155,8 +170,15 @@ class AnalysisMethods:
             chief_ray_image_mm=[
                 (float(x), float(y)) for x, y in evaluated_trace.chief_ray_image_points
             ],
-            warnings=black_box_warnings(evaluated) + immersion_warnings(state),
+            warnings=black_box_warnings(evaluated)
+            + immersion_warnings(state)
+            + scanner_warnings(state),
             evaluation_plane_z_mm=evaluation_z(state),
+            airy_half_widths_um=[
+                None if ring is None else (ring.x_mm * 1000.0, ring.y_mm * 1000.0)
+                for ring in airy_rings
+            ],
+            airy_radius_name=airy_name(airy_note(state)),
         )
 
     def spots(self, rings: int | None = None) -> list[analysis.SpotResult]:

@@ -2,7 +2,8 @@
 
 This is the logic behind the GUI's lens browser (the "Add catalogue lens" tool), kept free of Qt so it can be
 tested on its own and reused by other front ends. ``LensFilter`` decides which lenses are shown;
-``group_for_tree`` arranges them as category -> diameter -> lenses. ``search_catalog`` is
+``group_for_tree`` arranges them as category -> size (a diameter, or a rectangle's width and
+height) -> lenses. ``search_catalog`` is
 the simpler keyword-and-range search used by scripts and AI agents.
 
 Example
@@ -33,6 +34,10 @@ MM_PER_INCH = 25.4
 # Diameters that are these fractions of an inch are labelled in inches too, e.g. 'Ø 25.4 mm (1")'.
 INCH_DIAMETER_LABELS = {0.25: '1/4"', 0.5: '1/2"', 1.0: '1"', 1.5: '1.5"', 2.0: '2"', 3.0: '3"'}
 
+# What the lens browser groups a lens under: its diameter (mm), or a rectangular lens's width
+# and height (mm, ``CatalogEntry.rectangle_mm``).
+SizeKey = float | tuple[float, float]
+
 
 @dataclass
 class LensFilter:
@@ -58,6 +63,9 @@ class LensFilter:
     wavelengths_nm : tuple of float or None
         Show only lenses whose coating suits all these wavelengths (see
         ``CatalogEntry.suits_wavelengths``); None shows every coating.
+    lenses_only : bool
+        Leave out the off-axis parabolas, which are mirrors (#481): for choosing a lens to
+        replace another.
     """
 
     coating: str | None = None
@@ -68,6 +76,7 @@ class LensFilter:
     search_text: str = ""
     wavelengths_nm: tuple[float, ...] | None = None
     vendor: str | None = None
+    lenses_only: bool = False
 
     def matches(
         self, entry: CatalogEntry, check_focal_length: bool = True, check_diameter: bool = True
@@ -79,6 +88,8 @@ class LensFilter:
         ``check_diameter=False``.
         """
         if self.vendor is not None and entry.vendor != self.vendor:
+            return False
+        if self.lenses_only and entry.is_mirror:
             return False
         if self.coating is not None and entry.coating != self.coating:
             return False
@@ -225,33 +236,53 @@ def tree_order(entry: CatalogEntry) -> tuple:
     return (entry.is_negative, abs(entry.focal_length), entry.part_number)
 
 
+def size_key(entry: CatalogEntry) -> SizeKey:
+    """The size a lens is grouped under in the lens browser: its diameter (mm,
+    ``outer_diameter_mm``), or a rectangular lens's width and height (mm)."""
+    return entry.rectangle_mm if entry.rectangle_mm is not None else entry.outer_diameter_mm
+
+
+def _size_order(key: SizeKey | None) -> tuple[float, ...]:
+    """Sort key of a size group: by the larger dimension, then round before rectangular."""
+    if key is None:
+        return (0.0,)
+    if isinstance(key, tuple):
+        return (max(key), 1.0, *key)
+    return (key, 0.0)
+
+
 def group_for_tree(
     entries: Iterable[CatalogEntry],
-) -> dict[str, dict[float | None, list[CatalogEntry]]]:
-    """Arrange lenses as category -> diameter (mm) -> lenses, ready to show as a tree.
+) -> dict[str, dict[SizeKey | None, list[CatalogEntry]]]:
+    """Arrange lenses as category -> size (``size_key``) -> lenses, ready to show as a tree.
 
-    Categories follow CATEGORY_ORDER (empty ones are left out), diameters increase, and the
-    lenses of each diameter are ordered by ``tree_order``. A category of complete designs
-    (``catalog.DESIGN_CATEGORIES``) is not divided by diameter: all its lenses are under
-    the diameter None.
+    Categories follow CATEGORY_ORDER (empty ones are left out), sizes increase (by the larger
+    side of a rectangle), and the lenses of each size are ordered by ``tree_order``. A category
+    of complete designs (``catalog.DESIGN_CATEGORIES``) is not divided by size: all its lenses
+    are under the size None.
     """
-    grouped: dict[str, dict[float | None, list[CatalogEntry]]] = {}
+    grouped: dict[str, dict[SizeKey | None, list[CatalogEntry]]] = {}
     for entry in entries:
-        diameter = None if entry.category in DESIGN_CATEGORIES else entry.outer_diameter_mm
-        grouped.setdefault(entry.category, {}).setdefault(diameter, []).append(entry)
+        size = None if entry.category in DESIGN_CATEGORIES else size_key(entry)
+        grouped.setdefault(entry.category, {}).setdefault(size, []).append(entry)
 
-    ordered: dict[str, dict[float | None, list[CatalogEntry]]] = {}
+    ordered: dict[str, dict[SizeKey | None, list[CatalogEntry]]] = {}
     for category in sorted(grouped, key=CATEGORY_ORDER.index):
         ordered[category] = {
-            diameter: sorted(grouped[category][diameter], key=tree_order)
+            size: sorted(grouped[category][size], key=tree_order)
             # A design category has only the one key, None.
-            for diameter in sorted(grouped[category], key=lambda diameter: diameter or 0.0)
+            for size in sorted(grouped[category], key=_size_order)
         }
     return ordered
 
 
-def diameter_label(diameter_mm: float) -> str:
-    """Tree label for a diameter group, e.g. 'Ø 25.4 mm (1")' or 'Ø 6 mm'."""
+def size_label(size: SizeKey) -> str:
+    """Tree label for a size group, e.g. 'Ø 25.4 mm (1")', 'Ø 6 mm' or, for a rectangle (width
+    by height), '22 x 20 mm'."""
+    if isinstance(size, tuple):
+        width_mm, height_mm = size
+        return f"{width_mm:g} x {height_mm:g} mm"
+    diameter_mm = size
     label = f"Ø {diameter_mm:g} mm"
     inches = round(diameter_mm / MM_PER_INCH, 3)
     if inches in INCH_DIAMETER_LABELS:

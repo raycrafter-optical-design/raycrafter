@@ -78,7 +78,7 @@ class AberratedLensMethods:
         front of the lens), and the full field, if not given, is the largest field's angle at the
         lens (10 degrees if every field is on the axis, as the Seidel analysis takes it). Nothing
         is locked: change the beams afterwards and ``Bench.seidel().lens_notes`` says how the
-        terms then read. ``fill`` does nothing while the scan mirror is on. Without it the full
+        terms then read. ``fill`` does nothing while a light guide is on. Without it the full
         field is 5 degrees unless given.
         Elsewhere the terms mix: away from the stop spherical aberration brings coma,
         astigmatism and distortion (the stop shift). The terms add, but spot sizes, RMS

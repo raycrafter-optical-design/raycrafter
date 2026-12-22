@@ -23,8 +23,8 @@ from raycrafter.core.aberrated_lens import (
 from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.seidel import IDEAL_LENS_REASON, _paraxial_system, compute_seidel
-from raycrafter.core.state import LensAberrations, ObjectPoint, state_to_dict
+from raycrafter.core.seidel import _paraxial_system, compute_seidel
+from raycrafter.core.state import LensAberrations, LightGuide, ObjectPoint, state_to_dict
 from raycrafter.report.report_header import ideal_lenses_only
 
 WAVELENGTH_NM = 555.0
@@ -146,9 +146,9 @@ def test_with_every_term_zero_it_is_the_plain_paraxial_lens():
             assert np.array_equal(getattr(ours, name), getattr(theirs, name))
     assert zero.state.elements[0].part_number == "Aberrated f=+100 mm"
     assert plain.state.elements[0].part_number == "Paraxial f=+100 mm"
-    # Its Seidel row is zero, where a plain ideal lens is still refused (#232).
+    # Its Seidel row is zero, as a plain ideal lens's is (#232).
     assert compute_seidel(zero.state).sums == pytest.approx(np.zeros(7), abs=1e-15)
-    assert compute_seidel(plain.state).unavailable_reason == IDEAL_LENS_REASON
+    assert compute_seidel(plain.state).terms == pytest.approx(np.zeros((1, 7)), abs=1e-15)
 
 
 def test_positive_w040_focuses_the_rim_short_as_a_simple_positive_lens_does():
@@ -468,9 +468,9 @@ def test_adding_an_aberrated_lens_fits_the_beams_only_when_asked():
     assert other.model.state.elements[reply["new_element_index"]].aberrations.full_field_deg == 5.0
 
 
-def test_a_scan_mirror_that_sets_the_beams_stops_them_being_fitted():
+def test_a_light_guide_that_sets_the_beams_stops_them_being_fitted():
     tools = default_bench_with_a_paraxial_lens()
-    tools.model.state.scan_mirror.enabled = True
+    tools.model.state.light_guide = LightGuide()
     assert tools.set_lens_aberrations(0, w040_waves=1.0, fill=True)["filled"] is False
     assert not tools.model.state.elements[0].is_stop
 

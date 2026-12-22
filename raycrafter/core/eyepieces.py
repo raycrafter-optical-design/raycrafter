@@ -28,8 +28,10 @@ rays of ``overlays.compute_annotations``), so a telescope whose stop is far from
 (an SCT's corrector) is placed right.
 
 **Results.** Magnification (telescope f / eyepiece f), true field, exit pupil, and warnings (not
-refusals) for an exit pupil above 7 mm and a field stop wider than the barrel's
-(``BARREL_FIELD_STOPS_MM``). The barrel is the kind's ``barrel`` input if it has one
+refusals) for an exit pupil above 7 mm, a field stop wider than the barrel's
+(``BARREL_FIELD_STOPS_MM``), glass wider than the barrel (``BARREL_DIAMETERS_MM``) and a true
+field wider than the telescope fully lights (``TelescopeOptics.lit_field_mm``, #458): the true
+field reported stays the eyepiece's. The barrel is the kind's ``barrel`` input if it has one
 (the Newtonian), else the shared ``eyepiece_barrel``.
 
 Everything here runs when an instrument is built or rebuilt, never on the drag path; the build
@@ -81,6 +83,8 @@ MIN_GAP_MM = 1.0  # the eyepiece starts at least this far behind the telescope's
 # no wider. 27 mm and 46 mm are the usual largest field stops of 1.25 and 2 inch eyepieces (the
 # barrels' inner diameters are about 28 and 48 mm).
 BARREL_FIELD_STOPS_MM = {"1.25 inch": 27.0, "2 inch": 46.0}
+# The barrels' nominal diameters (mm): an eyepiece whose glass is wider cannot be one.
+BARREL_DIAMETERS_MM = {"1.25 inch": 31.75, "2 inch": 50.8}
 
 BARRELS = tuple(BARREL_FIELD_STOPS_MM)
 # The inputs every telescope shares for its eyepiece (``eyepiece_barrel`` only where the kind
@@ -365,9 +369,28 @@ def eyepiece_of(inputs: Mapping[str, InstrumentInput]) -> Eyepiece | None:
     return make_eyepiece(str(inputs["eyepiece"]), float(inputs["eyepiece_focal_length_mm"]))
 
 
+def separate_optics_behind(inputs: Mapping[str, InstrumentInput]) -> int:
+    """How many of an instrument's last elements are optics of their own, not part of the
+    telescope in front: the eyepiece, and the eye in the eye view (0 for the focal plane, or
+    an instrument with no eyepiece input). Their focal points are their own (``key_planes``)."""
+    if "eyepiece" not in inputs or view_of(inputs) == FOCAL_PLANE:
+        return 0
+    return 2 if view_of(inputs) == EYE_VIEW else 1
+
+
 def barrel_of(inputs: Mapping[str, InstrumentInput]) -> str:
     """The eyepiece barrel: the kind's own ``barrel`` input, else ``eyepiece_barrel``."""
     return str(inputs.get("barrel", inputs.get("eyepiece_barrel", BARRELS[0])))
+
+
+def visible_field_stop_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The diameter (mm) at the telescope's focus of the field seen: the eyepiece's field stop
+    capped by the barrel's, or the barrel's alone with no eyepiece (the focal plane)."""
+    barrel_stop_mm = BARREL_FIELD_STOPS_MM[barrel_of(inputs)]
+    eyepiece = eyepiece_of(inputs)
+    if eyepiece is None:
+        return barrel_stop_mm
+    return min(eyepiece.field_stop_mm, barrel_stop_mm)
 
 
 # ------------------------------------------------------------------------- the build
@@ -484,7 +507,7 @@ def readout(
         eye_relief_mm = eyepiece.eye_relief_mm
     power = magnification(scope.focal_length_mm, eyepiece.focal_length_mm)
     barrel_stop_mm = BARREL_FIELD_STOPS_MM[barrel_of(inputs)]
-    field_stop_mm = min(eyepiece.field_stop_mm, barrel_stop_mm)
+    field_stop_mm = visible_field_stop_mm(inputs)
     true_field_deg = math.degrees(2.0 * math.atan(0.5 * field_stop_mm / scope.focal_length_mm))
     pupil_mm = scope.aperture_mm / power
     results = [
@@ -507,8 +530,7 @@ def readout(
                 "exit pupil too large",
                 pupil_mm,
                 "mm",
-                display=f"exit pupil {pupil_mm:.1f} mm: the eye takes at most "
-                f"{LARGEST_EYE_PUPIL_MM:g} mm, the rest of the light is lost",
+                display=f"exit pupil {pupil_mm:.1f} mm: over the eye's {LARGEST_EYE_PUPIL_MM:g} mm",
                 warning=True,
             )
         )
@@ -519,8 +541,34 @@ def readout(
                 "field stop exceeds barrel",
                 eyepiece.field_stop_mm,
                 "mm",
-                display=f"field stop {eyepiece.field_stop_mm:.1f} mm is wider than the "
-                f"{barrel_of(inputs)} barrel's {barrel_stop_mm:g} mm: the field is cut",
+                display=f"field stop {eyepiece.field_stop_mm:.1f} mm cut to the barrel's "
+                f"{barrel_stop_mm:g} mm",
+                warning=True,
+            )
+        )
+    glass_mm = 2.0 * eyepiece.lens.semi_aperture
+    barrel_mm = BARREL_DIAMETERS_MM[barrel_of(inputs)]
+    if glass_mm > barrel_mm:
+        results.append(
+            InstrumentResult(
+                "glass_exceeds_barrel",
+                "glass exceeds barrel",
+                glass_mm,
+                "mm",
+                display=f"glass {glass_mm:.1f} mm is wider than the barrel",
+                warning=True,
+            )
+        )
+    if scope.lit_field_mm is not None and field_stop_mm > scope.lit_field_mm:
+        lit_deg = math.degrees(2.0 * math.atan(0.5 * scope.lit_field_mm / scope.focal_length_mm))
+        results.append(
+            InstrumentResult(
+                "lit_field_deg",
+                "fully lit field",
+                lit_deg,
+                "°",
+                display=f"only {lit_deg:.2f}° of {true_field_deg:.2f}° visible: lit field "
+                f"{scope.lit_field_mm:g} mm",
                 warning=True,
             )
         )
@@ -547,7 +595,7 @@ def with_eyepiece(
         return _assemble(kind, dict(key), focus_problem)
 
     def assembled_for(inputs: Mapping[str, InstrumentInput]) -> _Assembled:
-        full = {spec.name: spec.value_when_absent for spec in inputs_added}
+        full = {spec.name: spec.default for spec in inputs_added}
         full.update(inputs)
         return assembled(tuple(sorted(full.items())))
 
@@ -558,8 +606,9 @@ def with_eyepiece(
         return assembled_for(inputs).focus_behind_mm
 
     def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
+        # The eyepiece's first: they are what changes as the user swaps eyepieces (#459).
         extra = _results(kind, inputs, assembled_for(inputs))
-        return [*kind.results(inputs), *extra]
+        return [*extra, *kind.results(inputs)]
 
     def summary(inputs: Mapping[str, InstrumentInput]) -> str:
         text = kind.summary(inputs) if kind.summary else kind.description

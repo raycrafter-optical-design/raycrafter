@@ -492,8 +492,13 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
 
 
 def telescope_optics(inputs: Mapping[str, InstrumentInput]) -> TelescopeOptics:
-    """The focal length (with any corrector) and the primary's diameter, for an eyepiece."""
-    return TelescopeOptics(system_focal_length_mm(inputs), float(inputs["primary_diameter_mm"]))
+    """The focal length (with any corrector), the primary's diameter and the fully illuminated
+    field, for an eyepiece."""
+    return TelescopeOptics(
+        system_focal_length_mm(inputs),
+        float(inputs["primary_diameter_mm"]),
+        float(inputs["illuminated_field_mm"]),
+    )
 
 
 KIND = with_eyepiece(
@@ -579,6 +584,7 @@ KIND = with_eyepiece(
         stop_index=1,
         focus_behind_mm=focus_behind_mm,
         is_telescope=True,
+        opens_folded=True,  # the straight view of its mirrors confuses (#498)
         retired_inputs=("diagonal", "vane_count", "vane_width_mm"),
         summary=summary,
         telescope_optics=telescope_optics,

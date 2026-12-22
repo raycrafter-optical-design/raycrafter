@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from scipy.integrate import quad
+from scipy.optimize import brentq
 from scipy.special import j0, j1
 
 from raycrafter.control.tools import READ_ONLY_TOOL_NAMES
@@ -144,23 +145,79 @@ def test_the_analytic_mtf_is_the_annulus_laid_over_itself():
         assert annular_mtf(nu, eps) == pytest.approx(counted, abs=4e-3)
 
 
-@pytest.mark.parametrize("eps", [0.3, 0.5])
+@pytest.mark.parametrize("eps", [0.3, 0.5, 0.66])
 def test_mtf_of_a_perfect_lens_is_the_annular_pupils(eps):
     result = mtf.compute_mtf(perfect_lens(eps))
     expected = annular_mtf(result.frequency / CUTOFF_PER_MM, eps)
-    # The unobstructed lens is 0.0028 off its curve at most (the grid's outer rim). The cells
-    # the body's edge cuts are weighed by their open share (#395): the hole adds at most 0.0015
-    # (it added 0.004 when it was a staircase of whole cells, 0.007 off in all at eps 0.5).
+    # The unobstructed lens is 0.0010 off its curve at most, with rays on the pupil's edge (#480;
+    # 0.0028 without). The cells the body's edge cuts are weighed by their open share (#395): the
+    # hole adds at most 0.0015 (it added 0.004 when it was a staircase of whole cells, 0.007 off
+    # in all at eps 0.5). A thin ring is traced on a finer grid (#480): at 129 samples eps 0.66
+    # was 0.0034 off.
     unobstructed = mtf.compute_mtf(perfect_lens(0.0))
     floor = np.max(
         np.abs(unobstructed.tangential - annular_mtf(unobstructed.frequency / CUTOFF_PER_MM, 0.0))
     )
-    assert floor < 0.003
+    assert floor < 0.0015
     for curve in (result.tangential, result.sagittal, result.limit_tangential):
         assert curve == pytest.approx(expected, abs=floor + 0.0015)
     # Not the unobstructed curve: the obstruction lowers the middle frequencies.
     middle = np.abs(result.frequency / CUTOFF_PER_MM - 0.3).argmin()
     assert result.tangential[middle] < annular_mtf(np.array([0.3]), 0.0)[0] - 0.05
+
+
+@pytest.mark.parametrize("eps", [0.0, 0.66])
+def test_the_mtf_does_not_depend_on_where_the_pupils_edge_falls_among_the_rays(eps, monkeypatch):
+    """With rays traced on the pupil's edge the interpolated pupil reaches it, whatever the grid
+    (#480). Without, it stopped at the grid's outer rays and lost a strip of light whose width
+    depended on where the circle fell among them: at eps 0.66, 0.0056 off at 129 rays across,
+    0.0076 at 167, 0.0027 at 191 (0.0028, 0.0027, 0.0015 with no obstruction)."""
+    monkeypatch.setattr(mtf, "FEWEST_SAMPLES_ACROSS_LIGHT", 0)  # the grid as given
+    state = perfect_lens(eps)
+    worst = []
+    for samples in (129, 167, 191):
+        monkeypatch.setattr(mtf, "MTF_PUPIL_SAMPLES", samples)
+        result = mtf.compute_mtf(state)
+        expected = annular_mtf(result.frequency / CUTOFF_PER_MM, eps)
+        worst.append(np.max(np.abs(result.tangential - expected)))
+    assert max(worst) < (0.0015 if eps == 0.0 else 0.0035)
+    assert max(worst) - min(worst) < 0.001
+
+
+def test_only_a_pupil_no_rim_cuts_is_given_rays_on_its_edge():
+    """A rim's edge is not the pupil's: a wave with rays stopped keeps its grid's edge."""
+    state = perfect_lens(0.3)
+    whole, cut = (
+        wavefront.trace_wavefronts(state, state.fields, 65, vane_shares=True)[0] for _ in range(2)
+    )
+    cut.rays_stopped = True
+    mtf.with_pupil_edge(state, state.fields * 2, [whole, cut], 65)
+    assert whole.edge is not None and whole.edge.phase_mm.size == mtf.EDGE_RAYS_PER_SAMPLE * 65
+    assert cut.edge is None
+
+
+def test_the_light_width_is_a_discs_radius_and_an_annulus_width():
+    """Twice the area over the perimeter, from the grid places of the rays (#480)."""
+    x, y, row, column = wavefront.pupil_grid(129)
+    assert mtf.light_width_samples(row, column) == pytest.approx(64, rel=0.02)
+    ring = np.hypot(x, y) >= 0.6
+    assert mtf.light_width_samples(row[ring], column[ring]) == pytest.approx(0.4 * 64, rel=0.03)
+
+
+@pytest.mark.parametrize("eps, finer", [(0.0, False), (0.3, False), (0.66, True)])
+def test_only_a_thin_ring_of_light_is_traced_on_a_finer_grid(eps, finer):
+    """The MTF's grid is made finer only where an obstruction leaves the light fewer than
+    ``FEWEST_SAMPLES_ACROSS_LIGHT`` samples wide (#480), so other designs cost no more."""
+    state = perfect_lens(eps)
+    (wave,) = mtf.trace_mtf_waves(state, state.fields)
+    samples = int(wave.row.max()) + 1
+    if finer:
+        assert mtf.MTF_PUPIL_SAMPLES < samples <= mtf.MOST_MTF_PUPIL_SAMPLES
+        # Within the staircase's rounding of the width measured on the coarse grid.
+        width = mtf.light_width_samples(wave.row, wave.column)
+        assert width >= 0.95 * mtf.FEWEST_SAMPLES_ACROSS_LIGHT
+    else:
+        assert samples == mtf.MTF_PUPIL_SAMPLES
 
 
 @pytest.mark.parametrize("eps", [0.3, 0.5])
@@ -171,6 +228,25 @@ def test_encircled_energy_of_a_perfect_lens_is_the_annular_pupils(eps):
     expected = annular_encircled_energy(v, eps)
     assert result.diffraction == pytest.approx(expected, abs=0.01)
     assert result.limit == pytest.approx(expected, abs=0.01)  # the same pupil, perfect
+
+
+def test_the_obstructed_perfect_lens_radii_are_right_when_the_spot_is_wide():
+    """#472: with 2 um of spherical aberration the spot is about 10 Airy radii across; the
+    perfect lens's curve, from the PSF of the same annulus without aberrations, was worked out
+    on pixels and radii that coarse (its 80 % radius 5 % small). Against the annulus's closed
+    form at the NA of the traced cone (the result's own Airy radius, v = 3.8317 there); the
+    PSF's own sum is within 1 % of it even with no aberrations."""
+    eps = 0.3
+    result = encircled_energy.compute_encircled_energy(
+        perfect_lens(eps, LensAberrations(w040_um=2.0))
+    )
+    assert result.radius_for_share_um(0.5, "geometric") > 10.0 * result.airy_radius_um
+    um_per_v = result.airy_radius_um / 3.8317059702
+    for share in (0.5, 0.8):
+        v = brentq(
+            lambda value, share=share: annular_encircled_energy(value, eps)[0] - share, 0.1, 8
+        )
+        assert result.radius_for_share_um(share, "limit") == pytest.approx(v * um_per_v, rel=0.03)
 
 
 def test_holes_in_the_light_are_kept_only_with_an_obstruction(monkeypatch):

@@ -2,6 +2,12 @@
 
 Decisions behind `bench.md` (format: README "Maintaining these docs").
 
+### 261219 Switching beams and object points loses nothing (#454)
+D: the fields of the other kind are set aside in `OpticalState.set_aside_fields`, kept with
+their fields as fields are added and removed; chief-ray angle, wavelength and colour come from
+the fields in use. The source plane's move to object points is set aside too
+(`set_aside_source`) and undone unless it was moved again; a locked gap returns as a gap.
+Not saved in files (would need a new file version). Rob: it should not reset.
 ### 261126 Undo = whole-OS snapshots (#37)
 D: `c.history.UndoHistory` stores OS copies, recorded when nothing held (drag = 1 step). Quick
 edits to one value merge. New/Load clear history.
@@ -169,7 +175,7 @@ scanning mid-path mirrors (#151).
 
 ### 261201 A design brings its own stop, filled (#146)
 D: a lens with its own stop put on a bench with no stop becomes the stop and the fields fill it
-(not with the scan mirror on). Added, inserted or swapped in; not on loading a file.
+Added, inserted or swapped in; not on loading a file.
 W: Rob chose this over only tagging it, or nothing: a design's rays should go through its iris
 without being asked. Typed widths and object NA are then unused until filling is unticked.
 
@@ -290,8 +296,7 @@ saved in project files (format 27).
 W: the issue (proposal item 2).
 
 ### 261205 A scanner is not tied to a lens it never had a gap to (#265, #260)
-D: switching the scan mirror on with the SP on the first lens moves the SP to the axis start, unlocked;
-lenses snap and "Move to" by F/F′ onto scanner or object. Lock on an empty bench: 261206 (#300).
+D: lenses snap and "Move to" by F/F′ onto scanner or object. Lock on an empty bench: 261206 (#300).
 W: the default lock put a 0 mm gap under a physical mirror.
 
 ### 261206 Cutting a perturbed design off keeps its misalignments (#253)
@@ -299,11 +304,11 @@ D: `evaluation_plane.cut_off` of a `PerturbedState` returns a `PerturbedEvaluate
 W: a cut build lost its decentres and tilts. Rob asked for the tolerance analysis at the EP (#253).
 
 ### 261206 A scanner off F is flagged and fixable; autofocus says why it refused (#279)
-D: with the scan mirror on, the source gap label warns "x off F" however far the SP is from the first lens's F
-(tooltip: a scanner normally sits there); without it nothing changes (near-F rule only). Autofocus's refusal
+D: the source gap label warned "x off F" however far the SP was from the first lens's F while the (since removed,
+#482) scan mirror was on; now only the near-F rule applies, and bench scanners get no such flag. Autofocus's refusal
 for a collimated output with no real SP image names the cause (SP off F of the first lens unit, and where the
 beams cross once on F; plain message if on F would not give a real image). `focal_links.put_source_on_focus`
-(gap menu "Put scanner on F of ..", a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
+(gap menu "Put scanner on F of .." (gone with the mirror), a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
 moves the SP only, refused while the source gap is locked. Rob: "If there are scanners on the bench then we
 should assume something needs to be 1 f from the scanners. So it's ok to have the flag in this situation.
 Normally I would not presume what the user intends."
@@ -318,7 +323,7 @@ plane to the source. That should happen, I feel."
 
 ### 261206 The source gap's lock holds on an empty bench only where the source plane is placeless (#300)
 D: `placement.source_gap_holds` (empty bench) = locked and `fields.source_plane_is_placeless`: only collimated
-beams at one angle, no scan mirror, no pivot z. Every other source (scanner, beams at several angles, beams
+beams at one angle, no pivot z. Every other source (scanner, beams at several angles, beams
 with vergence, a point source, object points, any future kind) has a place of its own, so the first lens goes
 where it is put, the SP stays, and the gap is unlocked (`append_element` too, not only `insert_elements`).
 Diverging beams of one vergence are a point source: their point (SP - 1000/|V| mm) is a target for a lens's F
@@ -407,21 +412,6 @@ cannot be made curved between two media. Rob, 261216.
 W: rejected: refusing every edit that would part them (moves and deletions then fail for a medium
 rule); one stored medium per joined run (changes `OpticalState`).
 
-### 261216 The OAP scanner relay is a parabolic scan engine by default; old ones stay as saved (#367)
-D: a `layout` input: "at_foci" (the PSE of Holdsworth et al. 2011, scanners at the OAPs' foci: one
-pivot, exactly) is the default; "on_axes" (the relay as first built, its beam walking on scanner 2)
-stays for comparison. A file or user part without `layout` opens "on_axes" (`InputSpec.when_absent`).
-New defaults: U (only the U undoes OAP 1's coma), RFL 152.4 and 50.8 mm OAPs (MPD269: at 50.8 mm
-the PSE clips mirror 2 and leaves 1.4 waves). PSE in-plane scan (~4 waves) warns. Rob, 261216.
-
-### 261216 The x-y galvo pair's y mirror is sized from the x mirror, a rectangle each way (#428)
-D: in the close-coupled "galvo_pair" the user buys the x mirror (scanner 1, fixed x then y); the y
-mirror is the smallest rectangle (width along the walk, length along the tilt, each rounded up to
-0.5 mm) on which a round beam as wide as the x mirror, clipped by it, never spills at any designed
-angle of both scans. Analyses sweep scanner 1. Rob, 261216.
-W: as real units are specified (a beam aperture; y long along its shaft). Rejected: the whole tilted
-x face's outline (over-sizes by up to ~1.4 mm at 20 deg), an ellipse (wastes length).
-
 ### 261217 The Newtonian's diagonal is exact and its spider fixed (#444)
 D: no inputs for stock or exact size (always exact), vane count (4) or width (1 mm); the offset stays
 an input. A kind lists such dropped names (`retired_inputs`), so files holding them still open. Rob, 261217.
@@ -490,3 +480,61 @@ they give 248 nm RMS (report 253 nm, later estimates up to 277 nm) and 13 % of t
 0.1 arcsec (report's curve about 10-15 %; 70 % within 0.7 arcsec at "an average focal position",
 ours within about 0.5 arcsec at best focus). Rejected: the double star targets of the earlier
 preview, a Zernike model of the flaw.
+
+### 261219 A telescope sets its fields: the axis and the edge of the field seen (#459)
+D: placing or rebuilding a telescope makes the fields on axis + edge at the wavelengths they had
+(`c.telescope_fields`), replacing the user's on every rebuild (Rob, 261219). Edge = half the
+visible field (eyepiece's field stop or the barrel's, capped by the barrel), capped by the fully
+lit field so the edge beam is unvignetted (Rob, 261219).
+W: a telescope opened with the axis alone, which shows nothing of the field. Rejected: updating
+only while the fields were untouched (needs tracking); the vignetted edge; a 0.7-field angle.
+
+### 261219 A telescope's eyepiece and eye have their own focal points; nearly afocal assemblies none (#459)
+D: in `c.key_planes`, a live telescope's eyepiece and eye are optics of their own, its lenses
+(objective) another, and a telescope with mirrors gives its lenses (correctors) none; an assembly
+whose focal length is 1000x its strongest lens's has none (Rob, 261219).
+W: the refractor and eyepiece are afocal at the d line only; at other wavelengths the whole had F
+2 km in front and F' 2.5 m behind, and the SCT's Schmidt plate alone F 105 m away.
+
+### 261220 Curved mirrors are round only (#442)
+D: a curved mirror (sphere, parabola or conic on the axis) with a rectangular outline stays
+refused, and is not to be built (Rob, 261220). ZMX import of one with `SQAP` makes it round, with
+a note.
+W: no need for one. It would need its own outline control, a rim not at one sag (rim points, side
+profile, clearance at the corner), a non-revolved 3D and STEP solid and a rule for the stop.
+
+### 261218 Catalogue scanners are scanning mirrors with a part tag (#451)
+D: (Rob, 261218) a placed scanner is a scanning `PlacedMirror` whose `MirrorScan.part` names the
+catalogue part; a pair is two in a locked assembly; no new element type. Faces are the outlines measured
+from the vendors' STEP files (polygon; ellipse for CRS), pivot depth per mirror; a new one scans 5 deg,
+3 angles, capped at the part's maximum. Catalogue parts only (other sizes: the Mirror tool). Housings
+are never drawn or exported. W: tracing, scan fields, ZMX and analyses are reused unchanged.
+
+### 261220 One fast axis, one wavelength, beams fitted to a new scanner (#451)
+D: (Rob, 261220) fast and slow belong to the design, not a mirror (`OS.fast_scanner_id`, else
+`scanners.automatic_fast_number`), replacing #451's per-mirror roles. With scanners the fields have one
+wavelength, and scanning starts with the cheapest pattern. Placing a catalogue scanner in front of any
+power sets every beam to the width it passes at its scan range (`passing_beam_mm`, traced; Rob 261221).
+
+### 261220 Scanners take beams only (#487)
+D: (Rob, 261220) a scanning mirror needs beams: object points, a light guide and a tissue phantom are
+refused while one is on the bench (`scanners.check_design_may_scan`), and placing a scanner switches
+the light to beams (`scanner_parts.switch_light_to_beams`: at once on an empty bench, after asking
+otherwise). This reverses #375's "object points in front of a scanner stay allowed".
+
+### 261221 A scan relay built by hand: Flip orientation, warnings (#495, #485)
+D: (Rob, 261221) an OAP's "Collimates" box is a "Flip orientation" button (which leg holds the true
+focus). Warned, not marked (no fold or scan markers): a scanner scanning nearer the plane the next two
+OAPs fold in than across it (`c.scan_fold_plane`), and a catalogue scanner behind power rated on the
+beam scaled by the paraxial marginal ray (#485, slow path). Focus guides: gui log.
+
+### 261222 The scanner instruments are removed (#453)
+D: (Rob, 261218) the kinds `scanner_relay` (#366), `oap_scanner_relay` (#367) and `galvo_pair`
+(#428) are gone, with what only they used: `instrument_clipping`, `InstrumentKind.element_roles`,
+`InputSpec.when_absent`, and the scan checks of `add_instrument` / `set_inputs`. Bench scanners
+(#375, #451) and relays built by hand from catalogue parts replace them: the examples
+`parabolic_scan_engine` (plain mirrors; OAPs are catalogue parts since #481, so RFL 101.6 mm, not
+the paper's 100) and `..._catalogue` (galvos), and the hand-built lens relays. A file or part
+that holds one opens with its elements and assembly, detached, with a note (`RETIRED_KINDS`).
+W: keeping them: three builders to maintain beside the hand-built way, and a relay built by hand
+shows what the real parts do (a galvo's pivot, a clip) which an instrument's mirrors did not.

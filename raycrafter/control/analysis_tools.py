@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
@@ -94,6 +95,7 @@ class AnalysisTools:
             "offset_from_image_plane_mm": _thinned(result.offsets, indices, 3),
             "rms_radius_um": _thinned(result.rms_current * 1000.0, indices, 3),
             "best_offset_mm": json_number(result.best_offset),
+            "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": None
             if result.airy_radius is None
             else json_number(result.airy_radius * 1000.0),
@@ -114,7 +116,8 @@ class AnalysisTools:
             "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
             "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
             "note": result.unavailable_reason
-            or "null means the chief ray is blocked at that angle.",
+            or (result.note + " (that section's rays never cross). " if result.note else "")
+            + "null means the chief ray is blocked at that angle.",
         }
 
     def get_distortion(self, reference: str = "chief_ray", mapping: str = "f-tan") -> dict:
@@ -131,7 +134,8 @@ class AnalysisTools:
         focal_length_mm), as in Zemax's afocal image space. The same holds for a finite object
         imaged at infinity (an infinity-corrected objective): the slopes of the leaving chief
         rays are compared with the object heights, and output_slope_per_mm (1/f) replaces
-        magnification.
+        magnification. With a cylindrical lens the scale is the y-z section's, along the curve,
+        and x_scale is the x-z section's, which the grid's ideal points take along x.
         """
         result = self.model.compute_distortion(reference, mapping)
         indices = _thinning_indices(len(result.curve_values))
@@ -165,6 +169,11 @@ class AnalysisTools:
             "max_distortion_percent": json_number(result.max_distortion_percent),
             **curve,
             "blocked_grid_points": result.blocked_point_count,
+            **(
+                {}
+                if result.magnification_x is None
+                else {"x_scale": json_number(result.magnification_x)}
+            ),
             **orientation_key(self.model.state),
             "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }
@@ -173,7 +182,9 @@ class AnalysisTools:
         """The selected field near the image plane, at every wavelength of the design: each
         wavelength's best focus (mm from the image plane, positive beyond it) and the heights
         (um) its fan of rays spans there and at the image plane. get_plot("focal_rays") draws
-        them."""
+        them. The fan is in the y-z section; with a cylindrical lens each best focus is still
+        that of the whole beam, as autofocus finds it, which need not be where the y fan
+        crosses (#365)."""
         result = self.model.compute_focal_rays()
         start, end = result.z_range_mm
         wavelengths = []

@@ -1,5 +1,5 @@
-"""The agent tools for pictures of what the design images: image simulation and the star
-pictures (#379).
+"""The agent tools for pictures of what the design images: image simulation, the star
+pictures (#379) and the eyepiece view (#417).
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size.
@@ -7,9 +7,10 @@ module to keep it a manageable size.
 
 from __future__ import annotations
 
-from raycrafter.core import image_simulation, star_field, star_test
+from raycrafter.core import eyepiece_sky, image_simulation, star_field, star_test
 from raycrafter.core.model import OpticalModel
-from raycrafter.report import figures, image_figures
+from raycrafter.core.seeing import DEFAULT_PICKERING
+from raycrafter.report import figures, image_figures, star_figures
 
 
 class ImageTools:
@@ -72,3 +73,25 @@ class ImageTools:
         image plane) and the notes.
         """
         return star_test.compute_star_test(self.model.state, largest_defocus_waves).summary()
+
+    def get_eyepiece_view(
+        self,
+        target: str = "albireo",
+        pickering: int | None = DEFAULT_PICKERING,
+        zoom: float | None = None,
+    ) -> bytes:
+        """A picture (PNG) of the view through the telescope's eyepiece (#417): a double star or
+        Jupiter and its moons now, in the eyepiece's round field (north up, east left), through
+        the design's own pupil (obstruction, spider, aberrations) and the seeing. Its corner
+        gives the true and apparent field and the magnification, its notes what is shown.
+        Needs a telescope with an eyepiece (add_instrument).
+
+        target is one of: albireo, mizar, almach, eta_cas, iota_cas, mesarthim, castor, izar,
+        delta_cyg, double_double, zeta_her, 52_ori, lambda_cyg, eta_crb, jupiter. pickering is
+        the seeing, 1 (worst) to 10 (perfect); 0 or none for none. zoom is 1 for the whole
+        field, more to enlarge (2, 4, 8, ...); none fits the target.
+        """
+        result = eyepiece_sky.compute_eyepiece_view(
+            self.model.state, target, pickering or None, zoom
+        )
+        return figures.figure_to_png_bytes(star_figures.draw_eyepiece_view(result))

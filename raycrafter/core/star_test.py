@@ -48,7 +48,7 @@ import numpy as np
 from raycrafter.core import scanners
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
-from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.fields import chief_ray_angle_deg, pivoted
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.light_guide import light_guide_reason
@@ -247,8 +247,13 @@ def compute_star_test(
     selected = state.selected_field
     assert isinstance(selected, BeamField)
     if chief_ray_angle_deg(state, selected) != 0.0:
+        # Turned to the field's angle with the offset that keeps a pivot it has (#490), as the
+        # image simulation's beams are (``swung_to_angle``).
         stars.append(
-            replace(on_axis, angle_deg=selected.angle_deg, angle_x_deg=selected.angle_x_deg)
+            pivoted(
+                lit,
+                replace(on_axis, angle_deg=selected.angle_deg, angle_x_deg=selected.angle_x_deg),
+            )
         )
         angles_deg.append((float(selected.angle_x_deg), float(selected.angle_deg)))
     waves = trace_wavefronts(lit, stars, PUPIL_SAMPLES)

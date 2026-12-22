@@ -6,6 +6,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from raycrafter.core.field_launch import (
+    launch_beam,
+)
 from raycrafter.core.fields import (
     chief_ray_angle_deg,
     set_finite_object,
@@ -14,9 +17,16 @@ from raycrafter.core.fields import (
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import AXIS_START_Z, launch_beam, launch_rays
-from raycrafter.core.scan_mirror import fields_match_mirror, set_scan_mirror
-from raycrafter.core.state import BeamField, ObjectPoint, state_from_dict, state_to_dict
+from raycrafter.core.ray_launch import (
+    launch_rays,
+)
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    ObjectPoint,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from tests.act508 import act508_bench, act508_model
 
@@ -209,26 +219,6 @@ def test_a_design_with_x_offsets_says_a_zmx_file_leaves_them_out():
     state = act508_model().state
     state.fields = [tilted(), BeamField()]
     assert any("offsets" in item for item in left_out_of_zmx(state))
-
-
-# ---------------------------------------------------------------------------- the scan mirror
-
-
-def test_a_scan_mirror_is_not_matched_by_beams_that_lean_in_x():
-    model = act508_model()
-    set_scan_mirror(model.state, enabled=True)
-    assert fields_match_mirror(model.state)
-    model.state.fields[0] = replace(model.state.fields[0], angle_x_deg=1.0)
-    assert not fields_match_mirror(model.state)
-
-
-def test_the_scan_mirror_makes_beams_without_x_tilts():
-    model = act508_model()
-    model.state.fields = [tilted()]
-    set_scan_mirror(model.state, enabled=True)
-    assert all(
-        light.angle_x_deg == 0.0 and light.offset_x_mm == 0.0 for light in model.state.fields
-    )
 
 
 # ------------------------------------------------------------------------ scripting and fields

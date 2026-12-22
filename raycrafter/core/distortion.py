@@ -26,11 +26,11 @@ would report a defocused image as distorted all over, even next to the axis.
 Where a point's image is can be taken from its chief ray or from the centroid of its spot.
 
 With **scanning mirrors** part way along the path (#375) the grid is of scan angles: the
-first scanner's angle along the plane it scans in (``scanners.scan_direction``) and the
-second's along its own, each from -max to +max of its scan (the scan square; with one scanner
+fast scanner's angle along the plane it scans in (``scanners.scan_direction``) and the
+slow one's along its own, each from -max to +max of its scan (the scan square; with one scanner
 a single line). The ideal image of a pair of angles is f times the sum of their projections,
 each along its scanner's direction, so the pincushion of two mirrors a distance apart shows
-as distortion. The curve runs along the first scanner, and the scale is measured on it.
+as distortion. The curve runs along the fast scanner, and the scale is measured on it.
 
 If the **output is afocal** (``availability.has_afocal_output``), there is no image plane
 position to measure: the image plane is wherever the rays cross, and the chief rays of all
@@ -59,10 +59,11 @@ from optiland.optic import Optic
 from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
-from raycrafter.core.cylinders import cylinder_reason
+from raycrafter.core.cylinders import cylinder_reason, has_cylinders
 from raycrafter.core.fields import (
     field_height_mm,
     largest_field_angle_deg,
+    pivoted,
     source_to_lens_mm,
 )
 from raycrafter.core.light_guide import light_guide_reason
@@ -93,7 +94,7 @@ class DistortionResult:
     object height or field angle.
 
     The grid arrays have shape (n, n), with y changing along the first axis and x along the
-    second (with scanning mirrors: the first scanner's angle, then the second's; (n, 1) for
+    second (with scanning mirrors: the fast scanner's angle, then the slow one's; (n, 1) for
     one scanner). Image points are NaN where no light gets through. For a finite object the curve
     is ``heights`` and ``height_distortion_percent``; for beams it is ``angles_deg`` with
     ``f_tan_percent`` and ``f_theta_percent``; the other kind's arrays are empty. With
@@ -124,6 +125,10 @@ class DistortionResult:
     output_angles: bool = False
     # The name of a beam curve's angle axis (``scanners.sweep_angle_label``).
     angle_label: str = scanners.FIELD_ANGLE_LABEL
+    # With a cylindrical lens the x section has its own scale (#401), measured next to the axis
+    # in x as ``magnification`` is in y, which the ideal grid takes along x (as Zemax's Grid
+    # Distortion's predicted x); None: the same as ``magnification``.
+    magnification_x: float | None = None
 
     @property
     def image_axis_labels(self) -> tuple[str, str]:
@@ -164,7 +169,8 @@ class DistortionResult:
     @property
     def ideal_x(self) -> np.ndarray:
         """x (mm) of the undistorted image of each grid point."""
-        return self.magnification * _projected(self.object_x, self.mapping)
+        scale = self.magnification if self.magnification_x is None else self.magnification_x
+        return scale * _projected(self.object_x, self.mapping)
 
     @property
     def ideal_y(self) -> np.ndarray:
@@ -173,10 +179,22 @@ class DistortionResult:
 
     @property
     def grid_distortion_percent(self) -> np.ndarray:
-        """Distortion (%) of each grid point; 0 on the axis, NaN where blocked."""
-        return _distortion_percent(
-            np.hypot(self.image_x, self.image_y), np.hypot(self.ideal_x, self.ideal_y)
-        )
+        """Distortion (%) of each grid point: the change in its distance from the axis over the
+        ideal distance; 0 on the axis, NaN where blocked.
+
+        With a cylindrical lens (``magnification_x`` given) a point also moves across its radius,
+        and this is instead Zemax's Grid Distortion: how far it is from the ideal point, over
+        the ideal distance, with the sign of the change in distance (#401). The two are the
+        same in a design of revolution, where points move along their radius only. (A scan
+        grid keeps the radial measure: its rows need not run along the ideal grid's.)
+        """
+        ideal_radius = np.hypot(self.ideal_x, self.ideal_y)
+        radial = _distortion_percent(np.hypot(self.image_x, self.image_y), ideal_radius)
+        if self.magnification_x is None:
+            return radial
+        moved = np.hypot(self.image_x - self.ideal_x, self.image_y - self.ideal_y)
+        across = _distortion_percent(ideal_radius + moved, ideal_radius)  # 100 moved / ideal
+        return np.where(radial < 0.0, -across, across)
 
     @property
     def max_distortion_percent(self) -> float:
@@ -205,7 +223,8 @@ def compute_distortion(
     """Image a square grid of object points, or of beam angles, and measure its distortion.
 
     The selected field gives the wavelength, the NA used for centroids, and for beams the
-    width and offset (so they pivot where they cross the source plane, or at a filled stop).
+    width and pivot: they pivot where the selected beam does (``BeamField.pivot_z_mm``, #490),
+    else where they cross the source plane, or at a filled stop.
     All the points are traced together, one ray each for chief rays and a spot's worth each
     for centroids.
 
@@ -253,9 +272,10 @@ def compute_distortion(
     heights = np.linspace(0.0, field_radius_mm, HEIGHT_CURVE_POINTS)
     near_axis_mm = NEAR_AXIS_FRACTION * field_radius_mm
 
-    # One trace for the near-axis point, then the curve's points (up the y axis), then the grid.
-    all_x = np.concatenate([[0.0], np.zeros(heights.size), object_x.ravel()])
-    all_y = np.concatenate([[near_axis_mm], heights, object_y.ravel()])
+    # One trace for the near-axis point, then the curve's points (up the y axis), then the grid,
+    # then a near-axis point in x (the x section's scale, with a cylinder).
+    all_x = np.concatenate([[0.0], np.zeros(heights.size), object_x.ravel(), [near_axis_mm]])
+    all_y = np.concatenate([[near_axis_mm], heights, object_y.ravel(), [0.0]])
     selected = state.selected_field
     assert isinstance(selected, ObjectPoint)  # a finite object's fields are all points
     points: list[AnyField] = [
@@ -269,10 +289,11 @@ def compute_distortion(
     # Image over object height: mm per mm, or with a collimated output slope per mm.
     magnification = float(image_y[0] / near_axis_mm)
     curve = slice(1, 1 + heights.size)
-    grid = slice(curve.stop, None)
+    grid = slice(curve.stop, -1)
     return DistortionResult(
         reference=reference,
         magnification=magnification,
+        magnification_x=float(image_x[-1] / near_axis_mm) if has_cylinders(state) else None,
         object_x=object_x,
         object_y=object_y,
         image_x=image_x[grid].reshape(object_x.shape),
@@ -305,7 +326,8 @@ def _beam_distortion(
         u_direction, v_direction = (0.0, 1.0), (1.0, 0.0)  # u is the angle in y, v in x
 
         def beam_at(u: float, v: float) -> AnyField:
-            return replace(selected, angle_deg=u, angle_x_deg=v)
+            # Each angle gets the offset that keeps the selected beam's pivot (#490).
+            return pivoted(state, replace(selected, angle_deg=u, angle_x_deg=v))
 
     else:
         max_angle_deg = scan_grid.max_angles_deg[0]
@@ -324,9 +346,11 @@ def _beam_distortion(
     angles = np.linspace(0.0, max_angle_deg, HEIGHT_CURVE_POINTS)
     near_axis_deg = NEAR_AXIS_FRACTION * max_angle_deg
 
-    # One trace for the near-axis beam, then the curve's (from 0, along u), then the grid.
-    all_u = np.concatenate([[near_axis_deg], angles, grid_u.ravel()])
-    all_v = np.concatenate([[0.0], np.zeros(angles.size), grid_v.ravel()])
+    # One trace for the near-axis beam, then the curve's (from 0, along u), then the grid, then
+    # a near-axis beam along v (the x section's scale, with a cylinder; scanners need none).
+    extra_u, extra_v = (0.0, near_axis_deg) if scan_grid is None else (near_axis_deg, 0.0)
+    all_u = np.concatenate([[near_axis_deg], angles, grid_u.ravel(), [extra_u]])
+    all_v = np.concatenate([[0.0], np.zeros(angles.size), grid_v.ravel(), [extra_v]])
     beams = [beam_at(float(u), float(v)) for u, v in zip(all_u, all_v)]
     optic = build_optic(state)
     output_angles = has_afocal_output(state, optic)
@@ -347,8 +371,9 @@ def _beam_distortion(
         return _no_result(reference, "All angles land on one point: the beams' pivot is imaged")
 
     curve = slice(1, 1 + angles.size)
-    grid = slice(curve.stop, None)
+    grid = slice(curve.stop, -1)
     scales, curves, coordinates = {}, {}, {}
+    scales_v = {}
     for rule in ANGLE_MAPPINGS:
         # For a collimated output the coordinate is the slope (tan of the leaving angle) for
         # both rules, as Zemax's "Real Cosine"; f-theta then compares it with m * angle (#211).
@@ -357,6 +382,8 @@ def _beam_distortion(
         # The near-axis beam's image along u's direction (y, for beams), with its sign.
         along_u = rule_x[0] * u_direction[0] + rule_y[0] * u_direction[1]
         scales[rule] = float(along_u / _projected(near_axis_deg, rule))
+        along_v = rule_x[-1] * v_direction[0] + rule_y[-1] * v_direction[1]
+        scales_v[rule] = float(along_v / _projected(near_axis_deg, rule))
         curves[rule] = _distortion_percent(
             np.hypot(rule_x[curve], rule_y[curve]),
             np.abs(scales[rule] * _projected(angles, rule)),
@@ -378,31 +405,38 @@ def _beam_distortion(
         f_theta_percent=curves["f-theta"],
         output_angles=output_angles,
         angle_label=scanners.sweep_angle_label(state),
+        # Along v is along x but for scanners, which have no cylinder's two scales
+        magnification_x=scales_v[mapping] if has_cylinders(state) and scan_grid is None else None,
     )
 
 
 class _ScanGrid:
-    """The distortion grid of scanning mirrors (#375): the first scanner's angle u and the
-    second's v (0 with one scanner), each scanner moving the image along its own direction."""
+    """The distortion grid of scanning mirrors (#375): the fast scanner's angle u and the
+    slow one's v (0 with one scanner), each scanner moving the image along its own direction."""
 
     def __init__(self, state: OpticalState, selected: BeamField) -> None:
         mirrors = scanners.scanning_mirrors(state)
+        self.state = state
         self.selected = selected
-        self.has_second = len(mirrors) > 1
-        first_direction = scanners.scan_direction(mirrors[0])
-        if self.has_second:
-            second_direction = scanners.scan_direction(mirrors[1])
-        else:  # no second scanner: the grid is a line, and v (always 0) goes across it
+        slow_number = scanners.slow_number(state)
+        self.has_second = slow_number is not None
+        fast = mirrors[scanners.fast_number(state)]
+        first_direction = scanners.scan_direction(fast)
+        if slow_number is not None:
+            slow = mirrors[slow_number]
+            second_direction = scanners.scan_direction(slow)
+            slow_max_deg = slow.scan.max_angle_deg if slow.scan is not None else 0.0
+        else:  # no slow scanner: the grid is a line, and v (always 0) goes across it
             second_direction = (-first_direction[1], first_direction[0])
+            slow_max_deg = 0.0
         self.directions = (first_direction, second_direction)
-        self.max_angles_deg = tuple(
-            mirror.scan.max_angle_deg if mirror.scan is not None else 0.0 for mirror in mirrors[:2]
-        ) + ((0.0,) if not self.has_second else ())
+        fast_max_deg = fast.scan.max_angle_deg if fast.scan is not None else 0.0
+        self.max_angles_deg = (fast_max_deg, slow_max_deg, 0.0)
 
     def beam_at(self, u: float, v: float) -> AnyField:
-        """The selected beam with the first scanner at u and the second at v (degrees)."""
-        beam = scanners.with_scan_angle(self.selected, 0, u)
-        return scanners.with_scan_angle(beam, 1, v) if self.has_second else beam
+        """The selected beam with the fast scanner at u and the slow one at v (degrees)."""
+        beam = scanners.with_swept_angle(self.state, self.selected, u)
+        return scanners.with_slow_angle(self.state, beam, v) if self.has_second else beam
 
 
 def _projected(values, mapping: str):

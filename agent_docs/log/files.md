@@ -58,7 +58,7 @@ the first reads as afocal, one with only `HYPR` does not (Zemax checks, round 04
 ### 261202 Save ZMX lists what the file leaves out (#173)
 D: `c.zmx_left_out.left_out_of_zmx` lists the parts of a design that a ZMX file cannot hold
 (other fields' widths, vergences, offsets, colours, wavelengths; assemblies; detector; back
-aperture; Gaussian profile; scan mirror; named designs). `OM.save_zmx` returns the list; the
+aperture; Gaussian profile; named designs). `OM.save_zmx` returns the list; the
 window, `DesignTools.save_zmx` (`left_out`) and `Bench.save_zmx` (a `UserWarning`) tell the user.
 Rob agreed. Stores nothing; the file is unchanged.
 W: cheapest answer to #11 #12 #105 #110 #111 #140 #134: no ZMX place for them, so say so. Storing
@@ -131,7 +131,7 @@ W: diverging beams gave the rays but no object heights, magnification or fixed o
 
 ### 261202 Export writes a Gaussian profile as apodization factor 1 (#140)
 D: `GFAC 1 1` (before `GCAT`) where the file's pupil is the beam's edge: stop at the SP with EPD =
-beam width, or a filled stop. Under a scan mirror with no filled stop: left out, with the reason.
+beam width, or a filled stop.
 Checked in Zemax: evaluation's `apodization_*` designs.
 W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.
 
@@ -318,8 +318,6 @@ D: an `InputSpec` with `may_be_absent` may be missing from a file and takes its 
 missing input, and any unknown one, is refused. Rob, 261216.
 W: rejected: defaults for every missing input (a truncated file would load silently, its inputs at
 odds with its stored elements); a format bump (files stay readable without re-saving).
-N: an input whose meaning changed may set `when_absent`, the value a file without it opens with
-(the OAP relay's `layout`, "on_axes", #367; bench log).
 
 ### 261216 A plate tilted by coordinate breaks is the same plate as an SCBD one (#151)
 D: COORDBRK (tilt about x or y, no thickness), a flat glass face, a flat air face of no thickness, and a
@@ -346,16 +344,37 @@ from Thorlabs' files) and the OAP the first element, not filled, `off_axis_block
 mirror surface itself (`stop_on_the_face`), as Thorlabs' files do; otherwise a flat STOP disc at P.
 W: Zemax's paraxial trace ignores the decentre, so its pupil (aiming off) is then the vertex plane: the
 pivot, which the stop at the source plane loses (MPD129 1 deg: 145.960 um, Zemax 144.804). Other
-pivots stay listed as left out (a known problem: a virtual stop at the pivot plane).
+pivots get a virtual stop (#433, below).
 N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.
 N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`_clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
 
 ### 261219 Files over the size limit before the merge into main (pre-merge review)
-D: seven files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.
-N: `c.shadow_quadrature` 1014 (new, #410, #412): one algorithm (the grid, its traces, `_Light`'s lit-pupil rays, the vanes' lines); `_Light` (about 300 lines) and the vane helpers are the part to split out if it grows.
-N: `c.ray_launch` 1427 (last logged 1199): the aiming class `_Aim` (about 550 lines: chief rays, their memory, scan angles, guide beams, #421, #422) is most of the growth; its split into a module of its own is planned in #461.
+D: five files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.
 N: `g.main_window` 1869 (last logged 1761): one `QMainWindow` that wires every tool, menu and analysis tab (instruments, scanners, eyepieces, mirrors added since); its sections (controls, undo, files, redraw) could become mixins.
 N: `c.model` 1550 (last logged 1509): thin one-line wrappers for each new editing operation (mirrors, scanners, instruments); by the rules their work is in topic modules.
 N: `c.analysis` 1382 (last logged 1263): the spot results and their refits (`refit_sparse_spots`, #412) and every image-plane analysis share the result dataclasses and helpers; the spot code is the part to split out.
 N: `c.zmx_unfold` 1194 (last logged 1156): the unfolder's folds, galvo, scanner, plate and spider steps keep its state, so they stay methods; splitting the unfolder is the way back under the limit (see the #376 and #151 notes above).
 N: `c.state` 1752 (last logged 1730): the dataclass of every element type, field and instrument with their dict readers (`element_from_dict`, `state_from_dict`), which must live beside them.
+N: the audit of cylindrical lenses (#365, 261220) grew `c.analysis` 1387 -> 1412 (`_rim_sag` for a rectangle's rim in the side view; the plain-grid measure of a cut spot with a shaped lens in `refit_sparse_spots`) and `c.plot_geometry` 1490 -> 1530 (`opening_outline`; each section's collimated beam in `collimation_text`). `c.optic_builder` went back under the limit (983 -> 961): the cylinder workarounds moved to `c.cylinder_optiland`.
+
+### 261221 Save ZMX keeps any single pivot with a virtual stop (#433)
+D: (Rob's proposal in #433, agreed 261221) collimated beams sharing one `pivot_z_mm` off the source
+plane get a flat apertureless STOP as surface 1 at the pivot, DISZ back to the source-plane surface
+(negative behind it). Import takes that DISZ out of the text first (`c.zmx_virtual_stop`) and pivots
+the beams after. W: Zemax's paraxial pupil (aiming off) is then the pivot; the unfolder and RaCr's
+element order refuse a surface behind the one in front. N: `c.zmx_import` 1035 -> 1045.
+
+### 261221 Save ZMX writes a scanner's polygon plate as the rectangle that holds it (#451, #483)
+D: (Rob, 261221) a catalogue scanner's polygon face goes to the .zmx as its enclosing rectangle, with no
+user-defined aperture (.uda) file. W: simpler files; the corners differ. `gvs002_clipping` in evaluation
+compares the clipping at the scan ends with Zemax.
+
+### 261221 Save ZMX reverses a collimating OAP's axis behind an odd number of mirrors (#367)
+D: (Rob agreed the probe plan, 261221) `zmx_off_axis_mirror.off_axis_blocks` turns the parent's axes 180 deg about
+x (y and z reversed, CURV > 0: the same mirror) for a collimating OAP behind an odd number of mirrors. W: light from
+the focus meets the paraboloid twice, from opposite sides of the surface; Zemax picks by the side the light comes
+from, the other side after an odd number of mirrors, so it met the parabola behind the ray and stopped every ray.
+Evaluation's Zemax probes (2026-12-21): the lone collimating OAP, traced right, lost all rays with a fold in front;
+with the axes reversed it and parabolic_scan_engine trace right. A focusing OAP meets light along its axis once.
+A: a flat surface at P to start the ray there (no help: Zemax still took the far point), P put at -y (a half turn
+about the axis: the same surface), Zemax's off-axis conic freeform (`OFFAXISCF`) as converted, a 1e-3 deg tilt.

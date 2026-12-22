@@ -11,6 +11,7 @@ import numpy as np
 
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import wavefront
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
 
@@ -39,11 +40,43 @@ class WavefrontTools:
             "wavelength_nm": result.wavelength_nm,
             "strehl": _number(result.strehl),
             "rms_wavefront_waves": _number(result.rms_wavefront_waves),
+            "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": _number(result.airy_radius_um),
             "peak_um": [_number(value, 3) for value in result.peak_um],
             "fraction_through": _number(result.fraction_through),
             **orientation_key(self.model.state),
             "notes": result.notes,
+            "note": result.unavailable_reason,
+        }
+
+    def get_light_sheet(self) -> dict:
+        """A light sheet's thickness: the profile across the line focus of a cylindrical lens,
+        for the selected field, from diffraction.
+
+        across is the thin direction ("y" or "x"). waist_fwhm_um and waist_e2_width_um are the
+        sheet's full width at half maximum and at 1/e^2 where it is thinnest, waist_z_mm where
+        that is (from the image plane, + further along the light). length_mm is the length over
+        which the FWHM stays within sqrt(2) of the waist's (from length_start_mm to
+        length_end_mm): two Rayleigh ranges for a Gaussian beam. image_fwhm_um is the FWHM on
+        the image plane. It is the profile at the middle of the sheet (the fan through the
+        pupil's centre). note says why there is none (no cylindrical lens, no line focus).
+        """
+        result = self.model.compute_light_sheet()
+        image_fwhm_um = float("nan")
+        if result.z_mm.size:
+            image_fwhm_um = float(np.interp(0.0, result.z_mm, result.fwhm_um))
+        return {
+            "field_index": result.field_index,
+            "wavelength_nm": result.wavelength_nm,
+            "across": result.across if not result.unavailable_reason else None,
+            "numerical_aperture": _number(result.numerical_aperture, 5),
+            "waist_fwhm_um": _number(result.waist_fwhm_um),
+            "waist_e2_width_um": _number(result.waist_e2_width_um),
+            "waist_z_mm": _number(result.waist_z_mm),
+            "length_mm": _number(result.length_mm),
+            "length_start_mm": _number(result.length_start_mm),
+            "length_end_mm": _number(result.length_end_mm),
+            "image_fwhm_um": _number(image_fwhm_um),
             "note": result.unavailable_reason,
         }
 

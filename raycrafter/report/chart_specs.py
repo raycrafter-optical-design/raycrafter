@@ -13,6 +13,7 @@ from matplotlib.figure import Figure
 
 from raycrafter import palette
 from raycrafter.core import analysis
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.dispersion import DispersionSpectrum
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.evaluation_plane import evaluated_state
@@ -75,7 +76,7 @@ def through_focus_chart(result: ThroughFocusResult) -> Chart | None:
     ]
     if result.airy_radius is not None:
         airy_um = result.airy_radius * 1000.0
-        label = "Airy radius" + (f" ({result.airy_note})" if result.airy_note else "")
+        label = airy_name(result.airy_note)
         references.append(Reference(airy_um, False, palette.AIRY, DASHED, 1.3, label))
         # The Airy line is left out of the range when it is far above the curve.
         y_maximum_um = max(curve_maximum_um, min(airy_um, 3.0 * curve_maximum_um))
@@ -225,8 +226,8 @@ def rms_vs_field_chart(result) -> Chart | None:
     for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
-            kind = f"{result.airy_note} " if result.airy_note else ""
-            label += f" ({kind}Airy {airy_um[row]:.2f} µm)"
+            kind = "Equivalent Airy" if result.airy_note else "Airy"
+            label += f" ({kind} {airy_um[row]:.2f} µm)"
             references.append(Reference(airy_um[row], False, colour, DASHED, 1.1))
         series.append(
             Series(
@@ -347,7 +348,14 @@ def encircled_energy_chart(result, view_um: float) -> Chart | None:
     references = []
     if np.isfinite(result.airy_radius_um) and result.airy_radius_um <= radius[-1]:
         references.append(
-            Reference(result.airy_radius_um, True, palette.AIRY, DOTTED, 1.0, "Airy radius")
+            Reference(
+                result.airy_radius_um,
+                True,
+                palette.AIRY,
+                DOTTED,
+                1.0,
+                airy_name(result.airy_note),
+            )
         )
     return Chart(
         "radius (µm)",

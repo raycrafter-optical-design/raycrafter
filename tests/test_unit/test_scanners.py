@@ -7,11 +7,15 @@ import copy
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, apertures, placement
+from raycrafter.core import OpticalModel, apertures, fold_mirrors, placement, scanners
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.state import (
     MirrorScan,
     ScanPattern,
@@ -67,19 +71,49 @@ def test_two_scanners_make_the_pattern(count, pattern, fields):
         assert (angle, 0.0) in points and (0.0, angle) in points
 
 
-def test_default_pattern_is_lines_and_outline():
-    assert scanner_model().state.scan_pattern == ScanPattern.LINES_AND_OUTLINE
+def test_default_pattern_is_the_cheapest_lines_and_corners():
+    assert OpticalModel(empty=True).state.scan_pattern == ScanPattern.LINES_AND_CORNERS
+    assert scanner_model().state.scan_pattern == ScanPattern.LINES_AND_CORNERS
 
 
-def test_wavelengths_multiply_the_scan_and_edits_are_shared():
+def test_the_first_scanner_chooses_the_cheapest_pattern_again():
+    model = OpticalModel(empty=True)
+    model.state.scan_pattern = ScanPattern.GRID
+    model.add_mirror(turn_deg=90.0)
+    model.set_mirror_scan(0)  # no scanners before: the cheapest pattern
+    assert model.state.scan_pattern == ScanPattern.LINES_AND_CORNERS
+    model.set_scan_pattern("grid")
+    model.add_mirror(turn_deg=0.0)
+    model.set_mirror_scan(1)  # a second scanner leaves the user's choice
+    assert model.state.scan_pattern == ScanPattern.GRID
+
+
+def test_scanning_has_one_wavelength_and_its_edits_are_shared():
     model = scanner_model(90.0)
-    model.set_field_wavelengths([488.0, 561.0])
-    assert len(model.state.fields) == 6
-    assert [f.wavelength_nm for f in model.state.fields[:2]] == [488.0, 561.0]
-    model.set_field_value(4, "diameter_mm", 3.0)  # every scan point and wavelength of the beam
+    with pytest.raises(ValueError, match="one wavelength"):
+        model.set_field_wavelengths([488.0, 561.0])
+    model.set_field_wavelengths([488.0])  # one is fine
+    assert len(model.state.fields) == 3
+    model.set_field_value(1, "diameter_mm", 3.0)  # every scan point of the beam
     assert {f.diameter_mm for f in model.state.fields} == {3.0}
-    model.set_field_value(1, "wavelength_nm", 570.0)  # that wavelength at every scan point
-    assert [f.wavelength_nm for f in model.state.fields] == [488.0, 570.0] * 3
+    model.set_field_value(1, "wavelength_nm", 570.0)  # the wavelength at every scan point
+    assert [f.wavelength_nm for f in model.state.fields] == [570.0] * 3
+
+
+def test_a_scanner_placed_on_several_wavelengths_keeps_the_first():
+    model = OpticalModel(empty=True)
+    model.set_field_wavelengths([488.0, 561.0, 640.0])
+    assert len(model.state.fields) == 3
+    model.state.selected_field_index = 2
+    mirror = model.add_mirror(turn_deg=90.0)
+    model.set_mirror_scan(model.state.elements.index(mirror))  # a plain mirror made to scan
+    assert {light.wavelength_nm for light in model.state.fields} == {488.0}
+    assert len(model.state.fields) == 3  # the three scan angles
+    assert model.state.selected_field.wavelength_nm == 488.0
+    model.set_mirror_scan(0, scanning=False)
+    assert [light.wavelength_nm for light in model.state.fields] == [488.0]
+    model.set_field_wavelengths([488.0, 561.0])  # without scanners, several are allowed again
+    assert len(model.state.fields) == 2
 
 
 def test_fields_are_made_by_the_scanners_not_added():
@@ -116,7 +150,7 @@ def test_too_many_angles_or_fields_are_refused():
     model.set_mirror_scan(1, angle_count=9)
     model.set_scan_pattern("grid")  # 99 fields
     before = copy.deepcopy(model.state)
-    with pytest.raises(ValueError, match="at most 100"):
+    with pytest.raises(ValueError, match="one wavelength"):  # not several, either
         model.set_field_wavelengths([488.0, 561.0])
     assert model.state == before
     with pytest.raises(ValueError, match="at most 100"):
@@ -124,19 +158,31 @@ def test_too_many_angles_or_fields_are_refused():
     assert model.state == before
 
 
+@pytest.mark.parametrize("place", ["append", "insert"])
+def test_placing_a_scanner_that_would_make_too_many_fields_is_refused(place):
+    """Placing a scanning mirror is held to the field limit as making one scan is (review
+    before main: a third scanner on a 99-field grid made 297 fields)."""
+    model = scanner_model(90.0, 0.0)
+    model.set_mirror_scan(0, angle_count=11)
+    model.set_mirror_scan(1, angle_count=9)
+    model.set_scan_pattern("grid")  # 99 fields
+    before = copy.deepcopy(model.state)
+    third = fold_mirrors.make_mirror(model.state.elements[-1].z + 50.0)
+    third.scan = MirrorScan()
+    with pytest.raises(ValueError, match="at most 100"):
+        if place == "append":
+            placement.append_element(model.state, third)
+        else:
+            placement.insert_elements(model.state, [third])
+    assert model.state == before
+
+
 def test_what_cannot_go_with_a_scanner():
     model = scanner_model(90.0)
-    with pytest.raises(ValueError, match="source plane"):
-        model.set_scan_mirror(enabled=True)
     with pytest.raises(ValueError, match="laser beam, not a light guide"):
         model.set_light_guide()
     with pytest.raises(ValueError, match="flat"):
         model.set_mirror(0, radius_mm=200.0)
-    plain = OpticalModel(empty=True)
-    plain.add_mirror()
-    plain.set_scan_mirror(enabled=True)
-    with pytest.raises(ValueError, match="source plane"):
-        plain.set_mirror_scan(0)
 
 
 def test_undo_brings_back_the_scan():
@@ -181,14 +227,20 @@ def test_a_file_without_the_new_keys_still_loads():
     del data["scan_pattern"]
     del data["elements"][0]["scan"]
     del data["fields"][0]["scan_angles_deg"]
-    assert project_from_dict(data) == model.state
+    loaded = project_from_dict(data)
+    # Such a file is older than the default pattern of lines and corners (#487): it keeps the
+    # value it was read with (``project_file.ADDED_DESIGN_KEYS``), which never changes. It has
+    # no scanners, and the first one placed chooses the cheapest pattern again.
+    assert loaded.scan_pattern == ScanPattern.LINES_AND_OUTLINE
+    loaded.scan_pattern = model.state.scan_pattern
+    assert loaded == model.state
 
 
 def test_a_user_part_with_a_scanner_makes_its_fields(tmp_path):
     model = scanner_model(90.0)
     part = part_from_elements("galvo", [copy.deepcopy(model.state.elements[0])])
     loaded = load_part(save_part(part, tmp_path))
-    assert loaded.elements[0].scan == MirrorScan(5.0, 3, 0.0)
+    assert loaded.elements[0].scan == MirrorScan(5.0, 3, scanners.PLAIN_PIVOT_DEPTH_MM)
     fresh = OpticalModel(empty=True)
     galvo = copy.deepcopy(loaded.elements[0])
     galvo.z = 50.0
@@ -271,3 +323,51 @@ def test_the_drawings_show_each_scanners_swing(tmp_path):
     assert folded_drawing(state, trace_fast(state).paths).elements[0].thin_lines == []
     names = [item.name for item in build_scene(state).objects]
     assert not any(name.startswith(f"{mirror.name} at ") for name in names)
+
+
+# ------------------------------------------------------------------ beams only (#487)
+
+
+def _scanner_model():
+    model = OpticalModel()
+    model.insert_scanner("QS7X-AG", 20.0)
+    return model
+
+
+def test_with_a_scanner_the_light_is_beams_only():
+    model = _scanner_model()
+    with pytest.raises(ValueError, match="beams only"):
+        model.set_finite_object(True)
+    with pytest.raises(ValueError, match="beams only"):
+        model.set_tissue_phantom("ZINTER_2011_LS100")
+    with pytest.raises(ValueError, match="laser beam"):
+        model.set_light_guide()
+    assert not model.state.has_finite_object and model.state.tissue_phantom is None
+
+
+def test_a_scanner_cannot_be_placed_with_object_points_or_a_phantom():
+    model = OpticalModel()
+    model.set_finite_object(True)
+    with pytest.raises(ValueError, match="beam"):
+        model.insert_scanner("QS7X-AG", 20.0)
+    assert not scanners.has_scanners(model.state)
+
+
+def test_the_scanners_set_the_beams_angle_and_offset():
+    model = _scanner_model()
+    for attribute in ("angle_deg", "angle_x_deg", "offset_mm", "offset_x_mm"):
+        with pytest.raises(ValueError, match="scanning mirrors set"):
+            model.set_field_value(0, attribute, 1.0)
+        model.set_field_value(0, attribute, 0.0)  # clearing one is allowed
+    with pytest.raises(ValueError, match="scanning mirrors set"):
+        model.set_all_fields("angle_deg", 2.0)
+    model.set_field_value(0, "diameter_mm", 4.0)  # the width is the user's
+    assert {light.diameter_mm for light in model.state.fields} == {4.0}
+
+
+def test_a_plain_scanning_mirror_turns_half_a_millimetre_behind_its_face():
+    # Rob (261221): a plain scanner is for trying ideas; its pivot is fixed and not in the window
+    model = OpticalModel()
+    model.add_mirror()
+    model.set_mirror_scan(len(model.state.elements) - 1, True)
+    assert model.state.elements[-1].scan.pivot_depth_mm == 0.5

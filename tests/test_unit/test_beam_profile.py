@@ -16,12 +16,12 @@ from raycrafter.core import (
     wavefront_results,
 )
 from raycrafter.core.beam_profile import (
+    airy_name,
+    equivalent_airy_ratio,
     gaussian_diffraction_limit,
-    mirror_power_shares,
     ray_weights,
     root_of_mean_square,
 )
-from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
@@ -35,7 +35,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.wavefront import PupilWave, pupil_grid
-from raycrafter.report import html_report
+from raycrafter.report import comparison, html_report
 from tests.act508 import act508_bench, act508_model
 
 LENS_Z = 200.0
@@ -120,71 +120,6 @@ def test_best_focus_follows_the_light():
     through = model.compute_through_focus(model.trace_fast())
     assert through.best_offset == pytest.approx(0.0, abs=1e-9)
     assert np.argmin(through.rms_current) == np.argmin(np.abs(through.offsets))
-
-
-@pytest.mark.parametrize(
-    ("angle_deg", "percent"), [(-10.0, 88.5), (-5.0, 87.5), (0.0, 86.5), (5.0, 85.2), (10.0, 83.6)]
-)
-def test_the_power_off_the_mirror_against_scan_angle(angle_deg, percent):
-    model = paraxial_model()
-    model.set_scan_mirror(True)
-    (share,) = mirror_power_shares(model.state, np.array([angle_deg]))
-    assert 100.0 * share == pytest.approx(percent, abs=0.05)
-
-
-def test_the_power_at_rest_is_exact_and_matches_a_count_of_rays():
-    model = paraxial_model()
-    model.set_scan_mirror(True, thickness_mm=3.0)
-    (rest,) = mirror_power_shares(model.state, np.zeros(1))
-    assert rest == pytest.approx(1.0 - math.exp(-2.0), abs=1e-12)
-    # The integral again, from 20000 rays of equal area over the turned outline.
-    angle = 12.0
-    x, y = pupil_points(20000)
-    weights = ray_weights(model.state, BeamField(angle_deg=angle), x, y)
-    area_over_rest = math.sqrt(2.0) * math.sin(math.radians(45.0 - angle / 2.0))
-    expected = 2.0 * area_over_rest * weights.mean()
-    assert mirror_power_shares(model.state, np.array([angle]))[0] == pytest.approx(expected, 1e-4)
-
-
-def test_the_power_into_a_back_aperture_is_the_mirrors_times_the_share_inside():
-    model = paraxial_model()
-    model.insert_element(model.make_aperture(LENS_Z - 20.0, 6.0))
-    model.set_back_aperture(0)
-    model.set_scan_mirror(True, max_scan_angle_deg=4.0)
-    result = compute_back_aperture(model.state, max_angle_deg=4.0, points=3)
-    off_mirror, into = power_curves(result)
-    assert off_mirror[1] == pytest.approx(100.0 * result.mirror_share)
-    assert into[1] == pytest.approx(100.0 * result.mirror_share * result.share_inside)
-    model.set_back_aperture(None)  # the mirror's power needs no back aperture
-    result = compute_back_aperture(model.state, max_angle_deg=4.0, points=3)
-    assert [name for name, *_rest in power_curves(result)] == ["off the mirror"]
-    reply = DesignTools(model).get_back_aperture(max_angle_deg=4.0, points=3)
-    assert reply["mirror_power"][1] == {"angle_deg": 0.0, "fraction_of_laser": 0.8647}
-
-
-def test_a_mirrors_rays_are_as_bright_as_the_laser_they_came_off():
-    model = paraxial_model()
-    model.set_scan_mirror(True)
-    x, y = np.array([0.0, 0.0]), np.array([1.0, -1.0])
-    light = BeamField(angle_deg=10.0)
-    weights = ray_weights(model.state, light, x, y)
-    # The ends of the turned mirror reach z = r sqrt(2) sin(40 deg) across the laser.
-    reach = math.sqrt(2.0) * math.sin(math.radians(40.0))
-    assert weights == pytest.approx([math.exp(-2.0 * reach**2)] * 2)
-
-
-def test_switching_the_mirror_on_makes_the_beams_gaussian():
-    model = act508_model()
-    assert model.state.beam_profile == BeamProfile.UNIFORM
-    model.set_scan_mirror(True)
-    assert model.state.beam_profile == BeamProfile.GAUSSIAN
-    model.set_beam_profile("uniform")
-    model.set_scan_mirror(max_scan_angle_deg=3.0)  # a change leaves the choice alone
-    assert model.state.beam_profile == BeamProfile.UNIFORM
-    model.set_scan_mirror(False)
-    model.set_scan_mirror(True)
-    model.set_scan_mirror(False)
-    assert model.state.beam_profile == BeamProfile.GAUSSIAN
 
 
 def test_the_profile_in_words():
@@ -338,11 +273,8 @@ def test_an_evenly_lit_pupil_has_the_same_rms_wavefront_by_any_weighting():
     assert wave.rms_waves == pytest.approx(float(np.std(waves)), rel=1e-12)
 
 
-@pytest.mark.parametrize(
-    ("angle_deg", "iris_mm", "mirror"),
-    [(0.0, None, False), (1.0, None, False), (0.0, 12.0, False), (0.0, None, True)],
-)
-def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
+@pytest.mark.parametrize(("angle_deg", "iris_mm"), [(0.0, None), (1.0, None), (0.0, 12.0)])
+def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm):
     # Both are RayCrafter's own (#174). The iris cuts the beam inside its edge; the profile
     # changes these curves by 0.04 to 0.08, far more than the agreement asked for.
     model = act508_model()
@@ -351,8 +283,6 @@ def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm,
     if iris_mm is not None:
         model.insert_element(model.make_aperture(80.0, iris_mm))
     model.autofocus()
-    if mirror:
-        model.set_scan_mirror(True, max_scan_angle_deg=0.0, angle_count=1)
     model.set_beam_profile("gaussian")
     theirs = model.compute_mtf()
     ours = model.compute_polychromatic_mtf()
@@ -400,11 +330,35 @@ def test_the_profile_is_saved_and_sent_to_other_processes():
         project_from_dict(data)
 
 
-@pytest.mark.parametrize("profile, note", [("uniform", ""), ("gaussian", "uniform pupil")])
-def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pupil(profile, note):
+@pytest.mark.parametrize(
+    "fill_factor, ratio", [(2.0, 1.02), (1.0, 1.10), (0.7, 1.23), (0.5, 1.50), (50.0, 1.0)]
+)
+def test_the_equivalent_airy_ratio_is_the_fwhm_over_the_uniform_one(fill_factor, ratio):
+    # The table of #139: FWHM of a Gaussian pupil's spot over a uniform pupil's.
+    assert equivalent_airy_ratio(fill_factor) == pytest.approx(ratio, abs=0.01)
+
+
+def test_the_equivalent_airy_ratio_agrees_with_a_direct_fwhm():
+    # Independent check: sample the PSF of the F = 1 pupil on a fine grid and read off its FWHM.
+    from scipy.special import j0
+
+    radius = np.linspace(0.0, 1.0, 4001)
+    amplitude = np.exp(-(radius**2))  # F = 1
+    x = np.linspace(0.0, 4.0, 4001)
+    field = np.trapezoid(amplitude * j0(np.outer(x, radius)) * radius, radius, axis=1)
+    intensity = (field / field[0]) ** 2
+    half_x = np.interp(0.5, intensity[::-1], x[::-1])
+    uniform_half_x = 1.6163  # 2 J1(x) / x squared is a half at x = 1.6163
+    assert half_x / uniform_half_x == pytest.approx(equivalent_airy_ratio(1.0), abs=1e-3)
+
+
+@pytest.mark.parametrize("profile, note", [("uniform", ""), ("gaussian", "equivalent")])
+def test_with_a_gaussian_beam_the_airy_radius_is_the_equivalent_one(profile, note):
     model = act508_model()
-    model.set_beam_profile(profile)
     state = model.state
+    uniform_um = analysis.single_airy_radius(state, analysis.trace_fast(state).spot) * 1000.0
+    model.set_beam_profile(profile)
+    scale = equivalent_airy_ratio(state.gaussian_fill_factor) if note else 1.0
     fast_trace = analysis.trace_fast(state)
 
     results = [
@@ -415,9 +369,21 @@ def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pu
     ]
 
     assert [result.airy_note for result in results] == [note] * len(results)
-    name = f"Airy radius ({note})" if note else "Airy radius"
+    # Every readout is the uniform Airy radius times the ratio (1 for uniform light)
+    assert results[0].airy_radius * 1000.0 == pytest.approx(uniform_um * scale)
+    assert results[1].airy_radius_um == pytest.approx(uniform_um * scale, rel=1e-6)
+    assert results[3].airy_radius_um == pytest.approx(uniform_um * scale, rel=0.02)
+    assert analysis.airy_ring(state, fast_trace.spot).x_mm * 1000.0 == pytest.approx(
+        uniform_um * scale
+    )
+    name = "Equivalent Airy radius" if note else "Airy radius"
+    assert airy_name(note) == name
     assert name in plot_geometry.psf_text(results[1])
     assert f">{name}<" in html_report.build_report_html(model)  # the report's readout
+    assert (name == "Equivalent Airy radius") == (
+        "Equivalent Airy" in comparison._spot_radius_text(state, fast_trace.spot)
+    )
+    assert DesignTools(model).get_summary()["airy_radius_name"] == name
 
 
 # ---------------------------------------------------------------------- the fill factor (#141)
@@ -466,15 +432,6 @@ def test_a_defocused_spot_has_the_rms_radius_of_its_gaussian_disc(fill_factor):
     )
 
 
-def test_the_power_off_the_mirror_follows_the_fill_factor():
-    model = paraxial_model()
-    model.set_scan_mirror(True)
-    model.set_gaussian_fill_factor(2.0)
-    (rest,) = mirror_power_shares(model.state, np.zeros(1))
-    assert rest == pytest.approx(1.0 - math.exp(-0.5), abs=1e-12)
-    assert beam_profile_text(model.state) == "Gaussian, 1/e² diameter 2 × the mirror at rest"
-
-
 @pytest.mark.parametrize("fill_factor", [0.0, 0.05, 11.0, -1.0])
 def test_a_fill_factor_out_of_range_is_refused(fill_factor):
     with pytest.raises(ValueError, match="fill factor"):
@@ -512,3 +469,36 @@ def test_a_mean_square_just_below_zero_is_rounding():
     assert np.array_equal(root_of_mean_square(np.array([9.0, -1e-30])), [3.0, 0.0])
     assert math.isnan(root_of_mean_square(float("nan")))
     assert math.isnan(root_of_mean_square(-1e-12))
+
+
+def test_the_spot_indicators_and_view_use_the_equivalent_airy_radius():
+    from raycrafter.report import comparison_metrics, report_header
+
+    model = act508_model()
+    state = model.state
+    model.set_beam_profile("gaussian")
+    model.set_gaussian_fill_factor(0.5)
+    scale = equivalent_airy_ratio(0.5)
+    spot = analysis.trace_fast(state).spot
+    uniform_mm = analysis.airy_radius(spot)
+
+    # the report header's judging radius and its name
+    radius_mm, name = report_header.airy_scale(spot, False, scale)
+    assert radius_mm == pytest.approx(uniform_mm * scale)
+    assert name == "equivalent Airy radius"
+    assert report_header.airy_scale(spot, False)[1] == "Airy radius"
+    indicator = report_header.spot_indicator(spot, "", True, diffraction_scale=scale)
+    assert "× the equivalent Airy radius" in indicator.sentence
+    assert "× the Airy radius" not in indicator.sentence
+
+    # the comparison table's ratio is against the same radius
+    values = comparison_metrics.design_metrics(state)
+    assert values["RMS radius over the Airy radius"] == pytest.approx(
+        spot.rms_radius / (uniform_mm * scale), rel=0.05
+    )
+
+    # the spot view reaches the larger circle (it is a tiny spot: the circle sets the view)
+    uniform_view = plot_geometry.spot_view_half_width_um([spot], spot)
+    scaled_view = plot_geometry.spot_view_half_width_um([spot], spot, scale)
+    assert scaled_view >= uniform_view
+    assert scaled_view >= min(uniform_mm * scale * 1000.0 * 1.2, 3 * uniform_view) - 1e-9

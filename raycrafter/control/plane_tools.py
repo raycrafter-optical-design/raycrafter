@@ -42,7 +42,9 @@ class PlaneTools:
         and, for a focal point, ``distance_mm`` from the outermost glass vertex on that side.
         An assembly is one optic with one pair of focal points. Focal points are paraxial, at
         the selected field's wavelength; foci are where that field's traced rays come to
-        their smallest spot.
+        their smallest spot. A lens or assembly with a cylindrical lens has the focal points
+        of each section, ``section`` "y" (y-z) or "x" (x-z; "" for a round one), and a focus
+        may be a line focus, labelled with its section ("..., x line").
 
         To put an element on a plane use ``move_element_to``. ``anchors`` gives, for each
         element, the points of it that can go on a plane, as ``offset_mm`` behind its front
@@ -61,6 +63,7 @@ class PlaneTools:
                     "distance_mm": None
                     if plane.distance_mm is None
                     else round(plane.distance_mm, 4),
+                    "section": plane.section,
                 }
                 for plane in sorted(planes, key=lambda each: each.z_mm)
             ],

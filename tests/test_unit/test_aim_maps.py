@@ -1,6 +1,6 @@
 """Aiming maps and remembered chief rays: a quicker start for aiming, never another answer.
 
-``aim_maps`` fits a field's solved rays and ``ray_launch`` starts the next aiming of the field
+``aim_maps`` fits a field's solved rays and ``stop_aiming`` starts the next aiming of the field
 from the fit, and a launch on the very same system takes its chief rays from the launch before.
 Each check compares with aiming from scratch: the rays must be the same (to the aiming
 tolerance), and fewer traces must be needed.
@@ -9,11 +9,19 @@ tolerance), and fewer traces must be needed.
 import numpy as np
 import pytest
 
-from raycrafter.core import availability, pupil_fit, ray_launch
+from raycrafter.core import availability, pupil_fit, stop_aiming
 from raycrafter.core.aim_maps import AimMap, fit_map
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import AimMemory, launch_fields, pupil_points
+from raycrafter.core.ray_launch import (
+    launch_fields,
+)
 from raycrafter.core.state import BeamField, ObjectPoint
 from tests.test_unit.test_stop import bench, fill
 
@@ -85,15 +93,15 @@ def object_points_through_a_stopped_lens():
 
 
 def count_traces(monkeypatch) -> list[int]:
-    """Counts the traces the aiming makes (each call of ``_Aim._positions``)."""
+    """Counts the traces the aiming makes (each call of ``Aim._positions``)."""
     calls = [0]
-    original = ray_launch._Aim._positions
+    original = stop_aiming.Aim._positions
 
     def counted(self, *args, **kwargs):
         calls[0] += 1
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(ray_launch._Aim, "_positions", counted)
+    monkeypatch.setattr(stop_aiming.Aim, "_positions", counted)
     return calls
 
 
@@ -162,13 +170,13 @@ def test_chief_rays_are_taken_from_a_launch_on_the_same_system_only(monkeypatch)
     memory = AimMemory()
     launch_fields(state, state.fields, optic, *pupil_points("hexapolar", 6), memory)
     found = [0]
-    original = ray_launch._Aim.find_chiefs
+    original = stop_aiming.Aim.find_chiefs
 
     def counted(self):
         found[0] += 1
         return original(self)
 
-    monkeypatch.setattr(ray_launch._Aim, "find_chiefs", counted)
+    monkeypatch.setattr(stop_aiming.Aim, "find_chiefs", counted)
     pattern_x, pattern_y = pupil_points("hexapolar", 4)
     pupil_fit.trace_fitted(state, optic, state.fields[1], pattern_x, pattern_y, memory)
     assert found[0] == 0  # the same system: its chief ray is the one just found

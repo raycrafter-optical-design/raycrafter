@@ -11,6 +11,7 @@ from raycrafter.core.obstructions import (
     VANE_WIDTH_RANGE_MM,
 )
 from raycrafter.core.state import ObstructionShape, PlacedObstruction
+from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.lens_shapes import ObstructionShapeOnPlot
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -153,8 +154,8 @@ def test_hover_names_it_and_the_bench_viewer_lists_it(application):
     side_view.set_hovered_element(0)
     side_view.place_name_tag()
     assert side_view.name_tag.toPlainText() == "Obstruction · Ø3 mm, 4 vanes of 1 mm"
-    window.open_bench_viewer()
-    row = window.bench_viewer.element_section.child(0)
+    window.docked.show_view(DockedView.BENCH)
+    row = window.docked.bench_viewer.element_section.child(0)
     assert row.text(1) == "Obstruction"
     assert row.text(3) == "Ø3 mm, 4 vanes of 1 mm"
     window.close()

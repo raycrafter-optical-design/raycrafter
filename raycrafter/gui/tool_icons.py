@@ -273,7 +273,7 @@ def paraxial_lens_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
+def catalogue_lens_icon() -> QIcon:
     """The logo's biconvex lens and refracted ray."""
 
     def draw(ink: _Drawing) -> None:
@@ -282,10 +282,10 @@ def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
         ink.arrow(33, 36)
         ink.arrow(87, 55, 27)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
-def window_icon(with_menu_mark: bool = False) -> QIcon:
+def window_icon() -> QIcon:
     """A glass plate displacing a ray parallel to itself."""
 
     def draw(ink: _Drawing) -> None:
@@ -293,7 +293,7 @@ def window_icon(with_menu_mark: bool = False) -> QIcon:
         ink.stroke((11, 67), (41, 49), (59, 43), (88, 25.6), width=3.4, colour=palette.TOOL_RAY)
         ink.arrow(83, 28, -31)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
 def objective_icon(with_menu_mark: bool = False) -> QIcon:
@@ -314,7 +314,7 @@ def objective_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
-def immersion_icon(with_menu_mark: bool = False) -> QIcon:
+def immersion_icon() -> QIcon:
     """A liquid drop with a reflected highlight."""
 
     def draw(ink: _Drawing) -> None:
@@ -329,11 +329,11 @@ def immersion_icon(with_menu_mark: bool = False) -> QIcon:
             ink.stroke((x, y), (x + 5, y - 5), width=1.6)
         ink.stroke((60, 44), (64, 53), (64, 59), width=4, colour=palette.TOOL_LIGHT)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
-def user_part_icon() -> QIcon:
-    """Two lenses held together in a brass tube."""
+def user_part_icon(with_menu_mark: bool = False) -> QIcon:
+    """Two lenses held together in a brass tube: a custom lens."""
 
     def draw(ink: _Drawing) -> None:
         for x in (35, 65):
@@ -341,7 +341,19 @@ def user_part_icon() -> QIcon:
         for y in (19, 74):
             ink.box(24, y, 76, y + 7, palette.TOOL_BRASS, hatch=True)
 
-    return _tool_icon(draw, axis=True)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+
+
+def saved_assembly_icon(with_menu_mark: bool = False) -> QIcon:
+    """Three lenses held together in a brass tube: a saved assembly (#368)."""
+
+    def draw(ink: _Drawing) -> None:
+        for x in (24, 50, 76):
+            ink.lens(x, 23, 6)
+        for y in (19, 74):
+            ink.box(14, y, 86, y + 7, palette.TOOL_BRASS, hatch=True)
+
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def aperture_icon(with_menu_mark: bool = False) -> QIcon:
@@ -390,6 +402,28 @@ def fold_mirror_icon() -> QIcon:
         ink.arrow(39, 50)
 
     return _tool_icon(draw)
+
+
+def custom_mirror_icon(with_menu_mark: bool = False) -> QIcon:
+    """A back-hatched concave mirror bringing two rays to a focus: a custom mirror (#368)."""
+
+    def front_x(y: float) -> float:  # the concave face, opening to the left
+        return 66 + (y - 50) ** 2 / 90
+
+    def draw(ink: _Drawing) -> None:
+        heights = range(14, 87, 4)
+        face = [(front_x(y), float(y)) for y in heights]
+        back = [(front_x(y) + 9, float(y)) for y in reversed(heights)]
+        ink.shape(face + back, palette.TOOL_GLASS, width=2.6)
+        for y in range(18, 84, 9):
+            ink.stroke((front_x(y) + 9, y), (front_x(y) + 15, y + 5), width=2)
+        for height in (30, 70):
+            hit = (front_x(height), height)
+            ink.stroke((6, height), hit, (24, 50), width=3.4, colour=palette.TOOL_RAY)
+        ink.arrow(30, 30)
+        ink.arrow(30, 70)
+
+    return _tool_icon(draw, menu=with_menu_mark)
 
 
 def scanner_icon() -> QIcon:
@@ -458,25 +492,14 @@ def field_icon() -> QIcon:
     return _tool_icon(draw)
 
 
-FOCUS_CRITERION_LETTERS = {"spot": "S", "wavefront": "W"}
-
-
-def autofocus_icon(criterion: str = "spot", *, with_menu_mark: bool = True) -> QIcon:
-    """A reticle with the selected criterion in the free lower-left corner."""
+def autofocus_icon(*, with_menu_mark: bool = True) -> QIcon:
+    """A reticle: focus. The criterion is written beside it, not drawn on it."""
 
     def draw(ink: _Drawing) -> None:
         ink.circle(23)
         for angle in range(0, 360, 90):
             ink.stroke(_radial_point(13, angle), _radial_point(34, angle), width=3.4)
         ink.circle(6, palette.TOOL_RAY, width=1.5)
-        font = QFont(ITALIC_F_FONT_FAMILY)
-        font.setBold(True)
-        font.setPixelSize(26)
-        ink.painter.setFont(font)
-        ink.painter.setPen(QColor(palette.TOOL_INK))
-        ink.painter.drawText(
-            QRectF(0, 73, 27, 29), Qt.AlignmentFlag.AlignCenter, FOCUS_CRITERION_LETTERS[criterion]
-        )
 
     return _tool_icon(draw, menu=with_menu_mark)
 
@@ -582,6 +605,54 @@ def focal_sign_icon() -> QIcon:
         _line(painter, (16, 18), (32, 18))
         _line(painter, (24, 10), (24, 26))
         _line(painter, (16, 34), (32, 34))
+
+    return QIcon(_medallion_pixmap(draw))
+
+
+def _turn_arrow(painter: QPainter, centre: QPointF, radii: tuple[float, float]) -> None:
+    """Most of an ellipse about ``centre``, ending in an arrowhead: a turn about an axis."""
+    rect = QRectF(centre.x() - radii[0], centre.y() - radii[1], 2 * radii[0], 2 * radii[1])
+    painter.drawArc(rect, 200 * 16, 290 * 16)  # Qt counts arcs in sixteenths of a degree
+    end = math.radians(200 + 290)
+    tip = QPointF(centre.x() + radii[0] * math.cos(end), centre.y() - radii[1] * math.sin(end))
+    along = QPointF(-radii[0] * math.sin(end), -radii[1] * math.cos(end))  # anticlockwise
+    length = math.hypot(along.x(), along.y())
+    unit = QPointF(along.x() / length, along.y() / length)
+    side = QPointF(-unit.y(), unit.x())
+    painter.setBrush(QColor(palette.TEXT))
+    painter.drawPolygon(
+        _points(
+            (tip.x() + 3.2 * unit.x(), tip.y() + 3.2 * unit.y()),
+            (tip.x() - 2.4 * unit.x() + 2.6 * side.x(), tip.y() - 2.4 * unit.y() + 2.6 * side.y()),
+            (tip.x() - 2.4 * unit.x() - 2.6 * side.x(), tip.y() - 2.4 * unit.y() - 2.6 * side.y()),
+        )
+    )
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+
+def turn_about_beam_icon() -> QIcon:
+    """A beam (an arrow left to right) with a turn about it: turn a cube about the light."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(_pen(palette.TOOL_RAY, 1.8))
+        _line(painter, (9, 24), (39, 24))
+        painter.setBrush(QColor(palette.TOOL_RAY))
+        painter.drawPolygon(_points((40, 24), (35, 21.5), (35, 26.5)))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(_pen(palette.TEXT, 1.5))
+        _turn_arrow(painter, QPointF(23, 24), (5.5, 11.5))
+
+    return QIcon(_medallion_pixmap(draw))
+
+
+def turn_about_vertical_icon() -> QIcon:
+    """An upright axis with a turn about it: turn a cube to face the light with another side."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(_pen(palette.TEXT, 1.8))
+        _line(painter, (24, 9), (24, 39))
+        painter.setPen(_pen(palette.TEXT, 1.5))
+        _turn_arrow(painter, QPointF(24, 24), (12.5, 5.0))
 
     return QIcon(_medallion_pixmap(draw))
 

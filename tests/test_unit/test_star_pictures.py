@@ -30,7 +30,7 @@ from scipy.special import j1
 from raycrafter.core import image_simulation, star_field, star_test
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import LensAberrations, ObjectPoint
+from raycrafter.core.state import BeamField, LensAberrations, ObjectPoint
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_obstruction_analyses import (  # noqa: E402
@@ -50,6 +50,11 @@ def newtonian(**inputs) -> OpticalModel:
     for light in model.state.fields:
         light.wavelength_nm = 550.0
     return model
+
+
+def corner_angle_deg(result: star_field.StarFieldResult) -> float:
+    """The angle to the axis (degrees) of a corner of a star field."""
+    return math.degrees(math.atan(math.tan(math.radians(result.width_deg / 2)) * math.sqrt(2)))
 
 
 def ring_average(
@@ -143,12 +148,18 @@ def test_the_newtonian_has_a_star_field_with_its_spider_and_offset():
     the offset diagonal are no reason to refuse (the image simulation refuses them)."""
     model = newtonian()
     assert image_simulation.compute_image_simulation(model.state).unavailable_reason
+    # The telescope's own fields (#459): the star field's corner is at the edge field.
+    result = star_field.compute_star_field(model.state)
+    edge_deg = max(light.angle_deg for light in model.state.fields)
+    assert corner_angle_deg(result) == pytest.approx(edge_deg, rel=0.02)
+
+    model.remove_fields(
+        [index for index, light in enumerate(model.state.fields) if light.angle_deg]
+    )
     result = star_field.compute_star_field(model.state)
     assert not result.unavailable_reason
     # With every field on the axis, the field reaches where half the light is vignetted.
-    corner_deg = math.degrees(
-        math.atan(math.tan(math.radians(result.width_deg / 2)) * math.sqrt(2))
-    )
+    corner_deg = corner_angle_deg(result)
     lit, _notes = image_simulation.scene_lighting(model.state)
     assert corner_deg == pytest.approx(star_field.half_light_angle_deg(lit), rel=0.02)
     assert result.light.min() == pytest.approx(0.5, abs=0.12)
@@ -350,3 +361,31 @@ def test_an_off_axis_star_gets_its_own_row():
     on_axis, off_axis = (row[2].intensity.max() for row in result.rows)
     assert on_axis == pytest.approx(1.0, abs=2e-3)
     assert off_axis < 0.95  # coma
+
+
+def test_the_star_off_the_axis_pivots_where_the_beams_do(monkeypatch):
+    # #490: a beam that pivots 20 mm in front of the lens keeps that pivot when the star test
+    # turns it to its angle, as the image simulation's beams do; it used to keep offset 0.
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    lens_z = model.state.elements[0].z
+    model.state.source_z = lens_z - 50.0
+    model.state.image_z = lens_z + 97.1
+    model.state.fields = [
+        BeamField(diameter_mm=5.0, angle_deg=3.0, offset_mm=0.0, pivot_z_mm=lens_z - 20.0)
+    ]
+    traced = []
+    original = star_test.trace_wavefronts
+
+    def recording(lit, stars, samples):
+        traced.append((lit, stars))
+        return original(lit, stars, samples)
+
+    monkeypatch.setattr(star_test, "trace_wavefronts", recording)
+    star_test.compute_star_test(model.state)
+
+    lit, stars = traced[0]
+    off_axis = stars[1]
+    assert off_axis.angle_deg == 3.0
+    reach_mm = (lens_z - 20.0) - lit.source_z
+    assert off_axis.offset_mm == pytest.approx(-reach_mm * math.tan(math.radians(3.0)), abs=1e-8)

@@ -9,20 +9,21 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.core import examples, fields, scan_mirror, stop
+from raycrafter.core import examples, fields, stop
 from raycrafter.core.aberrated_lens_fit import fit_beams_to_lens
 from raycrafter.core.beam_profile import is_gaussian, ray_weights, set_beam_profile
 from raycrafter.core.collection import compute_collection
+from raycrafter.core.field_launch import (
+    launch_from_point,
+)
 from raycrafter.core.light_guide import emission_weights, fields_match_guide, set_light_guide
 from raycrafter.core.media import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import set_lens_aberrations
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import launch_from_point
 from raycrafter.core.state import BeamProfile, LensAberrations, LightGuide, ObjectPoint
 from raycrafter.core.stop import filled_stop
-from raycrafter.core.zmx_export import writes_gaussian_apodization
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from tests.act508 import act508_model
 from tests.test_unit.test_collection import BACK_APERTURE_RADIUS_MM, FOCAL_LENGTH_MM, relay
@@ -224,7 +225,7 @@ def test_a_zmx_file_says_it_leaves_the_guide_out_but_keeps_its_gaussian():
     said = " ".join(left_out_of_zmx(model.state))
     assert "the light guide (its points are written as object fields" in said
     assert "telecentric" in said  # their cones, about the axis in RayCrafter
-    assert writes_gaussian_apodization(model.state)  # the pupil is the cone's edge
+    assert is_gaussian(model.state)  # kept: the pupil is the cone's edge
 
 
 def test_each_point_sends_its_cone_along_the_axis_not_towards_the_lens():
@@ -255,34 +256,6 @@ def reopens(model: OpticalModel) -> bool:
     """Whether the design saves and opens again."""
     project_from_dict(json.loads(json.dumps(project_to_dict(model.state))))
     return True
-
-
-def mirror_model() -> OpticalModel:
-    model = OpticalModel()
-    model.set_scan_mirror(True)
-    return model
-
-
-def test_a_scan_mirror_comes_back_without_filling_a_stop_marked_under_the_guide():
-    model = mirror_model()
-    model.set_light_guide(0.2, 0.22)
-    model.set_stop(0)
-    with pytest.raises(ValueError, match="light guide"):
-        model.set_fields_fill_stop(True)
-    model.state.fields_fill_stop = True  # as an older file may have it
-    model.clear_light_guide()
-    assert model.state.scan_mirror.enabled and not model.state.fields_fill_stop
-    assert reopens(model)
-
-
-def test_a_scan_mirror_changed_under_the_guide_comes_back_with_its_new_beams():
-    model = mirror_model()
-    model.set_light_guide(0.2, 0.22)
-    model.set_scan_mirror(angle_count=7)
-    model.clear_light_guide()
-    assert scan_mirror.fields_match_mirror(model.state)
-    assert len(model.state.fields) % 7 == 0
-    assert reopens(model)
 
 
 def test_object_points_too_wide_for_the_medium_now_leave_the_guides_centre_points():

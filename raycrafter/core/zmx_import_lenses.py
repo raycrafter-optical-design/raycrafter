@@ -103,9 +103,7 @@ def imported_lens(
 
     rectangle = file_rectangle(apertures, name, file_numbers, notes)
     if rectangle is not None:
-        width_mm, height_mm = rectangle
-        if rotation_deg == QUARTER_TURN_DEG:  # the lens's own y lies along the file's x
-            width_mm, height_mm = height_mm, width_mm
+        width_mm, height_mm = _turned(rectangle, rotation_deg)
         lens.rectangle_mm = (width_mm, height_mm)
         lens.semi_aperture = height_mm / 2.0
         return lens
@@ -117,6 +115,22 @@ def imported_lens(
     ]
     lens.semi_aperture = lens_semi_aperture(apertures, extras)
     return lens
+
+
+def _turned(rectangle_mm: tuple[float, float], rotation_deg: float) -> tuple[float, float]:
+    """A rectangle in the file's x and y as the lens's own width and height: swapped for a lens
+    turned a quarter turn, whose own y lies along the file's x."""
+    width_mm, height_mm = rectangle_mm
+    return (height_mm, width_mm) if rotation_deg == QUARTER_TURN_DEG else (width_mm, height_mm)
+
+
+def own_rectangle_mm(
+    apertures: list[ClearAperture | None], rotation_deg: float
+) -> tuple[float, float] | None:
+    """The rectangle a lens's faces are clipped to in the file, as its own width and height
+    (``imported_lens`` reads it so), for matching it to a catalogue part; None if round."""
+    rectangle = file_rectangle(apertures, "", [0] * len(apertures), [])  # notes come later
+    return None if rectangle is None else _turned(rectangle, rotation_deg)
 
 
 def has_rectangle(apertures: list[ClearAperture | None]) -> bool:

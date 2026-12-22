@@ -1,6 +1,6 @@
-"""Interpolation through the grid of rays that ``shadow_quadrature`` traces (#410, #412).
+"""Interpolation through the grid of rays that ``grid_trace`` traces (#410, #412).
 
-The grid (``shadow_quadrature.grid_pupil``) has ``GRID_RINGS`` Gauss-Legendre rings (in r^2)
+The grid (``grid_trace.grid_pupil``) has ``GRID_RINGS`` Gauss-Legendre rings (in r^2)
 on each of ``SPOKES`` spokes, at ``spoke_angles``; spoke s + SPOKES / 2 is opposite spoke s.
 A value of its rays (where each crosses a rim or obstruction) is interpolated at any
 pupil point (``values_at``): along every diameter (a spoke and the one opposite) by the

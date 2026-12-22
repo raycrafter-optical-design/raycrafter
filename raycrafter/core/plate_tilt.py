@@ -22,7 +22,7 @@ plate (``PlacedLens.z`` is the front vertex of the untilted plate); the turn is 
 the Optiland system is built (``turn_tilted_plates``), by turning each face's coordinate
 system about the centre, as ``perturbation.misalign`` turns a misaligned lens.
 
-Optiland's z is anchored on the first surface (``ray_launch.local_z``); turning the first
+Optiland's z is anchored on the first surface (``field_launch.local_z``); turning the first
 element moves its front vertex along the axis, so the anchor is taken from the untilted plate
 (``first_vertex_local_z``).
 
@@ -239,7 +239,7 @@ def turn_tilted_plates(optic: Optic, state: OpticalState) -> None:
 
 def first_vertex_local_z(state: OpticalState, optic: Optic) -> float:
     """Optiland's local z of the first element's front vertex as placed on the bench, untilted:
-    the anchor of Optiland's z (``ray_launch.local_z``). A first element that is turned
+    the anchor of Optiland's z (``field_launch.local_z``). A first element that is turned
     (tilted here, or misaligned by a tolerance analysis) has its centre where it was, but its
     front vertex moved along the axis; the centre and its thickness give the anchor."""
     surfaces = optic.surfaces.surfaces

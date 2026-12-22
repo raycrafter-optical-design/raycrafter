@@ -136,6 +136,23 @@ def test_the_spot_indicator_compares_the_rms_radius_with_the_airy_radius():
     assert report_header.spot_indicator(fake_spot(5.0), "", False).status == UNASSESSED
 
 
+def test_with_a_cylinder_the_spot_is_judged_against_its_airy_rings_mean_radius():
+    """#477: the ring of crossed cylinders is an ellipse; its half widths 5 and 20 um have the
+    area of a circle of 10 um."""
+    wavelength_um = 0.5
+    spot = SimpleNamespace(
+        has_light=True,
+        rms_radius=0.02,
+        numerical_aperture=0.61 * wavelength_um / 5.0,
+        numerical_aperture_x=0.61 * wavelength_um / 5.0,
+        numerical_aperture_y=0.61 * wavelength_um / 20.0,
+        wavelength_um=wavelength_um,
+    )
+    indicator = report_header.spot_indicator(spot, "", True, cylinders=True)
+    assert indicator.status == NEAR
+    assert "2 × the Airy ring's mean radius (10 µm)" in indicator.sentence
+
+
 def test_the_header_judges_the_worst_field_spot_not_the_selected_one():
     """Rob 261206 (#285): spot and Strehl ratio refer to the same worst case."""
     spots = [fake_spot(5.0), fake_spot(50.0), fake_spot(20.0)]

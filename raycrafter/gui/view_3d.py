@@ -1,12 +1,19 @@
-"""The 3D view window: the bench's lenses, rays and planes, which can be turned round (#52).
+"""The 3D view: the bench's lenses, rays and planes, which can be turned round (#52).
 
-Opened from View > Show 3D View. It draws the scene that ``raycrafter.core.scene`` builds
+Shown by the 3D button, docked in place of the middle and right plots
+(``raycrafter.gui.docked_views``, #499). It draws the scene that ``raycrafter.core.scene`` builds
 (the same one the HTML report shows) with ``pyqtgraph.opengl``, and holds nothing of its
 own but the camera. The main window gives it a new scene once changes have settled, never
 during a drag; the camera stays where the user put it.
 
 The axis runs left to right on screen, as in the side view: the bench's (x, y, z) are drawn
 at OpenGL's (z, x, y), whose third axis is up (``to_view``).
+
+The camera is a turntable: it goes round and up and down, but OpenGL's up stays up on
+screen. A design folded upwards (a periscope) is then taller than it is wide whatever the
+angle, and would fill a wide window badly. So the opening view (``DEFAULT_VIEW``) lays such
+a design on its side, turning it a quarter turn about the optical axis (``lying``); the
+named views (Side, Top, End) always show it upright, as their names say.
 """
 
 from __future__ import annotations
@@ -16,9 +23,9 @@ import itertools
 import numpy as np
 import pyqtgraph.opengl as gl
 from OpenGL import GL
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QVector3D
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.scene import (
@@ -27,6 +34,7 @@ from raycrafter.core.scene import (
     DETECTOR,
     LENS,
     MIRROR,
+    MOUNT,
     OBSTRUCTION,
     PLANE,
     RAYS,
@@ -38,11 +46,15 @@ from raycrafter.core.scene import (
 DEFAULT_VIEW = "3D"
 FIELD_OF_VIEW_DEG = 30.0  # horizontal; narrow, so that a long bench is not much distorted
 FIT_MARGIN = 1.08  # room left round the scene when a view is chosen
+OBLIQUE_MIN_TURN_DEG = 20.0  # least turn from the side view that still looks 3D
+OBLIQUE_MIN_ELEVATION_DEG = 15.0
+LONG_SIDE_MAX_TURN_DEG = 60.0  # how far the scene's long side may turn from across the window
 LINE_WIDTH_PX = {
     LENS: 1.5,
     APERTURE: 1.5,
     MIRROR: 1.5,
     OBSTRUCTION: 1.0,
+    MOUNT: 0.8,
     DETECTOR: 2.0,
     RAYS: 1.2,
     PLANE: 1.5,
@@ -66,23 +78,57 @@ MESH_GL_OPTIONS = {
 }
 
 
-class View3DWindow(QWidget):
-    """A window showing a ``Scene`` in 3D, with buttons for the standard views.
+class PanningGLView(gl.GLViewWidget):
+    """pyqtgraph's view, where Shift-drag (as well as Ctrl-drag) pans in the screen's plane."""
+
+    interacted = pyqtSignal()  # the user moved the camera by hand
+    resized = pyqtSignal()  # the drawing area has its new size (OpenGL's own resize)
+
+    def resizeGL(self, width: int, height: int) -> None:
+        super().resizeGL(width, height)
+        self.resized.emit()
+
+    def mousePressEvent(self, event) -> None:
+        self.interacted.emit()
+        super().mousePressEvent(event)
+
+    def wheelEvent(self, event) -> None:
+        self.interacted.emit()
+        super().wheelEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if shift and event.buttons() == Qt.MouseButton.LeftButton:
+            position = event.position()
+            if not hasattr(self, "mousePos"):
+                self.mousePos = position
+            difference = position - self.mousePos
+            self.mousePos = position
+            self.pan(difference.x(), difference.y(), 0, relative="view")
+        else:
+            super().mouseMoveEvent(event)
+
+
+class View3D(QWidget):
+    """A ``Scene`` drawn in 3D, with buttons for the standard views.
 
     Parameters
     ----------
     parent : QWidget, optional
-        The main window, which owns the 3D view.
+        The widget it is docked in.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent, Qt.WindowType.Window)
-        self.setWindowTitle("RayCrafter: 3D view")
-        self.resize(900, 600)
+        super().__init__(parent)
         self.scene: Scene | None = None
+        self.lying = False  # drawn turned a quarter turn about the axis (see module docstring)
         self.scene_items: list = []
 
-        self.gl_view = gl.GLViewWidget()
+        self.fit_on_resize = False  # until the user moves the camera, a resize refits the scene
+        self.gl_view = PanningGLView()
+        self.gl_view.installEventFilter(self)
+        self.gl_view.resized.connect(self._refit_if_untouched)
+        self.gl_view.interacted.connect(self._stop_refitting)
         self.gl_view.setBackgroundColor(palette.PAPER)
         self.gl_view.opts["fov"] = FIELD_OF_VIEW_DEG
 
@@ -93,12 +139,10 @@ class View3DWindow(QWidget):
             button.clicked.connect(lambda _checked=False, name=name: self.set_view(name))
             buttons.addWidget(button)
             self.view_buttons[name] = button
-        hint = QLabel("Drag to rotate · scroll to zoom · Ctrl-drag to pan")
-        hint.setObjectName("hintLabel")
         buttons.addStretch(1)
-        buttons.addWidget(hint)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)  # aligned with the plots beside it
         layout.addLayout(buttons)
         layout.addWidget(self.gl_view, stretch=1)
 
@@ -106,13 +150,47 @@ class View3DWindow(QWidget):
         """Replace what is drawn. The first scene is fitted to the window."""
         first = self.scene is None
         self.scene = scene
-        for item in self.scene_items:
-            self.gl_view.removeItem(item)
-        self.scene_items = [item for part in scene.objects for item in gl_items(part)]
-        for item in self.scene_items:
-            self.gl_view.addItem(item)
+        if first or self.fit_on_resize:
+            self.lying = is_tall(scene)  # the opening view; kept once the user moves
+        self._draw()
         if first:
             self.set_view(DEFAULT_VIEW)
+            self.fit_on_resize = True  # the window may not have its final size yet
+        else:
+            # The first scene can be smaller or bigger than the bench that settles after it
+            # (autofocus, traced rays): until the user moves the camera, keep it all in view.
+            self._refit_if_untouched()
+
+    def _draw(self) -> None:
+        """Replace the drawn items by the scene's, upright or lying as ``lying`` says."""
+        assert self.scene is not None  # only called once there is a scene
+        for item in self.scene_items:
+            self.gl_view.removeItem(item)
+        self.scene_items = [
+            item for part in self.scene.objects for item in gl_items(part, self.lying)
+        ]
+        for item in self.scene_items:
+            self.gl_view.addItem(item)
+
+    def frame_next_scene(self) -> None:
+        """Give the next scene the opening view (a different design is coming), as if the
+        user had not moved the camera."""
+        self.fit_on_resize = True
+
+    def _refit_if_untouched(self) -> None:
+        if self.fit_on_resize and self.scene is not None:
+            self.set_view(DEFAULT_VIEW)
+
+    def _stop_refitting(self) -> None:
+        self.fit_on_resize = False
+
+    def eventFilter(self, watched, event) -> bool:
+        """Until the user has moved the camera, keep the opening view fitted to the drawing
+        area. It is the drawing area's own size that counts, and the layout sets that after
+        this widget's: at start-up the first fit is made for a stand-in size."""
+        if watched is self.gl_view and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self._refit_if_untouched()
+        return False
 
     def set_view(self, name: str) -> None:
         """Look at the scene from one of STANDARD_VIEWS, fitted to the window."""
@@ -120,19 +198,69 @@ class View3DWindow(QWidget):
         if self.scene is None:
             self.gl_view.setCameraPosition(azimuth=azimuth, elevation=elevation)
             return
-        low, high = (to_view(corner) for corner in self.scene.bounds())
+        if name != DEFAULT_VIEW:
+            self.fit_on_resize = False  # a view chosen by hand stays
+        lying = name == DEFAULT_VIEW and is_tall(self.scene)
+        if lying != self.lying:
+            self.lying = lying
+            self._draw()
+        low, high = (to_view(corner, self.lying) for corner in self.scene.bounds())
         centre = 0.5 * (low + high)
         corners = np.array(list(itertools.product(*zip(low, high)))) - centre
         aspect = self.gl_view.width() / max(self.gl_view.height(), 1)
+        if name == DEFAULT_VIEW:
+            azimuth, elevation = best_oblique_angles(corners, aspect)
         distance = fitting_distance(corners, azimuth, elevation, aspect)
         self.gl_view.setCameraPosition(
             pos=QVector3D(*centre), distance=distance, azimuth=azimuth, elevation=elevation
         )
 
 
-def to_view(points: np.ndarray) -> np.ndarray:
-    """Bench coordinates (x, y, z) as OpenGL's (z, x, y): the axis across, y up."""
-    return np.asarray(points)[..., [2, 0, 1]]
+def to_view(points: np.ndarray, lying: bool = False) -> np.ndarray:
+    """Bench coordinates (x, y, z) as OpenGL's (z, x, y): the axis across, y up.
+
+    Lying, the bench is turned a quarter turn about its axis, to OpenGL's (z, y, -x): x up.
+    """
+    points = np.asarray(points)
+    if lying:
+        return np.stack([points[..., 2], points[..., 1], -points[..., 0]], axis=-1)
+    return points[..., [2, 0, 1]]
+
+
+def is_tall(scene: Scene) -> bool:
+    """True if the scene reaches further up and down (bench y) than sideways (bench x): a
+    design folded upwards, which the opening view lays on its side."""
+    low, high = scene.bounds()
+    return bool(high[1] - low[1] > high[0] - low[0])
+
+
+def best_oblique_angles(corners: np.ndarray, aspect: float) -> tuple[float, float]:
+    """The oblique (azimuth, elevation) in degrees that shows the scene largest in the window.
+
+    The scene's longer horizontal side (the axis, or the way a folded bench runs) is kept
+    within ``LONG_SIDE_MAX_TURN_DEG`` of lying across the window: seen end-on, a long bench
+    would fit very small distances but hide its length. Within that, the angles that still
+    look three-dimensional (some elevation, and some turn away from the side view) are
+    searched for the smallest fitting distance, which depends on the window's aspect ratio.
+    The camera is always upright, on the bench's -y side. Ties go to the standard view's
+    angles.
+    """
+    standard_azimuth, standard_elevation = STANDARD_VIEWS[DEFAULT_VIEW]
+    best = (standard_azimuth, standard_elevation)
+    best_distance = fitting_distance(corners, *best, aspect)
+    extent = corners.max(axis=0) - corners.min(axis=0)
+    long_side = np.array([1.0, 0.0]) if extent[0] >= extent[1] else np.array([0.0, 1.0])
+    for azimuth in np.arange(-175.0, -4.0, 5.0):  # -90 is the side view
+        if abs(azimuth + 90.0) < OBLIQUE_MIN_TURN_DEG:
+            continue
+        right = np.array([-np.sin(np.radians(azimuth)), np.cos(np.radians(azimuth))])
+        if abs(long_side @ right) < np.cos(np.radians(LONG_SIDE_MAX_TURN_DEG)):
+            continue
+        for elevation in np.arange(OBLIQUE_MIN_ELEVATION_DEG, 61.0, 5.0):
+            distance = fitting_distance(corners, azimuth, elevation, aspect)
+            if distance < best_distance * 0.98:  # a clear gain, not noise
+                best, best_distance = (float(azimuth), float(elevation)), distance
+    return best
 
 
 def fitting_distance(
@@ -162,14 +290,15 @@ def fitting_distance(
     return float(FIT_MARGIN * np.max(needed + corners @ to_camera))
 
 
-def gl_items(part: SceneObject) -> list:
-    """The OpenGL items that draw one object of the scene: its meshes, then its lines."""
+def gl_items(part: SceneObject, lying: bool = False) -> list:
+    """The OpenGL items that draw one object of the scene: its meshes, then its lines
+    (laid on its side if ``lying``, see ``to_view``)."""
     colour = QColor(part.colour)
     red, green, blue = colour.redF(), colour.greenF(), colour.blueF()
     items: list = []
     for mesh in part.meshes:
         item = gl.GLMeshItem(
-            vertexes=to_view(mesh.vertices),
+            vertexes=to_view(mesh.vertices, lying),
             faces=mesh.faces,
             color=(red, green, blue, part.opacity),
             smooth=False,
@@ -181,7 +310,7 @@ def gl_items(part: SceneObject) -> list:
     if part.lines:
         # All of an object's polylines as one item of separate segments (pairs of points).
         segments = np.concatenate(
-            [np.repeat(to_view(line), 2, axis=0)[1:-1] for line in part.lines]
+            [np.repeat(to_view(line, lying), 2, axis=0)[1:-1] for line in part.lines]
         )
         item = gl.GLLinePlotItem(
             pos=segments,

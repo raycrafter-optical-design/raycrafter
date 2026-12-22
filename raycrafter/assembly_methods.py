@@ -266,6 +266,59 @@ class AssemblyMethods:
         )
         return result["name"]
 
+    def make_mirror_part(
+        self,
+        focal_length_mm: float,
+        diameter_mm: float,
+        face: str = "sphere",
+        conic: float = 0.0,
+        name: str | None = None,
+        overwrite: bool = False,
+    ) -> str:
+        """Design a curved mirror and save it as a user part; return the part's name, for
+        ``insert_user_part``.
+
+        The design is ``raycrafter.core.mirror_design``'s: R = 2 f, and the conic of the face.
+
+        Parameters
+        ----------
+        focal_length_mm : float
+            Positive for a concave mirror, negative for a convex one.
+        diameter_mm : float
+            Of the round face.
+        face : str
+            "sphere", "parabola" or "conic" (give ``conic``). Off-axis parabolas are catalogue
+            parts: place one with ``add_mirror(part_number=...)``.
+        conic : float
+            The conic constant of a "conic" face.
+        name : str, optional
+            The part's name; by default one made from the design.
+        overwrite : bool
+            Replace a part of that name.
+
+        Raises
+        ------
+        ValueError
+            If no such mirror can be made, or the name is taken and ``overwrite`` is False.
+
+        Example
+        -------
+        >>> from raycrafter import Bench
+        >>> bench = Bench(empty=True)
+        >>> bench.make_mirror_part(100.0, 25.4, face="parabola")  # doctest: +SKIP
+        'Concave paraboloid f=100 Ø25.4'
+        """
+        result = self._call(
+            "make_mirror_part",
+            focal_length_mm=float(focal_length_mm),
+            diameter_mm=float(diameter_mm),
+            face=face,
+            conic=float(conic),
+            name=name,
+            overwrite=bool(overwrite),
+        )
+        return result["name"]
+
     def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 
@@ -285,3 +338,30 @@ class AssemblyMethods:
         result = self._call("insert_user_part", name=name, front_z_mm=float(front_z_mm))
         lenses = self.elements
         return [lenses[index] for index in result["new_element_indices"]]
+
+    def insert_from_file(
+        self, file_path: str | Path, front_z_mm: float
+    ) -> tuple[list[ElementInfo], list[str]]:
+        """Add the lenses of a Zemax ``.zmx`` or Optiland ``.json`` file to the design.
+
+        Its lenses, apertures and mirrors go in with their spacings, as one assembly named
+        after the file, with the front as near ``front_z_mm`` as fits. The file's fields,
+        source plane and image plane are left behind.
+
+        Returns
+        -------
+        tuple of (list of ElementInfo, list of str)
+            Snapshots of the new elements, and notes on anything that was simplified.
+
+        Raises
+        ------
+        ValueError
+            If the file cannot be read or inserted, or it fits nowhere.
+        """
+        result = self._call(
+            "insert_from_file",
+            file_path=str(Path(file_path).expanduser().resolve()),
+            front_z_mm=float(front_z_mm),
+        )
+        elements = self.elements
+        return [elements[index] for index in result["new_element_indices"]], result["notes"]

@@ -16,8 +16,10 @@ import math
 import secrets
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
+from typing import NamedTuple
 
 import raycrafter
+from raycrafter.core import mirror_outline
 from raycrafter.core.objective import OBJECTIVE_PROVENANCE, AplanaticObjective
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
@@ -405,6 +407,41 @@ class MirrorShape(StrEnum):
     ROUND = "round"
     RECTANGLE = "rectangle"
     ELLIPSE = "ellipse"  # made for 45 degrees: seen along the beam there, it is round
+    # An ellipse with its own width (across the tilt) and length (along it) (#451).
+    ELLIPSE_FREE = "ellipse_free"
+    # A convex polygon, ``PlacedMirror.outline_mm``: a scanner's plate (#451). Only parts make one.
+    POLYGON = "polygon"
+
+
+@dataclass(frozen=True)
+class ScannerPart:
+    """Which mirror of which catalogue scanner a scanning mirror is (#451).
+
+    Attributes
+    ----------
+    maker, part_number : str
+        The part, as ``lenscatalog.scanners.find_scanner`` finds it.
+    mirror_index : int
+        0 for the part's only or first mirror (in beam order), 1 for the second of a pair.
+    """
+
+    maker: str
+    part_number: str
+    mirror_index: int = 0
+
+
+@dataclass(frozen=True)
+class OapPart:
+    """Which catalogue off-axis parabola a mirror is (#481).
+
+    Attributes
+    ----------
+    vendor, part_number : str
+        The part, as ``vendors.load_catalog().find(part_number, vendor)`` finds it.
+    """
+
+    vendor: str
+    part_number: str
 
 
 @dataclass(frozen=True)
@@ -424,11 +461,15 @@ class MirrorScan:
         How many angles the scan has, from -``max_angle_deg`` to +``max_angle_deg``.
     pivot_depth_mm : float
         How far behind the face the mirror turns (mm); 0 puts the pivot on the face.
+    part : ScannerPart or None
+        The catalogue part this mirror is, or None for a plain scanning mirror (made with the
+        Mirror tool). A mirror of a part is bound by the part's limits (``scanner_parts``).
     """
 
     max_angle_deg: float = 5.0
     angle_count: int = 3
     pivot_depth_mm: float = 0.0
+    part: ScannerPart | None = None
 
 
 class ScanPattern(StrEnum):
@@ -491,8 +532,13 @@ class PlacedMirror:
         Of a round face; of an elliptical one, the minor diameter, across the tilt. Along the
         tilt an ellipse is the square root of 2 times as long.
     width_mm, length_mm : float
-        Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
-        kept, so that changing back restores them.
+        Of a rectangular or free elliptical face: across the tilt and along it. The sizes of
+        the other shapes are kept, so that changing back restores them.
+    outline_mm : tuple of (u, v) or None
+        The corners of a polygon face (``MirrorShape.POLYGON``; None for any other shape): mm in
+        the face's own axes, u across the tilt and v along it, the origin where the path's axis
+        meets the face at rest (``mirror_outline`` has the details). Convex, and need not be
+        centred on the origin.
     radius_mm : float or None
         The radius of curvature at the vertex (mm; sign as above); None for a flat mirror.
     conic : float
@@ -521,6 +567,9 @@ class PlacedMirror:
         For an off-axis parabola: True if its parent focus is on the side the light comes
         from, so it collimates light from there (the second mirror of a pair); False (the
         default) if it focuses a collimated beam. Always False for other mirrors.
+    oap_part : OapPart or None
+        The catalogue off-axis parabola this mirror is (#481), or None for a mirror made by
+        hand. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses).
     """
 
     z: float
@@ -541,8 +590,10 @@ class PlacedMirror:
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
     scan: MirrorScan | None = None
+    outline_mm: tuple[tuple[float, float], ...] | None = None
     off_axis_deg: float = 0.0
     collimates: bool = False
+    oap_part: OapPart | None = None
 
     @property
     def name(self) -> str:
@@ -555,7 +606,10 @@ class PlacedMirror:
         """What the mirror is called when the user has not named it: "Fold mirror" ("Scanning
         mirror" if it scans, "Flat mirror" at normal incidence), or for a
         curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"; an off-axis
-        parabola its angle and reflected focal length, e.g. "Off-axis parabola 90° RFL 50.8 mm"."""
+        parabola its angle and reflected focal length, e.g. "Off-axis parabola 90° RFL 50.8 mm",
+        or, if it is a catalogue part, its vendor and number, e.g. "Thorlabs MPD129-P01"."""
+        if self.oap_part is not None:
+            return f"{self.oap_part.vendor} {self.oap_part.part_number}"
         if self.radius_mm is None:
             if self.scan is not None:
                 return "Scanning mirror"
@@ -621,13 +675,20 @@ class PlacedMirror:
 
     @property
     def half_width_mm(self) -> float:
-        """Half the face's size across the tilt."""
-        return 0.5 * (self.width_mm if self.shape == MirrorShape.RECTANGLE else self.diameter_mm)
+        """Half the face's size across the tilt. Of a polygon, how far it reaches from the
+        axis point that way (``mirror_outline.half_extents_mm``)."""
+        if self.shape == MirrorShape.POLYGON:
+            return mirror_outline.half_extents_mm(self.outline_mm or ())[0]
+        rectangular = self.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE)
+        return 0.5 * (self.width_mm if rectangular else self.diameter_mm)
 
     @property
     def half_length_mm(self) -> float:
-        """Half the face's size along the tilt."""
-        if self.shape == MirrorShape.RECTANGLE:
+        """Half the face's size along the tilt. Of a polygon, how far it reaches from the axis
+        point that way."""
+        if self.shape == MirrorShape.POLYGON:
+            return mirror_outline.half_extents_mm(self.outline_mm or ())[1]
+        if self.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE):
             return 0.5 * self.length_mm
         stretch = math.sqrt(2.0) if self.shape == MirrorShape.ELLIPSE else 1.0
         return 0.5 * self.diameter_mm * stretch
@@ -762,8 +823,97 @@ class PlacedObstruction:
         return self.z
 
 
+@dataclass
+class PlacedCubeSection:
+    """Part of a cage cube on the light's path (#450): its openings over a length of the path.
+
+    A cage cube is a live instrument (``raycrafter.core.cage_cubes``): a front section, then
+    the optic it holds (a fold mirror or a tilted dichroic, or none), then a back section.
+    A section bends no light; it only blocks what meets the cube's metal, at each opening the
+    light passes along its length, as the cube's packaged part says (``raycrafter.optomech``).
+
+    The section is the stretch from ``from_mm`` to ``to_mm`` of one of the part's channels,
+    measured from the face the light enters (unfolded past a turn). ``z`` is where that
+    stretch starts on the bench.
+
+    Attributes
+    ----------
+    z : float
+        Where the section starts (mm).
+    part_number : str
+        The cube's part, e.g. "DFM1/M" (``raycrafter.optomech.load_part``).
+    entry_face : str
+        The cube's face the light enters, in the part's own axes, e.g. "-x".
+    roll : int
+        How far the cube is turned about the light's axis, in quarter turns (0 to 3); see
+        ``cage_cubes.bench_rotation``.
+    holder : str
+        What the channel holds: ``raycrafter.optomech.EMPTY`` or ``OPTIC``.
+    turned : bool
+        True if the channel is turned by the cube's optic.
+    from_mm, to_mm : float
+        The stretch of the channel the section covers (mm from the entry face).
+    label, assembly_id, locked_to_next, element_id, medium_after
+        As for ``PlacedLens``.
+    is_stop, is_back_aperture : bool
+        Always False: a section is neither. Here so that every element has them.
+    """
+
+    z: float
+    part_number: str
+    entry_face: str
+    roll: int
+    holder: str
+    turned: bool
+    from_mm: float
+    to_mm: float
+    label: str = ""
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+    is_stop: bool = False
+    is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
+
+    @property
+    def name(self) -> str:
+        """What the section is called on the bench: the user's name for it, else
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """Its cube's part number, e.g. "DFM1/M"."""
+        return self.part_number
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: one at its front, one for each
+        opening plane, and one at its back where a medium other than air begins
+        (``optic_builder``)."""
+        from raycrafter.core import cage_cubes  # it reads the packaged part
+
+        return 1 + len(cage_cubes.section_planes(self)) + self.has_exit_surface
+
+    @property
+    def has_exit_surface(self) -> bool:
+        """True if a medium other than air follows it: inside the cube is air, so that medium
+        begins at its back face, which is then a surface of its own."""
+        return self.medium_after != "air"
+
+    @property
+    def thickness(self) -> float:
+        """The length of the stretch it covers (mm)."""
+        return self.to_mm - self.from_mm
+
+    @property
+    def back_z(self) -> float:
+        """Where the section ends (mm)."""
+        return self.z + self.thickness
+
+
 # Anything that stands on the axis between the source plane and the image plane.
-AnyElement = PlacedLens | PlacedAperture | PlacedMirror | PlacedObstruction
+AnyElement = PlacedLens | PlacedAperture | PlacedMirror | PlacedObstruction | PlacedCubeSection
 
 
 def is_fold_mirror(element: AnyElement) -> bool:
@@ -773,9 +923,10 @@ def is_fold_mirror(element: AnyElement) -> bool:
 
 
 def bends_nothing(element: AnyElement) -> bool:
-    """True for a flat fold mirror or an obstruction: elements that do nothing to the light
-    but block some of it, so that what lies behind them is seen from the lens in front."""
-    return is_fold_mirror(element) or isinstance(element, PlacedObstruction)
+    """True for a flat fold mirror, an obstruction or a cage cube's section: elements that do
+    nothing to the light but block some of it, so that what lies behind them is seen from the
+    lens in front."""
+    return is_fold_mirror(element) or isinstance(element, (PlacedObstruction, PlacedCubeSection))
 
 
 def is_focusing(element: AnyElement) -> bool:
@@ -837,7 +988,7 @@ class VignettingFactors:
     sets them to the light that gets through, as a shortcut for tracing it; RayCrafter finds
     that light itself (``raycrafter.core.pupil_fit``), so it only keeps them for a design
     that came with them (a ZMX file) and so reproduces the pupil the file's own numbers are
-    for. The default does nothing. See ``ray_launch.vignetted_pupil``.
+    for. The default does nothing. See ``field_launch.vignetted_pupil``.
 
     Attributes
     ----------
@@ -907,8 +1058,8 @@ class BeamField(_FieldWavelength):
         the beam, so in the source plane the rays fill an ellipse about the beam's centre,
         ``diameter_mm`` wide across the tilt's projection on the plane and
         ``diameter_mm`` / cos(angle to the axis) along it. It has no
-        effect while the fields fill the stop (``OpticalState.fields_fill_stop``), or while
-        the scan mirror is on: the stop or the mirror then sets the beam.
+        effect while the fields fill the stop (``OpticalState.fields_fill_stop``): the stop then
+        sets the beam.
     vignetting : VignettingFactors
         Which part of the pupil the beam's rays fill (#222): Zemax's vignetting factors, kept
         for a design imported from a ZMX file; the default is the whole pupil. Not editable
@@ -951,6 +1102,16 @@ class BeamField(_FieldWavelength):
         )
 
 
+class SetAsideSource(NamedTuple):
+    """The source plane before and after switching to object points moved it."""
+
+    z: float
+    locked: bool
+    gap_mm: float  # to the first lens, before the move
+    moved_z: float
+    moved_locked: bool
+
+
 @dataclass
 class ObjectPoint(_FieldWavelength):
     """One point of a finite object, at the source plane, lighting the lenses (a "field").
@@ -960,7 +1121,7 @@ class ObjectPoint(_FieldWavelength):
     of rays whose on-axis marginal ray has half-angle asin(``numerical_aperture`` / n), n being
     the index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The rays
     are launched as Zemax does: each goes to a point of the entrance pupil, the plane of the
-    first lens's front, which they fill evenly in height (``ray_launch.launch_from_point``). The
+    first lens's front, which they fill evenly in height (``field_launch.launch_from_point``). The
     chief ray is aimed at the centre of the first lens. A design has either beams or object points, never
     both (``OpticalState.has_finite_object``).
 
@@ -1006,8 +1167,6 @@ class LightBeforeGuide:
         Which of them was selected.
     beam_profile : BeamProfile
         Their profile (a guide starts Gaussian).
-    scan_mirror_enabled : bool
-        Whether the scan mirror made them (a guide switches it off).
     source_z : float
         Where the source plane was (z, mm): a guide may move it forward, as object points do.
     source_gap_locked : bool
@@ -1019,7 +1178,6 @@ class LightBeforeGuide:
     fields: tuple[AnyField, ...]
     selected_field_index: int
     beam_profile: BeamProfile
-    scan_mirror_enabled: bool
     source_z: float
     source_gap_locked: bool
     fields_fill_stop: bool = False
@@ -1234,44 +1392,6 @@ class Instrument:
 
 
 @dataclass
-class ScanMirror:
-    """The scan mirror on the source plane, over- or underfilled by the laser (see ``scan_mirror``).
-
-    While it is enabled the fields are the beams of its scan.
-
-    Attributes
-    ----------
-    enabled : bool
-        Whether there is one. Without it each beam is as its field describes it, and keeps
-        its footprint on the source plane at every angle.
-    minor_diameter_mm : float
-        Width of the elliptical face across its short axis. Along its tilt it is the square
-        root of 2 times as long, so that at rest a beam off it is round.
-    thickness_mm : float
-        The mirror turns about an axis half of this behind its face; 0 puts it on the face.
-    max_scan_angle_deg : float
-        The scan's beams reach this angle to each side of the axis: the optical angle, twice
-        the mirror's turn.
-    angle_count : int
-        How many angles the scan has.
-    underfilled : bool
-        False: the laser overfills the face, whose outline sets each beam. True: the laser is
-        narrower than the face (``laser_diameter_mm`` across, round across itself at every
-        angle) and the face clips it only where it is too small.
-    laser_diameter_mm : float
-        The underfilled laser beam's diameter, across the beam. Unused while overfilled.
-    """
-
-    enabled: bool = False
-    minor_diameter_mm: float = 10.0
-    thickness_mm: float = 0.0
-    max_scan_angle_deg: float = 5.0
-    angle_count: int = 3
-    underfilled: bool = False
-    laser_diameter_mm: float = 4.0
-
-
-@dataclass
 class OpticalState:
     """Everything the user can change: the lenses, the beams and the image plane.
 
@@ -1298,7 +1418,7 @@ class OpticalState:
         moves with the last lens, and cannot be moved on its own (e.g. by autofocus).
     source_z : float
         z of the source plane, where every field is defined (see ``BeamField``), in mm. It
-        could be a light source, a scan mirror or a stop. It is never behind the first lens
+        could be a light source or a stop. It is never behind the first lens
         or in front of the start of the axis. With beams, apertures may stand in front of
         it; with object points, nothing may, as it is the object plane.
     source_gap_locked : bool
@@ -1329,9 +1449,6 @@ class OpticalState:
         While the fields fill the stop, their rays fill this fraction (0.05 to 1) of the stop's
         radius: 1 fills it, less underfills it, as Zemax does with a smaller pupil. Unused
         otherwise (``raycrafter.core.stop.set_stop_fill_fraction``).
-    scan_mirror : ScanMirror
-        The scan mirror on the source plane. While it is enabled it makes the fields, which
-        are then beams that do not fill the stop.
     beam_profile : BeamProfile
         Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
     gaussian_fill_factor : float
@@ -1377,6 +1494,10 @@ class OpticalState:
     scan_pattern : ScanPattern
         Which combinations of the angles of two or more scanning mirrors are fields (#375,
         ``scanners``); unused with fewer.
+    fast_scanner_id : str or None
+        The ``element_id`` of the scanning mirror the user chose as the design's fast axis (the
+        one sweeps and plots against scan angle turn); None, or the id of a mirror that is gone
+        or no longer scans, leaves it to ``scanners.fast_number``'s rules.
     instruments : dict of int to Instrument
         The live instruments (#377), by the id of the assembly of the elements each made
         (``raycrafter.core.instruments``). An assembly that is not here is a plain one.
@@ -1399,13 +1520,19 @@ class OpticalState:
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
     imported_from: ImportedSource | None = None
+    # The fields as they were before the last switch between beams and object points, so that
+    # switching back restores what the other kind cannot hold (``fields.set_finite_object``).
+    # Not saved in files.
+    set_aside_fields: tuple[AnyField, ...] = field(default=(), compare=False)
+    # Where the source plane was before switching to object points moved it, and where it was
+    # moved to (``fields.set_finite_object``). Not saved either.
+    set_aside_source: SetAsideSource | None = field(default=None, compare=False)
     rays_per_field: int = DEFAULT_RAYS_PER_FIELD
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     colour_rule_automatic: bool = True
     detector: Detector | None = None
     fields_fill_stop: bool = False
     stop_fill_fraction: float = 1.0
-    scan_mirror: ScanMirror = field(default_factory=ScanMirror)
     beam_profile: BeamProfile = BeamProfile.UNIFORM
     gaussian_fill_factor: float = 1.0
     source_medium: str = "air"
@@ -1417,7 +1544,8 @@ class OpticalState:
     source_medium_before_phantom: str | None = None
     source_gap_tissue: str | None = None
     light_guide: LightGuide | None = None
-    scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE
+    scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS  # the cheapest (Rob, 261220)
+    fast_scanner_id: str | None = None
     instruments: dict[int, Instrument] = field(default_factory=dict)
 
     @property
@@ -1524,8 +1652,8 @@ class OpticalState:
 
         Surfaces are numbered as in the optical system: the object is surface 0 and the others
         follow from 1, left to right. An open aperture has none, so its last number is one
-        less than its first. An exported ZMX file numbers them one higher if its stop is at
-        the source plane (see ``zmx_export``).
+        less than its first. An exported ZMX file may number them higher (a surface for the
+        stop at the source plane or a virtual stop, fold mirrors' breaks; see ``zmx_export``).
         """
         first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
         return first, first + self.elements[element_index].surface_count - 1
@@ -1562,8 +1690,7 @@ class OpticalState:
                 emitter=None,
                 source_medium_before_phantom=None,
                 source_gap_tissue=None,
-                # The size of a mirror that is switched off changes nothing.
-                scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
+                fast_scanner_id=None,  # which scan a sweep turns changes no optics
                 # Nor does the fill factor of beams that are uniform.
                 gaussian_fill_factor=state.gaussian_fill_factor
                 if state.beam_profile == BeamProfile.GAUSSIAN
@@ -1629,21 +1756,33 @@ def state_to_dict(state: OpticalState) -> dict:
 
     A flat surface has an infinite radius. Python's ``json`` module writes and reads that as
     ``Infinity``, which is enough for RayCrafter talking to itself (``state_from_dict``).
+    ``set_aside_fields`` and ``set_aside_source`` are left out: they belong to the session,
+    not the design.
     """
-    return asdict(state)
+    data = asdict(replace(state, set_aside_fields=(), set_aside_source=None))
+    del data["set_aside_fields"], data["set_aside_source"]
+    return data
 
 
 def _element_from_dict(data: dict) -> AnyElement:
     """One element of ``state_to_dict`` output, whose kind its keys tell."""
     if "incidence_deg" in data:
         scan = data.get("scan")
+        outline = data.get("outline_mm")
+        if scan is not None and scan.get("part") is not None:
+            scan = {**scan, "part": ScannerPart(**scan["part"])}
+        oap_part = data.get("oap_part")
         return PlacedMirror(
             **{
                 **data,
+                "oap_part": None if oap_part is None else OapPart(**oap_part),
                 "shape": MirrorShape(data["shape"]),
                 "scan": None if scan is None else MirrorScan(**scan),
+                "outline_mm": None if outline is None else tuple(tuple(pair) for pair in outline),
             }
         )
+    if "entry_face" in data:
+        return PlacedCubeSection(**data)
     if "vane_count" in data:
         return PlacedObstruction(**{**data, "shape": ObstructionShape(data["shape"])})
     if "diameter_mm" in data:
@@ -1734,7 +1873,6 @@ def state_from_dict(data: dict) -> OpticalState:
             "tissue_phantom": phantom,
             "emitter": None if emitter_data is None else Emitter(**emitter_data),
             "detector": detector,
-            "scan_mirror": ScanMirror(**data["scan_mirror"]),
             "beam_profile": BeamProfile(data["beam_profile"]),
             "elements": elements,
             "fields": fields,
@@ -1742,7 +1880,7 @@ def state_from_dict(data: dict) -> OpticalState:
             "imported_from": imported_from,
             "colour_rule": ColourRule(data["colour_rule"]),
             "tolerances": tolerance_set_from_dict(data["tolerances"]),
-            "scan_pattern": ScanPattern(data.get("scan_pattern", ScanPattern.LINES_AND_OUTLINE)),
+            "scan_pattern": ScanPattern(data.get("scan_pattern", ScanPattern.LINES_AND_CORNERS)),
             # JSON turns the assembly ids into text, as for the names.
             "instruments": {
                 int(key): Instrument(**recipe)

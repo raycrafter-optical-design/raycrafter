@@ -83,7 +83,7 @@ from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import gaps
+from raycrafter.core import cage_cubes, gaps
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.materials import material_label
@@ -95,6 +95,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedMirror,
     PlacedObstruction,
     plain_reference,
@@ -122,6 +123,7 @@ from raycrafter.plane_methods import PlaneMethods
 from raycrafter.plate_tilt_methods import PlateTiltMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
+from raycrafter.scanner_methods import ScannerMethods
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
 from raycrafter.tolerance_methods import ToleranceMethods
@@ -140,7 +142,9 @@ class ElementInfo:
 
     An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
     "aperture"), a flat fold mirror (``kind`` "fold_mirror"), a curved mirror (``kind``
-    "curved_mirror", #373) or an obstruction with spider vanes (``kind`` "obstruction", #374).
+    "curved_mirror", #373), an obstruction with spider vanes (``kind`` "obstruction", #374)
+    or a section of a cage cube (``kind`` "cube_section", #450: the openings either side of
+    its optic; the cube is a live instrument, ``Bench.instruments``).
     The properties only a lens has are None (or False) for the others, and the mirror's own
     properties (``incidence_deg`` to ``length_mm``, ``radius_mm`` and
     ``conic``) are None for the others. Every z is a distance along the light path, which a
@@ -154,11 +158,12 @@ class ElementInfo:
     id : str
         Names this element wherever it is moved to (see ``Bench.element``).
     kind : str
-        "lens", "aperture", "fold_mirror", "curved_mirror" or "obstruction".
+        "lens", "aperture", "fold_mirror", "curved_mirror", "obstruction" or "cube_section".
     part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
-        part is called e.g. ``"Imported lens 1"``. None for an aperture or a mirror.
+        part is called e.g. ``"Imported lens 1"``. None for an aperture or a mirror, except a
+        catalogue off-axis parabola (#481), whose ``vendor`` and ``part_number`` name it.
     front_z_mm, back_z_mm : float
         z of the front and back vertices (the same for an aperture or a mirror: for a mirror, where
         the axis meets its face).
@@ -192,8 +197,9 @@ class ElementInfo:
         ``"Mounted"`` or ``"Unmounted"``; None if unknown, as for most catalogue lenses.
     surface_range : tuple of (int, int) or None
         Numbers of the element's first and last surface, the object being surface 0; None for
-        an open aperture, which has none. An exported ZMX file numbers them one higher if its
-        stop is at the source plane (see ``core.zmx_export``).
+        an open aperture, which has none. An exported ZMX file may number them higher (a
+        surface for the stop at the source plane or a virtual stop, fold mirrors' breaks; see
+        ``core.zmx_export``).
     is_stop : bool
         True if the element is the aperture stop (see ``Bench.set_stop``).
     is_back_aperture : bool
@@ -203,7 +209,7 @@ class ElementInfo:
         turns by 180 minus twice this).
     turn_deg : float or None
         Of a mirror: the direction the light turns towards, seen along the light in front of
-        the mirror: 0 is +x, 90 is up (+y), 180 is -x, 270 is down.
+        the mirror: 0 is +x, 90 is +y, 180 is -x, 270 is -y.
     shape : str or None
         Of a mirror or an obstruction: "round", "ellipse" or "rectangle".
     diameter_mm, width_mm, length_mm : float or None
@@ -369,7 +375,7 @@ class FieldInfo:
     round_across_beam : bool or None
         A beam: True if its diameter is measured across the beam (a laser beam), so a tilted
         beam fills an ellipse ``diameter_mm`` / cos(angle to the axis) long at the source plane; False if it is round
-        in the source plane. No effect while the fields fill the stop or the scan mirror is on.
+        in the source plane. No effect while the fields fill the stop.
     height_x_mm, height_y_mm : float or None
         Where an object point is on the source plane.
     numerical_aperture : float or None
@@ -420,6 +426,7 @@ class Bench(
     CollimationMethods,
     DetectorMethods,
     FoldMirrorMethods,
+    ScannerMethods,
     ObstructionMethods,
     GapMethods,
     GlassMethods,
@@ -601,15 +608,20 @@ class Bench(
             Smallest acceptable clear diameter.
         category : str, optional
             One of ``"Spherical lenses"``, ``"Achromats"``, ``"Air-spaced doublets"``,
-            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``, or for
-            complete designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
-            ``"Camera lenses"``.
+            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``,
+            ``"Cylindrical lenses"`` (power in y only, until turned with
+            ``set_lens_rotation``; a rectangular one has ``rectangle_mm``), or for complete
+            designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
+            ``"Camera lenses"``, or ``"Off-axis parabolas"`` (mirrors, #481: ``focal_length``
+            is the reflected focal length and ``entry.is_mirror`` is true; place one with
+            ``add_mirror(part_number=...)``, not ``add_lens``).
 
         Returns
         -------
         list of CatalogEntry
             Each has ``part_number``, ``focal_length``, ``clear_diameter_mm``, ``category``,
-            ``family`` and ``coating``.
+            ``family`` and ``coating``; an off-axis parabola also ``off_axis`` (its parent
+            focal length, angle and sources).
 
         Example
         -------
@@ -833,6 +845,7 @@ class Bench(
     def delete_element(self, element: int | str) -> None:
         """Take a lens, aperture or fold mirror off the bench. A lens's assembly, if any, is
         dissolved; removing an aperture or mirror leaves the lenses around it locked and assembled as they were.
+        Any element of a cage cube removes the whole cube.
         Raises ValueError if that would leave a black box beside an immersion medium.
 
         Example
@@ -1050,6 +1063,18 @@ class Bench(
                 mount_type=None,
                 **common,
             )
+        if isinstance(element, PlacedCubeSection):
+            return ElementInfo(
+                kind="cube_section",
+                part_number=element.part_number,
+                clear_diameter_mm=float(cage_cubes.section_clear_diameter_mm(element)),
+                focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                **common,
+            )
         if isinstance(element, PlacedObstruction):
             return ElementInfo(
                 kind="obstruction",
@@ -1074,12 +1099,12 @@ class Bench(
         if isinstance(element, PlacedMirror):
             return ElementInfo(
                 kind="curved_mirror" if element.is_curved else "fold_mirror",
-                part_number=None,
+                part_number=None if element.oap_part is None else element.oap_part.part_number,
                 clear_diameter_mm=None,
                 focal_length_mm=element.focal_length_mm if element.is_curved else None,
                 flipped=False,
                 is_paraxial=False,
-                vendor=None,
+                vendor=None if element.oap_part is None else element.oap_part.vendor,
                 mount_type=None,
                 incidence_deg=float(element.incidence_deg),
                 turn_deg=float(element.turn_deg),

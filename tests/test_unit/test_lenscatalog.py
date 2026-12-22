@@ -22,7 +22,14 @@ from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.lens_support import unsupported_feature
 from raycrafter.gui.lens_browser import provenance_line
-from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors, whitebox
+from raycrafter.lenscatalog import (
+    edmund_optics,
+    off_axis_parabolas,
+    other,
+    thorlabs,
+    vendors,
+    whitebox,
+)
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     CATEGORY_ORDER,
@@ -54,12 +61,12 @@ def edmund():
 
 
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
-    assert len(lenses) == 3166
+    assert len(lenses) == 3879  # 713 of them cylindrical (#365)
     assert not any(part.endswith("-Z") for part in lenses)
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):
-    assert len(edmund) == 5719
+    assert len(edmund) == 6269  # 550 of them cylindrical (#365; 5 left out, #475 review)
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
@@ -264,7 +271,7 @@ def test_a_design_is_listed_whatever_the_wavelengths_of_the_beams():
         ({"category": "Ball, rod and drum lenses", "description": "Ball Lens"}, None),
         ({"category": "Eyepieces and relay lenses", "description": "EYEPIECE RKE 8MM"}, None),
         ({"category": "Eyepieces and relay lenses", "description": "f/4 30mm Relay Lens"}, "relay"),
-        ({"category": "Cylindrical lenses", "description": ""}, "category not listed"),
+        ({"category": "Cylindrical lenses", "description": ""}, None),  # since #365
         ({"category": "Other", "description": ""}, "category not listed"),
     ],
 )
@@ -419,7 +426,9 @@ def test_a_zemax_file_of_an_edmund_lens_is_recognised(tmp_path):
 def test_the_combined_catalogue_holds_every_vendors_lenses():
     catalog = vendors.load_catalog()
 
-    assert len(catalog) == sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
+    lens_count = sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
+    # The off-axis parabolas (#481) are listed after the vendors' lenses.
+    assert len(catalog) == lens_count + len(off_axis_parabolas.load_off_axis_parabolas())
     assert catalog.find("LA1509", "thorlabs").vendor == "Thorlabs"  # case does not matter
 
 
