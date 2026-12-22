@@ -1,5 +1,6 @@
 """The report's cards for the aberrations in depth (#229): the wavefront map and OPD fan, the
-encircled energy, the angle of incidence against image height, and the Seidel coefficients.
+encircled energy, the angle of incidence against image height, the Seidel coefficients, and the
+Zernike terms (#504).
 
 They are in the report only for now (not in the window), so they are computed from the bench
 state here rather than through ``OpticalModel``.
@@ -19,6 +20,7 @@ from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, comput
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
+from raycrafter.core.zernike import compute_zernike
 from raycrafter.report import aberration_figures, chart_specs, figures
 
 
@@ -33,6 +35,31 @@ def wavefront_detail_cards(state: OpticalState) -> list[dict]:
         _incident_angle_card(state),
     ]
     return [card for card in cards if card is not None]
+
+
+def zernike_card(state: OpticalState) -> dict | None:
+    """The triangle of the 21 Zernike shapes with this design's terms, and the terms as bars,
+    across the page; None if they cannot be worked out (a pupil that is not a whole disc)."""
+    result = compute_zernike(state)
+    if result.unavailable_reason:
+        return None
+    against = " &middot; against a plane wave" if result.collimated else ""
+    subtitle = (
+        f"{field_name(result.field_index)}, {result.wavelength_nm:g} nm &middot; Noll order, "
+        f"RMS-normalised (Zemax Standard) &middot; RMS {result.rms_waves:.3g} waves, "
+        f"{result.residual_rms_waves:.2g} beyond term 21{against}"
+    )
+    svg = figures.figure_to_inline_svg
+    body = svg(aberration_figures.draw_zernike_triangle(result)) + svg(
+        aberration_figures.draw_zernike_bars(result)
+    )
+    return dict(
+        key="zernike",
+        title="Zernike terms",
+        subtitle_html=_with_orientation(state, subtitle),
+        body=body,
+        width_class="span-6",
+    )
 
 
 def seidel_card(state: OpticalState) -> dict | None:

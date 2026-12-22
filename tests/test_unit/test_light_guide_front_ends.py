@@ -26,6 +26,7 @@ from raycrafter.core import (
     vignetting,
     wavefront_map,
     wavefront_results,
+    zernike,
 )
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
 from raycrafter.core.model import OpticalModel
@@ -43,6 +44,7 @@ ONE_FIELD_TOOLS = [
     "get_teaching_overlays",
     "get_psf",
     "get_seidel",
+    "get_zernike",
     "get_wavefront_vs_field",
     "get_polychromatic_spot",
     "get_polychromatic_mtf",
@@ -65,6 +67,7 @@ ONE_FIELD_COMPUTES = [
     wavefront_map.compute_wavefront_map,
     wavefront_map.compute_opd_fan,
     seidel.compute_seidel,
+    zernike.compute_zernike,
     focal_rays.compute_focal_rays,
     dispersion.compute_dispersion,
     dispersion.compute_dispersion_spectrum,
@@ -95,7 +98,16 @@ def test_the_report_leaves_out_one_field_cards_and_says_why(guide_model):
     page = build_report_html(guide_model)
     keys = card_keys(page)
     assert {"rays", "spot", "footprint"} <= keys
-    for gone in ("mtf", "ray_fan", "field", "psf", "through_focus", "wavefront_map", "seidel"):
+    for gone in (
+        "mtf",
+        "ray_fan",
+        "field",
+        "psf",
+        "through_focus",
+        "wavefront_map",
+        "seidel",
+        "zernike",
+    ):
         assert gone not in keys
     assert "not one field" in page  # the note at the top
     assert "Image of the core: RMS radius" in page  # the spot card's subtitle

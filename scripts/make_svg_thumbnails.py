@@ -158,11 +158,38 @@ def vignetting_figure() -> Figure:
 
 
 # The kinds drawn from a design of their own.
+def zernike_triangle_figure() -> Figure:
+    """The first ten Zernike shapes (radial orders 0 to 3) in their triangle, on one set of
+    axes: the report's figure has an axes for each shape, which ``strip`` would cut to one."""
+    from raycrafter.core.zernike import zernike_terms, zernike_values
+
+    figure = Figure(figsize=(1.0, 1.0))
+    axes = figure.add_axes([0.0, 0.0, 1.0, 1.0])
+    line = np.linspace(-1.0, 1.0, 41)
+    x, y = np.meshgrid(line, line)
+    for term in zernike_terms(10):
+        shape = np.ma.masked_where(x**2 + y**2 > 1.0, zernike_values(term, x, y))
+        centre_x, centre_y = term.azimuthal_order * 1.1, -term.radial_order * 2.2
+        largest = float(np.abs(shape).max()) or 1.0
+        axes.imshow(
+            shape,
+            extent=(centre_x - 1, centre_x + 1, centre_y - 1, centre_y + 1),
+            cmap="RdBu_r",
+            vmin=-largest,
+            vmax=largest,
+            origin="lower",
+        )
+    axes.set_xlim(-4.6, 4.6)
+    axes.set_ylim(-8.0, 1.2)
+    return figure
+
+
 OWN_DESIGN: dict[str, Callable[[], Figure]] = {
     BENCH_KIND: bench_figure,
     "psf": psf_figure,
     "colour_spot": colour_spot_figure,
     "vignetting": vignetting_figure,
+    "zernike_triangle": zernike_triangle_figure,
 }
 
 
@@ -177,7 +204,7 @@ def strip(figure: Figure, kind: str) -> Figure:
     legend = axes.get_legend()
     if legend is not None:
         legend.remove()
-    if kind == BENCH_KIND:
+    if kind in (BENCH_KIND, "zernike_triangle"):
         axes.set_axis_off()
         figure.set_facecolor(palette.PAPER)
         return figure

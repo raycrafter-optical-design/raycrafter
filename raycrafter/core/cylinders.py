@@ -48,12 +48,14 @@ TURN_TOLERANCE_DEG = 1e-9
 # The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume symmetry about the axis
 # or one paraxial section, so are refused for a design with a cylindrical lens (#401, #452: the
 # image simulation traces one radius of the picture and turns it; Seidel sums have no meaning
-# without that symmetry); the star test, a telescope's, is left out too (its spots follow the
-# rays' own directions), and the eyepiece view, whose pupil is found with the teaching
-# overlays' entrance pupil.
+# without that symmetry; Zernike terms, #504, are fitted about a round reference); the star
+# test, a telescope's, is left out too (its spots follow the rays' own directions), and the
+# eyepiece view, whose pupil is found with the teaching overlays' entrance pupil.
 NOT_FOR_CYLINDERS = (
     "image_simulation",
     "seidel",
+    "zernike",
+    "zernike_triangle",
     "teaching",
     "star_test",
     "eyepiece_view",
