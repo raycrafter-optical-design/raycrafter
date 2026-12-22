@@ -339,8 +339,9 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     ``DEFAULT_FOLD_INCIDENCE_DEG``. A mirror made flat stops being the stop
     (``_drop_refused_roles``).
 
-    An off-axis parabola's geometry is fixed (``_refuse_off_axis_change``): only its turn,
-    ``collimates``, label and place change, and no other mirror may become one (#481).
+    A catalogue mirror's geometry is fixed, and so is any off-axis parabola's
+    (``_refuse_shape_change``): only its turn, ``collimates``, label and place change, and no
+    other mirror may become an off-axis parabola (#481).
 
     Raises
     ------
@@ -387,10 +388,10 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     try:
         _apply(trial, settings)  # tried on a copy first: a refusal changes nothing
     except ValueError:
-        if element.is_off_axis and settings.keys() & OFF_AXIS_SHAPE_SETTINGS:
-            _refuse_off_axis_change(element, None)  # its own, clearer reason
+        if _has_fixed_shape(element) and settings.keys() & _shape_settings(element):
+            _refuse_shape_change(element, None)  # its own, clearer reason
         raise
-    _refuse_off_axis_change(element, trial)
+    _refuse_shape_change(element, trial)
     if scan_given and scan is None:
         scanners.set_scan(state, element_index, None)  # before it may become curved
     before = copy.copy(element)
@@ -462,9 +463,15 @@ def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, 
             )
 
 
-def _off_axis_shape(mirror: PlacedMirror) -> tuple:
-    """What makes an off-axis parabola the one it is: its face's radius, conic, angle, shape,
-    size and offset. These cannot be changed on the bench (``_refuse_off_axis_change``)."""
+def _has_fixed_shape(mirror: PlacedMirror) -> bool:
+    """True for a mirror whose geometry cannot be edited: a catalogue part (``oap_parts``), or
+    any off-axis parabola."""
+    return mirror.is_off_axis or mirror.oap_part is not None
+
+
+def _fixed_shape(mirror: PlacedMirror) -> tuple:
+    """What makes a mirror of fixed shape the one it is: its face's radius, conic, angle, shape,
+    size and offset. These cannot be changed on the bench (``_refuse_shape_change``)."""
     return (
         mirror.radius_mm,
         mirror.conic,
@@ -475,7 +482,8 @@ def _off_axis_shape(mirror: PlacedMirror) -> tuple:
     )
 
 
-# The settings that would reshape an off-axis parabola.
+# The settings that would reshape an off-axis parabola. A catalogue mirror on axis has the same,
+# but for the incidence: that is how it stands, not its shape (``_shape_settings``).
 OFF_AXIS_SHAPE_SETTINGS = frozenset(
     {
         "radius_mm",
@@ -490,27 +498,38 @@ OFF_AXIS_SHAPE_SETTINGS = frozenset(
 )
 
 
-def _refuse_off_axis_change(before: PlacedMirror, after: PlacedMirror | None) -> None:
-    """ValueError if a change would reshape an off-axis parabola, or make another mirror one.
+def _shape_settings(mirror: PlacedMirror) -> frozenset[str]:
+    """The settings that would reshape this mirror of fixed shape."""
+    if mirror.is_off_axis:
+        return OFF_AXIS_SHAPE_SETTINGS
+    return OFF_AXIS_SHAPE_SETTINGS - {"incidence_deg"}
 
-    An off-axis parabola on the bench is a catalogue part (``oap_parts``) or one read from a
-    file (#481, Rob 261221: real systems are built from real parts): its geometry is fixed. Its
-    turn, which way round it is (``collimates``), its name and its place may change.
+
+def _refuse_shape_change(before: PlacedMirror, after: PlacedMirror | None) -> None:
+    """ValueError if a change would reshape a mirror of fixed shape, or make another mirror an
+    off-axis parabola.
+
+    A catalogue mirror (``oap_parts``) has its part's geometry, and an off-axis parabola is a
+    catalogue part or one read from a file (#481, #534; Rob 261221: real systems are built from
+    real parts). Its turn, which way round it is (``collimates``), its name and its place may
+    change. ``after`` is None for a change already refused, to say why.
     """
-    if after is not None and not before.is_off_axis and not after.is_off_axis:
-        return
-    if (
-        after is not None
-        and before.is_off_axis
-        and _off_axis_shape(before) == _off_axis_shape(after)
-    ):
-        return
+    if after is not None:
+        if not _has_fixed_shape(before) and not after.is_off_axis:
+            return
+        if _has_fixed_shape(before) and _fixed_shape(before) == _fixed_shape(after):
+            return
     if before.is_off_axis:
         if before.oap_part is not None:
             who = f"{before.oap_part.vendor} {before.oap_part.part_number} is a catalogue part"
         else:
             who = f"{before.name} is an off-axis parabola, whose shape is fixed"
         raise ValueError(f"{who}: only its turn, which way round and name can change")
+    if before.oap_part is not None:
+        raise ValueError(
+            f"{before.oap_part.vendor} {before.oap_part.part_number} is a catalogue part: its "
+            "shape and size cannot change"
+        )
     raise ValueError(
         "A mirror cannot be made an off-axis parabola: place one from the lens catalogue "
         "(an off-axis parabola is a catalogue part)"

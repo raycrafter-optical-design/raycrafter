@@ -151,7 +151,7 @@ def _element_properties(element: AnyElement) -> dict:
             "off_axis_deg": element.off_axis_deg,  # an off-axis parabola, #376
             "parent_focal_length_mm": json_number(element.parent_focal_length_mm),
             "collimates": element.collimates,
-            # The catalogue off-axis parabola it is (#481); null for a mirror made by hand
+            # The catalogue mirror it is (#481, #534); null for a mirror made by hand
             "part_number": None if element.oap_part is None else element.oap_part.part_number,
             "vendor": None if element.oap_part is None else element.oap_part.vendor,
             # The corners (u, v) of a polygon face, a scanner's plate (#451); null otherwise
@@ -408,10 +408,11 @@ class DesignTools(
         """Catalogue lenses matching all the given filters, nearest to the focal range first.
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
-        vendor and description. The catalogue's off-axis parabolas (category "Off-axis
-        parabolas", e.g. query "OAP") are mirrors: their ``focal_length_mm`` is the reflected
-        focal length, and each result has ``mirror`` true; place one with ``add_mirror`` or
-        ``insert_mirror`` (``part_number``), not ``add_lens``.
+        vendor and description. The catalogue also has mirrors, each with ``mirror`` true:
+        concave and convex ones used on axis (category "Mirrors"), and off-axis parabolas
+        (category "Off-axis parabolas", e.g. query "OAP"), whose ``focal_length_mm`` is the
+        reflected focal length. Place one with ``add_mirror`` or ``insert_mirror``
+        (``part_number``), not ``add_lens``.
         Focal lengths are signed: a diverging lens has a negative one. A design whose source
         states its object side also has ``numerical_aperture``, ``working_distance_mm``,
         ``immersion`` and the first sentence of its ``notes`` (``get_lens`` has them all).
@@ -924,7 +925,9 @@ class DesignTools(
         objectives, black boxes) says it. A rectangular lens has ``rectangle_mm`` (width,
         height), and a cylindrical one ``cylindrical`` (#365). An off-axis parabola (#481), a
         mirror, has ``mirror`` true, its ``reflected_focal_length_mm`` (the ``focal_length_mm``),
-        ``parent_focal_length_mm``, ``off_axis_deg`` and ``sources``; place it with ``add_mirror``.
+        ``parent_focal_length_mm``, ``off_axis_deg`` and ``sources``; a curved mirror used on
+        axis (#534) has ``mirror`` true, ``radius_mm`` (+ concave), ``conic`` and ``sources``.
+        Place either with ``add_mirror``.
         """
         summary: dict = {
             "part_number": entry.part_number,
@@ -960,6 +963,13 @@ class DesignTools(
                 parent_focal_length_mm=json_number(entry.off_axis.parent_focal_length_mm),
                 off_axis_deg=entry.off_axis.off_axis_deg,
                 sources=list(entry.off_axis.sources),
+            )
+        if entry.on_axis is not None:
+            summary.update(
+                mirror=True,
+                radius_mm=json_number(entry.on_axis.radius_mm),
+                conic=entry.on_axis.conic,
+                sources=list(entry.on_axis.sources),
             )
         return summary
 

@@ -98,7 +98,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (an off-axis parabola, #376: `off_axis_deg`, `collimates`; f is the RFL, `get_design` adds `parent_focal_length_mm`;
   made only by `add_mirror` / `insert_mirror` with `part_number` (and `vendor`) for a catalogue OAP, #481 (no `off_axis_deg` or
   `reflected_focal_length_mm` parameters; `set_mirror` changes only its `turn_deg`, `collimates`, `label`): `get_design` and `ElementInfo` give
-  its `part_number` and `vendor`, `search_lenses` finds the parts with `mirror` true, `add_lens` refuses them); `get_design`
+  its `part_number` and `vendor`, `search_lenses` finds the parts with `mirror` true, `add_lens` refuses them; on-axis catalogue mirrors, #534, the
+  same way, with `radius_mm` and `conic` in `search_lenses`, and only `label` to change); `get_design`
   also gives a flat mirror's `offset_mm` (#369; set only by an instrument, not by `set_mirror`). Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `set_mirror_scan`, `set_scan_pattern`, `position_in_space`).

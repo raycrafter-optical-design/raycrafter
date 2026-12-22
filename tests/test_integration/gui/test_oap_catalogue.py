@@ -57,3 +57,31 @@ def test_replacing_a_lens_does_not_offer_mirrors(application):
     assert not any(entry.is_mirror for entry in browser.shown_entries)
     browser.end_replacement()
     window.close()
+
+
+def test_an_on_axis_mirror_is_placed_from_the_drawer_and_shown_read_only(application):
+    """#534: the context bar names the part, with its size and curvature greyed out, and gives
+    them back for a mirror made by hand."""
+    window = MainWindow(OpticalModel(empty=True))
+    window.show()
+    application.processEvents()
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    browser = window.lens_browser
+    browser.search_box.setText("concave spherical")
+    assert browser.select_part_number("43466", "Edmund Optics")
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 60.0)))
+    (mirror,) = window.model.state.elements
+    assert (mirror.radius_mm, mirror.diameter_mm) == (100.0, 25.0)
+    assert mirror.name == "Edmund Optics 43466"
+
+    settings = window.context_bar.mirror_settings
+    boxes = (settings.radius_box, settings.conic_box, settings.size_boxes["diameter_mm"])
+    settings.show_mirror(mirror)
+    assert settings.shape_slot.currentWidget() is settings.outline_label
+    assert settings.outline_label.text() == "43466"
+    assert settings.radius_box.value() == 100.0
+    assert not any(box.isEnabled() for box in boxes)
+    settings.show_mirror(window.model.make_mirror(0.0, radius_mm=100.0))
+    assert settings.shape_slot.currentWidget() is settings.shape_box
+    assert all(box.isEnabled() for box in boxes)
+    window.close()

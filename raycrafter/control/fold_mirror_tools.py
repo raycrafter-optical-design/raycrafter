@@ -80,6 +80,9 @@ class FoldMirrorTools:
         the light passed through, so a concave mirror is to the analyses a lens of focal length
         radius_mm / 2 with a mirror's aberrations. It may be the aperture stop (a telescope's
         primary), never the back aperture, and is placed as a lens is (not into a locked gap).
+        For a catalogue one (#534), give ``part_number`` instead (``search_lenses``, category
+        "Mirrors"): its size and shape are the part's, and only ``label`` can go with it or be
+        changed afterwards.
 
         An off-axis parabola (OAP, #376, #481) is a catalogue part, never made by hand: give
         ``part_number`` (find them with ``search_lenses``, category "Off-axis parabolas";
@@ -128,7 +131,7 @@ class FoldMirrorTools:
         lenses, and into a locked gap or an assembly, moving nothing). All the settings are as
         for ``add_mirror``, which see: the design stays straight, positions stay distances
         along the path, and 0 is +x and 90 up for ``turn_deg``. ``part_number`` (and ``vendor``)
-        place a catalogue off-axis parabola, as for ``add_mirror``. The result includes
+        place a catalogue mirror, as for ``add_mirror``. The result includes
         ``new_element_index``.
         """
         settings = _given(
@@ -170,7 +173,8 @@ class FoldMirrorTools:
         request says otherwise, which is refused) or changes a curved one's radius; 0 makes a
         curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given).
         An off-axis parabola is a catalogue part (``add_mirror``): only its ``turn_deg``,
-        ``collimates`` and ``label`` can be set, and no other mirror can be made one.
+        ``collimates`` and ``label`` can be set, and no other mirror can be made one. The size
+        and shape of any other catalogue mirror cannot be changed either.
         """
         element_index = self._element_index(element)
         settings = _given(

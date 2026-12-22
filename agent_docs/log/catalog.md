@@ -160,3 +160,12 @@ D: no hand-made OAP: the Mirror tool, the Custom mirror form and `add_mirror`/`s
 turn, `collimates`, name, place). Old files and ZMX files with one still open.
 W: Rob (261221): real systems are built from real parts; the hand-made OAP was a stop-gap.
 Rejected: dropping the part tag on edit.
+
+### 261222 Edmund's mirrors are offered: on axis, and more off-axis parabolas (#534)
+D: 339 on-axis mirrors in a new category "Mirrors" (concave spherical 187, parabolic 80, convex 72) and 132 more
+OAPs in "Off-axis parabolas". OAPs at 90 deg only (130 at 15 to 60 deg left out). Each coating variant its own
+entry, as lenses are. One record per part number; the 17 Edmund OAPs of #481 stay as they are (none of
+them is in the new data). Mirrors with a hole through the middle left out: all 14 elliptical, 4 parabolic. A placed
+part's shape cannot be edited, as an OAP's.
+W: Rob's choices (261222); the approach of #481 (entries beside the lenses, placed as a tagged `PlacedMirror`), so
+that the lens path knows nothing of mirrors.

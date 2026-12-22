@@ -2,8 +2,9 @@
 
 The packaged file ``data/off_axis_parabolas.json.gz`` is made by
 ``scripts/make_oap_catalogue.py FOLDER`` from the vendors' Zemax files (the
-parent's curvature and the clear aperture give its focal length and size). Only 90 degree parts
-are catalogued. Each is a ``CatalogEntry`` of the category ``OFF_AXIS_PARABOLAS`` with
+parent's curvature and the clear aperture give its focal length and size). More of Edmund's, 132
+of them, are in ``data/edmund_mirrors.json.gz`` (``mirrors``, #534); no part is in both. Only
+90 degree parts are catalogued. Each is a ``CatalogEntry`` of the category ``OFF_AXIS_PARABOLAS`` with
 ``off_axis`` set, listed beside the lenses (``vendors.load_catalog`` adds them) so that the
 lens browser, its search and ``search_lenses`` find them. Placing one makes a mirror
 (``raycrafter.core.oap_parts``), not a lens.
@@ -28,10 +29,12 @@ from raycrafter.lenscatalog.catalog import (
     OFF_AXIS_PARABOLAS,
     CatalogEntry,
     OffAxisData,
+    find_part,
     read_packaged_catalog,
 )
 
 CATALOG_FILE_NAME = "off_axis_parabolas.json.gz"
+EDMUND_MIRRORS_FILE_NAME = "edmund_mirrors.json.gz"  # also holds on-axis mirrors (``mirrors``)
 FAMILY = "Off-axis parabolas"
 
 
@@ -78,27 +81,13 @@ def load_off_axis_parabolas() -> tuple[CatalogEntry, ...]:
 
     Callers share the one set, so never change an entry.
     """
-    packaged = read_packaged_catalog(CATALOG_FILE_NAME)
-    return tuple(entry_from_record(record) for record in packaged["parabolas"])
+    records = [
+        *read_packaged_catalog(CATALOG_FILE_NAME)["parabolas"],
+        *read_packaged_catalog(EDMUND_MIRRORS_FILE_NAME)["off_axis"],
+    ]
+    return tuple(entry_from_record(record) for record in records)
 
 
 def find(part_number: str, vendor: str | None = None) -> CatalogEntry:
-    """The off-axis parabola with this part number (case ignored; of this vendor if given).
-
-    Raises
-    ------
-    KeyError
-        If there is none, or two vendors have it and none was named.
-    """
-    matches = [
-        entry
-        for entry in load_off_axis_parabolas()
-        if entry.part_number.lower() == part_number.lower()
-        and (vendor is None or entry.vendor.lower() == vendor.lower())
-    ]
-    if len(matches) == 1:
-        return matches[0]
-    known = ", ".join(entry.part_number for entry in load_off_axis_parabolas())
-    if not matches:
-        raise KeyError(f"No off-axis parabola {part_number!r}; the catalogue has {known}")
-    raise KeyError(f"Several vendors have an off-axis parabola {part_number!r}: say which vendor")
+    """The off-axis parabola with this part number (as ``find_part``)."""
+    return find_part(load_off_axis_parabolas(), part_number, vendor, "off-axis parabola")

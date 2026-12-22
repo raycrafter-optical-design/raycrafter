@@ -163,7 +163,7 @@ class ElementInfo:
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
         part is called e.g. ``"Imported lens 1"``. None for an aperture or a mirror, except a
-        catalogue off-axis parabola (#481), whose ``vendor`` and ``part_number`` name it.
+        catalogue mirror (#481, #534), whose ``vendor`` and ``part_number`` name it.
     front_z_mm, back_z_mm : float
         z of the front and back vertices (the same for an aperture or a mirror: for a mirror, where
         the axis meets its face).
@@ -612,16 +612,18 @@ class Bench(
             ``"Cylindrical lenses"`` (power in y only, until turned with
             ``set_lens_rotation``; a rectangular one has ``rectangle_mm``), or for complete
             designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
-            ``"Camera lenses"``, or ``"Off-axis parabolas"`` (mirrors, #481: ``focal_length``
-            is the reflected focal length and ``entry.is_mirror`` is true; place one with
-            ``add_mirror(part_number=...)``, not ``add_lens``).
+            ``"Camera lenses"``; or for mirrors ``"Mirrors"`` (concave and convex, used on
+            axis, #534) or ``"Off-axis parabolas"`` (#481: ``focal_length`` is the reflected
+            focal length). A mirror's ``entry.is_mirror`` is true; place one with
+            ``add_mirror(part_number=...)``, not ``add_lens``.
 
         Returns
         -------
         list of CatalogEntry
             Each has ``part_number``, ``focal_length``, ``clear_diameter_mm``, ``category``,
             ``family`` and ``coating``; an off-axis parabola also ``off_axis`` (its parent
-            focal length, angle and sources).
+            focal length, angle and sources), another mirror ``on_axis`` (its radius, conic
+            constant and sources).
 
         Example
         -------

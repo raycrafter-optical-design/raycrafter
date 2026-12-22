@@ -841,7 +841,7 @@ class ToolActions:
         if entry is None:
             self._replace_placement(None)
         else:
-            # A lens, or for an off-axis parabola a mirror (#481)
+            # A lens, or a mirror (#481, #534)
             part = self.window.model.make_catalogue_part(entry.part_number, vendor=entry.vendor)
             self._replace_placement([part])
 

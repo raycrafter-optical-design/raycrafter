@@ -35,7 +35,9 @@ COMA_CORRECTORS = "Coma correctors"  # placed behind a telescope's paraboloid (#
 CAMERA_LENSES = "Camera lenses"
 SCAN_LENSES = "Scan lenses"
 TUBE_LENSES = "Tube lenses"
-OFF_AXIS_PARABOLAS = "Off-axis parabolas"  # mirrors, not lenses: placed as a mirror (#481)
+# Mirrors, not lenses: placed as a mirror
+MIRRORS = "Mirrors"  # curved, used on axis (#534)
+OFF_AXIS_PARABOLAS = "Off-axis parabolas"  # (#481)
 CATEGORY_ORDER = [
     SPHERICAL_LENSES,
     ACHROMATS,
@@ -52,6 +54,7 @@ CATEGORY_ORDER = [
     CAMERA_LENSES,
     SCAN_LENSES,
     TUBE_LENSES,
+    MIRRORS,
     OFF_AXIS_PARABOLAS,
 ]
 # Complete designs rather than single parts. Hardly any two share a diameter, so the lens
@@ -123,6 +126,26 @@ class OffAxisData:
 
     parent_focal_length_mm: float
     off_axis_deg: float
+    sources: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class OnAxisMirrorData:
+    """What the catalogue entry of a curved mirror used on axis says beyond a lens's (#534).
+
+    Attributes
+    ----------
+    radius_mm : float
+        The radius of curvature at the vertex, positive for a concave mirror (as
+        ``PlacedMirror.radius_mm``). The entry's ``focal_length`` is half of it.
+    conic : float
+        The conic constant: 0 a sphere, -1 a paraboloid.
+    sources : tuple of str
+        What it was read from (no web links).
+    """
+
+    radius_mm: float
+    conic: float
     sources: tuple[str, ...] = ()
 
 
@@ -199,7 +222,10 @@ class CatalogEntry:
     off_axis : OffAxisData or None
         Set for an off-axis parabola (#481), a mirror: ``zmx_text`` is then empty, ``focal_length``
         is its reflected focal length, ``semi_aperture`` is its face's radius, and the
-        ``coating`` is a name only (mirrors stay perfectly reflecting). None for a lens.
+        ``coating`` is a name only (mirrors stay perfectly reflecting). None for any other part.
+    on_axis : OnAxisMirrorData or None
+        Set for a curved mirror used on axis (#534), with an empty ``zmx_text`` and a
+        ``coating`` that is a name only, as above. None for any other part.
     """
 
     part_number: str
@@ -226,6 +252,7 @@ class CatalogEntry:
     provenance: str = ""
     rectangle_mm: tuple[float, float] | None = None
     off_axis: OffAxisData | None = None
+    on_axis: OnAxisMirrorData | None = None
 
     def __post_init__(self) -> None:
         if self.provenance and self.provenance not in PROVENANCE_MEANINGS:
@@ -263,8 +290,9 @@ class CatalogEntry:
 
     @property
     def is_mirror(self) -> bool:
-        """True for an off-axis parabola (#481): placed as a mirror, not a lens."""
-        return self.off_axis is not None
+        """True for a curved mirror (#534) or an off-axis parabola (#481): placed as a mirror,
+        not a lens."""
+        return self.off_axis is not None or self.on_axis is not None
 
     def suits_wavelengths(self, wavelengths_nm: Iterable[float]) -> bool:
         """True if the lens can be used at every one of these wavelengths (nm).
@@ -379,6 +407,31 @@ class LensCatalog:
             for entry in self._by_part_number.get(part_number, [])
             if vendor is None or entry.vendor.lower() == vendor.lower()
         ]
+
+
+def find_part(
+    entries: Iterable[CatalogEntry], part_number: str, vendor: str | None, what: str
+) -> CatalogEntry:
+    """The one of these entries with this part number (case ignored; of this vendor if given).
+
+    ``what`` names the kind of part in the error, e.g. "mirror".
+
+    Raises
+    ------
+    KeyError
+        If there is none, or two vendors have it and none was named.
+    """
+    matches = [
+        entry
+        for entry in entries
+        if entry.part_number.lower() == part_number.lower()
+        and (vendor is None or entry.vendor.lower() == vendor.lower())
+    ]
+    if not matches:
+        raise KeyError(f"The catalogue has no {what} {part_number!r}")
+    if len(matches) > 1:
+        raise KeyError(f"Several vendors have a part {part_number!r}: say which vendor")
+    return matches[0]
 
 
 def read_packaged_catalog(file_name: str) -> dict:

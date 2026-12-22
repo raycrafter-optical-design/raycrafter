@@ -25,6 +25,7 @@ from raycrafter.core.zmx_optiland_text import for_optiland
 from raycrafter.gui.lens_browser import provenance_line
 from raycrafter.lenscatalog import (
     edmund_optics,
+    mirrors,
     off_axis_parabolas,
     other,
     thorlabs,
@@ -445,7 +446,8 @@ def test_the_combined_catalogue_holds_every_vendors_lenses():
 
     lens_count = sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
     # The off-axis parabolas (#481) are listed after the vendors' lenses.
-    assert len(catalog) == lens_count + len(off_axis_parabolas.load_off_axis_parabolas())
+    mirror_count = len(mirrors.load_mirrors()) + len(off_axis_parabolas.load_off_axis_parabolas())
+    assert len(catalog) == lens_count + mirror_count
     assert catalog.find("LA1509", "thorlabs").vendor == "Thorlabs"  # case does not matter
 
 

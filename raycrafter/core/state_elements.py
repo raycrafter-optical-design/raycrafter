@@ -140,7 +140,8 @@ class ScannerPart:
 
 @dataclass(frozen=True)
 class OapPart:
-    """Which catalogue off-axis parabola a mirror is (#481).
+    """Which catalogue part a mirror is: an off-axis parabola (OAP, #481), which were the first
+    to have one and gave this its name, or a curved mirror used on axis (#534).
 
     Attributes
     ----------
@@ -276,8 +277,8 @@ class PlacedMirror:
         from, so it collimates light from there (the second mirror of a pair); False (the
         default) if it focuses a collimated beam. Always False for other mirrors.
     oap_part : OapPart or None
-        The catalogue off-axis parabola this mirror is (#481), or None for a mirror made by
-        hand. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses).
+        The catalogue mirror this one is, off axis (#481) or on (#534), or None for a mirror
+        made by hand. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses).
     """
 
     z: float
