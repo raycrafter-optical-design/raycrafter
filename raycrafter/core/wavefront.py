@@ -149,6 +149,9 @@ EDGE_RAYS_LARGEST_STEP_RMS = 2.0
 # a smooth wavefront of 33 rays across steps up to 2.7 RMSs at the edge of an asphere's pupil; one
 # that jumps (twinkle_collection, 4f_scan_system: rays missing the reference sphere) 5 or more.
 QUADRATURE_LARGEST_STEP_RMS = 4.0
+# Steps up to this many waves are never jumps: a perfect wavefront's RMS is rounding (1e-10
+# waves), and its steps are rounding of the same size, which the ratio above would refuse.
+LARGEST_SMOOTH_STEP_WAVES = 1e-6
 PSF_PIXELS = 128  # along each side of the PSF picture
 PSF_HALF_WIDTH_AIRY = 5.0  # the picture reaches at least this many Airy radii from its centre
 PSF_SPOT_MARGIN = 2.5  # ... and this many RMS radii of the geometric spot
@@ -574,9 +577,13 @@ class PupilWave:
     def has_no_jumps(self) -> bool:
         """True if the wavefront is smooth enough to be integrated over the quadrature points
         (``with_quadrature``): no step from one ray to the next of the grid is larger than
-        ``QUADRATURE_LARGEST_STEP_RMS`` times the RMS. A wavefront that jumps from ray to ray
-        would be sampled by so few points as noisily as by the grid, and keeps the grid."""
-        return self.largest_phase_step_waves() <= QUADRATURE_LARGEST_STEP_RMS * self.rms_waves
+        ``QUADRATURE_LARGEST_STEP_RMS`` times the RMS, nor than ``LARGEST_SMOOTH_STEP_WAVES``
+        (a perfect wavefront). A wavefront that jumps from ray to ray would be sampled by so few
+        points as noisily as by the grid, and keeps the grid."""
+        largest_smooth_waves = max(
+            QUADRATURE_LARGEST_STEP_RMS * self.rms_waves, LARGEST_SMOOTH_STEP_WAVES
+        )
+        return self.largest_phase_step_waves() <= largest_smooth_waves
 
     @property
     def is_resolved(self) -> bool:
@@ -1103,6 +1110,7 @@ def _trace_lights(
             through,
             index,
             chief.plane_phase_mm if chief else None,
+            chief_traced,
         )
         wave.chief = ChiefRay(point, chief_direction, chief_cosine, reference, plane_zero_mm)
 
@@ -1206,11 +1214,14 @@ def _on_plane_across_chief_ray(
     through: np.ndarray,
     index: float = 1.0,
     zero_mm: float | None = None,
+    chief_traced: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """The rays that get through, carried to the plane through ``point`` across the chief ray:
-    their optical path there (less its mean, or ``zero_mm`` if given: only differences matter,
-    but rays of one wave traced in two goes must share the zero), and where they cross it,
-    (u, v) from ``point`` with u near x and v near y. The zero used is returned last.
+    their optical path there (less the chief ray's if ``chief_traced``, else their mean, or
+    ``zero_mm`` if given: rays of one wave traced in two goes must share the zero), and where
+    they cross it, (u, v) from ``point`` with u near x and v near y. The zero used is returned
+    last. Zeroed at the chief ray, as the reference sphere's phases are, piston (Z1) is
+    measured from it, as Zemax's is.
 
     The plane is across the chief ray and not the rays' mean direction, as Zemax's reference
     for a collimated output (#219): the two differ by the field's own aberration, which
@@ -1228,8 +1239,9 @@ def _on_plane_across_chief_ray(
     u_axis = np.cross([0.0, 1.0, 0.0], normal)
     u_axis = u_axis / np.linalg.norm(u_axis)
     axes = np.column_stack([u_axis, np.cross(normal, u_axis)])
+    if zero_mm is None:
+        zero_mm = phase[0] if chief_traced else phase[1:][through].mean()
     phase = phase[1:][through]
-    zero_mm = phase.mean() if zero_mm is None else zero_mm
     return phase - zero_mm, from_point[1:][through] @ axes, float(zero_mm)
 
 

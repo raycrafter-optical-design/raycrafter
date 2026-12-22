@@ -129,6 +129,17 @@ def test_the_squares_of_the_terms_and_residual_add_up_to_the_rms():
     }
 
 
+@pytest.mark.parametrize("field_index", [0, 1])
+def test_a_perfect_wavefront_has_terms_of_zero_not_a_refusal(field_index):
+    """A perfect wavefront's RMS and its steps from ray to ray are both rounding; it is not
+    refused as jumping (review before main: the plain paraxial lens at 5 degrees was)."""
+    model = lens_bench(None)
+    model.select_field(field_index)
+    result = compute_zernike(model.state)
+    assert not result.unavailable_reason
+    assert np.abs(result.coefficients_waves).max() < 1e-6
+
+
 def test_a_pupil_cut_by_the_lens_rim_is_refused():
     model = lens_bench({"W040": 1.0})
     model.state.selected_field.diameter_mm = 25.0  # wider than the 20 mm lens

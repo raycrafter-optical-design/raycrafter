@@ -76,8 +76,8 @@ class OpdFanResult:
 def zemax_sign_opd_waves(wave: PupilWave) -> np.ndarray:
     """Each ray's optical path difference from the chief ray, in waves, with Zemax's sign: minus
     the phase ``wavefront`` measures (#505). The magnitudes were always Zemax's; the sign was
-    the opposite (a positive lens's spherical aberration at the paraxial focus is negative at the
-    rim in Zemax). The PSF, Strehl ratio and MTF use the phase itself and do not depend on it."""
+    the opposite (a positive lens's spherical aberration at the paraxial focus is positive at the
+    rim in Zemax, as W040 is). The PSF, Strehl ratio and MTF use the phase itself and do not depend on it."""
     return -wave.phase_mm / wave.wavelength_mm
 
 

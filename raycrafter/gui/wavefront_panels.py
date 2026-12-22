@@ -578,6 +578,7 @@ class ZernikePanel(QWidget):
     def show_result(self, result: ZernikeResult) -> None:
         """Draw the bars; with none, the title says so and the tooltip why."""
         self.result = result
+        self.plot_widget.setToolTip("")  # a bar's, which would hide the reason
         plot = self.plot_widget.getPlotItem()
         for bars in self.bars:
             plot.removeItem(bars)
@@ -619,6 +620,7 @@ class ZernikePanel(QWidget):
         """Name the bar under the pointer in the plot's tooltip: "Z11 Spherical: -0.012 λ"."""
         result = self.result
         if result is None or result.unavailable_reason:
+            self.plot_widget.setToolTip("")
             return
         view = self.plot_widget.getPlotItem().getViewBox()
         x = view.mapSceneToView(scene_point).x()

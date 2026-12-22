@@ -111,8 +111,8 @@ EXPLANATIONS = {
             "power, spherical aberration. Curves for different wavelengths that part are "
             "chromatic aberration. Under about a quarter of a wave everywhere is diffraction "
             "limited (Rayleigh).",
-            "It is the wavefront version of the ray fan: the ray fan's error is the slope of "
-            "this curve.",
+            "It is the wavefront version of the ray fan: the ray fan's error follows the slope "
+            "of this curve, with the opposite sign.",
         ],
     ),
     "encircled_energy": (

@@ -140,6 +140,28 @@ def test_the_zernike_tab_keeps_its_plot_in_place_when_its_note_empties(applicati
     panel.close()
 
 
+def test_a_refused_zernike_result_shows_its_reason_not_a_bar_s_name(application):
+    """A bar's name, set on hovering, must not stay on the plot over the reason a later result
+    was refused (review before main)."""
+    from PyQt6.QtCore import QPointF
+
+    from raycrafter.core.zernike import CUT_PUPIL_REASON, ZernikeResult
+    from raycrafter.gui.wavefront_panels import ZernikePanel
+
+    panel = ZernikePanel()
+    panel.resize(400, 300)
+    panel.show()
+    panel.show_result(off_axis_model().compute_zernike())
+    application.processEvents()
+    view = panel.plot_widget.getPlotItem().getViewBox()
+    panel._show_bar_under_pointer(view.mapViewToScene(QPointF(11, 0.0)))
+    assert panel.plot_widget.toolTip().startswith("Z11")
+    panel.show_result(ZernikeResult(0, 550.0, unavailable_reason=CUT_PUPIL_REASON))
+    assert panel.plot_widget.toolTip() == ""
+    assert panel.toolTip() == CUT_PUPIL_REASON
+    panel.close()
+
+
 def test_the_window_computes_the_zernike_tab_when_shown(application):
     window = MainWindow(off_axis_model())
     window.show()
