@@ -169,7 +169,7 @@ def compute_annotations(state: OpticalState) -> Annotations:
         return result
     try:
         stopped = with_stop_filled(state)
-    except ValueError as error:  # nothing can be its stop, e.g. only an objective on the bench
+    except ValueError as error:  # nothing on the bench can be its stop
         result.unavailable_reason = str(error)
         return result
     result.stop_chosen = stop_index(state) is not None
