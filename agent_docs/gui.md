@@ -45,7 +45,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (R too); the source is changed by the editor's "Light" switch.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages, drawn in the title bar on macOS). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
+  per-tool pages, drawn in the title bar on macOS; `TitleTextHider` alone keeps the system's title text off it, also when Qt replaces the native window, as for the first 3D view: `test_title_text.py`). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
   `MW.lock_focus_button` (a 20 px drawing in a 28 × 22 px button), then the status bar. Both are
   beside the status bar, not in it: a temporary message hides what a status bar holds.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
@@ -229,7 +229,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `plate_tilt_settings` (#425): `PlateTiltSettings` ("tilt =" box to ±60°, then an x/y drop-down for its axis).
   On the window page for a selected window (`WindowSettings.tilt`, room kept while hidden, as a new
   window is placed straight) and on its own page ("Plate", `show_plate_tilt_page`) for another
-  flat plate (an imported dichroic). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
+  flat plate (an imported dichroic). A rectangular flat plate (#438) has a second one beside the turn on
+  the lens-turn page (`rectangle_tilt_settings`, room kept while hidden). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
   (a run of steps is one undo step; a refusal goes to the status bar). Side view: `lens_shapes`
   draws `LensOutline.faint_lines` dashed (`FAINT_LINE_ALPHA`).
 - `objective_settings`: the settings of a datasheet objective (#355;
@@ -341,7 +342,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   a rose `FillBetweenItem` (`palette.SCATTERED_LIGHT`, z -20, under lenses and rays) plus 100 faint sample photons; faded
   while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. Angle histograms (`c.scattered_paths`) not shown in the window
   (Rob 261209: for the web report).
-- `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
+- `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it, a flat button that opens
+  `light_delivered_dialog` (`LightDeliveredDialog`, #429: all losses against rays only, where rays are lost, each lens's
+  coating and loss; with a phantom the share at each place) (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
@@ -549,7 +552,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
   parts (#368) have no context bar page: their controls are in their drawer (`custom_parts_panel`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
-  gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`EXAMPLES` orders the checkboxes by expected use and supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
+  gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
 - `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
@@ -558,7 +561,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `bottom_right`, kept sized while hidden by `setRetainSizeWhenHidden`, set after their size
   policies) and follows them (`fit_area`, event filter); over the middle pane only while the
   illumination editor is open (`arrange`, called by `MW.show_in_bottom_right`). Switched only
-  by `DockedViewButtons` (Bench | 3D, after the mode buttons in the Analysis row, their shape in
+  by `DockedViewButtons` (Bench and 3D, after the mode buttons in the Analysis row; apart, not joined as those are, #514;
   dark blue `VIEW_BUTTON_INK` via property `docked`; Bench has Ctrl+B; the lit one clicked =
   plots; no View menu items, Rob 261222). Covered
   panes are not computed (`covers` in `MW.is_in_front`); `MW.show_tab` of a covered plot brings

@@ -75,7 +75,7 @@ from raycrafter.core.image_surface import (
     image_sag_mm,
     image_shape,
 )
-from raycrafter.core.plate_tilt import own_turn
+from raycrafter.core.plate_tilt import rotation_xy
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     detector_outline,
@@ -351,8 +351,9 @@ def lens_object(lens: PlacedLens) -> SceneObject:
 def _tilted(
     lens: PlacedLens, meshes: list[Mesh], lines: list[np.ndarray]
 ) -> tuple[list[Mesh], list[np.ndarray]]:
-    """A tilted plate's meshes and rims turned about its centre (``plate_tilt.own_turn``)."""
-    turn = own_turn(lens)
+    """A tilted plate's meshes and rims turned about its centre by its tilt alone: a
+    rectangle's are already turned about the axis (``_shaped_lens_parts``)."""
+    turn = rotation_xy(lens.tilt_x_deg, lens.tilt_y_deg)
     centre = np.array([0.0, 0.0, lens.z + 0.5 * lens.thickness])
 
     def turned(points: np.ndarray) -> np.ndarray:
@@ -882,7 +883,7 @@ def build_scene(state: OpticalState) -> Scene:
                 objects.append(in_space(cube_object(state, element), legs_list, mirrors_before))
             continue
         if isinstance(element, PlacedObstruction):
-            if is_mirror_hole(state, element):
+            if is_mirror_hole(state, element) or fold_path.is_mirror_shadow(state, element):
                 continue
             reach_mm = obstructions.drawn_reach_mm(state, element)
             made = obstruction_object(element, reach_mm)

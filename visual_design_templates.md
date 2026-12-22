@@ -73,6 +73,9 @@ The rules behind them:
 
 - **Slim and even.** Every number box, drop-down and word button ("Remove", "Rename…") is
   `BOX_HEIGHT_PX` high. The old 28 px boxes looked heavy.
+- **Set off from the grid** (Rob, 261222, #488). The bar lies on the bench's grid, so its labels are in
+  full ink (`TEXT`, not bold) and its boxes and buttons have a darker edge (`BAR_EDGE`). The one under the
+  pointer has a blue edge (`ACCENT`). Greyed-out ones keep the pale edge (`BORDER`).
 - **Text on the right.** Numbers and drop-down choices are right-aligned, in every box on
   every page, except the Fields drop-down, which is left-aligned so that its first letter is
   under the side view's y axis (Rob, 261221). A test (`tests/test_integration/gui/test_window.py`)

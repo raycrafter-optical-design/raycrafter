@@ -34,13 +34,15 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   covers it) by `draw_named_plot` + `savefig`. `unavailable_kinds` greys out graphs (the window's `unavailable` reasons, not
   re-traced; no detector; no back aperture marked). Done in `r.report_process` (`ReportProcess.write_svgs`, request key
   `SVG_REQUEST_KEY`), never in the GUI process. The window's "Zero on axial focus" (#443) and "Spot centroid" go with the request (`figures.PlotChoices`). Window: `g.svg_export_dialog` (gui.md); thumbnails in `gui/assets/svg_thumbnails/`
-  by `scripts/make_svg_thumbnails.py`. A new plot kind: add it to `KIND_LABELS` and the ordered `g.svg_export_dialog.EXAMPLES` captions, then run the script.
+  by `scripts/make_svg_thumbnails.py`. A new plot kind: add it to `KIND_LABELS` and the `g.svg_export_dialog.EXAMPLES` captions, then run the script.
 - `c.phantom_layout`: what lies between a tissue phantom and the objective, for the field panel's sketch
   (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
   thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:
   any other gaps and windows (`Layer`), walked as `_flat_layers` does; 2p_tissue_phantom #71). Drawn by `g.phantom_sketch`.
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
+  `is_mirror_shadow` (an obstruction where a tilted mirror of another leg is, e.g. a Newtonian's diagonal:
+  the folded and 3D views leave it out, #513),
   `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
   `image_orientation_text` (+ `ORIENTED_PLOTS`; analyses.md "Fold mirrors"). Axes after a mirror
   are its mirror images (left-handed after an odd number, as Zemax's local axes).
@@ -183,6 +185,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass;
+  the objective left out by default, with it behind a checkbox (`objective_to_leave_out`, #429; CSS only), also in
+  the header;
   card titled "Glass and coating transmission", its table one row per lens: coating
   (`coating_text`), reflected, absorbed, passes; the header's indicator and tile "Glass and coatings", #301).
 - `r.collection_report` (#301): `collection_tile` (the header's "Light delivered" tile, beside the glass one, via

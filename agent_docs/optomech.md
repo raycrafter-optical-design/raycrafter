@@ -96,7 +96,7 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   `_needed_planes` keeps the fewest (a shortest path) such that every plane left out is no
   narrower than the line between its kept neighbours (a straight ray's distance from the axis
   is convex along it). Every path keeps 2–6 (a test holds it there).
-- A passing dichroic is a round plate (only round plates tilt, #425), N-BK7 with
+- A passing dichroic is a round plate (#425), N-BK7 with
   `windows.DICHROIC_COATING` (generic AR, 0.5 % a face at every wavelength: a dichroic is
   coated for what it passes; Rob, 261220; not offered for windows). It shifts the beam
   sideways by about a third of its thickness, which the bore behind it may clip.

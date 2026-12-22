@@ -205,6 +205,10 @@ EXPLANATIONS = {
             "the coating, within the coating's range: an <b>assumption</b>, as a real coating "
             "varies with wavelength and angle. Outside the range it is treated as uncoated.",
             "Light cut off by lens rims and apertures is not counted here.",
+            "A microscope <b>objective</b> is not counted unless you tick the box: its coatings are "
+            "rarely known, and taken as bare glass it would hide the losses in the rest. The "
+            "objective is a known one, or the elements from the back aperture you marked to the "
+            "sample.",
         ],
     ),
     "collection": (

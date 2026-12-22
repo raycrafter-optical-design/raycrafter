@@ -669,3 +669,7 @@ each normalised, the coefficient printed and small terms faded (Rob), and the ba
 W: on a cut pupil the terms are not orthogonal and mislead; Noll/Standard matches Zemax and the
 adaptive-optics convention users know. The quadrature is exact for these polynomials, so the
 squares of terms 2-21 and the residual add exactly to the RMS.
+
+### 261222 No image simulation with scanning mirrors (#388)
+D: refused for good, not a known problem (Rob, 261222): `scanners.IMAGE_SIMULATION_REASON`.
+W: scanning mirrors move one beam from point to point, so no scene is imaged at once.

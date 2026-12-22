@@ -931,9 +931,11 @@ def sweep_direction(state: OpticalState, light: AnyField) -> tuple[float, float]
     return scan_direction(fast_mirror(state))
 
 
-# Why the analyses that need it refuse a design with a scanner (#375).
-NOT_BEHIND_LENS_REASON = "Not yet with a scanning mirror behind a lens"
-IMAGE_SIMULATION_REASON = "Not yet with scanning mirrors part way along the path"
+# Why the image simulation and the star pictures refuse a design with a scanner (#375, #388): they
+# image a whole scene at once, and a scanner's beam comes from one direction only.
+IMAGE_SIMULATION_REASON = (
+    "Not with scanning mirrors: they scan one beam from point to point, so no scene is imaged"
+)
 # The light from tissue (``collection``, ``scattered_collection``) is launched by its own rays,
 # which carry no scan angles, and which scan angle would be wanted (the one that brings the
 # excitation to the emitter, descanning its light) is not modelled (#388).
@@ -944,13 +946,12 @@ COLLECTION_REASON = (
 
 
 def scanner_behind_lens(state: OpticalState) -> bool:
-    """True if a scanning mirror is behind a lens (or curved mirror), where its angle is not
-    the angle of the light in front of the first lens."""
-    mirrors = scanning_mirrors(state)
+    """True if the fast scanning mirror, whose angle the sweeps turn, is behind a lens (or
+    curved mirror), where its angle is not the angle of the light in front of the first lens."""
     return (
-        bool(mirrors)
+        has_scanners(state)
         and bool(state.focusing_elements)
-        and (max(mirror.z for mirror in mirrors) > state.focusing_elements[0].z)
+        and fast_mirror(state).z > state.focusing_elements[0].z
     )
 
 

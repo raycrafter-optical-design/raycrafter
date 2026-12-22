@@ -4,6 +4,9 @@ The transmission card gives each lens's coating, reflection, absorption and the 
 (one row per lens, not per surface: RayCrafter works with whole lenses); the dispersion card each
 piece of glass's GDD; both give their totals against wavelength. A design with no lens of real
 glass has none.
+
+A microscope objective's own losses are left out of the transmission unless the reader ticks a box on
+the card (#429): its coatings are rarely known and cannot be changed (``objective_to_leave_out``).
 """
 
 from __future__ import annotations
@@ -13,11 +16,13 @@ import html
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
+from raycrafter.core.state import PlacedLens
 from raycrafter.core.transmission import (
     COATED,
     UNCOATED_SURFACE,
     SurfaceLoss,
     TransmissionResult,
+    objective_elements,
 )
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, UNCOATED
 from raycrafter.report import chart_specs, figures, glass_figures
@@ -26,17 +31,34 @@ from raycrafter.report import chart_specs, figures, glass_figures
 EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
 
 
-def glass_chips(result: TransmissionResult, dispersion: DispersionResult) -> list[tuple[str, str]]:
+def glass_chips(
+    result: TransmissionResult, dispersion: DispersionResult, objective_left_out: bool = False
+) -> list[tuple[str, str]]:
     """The (label, value) tiles for the top of the page; none with no glass to speak of."""
     if not dispersion.pieces and not dispersion.black_boxes:
         return []
     chips = []
     # A black box without measured data has a GDD (from its surrogate) but no transmission (#289).
     if not result.unavailable_reason:
-        chips.append(("Glass and coating transmission", percent_text(result.total)))
+        label = "Glass and coating transmission"
+        if objective_left_out:
+            label += " (objective not counted)"
+        chips.append((label, percent_text(result.total)))
     if not dispersion.unavailable_reason:
         chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
     return chips
+
+
+def objective_to_leave_out(model: OpticalModel) -> frozenset[int]:
+    """The elements of the microscope objective (``transmission.objective_elements``), whose losses
+    the report leaves out by default; none if there would be nothing else to count."""
+    objective = objective_elements(model.state)
+    others = [
+        element
+        for index, element in enumerate(model.state.elements)
+        if isinstance(element, PlacedLens) and not element.is_paraxial and index not in objective
+    ]
+    return objective if others else frozenset()
 
 
 def glass_cards(model: OpticalModel) -> list[dict]:
@@ -46,33 +68,62 @@ def glass_cards(model: OpticalModel) -> list[dict]:
     whose GDD still comes from its surrogate (#289)."""
     if all(lens.is_paraxial for lens in model.state.lenses):
         return []
-    result = model.compute_transmission()
+    objective = objective_to_leave_out(model)
+    result = model.compute_transmission(objective)
     dispersion = model.compute_dispersion()
     cards = []
     if not result.unavailable_reason:
-        cards.append(_transmission_card(model, result))
+        cards.append(_transmission_card(model, result, objective))
     if not dispersion.unavailable_reason:
         cards.append(_dispersion_card(model, dispersion))
     return cards
 
 
-def _transmission_card(model: OpticalModel, result: TransmissionResult) -> dict:
-    """The transmission card, with its spectrum."""
-    wavelength_nm = result.wavelength_nm
-    spectrum = model.compute_transmission_spectrum()
-    body = chart_specs.plot_html(
-        chart_specs.transmission_chart(spectrum, wavelength_nm),
-        lambda: glass_figures.draw_transmission(spectrum, wavelength_nm),
-    )
+def _transmission_card(
+    model: OpticalModel, result: TransmissionResult, objective: frozenset[int]
+) -> dict:
+    """The transmission card, with its spectrum. ``result`` is without the elements of
+    ``objective``; if there are any, a checkbox shows it with them instead."""
+    body = _transmission_body(model, result, objective)
+    subtitle = f"{_field_name(result)}: {percent_text(result.total)} gets through"
+    if objective:
+        subtitle += ", the objective not counted"
+        with_objective = model.compute_transmission()
+        if with_objective.unavailable_reason:
+            body += figures.notes_html(
+                [f"The objective cannot be counted: {with_objective.unavailable_reason}"]
+            )
+        else:
+            total = percent_text(with_objective.total)
+            # The style sheet shows one of the two blocks after the checkbox (report.css).
+            body = (
+                '<input type="checkbox" class="count-objective" id="count-objective">'
+                '<label for="count-objective">Count the objective</label>'
+                f'<div class="objective-left-out">{body}</div>'
+                f'<div class="objective-counted"><p>With the objective: {total} gets through</p>'
+                f"{_transmission_body(model, with_objective, frozenset())}</div>"
+            )
     return dict(
         key="transmission",
         title="Glass and coating transmission",
-        subtitle_html=f"{_field_name(result)}: {percent_text(result.total)} gets through",
-        body=body
-        + _transmission_table(result)
-        + figures.notes_html(list(dict.fromkeys(result.notes + spectrum.notes))),
+        subtitle_html=subtitle,
+        body=body,
         width_class="span-3",
     )
+
+
+def _transmission_body(
+    model: OpticalModel, result: TransmissionResult, leave_out: frozenset[int]
+) -> str:
+    """The card's spectrum, table and notes, without the elements ``leave_out``."""
+    wavelength_nm = result.wavelength_nm
+    spectrum = model.compute_transmission_spectrum(leave_out)
+    plot = chart_specs.plot_html(
+        chart_specs.transmission_chart(spectrum, wavelength_nm),
+        lambda: glass_figures.draw_transmission(spectrum, wavelength_nm),
+    )
+    notes = list(dict.fromkeys(result.notes + spectrum.notes))
+    return plot + _transmission_table(result) + figures.notes_html(notes)
 
 
 def _dispersion_card(model: OpticalModel, dispersion: DispersionResult) -> dict:
@@ -156,7 +207,7 @@ def coating_text(surfaces: list[SurfaceLoss]) -> str:
     if coating == UNCOATED:
         return "Uncoated"
     if coating in ("", COATING_NOT_STATED):
-        return "Unknown: taken as uncoated"
+        return "Assumed uncoated (coating unknown)"
     return f"{coating}: no reflectance value here, taken as uncoated"
 
 

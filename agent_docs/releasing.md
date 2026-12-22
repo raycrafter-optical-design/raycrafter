@@ -49,6 +49,9 @@
   and publishes (a tag on a commit without one fails before publishing). Then post the release
   message on GitHub. Always verify your proposed new version number with the
   human managing the project.
+- **After pushing the tag, merge `main` back into `dev` and push `dev`.** The tag is on a commit
+  of `main`; until `dev` contains it, git on `dev` cannot see it and dev builds are numbered
+  from the release before. The merge changes no files. Never move a published tag.
 - You will write a release message that succinctly summarises the changes in the release.
   This will be placed in the release message on GitHub. You will also maintain a Changelog.md
   that is designed to be read by a human who wishes to see the evolution of the project.

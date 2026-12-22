@@ -458,6 +458,13 @@ def test_the_phantoms_light_follows_the_scattering_length(application):
     ballistic_scattering = float(table.values[0].text().split("%")[0].split()[0])
     assert table.values[1].text().endswith("%")
     assert table.status.text() == ""
+    # The shares at every place are in the breakdown window, not in a long tooltip (#429)
+    assert len(readout.toolTip()) < 30
+    readout.click()
+    assert "photons emitted" in readout.dialog.heading.text()
+    assert readout.dialog.shares.item(0, 0).text() == "Leave the tissue top"
+    assert not readout.dialog.places.isVisible()
+    readout.dialog.hide()
 
     editor.phantom_boxes["scattering_length_um"].setValue(1000.0)
     settle(window, application)

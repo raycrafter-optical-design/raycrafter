@@ -26,10 +26,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core.state import OpticalState, PlacedMirror
+from raycrafter.core.state import OpticalState, PlacedMirror, PlacedObstruction
 
 # How far a leg's z axis may stray from the y-z plane of the side view (a direction cosine).
 SIDE_PLANE_TOLERANCE = 1e-9
+# An obstruction this near (mm) to where the light later meets a fold mirror is its shadow.
+SHADOW_TOLERANCE_MM = 0.01
 
 
 @dataclass(frozen=True)
@@ -141,6 +143,29 @@ def image_orientation_text(state: OpticalState) -> str:
         "Axes are those of the unfolded design. With an odd number of mirrors (fold or curved) "
         "the real image is mirrored compared with this one: with y up, x runs the other way."
     )
+
+
+def is_mirror_shadow(state: OpticalState, obstruction: PlacedObstruction) -> bool:
+    """True if this obstruction is the shadow of a tilted mirror that the light meets on another
+    leg, as a Newtonian's diagonal shades the light coming in: in space it crosses the axis where
+    that mirror does. The straight side view needs it, as the mirror is elsewhere on the path; the
+    folded and 3D views show the mirror itself there, so they leave the shadow out (#513).
+    """
+    legs_list = legs(state)
+    own_leg = 0
+    for element in state.elements:
+        if element is obstruction:
+            break
+        own_leg += isinstance(element, PlacedMirror)
+    place = np.array(to_space(legs_list, 0.0, 0.0, obstruction.z, leg=own_leg))
+    for number, mirror in enumerate(mirrors_of(state)):
+        # The mirror ends leg ``number`` and starts the next one.
+        if own_leg in (number, number + 1) or mirror.is_curved or mirror.is_normal_incidence:
+            continue
+        mirror_place = np.array(to_space(legs_list, 0.0, 0.0, mirror.z, leg=number))
+        if np.linalg.norm(mirror_place - place) <= SHADOW_TOLERANCE_MM:
+            return True
+    return False
 
 
 def is_in_side_plane(state: OpticalState) -> bool:

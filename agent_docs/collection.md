@@ -15,7 +15,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   (`objective_element_index`), else the first element; collected = still going after its last surface. Rays leaving the
   objective are kept per objective (`_kept_result`, `KEPT_RESULTS`): a downstream edit traces only the rest
   (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective multiply in from
-  `compute_transmission` (central ray of the fld nearest the axis, `behind_element`); NaN -> geometric only,
+  `compute_transmission` (central ray of the fld nearest the axis, `leave_out` the objective; kept as
+  `WavelengthCollection.glass_behind`); NaN -> geometric only,
   `transmission_included`. `REPLICATES` samplings, each turned and shifted at random (randomised QMC: a turn alone
   left a round system's on-axis field with an uncertainty of 0) -> `standard_error`; rays outside a black box's fit
   (`BlackBoxInteraction.outside_fit`): behind the objective a loss "<box> (outside the beam it was fitted to)"

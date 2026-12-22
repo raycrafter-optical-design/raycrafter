@@ -1,9 +1,9 @@
 """The bench list and the 3D view, docked in place of the middle and right plots (#499).
 
-``DockedViews`` (``MainWindow.docked``) holds the two views and the joined buttons Bench | 3D
+``DockedViews`` (``MainWindow.docked``) holds the two views and the buttons Bench and 3D
 beside the analysis modes that show and hide them (``DockedViewButtons``; clicking the lit one
-brings the plots back; Ctrl+B clicks Bench). They are in dark blue, so that the eye tells them
-from the analysis modes beside them. One view is shown at a time.
+brings the plots back; Ctrl+B clicks Bench). They stand apart and in dark blue, unlike the joined
+analysis modes beside them, of which one is always on (#514). One view is shown at a time.
 It covers the middle and right panes of plots; the left pane, which holds the spot in most
 analysis modes, stays. While the illumination editor holds the right column, the view covers
 the middle pane only. Hidden again, the plots come back as they were and are brought up to
@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.gui import analysis_modes
-from raycrafter.gui.bar_controls import BOX_HEIGHT_PX
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, CONTROL_GAP_PX
 from raycrafter.gui.bench_viewer import BenchViewer
 
 if TYPE_CHECKING:
@@ -248,8 +248,8 @@ class DockedViews(QObject):
 
 
 class DockedViewButtons(QWidget):
-    """The joined buttons Bench | 3D, beside the analysis modes, in their shape but dark blue
-    (the style sheet's ``modeButton[docked="true"]``).
+    """The buttons Bench and 3D, beside the analysis modes: apart from each other and dark blue
+    (the style sheet's ``modeButton[docked="true"]``), as each is switched on and off (#514).
 
     Each shows its view in place of the right-hand plots; clicking the lit one brings the
     plots back. ``toggled(DockedView, bool)`` is emitted when one is clicked.
@@ -261,14 +261,12 @@ class DockedViewButtons(QWidget):
         super().__init__()
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(CONTROL_GAP_PX)
         self.buttons: dict[DockedView, QPushButton] = {}
-        views = list(BUTTON_TEXTS)
-        for number, view in enumerate(views):
-            button = QPushButton(BUTTON_TEXTS[view])
+        for view, text in BUTTON_TEXTS.items():
+            button = QPushButton(text)
             button.setObjectName("modeButton")
-            # The style sheet rounds the outer ends only, so that the buttons read as one.
-            button.setProperty("position", "first" if number == 0 else "last")
+            button.setProperty("position", "alone")  # rounded all round
             button.setProperty("docked", True)  # dark blue, unlike the analysis modes
             button.setCheckable(True)
             button.setFixedHeight(BOX_HEIGHT_PX)

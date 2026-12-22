@@ -72,7 +72,7 @@ from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import ObjectPoint, OpticalState, state_to_dict
-from raycrafter.core.transmission import compute_transmission
+from raycrafter.core.transmission import TransmissionResult, compute_transmission
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 OBJECT_POINTS = 64  # points on the object disc, per replicate
@@ -125,6 +125,9 @@ class WavelengthCollection:
     # The light outside the beam a black box in the objective was fitted to, over the light
     # collected: counted as not collected, though the surrogate cannot say whether it would be
     outside_fit: float = 0.0
+
+    # What each lens, black box and filled gap behind the objective passes; None: unknown
+    glass_behind: TransmissionResult | None = None
 
     @property
     def delivered(self) -> float:
@@ -538,9 +541,9 @@ def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays
 
 def _downstream_transmission(
     state: OpticalState, wavelength_nm: float, objective_index: int, catalog: LensCatalog | None
-) -> tuple[float, str]:
+) -> tuple[TransmissionResult | None, str]:
     """What the glass and coatings behind the objective pass at a wavelength, along the central
-    ray of the field nearest the axis at it; (NaN, why) if it is not known."""
+    ray of the field nearest the axis at it; (None, why) if it is not known."""
     nearest = min(
         (math.hypot(light.height_x_mm, light.height_y_mm), number)
         for number, light in enumerate(state.fields)
@@ -548,20 +551,8 @@ def _downstream_transmission(
     )
     # A black box in the objective (a Cousa turned round, say) need not have a measured
     # transmission: its losses do not count
-    result = compute_transmission(state, nearest[1], catalog, behind_element=objective_index)
-    if result.unavailable_reason:
-        return float("nan"), result.unavailable_reason
-    behind = [lens.total for lens in result.lenses if lens.element_index > objective_index]
-    behind += [
-        box.transmission for box in result.black_boxes if box.element_index > objective_index
-    ]
-    # A filled gap is numbered by the element in front of it.
-    behind += [
-        medium.internal_transmission
-        for medium in result.media
-        if medium.element_index >= objective_index
-    ]
-    return float(np.prod(behind)), ""
+    result = compute_transmission(state, nearest[1], catalog, leave_out=range(objective_index + 1))
+    return (None, result.unavailable_reason) if result.unavailable_reason else (result, "")
 
 
 def _sampled_cap(
@@ -626,14 +617,14 @@ def _wavelength_collection(
         collected_of_all = cap_share * collected / rays
     else:  # the guide's cone holds all its light
         collected_of_all = collected / float(all_weights.sum())
-    transmission, reason = _downstream_transmission(
+    glass_behind, reason = _downstream_transmission(
         state, wavelength_nm, objective_element_index(state), catalog
     )
     collection = WavelengthCollection(
         wavelength_nm=wavelength_nm,
         geometric=delivered / collected,
         standard_error=spread / math.sqrt(len(shares)),
-        transmission=transmission,
+        transmission=math.nan if glass_behind is None else glass_behind.total,
         transmission_reason=reason,
         collected_of_all=collected_of_all,
         cap_deg=cap_deg,
@@ -642,6 +633,7 @@ def _wavelength_collection(
         losses=losses,
         outside_fit=sum(float(w[each.outside_fit].sum()) for each, w in zip(sampled, weights))
         / collected,
+        glass_behind=glass_behind,
     )
     return collection, sampled, traced
 
@@ -755,7 +747,7 @@ def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
             "collected, as the fit cannot say what the lens does with it"
         )
     notes.append(
-        "No scattering (for light from a tissue phantom see ``scattered_collection``), and no "
+        "No scattering (set a tissue phantom to include it), and no "
         "light reflected back into the path"
     )
     return notes

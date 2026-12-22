@@ -14,6 +14,7 @@ BAR = "#e7d5b0"  # the tool palette and the context bar
 PANEL = "#f4e8d0"  # frames, table headers and buttons in the context bar
 PAPER = "#fbf4e4"  # plot canvases, text boxes and lists
 BORDER = "#c9b28a"  # borders of boxes and buttons
+BAR_EDGE = "#8f7650"  # edges of the context bar's boxes and buttons, over the bench's grid
 BORDER_SOFT = "#dccaa5"  # dividers inside a box
 TABLE_RULE = "#e8dbbd"  # faint lines between a table's columns
 ROW_ALTERNATE = "#f6eedb"  # every other row of a table, a shade darker than PAPER
@@ -29,7 +30,7 @@ TEXT_DISABLED = "#b3a185"
 ACCENT = "#4a6f86"  # slate blue: selections, slider fill, the current tab
 ACCENT_DARK = "#35546a"
 ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
-VIEW_BUTTON_INK = "#1d3b63"  # dark blue: the Bench | 3D buttons, lettering or (lit) ground
+VIEW_BUTTON_INK = "#3f587a"  # dark blue: the Bench and 3D buttons, lettering or (lit) ground
 LOCK_TINT = "#f3d9c8"  # background for focus and update notices
 
 # A black box's housing, pale anodised blue: lit, plain, and turning away (core.box_shells).

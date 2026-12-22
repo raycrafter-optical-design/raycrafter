@@ -82,7 +82,7 @@ from raycrafter.report.crossing_report import top_note_html
 from raycrafter.report.explanations import (
     EXPLANATIONS,
 )
-from raycrafter.report.glass_report import glass_cards, glass_chips
+from raycrafter.report.glass_report import glass_cards, glass_chips, objective_to_leave_out
 from raycrafter.report.report_cards import (
     LIGHT_GUIDE_NOTE,
     analysis_card_html,
@@ -255,7 +255,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     psf = model.compute_psf()
     sweep = model.compute_wavefront_vs_field()
     vignetting = model.compute_vignetting()
-    transmission = model.compute_transmission()
+    objective_left_out = objective_to_leave_out(model)
+    transmission = model.compute_transmission(objective_left_out)
     collection = model.compute_collection()
     selected = state.selected_field
 
@@ -342,7 +343,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
 
     chips += [
         chip_html(label, value)
-        for label, value in glass_chips(transmission, model.compute_dispersion())
+        for label, value in glass_chips(
+            transmission, model.compute_dispersion(), bool(objective_left_out)
+        )
     ]
 
     element_names = ", ".join(element_html(element) for element in state.elements)
@@ -548,6 +551,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         stop_warnings=warnings,
         has_stop=stop is not None,
         ideal_only=ideal_only,
+        objective_left_out=bool(objective_left_out),
         field_name=field_name(state.selected_field_index),
         image_spot=spot,
         field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
@@ -576,6 +580,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             sweep=sweep,
             transmission=transmission,
             ideal_only=ideal_only,
+            objective_left_out=bool(objective_left_out),
             field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,
             delivered=(

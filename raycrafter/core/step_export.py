@@ -50,7 +50,7 @@ from raycrafter.core import cage_cubes, fold_path, off_axis_parabola
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import face_axes, face_sag_mm
-from raycrafter.core.plate_tilt import own_turn
+from raycrafter.core.plate_tilt import rotation_xy
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.prescription import LensSurface, glass_elements
 from raycrafter.core.scene import MIRROR_THICKNESS_MM, ray_lines, rays_in_space
@@ -221,11 +221,12 @@ def _tilted_placement(
     legs_list: list[fold_path.Leg], leg: int, plate: PlacedLens
 ) -> tuple[tuple[float, float, float], np.ndarray]:
     """Where a tilted plate's front vertex is in space and how its axes are turned there: as
-    ``_lens_placement``, then turned about its centre (``plate_tilt.own_turn``)."""
+    ``_lens_placement``, then tilted about its centre. A rectangle's turn about the axis is
+    added by the caller, as for an untilted one (``_is_shaped``)."""
     half_mm = 0.5 * plate.thickness
     centre = np.array(fold_path.to_space(legs_list, 0.0, 0.0, plate.z + half_mm, leg=leg))
     frame = legs_list[leg].frame
-    turned = frame @ own_turn(plate)
+    turned = frame @ rotation_xy(plate.tilt_x_deg, plate.tilt_y_deg)
     origin = centre + turned @ np.array([0.0, 0.0, -half_mm])
     handedness = np.sign(np.linalg.det(frame))
     rotation = turned @ np.diag([1.0, handedness, 1.0])

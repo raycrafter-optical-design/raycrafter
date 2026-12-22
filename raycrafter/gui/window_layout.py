@@ -104,7 +104,8 @@ from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 # macOS adds AutoFill, Start Dictation and Emoji & Symbols to any menu called "Edit", none of
 # which is any use here, and Qt has no setting to stop it. A zero-width space after the name
-# looks the same but is not recognised, so the menu holds only RayCrafter's own items.
+# looks the same but is not recognised. AutoFill is also recognised by Copy and Paste
+# (see ``element_clipboard``).
 EDIT_MENU_TITLE = "Edit\u200b" if sys.platform == "darwin" else "Edit"
 STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes them out of date
 STATUS_MESSAGE_MS = 5000
@@ -360,7 +361,7 @@ class WindowLayout(_MainWindowPart):
         bar_row.setSpacing(14)
         bar_row.addWidget(section_label("Analysis", 18))
         bar_row.addWidget(self.mode_buttons)
-        bar_row.addWidget(self.docked.buttons)  # Bench | 3D (#499)
+        bar_row.addWidget(self.docked.buttons)  # Bench and 3D (#499)
         rule = QWidget()  # a short, faint divider before the evaluation plane
         rule.setObjectName("columnRule")
         rule.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -571,6 +572,8 @@ class WindowLayout(_MainWindowPart):
         self.files.add_examples_menu(help_menu, "Examples")
         connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
         connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
+        connect_codex = add_action(help_menu, "Connect to Codex...", self.open_connect_to_codex)
+        connect_codex.setToolTip("Lines to paste to let Codex control RayCrafter")
         if sys.platform == "win32":  # .lnk files: desktop icon and Start menu entry
             help_menu.addAction(
                 "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)

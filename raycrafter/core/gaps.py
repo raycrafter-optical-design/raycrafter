@@ -255,10 +255,44 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
         for face in (back, front)
     )
     # A tilted plate's rim reaches beyond its untilted faces (#425), out to the narrower rim.
-    reach_mm = plate_tilt.rim_reach_mm(left, heights[-1]) + plate_tilt.rim_reach_mm(
-        right, heights[-1]
-    )
+    reach_mm = _tilted_reach_mm(left, back, right, front)
+    reach_mm += _tilted_reach_mm(right, front, left, back)
     return float((front_sag - back_sag).min()) - reach_mm
+
+
+def _tilted_reach_mm(
+    plate: AnyElement,
+    plate_face: tuple[LensSurface, float, float] | None,
+    neighbour: AnyElement,
+    neighbour_face: tuple[LensSurface, float, float] | None,
+) -> float:
+    """``plate_tilt.rim_reach_mm`` of ``plate`` as far out as ``neighbour`` goes across its
+    tilt: the neighbour's glass radius, or half its rectangle's extent that way (#438). The
+    faces are their ``facing_surface``."""
+    if not isinstance(plate, PlacedLens) or not plate.is_tilted:
+        return 0.0
+    radii_mm = []
+    if isinstance(neighbour, PlacedLens) and neighbour.rectangle_mm is not None:
+        tilt_axis = "x" if plate.tilt_x_deg != 0.0 else "y"
+        radii_mm.append(plate_tilt.half_extent_mm(neighbour, tilt_axis))
+    elif neighbour_face is not None:
+        radii_mm.append(neighbour_face[2])
+    # A round plate's own glass radius; a rectangle's extent is taken by ``rim_reach_mm``.
+    if plate.rectangle_mm is None and plate_face is not None:
+        radii_mm.append(plate_face[2])
+    return plate_tilt.rim_reach_mm(plate, min(radii_mm, default=None))
+
+
+def turning_reaches_a_neighbour(state: OpticalState, index: int, before: AnyElement) -> bool:
+    """True if the element at ``index``, tilted or turned about the axis in place from how it
+    was (``before``, a copy), now reaches further into a neighbour (``new_overlap_mm``)."""
+    element, elements = state.elements[index], state.elements
+    pairs: list[tuple[AnyElement, AnyElement, AnyElement, AnyElement]] = []
+    if index > 0:
+        pairs.append((elements[index - 1], element, elements[index - 1], before))
+    if index + 1 < len(elements):
+        pairs.append((element, elements[index + 1], before, elements[index + 1]))
+    return any(new_overlap_mm(*pair) > plate_tilt.ROOM_TOLERANCE_MM for pair in pairs)
 
 
 def facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, float, float] | None:

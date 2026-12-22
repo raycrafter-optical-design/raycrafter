@@ -18,8 +18,10 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import instruments, newtonian
-from raycrafter.core.analysis import transmitted
+from raycrafter.core.analysis import trace_fast, transmitted
 from raycrafter.core.detector import pupil_points
+from raycrafter.core.element_drawing import obstruction_lines_mm
+from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -185,6 +187,23 @@ def test_the_elements_are_where_the_unfolded_path_puts_them():
     )
     assert shadow.diameter_mm == diagonal.diameter_mm  # the diagonal seen along the axis
     assert (shadow.vane_count, shadow.vane_width_mm) == (4, 1.0)
+
+
+def test_the_folded_and_3d_views_leave_the_diagonals_shadow_out():
+    """#513: in space the shadow is where the diagonal is, which is drawn; the straight side view
+    keeps it. An obstruction that shades no mirror is drawn in all of them."""
+    model = telescope()
+    shadow = parts(model)[0]
+
+    def drawn() -> tuple[bool, bool]:
+        folded = folded_drawing(model.state, trace_fast(model.state).paths).elements[0]
+        names = [item.name for item in model.build_scene().objects]
+        return bool(folded.lines or folded.thin_lines), shadow.name in names
+
+    assert obstruction_lines_mm(model.state, shadow).body is not None
+    assert drawn() == (False, False)
+    shadow.z += 5.0  # no longer where the diagonal is
+    assert drawn() == (True, True)
 
 
 # ------------------------------------------------------------------ the optics

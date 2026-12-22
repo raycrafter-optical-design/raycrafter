@@ -2,6 +2,7 @@
 
 import gc
 import math
+import webbrowser
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractSpinBox, QInputDialog, QLineEdit
 
 import raycrafter
+from raycrafter import codex_connect
 from raycrafter.core.key_planes import all_focal_planes
 from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
@@ -142,6 +144,21 @@ def test_help_menu_opens_the_zemax_comparison_page(application, monkeypatch):
     )
     comparison.trigger()
     assert opened_urls == [EVALUATION_URL]
+    window.close()
+
+
+def test_help_menu_offers_codex_after_claude(application, monkeypatch, tmp_path):
+    """#512: the Codex entry sits right after the Claude one and opens its page."""
+    window = MainWindow(act508_model())
+    opened_urls = []
+    monkeypatch.setattr(webbrowser, "open", opened_urls.append)
+    monkeypatch.setattr(codex_connect, "write_page", lambda: tmp_path / "codex.html")
+    actions = window.menuBar().actions()[-1].menu().actions()
+    names = [action.text() for action in actions]
+    codex = actions[names.index("Connect to Claude...") + 1]
+    assert codex.text() == "Connect to Codex..."
+    codex.trigger()
+    assert opened_urls == [(tmp_path / "codex.html").as_uri()]
     window.close()
 
 

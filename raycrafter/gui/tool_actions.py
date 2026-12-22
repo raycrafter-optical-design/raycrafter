@@ -152,6 +152,7 @@ class ToolActions:
         self.bar.window_settings.settings_changed.connect(self.on_window_changed)
         self.bar.lens_turn_settings.rotation_changed.connect(self.on_lens_rotation_changed)
         self.bar.plate_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
+        self.bar.rectangle_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.window_settings.tilt.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
         window.drawer_objective_settings.settings_changed.connect(self.on_objective_changed)
@@ -348,6 +349,9 @@ class ToolActions:
             element.is_cylindrical or element.rectangle_mm is not None
         ):
             self.bar.lens_turn_settings.show_lens(element)  # how far it is turned (#365)
+            tilt = self.bar.rectangle_tilt_settings  # and tilted, if a flat plate (#438)
+            tilt.setVisible(is_flat_plate(element))
+            tilt.show_plate(element)
             self.bar.show_lens_turn_page()
         elif is_flat_plate(element):  # an imported dichroic or filter, say (#425)
             assert isinstance(element, PlacedLens)  # as is_flat_plate found
@@ -620,7 +624,11 @@ class ToolActions:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
         tilted = model.state.elements[index]
         assert isinstance(tilted, PlacedLens)  # it was a lens and still is
-        for settings in (self.bar.plate_tilt_settings, self.bar.window_settings.tilt):
+        for settings in (
+            self.bar.plate_tilt_settings,
+            self.bar.rectangle_tilt_settings,
+            self.bar.window_settings.tilt,
+        ):
             settings.show_plate(tilted)
         # A run of small steps (arrow presses) is one undo step.
         self.window.request_update(undo_merge_key=("plate tilt", index))

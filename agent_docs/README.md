@@ -39,7 +39,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.box_shells` `c.scene` `c.plot_geometry` `c.element_drawing` `c.svg_export` `r.svg_figures` `c.fold_path` `c.folded_drawing` `c.focus_guides` `c.phantom_layout` | HTML report, live report, 3D scene, SVG export of the bench and the plots, drawing geometry shared by GUI and report, the side view drawn folded, the focus guides on the side view (#495) |
-| `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.material_info` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
+| `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.material_info` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
 | `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` `scripts/make_rayman_pictures.py` | guided lessons: their format, checks, pictures, pages and the player |
 | `dev.md` | `raycrafter._version` `raycrafter.updates` `raycrafter.shortcuts` `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
 

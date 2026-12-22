@@ -14,7 +14,12 @@ from raycrafter.core.transmission import (
     SurfaceLoss,
 )
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, UNCOATED
-from raycrafter.report.glass_report import _transmission_table, coating_text
+from raycrafter.report.glass_report import (
+    _transmission_table,
+    coating_text,
+    glass_cards,
+    objective_to_leave_out,
+)
 from tests.act508 import act508_model
 
 
@@ -40,11 +45,52 @@ def test_an_achromat_is_one_row_with_its_three_surfaces_and_two_glasses_together
 def test_the_coating_says_why_a_lens_is_taken_as_bare():
     assert coating_text([surface(COATED, "A: 350-700 nm")] * 2) == "A: 350-700 nm"
     assert coating_text([surface(UNCOATED_SURFACE, UNCOATED)] * 2) == "Uncoated"
-    assert coating_text([surface(UNCOATED_SURFACE, "")] * 2) == "Unknown: taken as uncoated"
+    assert coating_text([surface(UNCOATED_SURFACE, "")] * 2) == "Assumed uncoated (coating unknown)"
     assert coating_text([surface(UNCOATED_SURFACE, COATING_NOT_STATED)]) == (
-        "Unknown: taken as uncoated"
+        "Assumed uncoated (coating unknown)"
     )
     assert "no reflectance value" in coating_text([surface(UNCOATED_SURFACE, "B")])
     # A cemented face does not decide it; a coating is designed for air, not a medium.
     assert coating_text([surface(CEMENTED, "A"), surface(COATED, "A")]) == "A"
     assert coating_text([surface(IMMERSED, "A")]) == "In a medium: taken as uncoated"
+
+
+def test_the_objective_is_counted_only_when_the_box_is_ticked():
+    """#429: with beams, the elements from the back aperture to the sample are the objective."""
+    model = act508_model()
+    alone = model.compute_transmission().total
+    model.insert_element(model.make_lens("AC254-100-A", model.state.elements[0].back_z + 50.0))
+    both = model.compute_transmission().total
+    assert objective_to_leave_out(model) == frozenset()  # nothing says which is the objective
+    assert "count-objective" not in glass_cards(model)[0]["body"]
+
+    model.set_back_aperture(1)
+    assert objective_to_leave_out(model) == {1}
+    assert model.compute_transmission({1}).total == pytest.approx(alone)
+    spectrum = model.compute_transmission_spectrum({1})
+    at_field = spectrum.wavelengths_nm == model.state.selected_field.wavelength_nm
+    assert spectrum.total[at_field] == pytest.approx(alone)
+    card = glass_cards(model)[0]
+    assert f"{100 * alone:.1f}%" in card["subtitle_html"]
+    assert "objective not counted" in card["subtitle_html"]
+    assert 'type="checkbox"' in card["body"] and f"{100 * both:.1f}%" in card["body"]
+
+    model.set_back_aperture(0)  # every lens is the objective's: it is counted after all
+    assert objective_to_leave_out(model) == frozenset()
+
+
+def test_with_an_object_the_objective_is_in_front_of_its_back_aperture():
+    model = act508_model()
+    model.insert_element(model.make_lens("AC254-100-A", model.state.elements[0].back_z + 50.0))
+    model.set_finite_object(True)
+    model.set_back_aperture(0)
+    assert objective_to_leave_out(model) == {0}
+
+
+def test_a_medium_between_the_objective_and_the_sample_goes_with_the_objective():
+    model = act508_model()
+    model.insert_element(model.make_lens("AC254-100-A", model.state.elements[0].back_z + 50.0))
+    model.set_gap_medium(1, "WATER")  # the sample's side
+    model.set_back_aperture(1)
+    assert model.compute_transmission().media and not model.compute_transmission({1}).media
+    assert model.compute_transmission({0}).media
