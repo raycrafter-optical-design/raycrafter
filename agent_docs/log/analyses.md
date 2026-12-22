@@ -624,4 +624,7 @@ w0 = lambda/(pi theta) from the rays' convergence, which is infinite for a colli
 afocal relay, the card's main use); propagating from the source is exact for a Gaussian beam
 through paraxial optics at every plane. 100 points over a light guide's core, each with the same
 pupil pattern, drew a sunflower spiral where the core is small (Rob's fibre, 261221); Monte
-Carlo sampling would swap it for noise and need more rays.
+Carlo sampling would swap it for noise and need more rays. Sparse rays smoothed wider (Rob,
+261222): the halo of strong spherical aberration was a scatter of dots; chosen per ray, by the
+rays near it, as a per-pixel choice pulls light out past a sharp edge; 4 rays, not 10, so that
+a beam's edge (half the count) does not count as sparse.

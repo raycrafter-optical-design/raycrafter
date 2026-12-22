@@ -274,3 +274,38 @@ def test_a_beam_starting_in_water_focuses_to_a_waist_for_its_wavelength_there():
     in_water = compute_alignment_card(state).diameter_x_mm
     index = medium_index("water", DEFAULT_WAVELENGTH_NM)
     assert in_water == pytest.approx(in_air / index, rel=1e-3)
+
+
+@pytest.mark.parametrize("past_focus_mm", [0.0, 1.5])
+def test_the_faint_halo_of_strong_spherical_aberration_is_smooth_not_dots(past_focus_mm):
+    """A plano-convex lens the wrong way round, filled (LA1951-A, flat side to a 20 mm beam):
+    round the bright core, few rays fall in the halo. Smoothed by the spacing of the core's
+    rays, each showed as a dot (122 and 206 local peaks); sparse rays are now smoothed more
+    (#448)."""
+    from scipy.ndimage import maximum_filter
+
+    bench = Bench(empty=True)
+    bench.add_lens("LA1951-A")
+    bench.flip_lens(0)
+    bench.set_field(0, diameter_mm=20.0)
+    bench.set_image_z(bench.autofocus() + past_focus_mm)
+    picture = compute_alignment_card(bench._state(None)).lights[0].irradiance
+    faint = (picture > 1e-3) & (picture < 0.05)
+    peaks = (picture == maximum_filter(picture, size=5)) & faint
+    assert peaks.sum() < 20
+
+
+def test_sparse_rays_are_smoothed_more_but_the_light_is_kept():
+    """The smoothing of sparse rays moves light about but neither adds nor loses any."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1951-A")
+    bench.flip_lens(0)
+    bench.set_field(0, diameter_mm=20.0)
+    bench.set_image_z(bench.autofocus())
+    state = bench._state(None)
+    from raycrafter.core.alignment_card import _irradiance
+    from raycrafter.core.field_sweep import trace_to_surface
+
+    light = trace_to_surface(state, None, state.fields, area_rays=3000, rim_rays=0)[0][0]
+    picture = _irradiance(light, light.x.size)
+    assert picture.sum() == pytest.approx(light.weight.sum(), rel=1e-3)

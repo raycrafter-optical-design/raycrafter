@@ -276,7 +276,10 @@ choose, as Zemax's plot, else -1 to 1) and
   `field_sweep.trace_to_surface` weighted by `beam_profile`. Each ray
   shared bilinearly between 4 pixels on a canvas wider than the card, then smoothed by 1.5 ray
   spacings round each beam only and cut to the card (`_irradiance`): binning whole rays gave a
-  ~10 % moire; smoothing only the card dimmed its edge by half under a wide beam. Ray budget shared by the flds
+  ~10 % moire; smoothing only the card dimmed its edge by half under a wide beam. Sparse rays
+  (fewer than `RAYS_PER_SMOOTHING` under the first width, as in a strong-SA halo) are smoothed
+  wider, per ray not per pixel (sharp edges stay sharp, light kept), up to `SMOOTHING_LEVELS`
+  widths each twice the last, on coarser grids (`_smoothing_shares`, `_smoothed`). Ray budget shared by the flds
   (`rays_per_field`: `SETTLED_TOTAL_RAYS`, `DRAG_TOTAL_RAYS`). Pencils (`_source_maps`): one more
   trace of 5 thin beams per light from its launched chief ray (moved `NUDGE_MM`, tilted
   `NUDGE_RADIANS`; fill-stop off, no guide) give `SourceMap` A (shift) and B (tilt) on the plane.

@@ -58,7 +58,7 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, map_coordinates, zoom
 from scipy.signal import fftconvolve
 
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
@@ -98,6 +98,13 @@ PIXELS = 321  # across the card, odd so that the axis is a pixel's centre
 # pixels (``_irradiance``).
 SMOOTHING_SPACINGS = 1.5
 MIN_SMOOTHING_PX = 1.0
+# Sparse rays are smoothed more (``_smoothing_shares``): up to this many widths, each twice the
+# last, the smallest with at least this many rays under it.
+SMOOTHING_LEVELS = 4
+# An even spread of rays has about 14 under the first width (2 pi 1.5^2), half that at a beam's
+# edge, where half the width is outside it: 4 picks out only rays truly sparser, as in a halo,
+# and leaves a sharp edge sharp.
+RAYS_PER_SMOOTHING = 4.0
 SMOOTHING_REACH = 4.0  # sigmas: scipy's gaussian_filter reaches as far (its "truncate")
 NO_LIGHT_REASON = "No light reaches {}"
 
@@ -462,10 +469,18 @@ def _irradiance(plane: PlaneFootprint, rays: int, spread: CardSpread | None = No
     times the spacing between the rays on the plane, which the area they cover and their number
     give (an even disc of radius R has a standard deviation R/2 along x and y, area
     4 pi sx sy). On a Gaussian beam of 3000 rays it is then within 1 % of the true profile.
+
+    Where the rays are sparser than that, as in the faint halo round a focus with strong
+    spherical aberration, that smoothing leaves each ray a dot. So each ray is smoothed by the
+    smallest of ``SMOOTHING_LEVELS`` widths, each twice the last, that has at least
+    ``RAYS_PER_SMOOTHING`` rays under it at the ray (``_smoothing_shares``). Smoothing each ray
+    by its own width, not each pixel, keeps a sharp beam edge sharp (a pixel just outside it,
+    where no rays are, would take the widest width and pull the light out) and keeps the light.
+
     ``spread`` adds a light guide's core (a convolution with the core's image) and the
     diffraction blur (in quadrature with the smoothing).
 
-    Only the patch of pixels round the field's light is smoothed (the smoothing's reach,
+    Only the patch of pixels round the field's light is smoothed (the widest smoothing's reach,
     ``SMOOTHING_REACH`` sigmas, past its farthest ray): with many small beams on the card,
     smoothing the whole picture for each was most of the time taken. The rays are spread over
     a canvas wider than the card by that reach and the card cut out of it after smoothing, so
@@ -477,27 +492,136 @@ def _irradiance(plane: PlaneFootprint, rays: int, spread: CardSpread | None = No
     covered_mm2 = 4.0 * math.pi * float(np.std(plane.x)) * float(np.std(plane.y))
     spacing_mm = math.sqrt(covered_mm2 / max(rays, 1))
     smoothing_px = max(SMOOTHING_SPACINGS * spacing_mm / pixel_mm, MIN_SMOOTHING_PX)
-    sigma_px = tuple(  # along y (rows), then x (columns)
-        math.sqrt(smoothing_px**2 + spread.blur_variance_mm2[axis] / pixel_mm**2) for axis in (1, 0)
-    )
+    widths_px = [smoothing_px * 2.0**level for level in range(SMOOTHING_LEVELS)]
+    blur_px = [math.sqrt(spread.blur_variance_mm2[axis]) / pixel_mm for axis in (1, 0)]
     kernel = _core_kernel(spread, pixel_mm)
-    kernel_half_px = (max(kernel.shape) // 2) if kernel is not None else 0
-    reach_px = int(math.ceil(SMOOTHING_REACH * max(sigma_px))) + kernel_half_px + 2
-    canvas = _spread_over_pixels(plane.x, plane.y, plane.weight, reach_px)
-    card = (slice(reach_px, reach_px + PIXELS),) * 2
-    rows, columns = np.nonzero(canvas)
-    if rows.size == 0:
-        return canvas[card]
-    size = canvas.shape[0]
-    patch = (
-        slice(max(rows.min() - reach_px, 0), min(rows.max() + reach_px + 1, size)),
-        slice(max(columns.min() - reach_px, 0), min(columns.max() + reach_px + 1, size)),
-    )
-    smoothed = gaussian_filter(canvas[patch], sigma=sigma_px, mode="constant")
+    # The picture is made on the card and this margin round it, which the core's image needs.
+    margin_px = ((max(kernel.shape) // 2) if kernel is not None else 0) + 2
+    shares = _smoothing_shares(plane, widths_px, pixel_mm)
+    picture = np.zeros((PIXELS + 2 * margin_px,) * 2)
+    for number, (width_px, share) in enumerate(zip(widths_px, shares, strict=True)):
+        if not share.any():
+            continue
+        sigma_px = (math.hypot(width_px, blur_px[0]), math.hypot(width_px, blur_px[1]))
+        picture += _smoothed_light(
+            plane.x, plane.y, plane.weight * share, sigma_px, 2**number, margin_px
+        )
     if kernel is not None:
-        smoothed = np.clip(fftconvolve(smoothed, kernel, mode="same"), 0.0, None)
-    canvas[patch] = smoothed
-    return canvas[card]
+        picture = np.clip(fftconvolve(picture, kernel, mode="same"), 0.0, None)
+    return picture[margin_px : margin_px + PIXELS, margin_px : margin_px + PIXELS]
+
+
+def _smoothed_light(
+    x_mm: np.ndarray,
+    y_mm: np.ndarray,
+    weights: np.ndarray,
+    sigma_px: tuple[float, float],
+    coarser: int,
+    margin_px: int,
+) -> np.ndarray:
+    """Rays' weights on the card and ``margin_px`` round it, smoothed by ``sigma_px`` (along
+    rows, then columns; ``_smoothed``). They are spread over a canvas wider than that by the
+    smoothing's reach, ``SMOOTHING_REACH`` sigmas, so that light just off the card still
+    reaches it, and only the patch round the rays is smoothed."""
+    reach_px = int(math.ceil(SMOOTHING_REACH * max(sigma_px))) + margin_px + 2
+    canvas = _spread_over_pixels(x_mm, y_mm, weights, reach_px)
+    rows, columns = np.nonzero(canvas)
+    if rows.size:
+        size = canvas.shape[0]
+        patch = (
+            slice(max(rows.min() - reach_px, 0), min(rows.max() + reach_px + 1, size)),
+            slice(max(columns.min() - reach_px, 0), min(columns.max() + reach_px + 1, size)),
+        )
+        canvas[patch] = _smoothed(canvas[patch], sigma_px, coarser)
+    inner = slice(reach_px - margin_px, reach_px + PIXELS + margin_px)
+    return canvas[inner, inner]
+
+
+def _smoothing_shares(
+    plane: PlaneFootprint, widths_px: list[float], pixel_mm: float
+) -> list[np.ndarray]:
+    """How much of each ray is smoothed at each width (``_irradiance``): all at the smallest
+    width with ``RAYS_PER_SMOOTHING`` rays under it at the ray, or shared between two
+    neighbouring widths where the count reaches it between them, so that the smoothing changes
+    gradually; at the widest if none reaches it. Rays off the card (and the first width's reach
+    round it) keep the first width: their light hardly reaches it.
+
+    The rays under a Gaussian of standard deviation s (pixels) are counted as the smoothed
+    count of rays at the ray times 2 pi s^2, the area it covers.
+    """
+    # Each ray's place in pixels from the card's first pixel's centre.
+    ray_row = (plane.y + CARD_HALF_WIDTH_MM) / pixel_mm - 0.5
+    ray_column = (plane.x + CARD_HALF_WIDTH_MM) / pixel_mm - 0.5
+
+    def rays_under(number: int) -> np.ndarray:
+        width = widths_px[number]
+        # Only an estimate: rays counted in blocks about half the width across, round the rays
+        # only, which costs little, and read there at the rays.
+        block = max(2**number, int(width / 2.0))
+        reach = SMOOTHING_REACH * width + block
+        edges = [
+            np.arange(positions.min() - reach, positions.max() + reach + block, block)
+            for positions in (ray_row, ray_column)
+        ]
+        blocks, _, _ = np.histogram2d(ray_row, ray_column, bins=edges)
+        blocks = gaussian_filter(blocks, width / block, mode="constant")
+        # A block's centre is half a block past its first edge.
+        at_rays = map_coordinates(
+            blocks,
+            [(ray_row - edges[0][0]) / block - 0.5, (ray_column - edges[1][0]) / block - 0.5],
+            order=1,
+            mode="constant",
+        )
+        return at_rays / block**2 * 2.0 * math.pi * width**2
+
+    first_count = rays_under(0)
+    first_reach = SMOOTHING_REACH * widths_px[0]
+    on_card = (
+        (ray_row > -first_reach)
+        & (ray_row < PIXELS - 1 + first_reach)
+        & (ray_column > -first_reach)
+        & (ray_column < PIXELS - 1 + first_reach)
+    )
+    sparse = on_card & (first_count < RAYS_PER_SMOOTHING)
+    shares = np.zeros((len(widths_px), first_count.size))
+    shares[0] = 1.0
+    if not sparse.any():  # dense everywhere: the common case
+        return list(shares)
+    under = np.array([first_count] + [rays_under(number) for number in range(1, len(widths_px))])
+    reached = under >= RAYS_PER_SMOOTHING
+    first = np.where(reached.any(axis=0), reached.argmax(axis=0), len(widths_px) - 1)
+    first = np.where(sparse, first, 0)
+    rays = np.arange(first_count.size)
+    # Shared with the width before, by how far the count is from reaching it there.
+    before = np.maximum(first - 1, 0)
+    below, above = under[before, rays], under[first, rays]
+    gap = np.where(above > below, above - below, 1.0)
+    towards = np.clip((RAYS_PER_SMOOTHING - below) / gap, 0.0, 1.0)
+    towards = np.where((first == 0) | ~reached.any(axis=0), 1.0, towards)
+    shares[:] = 0.0
+    shares[first, rays] = towards
+    shares[before, rays] += 1.0 - towards
+    return list(shares)
+
+
+def _smoothed(picture: np.ndarray, sigma_px: tuple[float, float], coarser: int) -> np.ndarray:
+    """``picture`` smoothed by a Gaussian of ``sigma_px`` (along rows, then columns), with zeros
+    beyond it. With ``coarser`` above 1, on a grid that many pixels coarser and then brought
+    back to the pixels: a wide smoothing costs as little as a narrow one, and a picture smoothed
+    over several coarse pixels loses nothing by it. The light is kept."""
+    if coarser <= 1:
+        return gaussian_filter(picture, sigma=sigma_px, mode="constant")
+    rows, columns = picture.shape
+    padded = np.zeros((-(-rows // coarser) * coarser, -(-columns // coarser) * coarser))
+    padded[:rows, :columns] = picture
+    blocks = padded.reshape(
+        padded.shape[0] // coarser, coarser, padded.shape[1] // coarser, coarser
+    ).sum(axis=(1, 3))
+    blocks = gaussian_filter(
+        blocks, sigma=(sigma_px[0] / coarser, sigma_px[1] / coarser), mode="constant"
+    )
+    fine = zoom(blocks, coarser, order=1, grid_mode=True, mode="grid-constant")
+    return fine[:rows, :columns] / coarser**2
 
 
 def _core_kernel(spread: CardSpread, pixel_mm: float) -> np.ndarray | None:
