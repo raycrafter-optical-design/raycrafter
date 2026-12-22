@@ -96,22 +96,18 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import claude_connect, codex_connect, palette
 from raycrafter.core.analysis import DetectorLight, FastTrace
-from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.focusing import behind_last_element_z, image_z_within_limits
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
-from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import (
-    core_image_from_spots,
     core_light_by_wavelength,
     guide_point_shares,
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_position_text
-from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
@@ -149,8 +145,6 @@ SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last chang
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
 LIVE_PLOTS_BUDGET_MS = 40.0
-# After the title of a light guide's core image while it is of its centre and rim only (#330)
-QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
 STATUS_MESSAGE_MS = 5000
 
 
@@ -210,6 +204,10 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.redraw_failed = False
         self.part_failures: list[Exception] | None = None
         self.failure_covers = FailureCovers()  # why, over the plots that failed
+        # The last redraw's traces: the whole design's, and the one at the evaluation plane.
+        self.drawn_traces: tuple[FastTrace, FastTrace] | None = None
+        self.undrawn_plots: set[QWidget] = set()  # hidden since the last redraw's traces
+        self.plot_update_ms: dict[QWidget, float] = {}  # how long each took the last time
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
@@ -243,8 +241,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.slow_timer.timeout.connect(self.update_slow_plots)
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
         self.exact_spots = ExactSpots(self.model.evaluated_state, self.show_exact_spots)
-        self.drawn_traces: tuple[FastTrace, FastTrace] | None = None  # the last redraw's
-        self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
+        self.exact_spots.is_paused = self.is_dragging
 
         if focus_on_start:
             with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
@@ -566,7 +563,6 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             if self.model.evaluation_z() is None
             else self.model.trace_at_evaluation_plane(exact_lit_pupil=exact)
         )
-        through_focus = self.model.compute_through_focus(evaluated_trace)
         # Its spots, as exact as ``analysis.trace_spot`` traces them, spare the slow path
         # tracing the selected one again (``update_tab_availability``).
         self.settled_trace = (
@@ -589,6 +585,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.view_buttons.refresh()
         if self.is_dragging():
             self.clear_focus_guides()  # out of date until the slow path draws them again
+            self.phantom_results.hold_back()  # until the slow path has the design as it is left
         if self.context_bar.field_settings is not None:
             self.context_bar.field_settings.refresh(
                 fast_trace.stop_values[state.selected_field_index]
@@ -605,23 +602,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.docked.refresh_bench()
-        if state.light_guide is None:
-            self.spot_panel.show_result(
-                evaluated_trace,
-                field_colours(state),
-                airy_note(state),
-                by_height,
-                airy_ring(state, evaluated_trace.spot),
-            )
-        else:  # the image of its core: of its centre and rim now, of all of it once settled
-            self.spot_panel.show_core_image(
-                core_image_from_spots(
-                    evaluated_trace.spots, len(POINT_HEIGHTS), guide_point_shares(state.fields)
-                ),
-                wavelength_colours(state),
-                QUICK_CORE_IMAGE_NOTE,
-            )
-        self.through_focus_panel.show_result(through_focus)
+        self.draw_live_plots()
         self.evaluation_bar.show_model(self.model)
         for pane in self.panes.panes:
             pane.heading.refresh()
@@ -683,15 +664,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         exact_fast = exact_evaluated if evaluated_trace is fast_trace else fast_trace
         self.drawn_traces = (exact_fast, exact_evaluated)
         self.settled_trace = (evaluated, exact_evaluated)
-        state = self.model.state
-        self.spot_panel.show_result(
-            exact_evaluated,
-            field_colours(state),
-            airy_note(state),
-            self.aberrations.colour_by_height(),
-            airy_ring(state, exact_evaluated.spot),
-        )
-        self.through_focus_panel.show_result(self.model.compute_through_focus(exact_evaluated))
+        self.draw_live_plots()
         self.status_label.show_trace(
             self.model,
             exact_fast,

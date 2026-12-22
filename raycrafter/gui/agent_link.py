@@ -37,6 +37,7 @@ a tolerance analysis) have a second one, and the other analyses are not kept wai
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from collections import deque
@@ -164,6 +165,7 @@ class AgentLink(QObject):
         self.tools.report_source = lambda: window.tolerancing.report_snapshot()  # #295
         self.tools.image_plane_placed = self._note_image_plane_placed
         self._image_plane_placed = False  # by the edit under way
+        self._state_before = window.model.state  # a copy from before the edit under way
         self.tool_process = ToolProcess()  # starts its process when first used
         self.long_tool_process = ToolProcess()  # for OWN_WORKER_TOOL_NAMES alone
         self.server = LinkServer(
@@ -305,7 +307,14 @@ class AgentLink(QObject):
         self._image_plane_placed = False
         if tool_name in DESIGN_REPLACING_TOOL_NAMES:
             self._check_set_aside_design(arguments)
-        result = getattr(self.tools, tool_name)(**arguments)
+        if tool_name in EDITING_TOOL_NAMES:
+            self._state_before = copy.deepcopy(self.window.model.state)
+        try:
+            result = getattr(self.tools, tool_name)(**arguments)
+        except Exception:
+            if tool_name in EDITING_TOOL_NAMES and self._bench_changed():
+                self._show_edited_bench()  # it failed part way: show what it did
+            raise
         if tool_name in DESIGN_REPLACING_TOOL_NAMES:
             result = self._end_lesson(cast(dict, result))
         if tool_name in FILE_OPENING_TOOL_NAMES:
@@ -352,8 +361,7 @@ class AgentLink(QObject):
         else:
             if self._image_plane_placed:
                 window.lock_focus_button.setChecked(False)
-            window.show_new_design()
-            window.files.update_title()  # a save changes the title too
+            self._show_edited_bench()
 
         # Now, not with the redraw that is due, as the answer goes out before that.
         run_part_guarded(window, window.apply_focus_locks)
@@ -368,6 +376,26 @@ class AgentLink(QObject):
                 note = LOCK_FOCUS_ON_NOTE if locked else LOCK_FOCUS_OFF_NOTE
                 result = {**result, "notes": [*result.get("notes", []), note]}
         return result
+
+    def _bench_changed(self) -> bool:
+        """True if the edit under way changed the design, other than which field is selected."""
+        state = self.window.model.state
+        self._state_before.selected_field_index = state.selected_field_index
+        return state != self._state_before
+
+    def _show_edited_bench(self) -> None:
+        """Redraw after an edit. One that changed nothing on the bench (a save, another field
+        selected) leaves a gap being typed and a lens being placed as they are (#519)."""
+        window = self.window
+        selected_before = self._state_before.selected_field_index
+        if self._bench_changed():
+            window.show_new_design()
+        else:
+            window.design_bar.refresh()  # it may have kept or renamed a named design
+            if window.model.state.selected_field_index != selected_before:
+                window.field_editor.refresh()
+            window.request_update()
+        window.files.update_title()  # a save changes the title too
 
     def _show_background_started(self, tool_name: str) -> None:
         self.window.agent_activity.started(tool_name)

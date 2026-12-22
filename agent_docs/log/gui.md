@@ -427,7 +427,7 @@ double click in Summary; never automatically (a lesson or the back aperture only
 each mode's front tabs are `QSettings` (window, not design); a fresh install starts in Summary. A mode whose tabs are all
 greyed has its button greyed (reason as tooltip) and is not left by itself.
 W: Rob's reading order rays -> field -> wavefront -> image (#346). Hidden plots were already never computed on the slow
-path; the fast path's spot and through-focus (~0.2 ms) are drawn hidden too, not worth skipping (agent's check).
+path; since #519 the fast path's spot and through-focus are not drawn hidden either (0.3-1.6 ms of a 8-17 ms drag tick).
 
 ### 261212 The afocal phantom rule lives in core.availability (#348)
 D: `c.availability.is_afocal_phantom` (phantom + collimated output + detector) and `NOT_FOR_AFOCAL_PHANTOM` decide both the

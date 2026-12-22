@@ -39,6 +39,7 @@ Each release also has a release message on
 - One analysis pane that fails no longer leaves the others out of date ([#517](https://github.com/raycrafter-optical-design/raycrafter/issues/517)).
 - An agent's edit waits while a menu or dialog is open ([#516](https://github.com/raycrafter-optical-design/raycrafter/issues/516)), and switches *Lock focus* off, saying so, if it places the image plane ([#515](https://github.com/raycrafter-optical-design/raycrafter/issues/515)).
 - An agent's edit also waits while you are dragging something. A design an agent opens is listed under *Open Recent*, and ends a lesson ([#531](https://github.com/raycrafter-optical-design/raycrafter/issues/531)).
+- Undo no longer stops working when a dialog or menu cuts a drag short. An agent's save, or its choice of a field, leaves a gap you are typing and a lens you are placing alone ([#519](https://github.com/raycrafter-optical-design/raycrafter/issues/519)).
 - An agent can read the numbers of a saved tolerance report you reopen ([#296](https://github.com/raycrafter-optical-design/raycrafter/issues/296)). `Bench.summary` and the agents' summary agree with a light guide ([#520](https://github.com/raycrafter-optical-design/raycrafter/issues/520)).
 
 

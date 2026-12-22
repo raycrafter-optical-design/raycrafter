@@ -5,6 +5,7 @@ import time
 
 import pytest
 from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QComboBox, QDialog, QFileDialog
 
 from raycrafter.control.link import LinkClient
@@ -13,6 +14,8 @@ from raycrafter.gui import main_window, recent_files
 from raycrafter.gui.agent_link import AgentLink
 from raycrafter.gui.main_window import MainWindow
 from tests.act508 import act508_model
+
+from .helpers import click_gap_label
 
 WAIT_S = 30.0
 
@@ -457,3 +460,94 @@ def test_a_file_an_agent_opens_is_listed_under_open_recent(
     assert [str(path) for path in recent_files.read_recent_files()] == [arguments["file_path"]]
     listed = [action.text() for action in window.files.recent_menu.actions()]
     assert listed == [arguments["file_path"].rsplit("/", 1)[-1]]
+
+
+# ------------------------------------------------ edits that change nothing on the bench (#519)
+
+UNCHANGING_CALLS = [
+    ("save_project", {"file_path": "saved.raycrafter"}),
+    ("save_zmx", {"file_path": "saved.zmx"}),
+    ("save_user_part", {"element": 0, "name": "Mine"}),
+    ("save_design", {"name": "Kept"}),
+    ("select_field", {"field_index": 1}),
+]
+
+
+@pytest.mark.parametrize(("tool_name", "arguments"), UNCHANGING_CALLS)
+def test_a_call_that_changes_nothing_on_the_bench_leaves_what_the_user_is_doing(
+    application, window_and_client, tmp_path, tool_name, arguments
+):
+    window, client = window_and_client
+    window.model.parts_folder = tmp_path
+    window.model.add_field()
+    window.model.select_field(0)
+    window.show_new_design()
+    window.finish_pending_redraw()
+    if "file_path" in arguments:
+        arguments = {"file_path": str(tmp_path / arguments["file_path"])}
+    click_gap_label(window, 0)
+    editor = window.side_view.gap_editor
+    editor.selectAll()
+    QTest.keyClicks(editor, "42")
+    ask(application, client, tool_name, **arguments)
+    assert window.side_view.gap_editor is editor and editor.text().startswith("42")
+    window.side_view.close_gap_editor()
+
+    window.start_element_placement([window.model.make_paraxial_lens(50.0)])
+    ghost = window.side_view.placement
+    if tool_name == "save_design":
+        arguments = {"name": "Kept too"}
+    elif tool_name == "save_user_part":
+        arguments = {"element": 0, "name": "Mine too"}
+    elif tool_name == "select_field":
+        arguments = {"field_index": 0}
+    ask(application, client, tool_name, **arguments)
+    assert window.side_view.placement is ghost
+    if tool_name == "select_field":
+        assert window.field_editor.field_list.currentRow() == 0
+    if tool_name == "save_design":
+        box = window.design_bar.design_box
+        assert [box.itemText(row) for row in range(box.count())] == ["Kept", "Kept too"]
+    if tool_name == "save_project":
+        assert not window.isWindowModified()
+    window.side_view.cancel_placement()
+
+
+def test_an_edit_that_changes_the_bench_still_ends_a_placement(application, window_and_client):
+    window, client = window_and_client
+    window.start_element_placement([window.model.make_paraxial_lens(50.0)])
+    ask(application, client, "delete_element", element=0)
+    assert window.side_view.placement is None
+    assert len(window.side_view.element_graphics) == 2
+
+
+def test_an_edit_that_fails_part_way_is_shown_as_far_as_it_went(
+    application, window_and_client, monkeypatch
+):
+    window, client = window_and_client
+    redraws = []
+    monkeypatch.setattr(window, "show_new_design", redraw_counter(window, redraws))
+
+    def half_an_edit(element):
+        window.model.delete_element(element)
+        raise RuntimeError("half way")
+
+    monkeypatch.setattr(window.agent_link.tools, "delete_element", half_an_edit)
+    with pytest.raises(ValueError, match="half way"):
+        ask(application, client, "delete_element", element=0)
+    assert len(window.side_view.element_graphics) == len(names(window)) == 2
+    assert window.isWindowModified() and len(redraws) == 1
+
+    with pytest.raises(ValueError):  # refused before it changed anything
+        ask(application, client, "set_image_z", image_z_mm=-50.0)
+    assert len(redraws) == 1
+
+
+def redraw_counter(window, redraws):
+    show_new_design = window.show_new_design
+
+    def counted():
+        redraws.append(1)
+        show_new_design()
+
+    return counted

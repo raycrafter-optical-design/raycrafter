@@ -52,6 +52,7 @@ class ExactSpots:
     ) -> None:
         self.evaluated_state = evaluated_state
         self.show = show
+        self.is_paused: Callable[[], bool] = lambda: False  # the main window's is_dragging
         self.generation = 0  # bumped by every change; older results are dropped
         self.timer = QTimer()
         self.timer.setSingleShot(True)
@@ -72,6 +73,9 @@ class ExactSpots:
             self.timer.start(STILL_MS)
 
     def _start(self) -> None:
+        if self.is_paused():  # something is held, though it has not moved yet
+            self.timer.start(STILL_MS)
+            return
         generation = self.generation
         state = copy.deepcopy(self.evaluated_state())
 
