@@ -66,7 +66,7 @@ from raycrafter.core.state import (
     is_fold_mirror,
 )
 from raycrafter.core.zmx_errors import ZmxImportError
-from raycrafter.core.zmx_fold_export import _coordinate_break
+from raycrafter.core.zmx_fold_export import _coordinate_break, ascii_comment
 
 # The comment of a scanner's break: the file was written by RayCrafter, and this is its
 # scanning mirror (so a first mirror in collimated light is read back as one, not as beams).
@@ -194,7 +194,7 @@ def _with_comment(block: list[str], name: str) -> list[str]:
     """A scanner's break with the marker and the scanner's name (with "(fast axis)" for the
     design's fast scanner) as its comment. The importer looks only for the marker: it makes
     its own choice of the fast axis (``scanners.automatic_fast_number``)."""
-    return [block[0], f"  COMM {SCANNER_MARKER} {name}", *block[1:]]
+    return [block[0], f"  COMM {SCANNER_MARKER} {ascii_comment(name)}", *block[1:]]
 
 
 # ------------------------------------------------------------------------------ the import

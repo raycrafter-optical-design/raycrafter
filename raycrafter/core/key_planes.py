@@ -266,20 +266,17 @@ def is_nearly_afocal(
 
 def off_axis_focal_planes(state: OpticalState, element_index: int) -> list[KeyPlane]:
     """The focal points of an off-axis parabola (#495): F one RFL in front of where the axis
-    meets it, F′ one RFL behind, along the path (times the index of the medium on that side);
-    empty for any other element. Paraxially about the path an OAP is a thin lens of focal
-    length RFL (``PlacedMirror.focal_length_mm``), focusing or collimating, so its parent
-    focus is F (``collimates``) or F′ (focusing): where a scanner goes in a relay."""
+    meets it, F′ one RFL behind, along the path; empty for any other element. Paraxially about
+    the path an OAP is a thin lens of focal length RFL (``PlacedMirror.focal_length_mm``),
+    focusing or collimating, so its parent focus is F (``collimates``) or F′ (focusing): where a
+    scanner goes in a relay. Unlike a lens's, a mirror's focus is one RFL away in any medium."""
     mirror = state.elements[element_index]
     if not isinstance(mirror, PlacedMirror) or not mirror.is_off_axis:
         return []
-    wavelength_nm = state.selected_field.wavelength_nm
     rfl_mm = mirror.focal_length_mm
-    front_mm = medium_index(state.medium_behind(element_index - 1), wavelength_nm) * rfl_mm
-    rear_mm = medium_index(mirror.medium_after, wavelength_nm) * rfl_mm
     return [
-        KeyPlane(mirror.z - front_mm, FRONT_FOCAL, (element_index,), mirror.name, front_mm),
-        KeyPlane(mirror.z + rear_mm, REAR_FOCAL, (element_index,), mirror.name, rear_mm),
+        KeyPlane(mirror.z - rfl_mm, FRONT_FOCAL, (element_index,), mirror.name, rfl_mm),
+        KeyPlane(mirror.z + rfl_mm, REAR_FOCAL, (element_index,), mirror.name, rfl_mm),
     ]
 
 

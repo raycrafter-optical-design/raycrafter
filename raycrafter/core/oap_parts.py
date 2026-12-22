@@ -38,7 +38,7 @@ def make_catalogue_mirror(entry: CatalogEntry, z: float, **settings: Any) -> Pla
     ------
     ValueError
         If ``entry`` is a lens, or a setting would change the part (its size, focal length,
-        angle or shape): make the mirror by hand for that.
+        angle or shape).
     """
     if entry.off_axis is None:
         raise ValueError(f"{entry.part_number} is a lens, not an off-axis parabola")
@@ -46,7 +46,7 @@ def make_catalogue_mirror(entry: CatalogEntry, z: float, **settings: Any) -> Pla
     if refused:
         raise ValueError(
             f"{entry.vendor} {entry.part_number} is a catalogue part: its {', '.join(refused)} "
-            f"cannot be given (only {', '.join(USER_SETTINGS)}); make a mirror by hand for that"
+            f"cannot be given (only {', '.join(USER_SETTINGS)})"
         )
     return fold_mirrors.make_mirror(
         z,

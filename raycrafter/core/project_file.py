@@ -128,7 +128,7 @@ DESIGN_KEYS = [
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
 ADDED_DESIGN_KEYS: dict[str, object] = {
-    "scan_pattern": "lines_and_corners",
+    "scan_pattern": "lines_and_outline",
     "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
 }
@@ -547,7 +547,7 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     if tissue is not None:
         state.source_gap_tissue = read_medium(tissue, f"{prefix}source_gap_tissue")
     read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
-    _read_scanners(state, data["scan_pattern"], data["fast_scanner"], prefix)
+    _read_scanners(state, data["scan_pattern"], data["fast_scanner"], prefix, notes)
     try:
         state.instruments = instruments_from_file(
             data["instruments"], state.assembly_names, notes, prefix
@@ -650,8 +650,17 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         raise ProjectFileError(f"{where}: {error}.") from error
 
 
-def _read_scanners(state: OpticalState, pattern: object, fast: object, prefix: str) -> None:
-    """Set the scan pattern and the fast scanner, and check that the fields are those the scanning mirrors make."""
+def _read_scanners(
+    state: OpticalState, pattern: object, fast: object, prefix: str, notes: list[str] | None
+) -> None:
+    """Set the scan pattern and the fast scanner, and check that the fields are those the
+    scanning mirrors make.
+
+    Files from before #487 may have scanners with object points, a tissue phantom or a light
+    guide, or with several wavelengths: they open with the light switched to beams of the
+    first wavelength (``scanner_parts.switch_light_to_beams``), as the window would do before
+    placing a scanner, and a note says so.
+    """
     try:
         state.scan_pattern = ScanPattern(read_text(pattern, f"{prefix}scan_pattern"))
     except ValueError as error:
@@ -662,6 +671,16 @@ def _read_scanners(state: OpticalState, pattern: object, fast: object, prefix: s
             raise ProjectFileError(f"The {prefix}fields have scan angles, but nothing scans.")
         return
     scanner_parts.resync_parts(state)
+    several_wavelengths = len({light.wavelength_nm for light in state.fields}) > 1
+    if not scanner_parts.light_is_beams(state) or several_wavelengths:
+        scanner_parts.switch_light_to_beams(state)
+        scanners.keep_first_wavelength(state)
+        scanners.sync_fields(state)
+        if notes is not None:
+            notes.append(
+                f"The {prefix}design has scanning mirrors, which now take laser beams of one "
+                "wavelength only (#487): its light was made beams of the first wavelength."
+            )
     try:
         scanners.check_design_may_scan(state)
     except ValueError as error:

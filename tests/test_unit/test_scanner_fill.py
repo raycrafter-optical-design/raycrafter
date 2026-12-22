@@ -10,10 +10,11 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, field_sweep, placement, scanners
+from raycrafter.core import OpticalModel, field_sweep, placement, scanner_parts, scanners
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.beam_profile import ray_weights
-from raycrafter.core.state import BeamField
+from raycrafter.core.state import BeamField, BeamProfile, MirrorShape, OpticalState
+from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 FACE_MM = 4.0
 SCAN_DEG = 5.0
@@ -163,6 +164,24 @@ def test_the_power_on_the_face(fill, gaussian, along_over_across, rectangular, e
         rectangular,
     )
     assert caught == pytest.approx(expected, abs=1e-3)
+
+
+def test_a_resonant_scanner_s_elliptical_face_is_seen_as_an_ellipse():
+    """A free ellipse (the resonant scanners' faces) is an ellipse, not a rectangle, when the
+    power on it is worked out (review before main: it was counted as a rectangle)."""
+    state = OpticalState(elements=[], fields=[BeamField(diameter_mm=12.7)], image_z=310.0)
+    scanner_parts.insert_scanner(state, scanner_catalogue.find_scanner("CRS 4 kHz"), 30.0)
+    state.beam_profile = BeamProfile.GAUSSIAN
+    scanners.sync_fields(state)
+    state.selected_field_index = 1
+    assert state.elements[0].shape == MirrorShape.ELLIPSE_FREE
+    face = scanners.face_seen(state, state.selected_field)
+    assert not face.rectangular
+    beam_radius_mm = 0.5 * state.selected_field.diameter_mm
+    face_args = (beam_radius_mm, True, face.half_across_mm, face.half_along_mm)
+    as_ellipse = scanners.power_on_face(*face_args, rectangular=False)
+    assert as_ellipse < scanners.power_on_face(*face_args, rectangular=True)
+    assert scanners.face_power_share(state, state.selected_field) == pytest.approx(as_ellipse)
 
 
 def test_no_fill_without_a_scanner_or_where_the_scanner_does_not_shape_the_beam():

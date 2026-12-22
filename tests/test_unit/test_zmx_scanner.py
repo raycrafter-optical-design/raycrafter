@@ -493,3 +493,13 @@ def test_a_mirror_tilted_in_its_fold_with_no_configurations_is_refused_as_such(t
     with pytest.raises(ZmxImportError, match="tilted 1.5 degrees more than its fold") as error:
         load_zmx(str(path), CATALOG)
     assert "configuration" in str(error.value) and "-max" not in str(error.value)
+
+
+def test_a_scanner_s_name_is_written_as_an_ascii_comment(tmp_path):
+    """A user's name for a scanner goes into the ZMX comment as ASCII on one line, as a fold
+    mirror's does (review before main)."""
+    state = pivot_behind_the_face()
+    scanner = next(element for element in state.elements if getattr(element, "scan", None))
+    scanner.label = "Galvo é\n1"
+    text = exported(state, tmp_path).read_text(encoding="utf-8", errors="replace")
+    assert f"COMM {SCANNER_MARKER} Galvo e 1" in text

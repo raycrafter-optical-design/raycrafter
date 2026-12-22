@@ -7,7 +7,7 @@ import copy
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, apertures, placement, scanners
+from raycrafter.core import OpticalModel, apertures, fold_mirrors, placement, scanners
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
@@ -158,6 +158,25 @@ def test_too_many_angles_or_fields_are_refused():
     assert model.state == before
 
 
+@pytest.mark.parametrize("place", ["append", "insert"])
+def test_placing_a_scanner_that_would_make_too_many_fields_is_refused(place):
+    """Placing a scanning mirror is held to the field limit as making one scan is (review
+    before main: a third scanner on a 99-field grid made 297 fields)."""
+    model = scanner_model(90.0, 0.0)
+    model.set_mirror_scan(0, angle_count=11)
+    model.set_mirror_scan(1, angle_count=9)
+    model.set_scan_pattern("grid")  # 99 fields
+    before = copy.deepcopy(model.state)
+    third = fold_mirrors.make_mirror(model.state.elements[-1].z + 50.0)
+    third.scan = MirrorScan()
+    with pytest.raises(ValueError, match="at most 100"):
+        if place == "append":
+            placement.append_element(model.state, third)
+        else:
+            placement.insert_elements(model.state, [third])
+    assert model.state == before
+
+
 def test_what_cannot_go_with_a_scanner():
     model = scanner_model(90.0)
     with pytest.raises(ValueError, match="laser beam, not a light guide"):
@@ -208,7 +227,13 @@ def test_a_file_without_the_new_keys_still_loads():
     del data["scan_pattern"]
     del data["elements"][0]["scan"]
     del data["fields"][0]["scan_angles_deg"]
-    assert project_from_dict(data) == model.state
+    loaded = project_from_dict(data)
+    # Such a file is older than the default pattern of lines and corners (#487): it keeps the
+    # value it was read with (``project_file.ADDED_DESIGN_KEYS``), which never changes. It has
+    # no scanners, and the first one placed chooses the cheapest pattern again.
+    assert loaded.scan_pattern == ScanPattern.LINES_AND_OUTLINE
+    loaded.scan_pattern = model.state.scan_pattern
+    assert loaded == model.state
 
 
 def test_a_user_part_with_a_scanner_makes_its_fields(tmp_path):
