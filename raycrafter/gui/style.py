@@ -117,7 +117,9 @@ QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
 QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
 QPushButton#modeButton:checked { background: $text; color: $paper; }
 QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
-/* Bench | 3D (gui.docked_views): the same shape in dark blue, so the eye tells them apart. */
+/* Bench and 3D (gui.docked_views): each a button of its own, rounded all round, in dark blue, as
+   each is switched on and off; the joined ones are a choice of one. */
+QPushButton#modeButton[position="alone"] { border-left-width: 1px; border-radius: 6px; }
 QPushButton#modeButton[docked="true"], QPushButton#modeButton[docked="true"]:hover {
     color: $view_button_ink; }
 QPushButton#modeButton[docked="true"]:checked { background: $view_button_ink; color: $paper; }

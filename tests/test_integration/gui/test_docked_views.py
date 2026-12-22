@@ -65,6 +65,8 @@ def test_the_view_buttons_are_dark_blue_and_have_no_menu_items(application):
     bench = window.docked.buttons.buttons[DockedView.BENCH]
     bench.click()
     application.processEvents()
+    three_d = window.docked.buttons.buttons[DockedView.VIEW_3D]
+    assert three_d.geometry().left() - bench.geometry().right() > 3  # apart, not joined (#514)
     lit = bench.grab().toImage()
     assert lit.pixelColor(lit.width() // 2, 2) == ink  # the ground, above the lettering
 

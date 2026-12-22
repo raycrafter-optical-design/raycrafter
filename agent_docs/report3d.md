@@ -41,6 +41,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   any other gaps and windows (`Layer`), walked as `_flat_layers` does; 2p_tissue_phantom #71). Drawn by `g.phantom_sketch`.
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
+  `is_mirror_shadow` (an obstruction where a tilted mirror of another leg is, e.g. a Newtonian's diagonal:
+  the folded and 3D views leave it out, #513),
   `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
   `image_orientation_text` (+ `ORIENTED_PLOTS`; analyses.md "Fold mirrors"). Axes after a mirror
   are its mirror images (left-handed after an odd number, as Zemax's local axes).

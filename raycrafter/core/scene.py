@@ -882,7 +882,7 @@ def build_scene(state: OpticalState) -> Scene:
                 objects.append(in_space(cube_object(state, element), legs_list, mirrors_before))
             continue
         if isinstance(element, PlacedObstruction):
-            if is_mirror_hole(state, element):
+            if is_mirror_hole(state, element) or fold_path.is_mirror_shadow(state, element):
                 continue
             reach_mm = obstructions.drawn_reach_mm(state, element)
             made = obstruction_object(element, reach_mm)

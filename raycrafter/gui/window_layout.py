@@ -360,7 +360,7 @@ class WindowLayout(_MainWindowPart):
         bar_row.setSpacing(14)
         bar_row.addWidget(section_label("Analysis", 18))
         bar_row.addWidget(self.mode_buttons)
-        bar_row.addWidget(self.docked.buttons)  # Bench | 3D (#499)
+        bar_row.addWidget(self.docked.buttons)  # Bench and 3D (#499)
         rule = QWidget()  # a short, faint divider before the evaluation plane
         rule.setObjectName("columnRule")
         rule.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)

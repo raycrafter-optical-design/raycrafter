@@ -33,6 +33,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import folded_section_cut
 from raycrafter.core.element_drawing import (
     BoxStamp,
+    ObstructionLines,
     aperture_blade_mm,
     aperture_radius_mm,
     element_stamp,
@@ -171,6 +172,8 @@ def folded_drawing(
             )
         elif isinstance(element, PlacedObstruction):
             lines = obstruction_lines_mm(state, element)
+            if fold_path.is_mirror_shadow(state, element):  # the mirror itself is drawn there
+                lines = ObstructionLines(body=None, vanes=None)
             drawn = ElementDrawing(
                 index,
                 "obstruction",

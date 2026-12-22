@@ -558,7 +558,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `bottom_right`, kept sized while hidden by `setRetainSizeWhenHidden`, set after their size
   policies) and follows them (`fit_area`, event filter); over the middle pane only while the
   illumination editor is open (`arrange`, called by `MW.show_in_bottom_right`). Switched only
-  by `DockedViewButtons` (Bench | 3D, after the mode buttons in the Analysis row, their shape in
+  by `DockedViewButtons` (Bench and 3D, after the mode buttons in the Analysis row; apart, not joined as those are, #514;
   dark blue `VIEW_BUTTON_INK` via property `docked`; Bench has Ctrl+B; the lit one clicked =
   plots; no View menu items, Rob 261222). Covered
   panes are not computed (`covers` in `MW.is_in_front`); `MW.show_tab` of a covered plot brings
