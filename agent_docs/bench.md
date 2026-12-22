@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
@@ -23,7 +23,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   and the light guide in `c.state_fields`; `c.state` re-exports them all (import from there).
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
   one-line wrappers naming their `c.<topic>` function. Field edits carry `_edits_fields`, which
-  runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT.
+  runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT. Mixins:
+  `c.model_analyses` (`ModelAnalyses`: the read-only analysis wrappers, `trace_fast`,
+  `compute_*`) and `c.model_files` (`ModelFiles`: named designs, undo, project/ZMX/STEP/SVG
+  files, user parts).
 - `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
