@@ -104,7 +104,8 @@ from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 # macOS adds AutoFill, Start Dictation and Emoji & Symbols to any menu called "Edit", none of
 # which is any use here, and Qt has no setting to stop it. A zero-width space after the name
-# looks the same but is not recognised, so the menu holds only RayCrafter's own items.
+# looks the same but is not recognised. AutoFill is also recognised by Copy and Paste
+# (see ``element_clipboard``).
 EDIT_MENU_TITLE = "Edit\u200b" if sys.platform == "darwin" else "Edit"
 STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes them out of date
 STATUS_MESSAGE_MS = 5000

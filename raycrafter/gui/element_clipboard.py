@@ -9,6 +9,7 @@ pasted into another design opened in the same window.
 from __future__ import annotations
 
 import copy
+import sys
 from typing import TYPE_CHECKING
 
 from PyQt6.QtGui import QAction, QKeySequence
@@ -21,6 +22,11 @@ if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
+
+# macOS adds an AutoFill entry (contacts, passwords) to a menu holding items called "Copy" and
+# "Paste". A zero-width space inside each name looks the same but is not recognised.
+COPY_TEXT = "C\u200bopy" if sys.platform == "darwin" else "Copy"
+PASTE_TEXT = "P\u200baste" if sys.platform == "darwin" else "Paste"
 
 
 class ElementClipboard:
@@ -35,10 +41,10 @@ class ElementClipboard:
 
         A text or number box that has the keyboard keeps those keys for its own text.
         """
-        self.copy_action = QAction("Copy", menu)
+        self.copy_action = QAction(COPY_TEXT, menu)
         self.copy_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Copy))
         self.copy_action.triggered.connect(self.copy_current)
-        self.paste_action = QAction("Paste", menu)
+        self.paste_action = QAction(PASTE_TEXT, menu)
         self.paste_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Paste))
         self.paste_action.triggered.connect(self.paste)
         menu.addSeparator()
