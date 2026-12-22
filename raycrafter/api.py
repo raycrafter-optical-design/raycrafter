@@ -84,11 +84,11 @@ from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import cage_cubes, gaps
+from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import (
     BeamField,
     ColourRule,

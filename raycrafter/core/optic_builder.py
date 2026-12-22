@@ -34,11 +34,9 @@ for the paraxial trace, and a seed for the real one.
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import math
 import warnings
-from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -47,12 +45,6 @@ from optiland.materials import Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
-from optiland.physical_apertures import (
-    BaseAperture,
-    EllipticalAperture,
-    RadialAperture,
-    RectangularAperture,
-)
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
@@ -60,8 +52,6 @@ from raycrafter.core import (
     cage_cubes,
     glass_catalogues,
     materials,
-    mirror_outline,
-    obstructions,
 )
 from raycrafter.core.aberrated_lens import give_aberrations, set_arriving_vergences
 from raycrafter.core.black_box import (
@@ -78,6 +68,14 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
+from raycrafter.core.optic_apertures import (
+    RIM_TOLERANCE_MM,
+    ObstructionAperture,
+    face_outline,
+    iris_opening,
+    lens_aperture,
+    radial_aperture,
+)
 from raycrafter.core.perturbation import misalign
 from raycrafter.core.plate_tilt import turn_tilted_plates
 from raycrafter.core.prescription import (
@@ -92,7 +90,6 @@ from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
     BeamField,
-    MirrorShape,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
@@ -107,88 +104,7 @@ from raycrafter.lenscatalog import whitebox
 # How closely a ray is placed on a toroidal image; Optiland's own default is 1e-6 mm.
 TOROID_TOLERANCE_MM = 1e-10
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
-CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
-
-# Rims are inclusive, to this much (#390). A ray meant to sit exactly on a rim (a beam as wide
-# as the iris or mirror) can land one rounding error outside it (1e-14 mm for 100 cos t); it
-# must still pass. Far below anything physical, and above the rounding of any trace.
-RIM_TOLERANCE_MM = 1e-9
-
-
-class _InclusiveRim:
-    """Mixin for an Optiland aperture that keeps its nominal size (which the ZMX export and
-    the drawings read) but tests rays against one ``RIM_TOLERANCE_MM`` wider (#390).
-
-    RayCrafter rebuilds its Optiland systems rather than scaling or serialising them, so these
-    subclasses do not support Optiland's ``scale``, ``to_dict`` or ``from_dict``: scaling would
-    leave the widened copy at the old size, and ``from_dict`` would call the wrong constructor.
-    """
-
-    _widened: BaseAperture
-
-    def contains(self, x, y):
-        """True for each point inside the rim, to ``RIM_TOLERANCE_MM``."""
-        return self._widened.contains(x, y)
-
-
-class _InclusiveRadial(_InclusiveRim, RadialAperture):
-    def __init__(self, r_max: float) -> None:
-        super().__init__(r_max=r_max)
-        self._widened = RadialAperture(r_max=r_max + RIM_TOLERANCE_MM)
-
-
-class _InclusiveRectangle(_InclusiveRim, RectangularAperture):
-    def __init__(self, x_min: float, x_max: float, y_min: float, y_max: float) -> None:
-        super().__init__(x_min, x_max, y_min, y_max)
-        tolerance = RIM_TOLERANCE_MM
-        self._widened = RectangularAperture(
-            x_min - tolerance, x_max + tolerance, y_min - tolerance, y_max + tolerance
-        )
-
-
-class _InclusiveEllipse(_InclusiveRim, EllipticalAperture):
-    def __init__(self, a: float, b: float, offset_y: float = 0.0) -> None:
-        super().__init__(a=a, b=b, offset_y=offset_y)
-        self._widened = EllipticalAperture(
-            a=a + RIM_TOLERANCE_MM, b=b + RIM_TOLERANCE_MM, offset_y=offset_y
-        )
-
-
-class _InclusivePolygon(BaseAperture):
-    """Optiland's aperture for a convex polygon face (#451), inclusive to ``RIM_TOLERANCE_MM``.
-
-    The vertices are in the face's own axes (``mirror_outline``). Like the other inclusive rims
-    it does not support Optiland's ``scale``, ``to_dict`` or ``from_dict``.
-    """
-
-    def __init__(self, vertices: Sequence[Sequence[float]]) -> None:
-        self.vertices = tuple(tuple(point) for point in vertices)
-        self._outline = mirror_outline.ConvexOutline(self.vertices, RIM_TOLERANCE_MM)
-
-    @property
-    def extent(self) -> tuple[float, float, float, float]:
-        """The box (mm) that holds the polygon: x_min, x_max, y_min, y_max."""
-        points = np.asarray(self.vertices, dtype=float)
-        return (
-            float(points[:, 0].min()),
-            float(points[:, 0].max()),
-            float(points[:, 1].min()),
-            float(points[:, 1].max()),
-        )
-
-    def contains(self, x, y):
-        """True for each point inside the polygon, to ``RIM_TOLERANCE_MM``."""
-        return self._outline.contains(x, y)
-
-    def scale(self, scale_factor: float) -> None:
-        """Not used: RayCrafter rebuilds the system rather than scaling it."""
-        raise NotImplementedError("A polygon outline is not scaled")
-
-
-def _radial_aperture(r_max_mm: float) -> RadialAperture:
-    """An Optiland round opening of this radius, inclusive to ``RIM_TOLERANCE_MM``."""
-    return _InclusiveRadial(r_max_mm)
 
 
 def glass(name: str) -> BaseMaterial:
@@ -475,7 +391,7 @@ def _add_element_and_image_surfaces(
                 radius=np.inf,
                 thickness=gap_after,
                 is_stop=is_stop,
-                aperture=_opening(element),
+                aperture=iris_opening(element),
                 **medium,
             )
             surface_index += 1
@@ -526,7 +442,7 @@ def _add_element_and_image_surfaces(
                 conic=element.conic,
                 thickness=gap_after,
                 is_stop=is_stop,
-                aperture=_face_outline(element),
+                aperture=face_outline(element),
                 **medium,
             )
             give_curved_mirror(
@@ -543,7 +459,7 @@ def _add_element_and_image_surfaces(
                 radius=np.inf,
                 thickness=gap_after,
                 is_stop=is_stop,
-                aperture=_face_outline(element),
+                aperture=face_outline(element),
                 # Optiland turns a surface about x first and then about z
                 # (``fold_mirrors.face_axes`` is the same).
                 rx=math.radians(element.incidence_deg),
@@ -582,7 +498,7 @@ def _add_element_and_image_surfaces(
                 f=element.paraxial_focal_length_mm,
                 thickness=gap_after,
                 is_stop=is_stop,
-                aperture=_radial_aperture(element.semi_aperture),
+                aperture=radial_aperture(element.semi_aperture),
                 **medium,
             )
             if element.aberrations is not None:  # a paraxial lens with aberrations (#323)
@@ -607,7 +523,7 @@ def _add_element_and_image_surfaces(
                 index=surface_index,
                 thickness=gap_after if is_last_surface else surface.thickness_after,
                 is_stop=is_stop and surface_number == stop_surface,
-                aperture=_lens_aperture(element, semi_apertures_mm[surface_number]),
+                aperture=lens_aperture(element, semi_apertures_mm[surface_number]),
             )
             if element.rotation_deg != 0.0:  # turned about the axis (#365): Optiland's rz
                 surface_settings["rz"] = math.radians(element.rotation_deg)
@@ -748,15 +664,6 @@ def _medium_behind(state: OpticalState, element: AnyElement) -> str:
     if element.back_z <= state.source_z:
         return state.medium_at_source()
     return element.medium_after
-
-
-def _lens_aperture(lens: PlacedLens, semi_aperture_mm: float) -> BaseAperture:
-    """Optiland's aperture for a lens surface of this clear radius: round, or the lens's
-    rectangle (in the surface's own axes, which are turned with the lens)."""
-    if lens.rectangle_mm is None:
-        return _radial_aperture(semi_aperture_mm)
-    half_width, half_height = (size / 2.0 for size in lens.rectangle_mm)
-    return _InclusiveRectangle(-half_width, half_width, -half_height, half_height)
 
 
 def _shape_settings(surface: LensSurface) -> dict[str, object]:
@@ -919,93 +826,3 @@ class _MirrorFace(Plane):
         """How far each ray travels to the face; NaN if it would meet the back of it."""
         # In the face's own axes its z is the side the unfolded light goes on to.
         return np.where(rays.N > 0.0, super().distance(rays), np.nan)
-
-
-def _face_outline(mirror: PlacedMirror) -> BaseAperture:
-    """Optiland's aperture for a fold mirror, in the face's own axes: x across the tilt and y
-    along it (+y towards the side the light turns to, so an offset face's centre is at
-    -``offset_mm``, as in ``fold_mirrors.rim_points``)."""
-    if mirror.shape == MirrorShape.POLYGON:
-        return _InclusivePolygon(mirror.outline_mm or ())
-    half_width, half_length = mirror.half_width_mm, mirror.half_length_mm
-    centre_y = -mirror.offset_mm
-    if mirror.shape == MirrorShape.RECTANGLE:
-        return _InclusiveRectangle(
-            -half_width, half_width, centre_y - half_length, centre_y + half_length
-        )
-    free = mirror.shape in (MirrorShape.ELLIPSE, MirrorShape.ELLIPSE_FREE)
-    if free or centre_y != 0.0:  # a round face off centre too
-        return _InclusiveEllipse(a=half_width, b=half_length, offset_y=centre_y)
-    return _radial_aperture(half_width)
-
-
-class ObstructionAperture(BaseAperture):
-    """Optiland's aperture for an obstruction (#374): it lets through every ray but those that
-    meet the body or a vane (``obstructions.blocked``).
-
-    Optiland's own apertures are openings; this is the reverse, with spider vanes, so it is
-    RayCrafter's. ``r_max`` is the largest float, so that code reading a rim's radius (for a
-    flat surface, which has no sag) finds one.
-    """
-
-    r_max = float(np.finfo(float).max)
-
-    def __init__(self, obstruction: PlacedObstruction) -> None:
-        self.obstruction = obstruction
-        self.seen_through = False  # set by ``obstructions_seen_through``
-
-    @property
-    def extent(self) -> tuple[float, float, float, float]:
-        """The body's extent in x and y (mm); the vanes have no end."""
-        half_width = self.obstruction.half_width_mm
-        half_height = self.obstruction.half_height_mm
-        x, y = self.obstruction.centre_x_mm, self.obstruction.centre_y_mm
-        return x - half_width, x + half_width, y - half_height, y + half_height
-
-    def contains(self, x, y):
-        """True for each point the light gets through: not on the body or a vane."""
-        if self.seen_through:
-            return np.ones(np.broadcast(np.asarray(x), np.asarray(y)).shape, dtype=bool)
-        # Inclusive like every rim: a ray exactly on the obstruction's edge passes, so the
-        # tolerance shrinks the obstruction (it widens the openings).
-        return ~obstructions.blocked(
-            self.obstruction, np.asarray(x), np.asarray(y), shrink_mm=RIM_TOLERANCE_MM
-        )
-
-    def scale(self, scale_factor: float) -> None:
-        """Not used: RayCrafter rebuilds the system rather than scaling it."""
-        raise NotImplementedError("An obstruction is not scaled")
-
-
-@contextlib.contextmanager
-def obstructions_seen_through(optic: Optic) -> Iterator[None]:
-    """Within this block, the system's obstructions block nothing (#374).
-
-    For the rays that are references rather than light: chief rays (field curvature,
-    distortion, telecentricity, the image heights of the summary) and the rays that find the
-    pupils, the f-number and the glass path. A central obstruction blocks every chief ray, and
-    Zemax traces those through obscurations too. The light itself (spots, wavefront, PSF, MTF,
-    vignetting, detector) is always traced with them blocking.
-    """
-    apertures = [
-        surface.aperture
-        for surface in optic.surfaces.surfaces
-        if isinstance(surface.aperture, ObstructionAperture)
-    ]
-    for aperture in apertures:
-        aperture.seen_through = True
-    try:
-        yield
-    finally:
-        for aperture in apertures:
-            aperture.seen_through = False
-
-
-def _opening(aperture: PlacedAperture) -> RadialAperture:
-    """Optiland's aperture for a set iris."""
-    assert aperture.diameter_mm is not None  # open ones have no surface
-    if aperture.diameter_mm == 0.0:
-        # r_max=0 alone would let a ray exactly on the axis through; asking for a radius of at
-        # least CLOSED_INNER_RADIUS_MM as well leaves no ray that qualifies.
-        return RadialAperture(r_max=0.0, r_min=CLOSED_INNER_RADIUS_MM)
-    return _radial_aperture(aperture.diameter_mm / 2.0)

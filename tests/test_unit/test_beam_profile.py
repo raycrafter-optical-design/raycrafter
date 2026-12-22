@@ -27,6 +27,7 @@ from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import airy_radius, airy_ring, single_airy_radius
 from raycrafter.core.state import (
     BeamField,
     BeamProfile,
@@ -356,7 +357,7 @@ def test_the_equivalent_airy_ratio_agrees_with_a_direct_fwhm():
 def test_with_a_gaussian_beam_the_airy_radius_is_the_equivalent_one(profile, note):
     model = act508_model()
     state = model.state
-    uniform_um = analysis.single_airy_radius(state, analysis.trace_fast(state).spot) * 1000.0
+    uniform_um = single_airy_radius(state, analysis.trace_fast(state).spot) * 1000.0
     model.set_beam_profile(profile)
     scale = equivalent_airy_ratio(state.gaussian_fill_factor) if note else 1.0
     fast_trace = analysis.trace_fast(state)
@@ -373,9 +374,7 @@ def test_with_a_gaussian_beam_the_airy_radius_is_the_equivalent_one(profile, not
     assert results[0].airy_radius * 1000.0 == pytest.approx(uniform_um * scale)
     assert results[1].airy_radius_um == pytest.approx(uniform_um * scale, rel=1e-6)
     assert results[3].airy_radius_um == pytest.approx(uniform_um * scale, rel=0.02)
-    assert analysis.airy_ring(state, fast_trace.spot).x_mm * 1000.0 == pytest.approx(
-        uniform_um * scale
-    )
+    assert airy_ring(state, fast_trace.spot).x_mm * 1000.0 == pytest.approx(uniform_um * scale)
     name = "Equivalent Airy radius" if note else "Airy radius"
     assert airy_name(note) == name
     assert name in plot_geometry.psf_text(results[1])
@@ -480,7 +479,7 @@ def test_the_spot_indicators_and_view_use_the_equivalent_airy_radius():
     model.set_gaussian_fill_factor(0.5)
     scale = equivalent_airy_ratio(0.5)
     spot = analysis.trace_fast(state).spot
-    uniform_mm = analysis.airy_radius(spot)
+    uniform_mm = airy_radius(spot)
 
     # the report header's judging radius and its name
     radius_mm, name = report_header.airy_scale(spot, False, scale)

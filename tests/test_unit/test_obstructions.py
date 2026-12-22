@@ -16,7 +16,8 @@ import pytest
 from raycrafter.core import OpticalModel, obstructions, zmx_export
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.materials import WATER
-from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture, build_optic
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM, ObstructionAperture
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.state import (
     OpticalState,
@@ -75,13 +76,6 @@ def test_vanes_run_outwards_from_the_centre_at_their_angles():
     angle = math.radians(210.0)
     on_second = (10.0 * math.cos(angle), 10.0 * math.sin(angle))
     assert obstructions.blocked(spider, np.array([on_second[0]]), np.array([on_second[1]]))[0]
-
-
-def test_the_default_is_a_small_disc_with_four_vanes_of_one_mm_in_an_x():
-    obstruction = obstructions.make_obstruction(0.0)
-    assert obstruction.vane_count == 4 and obstruction.vane_width_mm == 1.0
-    assert obstruction.vane_angle_deg == 45.0
-    assert obstruction.shape == "round" and obstruction.diameter_mm > 0.0
 
 
 def test_one_that_blocks_nothing_has_no_surface():

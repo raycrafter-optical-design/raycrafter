@@ -87,7 +87,8 @@ def fit_map(targets: np.ndarray, offsets: np.ndarray, scale_mm: float) -> AimMap
     finite = np.isfinite(targets).all(axis=1) & np.isfinite(offsets).all(axis=1)
     targets, offsets = targets[finite], offsets[finite]
     degree = MAX_DEGREE
-    while degree >= 1 and len(targets) < MIN_RAYS_PER_TERM * _term_count(degree):
+    # A polynomial in two variables up to ``degree`` has (degree + 1)(degree + 2) / 2 terms.
+    while degree >= 1 and len(targets) < MIN_RAYS_PER_TERM * (degree + 1) * (degree + 2) // 2:
         degree -= 1
     if degree < 1 or scale_mm <= 0.0:
         return None
@@ -98,10 +99,6 @@ def fit_map(targets: np.ndarray, offsets: np.ndarray, scale_mm: float) -> AimMap
     low, high = targets.min(axis=0), targets.max(axis=0)
     margin = BOX_MARGIN * np.maximum(high - low, 1e-12)
     return AimMap(scale_mm, degree, coefficients, low - margin, high + margin)
-
-
-def _term_count(degree: int) -> int:
-    return (degree + 1) * (degree + 2) // 2
 
 
 def _exponents(degree: int) -> list[tuple[int, int]]:

@@ -15,14 +15,7 @@ import pytest
 from optiland.rays import RealRays
 
 from raycrafter.core import focusing, optic_builder
-from raycrafter.core.analysis import (
-    airy_radius,
-    airy_ring,
-    single_airy_radius,
-    system_summary,
-    trace_fast,
-    trace_spot,
-)
+from raycrafter.core.analysis import system_summary, trace_fast, trace_spot
 from raycrafter.core.cylinder_focus import section_summaries
 from raycrafter.core.cylinders import (
     CYLINDER_REASON,
@@ -40,6 +33,7 @@ from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.singlet_design import PLANO, SingletSpec, design_singlet
+from raycrafter.core.spots import airy_radius, airy_ring, single_airy_radius
 from raycrafter.core.state import BeamField, PlacedLens
 
 WAVELENGTH_NM = 587.6

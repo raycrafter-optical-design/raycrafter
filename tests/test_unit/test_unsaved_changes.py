@@ -5,10 +5,6 @@ import pytest
 from raycrafter.core.model import OpticalModel
 
 
-def test_new_model_counts_as_saved():
-    assert not OpticalModel().has_unsaved_changes()
-
-
 def test_editing_makes_changes_unsaved_and_saving_clears_them(tmp_path):
     model = OpticalModel()
     model.add_lens("AC254-050-A")

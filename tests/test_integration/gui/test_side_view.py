@@ -10,7 +10,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from raycrafter import palette
-from raycrafter.gui import main_window
+from raycrafter.gui import analysis_tab_control
 from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.gap_dimensions import GapEditor
 from raycrafter.gui.main_window import MainWindow
@@ -365,11 +365,11 @@ def test_option_key_changes_the_hovered_lens_label_at_once(application, monkeypa
     assert side_view.name_tag.toPlainText() == "ACT508-200-A"
 
     # The window reads the keyboard state; here it is faked, as a test cannot hold a key.
-    monkeypatch.setattr("raycrafter.gui.side_view.option_key_held", lambda: True)
+    monkeypatch.setattr("raycrafter.gui.side_view_hover.option_key_held", lambda: True)
     QTest.keyPress(window, Qt.Key.Key_Alt)
     assert side_view.name_tag.toPlainText() == "TL, Ø50.8, f=200"
 
-    monkeypatch.setattr("raycrafter.gui.side_view.option_key_held", lambda: False)
+    monkeypatch.setattr("raycrafter.gui.side_view_hover.option_key_held", lambda: False)
     QTest.keyRelease(window, Qt.Key.Key_Alt)
     assert side_view.name_tag.toPlainText() == "ACT508-200-A"
     window.close()
@@ -473,9 +473,9 @@ def test_focus_guides_are_drawn_on_the_slow_path_cleared_in_drags_and_switched_o
     assert max(drawn_z) == pytest.approx(lens_z + 400.0 + 101.6, abs=1)
 
     calls = []
-    original = main_window.focus_guides
+    original = analysis_tab_control.focus_guides
     monkeypatch.setattr(
-        main_window, "focus_guides", lambda state: calls.append(state) or original(state)
+        analysis_tab_control, "focus_guides", lambda state: calls.append(state) or original(state)
     )
     window.side_view.element_drag_active = True  # as during a drag
     window.recompute_and_redraw()

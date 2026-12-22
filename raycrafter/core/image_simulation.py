@@ -78,7 +78,8 @@ from raycrafter.core.fields import (
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.light_guide import light_guide_reason
-from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
+from raycrafter.core.optic_apertures import obstructions_seen_through
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,

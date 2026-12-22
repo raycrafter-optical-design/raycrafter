@@ -14,9 +14,10 @@ from raycrafter.core import image_simulation
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions, recent_files, svg_export_dialog
-from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
+from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.gui.svg_export_dialog import SvgExportDialog
+from raycrafter.gui.window_layout import EDIT_MENU_TITLE
 from raycrafter.report import build_report_html, svg_figures
 from raycrafter.report.figures import PlotChoices
 from raycrafter.report.report_process import ReportProcess

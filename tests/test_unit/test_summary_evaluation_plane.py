@@ -12,6 +12,7 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import analysis
+from raycrafter.core.spots import airy_radius
 from raycrafter.core.state import OpticalState
 
 EVALUATION_GAP_MM = 0.35
@@ -64,7 +65,7 @@ def test_the_spot_sizes_are_those_of_the_evaluation_plane(water_design):
     ).spots[0]
     assert summary.rms_spot_radius_um[0] == pytest.approx(direct.rms_radius * 1000.0, rel=1e-9)
     assert summary.rms_spot_radius_um[0] == pytest.approx(bench.spots()[0].rms_radius * 1000.0)
-    assert summary.airy_radius_um[0] == pytest.approx(analysis.airy_radius(direct) * 1000.0)
+    assert summary.airy_radius_um[0] == pytest.approx(airy_radius(direct) * 1000.0)
 
 
 def test_the_first_order_properties_stay_those_of_the_whole_design(water_design):

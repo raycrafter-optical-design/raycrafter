@@ -5,7 +5,7 @@ import math
 import pytest
 
 from raycrafter.core.state import BeamField, BeamProfile
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.field_controls import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.field_settings import ALL_FIELDS
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool

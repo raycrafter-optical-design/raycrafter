@@ -18,7 +18,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import READ_ONLY_TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import fold_mirrors, polychromatic
 from raycrafter.core import mtf as mtf_module
 from raycrafter.core.model import OpticalModel

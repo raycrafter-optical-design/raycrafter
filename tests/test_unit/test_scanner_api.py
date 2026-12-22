@@ -3,7 +3,8 @@
 import pytest
 
 from raycrafter import Bench
-from raycrafter.control.tools import EDITING_TOOL_NAMES, READ_ONLY_TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import EDITING_TOOL_NAMES, READ_ONLY_TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import scanner_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.lenscatalog import scanners as scanner_catalogue

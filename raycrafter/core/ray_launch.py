@@ -24,7 +24,8 @@ from optiland.rays import RealRays
 from raycrafter.core import obstructions
 from raycrafter.core.aim_memory import AimMemory, ChiefMemory
 from raycrafter.core.field_launch import launch_as_described, local_z
-from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
+from raycrafter.core.optic_apertures import obstructions_seen_through
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.scanner_optiland import SCAN_ANGLES_ATTRIBUTE
 from raycrafter.core.state import AnyField, EvaluatedState, OpticalState
 from raycrafter.core.stop import aiming_design, filled_stop
@@ -235,7 +236,7 @@ def trace_rays(optic: Optic, rays: RealRays) -> RealRays:
 
 def trace_reference_rays(optic: Optic, rays: RealRays) -> RealRays:
     """As ``trace_rays``, with the system's obstructions blocking nothing: for chief rays and
-    the other rays that are references, not light (``optic_builder.obstructions_seen_through``,
+    the other rays that are references, not light (``optic_apertures.obstructions_seen_through``,
     #374)."""
     with obstructions_seen_through(optic):
         optic.surfaces.trace(rays)

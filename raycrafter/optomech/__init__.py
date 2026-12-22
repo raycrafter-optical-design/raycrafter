@@ -143,10 +143,6 @@ def _channel(record: dict) -> Channel:
     )
 
 
-def _file_name(part_number: str) -> str:
-    return part_number.replace("/", "_") + ".json.gz"
-
-
 # What each part is, in a few words, for the drawer's list (Thorlabs' names for them).
 DESCRIPTIONS = {
     "C4W": "Cage cube, four open bores; a clip holds a \u00d81\" optic",
@@ -176,7 +172,7 @@ def _load_record(file_name: str) -> dict:
 def load_part(part_number: str) -> OptomechPart:
     """The packaged part with this part number (``KeyError`` if there is none)."""
     try:
-        record = _load_record(_file_name(part_number))
+        record = _load_record(part_number.replace("/", "_") + ".json.gz")
     except FileNotFoundError:
         raise KeyError(f"No optomechanical part {part_number!r}") from None
     channels = tuple(_channel(channel) for channel in record["channels"])

@@ -17,7 +17,7 @@ from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.docked_views import DockedView
-from raycrafter.gui.field_editor import PHANTOM_LIGHT
+from raycrafter.gui.field_controls import PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model

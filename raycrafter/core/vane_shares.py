@@ -37,7 +37,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import obstructions
-from raycrafter.core.optic_builder import ObstructionAperture
+from raycrafter.core.optic_apertures import ObstructionAperture
 from raycrafter.core.pupil_density import grid_derivative
 from raycrafter.core.state import ObstructionShape, PlacedObstruction
 
@@ -63,7 +63,7 @@ def has_obstruction_surfaces(optic: Optic) -> bool:
 def obstructions_recorded(optic: Optic) -> Iterator[list[VaneCrossing]]:
     """Within this block the obstructions stop no ray, and each keeps where every trace's
     rays crossed it: the list given, one ``VaneCrossing`` for each obstruction met in each
-    trace (none for one seen through, ``optic_builder.obstructions_seen_through``, which then
+    trace (none for one seen through, ``optic_apertures.obstructions_seen_through``, which then
     weighs nothing either).
 
     Optiland stops a ray by its surface's ``aperture.clip`` (``optic_builder``
@@ -74,7 +74,7 @@ def obstructions_recorded(optic: Optic) -> Iterator[list[VaneCrossing]]:
 
     def recorder(aperture: ObstructionAperture):
         def clip(rays: RealRays) -> None:
-            if aperture.seen_through:  # ``optic_builder.obstructions_seen_through``: not there
+            if aperture.seen_through:  # ``optic_apertures.obstructions_seen_through``: not there
                 return
             x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
             crossings.append(VaneCrossing(aperture.obstruction, x, y))

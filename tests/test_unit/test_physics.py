@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, analysis
-from raycrafter.core.analysis import airy_radius
 from raycrafter.core.plot_geometry import F_NUMBER_HELP, f_number_text
+from raycrafter.core.spots import airy_radius
 
 
 def test_back_focal_length_matches_the_catalogue(focused_model):

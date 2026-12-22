@@ -44,8 +44,7 @@ from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.cage_cube_drawing import cut_on_bench_mm, section_cut
 from raycrafter.core.cage_cubes import NOTHING
 from raycrafter.core.cylinders import side_section
-from raycrafter.core.plot_geometry import (
-    NO_SIZE_PLANE_HALF_HEIGHT_MM,
+from raycrafter.core.element_drawing import (
     STAMP_ALPHA,
     BoxStamp,
     aperture_blade_mm,
@@ -57,6 +56,7 @@ from raycrafter.core.plot_geometry import (
     objective_shape,
     stamp_font_px,
 )
+from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
@@ -544,7 +544,7 @@ class MirrorShapeOnPlot(ElementShape):
 
 class ObstructionShapeOnPlot(ElementShape):
     """An obstruction (#374) seen from the side: its body a thick line over the height it
-    covers, its vanes a thin one over theirs (``plot_geometry.obstruction_lines_mm``). With no
+    covers, its vanes a thin one over theirs (``element_drawing.obstruction_lines_mm``). With no
     body the vanes are the outline, which the selection glows round.
 
     Attributes

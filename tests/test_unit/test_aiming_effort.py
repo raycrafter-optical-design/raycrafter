@@ -2,7 +2,7 @@
 
 A filled stop's beam that the system cuts heavily has many hopeless pupil probes, each of
 which used every aiming step, and again from the linear start. The drag route
-(``analysis.quickly_refit_spots``) now uses ``aiming.WHILE_DRAGGING``; the exact route is
+(``spots.quickly_refit_spots``) now uses ``aiming.WHILE_DRAGGING``; the exact route is
 unchanged. Bench: the Nikon CFI75 LWD 16XW patent objective with its own stop filled, a
 paraxial f = 200 mm tube lens and an object point 14.7 mm in front of it (the bench of #447).
 """

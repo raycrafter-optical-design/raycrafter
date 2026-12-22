@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QComboBox, QInputDialog
 from raycrafter.core.field_colours import AUTOMATIC, field_colours
 from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
 from raycrafter.gui.docked_views import DockedView
-from raycrafter.gui.field_editor import COMBO_HEIGHT_PX, SPIN_BOX_HEIGHT_PX
+from raycrafter.gui.field_controls import COMBO_HEIGHT_PX, SPIN_BOX_HEIGHT_PX
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html

@@ -10,9 +10,9 @@ import pytest
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.back_aperture import clear_radius_mm
+from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.gaps import closest_sag_difference_mm
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.plot_geometry import lens_outline
 from raycrafter.core.prescription import (
     LensSurface,
     flipped_prescription,

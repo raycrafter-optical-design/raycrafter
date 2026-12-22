@@ -17,7 +17,8 @@ import time
 from typing import TextIO
 
 from raycrafter.control.link import decode_result, encode_result
-from raycrafter.control.tools import BACKGROUND_TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import BACKGROUND_TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import state_from_dict, state_to_dict

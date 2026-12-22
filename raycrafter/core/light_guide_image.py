@@ -31,9 +31,10 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.analysis import DetectorLight, SpotResult, compute_detector, trace_spot
+from raycrafter.core.analysis import DetectorLight, compute_detector, trace_spot
 from raycrafter.core.collection import disc_points
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.spots import SpotResult
 from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
 
 # How many points of the core ``compute_core_image`` traces, at each wavelength

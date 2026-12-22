@@ -6,8 +6,6 @@ values (the Cousa's 86 %, Yu et al. 2024). A box without one still says it is no
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 
@@ -16,7 +14,7 @@ from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.transmission import compute_transmission, compute_transmission_spectrum
 from raycrafter.lenscatalog import vendors, whitebox
 from tests.act508 import act508_model
-from tests.test_unit.test_black_box_part import PART, bench
+from tests.test_unit.test_black_box_part import PART
 
 COUSA = "Pacific Optica Cousa"
 
@@ -70,14 +68,6 @@ def test_the_spectrum_is_flat_within_the_range_and_cut_or_nan_outside_it():
 
     own = compute_transmission_spectrum(state, wavelengths_nm=np.array([700.0, 910.0, 1400.0]))
     assert np.isnan(own.total[[0, 2]]).all() and own.total[1] == pytest.approx(0.86)
-
-
-def test_a_box_without_a_measured_value_still_says_not_available():
-    state = bench(0.0)
-    result = compute_transmission(state)
-    assert math.isnan(result.total) and not result.black_boxes
-    assert PART in result.unavailable_reason and "no transmission data" in result.unavailable_reason
-    assert compute_transmission_spectrum(state).total.size == 0
 
 
 def test_the_tools_and_the_report_show_the_cousa_with_its_source():

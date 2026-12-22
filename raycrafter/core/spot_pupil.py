@@ -16,7 +16,7 @@ spot (foci, collimation, centroids, gap optimisation), traces the quadrature ray
 
 Where something cuts the beam, the rays along the cut would still count in full, so the
 numbers of a cut beam come from rays laid out over the lit part of the pupil instead
-(``analysis.refit_sparse_spots``, ``shadow_quadrature``, #410, #412).
+(``spots.refit_sparse_spots``, ``shadow_quadrature``, #410, #412).
 
 It has no Qt code.
 """

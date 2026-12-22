@@ -8,7 +8,7 @@ from collections.abc import Callable
 from PyQt6.QtWidgets import QMenu
 
 from raycrafter.core import key_planes
-from raycrafter.core.key_planes import Anchor, KeyPlane
+from raycrafter.core.key_planes import KeyPlane
 from raycrafter.core.state import OpticalState
 
 
@@ -57,7 +57,8 @@ def add_move_to_menu(
             assert action is not None
             action.triggered.connect(
                 lambda _checked=False, anchor=anchor, plane=plane: move(
-                    element_index, front_z_for(anchor, plane)
+                    element_index,
+                    plane.z_mm - anchor.offset_mm,  # front z that puts the anchor there
                 )
             )
 
@@ -65,8 +66,3 @@ def add_move_to_menu(
 def plane_entry(plane: KeyPlane) -> str:
     """A plane as a menu entry, e.g. "F\u2032 of AC254-100-A   (z = 212.3)"."""
     return f"{plane.label}   (z = {plane.z_mm:.1f})"
-
-
-def front_z_for(anchor: Anchor, plane: KeyPlane) -> float:
-    """Where an element's front goes to put the anchor on the plane."""
-    return plane.z_mm - anchor.offset_mm

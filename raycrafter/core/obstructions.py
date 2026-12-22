@@ -250,7 +250,7 @@ def blocked(
 ) -> np.ndarray:
     """Boolean for each point (x, y in mm across the axis): True where the obstruction blocks
     the light, on its body or a vane. ``shrink_mm`` pulls every edge in by that much (see
-    ``optic_builder.RIM_TOLERANCE_MM``)."""
+    ``optic_apertures.RIM_TOLERANCE_MM``)."""
     return in_body(obstruction, x, y, shrink_mm) | on_vane(obstruction, x, y, shrink_mm)
 
 

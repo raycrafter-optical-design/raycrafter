@@ -7,7 +7,7 @@ import pytest
 from raycrafter.core import key_planes, project_file, user_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import ImportedSource
-from raycrafter.report.html_report import element_html
+from raycrafter.report.report_cards import element_html
 
 
 @pytest.fixture

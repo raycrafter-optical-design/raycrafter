@@ -13,7 +13,8 @@ from raycrafter.control.tolerance_report_view import (
     design_changes,
     without_builds,
 )
-from raycrafter.control.tools import BACKGROUND_TOOL_NAMES, READ_ONLY_TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import BACKGROUND_TOOL_NAMES, READ_ONLY_TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_from_dict, state_to_dict
 from tests.test_unit.test_tolerance_tools import pair_model

@@ -493,7 +493,8 @@ def test_a_relay_saved_as_a_user_part_is_placed_as_a_live_relay(
     window.instruments.settings.boxes["f2_mm"].setValue(150.0)
     window.instruments.settings.rebuild_button.click()
     monkeypatch.setattr(
-        "raycrafter.gui.main_window.QInputDialog.getText", lambda *_args, **_kw: ("Relay", True)
+        "raycrafter.gui.element_commands.QInputDialog.getText",
+        lambda *_args, **_kw: ("Relay", True),
     )
     window.save_as_user_part(1)
     window.close()

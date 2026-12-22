@@ -189,7 +189,8 @@ def test_a_collimated_output_is_fitted_against_a_plane_wave():
 
 def test_the_bench_and_the_agent_tool_give_the_same_terms():
     from raycrafter.api import Bench
-    from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
+    from raycrafter.control.tool_names import READ_ONLY_TOOL_NAMES
+    from raycrafter.control.tools import DesignTools
 
     bench = Bench()
     result = bench.zernike()

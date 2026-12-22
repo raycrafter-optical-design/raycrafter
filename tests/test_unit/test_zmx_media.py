@@ -638,22 +638,6 @@ def test_beams_from_infinity_in_a_glass_raycrafter_cannot_read_still_load_in_air
     assert any("put it in air" in note for note in loaded.notes)
 
 
-def test_a_diamond_window_and_a_custom_medium_come_back_by_name(tmp_path):
-    """Diamond is written as a model glass; it must come back as diamond, not a custom glass."""
-    model = OpticalModel(empty=True)
-    model.insert_element(model.make_lens("AC254-100-A", 20.0))
-    model.insert_element(make_window(25.4, 3.0, "DIAMOND", UNCOATED, z=50.0))
-    model.set_gap_medium(1, "MODEL nd=1.45 Vd=60")
-    model.state.image_z = 150.0
-    path = tmp_path / "diamond.zmx"
-    save_zmx(model.state, str(path))
-    loaded = load_zmx(str(path), model.catalog)
-    _, window = loaded.state.elements
-    assert window.window is not None and window.window.material == "DIAMOND"
-    assert window.medium_after == "MODEL nd=1.45 Vd=60"
-    assert any("Custom (nd 1.45, Vd 60)" in note for note in loaded.notes)
-
-
 # ------------------------------------------------- medium or layer of a lens: the marker (#189)
 
 CUSTOM = model_glass_name(1.45, 60.0)
@@ -710,11 +694,13 @@ def test_a_diamond_window_in_a_custom_medium_and_the_rest_come_back_exactly(tmp_
     path = str(tmp_path / "round.zmx")
     save_zmx(model.state, path)
 
-    lens, window = load(path).state.elements
+    loaded = load(path)
+    lens, window = loaded.state.elements
     assert lens.part_number == "AC254-100-A" and lens.medium_after == "air"
     assert window.window is not None and window.window.material == "DIAMOND"
     assert window.window.thickness_mm == 3.0
     assert window.medium_after == CUSTOM
+    assert any("Custom (nd 1.45, Vd 60)" in note for note in loaded.notes)
 
 
 def test_a_custom_medium_between_two_lenses_comes_back_without_a_window_or_aperture(tmp_path):

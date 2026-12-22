@@ -40,7 +40,7 @@ def glass_chips(result: TransmissionResult, dispersion: DispersionResult) -> lis
 
 
 def glass_cards(model: OpticalModel) -> list[dict]:
-    """The two cards, as keyword arguments of ``html_report.card_html``. A card whose numbers
+    """The two cards, as keyword arguments of ``report_cards.card_html``. A card whose numbers
     were not calculated is left out, and so is its spectrum (Rob 261206): none for a design
     with no real glass, and no transmission card for a black box without measured data,
     whose GDD still comes from its surrogate (#289)."""

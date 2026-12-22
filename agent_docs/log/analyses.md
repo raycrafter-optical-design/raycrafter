@@ -156,7 +156,7 @@ W: one ray looked collimated. Rejected: refusing; fixing autofocus alone; more r
 N: gap optimisation: #193 (same fit per trial gap; gaps compared by share of light, within 10%).
 
 ### 261203 Any cut of the spot pattern fits it to the light, not only a heavy one (#4)
-D: `analysis.pattern_is_cut` / `fit_is_better`: a spot (and the collimation) with any drawn ray
+D: `spots.pattern_is_cut` / `fit_is_better`: a spot (and the collimation) with any drawn ray
 stopped is traced again, fitted to the light (`c.pupil_fit`), and the fit is used if the opening is
 round (>= 99% of the fitted pattern's drawn rays get through) or if fewer than 19 of 127 drawn rays
 got through (as before). Gap optimisation keeps the 19 (it compares gaps by the share of light, #193).

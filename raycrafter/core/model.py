@@ -32,7 +32,9 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``named_designs``: variants of the design kept under a name.
 
 What stays here is what needs more than the state: the catalogue, the user parts folder,
-the undo history, and saving and opening files.
+the undo history, and saving and opening files. The read-only analyses are inherited from
+``ModelAnalyses`` (``model_analyses``), and the named designs, undo, files and user parts from
+``ModelFiles`` (``model_files``).
 
 Example
 -------
@@ -46,7 +48,7 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from pathlib import Path
@@ -56,33 +58,20 @@ import numpy as np
 
 from raycrafter.core import (
     aberrated_lens_fit,
-    alignment_card,
     all_fields,
     analysis,
     apertures,
     assemblies,
-    availability,
     back_aperture,
-    beam_crossing,
     beam_profile,
-    collection,
-    collimation,
-    cylinder_focus,
     cylinders,
     detector,
-    dispersion,
-    distortion,
     evaluation_plane,
-    examples,
     field_colours,
-    field_sweep,
     fields,
     focal_links,
-    focal_rays,
-    focus_curves,
     focusing,
     fold_mirrors,
-    footprint_diagram,
     gap_optimisation,
     gaps,
     image_surface,
@@ -90,55 +79,31 @@ from raycrafter.core import (
     key_planes,
     labels,
     light_guide,
-    light_guide_image,
-    light_sheet,
     media,
-    mirror_design,
     moving,
-    mtf,
     named_designs,
     oap_parts,
     obstructions,
-    overlays,
     phantom_settings,
     placement,
     plate_tilt,
     plossl,
-    polychromatic,
     project_file,
     ray_export,
     replacement,
     scanner_parts,
     scanners,
-    scattered_collection,
-    scattered_rays_at,
-    scene,
-    singlet_design,
-    star_field,
-    star_test,
-    step_export,
     stop,
-    svg_export,
     tolerances,
-    transmission,
     user_parts,
-    vignetting,
-    wavefront,
-    wavefront_map,
-    wavefront_results,
     windows,
-    zernike,
-    zmx_export,
-    zmx_import,
-    zmx_insert,
-    zmx_left_out,
-    zmx_reimport,
 )
 from raycrafter.core.aim_memory import (
     AimMemory,
 )
-from raycrafter.core.history import UndoHistory, same_design
-from raycrafter.core.mirror_design import MirrorSpec
+from raycrafter.core.history import UndoHistory
+from raycrafter.core.model_analyses import ModelAnalyses
+from raycrafter.core.model_files import ModelFiles
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     FIRST_ELEMENT_MIN_Z,
@@ -146,12 +111,10 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     LENS_GAP_MM,
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
-from raycrafter.core.singlet_design import SingletDesign, SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
     Detector,
-    ElementRef,
     Instrument,
     LensAberrations,
     OpticalState,
@@ -161,7 +124,6 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.core.tissue_scattering import Emitter
-from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog import thorlabs, vendors
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
@@ -224,8 +186,12 @@ DEFAULT_DESIGN_FILE = Path(__file__).with_name("default_design.raycrafter")
 DEFAULT_LENS_PART = "ACT508-200-A"
 
 
-class OpticalModel:
+class OpticalModel(ModelFiles, ModelAnalyses):
     """A row of lenses on an optical axis, a beam and an image plane.
+
+    Its methods are in three files: this one (editing the bench), ``model_files.ModelFiles``
+    (named designs, undo, files and user parts) and ``model_analyses.ModelAnalyses`` (the
+    analyses, which change nothing). Each is a one-line wrapper on a topic module of ``core``.
 
     Parameters
     ----------
@@ -781,62 +747,6 @@ class OpticalModel:
         """Take a whole instrument off the bench (``instruments.remove_instrument``)."""
         instruments.remove_instrument(self.state, element_index)
 
-    # ---------------------------------------------------------------- user parts
-
-    def save_user_part(
-        self,
-        element_index: int,
-        name: str,
-        overwrite: bool = False,
-        vendor: str | None = None,
-        part_number: str | None = None,
-    ) -> Path:
-        """Save a lens, or the assembly it is in, in ``parts_folder``
-        (``user_parts.part_from_bench``, ``user_parts.save_part``)."""
-        part = user_parts.part_from_bench(
-            self.state, element_index, name, self.catalog, vendor, part_number
-        )
-        return user_parts.save_part(part, self.parts_folder, overwrite)
-
-    def user_parts(self) -> list[UserPart]:
-        """The user parts in ``parts_folder``, sorted by name (unreadable files are skipped)."""
-        return user_parts.load_parts(self.parts_folder)[0]
-
-    def user_parts_and_problems(self) -> tuple[list[UserPart], list[str]]:
-        """The user parts, and why each part file that could not be read was refused, from one
-        reading of ``parts_folder`` (``user_parts.load_parts``)."""
-        return user_parts.load_parts(self.parts_folder)
-
-    def user_part(self, name: str) -> UserPart:
-        """The user part with this name (``user_parts.find_part``)."""
-        return user_parts.find_part(name, self.parts_folder)
-
-    def part_from_file(self, file_path: str) -> tuple[UserPart, list[str]]:
-        """A ZMX or Optiland JSON file's elements as a part (``zmx_insert.part_from_file``)."""
-        return zmx_insert.part_from_file(file_path, self.catalog)
-
-    def rename_user_part(self, name: str, new_name: str) -> Path:
-        """Rename a user part and its file (``user_parts.rename_part``)."""
-        return user_parts.rename_part(name, new_name, self.parts_folder, self.catalog)
-
-    def delete_user_part(self, name: str) -> None:
-        """Delete a user part's file, for good (``user_parts.delete_part``)."""
-        user_parts.delete_part(name, self.parts_folder)
-
-    def make_singlet_part(
-        self, spec: SingletSpec, name: str | None = None, overwrite: bool = False
-    ) -> tuple[SingletDesign, UserPart]:
-        """Design a glass singlet; save it as a user part (``singlet_design.save_singlet_part``)."""
-        return singlet_design.save_singlet_part(
-            spec, self.parts_folder, name, overwrite, self.catalog
-        )
-
-    def make_mirror_part(
-        self, spec: MirrorSpec, name: str | None = None, overwrite: bool = False
-    ) -> tuple[PlacedMirror, UserPart]:
-        """Design a curved mirror; save it as a user part (``mirror_design.save_mirror_part``)."""
-        return mirror_design.save_mirror_part(spec, self.parts_folder, name, overwrite)
-
     # ---------------------------------------------------------------- fields
 
     @_edits_fields
@@ -955,10 +865,6 @@ class OpticalModel:
                 open_diameter_mm = analysis.open_aperture_diameter_mm(self.state, element_index)
         stop.set_stop(self.state, element_index, open_diameter_mm)
 
-    def stop_clipped_by(self) -> int | None:
-        """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
-        return analysis.stop_clipped_by(self.state)
-
     def set_beam_profile(self, profile: str) -> None:
         """Make the beams uniform or Gaussian (see ``beam_profile.set_beam_profile``)."""
         beam_profile.set_beam_profile(self.state, profile)
@@ -1044,26 +950,6 @@ class OpticalModel:
         """Set the emitter in the phantom (``phantom_settings.set_emitter``)."""
         return phantom_settings.set_emitter(self.state, shape, **values)
 
-    def compute_scattered_collection(
-        self, depths_um: Sequence[float] | None = None, **sampling: Any
-    ) -> scattered_collection.ScatteredCollection:
-        """The phantom's light arriving at each place, at each depth
-        (``scattered_collection.compute_scattered_collection``, on the design's phantom and
-        emitter, ``phantom_settings.design_phantom``)."""
-        phantom, emitter = phantom_settings.design_phantom(self.state)
-        return scattered_collection.compute_scattered_collection(
-            self.state, phantom, emitter, depths_um, **sampling
-        )
-
-    def compute_scattered_rays_at(
-        self, depth_um: float | None = None, **settings: Any
-    ) -> scattered_rays_at.RaysAtPlane:
-        """The phantom's light at a plane behind the objective
-        (``scattered_rays_at.scattered_rays_at`` on the design's phantom and emitter)."""
-        phantom, emitter = phantom_settings.design_phantom(self.state)
-        depth = emitter.depth_um if depth_um is None else depth_um
-        return scattered_rays_at.scattered_rays_at(self.state, phantom, emitter, depth, **settings)
-
     def export_scattered_rays(
         self, path: str | Path, depth_um: float | None = None, **settings: Any
     ) -> tuple[Path, dict]:
@@ -1074,7 +960,7 @@ class OpticalModel:
             emitter = replace(emitter, depth_um=float(depth_um))
         return ray_export.export_scattered_rays(self.state, phantom, emitter, path, **settings)
 
-    # ---------------------------------------------------------------- optics
+    # ---------------------------------------------------------------- focus and planes
 
     def autofocus(self, move_source: bool = True, criterion: str | None = None) -> float:
         """Move the image plane to focus, and return its z (``focusing.autofocus``). With
@@ -1092,50 +978,6 @@ class OpticalModel:
             return focusing.autofocus(self.state, criterion)
         self.state.image_z = focusing.focus_z(self.state, criterion)
         return self.state.image_z
-
-    def source_image_z(self) -> float | None:
-        """Where the source plane is imaged (see ``focusing.source_image_z``)."""
-        return focusing.source_image_z(self.state)
-
-    def trace_fast(
-        self,
-        detector_ray_count: int = 0,
-        ray_count: int | None = None,
-        exact_lit_pupil: bool = True,
-        fan_along: str = "y",
-    ) -> analysis.FastTrace:
-        """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
-        return analysis.trace_fast(
-            self.state,
-            detector_ray_count,
-            self.aim_memory,
-            ray_count=ray_count,
-            exact_lit_pupil=exact_lit_pupil,
-            fan_along=fan_along,
-        )
-
-    def trace_at_evaluation_plane(
-        self, spot_rings: int = analysis.SPOT_RINGS, exact_lit_pupil: bool = True
-    ) -> analysis.FastTrace:
-        """Every field's spot at the evaluation plane (``analysis.trace_fast`` of
-        ``evaluated_state``); the same as ``trace_fast`` while it is the image plane."""
-        return analysis.trace_fast(
-            self.evaluated_state(),
-            0,
-            self.aim_memory,
-            spot_rings,
-            exact_lit_pupil=exact_lit_pupil,
-        )
-
-    def evaluated_state(self) -> OpticalState:
-        """The design the analyses that follow the evaluation plane are given
-        (``evaluation_plane.evaluated_state``)."""
-        return evaluation_plane.evaluated_state(self.state)
-
-    def evaluation_z(self) -> float | None:
-        """z (mm) of the evaluation plane in use; None while it is the image plane
-        (``evaluation_plane.evaluation_z``)."""
-        return evaluation_plane.evaluation_z(self.state)
 
     def set_evaluation_plane(self, z_mm: float) -> None:
         """Put the evaluation plane at z and make it separate
@@ -1159,180 +1001,6 @@ class OpticalModel:
         (``evaluation_plane.couple_evaluation_plane``)."""
         evaluation_plane.couple_evaluation_plane(self.state)
 
-    def compute_detector(self) -> list[analysis.DetectorLight]:
-        """Each field's light at the detector (see ``analysis.compute_detector``)."""
-        return analysis.compute_detector(self.state)
-
-    def compute_section_summaries(self) -> cylinder_focus.SectionSummaries | None:
-        """First-order properties of both sections, with a cylindrical lens
-        (``cylinder_focus.section_summaries``)."""
-        return cylinder_focus.section_summaries(self.state)
-
-    def compute_f_number(self) -> analysis.FNumberResult | None:
-        """f-number from the transmitted beam (see ``analysis.compute_f_number``)."""
-        return analysis.compute_f_number(self.state)
-
-    def build_scene(self) -> scene.Scene:
-        """The bench as 3D geometry, for the 3D views (``scene.build_scene``)."""
-        return scene.build_scene(self.state)
-
-    def compute_core_image(self) -> light_guide_image.CoreImage:
-        """The image of the light guide's core at the evaluation plane
-        (``light_guide_image.compute_core_image``)."""
-        return light_guide_image.compute_core_image(self.evaluated_state())
-
-    def compute_core_on_detector(self) -> list[analysis.DetectorLight]:
-        """The light guide's core at the detector, per wavelength
-        (``light_guide_image.compute_core_on_detector``)."""
-        return light_guide_image.compute_core_on_detector(self.state)
-
-    def unavailable_analyses(
-        self, selected_spot: analysis.SpotResult | None = None
-    ) -> dict[str, str]:
-        """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
-        return availability.unavailable_reasons(self.evaluated_state(), selected_spot)
-
-    def compute_through_focus(
-        self, fast_trace: analysis.FastTrace
-    ) -> focus_curves.ThroughFocusResult:
-        """RMS radius against image plane position (``focus_curves.compute_through_focus``)."""
-        return focus_curves.compute_through_focus(self.evaluated_state(), fast_trace)
-
-    def compute_ray_fan(self) -> analysis.RayFanResult:
-        """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
-        return analysis.compute_ray_fan(self.evaluated_state())
-
-    def compute_mtf(self) -> mtf.MtfResult:
-        """The MTF of the selected field (see ``mtf.compute_mtf``)."""
-        return mtf.compute_mtf(self.evaluated_state())
-
-    def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
-        """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""
-        return focus_curves.compute_field_curvature(self.evaluated_state())
-
-    def compute_distortion(
-        self, reference: str = "chief_ray", mapping: str = "f-tan"
-    ) -> distortion.DistortionResult:
-        """Grid distortion of points or beam angles (``distortion.compute_distortion``)."""
-        return distortion.compute_distortion(self.evaluated_state(), reference, mapping=mapping)
-
-    def compute_focal_rays(
-        self, field_index: int | None = None, fan_rays: int = focal_rays.FAN_RAYS
-    ) -> focal_rays.FocalRaysResult:
-        """The rays near the image plane by wavelength (``focal_rays.compute_focal_rays``)."""
-        return focal_rays.compute_focal_rays(self.evaluated_state(), field_index, fan_rays)
-
-    def compute_annotations(self) -> overlays.Annotations:
-        """The teaching overlays (see ``overlays.compute_annotations``)."""
-        return overlays.compute_annotations(self.state)
-
-    def is_nearly_afocal(self) -> bool:
-        """True if the design is afocal but for a little (``availability.design_is_nearly_afocal``)."""
-        return availability.design_is_nearly_afocal(self.state)
-
-    def compute_collimation(self) -> collimation.CollimationResult:
-        """The light leaving the last lens (see ``collimation.compute_collimation``)."""
-        return collimation.compute_collimation(self.state)
-
-    def compute_transmission(self) -> transmission.TransmissionResult:
-        """What the glass and surfaces pass (``transmission.compute_transmission``)."""
-        return transmission.compute_transmission(self.state, catalog=self.catalog)
-
-    def compute_collection(
-        self, replicates: int = collection.REPLICATES
-    ) -> collection.CollectionResult:
-        """Of the light the objective collects, the share delivered to the detector
-        (``collection.compute_collection``)."""
-        return collection.compute_collection(self.state, self.catalog, replicates)
-
-    def compute_transmission_spectrum(self) -> transmission.TransmissionSpectrum:
-        """Transmission against wavelength (``transmission.compute_transmission_spectrum``)."""
-        return transmission.compute_transmission_spectrum(self.state, catalog=self.catalog)
-
-    def compute_dispersion(self) -> dispersion.DispersionResult:
-        """The GDD of the glass (``dispersion.compute_dispersion``)."""
-        return dispersion.compute_dispersion(self.state)
-
-    def compute_dispersion_spectrum(self) -> dispersion.DispersionSpectrum:
-        """GDD against wavelength (``dispersion.compute_dispersion_spectrum``)."""
-        return dispersion.compute_dispersion_spectrum(self.state)
-
-    def compute_vignetting(
-        self, max_angle_deg: float | None = None, points: int = vignetting.VIGNETTING_POINTS
-    ) -> vignetting.VignettingResult:
-        """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
-        return vignetting.compute_vignetting(self.evaluated_state(), max_angle_deg, points)
-
-    def compute_psf(self) -> wavefront_results.PsfResult:
-        """The selected field's PSF (see ``wavefront_results.compute_psf``)."""
-        return wavefront_results.compute_psf(self.evaluated_state())
-
-    def compute_light_sheet(self) -> light_sheet.LightSheetResult:
-        """The selected field's light sheet across a line focus
-        (``light_sheet.compute_light_sheet``)."""
-        return light_sheet.compute_light_sheet(self.evaluated_state())
-
-    def prepare_light_sheet(self) -> light_sheet.LightSheetPlan:
-        """The selected field's light sheet traced, its sums left to do
-        (``light_sheet.prepare_light_sheet``)."""
-        return light_sheet.prepare_light_sheet(self.evaluated_state())
-
-    def compute_star_field(
-        self, width_deg: float | None = None, magnification: float | None = None
-    ) -> star_field.StarFieldResult:
-        """A field of stars as the design images them (``star_field.compute_star_field``)."""
-        return star_field.compute_star_field(self.state, width_deg, magnification)
-
-    def compute_star_test(
-        self, largest_defocus_waves: float = star_test.DEFAULT_LARGEST_DEFOCUS_WAVES
-    ) -> star_test.StarTestResult:
-        """One star in and out of focus, from the PSF (``star_test.compute_star_test``)."""
-        return star_test.compute_star_test(self.state, largest_defocus_waves)
-
-    def compute_wavefront_vs_field(
-        self, max_angle_deg: float | None = None, points: int = wavefront.WAVEFRONT_POINTS
-    ) -> wavefront_results.WavefrontVsFieldResult:
-        """Strehl and wavefront error across the field
-        (``wavefront_results.compute_wavefront_vs_field``)."""
-        return wavefront_results.compute_wavefront_vs_field(
-            self.evaluated_state(), max_angle_deg, points
-        )
-
-    def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
-        """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""
-        return wavefront_map.compute_wavefront_map(self.evaluated_state())
-
-    def compute_zernike(self) -> zernike.ZernikeResult:
-        """The selected field's first 21 Zernike terms (``zernike.compute_zernike``)."""
-        return zernike.compute_zernike(self.evaluated_state())
-
-    def compute_opd_fan(self) -> wavefront_map.OpdFanResult:
-        """The selected field's OPD fans (``wavefront_map.compute_opd_fan``)."""
-        return wavefront_map.compute_opd_fan(self.evaluated_state())
-
-    def compute_polychromatic_spot(
-        self, field_index: int | None = None
-    ) -> polychromatic.PolychromaticSpotResult:
-        """The spot at all wavelengths (``polychromatic.compute_polychromatic_spot``)."""
-        return polychromatic.compute_polychromatic_spot(self.evaluated_state(), field_index)
-
-    def compute_polychromatic_mtf(
-        self, field_index: int | None = None
-    ) -> polychromatic.PolychromaticMtfResult:
-        """The MTF for all wavelengths (``polychromatic.compute_polychromatic_mtf``)."""
-        return polychromatic.compute_polychromatic_mtf(self.evaluated_state(), field_index)
-
-    def compute_focal_shift(
-        self, field_index: int | None = None, points: int = polychromatic.FOCAL_SHIFT_POINTS
-    ) -> polychromatic.FocalShiftResult:
-        """Best focus against wavelength (``polychromatic.compute_focal_shift``)."""
-        return polychromatic.compute_focal_shift(self.evaluated_state(), field_index, points)
-
-    def compute_beam_crossing(self) -> beam_crossing.BeamCrossingResult:
-        """Where scanned beams cross behind the lenses
-        (``beam_crossing.compute_beam_crossing``)."""
-        return beam_crossing.compute_beam_crossing(self.state)
-
     @_keeps_instruments
     def put_back_on_focus(self, keys: list[focal_links.LinkKey]) -> None:
         """Move planes back onto focal points (``focal_links.put_back_on_focus``)."""
@@ -1341,334 +1009,3 @@ class OpticalModel:
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""
         back_aperture.set_back_aperture(self.state, element_index)
-
-    def compute_back_aperture(
-        self,
-        element_index: int | None = None,
-        max_angle_deg: float | None = None,
-        points: int = field_sweep.FOOTPRINT_POINTS,
-    ) -> field_sweep.BackApertureResult:
-        """The beams on the back aperture (see ``field_sweep.compute_back_aperture``)."""
-        return field_sweep.compute_back_aperture(self.state, element_index, max_angle_deg, points)
-
-    def compute_footprint_diagram(
-        self,
-        element: ElementRef | None = None,
-        surface: int | None = None,
-        fields: Sequence[int] | None = None,
-        wavelengths_nm: Sequence[float] | None = None,
-    ) -> footprint_diagram.FootprintDiagramResult:
-        """Every field's rays on one surface (see ``footprint_diagram``)."""
-        return footprint_diagram.compute_footprint_diagram(
-            self.state, element, surface, fields, wavelengths_nm
-        )
-
-    def compute_alignment_card(
-        self, plane: str | None = None, total_rays: int = alignment_card.SETTLED_TOTAL_RAYS
-    ) -> alignment_card.AlignmentCardResult:
-        """The light on an alignment card held at a plane (``alignment_card``)."""
-        return alignment_card.compute_alignment_card(self.state, plane, total_rays)
-
-    def compute_footprint(
-        self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS
-    ) -> field_sweep.FootprintResult:
-        """Where the light lands, and the field of view (``field_sweep.compute_footprint``)."""
-        return field_sweep.compute_footprint(self.evaluated_state(), max_angle_deg, points)
-
-    def compute_rms_vs_field(
-        self, max_angle_deg: float | None = None, points: int = field_sweep.RMS_VS_FIELD_POINTS
-    ) -> field_sweep.RmsVsFieldResult:
-        """RMS spot radius against angle (see ``field_sweep.compute_rms_vs_field``)."""
-        return field_sweep.compute_rms_vs_field(self.evaluated_state(), max_angle_deg, points)
-
-    # ---------------------------------------------------------------- named designs
-
-    @property
-    def chosen_design(self) -> str | None:
-        """The named design last chosen or saved. Setting it adds it to ``recent_designs``."""
-        return self._chosen_design
-
-    @chosen_design.setter
-    def chosen_design(self, name: str | None) -> None:
-        self._chosen_design = name
-        if name is not None:
-            self.recent_designs = [each for each in self.recent_designs if each != name] + [name]
-
-    def current_design(self) -> str | None:
-        """The named design on the bench: the one last chosen or kept, else one the bench
-        matches, else None."""
-        if any(design.name == self.chosen_design for design in self.named_designs):
-            return self.chosen_design
-        return named_designs.matching_design(self.named_designs, self.state)
-
-    def design_is_edited(self) -> bool:
-        """True if the bench differs from every named design (and there is at least one)."""
-        found = named_designs.matching_design(self.named_designs, self.state)
-        return bool(self.named_designs) and found is None
-
-    def keep_bench_in_design(self) -> None:
-        """Keep the bench's changes in the design on it (``named_designs.keep_bench``)."""
-        named_designs.keep_bench(self.named_designs, self.current_design(), self.state)
-
-    def designs_as_shown(self) -> list[named_designs.NamedDesign]:
-        """The named designs, the one on the bench as the bench has it
-        (``named_designs.with_bench``)."""
-        return named_designs.with_bench(self.named_designs, self.current_design(), self.state)
-
-    def add_named_design(self, name: str, note: str = "") -> None:
-        """Keep the bench as a new named design (``named_designs.add_design``)."""
-        named_designs.add_design(self.named_designs, self.state, name, note)
-        self.chosen_design = self.history.current_tag = name.strip()
-
-    def update_named_design(self, name: str) -> None:
-        """Keep the bench in place of a named design (``named_designs.update_design``)."""
-        named_designs.update_design(self.named_designs, name, self.state)
-        self.chosen_design = self.history.current_tag = name
-
-    def edit_named_design(self, name: str, new_name: str, note: str) -> None:
-        """Rename a named design, change its note (``named_designs.edit_design``)."""
-        named_designs.edit_design(self.named_designs, name, new_name, note)
-        self.history.rename_tag(name, new_name.strip())
-        self.recent_designs = [
-            new_name.strip() if each == name else each for each in self.recent_designs
-        ]
-        if self.chosen_design == name:
-            self.chosen_design = new_name.strip()
-
-    def remove_named_design(self, name: str) -> None:
-        """Forget a named design; the bench stays (``named_designs.remove_design``)."""
-        named_designs.remove_design(self.named_designs, name)
-        self.history.rename_tag(name, None)  # or undo could write into a new one of that name
-        if self.chosen_design == name:
-            self.chosen_design = None
-
-    def delete_named_design(self, name: str) -> None:
-        """Delete a named design; if the bench was it, show another, or an empty bench
-        (``named_designs.design_to_show_after_deleting``)."""
-        on_bench = name == self.current_design()
-        successor = named_designs.design_to_show_after_deleting(
-            self.named_designs, name, self.recent_designs
-        )
-        self.remove_named_design(name)
-        if not on_bench:
-            return
-        if successor is None:
-            self.state = named_designs.empty_bench(self.state)
-        else:
-            self.choose_named_design(successor)
-
-    def choose_named_design(self, name: str) -> None:
-        """Put a named design on the bench (``named_designs.design_for_bench``).
-
-        The design left keeps the bench's changes. A bench that is no design's is replaced;
-        undo brings it back.
-        """
-        self.keep_bench_in_design()
-        self.state = named_designs.design_for_bench(self.named_designs, name, self.state)
-        self.chosen_design = name
-
-    # ---------------------------------------------------------------- undo and redo
-
-    def record_undo_step(self, merge_key: Hashable | None = None) -> None:
-        """Make the changes since the last step undoable as one (see ``UndoHistory.record``)."""
-        # The fields follow the scanners, also after an edit that only reordered them.
-        scanners.sync_fields(self.state)
-        self.history.record(self.state, merge_key, self.chosen_design)
-
-    def amend_undo_step(self) -> None:
-        """Take the bench as it is into the current step, without making a new one."""
-        self.history.amend(self.state, self.chosen_design)
-
-    def clear_undo_history(self) -> None:
-        """Forget every undo step: the bench as it is now becomes the starting point."""
-        self.history.reset(self.state, self.chosen_design)
-
-    def undo(self) -> bool:
-        """Go back one step. Returns False (changing nothing) if there is none."""
-        return self._show_history_state(self.history.undo())
-
-    def redo(self) -> bool:
-        """Redo the step last undone. Returns False (changing nothing) if there is none."""
-        return self._show_history_state(self.history.redo())
-
-    def _show_history_state(self, state: OpticalState | None) -> bool:
-        if state is None:
-            return False
-        self.state = state
-        self.chosen_design = self.history.current_tag
-        return True
-
-    # ---------------------------------------------------------------- files
-
-    def has_unsaved_changes(self) -> bool:
-        """True if the design differs from the one last saved, opened, imported or started.
-
-        Adding, changing or removing a named design counts. Which field is selected is saved
-        in a project file, but choosing another one does not count as a change. Nor does an
-        image plane moved by less than ``history.IMAGE_Z_TOLERANCE_MM``, as "Lock focus"
-        refocusing an unchanged bench does.
-        """
-        changed_designs = self.named_designs != self.saved_named_designs
-        return changed_designs or not same_design(self.state, self.saved_state)
-
-    def mark_saved(self) -> None:
-        """Remember the current design as the saved one.
-
-        Called by ``save_project``, ``load_project``, ``load_zmx`` and ``new_design``. A
-        front end calls it itself after changes that count as part of starting up (e.g. the
-        first autofocus).
-        """
-        self.saved_state = copy.deepcopy(self.state)
-        self.saved_named_designs = copy.deepcopy(self.named_designs)
-
-    def new_design(self) -> None:
-        """Start again: no lenses, one default field, no project file.
-
-        Counts as saved; clears undo.
-        """
-        self.state = OpticalState()
-        self.project_path = None
-        self.named_designs = []
-        self.recent_designs = []
-        self.chosen_design = None
-        self.mark_saved()
-        self.clear_undo_history()
-
-    def new_design_from_example(self, name: str) -> None:
-        """Start again from the example design ``name``, as ``new_design`` does.
-
-        The examples, by name, are ``examples.EXAMPLES``.
-
-        Raises
-        ------
-        KeyError
-            If there is no example of that name.
-        """
-        example = examples.EXAMPLES[name]()
-        self.new_design()
-        self.state = example
-        field_colours.start_automatic_rule(self.state)
-        self.mark_saved()
-        self.clear_undo_history()
-
-    def save_project(
-        self, file_path: str | Path | None = None, forget_import: bool = False
-    ) -> Path:
-        """Save the whole design as a RayCrafter project file, and count it as saved.
-
-        Parameters
-        ----------
-        file_path : str or Path, optional
-            Where to save. Defaults to ``project_path``, the file last saved or opened.
-            ``project_file.FILE_EXTENSION`` is added if the name has no extension.
-        forget_import : bool
-            If True, drop the record of the file the design was imported from
-            (``OpticalState.imported_from``), so that from now on it is a design of its own
-            rather than an import. The record is dropped only if the save succeeds.
-
-        Returns
-        -------
-        Path
-            The file written, which becomes ``project_path``.
-
-        Raises
-        ------
-        ValueError
-            If no path is given and the design has no project file yet.
-        """
-        if file_path is None:
-            if self.project_path is None:
-                raise ValueError("The design has no project file yet, so give a file path.")
-            file_path = self.project_path
-        target = Path(file_path)
-        if not target.suffix:
-            target = target.with_suffix(project_file.FILE_EXTENSION)
-        self.keep_bench_in_design()
-        state_to_save = replace(self.state, imported_from=None) if forget_import else self.state
-        project_file.save_project(state_to_save, target, self.named_designs)
-        self.state.imported_from = state_to_save.imported_from
-        if forget_import:
-            self.history.forget_imported_source()  # or undo would bring the record back
-        self.project_path = target
-        self.mark_saved()
-        return target
-
-    def load_project(self, file_path: str | Path) -> list[str]:
-        """Replace the design with the one in a project file, clearing the undo history.
-        Returns what was put right as it was read (``project_file.Project.notes``).
-
-        Raises
-        ------
-        project_file.ProjectFileError
-            If the file cannot be read or is not a valid project. The design is then left
-            as it was.
-        """
-        project = project_file.read_project(file_path)
-        self.state = project.state
-        self.named_designs = project.named_designs
-        self.recent_designs = []
-        self.chosen_design = named_designs.matching_design(self.named_designs, self.state)
-        self.project_path = Path(file_path)
-        self.mark_saved()
-        self.clear_undo_history()
-        return project.notes
-
-    def save_zmx(self, file_path: str) -> list[str]:
-        """Export the system to a Zemax .zmx file; return what the file leaves out.
-
-        This does not count as saving the design. The list is ``zmx_left_out.left_out_of_zmx``
-        (empty if the file holds the whole design).
-        """
-        zmx_export.save_zmx(self.state, file_path)
-        return zmx_left_out.left_out_of_zmx(self.state, self.named_designs)
-
-    def save_step(self, file_path: str | Path, ray_rings: int = 0) -> step_export.StepExport:
-        """Export the design as a STEP file for CAD (``step_export.export_step``)."""
-        return step_export.export_step(self.state, file_path, ray_rings)
-
-    def save_svg(self, file_path: str | Path) -> Path:
-        """Export the bench as an SVG drawing (``svg_export.save_svg``)."""
-        return svg_export.save_svg(self.state, file_path)
-
-    def load_zmx(self, file_path: str) -> list[str]:
-        """Replace the bench with the system in a Zemax .zmx file, clearing the undo history.
-
-        The imported design counts as saved, and has no project file until it is saved.
-
-        Returns
-        -------
-        list of str
-            Notes on anything that was simplified (see ``zmx_import.load_zmx``).
-
-        Raises
-        ------
-        zmx_import.ZmxImportError
-            If the file cannot be read or describes something RayCrafter cannot show. The
-            bench is then left as it was.
-        """
-        imported = zmx_import.load_zmx(file_path, self.catalog)
-        self.state = imported.state
-        self.project_path = None
-        self.named_designs = []
-        self.recent_designs = []
-        self.chosen_design = None
-        self.mark_saved()
-        self.clear_undo_history()
-        return imported.notes
-
-    def can_reimport_original_zmx(self) -> bool:
-        """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
-        return zmx_reimport.why_cannot_reimport(self.state) is None
-
-    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
-        """Replace only the bench with a fresh import of its embedded ZMX file; undoable.
-
-        The project file and the named designs stay, and the design counts as unsaved if it
-        now differs from the saved one. Returns the import notes. Details, and the
-        ``ValueError`` cases, are in ``zmx_reimport.reimport_original_zmx``.
-        """
-        imported = zmx_reimport.reimport_original_zmx(self.state, self.catalog, discard_changes)
-        self.record_undo_step()  # anything not yet a step, so that undo returns to it
-        self.state = imported.state
-        self.record_undo_step()
-        return imported.notes

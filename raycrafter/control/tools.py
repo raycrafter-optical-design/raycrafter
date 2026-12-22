@@ -3,11 +3,13 @@
 ``DesignTools`` wraps one ``OpticalModel``. Every method returns a dictionary of plain Python
 values (numbers, strings, lists) so that it can be sent as JSON, and raises ``ValueError`` with
 a message the agent can act on when a request makes no sense. This module does not import the
-MCP library or Qt, so the same tools can later be pointed at the model inside a running GUI.
+MCP library or Qt, so the same tools serve the MCP server and the open window's link
+(``raycrafter.gui.agent_link``). Many of the methods come from mixins in their own modules
+(``window_tools``, ``field_tools``, ...); the tool names are in ``tool_names``.
 
 Conventions: element and field indices start at 0 and follow the order along the axis
-(elements: lenses, apertures and fold mirrors) or the order in ``get_design`` (fields); distances are in mm,
-angles in degrees, vergence in dioptres (1/m), wavelengths in nm.
+(elements: lenses, apertures, mirrors and obstructions) or the order in ``get_design``
+(fields); distances are in mm, angles in degrees, vergence in dioptres (1/m), wavelengths in nm.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
+from raycrafter.control.field_tools import FieldTools, field_properties
+from raycrafter.control.file_tools import FileTools
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
@@ -42,24 +46,22 @@ from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.tolerance_tools import ToleranceTools
+from raycrafter.control.user_part_tools import UserPartTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import analysis, availability, cage_cubes, media
+from raycrafter.core import availability, cage_cubes
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
-from raycrafter.core.examples import EXAMPLES
+from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
-from raycrafter.core.plot_geometry import black_box_facing
-from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.scanner_parts import scanner_warnings
-from raycrafter.core.scanners import check_may_set, fast_mirror, has_scanners, part_limit_deg
+from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
+from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
     AnyElement,
-    AnyField,
     MirrorScan,
-    ObjectPoint,
     OpticalState,
     PlacedAperture,
     PlacedCubeSection,
@@ -68,219 +70,13 @@ from raycrafter.core.state import (
     PlacedObstruction,
     state_to_dict,
 )
-from raycrafter.core.user_parts import UserPart
 from raycrafter.core.windows import is_window
-from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CYLINDRICAL_LENSES, CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
-from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 
 DEFAULT_SEARCH_LIMIT = 20
-WAVELENGTH_COLOUR = "wavelength"  # set_field(colour=...) value meaning "colour of its wavelength"
-
-# The DesignTools methods that are offered to agents, in the order they are listed.
-READ_ONLY_TOOL_NAMES = [
-    "get_design",
-    "get_detector",
-    "get_stop",
-    "get_key_planes",
-    "get_position_in_space",
-    "list_media",
-    "list_window_options",
-    "list_instrument_kinds",
-    "list_scanners",
-    "search_lenses",
-    "get_lens",
-    "get_summary",
-    "get_collimation",
-    "get_transmission",
-    "get_light_delivered",
-    "get_dispersion",
-    "get_mtf",
-    "get_ray_fan",
-    "get_through_focus",
-    "get_field_curvature",
-    "get_distortion",
-    "get_focal_rays",
-    "get_teaching_overlays",
-    "get_footprint",
-    "get_rms_vs_field",
-    "get_vignetting",
-    "get_psf",
-    "get_light_sheet",
-    "get_seidel",
-    "get_zernike",
-    "get_wavefront_vs_field",
-    "get_polychromatic_spot",
-    "get_polychromatic_mtf",
-    "get_focal_shift",
-    "get_image_simulation",
-    "get_star_field",
-    "get_star_test",
-    "get_eyepiece_view",
-    "get_back_aperture",
-    "get_footprint_diagram",
-    "get_plot",
-    "list_user_parts",
-    "list_designs",
-    "compare_designs",
-    "get_tolerances",
-    "get_open_tolerance_report",
-    "run_tolerance_analysis",
-    "evaluate_errors",
-    "write_tolerance_report",
-    "get_scattered_collection",
-    "get_scattered_rays_at",
-    "export_scattered_rays",
-]
-EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
-    "add_lens",
-    "insert_lens",
-    "add_paraxial_lens",
-    "add_aberrated_lens",
-    "set_lens_aberrations",
-    "set_lens_rotation",
-    "set_plate_tilt",
-    "add_objective",
-    "set_objective",
-    "add_window",
-    "set_window",
-    "add_aperture",
-    "set_aperture",
-    "add_mirror",
-    "insert_mirror",
-    "add_scanner",
-    "insert_scanner",
-    "set_mirror",
-    "set_mirror_scan",
-    "set_scan_pattern",
-    "set_fast_scanner",
-    "add_obstruction",
-    "insert_obstruction",
-    "set_obstruction",
-    "move_element",
-    "move_element_to",
-    "set_gap",
-    "lock_gap",
-    "set_gap_medium",
-    "set_source_gap",
-    "set_source_medium",
-    "lock_source_gap",
-    "set_source_z",
-    "put_source_on_focus",
-    "flip_lens",
-    "delete_element",
-    "replace_lens",
-    "make_plossl",
-    "make_assembly",
-    "split_assembly",
-    "flip_assembly",
-    "rename_assembly",
-    "add_instrument",
-    "set_instrument_inputs",
-    "detach_instrument",
-    "remove_instrument",
-    "set_label",
-    "save_user_part",
-    "insert_user_part",
-    "insert_from_file",
-    "rename_user_part",
-    "delete_user_part",
-    "make_singlet_part",
-    "make_mirror_part",
-    "set_field",
-    "set_finite_object",
-    "add_field",
-    "remove_fields",
-    "set_field_wavelengths",
-    "select_field",
-    "set_rays_per_field",
-    "set_colour_rule",
-    "set_image_z",
-    "set_image_radius",
-    "set_image_semi_aperture",
-    "set_evaluation_plane",
-    "couple_evaluation_plane",
-    "move_evaluation_plane_to_nearest_focus",
-    "set_detector",
-    "remove_detector",
-    "set_stop",
-    "set_back_aperture",
-    "set_fields_fill_stop",
-    "set_stop_fill_fraction",
-    "set_light_guide",
-    "set_beam_profile",
-    "set_tissue_phantom",
-    "clear_tissue_phantom",
-    "set_emitter",
-    "autofocus",
-    "optimise_gap",
-    "set_tolerances",
-    "set_element_tolerances",
-    "save_design",
-    "choose_design",
-    "edit_design",
-    "remove_design",
-    "new_design",
-    "save_project",
-    "load_project",
-    "load_zmx",
-    "reimport_original_zmx",
-    "save_zmx",
-    "save_step",
-]
-TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
-
-# The analyses that can take seconds, or much longer when asked for many pixels or points. For
-# a call over the link they are run on a copy of the design in a separate process, so that the
-# window does not freeze (see ``raycrafter.control.tool_process``). Each must be read-only and
-# need nothing of the model but its bench and named designs.
-BACKGROUND_TOOL_NAMES = [
-    "get_mtf",
-    "get_ray_fan",
-    "get_through_focus",
-    "get_field_curvature",
-    "get_distortion",
-    "get_focal_rays",
-    "get_teaching_overlays",
-    "get_footprint",
-    "get_rms_vs_field",
-    "get_vignetting",
-    "get_psf",
-    "get_light_sheet",
-    "get_wavefront_vs_field",
-    "get_polychromatic_spot",
-    "get_polychromatic_mtf",
-    "get_focal_shift",
-    "get_image_simulation",
-    "get_star_field",
-    "get_star_test",
-    "get_eyepiece_view",
-    "get_back_aperture",
-    "get_footprint_diagram",
-    "get_plot",
-    "compare_designs",
-    "run_tolerance_analysis",
-    "evaluate_errors",
-    "write_tolerance_report",
-    "get_scattered_collection",
-    "get_scattered_rays_at",
-    "export_scattered_rays",
-]
-
-# Background tools that take minutes: they get a worker process of their own (as does the
-# window's menu action, ``r.tolerance_process``), so that the others keep working meanwhile.
-OWN_WORKER_TOOL_NAMES = [
-    "run_tolerance_analysis",
-    "write_tolerance_report",
-    "get_scattered_collection",
-]
-
-# Calls the window's link answers that are not offered to agents: the Python API
-# (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
-LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
 
 
 def first_sentence(text: str) -> str:
@@ -387,50 +183,6 @@ def _element_properties(element: AnyElement) -> dict:
     }
 
 
-def _field_properties(light: AnyField) -> dict:
-    """A field's kind ("beam" or "object_point") and the properties of that kind."""
-    if isinstance(light, ObjectPoint):
-        return {
-            "kind": "object_point",
-            "height_x_mm": light.height_x_mm,
-            "height_y_mm": light.height_y_mm,
-            "numerical_aperture": light.numerical_aperture,
-            "wavelength_nm": light.wavelength_nm,
-            "scan_angles_deg": list(light.scan_angles_deg),
-        }
-    properties = {
-        "kind": "beam",
-        "diameter_mm": light.diameter_mm,
-        "angle_deg": light.angle_deg,
-        "angle_x_deg": light.angle_x_deg,
-        "vergence_dioptres": light.vergence_dioptres,
-        "offset_mm": light.offset_mm,
-        "offset_x_mm": light.offset_x_mm,
-        "wavelength_nm": light.wavelength_nm,
-        "round_across_beam": light.round_across_beam,
-        "scan_angles_deg": list(light.scan_angles_deg),  # one per scanning mirror (#375)
-    }
-    if not light.vignetting.is_default:  # Zemax's factors, from a ZMX import: read only
-        properties["vignetting"] = asdict(light.vignetting)
-    return properties
-
-
-# The properties ``set_field`` may change on each kind of field (besides the colour).
-_FIELD_PROPERTY_NAMES = {
-    "beam": [
-        "diameter_mm",
-        "angle_deg",
-        "angle_x_deg",
-        "vergence_dioptres",
-        "offset_mm",
-        "offset_x_mm",
-        "wavelength_nm",
-        "round_across_beam",
-    ],
-    "object_point": ["height_x_mm", "height_y_mm", "numerical_aperture", "wavelength_nm"],
-}
-
-
 class DesignTools(
     AberratedLensTools,
     ObjectiveTools,
@@ -458,6 +210,9 @@ class DesignTools(
     SingletTools,
     CylinderTools,
     PlateTiltTools,
+    FieldTools,
+    UserPartTools,
+    FileTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
@@ -590,7 +345,7 @@ class DesignTools(
         fields = [
             {
                 "index": index,
-                **_field_properties(light),
+                **field_properties(light),
                 "selected": index == state.selected_field_index,
             }
             for index, light in enumerate(state.fields)
@@ -728,7 +483,7 @@ class DesignTools(
         # A light guide's points are no fields of their own: its core image stands in (#331).
         spots = evaluated_trace.spots if state.light_guide is None else []
         for index, spot in enumerate(spots):
-            ring = analysis.airy_ring(state, spot)  # an ellipse with a cylinder (#477)
+            ring = airy_ring(state, spot)  # an ellipse with a cylinder (#477)
             image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
                 {
@@ -1026,267 +781,6 @@ class DesignTools(
         self.model.flip_assembly(element_index)
         return self.get_design()
 
-    def save_user_part(
-        self,
-        element: int | str,
-        name: str,
-        overwrite: bool = False,
-        vendor: str | None = None,
-        part_number: str | None = None,
-    ) -> dict:
-        """Save a lens, or the assembly it is in, as a user part for use in any design.
-
-        A lens in no assembly is saved on its own, including one imported from a ZMX file;
-        ``vendor`` and ``part_number`` may then record who makes it and its number (left out,
-        the lens keeps what it has; the number may not be that of a catalogue lens).
-
-        The result includes ``file`` (where it was saved). Refused if a part of that name
-        exists, unless ``overwrite`` is true.
-        """
-        element_index = self._element_index(element)
-        file_path = self.model.save_user_part(element_index, name, overwrite, vendor, part_number)
-        return {"file": str(file_path), "user_parts": self.list_user_parts()["user_parts"]}
-
-    def list_user_parts(self) -> dict:
-        """The user parts that can be inserted: name, element names, length (mm) and, for a
-        part saved from a live instrument, ``instrument`` (its kind; else null). ``unreadable``
-        says why each part file that could not be read was refused."""
-        parts, problems = self.model.user_parts_and_problems()
-        return {
-            "unreadable": problems,
-            "user_parts": [
-                {
-                    "name": part.name,
-                    "elements": [element.name for element in part.elements],
-                    "length_mm": json_number(part.length_mm),
-                    "instrument": None if part.instrument is None else part.instrument.kind,
-                }
-                for part in parts
-            ],
-        }
-
-    def rename_user_part(self, name: str, new_name: str) -> dict:
-        """Rename a user part. Assemblies already on the bench keep the old name.
-
-        The result includes ``file`` (where it is now saved). Refused if the new name is
-        blank or taken.
-        """
-        file_path = self.model.rename_user_part(name, new_name)
-        return {"file": str(file_path), **self.list_user_parts()}
-
-    def delete_user_part(self, name: str) -> dict:
-        """Delete a user part for good: its file is removed and cannot be recovered.
-
-        Designs that already hold its lenses keep them. Only delete a part the user has
-        asked you to.
-        """
-        self.model.delete_user_part(name)
-        return self.list_user_parts()
-
-    def insert_user_part(self, name: str, front_z_mm: float) -> dict:
-        """Place a user part with its front as near ``front_z_mm`` as fits.
-
-        A part of several elements goes in as one assembly; one saved from a live instrument
-        goes in as that instrument, with its inputs. The result includes
-        ``new_element_indices``.
-        """
-        return self._place_part(self.model.user_part(name), front_z_mm)
-
-    def insert_from_file(self, file_path: str, front_z_mm: float) -> dict:
-        """Add the lenses of a Zemax .zmx or Optiland .json file to the design, with its front as
-        near ``front_z_mm`` as fits.
-
-        Its lenses, apertures and mirrors go in with their spacings, as one assembly named after
-        the file. Its fields, source plane and image plane are left behind. The result includes
-        ``new_element_indices`` and ``notes`` on anything simplified. To keep the lenses for
-        other designs, follow with ``save_user_part``.
-        """
-        try:
-            part, notes = self.model.part_from_file(file_path)
-        except (ZmxImportError, OSError) as error:
-            raise ValueError(f"Could not read {file_path}: {error}") from error
-        return {**self._place_part(part, front_z_mm), "notes": notes}
-
-    def _place_part(self, part: UserPart, front_z_mm: float) -> dict:
-        """Put a part on the bench as near ``front_z_mm`` as it fits."""
-        free_z = self.model.free_front_z(part.elements, front_z_mm)
-        if free_z is None:
-            raise ValueError(f"{part.name!r} does not fit anywhere on the bench")
-        new_elements = part.elements_at(free_z)
-        if part.instrument is None:
-            new_indices = self.model.insert_elements(new_elements, assembly_name=part.name)
-        else:
-            new_indices = self.model.insert_instrument(
-                part.instrument, new_elements, assembly_name=part.name
-            )
-        placed = {**self.get_design(), "new_element_indices": new_indices}
-        if part.note:  # e.g. saved from an instrument RayCrafter no longer has (#453)
-            placed["notes"] = [part.note]
-        return placed
-
-    # ------------------------------------------------------------------ editing fields, image
-
-    def set_field(
-        self,
-        field_index: int,
-        diameter_mm: float | None = None,
-        angle_deg: float | None = None,
-        vergence_dioptres: float | None = None,
-        offset_mm: float | None = None,
-        wavelength_nm: float | None = None,
-        colour: str | None = None,
-        height_x_mm: float | None = None,
-        height_y_mm: float | None = None,
-        numerical_aperture: float | None = None,
-        round_across_beam: bool | None = None,
-        angle_x_deg: float | None = None,
-        offset_x_mm: float | None = None,
-    ) -> dict:
-        """Change any of a field's properties; the ones left out stay as they are.
-
-        A beam (kind "beam") has a diameter, angle, vergence and offset, all at the source
-        plane (see ``set_source_gap``), which by default is at the first lens. ``angle_deg``
-        and ``offset_mm`` are in y (the side view); ``angle_x_deg`` and ``offset_x_mm`` the
-        same out of it (x), as the beams of a tilted galvo from a ZMX file have (0 otherwise).
-        The beam's direction is then (tan(angle_x), tan(angle), 1), as Zemax's field angles
-        are; many analyses use only its angle to the axis. With
-        ``round_across_beam`` true, the diameter is across the beam itself (a laser beam kept
-        round by a mirror): a tilted beam is then diameter / cos(angle) tall in the source
-        plane. False (default): round in the source plane, as Zemax has it. No effect while
-        the fields fill the stop.
-
-        An object point (kind "object_point", see ``set_finite_object``) has heights on the source
-        plane and an object-space numerical aperture. Only a field's own kind of property
-        can be set. Both have a wavelength and colour.
-
-        ``colour`` is a hex colour such as ``"#ff8800"``, or ``"wavelength"`` for the colour
-        of its wavelength. Giving one field a colour switches the design's colour rule to
-        "custom" (see ``set_colour_rule``), in which the other fields keep their colours.
-        """
-        self._check_field_index(field_index)
-        numbers = {
-            "diameter_mm": diameter_mm,
-            "angle_deg": angle_deg,
-            "vergence_dioptres": vergence_dioptres,
-            "offset_mm": offset_mm,
-            "angle_x_deg": angle_x_deg,
-            "offset_x_mm": offset_x_mm,
-            "wavelength_nm": wavelength_nm,
-            "height_x_mm": height_x_mm,
-            "height_y_mm": height_y_mm,
-            "numerical_aperture": numerical_aperture,
-            "round_across_beam": None if round_across_beam is None else bool(round_across_beam),
-        }
-        light = self.model.state.fields[field_index]
-        kind = _field_properties(light)["kind"]
-        for name, value in numbers.items():
-            if value is None:
-                continue
-            if name not in _FIELD_PROPERTY_NAMES[kind]:
-                raise ValueError(
-                    f"Field {field_index} is of kind {kind!r}, which has no {name}; "
-                    "use set_finite_object to change the kind of every field"
-                )
-            if not math.isfinite(value):
-                raise ValueError(f"{name} must be a finite number")
-        if diameter_mm is not None and diameter_mm <= 0:
-            raise ValueError("diameter_mm must be positive")
-        if numerical_aperture is not None:
-            # NA = n sin(theta) in the medium the object is in (``media``).
-            state = self.model.state
-            wavelength = light.wavelength_nm if wavelength_nm is None else wavelength_nm
-            index = media.medium_index(state.medium_at_source(), wavelength)
-            if not 0 < numerical_aperture < index:
-                raise ValueError(
-                    f"numerical_aperture must be above 0 and below {index:.4f}, the index of "
-                    "the medium the object is in"
-                )
-        if wavelength_nm is not None and wavelength_nm <= 0:
-            raise ValueError("wavelength_nm must be positive")
-        if colour is not None and colour != WAVELENGTH_COLOUR and not is_hex_colour(colour):
-            raise ValueError(
-                f"colour must be a hex colour such as '#ff8800', or {WAVELENGTH_COLOUR!r}"
-            )
-
-        given = {name: value for name, value in numbers.items() if value is not None}
-        for name, value in given.items():  # before anything changes
-            check_may_set(self.model.state, name, value)
-        for name, value in given.items():
-            self.model.set_field_value(field_index, name, value)
-        if colour is not None:
-            chosen = None if colour == WAVELENGTH_COLOUR else colour
-            self.model.set_field_colour(field_index, chosen)
-        return self.get_design()
-
-    def set_finite_object(self, finite: bool = True) -> dict:
-        """Make every field a point of a finite object (``finite``), or a beam.
-
-        Beams are light from an object at infinity: each field is an angle and a width. A
-        finite object sits on the source plane (the object plane): each field is a point at
-        a height there, sending a cone of numerical aperture ``numerical_aperture`` towards
-        the first lens, as the sample of a microscope does. Each field keeps its chief-ray
-        angle, wavelength and colour. If the source plane is on the first lens, it is
-        unlocked and moved to that lens's front focal plane (or as far as there is room).
-        """
-        self.model.set_finite_object(finite)
-        return self.get_design()
-
-    def add_field(self) -> dict:
-        """Add a field (a copy of the selected one) and select it."""
-        self.model.add_field()
-        return self.get_design()
-
-    def remove_fields(self, field_indices: list[int]) -> dict:
-        """Remove fields by index. At least one field always remains."""
-        for field_index in field_indices:
-            self._check_field_index(field_index)
-        self.model.remove_fields(field_indices)
-        return self.get_design()
-
-    def set_field_wavelengths(self, wavelengths_nm: list[float]) -> dict:
-        """Give every angle (or object point) every one of these wavelengths, in nm.
-
-        Fields that differ only in wavelength are one position: each position becomes one field
-        per wavelength given (ordered by position, then by wavelength), so every combination is
-        traced. A field at a kept wavelength keeps its values; a new one is a copy of its
-        position's first field. With several angles and several wavelengths the colour rule
-        becomes "wavelength". Refused if none is given, one is not positive or repeats, or a black
-        box or medium has no data there; nothing changes then. One undo step.
-        """
-        self.model.set_field_wavelengths(wavelengths_nm)
-        return self.get_design()
-
-    def select_field(self, field_index: int) -> dict:
-        """Choose the field that autofocus, MTF, ray fan and through-focus analyse."""
-        self._check_field_index(field_index)
-        self.model.select_field(field_index)
-        return self.get_design()
-
-    def set_colour_rule(self, rule: str) -> dict:
-        """Choose how all the fields are coloured.
-
-        "auto" (the default of a new design): the rule follows the fields, by angle (by
-        position for object points) while there is one wavelength and several angles, by
-        wavelength otherwise. It colours by wavelength and stops following for good once the
-        design has several wavelengths and several angles, and stops when you choose any other rule
-        or give a field a colour; ``get_design`` says if it is on (``colour_rule_automatic``).
-        "wavelength": by wavelength. "angle": by beam angle, or by position
-        for object points; equal ones share a colour. "offset": by beam offset (beams
-        only). "custom": each field's own colour (``set_field(colour=...)``); switching to
-        it keeps the colours shown, and choosing another rule discards them.
-        """
-        self.model.set_colour_rule(rule)
-        return self.get_design()
-
-    def set_rays_per_field(self, ray_count: int) -> dict:
-        """Set how many rays are drawn across every field: an odd number from 3 to 31.
-
-        This changes the ray drawing only (the side view and the report's ray diagram),
-        not the spot diagram or any analysis. The default is 5.
-        """
-        self.model.set_rays_per_field(ray_count)
-        return self.get_design()
-
     def set_source_gap(self, gap_mm: float) -> dict:
         """Set the distance from the source plane to the first lens's front vertex.
 
@@ -1412,119 +906,6 @@ class DesignTools(
         }
         return {**self.get_design(), "optimisation": optimisation}
 
-    # ------------------------------------------------------------------ files
-
-    def new_design(self, discard_unsaved: bool = False, example: str | None = None) -> dict:
-        """Start again with an empty bench (no lenses, one default field), or an example.
-
-        ``example`` names a design to start from instead: "Galilean beam expander",
-        "Galilean telescope", "Keplerian telescope", "4f scan system" or "Basic
-        microscope" (two paraxial lenses, imaging a finite object). See
-        ``raycrafter.core.examples``.
-        """
-        self._check_nothing_to_lose(discard_unsaved)
-        if example is None:
-            self.model.new_design()
-        elif example in EXAMPLES:
-            self.model.new_design_from_example(example)
-        else:
-            raise ValueError(f"There is no example {example!r}; there are {list(EXAMPLES)}")
-        return self.get_design()
-
-    def save_project(self, file_path: str | None = None, forget_import: bool = False) -> dict:
-        """Save the whole design as a RayCrafter project (.raycrafter), keeping everything.
-
-        Without ``file_path`` it saves to the project file last saved or opened. This is how
-        to save a design: a Zemax file (``save_zmx``) loses fields and assemblies. With
-        ``forget_import`` the project no longer keeps the Zemax file the design was imported
-        from, nor the design as imported; only do this if the user asks.
-        """
-        try:
-            saved_path = self.model.save_project(file_path, forget_import=forget_import)
-        except OSError as error:
-            raise ValueError(f"Could not save {file_path}: {error}") from error
-        return {"saved_to": str(saved_path)}
-
-    def load_project(self, file_path: str, discard_unsaved: bool = False) -> dict:
-        """Replace the design with a saved RayCrafter project (.raycrafter). Returns the
-        design, and ``notes`` on anything put right as the file was read (if any)."""
-        self._check_nothing_to_lose(discard_unsaved)
-        try:
-            notes = self.model.load_project(file_path)
-        except ProjectFileError as error:
-            raise ValueError(f"Could not open {file_path}: {error}") from error
-        design = self.get_design()
-        if notes:
-            design["notes"] = notes
-        return design
-
-    def load_zmx(self, file_path: str, discard_unsaved: bool = False) -> dict:
-        """Import a Zemax .zmx file in place of the design. Returns the design and any notes.
-
-        The imported design has no project file until ``save_project`` is called.
-        """
-        self._check_nothing_to_lose(discard_unsaved)
-        try:
-            notes = self.model.load_zmx(file_path)
-        except (ZmxImportError, OSError) as error:
-            raise ValueError(f"Could not load {file_path}: {error}") from error
-        return {**self.get_design(), "notes": notes}
-
-    def reimport_original_zmx(self, discard_changes: bool = False) -> dict:
-        """Import the Zemax file this design came from again, with the current importer.
-
-        Only a design imported from a .zmx file has its original (see ``imported_from`` in
-        ``get_design``). Only the bench is replaced, by a fresh import of that file: the project
-        file and named designs stay, and undo brings the old bench back. Returns the design and
-        any notes. If the design has been changed since it was imported, this is refused (those
-        changes would be lost) unless ``discard_changes`` is true.
-        """
-        try:
-            notes = self.model.reimport_original_zmx(discard_changes)
-        except ZmxImportError as error:
-            raise ValueError(f"Could not re-import the original file: {error}") from error
-        return {**self.get_design(), "notes": notes}
-
-    def save_zmx(self, file_path: str) -> dict:
-        """Export the design to a Zemax .zmx file.
-
-        This does not save the design (``has_unsaved_changes`` stays true). A ZMX file cannot
-        hold all of a design: ``left_out`` lists what this one lacks (other fields' widths,
-        assemblies, the detector, ...), which is lost on loading it again. Tell the user, and
-        use ``save_project`` to keep everything. A design that the file format cannot hold is
-        refused with the reason.
-        """
-        try:
-            left_out = self.model.save_zmx(file_path)
-        except OSError as error:
-            raise ValueError(f"Could not save {file_path}: {error}") from error
-        return {"saved_to": file_path, "left_out": left_out}
-
-    def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
-        """Export the lenses, mirrors and if asked the rays, to a STEP file for a CAD tool.
-
-        Each glass element is an exact solid, in mm. With no mirrors z is along the optical
-        axis; with them the file is in space, each lens and mirror where the folded path puts
-        it (see ``get_position_in_space``). A fold mirror is a thin plate behind its face, a
-        curved mirror a solid with its real curved face. Returns the file written, the number
-        of glass solids (``solid_count``), of mirrors (``mirror_count``, flat and curved) and
-        of rays (``ray_count``), and what was left out (paraxial lenses, apertures and the
-        detector). Edge flats and chamfers are not modelled. Needs the
-        optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
-        design.
-
-        With ``ray_rings`` from 1 to 6, each field's rays are added as thin solid rods: its
-        central ray and that many rings of rays about it (1 ring is 7 rays, 3 are 37).
-        """
-        export = self.model.save_step(file_path, ray_rings)
-        return {
-            "saved_to": str(export.file_path),
-            "solid_count": export.solid_count,
-            "ray_count": export.ray_count,
-            "mirror_count": export.mirror_count,
-            "left_out": export.left_out,
-        }
-
     # ------------------------------------------------------------------ helpers
 
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
@@ -1596,16 +977,3 @@ class DesignTools(
     def _element_index(self, element: int | str) -> int:
         """The index of an element given as an index or an id (``OpticalState.element_index``)."""
         return self.model.state.element_index(element)
-
-    def _check_field_index(self, field_index: int) -> None:
-        field_count = len(self.model.state.fields)
-        if not 0 <= field_index < field_count:
-            raise ValueError(f"There is no field {field_index}; there are {field_count} field(s)")
-
-    def _check_nothing_to_lose(self, discard_unsaved: bool) -> None:
-        """Refuse to throw away unsaved work unless the agent says that is intended."""
-        if self.model.has_unsaved_changes() and not discard_unsaved:
-            raise ValueError(
-                "The design has unsaved changes. Call save_project first, or pass "
-                "discard_unsaved=true to throw them away."
-            )

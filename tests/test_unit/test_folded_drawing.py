@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.element_drawing import mirror_outline_mm
 from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.placement import make_paraxial_lens
-from raycrafter.core.plot_geometry import mirror_outline_mm
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedMirror
 
 UP, DOWN, AWAY = 90.0, 270.0, 0.0

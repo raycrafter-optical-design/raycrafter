@@ -7,7 +7,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import READ_ONLY_TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens

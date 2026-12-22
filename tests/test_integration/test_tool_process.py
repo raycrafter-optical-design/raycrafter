@@ -2,12 +2,9 @@
 
 import pytest
 
+from raycrafter.control.tool_names import BACKGROUND_TOOL_NAMES, READ_ONLY_TOOL_NAMES
 from raycrafter.control.tool_process import ToolProcess, design_snapshot
-from raycrafter.control.tools import (
-    BACKGROUND_TOOL_NAMES,
-    READ_ONLY_TOOL_NAMES,
-    DesignTools,
-)
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 
 TIMEOUT_S = 60.0

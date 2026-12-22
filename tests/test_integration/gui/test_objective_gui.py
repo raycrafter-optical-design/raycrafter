@@ -4,9 +4,9 @@ is drawn and picked, and the menus that must not offer it what it cannot do."""
 import pytest
 from PyQt6.QtCore import QPointF
 
+from raycrafter.core.element_drawing import element_stamp, objective_shape
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
-from raycrafter.core.plot_geometry import element_stamp, objective_shape
 from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.lens_shapes import LensShape, drawn_extent_z
 from raycrafter.gui.main_window import MainWindow
@@ -267,7 +267,7 @@ def test_selecting_an_objective_does_not_open_the_aberrations_and_its_menu_is_sh
 def test_the_hover_text_names_the_provenance_with_option_held(application, monkeypatch):
     window = new_window(application)
     index = place_objective(window)
-    monkeypatch.setattr("raycrafter.gui.side_view.option_key_held", lambda: True)
+    monkeypatch.setattr("raycrafter.gui.side_view_hover.option_key_held", lambda: True)
     window.side_view.hovered_index = index
     window.side_view._place_hover_tag()
     assert "datasheet-only" in window.side_view.name_tag.textItem.toPlainText()

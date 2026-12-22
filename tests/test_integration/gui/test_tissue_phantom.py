@@ -15,7 +15,7 @@ from raycrafter.core.phantom_layout import Layer, PhantomLayout
 from raycrafter.core.phantom_settings import CUSTOM_NAME, preset_at_wavelength
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100, Emitter
 from raycrafter.gui import phantom_editor, phantom_results
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.field_controls import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.phantom_density import PhantomJob
 from raycrafter.gui.phantom_editor import DEFAULT_PRESET, PRESET_TIP

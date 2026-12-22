@@ -187,8 +187,8 @@ def compute_alignment_card(
         The plane, or its key (``CardPlane.key``); the default (``default_card_plane``) if
         left out.
     total_rays : int
-        Rays over all the fields together (``rays_per_field``), or over a light guide's core
-        (``guide_point_rays``).
+        Rays over all the fields together, or over a light guide's core at all its wavelengths
+        (``rays_per_field``).
 
     Raises
     ------

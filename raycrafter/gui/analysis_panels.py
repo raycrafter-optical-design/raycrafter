@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.analysis import AiryRing, FastTrace, RayFanResult
+from raycrafter.core.analysis import FastTrace, RayFanResult
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.focus_curves import FieldCurvatureResult, ThroughFocusResult
@@ -45,6 +45,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     spot_view_half_width_um,
 )
+from raycrafter.core.spots import AiryRing
 from raycrafter.gui.style import PLOT_MIN_SIZE_PX, add_legend, label_axes_inside, style_plot
 
 TITLE_SIZE = "11pt"
@@ -369,7 +370,7 @@ class SpotPanel(pg.PlotWidget):
             Colour the rings of a single spot by their height in the pupil ("Colour rays by
             height", ``core.height_colours``), the others faint.
         airy : AiryRing or None, optional
-            The selected field's first dark ring (``core.analysis.airy_ring``): a circle, or an
+            The selected field's first dark ring (``core.spots.airy_ring``): a circle, or an
             ellipse with a cylindrical lens; None draws none.
         airy_scale : float, optional
             ``core.beam_profile.airy_scale``: the view reaches the circle of that size.

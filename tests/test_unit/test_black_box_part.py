@@ -8,9 +8,9 @@ import pytest
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.assemblies import flip_lens
 from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
-from raycrafter.core.plot_geometry import lens_outline
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.ray_launch import (
     launch_rays,

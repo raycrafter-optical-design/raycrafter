@@ -8,9 +8,9 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import gaps, scene
+from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plate_tilt import plate_section, rim_reach_mm, set_plate_tilt
-from raycrafter.core.plot_geometry import lens_outline
 
 DIAMETER_MM = 25.0
 THICKNESS_MM = 2.0

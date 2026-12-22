@@ -20,10 +20,10 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import instruments, sct
+from raycrafter.core.element_drawing import mirror_outline_mm, obstruction_lines_mm
 from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective_design import D_LINE_NM
-from raycrafter.core.plot_geometry import mirror_outline_mm, obstruction_lines_mm
 from raycrafter.core.scene import mirror_object
 from raycrafter.core.sct_design import (
     ASPHERE,

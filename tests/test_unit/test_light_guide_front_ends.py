@@ -8,7 +8,8 @@ import re
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.control.tools import TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import (
     analysis,
     dispersion,

@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
@@ -18,10 +18,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
   `colour_rule` + `colour_rule_automatic`, #284).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
-  link). HOT.
+  link). HOT. The other element types (aperture, mirrors, obstruction, cube section), element
+  ids and the `Detector` are in `c.state_elements`; the fld types, `BeamProfile`, `ColourRule`
+  and the light guide in `c.state_fields`; `c.state` re-exports them all (import from there).
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
   one-line wrappers naming their `c.<topic>` function. Field edits carry `_edits_fields`, which
-  runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT.
+  runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT. Mixins:
+  `c.model_analyses` (`ModelAnalyses`: the read-only analysis wrappers, `trace_fast`,
+  `compute_*`) and `c.model_files` (`ModelFiles`: named designs, undo, project/ZMX/STEP/SVG
+  files, user parts).
 - `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
@@ -33,7 +38,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   name "Flat mirror"; round, centred, no scan, `turn_deg` ignored; `_check_normal_incidence`; made flat
   at 0 it defaults round and centred; the light goes straight back, as after a curved mirror),
   `offset_mm` (#369: a flat face's centre moved back along the tilt, a Newtonian's diagonal; 0 for a
-  curved or scanning mirror; less than half the face's length; clipped in `optic_builder._face_outline`,
+  curved or scanning mirror; less than half the face's length; clipped in `optic_apertures.face_outline`,
   drawn by `rim_points`; ZMX export refuses it),
   `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing),
   `turned_face` and `swing_rims` (a scanner's
@@ -60,7 +65,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   light goes on to, so a vendor outline (counter-clockwise from the front) takes v or u negated.
   Documented in `c.mirror_outline`: `check_polygon` (convex, area > 0, either winding;
   `fold_mirrors._check_outline`; a polygon is flat, never offset, a changed shape forgets the corners),
-  `ConvexOutline.contains` (numpy, the clip test: `optic_builder._InclusivePolygon`, at rest and, via
+  `ConvexOutline.contains` (numpy, the clip test: `optic_apertures._InclusivePolygon`, at rest and, via
   `scanner_optiland`'s outline, on the turned face), `rim_uv_mm` (`rim_points` draws exactly the
   corners). `half_width_mm` / `half_length_mm` of a polygon = its reach from the axis point.
   A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
@@ -98,9 +103,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   resizing, reshaping or stopping a tagged mirror; values sent back unchanged are fine), `scan_label`.
 - `c.obstructions`: opaque obstructions with spider vanes (`PlacedObstruction`, #374): a body
   (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
-  1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state`; 0 allowed) running outwards from the body's
+  1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state_elements`; 0 allowed) running outwards from the body's
   centre. `make_obstruction`, `set_obstruction` (tried on a copy), `obstruction_settings`; geometry
-  `blocked` (what the OL surface clips, `c.optic_builder.ObstructionAperture`), `body_outline_mm`,
+  `blocked` (what the OL surface clips, `c.optic_apertures.ObstructionAperture`), `body_outline_mm`,
   `vane_outlines_mm` (drawing), `description`; `image_simulation_reason` (only a centred round body
   with no vanes keeps the rotational symmetry image simulation needs).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:

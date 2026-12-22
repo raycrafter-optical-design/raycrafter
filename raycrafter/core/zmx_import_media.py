@@ -1,0 +1,140 @@
+"""Which medium a Zemax file's glass becomes on import: the object's (the source plane's) and a
+gap's (#189, #489). How media are written and read back is described in ``zmx_media``.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from optiland.optic import Optic
+
+from raycrafter.core.materials import AIR
+from raycrafter.core.zmx_import_catalogue import material_name
+from raycrafter.core.zmx_import_object import has_finite_object
+from raycrafter.core.zmx_import_surfaces import SurfaceExtras
+from raycrafter.core.zmx_media import (
+    is_known_medium,
+    medium_for_glass,
+    medium_name_in_text,
+)
+from raycrafter.core.zmx_unfold import ZmxImportError
+
+
+def object_medium(
+    optic: Optic,
+    extras: SurfaceExtras,
+    file_numbers: list[int],
+    notes: list[str],
+    catalogues: tuple[str, ...] = (),
+    first_element_surface: int | None = None,
+) -> str:
+    """The medium the object is in: the glass of surface 0, if RayCrafter can hold it as one.
+
+    An object at infinity in a medium gives beams that start in it: Zemax's field angles are
+    angles in object space, in its medium, as a RayCrafter beam's angle is in the source medium
+    (#489). That needs the medium to reach the first lens or curved mirror
+    (``first_element_surface``): RayCrafter leaves out a flat face in front of it, so the beams
+    could not cross one out of the medium. Where it does not, or the glass is one RayCrafter
+    cannot hold as a medium or cannot find, the beams start in air, with a note, as before #489.
+
+    Raises
+    ------
+    ZmxImportError
+        If a finite object is in a glass that cannot be a medium (a catalogue glass).
+    """
+    surfaces = optic.surfaces.surfaces
+    object_surface = surfaces[0]
+    if not has_finite_object(optic):
+        return _medium_at_infinity(
+            optic, extras, file_numbers, notes, catalogues, first_element_surface
+        )
+    glass = material_name(object_surface, extras, file_numbers[0], [], catalogues)
+    if glass == AIR:
+        return AIR
+    medium = medium_for_glass(glass)
+    if medium is None:
+        raise ZmxImportError(
+            f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium (only "
+            "a model glass, or water, can fill a gap)."
+        )
+    note_medium(notes, file_numbers[0], medium)
+    return medium
+
+
+def _medium_at_infinity(
+    optic: Optic,
+    extras: SurfaceExtras,
+    file_numbers: list[int],
+    notes: list[str],
+    catalogues: tuple[str, ...],
+    first_element_surface: int | None,
+) -> str:
+    """The source medium for an object at infinity (``object_medium``)."""
+    surfaces = optic.surfaces.surfaces
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+
+    def index_behind(number: int) -> float:
+        return float(np.asarray(surfaces[number].material_post.n(wavelength_um)).ravel()[0])
+
+    object_index = index_behind(0)
+    if abs(object_index - 1.0) <= 1e-6:
+        return AIR
+    in_air = "RayCrafter put it in air: the angles of its beams are angles in air."
+    try:
+        glass = material_name(surfaces[0], extras, file_numbers[0], [], catalogues)
+    except ZmxImportError:
+        glass = None
+    medium = None if glass is None else medium_for_glass(glass)
+    if medium is None:
+        notes.append(
+            "The object (surface 0) is at infinity in a glass that RayCrafter cannot hold as a "
+            f"medium. {in_air}"
+        )
+        return AIR
+    last_in_front = first_element_surface if first_element_surface is not None else 1
+    for number in range(1, last_in_front):
+        if abs(index_behind(number) - object_index) > 1e-9:
+            notes.append(
+                f"The object (surface 0) is at infinity in {medium_name_in_text(medium)}, which "
+                f"ends at surface {file_numbers[number]}, in front of the first element. {in_air}"
+            )
+            return AIR
+    note_medium(notes, file_numbers[0], medium)
+    return medium
+
+
+def medium_if_one(
+    material: str, glass_after_next: str | None, is_last: bool, extras: SurfaceExtras
+) -> str | None:
+    """The medium a glass is, if it fills a gap here; None if it is glass (a lens, as before).
+
+    ``material`` is the glass after a surface, ``glass_after_next`` that after the next surface
+    (None if the next is the image), ``extras`` what the file says of the surface. The glass
+    is a medium if RayCrafter can hold it as one (``medium_for_glass``) and:
+
+    - the surface carries the marker ``zmx_export`` writes where a medium starts
+      (``SurfaceExtras.marks_medium``); or
+    - with no marker, it runs up to the image (a model glass block, as in a light-sheet
+      chamber), or it is water or has the numbers of a built-in medium (``is_known_medium``)
+      and glass follows it (where air follows, it is a lens in air).
+
+    Any other model glass followed by glass may be a layer of a cemented lens, and stays glass.
+    """
+    if material == AIR:
+        return None
+    medium = medium_for_glass(material)
+    if medium is None:
+        return None
+    if extras.marks_medium or is_last:
+        return medium
+    if glass_after_next != AIR and is_known_medium(material):
+        return medium
+    return None
+
+
+def note_medium(notes: list[str], file_number: int, medium: str) -> None:
+    """Tell the user a glass of the file was imported as the medium of a gap."""
+    where = "the object is in" if file_number == 0 else f"the glass after surface {file_number} is"
+    notes.append(
+        f"In the file {where} {medium_name_in_text(medium)}, which RayCrafter holds as the "
+        "medium of that gap, not as glass."
+    )

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import fold_path
-from raycrafter.core.plot_geometry import mirror_outline_mm
+from raycrafter.core.element_drawing import mirror_outline_mm
 from raycrafter.core.state import OpticalState, PlacedMirror
 
 # The parallel rays run on this share of the focal length past the element (Rob: "about f/3").

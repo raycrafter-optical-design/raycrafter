@@ -60,14 +60,25 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.
 
 ## Map (one line each; details in module docstrings)
-- `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu`);
-  update path (`recompute_and_redraw` `update_slow_plots`); undo (`record_undo_step`). HOT.
+- `main_window`: MW; update path (`recompute_and_redraw` `update_slow_plots`); undo
+  (`record_undo_step`). HOT. MW inherits three mixins:
+- `window_layout`: `WindowLayout`: MW's widgets, menus and signal connections (`_build_widgets`,
+  `_build_menus`, `_connect_signals`), `EDIT_MENU_TITLE`.
+- `element_commands`: `ElementCommands`: the element, gap and detector menus
+  (`build_element_menu` `build_gap_menu` `build_detector_menu`) and their actions, placement,
+  autofocus.
+- `analysis_tab_control`: `AnalysisTabControl`: which analysis tabs show and are up to date
+  (`update_tab_availability`, `update_shown_plots`), modes and teaching groups, focus guides.
+- `side_view_hover`: `SideViewHover`, SV's mixin: what is under the pointer (`element_index_at`,
+  `on_hover`), element colours, name tags, `option_key_held`.
+- `side_view_placement`: `SideViewPlacement`, SV's mixin: the ghost of a new element
+  (`start_placement`, `move_ghost`, `on_scene_clicked`).
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`; a click the model refuses with
   `ValueError` shows the reason and keeps the ghost); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
   `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
-  and focal length (`option_key_held`, `plot_geometry.lens_label_text`); a named element's tag
+  and focal length (`option_key_held`, `element_drawing.lens_label_text`); a named element's tag
   is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
@@ -138,7 +149,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
   "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the
   drawer; no "Scanner" title), an "Orientation" drop-down (Rob 261221; was "Light to") (`rotation_group`: +x/+y/-x/-y = rotation 0/90/180/270,
-  `scanner_parts.ROTATIONS_DEG`, named by `plot_geometry.mirror_turn_text`; hidden, its room kept, for a whole
+  `scanner_parts.ROTATIONS_DEG`, named by `element_drawing.mirror_turn_text`; hidden, its room kept, for a whole
   close-coupled pair: `ScannerActions.is_pair_mirror` / `next_is_pair`), the quick scan boxes
   (`scan_settings.QuickScanBoxes`: "Scan +-" and "Angles", off while placing) and, with 2+ scanners, the
   pattern drop-down (`scan_settings.PatternBox`, room kept). No pivot depth (a catalogue part's is the part's), no
@@ -178,8 +189,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   mirror's pivot is fixed at `c.scanners.PLAIN_PIVOT_DEPTH_MM` (0.5 mm; Rob 261221: a part for trying ideas;
   scripts may still set it, `Bench.set_mirror_scan`); limits are
   `c.fold_mirrors`' and `c.scanners`' (never repeat them). The direction drop-down names where the light goes
-  after the mirror: "+x", "+y", "-x", "-y" (`plot_geometry.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
-  "Field n  scan <mirror name> a°, <name> b°" (`field_editor._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
+  after the mirror: "+x", "+y", "-x", "-y" (`element_drawing.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
+  "Field n  scan <mirror name> a°, <name> b°" (`field_editor_display._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
   tag names it; View > Folded side view draws it folded). The element menu
@@ -238,7 +249,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->
   `ToolActions.remove_selected_medium`), as other things are removed.
 - `medium_graphics`: `MediumGraphics` (`SV.media`): each filled gap washed in its colour
-  (`c.plot_geometry.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
+  (`c.element_drawing.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
   Immersion tool the gap under the pointer is outlined and a click emits `gap_clicked`; with
   Move a click in a filled gap selects it (`medium_selected`). Right-clicking a gap anywhere
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
@@ -279,7 +290,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
-  stop" box and greyed sliders are in `field_editor` (`show_stop`).
+  stop" box and greyed sliders are in `field_editor_display` (`show_stop`).
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): best foci dashed (the solid line is the draggable image plane); rays are redrawn out to the view's edges on zoom or pan (`fill_view_with_rays`, `c.focal_rays.extended_rays`, never back past the last lens); entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`; a user zoom is kept
   across updates until reset (round-arrow button, `reset_button`) or another field; `zoom_out_button` /
@@ -497,6 +508,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   tab and the field of view).
   `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
 - `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
+- `field_controls`: the field editor's control sizes, `ValueControl`s (`VALUE_CONTROLS`,
+  `GUIDE_CONTROLS`), light kinds, profiles, guide rays, colour-rule texts and icons.
+- `field_editor_display`: `FieldEditorDisplay`, the field editor's mixin that fills its
+  controls from the design (`refresh`, `fill_form`, `show_light_kind`, `show_stop`).
 - `field_editor` (the illumination panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values take their layout's height; `MW.showEvent` gives the pane the editor's least height; the editor's least width is measured in `__init__` after its nested layouts are invalidated (stale, it pushed the pane out of the heading row). "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own boxes `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an

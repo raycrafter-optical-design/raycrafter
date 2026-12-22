@@ -10,8 +10,8 @@ from raycrafter.api import Bench
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.cylinder_focus import section_summaries
+from raycrafter.core.element_drawing import element_stamp, lens_label_text, lens_outline
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import element_stamp, lens_label_text, lens_outline
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.scene import lens_object
