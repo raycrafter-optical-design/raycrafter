@@ -72,7 +72,11 @@ from raycrafter.report import (
     report_sections,
     viewer_3d,
 )
-from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
+from raycrafter.report.aberration_report import (
+    seidel_card,
+    wavefront_detail_cards,
+    zernike_card,
+)
 from raycrafter.report.collection_report import collection_card, collection_tile
 from raycrafter.report.crossing_report import top_note_html
 from raycrafter.report.explanations import (
@@ -463,9 +467,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     cards += wavefront_cards(model, psf, sweep)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
-    seidel = seidel_card(state)
-    if seidel is not None:
-        cards.append(card_html(**seidel))
+    for card in (zernike_card(state), seidel_card(state)):
+        if card is not None:
+            cards.append(card_html(**card))
 
     # A card whose analysis has no data is left out, not drawn empty (Rob 261206).
     cards += illumination_cards(model, vignetting)

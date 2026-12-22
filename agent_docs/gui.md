@@ -384,7 +384,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `sweep_panels.RmsVsFieldPanel` and `WavefrontVsFieldPanel`; `refresh` computes only the analysis
   shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
   sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
-  (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
+  (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346);
+  `ZernikePanel` ("Zernike" tab, Wavefront stage left pane, #504: `BarGraphItem`s of `c.zernike`'s 21
+  terms, 1-4 `TEXT_MUTED`, rest `ACCENT`; heading readout RMS; a note line below, room kept, with
+  residual and wavelength; hover names the bar under the pointer, `sigMouseMoved`; refused: title says so,
+  tooltip why; greyed by `why("zernike")`).
 - `star_panels` (#379): `PicturePanel` (the base: settings row, picture, `NoteLine`, `PhantomJob`), `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
   "stars drawn" drop-down) and `StarTestPanel` ("Star test": the frames as one mosaic of
   `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage, there only while a telescope is on the bench (`AnalysisPanes.set_hidden(TELESCOPE_TABS)`,

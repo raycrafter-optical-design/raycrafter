@@ -84,6 +84,23 @@ EXPLANATIONS = {
             "A <b>collimated</b> output is compared with a flat wave.",
         ],
     ),
+    "zernike": (
+        "Zernike terms",
+        [
+            "The wavefront map broken into the first 21 <b>Zernike polynomials</b>, the standard "
+            "shapes of a wavefront over a round pupil, each with its own coefficient in waves. "
+            "They are in Noll's order and normalised so that each coefficient is that shape's "
+            'own RMS, as Zemax\'s "Zernike Standard Coefficients" and adaptive-optics '
+            "software give them.",
+            "Terms 1 to 4 (piston, tilt and defocus) say where the image plane is, not how good "
+            "the lenses are: move the image plane and they change. Term 11 is spherical "
+            "aberration, 7 and 8 coma, 5 and 6 astigmatism. The <b>residual</b> is what the 21 "
+            "terms leave out.",
+            "They are only worked out for a whole round pupil: with vignetting, an aperture "
+            "that cuts the beam or a central obstruction the shapes are no longer independent, "
+            "and the card is left out.",
+        ],
+    ),
     "opd_fan": (
         "OPD fan",
         [
@@ -94,8 +111,8 @@ EXPLANATIONS = {
             "power, spherical aberration. Curves for different wavelengths that part are "
             "chromatic aberration. Under about a quarter of a wave everywhere is diffraction "
             "limited (Rayleigh).",
-            "It is the wavefront version of the ray fan: the ray fan's error is the slope of "
-            "this curve.",
+            "It is the wavefront version of the ray fan: the ray fan's error follows the slope "
+            "of this curve, with the opposite sign.",
         ],
     ),
     "encircled_energy": (

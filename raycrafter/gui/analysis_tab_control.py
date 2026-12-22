@@ -93,6 +93,7 @@ class AnalysisTabControl(_MainWindowPart):
             self.psf_panel: why("psf", ""),
             self.opd_fan_panel: why("opd_fan", ""),
             self.wavefront_map_panel: why("wavefront_map", ""),
+            self.zernike_panel: why("zernike", ""),
             self.mtf_panel: why("mtf", ""),
             self.ray_fan_panel: why("ray_fan", ""),
             self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),

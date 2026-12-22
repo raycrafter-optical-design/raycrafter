@@ -37,6 +37,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_psf",
     "get_light_sheet",
     "get_seidel",
+    "get_zernike",
     "get_wavefront_vs_field",
     "get_polychromatic_spot",
     "get_polychromatic_mtf",

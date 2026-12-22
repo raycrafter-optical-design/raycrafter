@@ -195,8 +195,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The
   "footprint" card is titled "Field of view".
 - `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
-  `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
-  two rows of two after the PSF cards; `seidel_card`: full width, after the colour
+  `draw_incident_angles`, `draw_seidel`, `draw_zernike_bars`, `draw_zernike_triangle`: an axes per shape
+  in rows n, columns m, each in its own scale, faded below `ZERNIKE_FADE_SHARE` of the largest of terms
+  5-21 or `ZERNIKE_FADE_WAVES`) and `r.aberration_report` (`wavefront_detail_cards`:
+  two rows of two after the PSF cards; `zernike_card` (#504): triangle then bars, full width, left out
+  when refused; `seidel_card`: full width, after the colour
   cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage; a mm | waves switch sets the whole card, chart and table, sums and full report (`.seidel-view`, `draw_seidel_waves`); a line under the card per aberrated lens read scaled, `_lens_notes_html`), #229, #323. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
   `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two

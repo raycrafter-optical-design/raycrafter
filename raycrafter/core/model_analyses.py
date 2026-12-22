@@ -41,6 +41,7 @@ from raycrafter.core import (
     wavefront,
     wavefront_map,
     wavefront_results,
+    zernike,
 )
 from raycrafter.core.aim_memory import (
     AimMemory,
@@ -268,6 +269,10 @@ class ModelAnalyses:
     def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
         """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""
         return wavefront_map.compute_wavefront_map(self.evaluated_state())
+
+    def compute_zernike(self) -> zernike.ZernikeResult:
+        """The selected field's first 21 Zernike terms (``zernike.compute_zernike``)."""
+        return zernike.compute_zernike(self.evaluated_state())
 
     def compute_opd_fan(self) -> wavefront_map.OpdFanResult:
         """The selected field's OPD fans (``wavefront_map.compute_opd_fan``)."""

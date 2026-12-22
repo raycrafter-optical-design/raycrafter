@@ -1,5 +1,5 @@
 """The agent tools for the wavefront: the point spread function's numbers, and the Strehl
-ratio and wavefront error across the field, and the Seidel coefficients.
+ratio and wavefront error across the field, the Seidel coefficients and the Zernike terms.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits them. They are kept apart from that
 module to keep it a manageable size.
@@ -14,6 +14,7 @@ from raycrafter.core import wavefront
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
+from raycrafter.core.zernike import compute_zernike
 
 
 def _number(value: float, digits: int = 4) -> float | None:
@@ -94,6 +95,19 @@ class WavefrontTools:
         gives no surfaces and a note saying why.
         """
         return compute_seidel(self.model.evaluated_state()).to_dict()
+
+    def get_zernike(self) -> dict:
+        """The first 21 Zernike terms of the selected field's wavefront at the image plane.
+
+        Noll's order, RMS-normalised (Zemax's "Zernike Standard Coefficients"): each term gives
+        j, n, m, its name and its coefficient in waves, which is that term's own RMS. The
+        wavefront is the wavefront map's (from the chief ray, tilt and defocus left in, so
+        terms 1 to 4 depend on where the image plane is). rms_waves is the RMS about the mean,
+        residual_rms_waves what the 21 terms leave out. Refused, with the reason, unless the
+        pupil is a whole disc (vignetting, an aperture cutting the beam or an obstruction
+        refuse it), and for a cylindrical lens or a light guide.
+        """
+        return compute_zernike(self.model.evaluated_state()).to_dict()
 
     def get_wavefront_vs_field(
         self,

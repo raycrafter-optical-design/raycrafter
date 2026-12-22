@@ -8,6 +8,7 @@ away, so the map is that of the current image plane: a tilt shows the image is n
 the chief ray, and a bowl that it is out of focus. A chief ray blocked by an aperture is still
 the reference, as in Zemax (#235). A collimated output is compared with
 a plane wave across the chief ray (``PupilWave.against_plane_wave``), as for its Strehl ratio.
+The OPD has Zemax's sign, which is minus the rays' phase (``zemax_sign_opd_waves``, #505).
 
 - ``compute_wavefront_map``: the selected field, a square grid of rays over the pupil.
 - ``compute_opd_fan``: the selected field at every wavelength of the design's fields, a fan of
@@ -72,6 +73,14 @@ class OpdFanResult:
     unavailable_reason: str = ""
 
 
+def zemax_sign_opd_waves(wave: PupilWave) -> np.ndarray:
+    """Each ray's optical path difference from the chief ray, in waves, with Zemax's sign: minus
+    the phase ``wavefront`` measures (#505). The magnitudes were always Zemax's; the sign was
+    the opposite (a positive lens's spherical aberration at the paraxial focus is positive at the
+    rim in Zemax, as W040 is). The PSF, Strehl ratio and MTF use the phase itself and do not depend on it."""
+    return -wave.phase_mm / wave.wavelength_mm
+
+
 def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
     """The optical path difference of the selected field over a grid across its pupil."""
     light = state.selected_field
@@ -87,7 +96,7 @@ def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
     # The RMS without tilt is integrated over its own points on an uncut pupil (#271).
     (wave,) = with_quadrature(state, [light], [wave])
 
-    opd_waves = wave.phase_mm / wave.wavelength_mm
+    opd_waves = zemax_sign_opd_waves(wave)
     # The grid's columns and rows are evenly spaced in pupil x and y (``wavefront.pupil_grid``,
     # or a grid over the part of the pupil that gets light), so their places follow from the
     # rays' own.
@@ -130,7 +139,7 @@ def compute_opd_fan(state: OpticalState) -> OpdFanResult:
         if reason:
             reasons.append(reason)
             continue
-        opd_waves = wave.phase_mm / wave.wavelength_mm
+        opd_waves = zemax_sign_opd_waves(wave)
         along_y = wave.row < FAN_RAYS
         result.tangential_waves[row, wave.row[along_y]] = opd_waves[along_y]
         result.sagittal_waves[row, wave.row[~along_y] - FAN_RAYS] = opd_waves[~along_y]
