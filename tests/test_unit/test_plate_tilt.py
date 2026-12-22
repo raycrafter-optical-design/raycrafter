@@ -12,6 +12,8 @@ import numpy as np
 import pytest
 
 from raycrafter.core import field_launch
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.focusing import source_image_z
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.perturbation import ElementErrors, perturbed
@@ -27,6 +29,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
+from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import BeamField, ObjectPoint
 from raycrafter.core.zmx_plate import ZmxTiltedPlate, astigmatism_waves, plate_shift_mm
 
@@ -319,3 +322,44 @@ def test_a_tilted_rectangular_plate_clips_and_shifts_as_worked_by_hand(
     np.testing.assert_array_equal(passed, expected)
     assert np.asarray(optic.surfaces.x)[-1][passed] == pytest.approx(x[expected], abs=1e-6)
     assert np.asarray(optic.surfaces.y)[-1][passed] == pytest.approx(y[expected], abs=1e-6)
+
+
+# ------------------------------------------------- paraxial values with an object point
+
+
+def plate_first(second: str, tilt_deg: float) -> OpticalModel:
+    """A plate in front of every other element, with an object point (a sample's filter)."""
+    model = OpticalModel(empty=True)
+    model.append_element(
+        model.make_window(diameter_mm=25.0, thickness_mm=1.0, material="N-BK7", z=0.0)
+    )
+    if second == "glass":
+        model.append_element(model.make_lens("AC254-050-A", 0.0))
+    elif second == "ideal":
+        model.append_element(model.make_paraxial_lens(50.0, 0.0, 25.4))
+    model.set_finite_object(True)
+    model.set_plate_tilt(0, tilt_deg, 0.0)
+    return model
+
+
+@pytest.mark.parametrize("second", ["glass", "ideal", "none"])
+def test_a_tilted_plate_in_front_of_everything_is_traced_from_an_object_point(second):
+    # Optiland refuses the paraxial trace of this one (UnsupportedParaxialGeometryError).
+    tilted, straight = plate_first(second, 10.0), plate_first(second, 0.0)
+    summary = tilted.trace_fast().summary
+    assert summary == straight.trace_fast().summary  # a flat plate has no power
+    if second != "none":
+        assert summary is not None and math.isfinite(summary.effective_focal_length)
+    tilted.build_scene()
+    expected = compute_seidel(straight.state)
+    result = compute_seidel(tilted.state)
+    assert result.unavailable_reason == expected.unavailable_reason
+    np.testing.assert_allclose(result.terms, expected.terms)
+    assert source_image_z(tilted.state) == source_image_z(straight.state)
+
+
+@pytest.mark.parametrize("error", [ElementErrors(tilt_x_deg=0.5), ElementErrors(decentre_y_mm=0.1)])
+def test_a_misaligned_first_element_is_traced_from_an_object_point(error):
+    model = plate_first("glass", 0.0)
+    shaken = perturbed(model.state, {0: error})
+    assert trace_fast(shaken).summary == model.trace_fast().summary

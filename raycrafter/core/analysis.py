@@ -57,7 +57,7 @@ from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_apertures import obstructions_seen_through
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.plate_tilt import first_vertex_local_z
+from raycrafter.core.plate_tilt import as_centred, first_vertex_local_z
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
@@ -397,9 +397,15 @@ def system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     The effective focal length is 1/power, as in air: with the image in a medium of index n'
     Optiland's ``f2`` is the image-side focal length n'/power, so it is divided by n' (#188).
     The back focal length is a distance, wherever the focus is.
+
+    Tilted plates and misaligned lenses count as centred (``plate_tilt.as_centred``), which
+    takes a system of its own instead of ``optic``.
     """
     if not state.focusing_elements:
         return None
+    centred = as_centred(state)
+    if centred is not state:
+        optic = build_optic(centred)
     paraxial = optic.paraxial
     # An afocal system (e.g. two lenses a typed gap apart that makes a beam expander) has no
     # focal point: both lengths are then infinite, which is the answer rather than a fault.

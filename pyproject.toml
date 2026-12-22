@@ -103,7 +103,7 @@ exclude = ["tests*"]
 "raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 
 # The pictures of the start-up splash screen and the app icon.
-"raycrafter.gui" = ["assets/*.png"]
+"raycrafter.gui" = ["assets/*.png", "assets/svg_thumbnails/*.png"]
 
 [tool.pytest.ini_options]
 # No coverage by default: it slows every run. CI asks for it, in parallel (tox below); locally

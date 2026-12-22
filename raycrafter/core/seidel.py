@@ -104,6 +104,7 @@ from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
+from raycrafter.core.plate_tilt import as_centred
 from raycrafter.core.state import (
     BeamField,
     EvaluatedState,
@@ -702,7 +703,8 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
 
 def _paraxial_system(state: OpticalState):
     """The Optiland system with its own pupil and the design's largest field, and that field
-    in words."""
+    in words. Tilted plates count as straight, as in every paraxial value."""
+    state = as_centred(state)
     selected = state.selected_field
     largest_deg = default_max_angle_deg(state)
     if isinstance(selected, BeamField):

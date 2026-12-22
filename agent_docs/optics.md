@@ -180,7 +180,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   drags keep clear of the rim, and `set_plate_tilt` refuses a tilt whose rim would reach one.
   `plate_section` -> `PlateSection`: the side view's cut through the centre (tilted about y: near
   rims solid, far rims faint, `LensOutline.faint_lines`). `tilted_plates`. Paraxial values take
-  a plate as straight (OL's warning filtered here and in `pyproject.toml`); the status bar marks
+  a plate as straight (OL's warning filtered here and in `pyproject.toml`) through `as_centred`,
+  as OL refuses a tilted or misaligned first element with an object point; the status bar marks
   the BFL "(plates straight)".
 - `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
   element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);

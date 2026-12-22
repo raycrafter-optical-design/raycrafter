@@ -163,7 +163,11 @@ def compute_annotations(state: OpticalState) -> Annotations:
     if not state.focusing_elements:
         result.notes.append("No lens on the bench")
         return result
-    stopped = with_stop_filled(state)
+    try:
+        stopped = with_stop_filled(state)
+    except ValueError as error:  # nothing can be its stop, e.g. only an objective on the bench
+        result.unavailable_reason = str(error)
+        return result
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
         where = "front" if stop_surface_number(state.focusing_elements[0]) == 0 else "own stop"

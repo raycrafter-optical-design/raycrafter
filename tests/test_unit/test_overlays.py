@@ -19,6 +19,7 @@ import pytest
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import overlay_plane_labels
 from raycrafter.core.state import ObjectPoint
@@ -137,3 +138,10 @@ def test_report_scripts_and_agents():
     assert pupils["entrance_pupil"]["virtual"] is True
     json.dumps(output, allow_nan=False)
     assert np.isfinite(Bench().teaching_overlays().point("focal_rear").z_mm)
+
+
+def test_a_bench_with_only_an_objective_says_why_it_has_no_overlays():
+    model = OpticalModel(empty=True)
+    model.append_element(model.make_objective(AplanaticObjective(20.0, 0.3, 1.0, None), 0.0))
+    result = model.compute_annotations()
+    assert "Only an objective is on the bench" in result.unavailable_reason
