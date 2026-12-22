@@ -310,7 +310,7 @@ def build_page(launch: ServerLaunch | None, status: Status, config_path: Path, v
         status_line("Codex", status)
         + "<p>The Codex CLI, its IDE extension and the ChatGPT desktop app share one settings "
         "file, so this connects all three.</p><ol>"
-        "<li>Open a terminal (on Windows, PowerShell or Command Prompt).</li>"
+        "<li>Open a terminal (on Windows you can use either PowerShell or Command Prompt).</li>"
         "<li>Copy this line:" + code_block(connect_command(subcommand=CONNECT_COMMAND)) + "</li>"
         "<li>Paste it into the terminal and press Enter. It adds RayCrafter to "
         f"{file_name}, or corrects the entry if it is out of date, and leaves everything else "

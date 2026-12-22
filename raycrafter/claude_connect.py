@@ -373,7 +373,7 @@ def build_page(
         "<section data-id='desktop'><h2>Claude desktop</h2>"
         + status_line("Claude desktop", desktop)
         + "<ol>"
-        "<li>Open a terminal (on Windows, PowerShell or Command Prompt).</li>"
+        "<li>Open a terminal (on Windows you can use either PowerShell or Command Prompt).</li>"
         "<li>Copy this line:" + code_block(connect_command()) + "</li>"
         "<li>Paste it into the terminal and press Enter. It adds RayCrafter to "
         f"<code>{html.escape(str(desktop_path))}</code>, or corrects the entry if it is out of "
@@ -394,7 +394,7 @@ def build_page(
     )
     code_html = (
         "<section data-id='code'><h2>Claude Code</h2>" + status_line("Claude Code", code) + "<ol>"
-        "<li>Open a terminal (on Windows, PowerShell or Command Prompt).</li>"
+        "<li>Open a terminal (on Windows you can use either PowerShell or Command Prompt).</li>"
         "<li>Copy this line:" + code_block(code_command(launch)) + "</li>"
         "<li>Paste it into the terminal and press Enter. "
         "If a <code>raycrafter</code> entry is already there, first run "
