@@ -229,6 +229,24 @@ def test_a_paraxial_lens_with_no_position_goes_after_the_last_lens(tools):
     assert paraxial["front_z_mm"] > first["back_z_mm"]
 
 
+@pytest.mark.parametrize(
+    "add",
+    [
+        lambda tools: tools.add_lens("AC254-050-A"),
+        lambda tools: tools.add_paraxial_lens(focal_length_mm=50.0),
+        lambda tools: tools.add_window(),
+        lambda tools: tools.add_aberrated_lens(focal_length_mm=50.0, w040_waves=1.0),
+    ],
+)
+def test_adding_with_no_position_is_refused_while_the_image_gap_is_locked(tools, add):
+    # All but add_lens once went behind the last element anyway, splitting the locked gap.
+    tools.lock_gap(0)
+    before = tools.get_design()
+    with pytest.raises(ValueError, match="locked"):
+        add(tools)
+    assert tools.get_design() == before
+
+
 def test_set_colour_rule(tools):
     assert tools.get_design()["colour_rule"] == "wavelength"
     tools.add_field()

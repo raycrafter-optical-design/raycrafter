@@ -396,6 +396,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         placement.append_element(self.state, new_lens)
         return new_lens
 
+    @_keeps_instruments
+    def append_element(self, new_element: AnyElement) -> int:
+        """Put an element not yet on the bench just after the last one, as ``add_lens`` does;
+        its index (``placement.append_element``)."""
+        placement.append_element(self.state, new_element)
+        return next(i for i, each in enumerate(self.state.elements) if each is new_element)
+
     def free_front_z(
         self,
         new_elements: list[AnyElement],

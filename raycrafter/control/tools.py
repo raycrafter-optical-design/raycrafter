@@ -55,7 +55,7 @@ from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.immersion import immersion_warnings
-from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
 from raycrafter.core.spots import airy_ring
@@ -606,8 +606,7 @@ class DesignTools(
         else:
             new_lens = self.model.make_paraxial_lens(focal_length_mm, diameter_mm=diameter_mm)
         if front_z_mm is None:
-            elements = self.model.state.elements
-            front_z_mm = elements[-1].back_z + LENS_GAP_MM if elements else INITIAL_LENS_Z
+            return self._append(new_lens)
         return self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
 
     def add_aperture(
@@ -907,6 +906,12 @@ class DesignTools(
         return {**self.get_design(), "optimisation": optimisation}
 
     # ------------------------------------------------------------------ helpers
+
+    def _append(self, new_element: AnyElement) -> dict:
+        """Put an element not yet on the bench just after the last one, as ``add_lens`` does
+        (refused while the gap to the image plane is locked)."""
+        new_element_index = self.model.append_element(new_element)
+        return {**self.get_design(), "new_element_index": new_element_index}
 
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
         """Put an element not yet on the bench into the free position nearest ``front_z_mm``."""
