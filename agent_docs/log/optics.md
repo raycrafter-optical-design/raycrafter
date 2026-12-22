@@ -330,8 +330,9 @@ that scanner, the others kept (`fields.swung_to_angle`). Distortion of 2 scanner
 square of their angles with ideal f tan(a) d1 + f tan(b) d2, so a galvo pair's pincushion shows.
 X: an angle per scanner on every plot (a choice of scanner per sweep): later, if wanted.
 W: one place changes every sweep; checked against the equivalent tilted-beam design. Image
-simulation refused (its scene is beam angles before the lenses); Seidel refused for a scanner behind
-a lens; plot axes still say "field angle".
+simulation and star pictures refused: they image a whole scene, a scanned beam comes from one direction.
+N: 261222 (#388) Seidel behind a lens: the scanned beam's chief ray by the stop-shift formulas, the
+fast scanner as the stop; rows in front of it have S1 and CL only.
 
 ### 261216 File sizes after the obstruction (#374)
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".

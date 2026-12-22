@@ -31,9 +31,11 @@ from raycrafter.core.focus_curves import compute_field_curvature, compute_throug
 from raycrafter.core.image_simulation import compute_image_simulation
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mtf import compute_mtf
+from raycrafter.core.optic_builder import build_optic_for_beam
 from raycrafter.core.polychromatic import compute_polychromatic_spot
-from raycrafter.core.seidel import compute_seidel
+from raycrafter.core.seidel import SCANNER_AT_FOCUS_REASON, compute_seidel
 from raycrafter.core.state import BeamField, MirrorScan, OpticalState, PlacedAperture
+from raycrafter.core.stop import set_stop
 from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.vignetting import compute_vignetting
 from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
@@ -435,19 +437,73 @@ def test_every_analysis_of_one_field_traces_its_scan_angle(name):
     assert differs_from_rest
 
 
-def test_what_is_refused_with_a_scanner():
-    """The image simulation (a scene of beam angles in front of the lenses) and, for a scanner
-    behind a lens, the Seidel sums (whose field is the angle in front of the lenses)."""
+def test_an_image_simulation_is_refused_with_a_scanner():
+    """It images a whole scene at once, which a scanned beam does not (#388)."""
     scanned, _tilted = _focusing()
-    assert compute_image_simulation(scanned).unavailable_reason == (
-        scanners.IMAGE_SIMULATION_REASON
+    reason = compute_image_simulation(scanned).unavailable_reason
+    assert reason == scanners.IMAGE_SIMULATION_REASON
+
+
+def _seidel_behind_a_lens(scan_angle_deg: float) -> OpticalState:
+    """An achromat, a scanner in its converging light, and a second achromat."""
+    first, second = _achromat(20.0), _achromat(100.0)
+    mirror = fold_mirrors.make_mirror(70.0, turn_deg=90.0, diameter_mm=40.0)
+    mirror.scan = MirrorScan(scan_angle_deg, 3, 0.0)
+    state = OpticalState(
+        elements=[first, mirror, second], fields=[BeamField(diameter_mm=BEAM_MM)], source_z=0.0
     )
-    assert compute_seidel(scanned).unavailable_reason != scanners.NOT_BEHIND_LENS_REASON
-    behind = copy.deepcopy(scanned)
-    behind.elements[0].z = behind.elements[1].back_z + 5.0
-    behind.elements = [behind.elements[1], behind.elements[0]]
-    assert scanners.scanner_behind_lens(behind)
-    assert compute_seidel(behind).unavailable_reason == scanners.NOT_BEHIND_LENS_REASON
+    state.image_z = second.back_z + 40.0
+    scanners.sync_fields(state)
+    return state
+
+
+def test_seidel_with_the_scanner_behind_a_lens_is_that_of_a_stop_at_the_scanner():
+    """#388: the beam goes through the first lens on the axis, so that has only S1 and CL. The
+    second lens has the terms it has in a design without a scanner whose stop is where the
+    scanner is, and whose chief ray leaves the stop at the scan angle."""
+    first, second = _achromat(20.0), _achromat(100.0)
+    stop = PlacedAperture(z=70.0, diameter_mm=1.0)
+    stopped = OpticalState(
+        elements=[first, stop, second],
+        fields=[BeamField(diameter_mm=BEAM_MM, angle_deg=2.0)],
+        source_z=0.0,
+    )
+    stopped.image_z = second.back_z + 40.0
+    # The stop as wide as the beam is there (paraxially, from the scanned design)
+    scanned = _seidel_behind_a_lens(5.0)
+    optic = build_optic_for_beam(scanned, scanned.selected_field)
+    at_scanner = scanned.surface_range(1)[0]
+    beam_radius_mm = np.asarray(optic.paraxial.marginal_ray()[0]).ravel()[at_scanner]
+    stop.diameter_mm = 2.0 * float(beam_radius_mm)
+    set_stop(stopped, 1)
+    stopped.fields_fill_stop = True
+    optic = build_optic_for_beam(stopped, stopped.selected_field)
+    heights, slopes = (np.asarray(each).ravel() for each in optic.paraxial.chief_ray())
+    at_stop = stopped.surface_range(1)[0]
+    assert heights[at_stop] == pytest.approx(0.0, abs=1e-9)
+
+    scan_angle_deg = math.degrees(math.atan(slopes[at_stop]))
+    scanned = _seidel_behind_a_lens(abs(scan_angle_deg))
+    assert scanners.scanner_behind_lens(scanned)
+    by_scan, by_stop = compute_seidel(scanned), compute_seidel(stopped)
+    assert not by_scan.unavailable_reason and not by_stop.unavailable_reason
+    assert by_scan.surface_labels == by_stop.surface_labels
+    count = len(first.surfaces)
+    np.testing.assert_allclose(by_scan.terms[count:], by_stop.terms[count:], rtol=1e-6, atol=1e-12)
+    assert np.all(np.abs(by_scan.terms[count:, 1:5]).max(axis=0) > 1e-7)  # something to compare
+    np.testing.assert_allclose(by_scan.terms[:count, 0], by_stop.terms[:count, 0], rtol=1e-6)
+    assert np.all(by_scan.terms[:count, 1:5] == 0.0)
+
+
+def test_seidel_is_refused_with_the_scanner_at_a_focus():
+    """Turned at a focus, the beam does not move the image: there is no field."""
+    state = _seidel_behind_a_lens(5.0)
+    optic = build_optic_for_beam(state, state.selected_field)
+    heights, slopes = (np.asarray(each).ravel() for each in optic.paraxial.marginal_ray())
+    at_scanner = state.surface_range(1)[0]
+    # As far behind the scanner as the beam's height falls to 0: move the first lens back.
+    state.elements[0].z -= -heights[at_scanner] / slopes[at_scanner]
+    assert compute_seidel(state).unavailable_reason == SCANNER_AT_FOCUS_REASON
 
 
 def test_the_light_from_tissue_is_refused_with_a_scanner():

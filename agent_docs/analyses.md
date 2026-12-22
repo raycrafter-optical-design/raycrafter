@@ -606,8 +606,10 @@ Rules:
   scanned fld, else "field angle (deg)"); GUI panels, report figures and charts draw it.
 - Vignetting's relative illumination: the side step tilts the beam across the scan about the
   fast scanner by tan(step) cos(scan) (exact for a beam meeting it along the axis).
-- Refused: image simulation (`scanners.IMAGE_SIMULATION_REASON`), Seidel with a scanner behind
-  a lens (`NOT_BEHIND_LENS_REASON`), distortion of object points.
+- Refused: image simulation and star pictures (`scanners.IMAGE_SIMULATION_REASON`), distortion of
+  object points. Seidel with the fast scanner behind a lens (`scanner_behind_lens`): `seidel._ScanShift`
+  turns OL's chief ray into the scanned beam's (0 before the scanner; height 0, slope tan(scan angle) as it
+  leaves it) by the stop-shift formulas (#388); refused only with the scanner at a focus.
 - `test_scan_analyses` checks each sweep against the equivalent design (beams tilted about the
   mirror's centre, source plane there) and that every single-fld analysis uses the scan.
 
