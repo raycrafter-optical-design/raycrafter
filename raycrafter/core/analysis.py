@@ -739,7 +739,10 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     once nothing is being dragged. A finite object has no beam diameter, so it gets None;
     its image-side NA is in the spot (``SpotResult.numerical_aperture``).
 
-    The f-number is the working one, 1 / (2 n' sin theta'): the focal length is 1/power, so
+    The f-number is the effective focal length over the transmitted beam's diameter (the
+    entrance pupil the light fills): Zemax's image-space F/#, for an object at infinity. It
+    is not the working F/#, 1 / (2 n' sin theta') of the real marginal ray, which differs
+    from it for a beam with vergence and at large apertures. The focal length is 1/power, so
     with the image in a medium Optiland's image-side ``f2`` is divided by its index (#188).
     """
     beam = state.selected_field

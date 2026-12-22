@@ -26,10 +26,11 @@ class FileTools:
     def new_design(self, discard_unsaved: bool = False, example: str | None = None) -> dict:
         """Start again with an empty bench (no lenses, one default field), or an example.
 
-        ``example`` names a design to start from instead: "Galilean beam expander",
-        "Galilean telescope", "Keplerian telescope", "4f scan system" or "Basic
-        microscope" (two paraxial lenses, imaging a finite object). See
-        ``raycrafter.core.examples``.
+        ``example`` names a design to start from instead, one of ``EXAMPLES`` in
+        ``raycrafter.core.examples``: beam expanders and telescopes, scan systems (4f, galvo
+        pairs, a parabolic scan engine), a basic microscope (paraxial lenses imaging a finite
+        object), relays imaging a tissue phantom or an optical fibre, Kohler illumination and
+        two camera lenses from Optiland. A wrong name is refused with the list of names.
         """
         self._check_nothing_to_lose(discard_unsaved)
         if example is None:

@@ -357,3 +357,30 @@ def test_a_switch_keeps_the_field_at_the_same_angle_else_the_same_number_else_th
     assert equivalent_field_index(old, beams(1.0, 3.0, 6.0)) == 1  # counts match
     assert equivalent_field_index(old, beams(1.0, 3.0)) == 0
     assert equivalent_field_index(old, beams(2.0, 2.0, wavelength_nm=600.0)) == 0
+
+
+@pytest.mark.parametrize(
+    "kept_by_id", ["nothing", "fast scanner", "element tolerances", "compensator"]
+)
+def test_a_reopened_project_is_still_its_named_design(tmp_path, kept_by_id):
+    # Element ids are made new on loading, and once made what is kept by id (the fast scanner,
+    # a lens's own tolerances, a compensator gap) differ from the named design's.
+    model = OpticalModel(empty=True)
+    model.add_mirror(diameter_mm=30.0)
+    model.add_mirror(diameter_mm=10.0)
+    model.set_mirror_scan(0, True)
+    model.set_mirror_scan(1, True)
+    model.add_lens("AC254-050-A")
+    if kept_by_id == "fast scanner":
+        model.set_fast_scanner(0)
+    elif kept_by_id == "element tolerances":
+        model.set_element_tolerances(2, decentre_mm=0.2)
+    elif kept_by_id == "compensator":
+        model.state.tolerances.compensator_gaps = [model.state.elements[2].element_id]
+    model.add_named_design("Chosen")
+    path = model.save_project(tmp_path / "chosen")
+
+    reopened = OpticalModel(empty=True)
+    reopened.load_project(path)
+    assert reopened.current_design() == "Chosen"
+    assert not reopened.design_is_edited()

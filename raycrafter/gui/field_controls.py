@@ -151,8 +151,11 @@ class ValueControl:
         return slider
 
 
+# The box's range: the ultraviolet to the near infrared; scripts and
+# agents may go wider (``fields.WAVELENGTH_RANGE_NM``).
+WAVELENGTH_BOX_RANGE_NM = (300.0, 2000.0)
 WAVELENGTH_CONTROL = ValueControl(
-    "wavelength_nm", "Wavelength (nm)", (400.0, 1100.0), (300.0, 2000.0), 5.0, 0
+    "wavelength_nm", "Wavelength (nm)", (400.0, 1100.0), WAVELENGTH_BOX_RANGE_NM, 5.0, 0
 )
 BEAM_CONTROLS = [
     ValueControl("diameter_mm", "Width (mm)", (0.1, 50.0), (0.1, 200.0), 1.0, 1, exponent=2.0),

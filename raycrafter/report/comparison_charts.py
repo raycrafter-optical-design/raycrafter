@@ -63,9 +63,7 @@ def overlay_charts(names: list[str], states: list[OpticalState]) -> list[tuple[s
             continue
         model = OpticalModel(empty=True)
         model.state = state
-        through.append(
-            (name, chart_specs.through_focus_chart(model.compute_through_focus(model.trace_fast())))
-        )
+        through.append((name, chart_specs.through_focus_chart(model.compute_through_focus())))
         fields.append((name, chart_specs.rms_vs_field_chart(model.compute_rms_vs_field())))
     wanted = (
         ("Through-focus", merge(through, ("RMS radius",), "overlay_through_focus")),

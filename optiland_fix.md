@@ -25,7 +25,7 @@ entry to "Retired".
 ## Active workarounds
 
 ### An even asphere warns of the rays that miss it
-- **Tracked in:** not yet in the evaluation repo (found in the move to 0.7.0, 2026-12-22).
+- **Tracked in:** [evaluation#223](https://github.com/raycrafter-optical-design/evaluation/issues/223) (found in the move to 0.7.0, 2026-12-22).
 - **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
   (`_QuietEvenAsphere`), put on every surface with aspheric terms.
 - **Problem (0.7.0):** for a ray beyond the rim of an even asphere's base conic, the iteration
@@ -35,8 +35,8 @@ entry to "Retired".
 - **Workaround:** the asphere's `distance` runs in `np.errstate(invalid="ignore", over="ignore")`.
   Being a subclass, it keeps the trace off Optiland's compiled trace (exact types only), as
   RayCrafter's other subclasses already do.
-- **Upstream status:** not reported; a small report could ask for the asphere's distance to be
-  quiet, as the sphere's is.
+- **Upstream status:** drafted in evaluation#223 (not filed): the root in `_base_terms` under
+  `np.errstate`, as the sphere's intersection is quiet.
 - **Remove when:** a release traces an asphere quietly:
   `test_a_beam_wider_than_an_asphere_is_clipped_without_trouble` (`test_aspheres.py`) then
   passes with Optiland's own `EvenAsphere`.

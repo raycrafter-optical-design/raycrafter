@@ -87,11 +87,10 @@ class AnalysisTools:
         Where the light comes to no focus (e.g. a collimated output) the lists are empty and
         note says why.
         """
-        fast_trace = self.model.trace_fast()
-        result = self.model.compute_through_focus(fast_trace)
+        result = self.model.compute_through_focus()
         indices = _thinning_indices(len(result.offsets))
         return {
-            "field_index": fast_trace.selected_field_index,
+            "field_index": self.model.state.selected_field_index,
             "offset_from_image_plane_mm": _thinned(result.offsets, indices, 3),
             "rms_radius_um": _thinned(result.rms_current * 1000.0, indices, 3),
             "best_offset_mm": json_number(result.best_offset),

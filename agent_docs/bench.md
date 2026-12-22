@@ -117,7 +117,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures, obstructions and mirrors, #432), `open_aperture_problem`, `mirror_problem`,
   `edge_mirror_problem` (a mirror at an instrument's edge between two media is refused: by
-  `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
+  `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` or `_edits_instruments` edit of OM: joined gaps take the
   medium of the gap in front, so moves and deletions never leave them two media; nothing joins
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
@@ -350,7 +350,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
   `suggest_flip`. Slow path only. A gap that loses light has the finite `LOST_LIGHT_MERIT` (an
   infinite one made Brent's refinement warn "invalid value", #302).
-- `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
+- `c.focusing`: where the IP belongs. Moved by hand: `image_z_within_limits` (side view and
+  Focus rays drags; `behind_last_element_z` the nearest) and `set_image_z` (OM, MCP: refuses a
+  locked image gap or a z too near). `focus_z` (the IP only, as "Lock focus" uses): a real
   focus; else for a collimated output `collimated_image_z` (scanners turning 2+ angles: the first
   scanner's image, `scanner_image_z`, #388; one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
@@ -378,7 +380,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   locked source gap or an F in front of the axis start.
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
-  design, so undo gives it back); `same_design` ignores selected fld.
+  design, so undo gives it back); `same_design` ignores selected fld and compares what is
+  kept by element id (fast scanner, tolerances) by element index, as the file does
+  (`scanners.fast_scanner_index`, `tolerances_to_file`): ids are new on every load.
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
   (`design_for_bench`), `matching_design`, which to show after deleting one
   (`design_to_show_after_deleting`; `OM.delete_named_design`, the window; `remove_named_design`
@@ -472,7 +476,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`
   if `instruments.edit_problem` objects (the elements compared relative to the first; z, names, stop/back-aperture marks and the
   gap behind are free). A new OM method that edits elements needs the decorator, or a place with
-  its reason in `test_instruments.UNGUARDED_METHODS` (the test fails until it has one). Moving the whole
+  its reason in `test_instruments.UNGUARDED_METHODS` (the test fails until it has one). The OM
+  methods that add, rebuild, detach or remove an instrument carry `_edits_instruments` instead
+  (joins the gap media, refuses a mirror left between two). Moving the whole
   instrument is allowed; a rebuild keeps its front, moves what is behind by its change in length,
   and hands ids, names and marks on by position; an EP inside it keeps its fraction of the length. Opening a file does not rebuild.
 - Every element has an `element_id` (`c.state.new_element_id`): not compared, not saved in

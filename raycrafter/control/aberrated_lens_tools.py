@@ -19,7 +19,7 @@ from raycrafter.core.aberrated_lens import (
     seidel_sums_mm,
     waves,
 )
-from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import AnyElement, LensAberrations, PlacedLens
 
 DEFAULT_FULL_FIELD_DEG = LensAberrations().full_field_deg
@@ -55,6 +55,8 @@ class AberratedLensTools:
         def _element_index(self, element: int | str) -> int: ...
 
         def _place(self, new_element, front_z_mm: float, no_room_message: str) -> dict: ...
+
+        def _append(self, new_element) -> dict: ...
 
     def add_aberrated_lens(
         self,
@@ -106,9 +108,9 @@ class AberratedLensTools:
             focal_length_mm, aberrations=aberrations, **settings
         )
         if front_z_mm is None:
-            elements = self.model.state.elements
-            front_z_mm = elements[-1].back_z + LENS_GAP_MM if elements else INITIAL_LENS_Z
-        placed = self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
+            placed = self._append(new_lens)
+        else:
+            placed = self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
         filled = False
         if fill:
             filled = self._fit_beams(placed["new_element_index"], full_field_deg is None)
