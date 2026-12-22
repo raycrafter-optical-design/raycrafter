@@ -82,7 +82,8 @@ pupils would be wrong; no catalogue lens has one.
 
 ### 261201 Two Optiland asphere workarounds (#2)
 D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); ZMX export writes
-the aspheric coefficients itself. Rob agreed.
+the aspheric coefficients itself. Rob agreed. Retired 261222: OL 0.7.0 does both; only
+`_QuietEvenAsphere` (no NumPy warning for rays that miss) is left.
 W: OL 0.6.3 counts such a ray as transmitted and omits coefficients of 1e-16 or less. Its limit of
 100 iterations is kept: at 30 about 1% of real hits were lost.
 

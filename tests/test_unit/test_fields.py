@@ -309,3 +309,33 @@ def test_set_aside_values_stay_with_their_own_field():
     model.set_finite_object(False)
 
     assert [light.diameter_mm for light in model.state.fields] == [20.0, 20.0]
+
+
+@pytest.mark.parametrize("wavelength_nm", [5.0, 149.0, 25_001.0, 100_000.0])
+@pytest.mark.parametrize(
+    "set_wavelength",
+    [
+        lambda model, value: model.set_field_value(0, "wavelength_nm", value),
+        lambda model, value: model.set_field_wavelengths([555.0, value]),
+        lambda model, value: model.set_all_fields("wavelength_nm", value),
+    ],
+)
+def test_a_wavelength_outside_the_range_is_refused(set_wavelength, wavelength_nm):
+    # 5 nm was once traced, giving a focal length of -30748 mm without a word.
+    model = act508_model()
+    before = [light.wavelength_nm for light in model.state.fields]
+    with pytest.raises(ValueError, match="150 to 25000 nm"):
+        set_wavelength(model, wavelength_nm)
+    assert [light.wavelength_nm for light in model.state.fields] == before
+
+
+@pytest.mark.parametrize("field_index", [1.5, 1.0, True, "1"])
+def test_a_field_is_selected_only_by_a_whole_number(field_index):
+    # 1.5 was once stored, and get_design then raised TypeError.
+    model = act508_model()
+    model.add_field()
+    with pytest.raises(ValueError, match="whole number"):
+        model.select_field(field_index)
+    assert model.state.selected_field_index == 1
+    model.select_field(np.int64(0))
+    assert type(model.state.selected_field_index) is int

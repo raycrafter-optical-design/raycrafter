@@ -11,6 +11,7 @@ from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.image_simulation import (
+    BUILT_IN_PICTURES,
     WHITE_WAVELENGTHS_NM,
     ImageSimulationResult,
     _trace_radii,
@@ -63,9 +64,14 @@ def square_picture(centre_x: float, centre_y: float, half: float = 0.05) -> np.n
     return ((np.abs(x - centre_x) <= half) & (np.abs(y - centre_y) <= half)).astype(float)
 
 
+def landed(result) -> np.ndarray:
+    """The image as it lands on the image plane: first row at +y, first column at -x."""
+    return result.image[::-1, ::-1] if result.turned_upright else result.image
+
+
 def centroid_mm(result, channel: int = 0) -> tuple[float, float]:
     """Where the light of one channel of a rendered image is centred, from the axis."""
-    light = result.image[:, :, channel]
+    light = landed(result)[:, :, channel]
     rows, columns = light.shape
     pixel = 2.0 * result.half_width_mm / columns
     x = (np.arange(columns) - 0.5 * (columns - 1)) * pixel
@@ -82,7 +88,7 @@ def value_at(result, x_mm: float, y_mm: float, channel: int = 0) -> float:
     pixel = 2.0 * result.half_width_mm / columns
     column = int(round(x_mm / pixel + 0.5 * (columns - 1)))
     row = int(round(0.5 * (rows - 1) - y_mm / pixel))
-    return float(result.image[row - 2 : row + 3, column - 2 : column + 3, channel].mean())
+    return float(landed(result)[row - 2 : row + 3, column - 2 : column + 3, channel].mean())
 
 
 @pytest.mark.parametrize("object_distance_mm", [100.0, 150.0])  # magnification -1 and -0.5
@@ -104,6 +110,23 @@ def test_a_paraxial_lens_gives_the_picture_scaled_by_the_magnification_and_inver
     # The square keeps its size, scaled: it is 5% of the picture's width across.
     bright = np.flatnonzero(result.image[:, :, 0].max(axis=0) > 0.5)
     assert bright.size * pixel == pytest.approx(abs(magnification) * 0.05 * width_mm, abs=3 * pixel)
+    assert result.turned_upright
+
+
+def test_an_inverted_image_is_shown_upright_and_framed_without_a_border():
+    state = paraxial_camera(150.0).state()  # magnification -0.5
+    result = compute_image_simulation(state, np.ones((300, 400)), 4.0, ONE_WAVELENGTH, PIXELS)
+    assert result.turned_upright
+    assert result.half_width_mm == pytest.approx(0.5 * 0.5 * 4.0, rel=0.01)
+    assert result.half_height_mm == pytest.approx(0.5 * 0.5 * 3.0, rel=0.02)
+    lit = result.image[:, :, 0] > 0.5
+    assert lit[0].all() and lit[-1].all() and lit[:, 0].all() and lit[:, -1].all()
+
+    # A square at the picture's top right is at the image's top right as shown.
+    result = compute_image_simulation(state, square_picture(0.5, 0.3), 4.0, ONE_WAVELENGTH, PIXELS)
+    rows, columns = np.nonzero(result.image[:, :, 0] > 0.5)
+    assert rows.mean() < 0.5 * result.image.shape[0]
+    assert columns.mean() > 0.5 * result.image.shape[1]
 
 
 def test_a_white_picture_dims_as_cos_to_the_fourth():
@@ -362,6 +385,13 @@ def test_a_distant_scene_is_lit_alike_whatever_the_beams_vergence_and_source_pla
     result = compute_image_simulation(bench.state(), np.ones((8, 8)), 30.0, ONE_WAVELENGTH, 100)
 
     assert result.image == pytest.approx(expected.image, abs=1e-6)
+
+
+def test_the_built_in_photographs_are_read_by_name():
+    for name in BUILT_IN_PICTURES:
+        picture = load_picture(name)
+        assert picture.shape == (1350, 1800, 3)
+        assert 0.1 < picture.mean() < 0.9  # a photograph, neither black nor white
 
 
 def test_a_very_tall_picture_is_bounded_or_refused():

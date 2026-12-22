@@ -38,10 +38,7 @@ class MirrorTools:
         stay uniform, unless they are a light guide's (``set_light_guide``: its cone is the
         edge). The Airy radius shown is then the equivalent one (see get_summary).
         """
-        if profile is not None:
-            self.model.set_beam_profile(profile)
-        if fill_factor is not None:
-            self.model.set_gaussian_fill_factor(fill_factor)
+        self.model.set_profile_and_fill_factor(profile, fill_factor)  # both or neither
         return self.get_design()
 
     def set_light_guide(

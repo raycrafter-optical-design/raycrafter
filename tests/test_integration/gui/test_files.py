@@ -606,6 +606,27 @@ def test_the_image_simulation_window_renders_when_asked(
     assert not simulation_window.is_rendering
 
 
+def test_the_image_simulation_offers_the_built_in_photographs(application, discard_unsaved_changes):
+    window = MainWindow(act508_model())
+    window.image_simulation_action.trigger()
+    simulation_window = window.image_window
+    picture_box = simulation_window.picture_box
+    entries = [picture_box.itemText(number) for number in range(picture_box.count())]
+    assert entries == ["Chessboard", "Swiss Alps", "London dog days"]
+
+    picture_box.setCurrentIndex(picture_box.findText("Swiss Alps"))
+    simulation_window.pixels_box.setCurrentIndex(simulation_window.pixels_box.findData(200))
+    simulation_window.render_image()
+    simulation_window.wait_until_rendered()
+    assert simulation_window.source_item.image.shape == (1350, 1800, 3)
+    # The lens's image lands upside down; it is shown upright, with no axes.
+    assert simulation_window.result.turned_upright
+    image_plot = simulation_window.image_plot.getPlotItem()
+    assert not any(image_plot.getAxis(name).isVisible() for name in ("bottom", "left"))
+    assert " mm at " in image_plot.titleLabel.text
+    window.close()
+
+
 def test_a_stopped_rendering_leaves_the_old_image_marked_as_old(
     application, discard_unsaved_changes, monkeypatch
 ):

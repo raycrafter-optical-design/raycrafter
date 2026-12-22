@@ -133,12 +133,13 @@ def test_unfolded_mirror_traces_the_rays_of_optilands_folded_mirror(conic, field
 
 def test_paraxial_values_are_those_of_the_mirror():
     """The unfolded mirror's are those of the real one, read forward; Optiland's folded mirror
-    gives the same focal length with the sign of its backward-going light."""
+    gives the same focal length with the sign of its backward-going light (and, from Optiland
+    0.7.0, a positive F-number: 0.6.3 gave it that sign too)."""
     unfolded, native = unfolded_mirror(-1.0).paraxial, native_mirror(-1.0).paraxial
     assert float(unfolded.f2()) == pytest.approx(FOCAL_LENGTH_MM, abs=1e-9)
     assert float(native.f2()) == pytest.approx(-FOCAL_LENGTH_MM, abs=1e-9)
     assert float(unfolded.FNO()) == pytest.approx(F_NUMBER, abs=1e-12)
-    assert float(native.FNO()) == pytest.approx(-F_NUMBER, abs=1e-12)
+    assert float(native.FNO()) == pytest.approx(F_NUMBER, abs=1e-12)
     assert float(unfolded.XPL()) == pytest.approx(-FOCAL_LENGTH_MM, abs=1e-9)
 
 
@@ -454,7 +455,7 @@ def test_a_mirror_in_water_matches_optilands_folded_mirror(conic):
     unfolded = _in_water("unfolded", conic, FOCAL_LENGTH_MM)
     assert float(unfolded.paraxial.f2()) == pytest.approx(FOCAL_LENGTH_MM, abs=1e-9)
     assert float(native.paraxial.f2()) == pytest.approx(-FOCAL_LENGTH_MM, abs=1e-9)
-    assert float(unfolded.paraxial.FNO()) == pytest.approx(-float(native.paraxial.FNO()), abs=1e-12)
+    assert float(unfolded.paraxial.FNO()) == pytest.approx(float(native.paraxial.FNO()), abs=1e-12)
     assert float(unfolded.paraxial.XPL()) == pytest.approx(-float(native.paraxial.XPL()), abs=1e-9)
     pupil_x, pupil_y = pupil_grid(15)
     for field in (0.0, 1.0):

@@ -93,6 +93,20 @@ def test_a_script_saves_and_inserts_a_single_lens(tmp_path):
     assert new_lens.assembly_name is None
 
 
+def test_a_part_with_an_unknown_glass_is_a_problem_and_the_others_still_load(tmp_path):
+    # Its glass once escaped as a ValueError, which hid every other part.
+    bench = Bench(empty=True)
+    bench._tools.model.parts_folder = tmp_path
+    _ = bench.add_lens("AC254-050-A")
+    bench.save_user_part(0, "good")
+    bench.save_user_part(0, "bad")
+    bad_path = next(path for path in tmp_path.iterdir() if "bad" in path.name)
+    bad_path.write_text(bad_path.read_text().replace('"N-BAF10"', '"NO-SUCH-GLASS"'))
+    parts, problems = user_parts.load_parts(tmp_path)
+    assert [part.name for part in parts] == ["good"]
+    assert len(problems) == 1 and "NO-SUCH-GLASS" in problems[0]
+
+
 def objective_part(tmp_path) -> Bench:
     """A bench holding a two-lens "objective" with a stop and a back aperture, saved as the
     part "objective"."""

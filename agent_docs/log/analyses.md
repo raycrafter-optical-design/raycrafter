@@ -513,7 +513,7 @@ D: image simulation is imaged at the EP (inside `prepare_image_simulation`, so t
 W: a surface's Seidel coefficient depends only on the surfaces before it; the cut-off optic would have lost a stop behind the plane, so the whole design is built and its rows kept. A stop behind the plane aims the image simulation's light too, so its copies carry the change to `whole_design` (`_replaced`: before, `replace` left the aimed copy with the original fields and source plane). The Seidel plot says "Sum to the plane".
 
 ### 261206 Seidel adds an even asphere's r^4 term (#237)
-D: `compute_seidel` adds 8 A4 (n' - n) h^p hbar^q to the rows' S1, S2, S3 and S5 for each even asphere, over Optiland's sums.
+D: `compute_seidel` adds 8 A4 (n' - n) h^p hbar^q to the rows' S1, S2, S3 and S5 for each even asphere, over Optiland's sums. Retired 261222: Optiland 0.7.0 counts the term itself; `_asphere_terms` deleted.
 W: OL's third-order code uses only the conic constant, so S1 was wrong by the whole r^4 term (AL2550G: -0.110 against Zemax's -0.0275; behind the stop S2, S3, S5 too). Done here, not by changing K to K + 8 A4/C^3, because that has no value on a flat aspheric face. All nine asphere designs in the evaluation now agree with Zemax's per-surface table to the 6 printed decimals. Remove `_asphere_terms` when the OL fix (evaluation patch `seidel_asphere_terms`) is released and pinned.
 
 ### 261206 Vignetting with the evaluation plane in front of the stop (#263)

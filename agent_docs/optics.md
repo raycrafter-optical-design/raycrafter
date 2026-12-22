@@ -301,9 +301,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
   paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` has
   `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):
-  every single paraxial number is the y-z section's. The same function gives the face
-  `_SeededToroid` (OL workaround): a ray that misses the sphere OL's toroid iteration starts on
-  (corners of a steep rectangle, hypot(x, y) > |R|) is started again from the vertex plane.
+  every single paraxial number is the y-z section's. A ray that misses the sphere OL's toroid
+  iteration starts on (corners of a steep rectangle) OL starts again from the vertex plane (0.7.0).
   `c.cylinders.x_section_state` (every shaped lens turned a quarter turn more, `quarter_turned`,
   so the rectangles turn too), `section_summaries` -> `SectionSummaries` (`y`, `x`: EFL, BFL,
   magnification; `y_f_number`, `x_f_number`: `compute_f_number` of each, the beam width along
@@ -331,12 +330,15 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,
   `set_beam_profile`, `set_fill_factor` (`OS.gaussian_fill_factor`,
-  #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `gaussian_diffraction_limit`.
+  #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `set_profile_and_fill_factor`
+  (both or neither: the MCP tool), `gaussian_diffraction_limit`.
   `airy_scale` / `equivalent_airy_ratio(F)`: the equivalent Airy radius with Gaussian light (#139,
   analyses.md "Beam profile"). Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
-- `c.all_fields`: one value of every fld changed at once (context bar "All fields", Rob 261214): angle and height y scale from the outermost fld (`FieldSpread` remembers the spread through zero), offset shifts, width and NA set all. Atomic. `OM.set_all_fields`. `c.fields.set_fields_value`: one value for chosen flds (the light editor's table with several rows selected, #454), all or none; `OM.set_fields_value`.
+- `c.all_fields`: one value of every fld changed at once (context bar "All fields", Rob 261214): angle and height y scale from the outermost fld (`FieldSpread` remembers the spread through zero), offset shifts, width and NA set all. Atomic. `OM.set_all_fields`. `c.fields.set_fields_value`: one value for chosen flds (the light editor's table with several rows selected, #454), all or none; `OM.set_fields_value`. `c.fields.set_field_values`: several values of one fld, all or none (MCP `set_field`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
-  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
+  object on SP); switching a design between them; `WAVELENGTH_RANGE_NM` / `check_wavelength`
+  (150 nm to 25 um, a bound on nonsense for scripts and agents; the window's box keeps 300-2000 nm,
+  `g.field_controls.WAVELENGTH_BOX_RANGE_NM`); `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses); `has_one_beam_angle` (every fld a beam at one angle:
   what a collimated output does, `c.focusing`); `source_plane_is_placeless` (collimated, one angle, no
   scanner: the SP has no position, so the source gap's lock may tie it to a lens yet to come, #300),
@@ -423,7 +425,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.black_box_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
   interaction models (evaluation#119). `use_black_box_paraxial(optic)` gives a system holding
   a box `BlackBoxParaxial` (box's 2x2 matrix; reversed `[[d, b], [c, a]]`); others keep OL's.
-  `trace_generic` is a copy of OL 0.6.3's plus one branch.
+  `trace_generic` is a copy of OL 0.7.0's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the

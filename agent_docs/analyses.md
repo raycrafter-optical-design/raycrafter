@@ -425,11 +425,8 @@ choose, as Zemax's plot, else -1 to 1) and
     focus). OL's marginal ray is positive at the stop, Welford's at the entrance pupil: through a
     stop that images the pupil inverted (behind an intermediate image) S2, S5 and CT
     (`ODD_IN_MARGINAL_RAY`) are turned round (`_marginal_ray_starts_below_axis`; Zemax's sums on
-    evaluation_plane_stop_behind). An even asphere's r^4 term A4 is added by `_asphere_terms` (OL's third-order conic
-    term has only K): 8 A4 dn h^p hbar^q to S1, S2, S3, S5 (p,q = 4,0; 3,1; 2,2; 1,3), so the stop
-    shift is built in and a flat aspheric face works (#237; `test_seidel` against Zemax's
-    per-surface table on AL2550G, both ways round). r^6 and up are beyond third order; the r^2
-    term is not seen by OL's paraxial rays (the evaluation repo's upstream/repro_paraxial_ignores_asphere_r2.py). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
+    evaluation_plane_stop_behind). An even asphere's r^4 term A4 is in OL's sums from 0.7.0 (#237; RC added it
+    before): 8 A4 dn h^p hbar^q in S1, S2, S3, S5 (p,q = 4,0; 3,1; 2,2; 1,3) (`test_seidel` against Zemax's per-surface table on AL2550G, both ways round). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
     cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
     a datasheet objective or black box in front of the EP, or anywhere with no EP (a box has no surfaces; one behind the EP is allowed, #276), afocal output. An ideal lens has its own row (#232, `_put_ideal_lens_terms`, named after it): S1-S5 = 0 (OL traces it as n' tan u' = n tan u - y/f, linear in tangents, so it images every plane perfectly at any conjugate and stop; OL's own row would treat it as a flat refracting surface with a stray S5, 50x too large behind a singlet), colour from the media either side, CL = h (dn' u' - dn u), CT = h (dn' ubar' - dn ubar) (`ideal_lens_colour_terms`; 0 in air); `test_seidel_ideal_lens` against traced fans (W040/W131/W220/W222 within 4 %), the traced chief ray's distortion (1 %) and the focus shift in water. A paraxial lens with aberrations (#323): `_put_aberrated_lens_terms` adds its dialled terms through the paraxial rays (`c.aberrated_lens.seidel_terms_mm`, optics.md) to that row. A curved mirror on the axis is not refused (#381): `_put_curved_mirror_terms` makes its row (named after it) Welford's terms of a reflecting surface (n' = -n, slopes behind it turned over) plus its conic's, from the unfolded paraxial rays, no colour (`_curved_mirror_terms`; unfolding changes no other row); `test_curved_mirror` against the textbook S1 and coma, the stop shift and OL's sums for its folded mirror. An off-axis parabola is refused (`OFF_AXIS_MIRROR_REASON`). Rows: lens surfaces and curved mirrors (flat mirrors and
@@ -485,8 +482,12 @@ choose, as Zemax's plot, else -1 to 1) and
   turns round the axis (each radius is traced from a polar pupil grid, `_pupil_grid`): turning
   them with it drew rings far from focus. Shading: ray blocking, plus
   `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture` (EXIF
-  orientation; large pictures shrunk). GUI
-  `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
+  orientation; large pictures shrunk; also takes a name of `BUILT_IN_PICTURES`, the photographs
+  in `c/pictures/`, package data). GUI
+  `g.image_simulation_window`; plot `r.image_figures`. Frame = box round the picture's image, no
+  margin for blur (as Optiland's; Rob 261222). An image landing upside down is turned half a turn
+  (`turned_upright`; round system, so never mirrored); no note (Rob: obvious). Both front ends
+  show it with no axes (Rob 261222); the title gives its size in mm. Not in the report (too slow to keep live).
   Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
   cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
   `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a

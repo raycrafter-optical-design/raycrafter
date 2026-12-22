@@ -170,14 +170,39 @@ def _keeps_instruments(method: _Edit) -> _Edit:
             self.state
         )
         if problem is not None:
-            # In place, so that whatever holds the state object sees it as it was.
-            for state_field in dataclass_fields(before):
-                setattr(self.state, state_field.name, getattr(before, state_field.name))
+            _put_back(self.state, before)
             raise ValueError(problem)
         return result
 
     edit_then_check.keeps_instruments = True  # type: ignore[attr-defined]  # (a test checks)
     return edit_then_check  # type: ignore[return-value]
+
+
+def _edits_instruments(method: _Edit) -> _Edit:
+    """Mark a model method that adds, rebuilds, detaches or removes an instrument: as
+    ``_keeps_instruments`` (whose instrument check such an edit would fail), it is followed by
+    ``media.join_gap_media``, and refused, the bench put back, if it would leave a mirror
+    between two media (``media.edge_mirror_problem``)."""
+
+    @functools.wraps(method)
+    def edit_then_join_media(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
+        before = copy.deepcopy(self.state)
+        result = method(self, *args, **kwargs)
+        media.join_gap_media(self.state)
+        problem = media.edge_mirror_problem(self.state)
+        if problem is not None:
+            _put_back(self.state, before)
+            raise ValueError(problem)
+        return result
+
+    return edit_then_join_media  # type: ignore[return-value]
+
+
+def _put_back(state: OpticalState, before: OpticalState) -> None:
+    """Put the state back as it was, in place, so that whatever holds the state object sees
+    it as it was."""
+    for state_field in dataclass_fields(before):
+        setattr(state, state_field.name, getattr(before, state_field.name))
 
 
 # The design every new ``OpticalModel`` starts with (unless told to start empty).
@@ -370,6 +395,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         new_lens = self.make_lens(part_number, vendor=vendor)
         placement.append_element(self.state, new_lens)
         return new_lens
+
+    @_keeps_instruments
+    def append_element(self, new_element: AnyElement) -> int:
+        """Put an element not yet on the bench just after the last one, as ``add_lens`` does;
+        its index (``placement.append_element``)."""
+        placement.append_element(self.state, new_element)
+        return next(i for i, each in enumerate(self.state.elements) if each is new_element)
 
     def free_front_z(
         self,
@@ -709,6 +741,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     # ---------------------------------------------------------------- instruments
 
     @_edits_fields
+    @_edits_instruments
     def add_instrument(
         self,
         kind_name: str,
@@ -734,15 +767,18 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         )
 
     @_edits_fields
+    @_edits_instruments
     def set_instrument_inputs(self, element_index: int, changes: Mapping[str, object]) -> None:
         """Change an instrument's inputs and rebuild it in place (``instruments.set_inputs``)."""
         instruments.set_inputs(self.state, element_index, changes)
 
+    @_edits_instruments
     def detach_instrument(self, element_index: int) -> None:
         """Make an instrument a plain assembly that no longer rebuilds (``instruments.detach``)."""
         instruments.detach(self.state, element_index)
 
     @_edits_fields
+    @_edits_instruments
     def remove_instrument(self, element_index: int) -> None:
         """Take a whole instrument off the bench (``instruments.remove_instrument``)."""
         instruments.remove_instrument(self.state, element_index)
@@ -801,10 +837,8 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         self.state.selected_field_index = min(max(to_remove[0] - 1, 0), len(all_fields) - 1)
 
     def select_field(self, field_index: int) -> None:
-        """Make this field the one that autofocus and the single-field analyses use."""
-        if not 0 <= field_index < len(self.state.fields):
-            raise IndexError(f"There is no field {field_index}")
-        self.state.selected_field_index = field_index
+        """Choose the field the single-field analyses use (``fields.select_field``)."""
+        fields.select_field(self.state, field_index)
 
     @_edits_fields
     def set_field_value(self, field_index: int, attribute: str, value: float | bool) -> None:
@@ -815,6 +849,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_fields_value(self, field_indices: list[int], attribute: str, value: float) -> None:
         """Give several fields one value, all or none (see ``fields.set_fields_value``)."""
         fields.set_fields_value(self.state, field_indices, attribute, value)
+
+    @_edits_fields
+    def set_field_values(self, field_index: int, values: dict[str, float | bool]) -> None:
+        """Set several values of one field, all or none (see ``fields.set_field_values``)."""
+        fields.set_field_values(self.state, field_index, values)
 
     @_edits_fields
     def set_all_fields(
@@ -868,6 +907,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_beam_profile(self, profile: str) -> None:
         """Make the beams uniform or Gaussian (see ``beam_profile.set_beam_profile``)."""
         beam_profile.set_beam_profile(self.state, profile)
+
+    def set_profile_and_fill_factor(self, profile: str | None, fill_factor: float | None) -> None:
+        """Set the beam profile and fill factor, both or neither
+        (see ``beam_profile.set_profile_and_fill_factor``)."""
+        beam_profile.set_profile_and_fill_factor(self.state, profile, fill_factor)
 
     def set_gaussian_fill_factor(self, fill_factor: float) -> None:
         """Set how much Gaussian beams overfill their edge (see ``beam_profile.set_fill_factor``)."""
@@ -978,6 +1022,10 @@ class OpticalModel(ModelFiles, ModelAnalyses):
             return focusing.autofocus(self.state, criterion)
         self.state.image_z = focusing.focus_z(self.state, criterion)
         return self.state.image_z
+
+    def set_image_z(self, image_z: float) -> None:
+        """Put the image plane at a z, behind the last element (``focusing.set_image_z``)."""
+        focusing.set_image_z(self.state, image_z)
 
     def set_evaluation_plane(self, z_mm: float) -> None:
         """Put the evaluation plane at z and make it separate

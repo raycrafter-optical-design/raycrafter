@@ -858,6 +858,17 @@ def set_fast_scanner(state: OpticalState, element_index: int | None) -> None:
     state.fast_scanner_id = element.element_id
 
 
+def fast_scanner_index(state: OpticalState) -> int | None:
+    """The element index of the mirror the user chose as the fast scanner, or None (automatic,
+    or the chosen mirror no longer scans): ``fast_scanner_id`` as the project file holds it,
+    since element ids are made new when a design is read."""
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedMirror) and element.scan is not None:
+            if element.element_id == state.fast_scanner_id:
+                return index
+    return None
+
+
 def slow_number(state: OpticalState) -> int | None:
     """Which scanning mirror gives a second scan axis (the slow one): the first on the path that
     is not the fast one; None with one scanner."""

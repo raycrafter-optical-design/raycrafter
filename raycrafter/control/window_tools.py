@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from raycrafter.core import windows
 from raycrafter.core.materials import WINDOW_MATERIALS, material_label, resolve_material
-from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.lenscatalog.catalog import UNCOATED
 
@@ -63,6 +63,8 @@ class WindowTools:
 
         def _place(self, new_element, front_z_mm: float, no_room_message: str) -> dict: ...
 
+        def _append(self, new_element) -> dict: ...
+
     def add_window(
         self,
         front_z_mm: float | None = None,
@@ -92,8 +94,7 @@ class WindowTools:
         )
         new_window = self.model.make_window(**settings)
         if front_z_mm is None:
-            elements = self.model.state.elements
-            front_z_mm = elements[-1].back_z + LENS_GAP_MM if elements else INITIAL_LENS_Z
+            return self._append(new_window)
         return self._place(new_window, front_z_mm, "A window does not fit anywhere")
 
     def set_window(

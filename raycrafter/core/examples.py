@@ -11,6 +11,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import numpy as np
+from optiland.optic import Optic
+from optiland.samples.objectives import CookeTriplet, ReverseTelephoto
+
 from raycrafter import palette
 from raycrafter.core import (
     all_fields,
@@ -23,6 +27,7 @@ from raycrafter.core import (
     key_planes,
     light_guide,
     oap_parts,
+    optiland_json,
     phantom_settings,
     placement,
     plossl,
@@ -44,12 +49,16 @@ from raycrafter.core.state import (
 )
 from raycrafter.lenscatalog import off_axis_parabolas, vendors
 from raycrafter.lenscatalog import scanners as scanner_catalogue
+from raycrafter.lenscatalog.catalog import LensCatalog
 
 OBJECT_Z_MM = 20.0  # where an example's object sits, leaving room in front of it
 FIRST_LENS_Z_MM = 60.0  # front of an example's first lens, leaving room to see the beams arrive
 HENE_NM = 632.8
 LASER_DIAMETER_MM = 2.5
 TELESCOPE_FIELD_ANGLE_DEG = 1.5  # of the tilted beam into either telescope
+LENS_SIZE_MARGIN = 1.05  # an Optiland sample's lens is this much wider than its light
+REVERSE_TELEPHOTO_FOCAL_LENGTH_MM = 50.0  # Optiland's is 2 mm
+SAME_SURFACE_MM = 1e-6  # vertices this close, in RayCrafter's bench and Optiland's, are one surface
 
 
 def basic_microscope(
@@ -548,6 +557,61 @@ def relay_4f_galvos_catalogue() -> OpticalState:
     return state
 
 
+def cooke_triplet() -> OpticalState:
+    """Optiland's Cooke triplet (``optiland.samples.objectives.CookeTriplet``), as in its
+    through-focus spot diagram example.
+
+    Three glass lenses (SK16, F2, SK16) of 50 mm focal length at f/5, with the stop on the
+    back of the middle one. Beams 10 mm across at 0, 14 and 20 degrees, at 550 nm, and on
+    the axis at 480 and 650 nm. Each lens is sized to the light, as in ``_optiland_sample``.
+    """
+    return _optiland_sample(CookeTriplet(), "Cooke triplet lens")
+
+
+def reverse_telephoto() -> OpticalState:
+    """Optiland's reverse telephoto lens (``optiland.samples.objectives.ReverseTelephoto``),
+    as in its image simulation example: a wide-angle lens with much distortion.
+
+    Six glass lenses at f/6.7. Optiland's lens has a focal length of 2 mm, too small to see on
+    the bench, so the whole design is scaled up to REVERSE_TELEPHOTO_FOCAL_LENGTH_MM (by about
+    25: 130 mm from the first lens to the image). Distortion and the f-number are unchanged;
+    lengths and blur are larger by that factor. Beams 7.5 mm across at 0, 21 and 30 degrees,
+    at 588 nm, and on the axis at 486 and 656 nm. Its stop, a plain plane in air between the
+    fourth and fifth lenses, blocks no light, and so is not put on the bench (as on importing
+    the design).
+    """
+    optic = ReverseTelephoto()
+    optic.updater.scale_system(REVERSE_TELEPHOTO_FOCAL_LENGTH_MM / optic.paraxial.f2())
+    return _optiland_sample(optic, "Reverse telephoto lens")
+
+
+def _optiland_sample(optic: Optic, lens_name: str) -> OpticalState:
+    """One of Optiland's sample lenses on the bench, imported as an Optiland file is
+    (``optiland_json.import_optic``).
+
+    The lenses are called ``lens_name`` and their number. Optiland gives the surfaces no size,
+    and works them out from the rays, as Zemax does for a size left automatic: each lens is
+    made LENS_SIZE_MARGIN wider than the light on its widest surface
+    (``optiland_json.ray_semi_apertures_mm``).
+    """
+    ray_reach_mm = optiland_json.ray_semi_apertures_mm(optic)
+    state = optiland_json.import_optic(optic, LensCatalog([])).state
+    first_surface_z = state.elements[0].z
+    for number, lens in enumerate(state.lenses, start=1):
+        lens.part_number = f"{lens_name} {number}"
+        thicknesses_mm = [surface.thickness_after for surface in lens.surfaces[:-1]]
+        surface_z = lens.z + np.cumsum([0.0, *thicknesses_mm])
+        reach_mm = [
+            height_mm
+            for z_mm in surface_z
+            for vertex_z_mm, height_mm in ray_reach_mm
+            if abs(first_surface_z + vertex_z_mm - z_mm) < SAME_SURFACE_MM
+        ]
+        assert len(reach_mm) == len(lens.surfaces)  # every lens surface is one of Optiland's
+        lens.semi_aperture = LENS_SIZE_MARGIN * max(reach_mm)
+    return state
+
+
 def _catalogue_lens(
     part_number: str, flipped: bool = False, vendor: str = "Thorlabs"
 ) -> PlacedLens:
@@ -594,4 +658,6 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Relay imaging a tissue phantom": phantom_relay,
     "Relay imaging an optical fibre": light_guide_relay,
     "Paraxial Kohler illumination": paraxial_kohler_illumination,
+    "Cooke triplet (Optiland)": cooke_triplet,
+    "Reverse telephoto (Optiland)": reverse_telephoto,
 }

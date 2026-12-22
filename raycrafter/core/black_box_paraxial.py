@@ -10,7 +10,7 @@ the wavefront's reference sphere (centred on the paraxial exit pupil) is in the 
 ``use_black_box_paraxial`` gives a system that holds a black box its own ``Paraxial``, which
 does what Optiland does everywhere but at a black box, where it uses the box's 2x2 matrix
 (``BlackBoxInteraction.paraxial_matrix``). Systems without a black box keep Optiland's own.
-``trace_generic`` here is a copy of Optiland 0.6.3's with one branch added; keep it in step
+``trace_generic`` here is a copy of Optiland 0.7.0's with one branch added; keep it in step
 with the pinned version. See ``optiland_fix.md``.
 
 Remove when: a release makes the paraxial trace use a surface's interaction model
@@ -64,7 +64,7 @@ class BlackBoxParaxialRayTracer(ParaxialRayTracer):
         skip: int = 0,
         path: Any = None,
     ) -> tuple[Any, Any]:
-        """Optiland 0.6.3's ``ParaxialRayTracer.trace_generic``, with a branch for black boxes."""
+        """Optiland 0.7.0's ``ParaxialRayTracer.trace_generic``, with a branch for black boxes."""
         y_ = self._process_input(y)
         u_ = self._process_input(u)
         z_ = self._process_input(z)
@@ -89,10 +89,11 @@ class BlackBoxParaxialRayTracer(ParaxialRayTracer):
                 slopes.append(be.copy(u_))
                 continue
 
-            # propagate to surface
+            # propagate to surface through the medium before it
             t = pos[k] - z_
             z_ = pos[k]
-            y_ = y_ + t * u_
+            medium = surfs[k].material_post if reverse else surfs[k].material_pre
+            y_, u_ = medium.propagation_model.paraxial_transfer(y_, u_, t)
 
             # The only change from Optiland's: a black box bends rays by its own matrix
             if is_black_box(surfs[k]):

@@ -1,17 +1,16 @@
-"""Toroidal surfaces in ZMX files: the image (#191) and cylindrical lenses (#365, #403), an
-Optiland workaround.
+"""Toroidal surfaces in ZMX files: the image (#191) and cylindrical lenses (#365, #403).
 
 Zemax's ``TOROIDAL`` surface has the radius of its y-z curve as ``CURV`` (a curvature), its
 radius of rotation (the x-z radius, a radius and not a curvature; 0 is flat) as ``PARM 1``, and
 polynomial terms of the y-z curve from ``PARM 2``.
 
-Optiland 0.6.3 writes 1 / radius as ``PARM 1``, and on reading takes the radius of rotation
-from the wrong parameter. Fixed upstream by https://github.com/optiland/optiland/pull/1181,
-not yet released: delete this workaround then (``optiland_fix.md``). So RayCrafter writes the
-lines of a toroidal image and of each cylindrical lens surface itself (``write_image_toroid``,
-``write_lens_toroids``), and takes every toroidal surface out of a file before Optiland reads
-it: the image's (``take_out_image_toroid``) and the lens surfaces' (``take_out_lens_toroids``),
-which are read as cylinders.
+RayCrafter writes the lines of a toroidal image and of each cylindrical lens surface itself
+(``write_image_toroid``, ``write_lens_toroids``): a cylinder turned by 90 degrees has its power in
+x, which a toroid holds as its radius of rotation, where Optiland's writer would write the turn.
+It takes every toroidal surface out of a file before Optiland reads it: the image's
+(``take_out_image_toroid``) and the lens surfaces' (``take_out_lens_toroids``), which are read
+as cylinders, RayCrafter's own lens surfaces. (This began as a workaround for Optiland 0.6.3,
+which wrote and read ``PARM 1`` wrongly; 0.7.0 reads and writes it right.)
 
 This module has no Qt code and does not use Optiland.
 """

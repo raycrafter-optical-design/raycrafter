@@ -99,7 +99,7 @@ from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.beam_profile import airy_note, airy_scale
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
-from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.focusing import behind_last_element_z, image_z_within_limits
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
@@ -471,9 +471,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             focus_z = self.model.autofocus(move_source=False)
         except ValueError:
             return
-        focus_is_in_view = (
-            state.last_back_z() + MIN_IMAGE_GAP_MM <= focus_z <= self.side_view.image_max_z()
-        )
+        focus_is_in_view = behind_last_element_z(state) <= focus_z <= self.side_view.image_max_z()
         if not focus_is_in_view:
             state.image_z = previous_image_z
 
@@ -756,11 +754,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def on_focal_image_dragged(self, wanted_z: float) -> None:
         """The image plane was dragged in the Focus rays plot: move it there, keeping it
         behind the last lens and inside the side view, as a drag there would."""
-        state = self.model.state
-        wanted_z = min(wanted_z, self.side_view.image_max_z())
-        if state.elements:
-            wanted_z = max(wanted_z, state.last_back_z() + MIN_IMAGE_GAP_MM)
-        state.image_z = wanted_z
+        self.model.state.image_z = image_z_within_limits(
+            self.model.state, wanted_z, self.side_view.image_max_z()
+        )
         self.request_update()
 
     def set_slow_plots_faded(self, faded: bool) -> None:

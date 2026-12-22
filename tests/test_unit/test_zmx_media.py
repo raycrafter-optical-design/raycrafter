@@ -11,7 +11,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from optiland.materials import AbbeMaterial
 
 from raycrafter.core import OpticalModel, focusing, mtf
 from raycrafter.core.examples import basic_microscope
@@ -27,12 +26,12 @@ from raycrafter.core.materials import (
 )
 from raycrafter.core.media import medium_index, set_gap_medium
 from raycrafter.core.model_glass import model_glass_index
-from raycrafter.core.optic_builder import glass
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
 from raycrafter.core.windows import make_window
+from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_export import save_zmx
-from raycrafter.core.zmx_import import load_zmx
+from raycrafter.core.zmx_import import _read_optic, load_zmx
 from raycrafter.core.zmx_import_surfaces import MediumFace
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.core.zmx_media import (
@@ -185,8 +184,9 @@ def test_a_glass_behind_a_lens_that_is_water_becomes_the_lens_medium_and_a_windo
 
 def test_rays_through_a_water_gap_agree_with_optilands_trace_of_the_file(tmp_path):
     # Optiland reads "WATER" as its own water, so compare with RayCrafter's with a model glass.
-    # Optiland's model glass formula is not Zemax's, which RayCrafter uses: the file's trace
-    # is made with RayCrafter's glass in place of Optiland's.
+    # Optiland's model glass formula is not Zemax's, which RayCrafter uses, and its database
+    # lacks Zemax's SILICA: the file's trace is made with RayCrafter's glasses in place of
+    # Optiland's (``_read_optic``).
     back = LENS_BACK_AIR.replace("DISZ 20\n", "DISZ 20\n  GLAS ___BLANK 1 0 1.4 60 0 0 0 0 0 0\n")
     back = "  COMM RayCrafter medium\n" + back  # a model glass is a medium where the file says so
     path = write_zmx(tmp_path, LENS_FRONT, back, WINDOW_FRONT, WINDOW_BACK)
@@ -195,17 +195,11 @@ def test_rays_through_a_water_gap_agree_with_optilands_trace_of_the_file(tmp_pat
     model.state = state
     assert state.elements[0].medium_after == model_glass_name(1.4, 60.0)
 
-    from optiland.fileio import load_zemax_file
-
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = load_zemax_file(path)
-    for surface in optic.surfaces.surfaces:
-        if isinstance(surface.material_post, AbbeMaterial):
-            surface.material_post = glass(model_glass_name(1.4, 60.0))
+        optic = _read_optic(read_zmx_text(path))
     optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)  # the top of the pupil
     expected_mm = float(np.asarray(optic.surfaces.y)[-1][0])
-    # The imported window is silica, from the catalogue: its index is Optiland's, as the file's.
     assert np.max(model.trace_fast().spots[0].y) == pytest.approx(expected_mm, abs=1e-9)
 
 
@@ -774,3 +768,18 @@ def test_beams_in_a_medium_keep_it_on_the_stop_surface_at_the_source_plane(tmp_p
     stop_block = lines[lines.index("SURF 1") : lines.index("SURF 2")]
 
     assert any(line.startswith("  GLAS ___BLANK") for line in stop_block)
+
+
+def test_a_source_medium_in_front_of_a_paraxial_lens_reads_back_after_the_stop_is_moved(tmp_path):
+    # The stop moved to a new surface at the beams' pivot carried the source medium's glass but
+    # not its markers, so the import took it for glass around the paraxial lens and refused it.
+    path = Path(__file__).parents[1] / "data" / "before_487" / "scanner_with_phantom.raycrafter"
+    model = OpticalModel(empty=True)
+    model.load_project(path)
+    medium = model.state.medium_at_source()
+    assert medium != "air"
+    zmx_path = tmp_path / "phantom.zmx"
+    model.save_zmx(zmx_path)
+    reopened = OpticalModel(empty=True)
+    reopened.load_zmx(zmx_path)
+    assert reopened.state.medium_at_source() == medium

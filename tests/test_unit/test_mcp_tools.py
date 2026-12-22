@@ -109,6 +109,26 @@ def test_set_field_changes_only_what_is_given(tools):
     assert field["diameter_mm"] == 10.0
 
 
+def test_a_refused_set_field_changes_nothing(tools):
+    # The diameter was once set before the angle was refused.
+    with pytest.raises(ValueError):
+        tools.set_field(0, diameter_mm=4.0, angle_deg=95.0)
+    field = tools.get_design()["fields"][0]
+    assert field["diameter_mm"] == 10.0 and field["angle_deg"] == 0.0
+
+
+def test_a_wavelength_out_of_range_is_refused(tools):
+    with pytest.raises(ValueError, match="150 to 25000 nm"):
+        tools.set_field(0, wavelength_nm=5.0)
+
+
+def test_a_refused_beam_profile_changes_nothing(tools):
+    # The profile was once made Gaussian before the fill factor was refused.
+    with pytest.raises(ValueError):
+        tools.set_beam_profile("gaussian", fill_factor=100.0)
+    assert tools.model.state.beam_profile == "uniform"
+
+
 @pytest.mark.parametrize(
     "call",
     [
@@ -212,6 +232,24 @@ def test_a_paraxial_lens_with_no_position_goes_after_the_last_lens(tools):
     first, paraxial = design["elements"]
     assert design["new_element_index"] == 1
     assert paraxial["front_z_mm"] > first["back_z_mm"]
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        lambda tools: tools.add_lens("AC254-050-A"),
+        lambda tools: tools.add_paraxial_lens(focal_length_mm=50.0),
+        lambda tools: tools.add_window(),
+        lambda tools: tools.add_aberrated_lens(focal_length_mm=50.0, w040_waves=1.0),
+    ],
+)
+def test_adding_with_no_position_is_refused_while_the_image_gap_is_locked(tools, add):
+    # All but add_lens once went behind the last element anyway, splitting the locked gap.
+    tools.lock_gap(0)
+    before = tools.get_design()
+    with pytest.raises(ValueError, match="locked"):
+        add(tools)
+    assert tools.get_design() == before
 
 
 def test_set_colour_rule(tools):

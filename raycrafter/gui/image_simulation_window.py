@@ -106,6 +106,8 @@ class ImageSimulationWindow(QDialog):
     def _build_widgets(self) -> None:
         self.picture_box = CurrentFirstComboBox()
         self.picture_box.addItem("Chessboard", CHESSBOARD_ENTRY)
+        for name in simulation.BUILT_IN_PICTURES:
+            self.picture_box.addItem(name, name)  # load_picture takes a built-in's name
         self.load_button = QPushButton("Load picture...")
         self.load_button.clicked.connect(self.choose_picture)
 
@@ -160,10 +162,9 @@ class ImageSimulationWindow(QDialog):
 
         self.source_plot, self.source_item = _picture_plot()
         self.image_plot, self.image_item = _picture_plot()
-        self.image_plot.getPlotItem().setLabel("bottom", "x (mm)")
-        self.image_plot.getPlotItem().setLabel("left", "y (mm)")
-        for axis_name in ("bottom", "left"):
-            self.source_plot.getPlotItem().hideAxis(axis_name)
+        for plot in (self.source_plot, self.image_plot):  # no axes: the titles give the sizes
+            for axis_name in ("bottom", "left"):
+                plot.getPlotItem().hideAxis(axis_name)
         plots = QHBoxLayout()
         plots.addWidget(self.source_plot)
         plots.addWidget(self.image_plot)
@@ -318,7 +319,11 @@ class ImageSimulationWindow(QDialog):
             result.half_width_mm,
             result.half_height_mm,
         )
-        self.image_plot.getPlotItem().setTitle(f"Image at {wavelengths} nm", size="10pt")
+        image_title = (
+            f"Image: {2 * result.half_width_mm:.3g} x {2 * result.half_height_mm:.3g} mm "
+            f"at {wavelengths} nm"
+        )
+        self.image_plot.getPlotItem().setTitle(image_title, size="10pt")
 
     def _show_running(self, running: bool) -> None:
         self.render_button.setText("Stop" if running else "Render")

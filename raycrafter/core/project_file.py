@@ -294,7 +294,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_gap_tissue": state.source_gap_tissue,
         "light_guide": light_guide_to_dict(state.light_guide),
         "scan_pattern": str(state.scan_pattern),
-        "fast_scanner": fast_scanner_to_file(state),
+        "fast_scanner": scanners.fast_scanner_index(state),  # ids are not saved
         "instruments": instruments_to_file(state),
     }
 
@@ -689,16 +689,6 @@ def _read_scanners(
         raise ProjectFileError(
             f"The {prefix}design has scanning mirrors, but its fields are not those they make."
         )
-
-
-def fast_scanner_to_file(state: OpticalState) -> int | None:
-    """The index of the mirror the user chose as the fast scanner, or None (automatic, or the
-    chosen mirror no longer scans). The file holds the index: element ids are not saved."""
-    for index, element in enumerate(state.elements):
-        if isinstance(element, PlacedMirror) and element.scan is not None:
-            if element.element_id == state.fast_scanner_id:
-                return index
-    return None
 
 
 def _read_fast_scanner(state: OpticalState, value: object, prefix: str) -> str | None:

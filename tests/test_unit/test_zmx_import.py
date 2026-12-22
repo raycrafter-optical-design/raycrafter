@@ -16,7 +16,8 @@ from raycrafter.core.field_launch import (
     beam_at_first_lens,
 )
 from raycrafter.core.state import ColourRule, VignettingFactors
-from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from raycrafter.core.zmx_errors import read_zmx_text
+from raycrafter.core.zmx_import import ZmxImportError, _read_optic, load_zmx
 from tests.act508 import act508_model
 
 
@@ -233,12 +234,12 @@ def test_new_design_empties_the_bench(mixed_bench):
 
 
 def test_a_value_that_is_not_a_number_is_an_import_error(tmp_path):
-    """A bad number in a line only RayCrafter reads (SQAP) once escaped as ValueError and
-    closed the GUI (found in review)."""
+    """A bad number in a line RayCrafter reads (SQAP) once escaped as ValueError and closed the
+    GUI (found in review). From Optiland 0.7.0 its reader reads SQAP too, and fails first."""
     zmx_path = Path(write_scanner_zmx(tmp_path))
     text = zmx_path.read_text(encoding="utf-8").replace("  DISZ 5\n", "  DISZ 5\n  SQAP 5 x\n", 1)
     zmx_path.write_text(text, encoding="utf-8")
-    with pytest.raises(ZmxImportError, match="not a number"):
+    with pytest.raises(ZmxImportError, match="not a number|could not convert"):
         load_zmx(str(zmx_path), OpticalModel().catalog)
 
 
@@ -716,11 +717,13 @@ def test_a_patent_lens_with_aiming_off_is_launched_at_the_paraxial_pupil_as_opti
     tmp_path,
 ):
     # US08964096-2 (UTF-16, as saved): F/1.5, a stop in air, RAIM off, fields 0, 16 and 23 degrees.
-    # Reference: Optiland reading the file itself with its default, paraxial aiming (no rays are
-    # aimed at the stop), on a hexapolar pattern of 8 rings over the whole pupil. RayCrafter's
-    # chief rays must land where Optiland's do. Its spots are not compared: its lens rims, sized
-    # in the file by Zemax's own vignetting factors (VCY, VDY, ...), block rays that Optiland, which
-    # does not read the rims, lets through (RayCrafter passes 1.00, 0.70 and 0.41 of the rays).
+    # Reference: Optiland reading the file with its default, paraxial aiming (no rays are aimed
+    # at the stop), on a hexapolar pattern of 8 rings over the whole pupil, with RayCrafter's
+    # glasses (``_read_optic``: Optiland 0.7.0 makes LASFN8 a model glass of n_d 1.5, as its
+    # database lacks it) and without the lens rims. RayCrafter's chief rays must land where
+    # Optiland's do. Its spots are not compared: its lens rims, sized in the file by Zemax's own
+    # vignetting factors (VCY, VDY, ...), block rays (RayCrafter passes 1.00, 0.70 and 0.41 of the
+    # rays).
     from raycrafter.core.field_launch import (
         pupil_points,
         transmitted,
@@ -741,12 +744,15 @@ def test_a_patent_lens_with_aiming_off_is_launched_at_the_paraxial_pupil_as_opti
     pupil_x, pupil_y = pupil_points("hexapolar", 8)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = load_zemax_file(str(path))
+        optic = _read_optic(read_zmx_text(path))
+    for surface in optic.surfaces.surfaces:
+        surface.aperture = None
     wavelength_um = float(optic.wavelengths.primary_wavelength.value)
     ray_count = len(pupil_x)
-    # Measured on this file (Optiland, trace_generic): chief ray y, and RMS radius about the
-    # centroid of the whole pupil's spot.
-    expected = [(0.0, 6.00), (14.5329, 6.86), (21.2776, 10.01)]
+    # Measured on this file (Optiland 0.7.0, trace_generic): chief ray y, and RMS radius about
+    # the centroid of the spot of the whole pupil, compressed by the file's vignetting factors
+    # (Optiland 0.6.3 compressed it twice, evaluation#92, and gave 6.00, 6.86 and 10.01 um).
+    expected = [(0.0, 5.95), (14.5329, 36.93), (21.2776, 107.92)]
     ours = build_optic(state)
     assert [field.angle_deg for field in state.fields[:3]] == [0.0, 16.0, 23.0]
     assert state.fields[0].diameter_mm == pytest.approx(34.2380, abs=1e-3)  # Optiland's EPD

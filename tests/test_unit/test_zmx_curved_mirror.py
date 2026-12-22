@@ -91,14 +91,17 @@ def number_on(block: list[str], key: str) -> float:
 
 
 def read_in_optiland(path: Path):
-    """The file as Optiland's own reader makes it, with Optiland 0.6.3's floating stop put right
-    (it reads the stop's semi-diameter as its diameter; ``zmx_import._read_optic`` does the
-    same, see optiland_fix.md)."""
+    """The file as Optiland's own reader makes it, its rays aimed paraxially.
+
+    The file asks for real ray aiming (the fields fill the stop on the mirror), which Optiland
+    reads from 0.7.0: its chief rays then meet the stop on the curved face, not in its vertex
+    plane, and land up to 0.11 um (the f/5 mirrors at 0.5 deg) and 2.2 um (the Cassegrain)
+    from RayCrafter's. These tests compare the geometry of the file with the bench's.
+    """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         optic = load_zemax_file(str(path))
-    if optic.aperture.ap_type == "float_by_stop_size":
-        optic.set_aperture("float_by_stop_size", 2.0 * float(optic.aperture.value))
+    optic.ray_tracer.set_aiming("paraxial")
     return optic
 
 
