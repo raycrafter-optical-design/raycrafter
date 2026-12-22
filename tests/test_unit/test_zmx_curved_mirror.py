@@ -17,6 +17,7 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, fold_mirrors, fold_path
+from raycrafter.core.media import set_gap_medium
 from raycrafter.core.optic_builder import build_optic_for_beam
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
 from raycrafter.core.zmx_export import save_zmx
@@ -208,10 +209,72 @@ def test_a_curved_mirror_between_a_lens_and_a_fold_is_written(tmp_path):
     assert largest_difference_mm(state, tmp_path, [0.0, 0.5]) < 1e-9
 
 
-def test_a_curved_mirror_in_a_medium_is_refused(tmp_path):
+def in_water(state: OpticalState) -> OpticalState:
+    """The bench in water from the source on; its mirrors keep it up to the image."""
+    set_gap_medium(state, -1, "WATER")
+    return state
+
+
+def lens_behind_a_mirror_in_water() -> OpticalState:
+    """A lens, a curved mirror and a lens, with water between the lenses."""
+    model = OpticalModel(empty=True)
+    first, second = model.make_lens("AC254-100-A"), model.make_lens("AC254-150-A")
+    first.z, second.z = MIRROR_Z, MIRROR_Z + 120.0
+    state = telescope(0.0)
+    state.elements[0].z = MIRROR_Z + 50.0
+    state.elements[0].is_stop = state.fields_fill_stop = False
+    state.elements = [first, state.elements[0], second]
+    state.fields = [BeamField(diameter_mm=10.0, wavelength_nm=550.0)]
+    state.image_z = MIRROR_Z + 200.0
+    set_gap_medium(state, 0, "WATER")
+    return state
+
+
+@pytest.mark.parametrize(
+    "make_state",
+    [lambda: telescope(-1.0), lambda: telescope(-1.0, fold_after_mm=800.0), cassegrain],
+    ids=["one mirror", "Newtonian", "Cassegrain"],
+)
+def test_optiland_traces_a_curved_mirror_in_water_as_raycrafter_does(tmp_path, make_state):
+    """#201: the glass in front of the mirrors is water, and they send the light back into it."""
+    assert largest_difference_mm(in_water(make_state()), tmp_path, [0.0, 0.5]) < 1e-9
+
+
+@pytest.mark.parametrize(
+    "make_state",
+    [
+        lambda: in_water(telescope(-1.0)),
+        lambda: in_water(telescope(-1.0, fold_after_mm=800.0)),
+        lambda: in_water(cassegrain()),
+        lens_behind_a_mirror_in_water,
+    ],
+    ids=["one mirror", "Newtonian", "Cassegrain", "between two lenses"],
+)
+def test_a_curved_mirror_in_water_comes_back(tmp_path, make_state):
+    state = make_state()
+    loaded = round_trip(state, tmp_path)
+
+    assert [type(element) for element in loaded.elements] == [type(e) for e in state.elements]
+    assert loaded.source_medium == state.source_medium
+    assert [e.medium_after for e in loaded.elements] == [e.medium_after for e in state.elements]
+    for before, after in zip(state.elements, loaded.elements):
+        assert after.label == before.label
+        assert after.z - loaded.elements[0].z == pytest.approx(before.z - state.elements[0].z)
+        if isinstance(before, PlacedMirror):
+            assert (after.radius_mm, after.conic) == (before.radius_mm, before.conic)
+
+    ours, theirs = unfolded_optic(state), unfolded_optic(loaded)
+    for pupil_x, pupil_y in [(0.0, 0.0), (0.0, 1.0), (-0.6, 0.5)]:
+        for optic in (ours, theirs):
+            optic.trace_generic(0.0, 0.0, pupil_x, pupil_y, 0.55)
+        assert theirs.surfaces.y[-1][0] == pytest.approx(ours.surfaces.y[-1][0], abs=1e-6)
+        assert theirs.surfaces.x[-1][0] == pytest.approx(ours.surfaces.x[-1][0], abs=1e-6)
+
+
+def test_a_curved_mirror_between_two_media_is_refused(tmp_path):
     state = telescope(-1.0)
-    state.elements[0].medium_after = "water"
-    with pytest.raises(ValueError, match='Mirror 1 "Primary" stands in water'):
+    state.elements[0].medium_after = "WATER"
+    with pytest.raises(ValueError, match='Mirror 1 "Primary" stands between two media'):
         save_zmx(state, str(tmp_path / "mirror.zmx"))
     assert not (tmp_path / "mirror.zmx").exists()
 

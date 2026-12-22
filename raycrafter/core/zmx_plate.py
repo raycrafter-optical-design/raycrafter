@@ -9,6 +9,12 @@ centre, and keeps the elements behind it centred on the axis, as the hardware do
 instead carries its axis through the plate's back face, sideways (``tilt_imported_plates``
 says how far in its note). The plate shifts and aberrates the light as in Zemax.
 
+Either side of the plate may be a medium instead of air (#525): the glass of the surface in front
+(a coordinate break has none of its own: it stays in that surface's) and of the back face. Whether
+such a glass is a medium or a lens cemented to the plate is settled when the surfaces are grouped
+into lenses (``zmx_import_media.medium_if_one``): a plate that comes out as part of a lens is
+refused, as only a plate on its own can be tilted.
+
 The ``SCBD`` line (as Zemax writes it, checked against its prescription listing of the
 TWINKLE excitation file): ``SCBD w 0 0 dx dy tx ty tz`` with ``w`` 1 for "before surface" and
 2 for "after surface", then the decentre (mm) and tilts (degrees) of "Decenter, Tilt" order.
@@ -126,11 +132,11 @@ def read_tilted_plate(
 ) -> ZmxTiltedPlate | None:
     """The plate whose front face is ``surfaces[index]``, if the file's SCBD lines make one.
 
-    The exact pattern is required: a flat standard front face in glass, in air, with
-    "before surface" SCBD that tilts it about x or about y (decentring it only in that tilt's
-    plane); a flat standard back face with air behind it, whose "after surface" SCBD tilts it
-    back by exactly that tilt, with no decentre; no other SCBD on either. Anything else gives
-    None (and the caller refuses the tilt as before).
+    The exact pattern is required: a flat standard front face in glass, with "before surface"
+    SCBD that tilts it about x or about y (decentring it only in that tilt's plane); a flat
+    standard back face, whose "after surface" SCBD tilts it back by exactly that tilt, with no
+    decentre; no other SCBD on either. Anything else gives None (and the caller refuses the
+    tilt as before).
     """
     if index == 0 or index + 1 >= len(surfaces):
         return None
@@ -151,16 +157,14 @@ def read_tilted_plate(
     leftovers = (back_decentre_x, back_decentre_y, back_x + tilt_x, back_y + tilt_y, back_z)
     if max(abs(value) for value in leftovers) > ZERO_TOLERANCE:
         return None
-    flat_in_air = (
+    flat_glass = (
         _is_flat_standard(front)
         and _is_flat_standard(back)
         and front.glass is not None
-        and back.glass is None
         and not back.is_mirror
-        and surfaces[index - 1].glass is None
         and abs(front.thickness_mm) > ZERO_TOLERANCE
     )
-    if not flat_in_air:
+    if not flat_glass:
         return None
     return ZmxTiltedPlate(
         front_number=front.number,
@@ -179,15 +183,14 @@ def read_break_plate(
     index: int,
     mirrors_passed: int,
     parm: Callable[[_Surface, int], float],
-    glass_in_front: str | None,
 ) -> ZmxTiltedPlate | None:
     """The plate tilted by the coordinate break ``surfaces[index]`` and one tilting back.
 
     The exact pattern is required: a break that tilts about x or about y (decentring only in
     that tilt's plane, decentre before tilt) with no thickness; a flat standard front face in
-    glass, with air in front; a flat standard back face with air behind it and no thickness; a
-    break that tilts back by exactly that tilt, with no decentre. None of them has its own
-    SCBD. Anything else gives None (and the caller reads the break as a fold, or refuses it).
+    glass; a flat standard back face with no thickness; a break that tilts back by exactly
+    that tilt, with no decentre. None of them has its own SCBD. Anything else gives None (and
+    the caller reads the break as a fold, or refuses it).
     The axis behind is then where an SCBD plate puts it, so the two are the same plate.
 
     Parameters
@@ -200,9 +203,6 @@ def read_break_plate(
         How many fold mirrors the light passed before the plate.
     parm : callable
         Reads a break's PARM line (``zmx_unfold._parm``).
-    glass_in_front : str or None
-        The glass the light is in before the first break (None for air), from the last surface
-        kept: the surface before the break may be another break, which has no glass line.
     """
     if index == 0 or index + 3 >= len(surfaces):
         return None
@@ -243,20 +243,18 @@ def read_break_plate(
         if not recentres:
             return None
         along_axis_mm = abs(along_z_mm)
-    flat_in_air = (
+    flat_glass = (
         _is_flat_standard(front)
         and _is_flat_standard(back)
         and front.glass is not None
-        and back.glass is None
         and not back.is_mirror
-        and glass_in_front is None
         and abs(front.thickness_mm) > ZERO_TOLERANCE
         and abs(first.thickness_mm) <= ZERO_TOLERANCE
         and abs(back.thickness_mm) <= ZERO_TOLERANCE
         and not has_tilt(front)
         and not has_tilt(back)
     )
-    if not flat_in_air:
+    if not flat_glass:
         return None
     return ZmxTiltedPlate(
         front_number=front.number,
@@ -285,7 +283,8 @@ def take_off_tilt_lines(surfaces: list[_Surface], index: int) -> None:
 
 
 def plate_shift_mm(thickness_mm: float, tilt_deg: float, index: float) -> float:
-    """How far a tilted plate shifts a ray sideways (mm): t sin(i) (1 - cos(i) / sqrt(n^2 - sin^2(i)))."""
+    """How far a tilted plate shifts a ray sideways (mm): t sin(i) (1 - cos(i) / sqrt(n^2 - sin^2(i))),
+    with ``index`` n that of its glass over that of the medium it is in."""
     sine = math.sin(math.radians(abs(tilt_deg)))
     cosine = math.cos(math.radians(abs(tilt_deg)))
     return thickness_mm * sine * (1.0 - cosine / math.sqrt(index**2 - sine**2))
@@ -338,7 +337,7 @@ def tilt_imported_plates(
     state: OpticalState,
     plates: list[ZmxTiltedPlate],
     plate_z_mm: list[float],
-    plate_indices: list[float],
+    plate_indices: list[tuple[float, float, float]],
     notes: list[str],
 ) -> str | None:
     """Tilt each plate on the imported bench as the file does (#425), or say why one cannot be.
@@ -358,8 +357,9 @@ def tilt_imported_plates(
         The plates found.
     plate_z_mm : list of float
         z (mm) on the bench of each plate's front face.
-    plate_indices : list of float
-        The index of each plate's glass at the primary wavelength.
+    plate_indices : list of tuple of float
+        At the primary wavelength, the index of what is in front of each plate, of its glass and
+        of what is behind it.
     notes : list of str
         A note is appended for each plate.
     """
@@ -368,15 +368,19 @@ def tilt_imported_plates(
 
     # The last first, so that moving the elements behind one leaves those in front in place.
     for position in sorted(range(len(plates)), key=lambda each: plate_z_mm[each], reverse=True):
-        plate, index = plates[position], plate_indices[position]
+        plate = plates[position]
         found = [
             number
             for number, element in enumerate(state.elements)
             if isinstance(element, PlacedLens)
             and abs(element.z - plate_z_mm[position]) <= ZERO_TOLERANCE_MM
+            and element.surface_count == 2  # not a stack of plates cemented to it
         ]
         if len(found) != 1:
-            return f"{plate.name}: a tilted plate that could not be found on the bench"
+            return (
+                f"{plate.name}: a tilted plate with a glass beside it that RayCrafter does not "
+                "read as a medium, so it is part of a lens; only a plate on its own can be tilted."
+            )
         number = found[0]
         element = state.elements[number]
         assert isinstance(element, PlacedLens)
@@ -405,20 +409,28 @@ def tilt_imported_plates(
         state.image_z -= nearer_mm
         if state.evaluation_z is not None and state.evaluation_z > element.back_z:
             state.evaluation_z -= nearer_mm
-        notes.append(_plate_note(plate, index))
+        notes.append(_plate_note(plate, *plate_indices[position]))
     return None
 
 
-def _plate_note(plate: ZmxTiltedPlate, index: float) -> str:
+def _plate_note(
+    plate: ZmxTiltedPlate, index_in_front: float, index_of_glass: float, index_behind: float
+) -> str:
     """What the user is told about a plate that was imported tilted."""
-    shift = plate_shift_mm(plate.thickness_mm, plate.tilt_deg, index)
+    index = index_of_glass / index_in_front
+    one_medium = abs(index_behind - index_in_front) <= ZERO_TOLERANCE
+    if one_medium:
+        shift_mm = plate_shift_mm(plate.thickness_mm, plate.tilt_deg, index)
+        effect = f"shifting each beam sideways by {shift_mm:.3f} mm"
+    else:
+        effect = "turning each beam, as the media on its two sides differ"
     text = (
         f"{plate.name}: a flat plate {plate.thickness_mm:g} mm thick, tilted "
         f"{abs(plate.tilt_deg):g} degrees about {plate.axis} by {plate.tilted_by} and back, "
-        f"is tilted on the bench too. It turns about its centre, shifting each beam sideways by "
-        f"{shift:.3f} mm, and the elements behind it stay centred on the axis, as in hardware"
+        f"is tilted on the bench too. It turns about its centre, {effect}, and the elements "
+        "behind it stay centred on the axis, as in hardware"
     )
-    left_over = shift_left_over_mm(plate, index)
+    left_over = shift_left_over_mm(plate, index) if one_medium else None
     if left_over is not None and left_over > ZERO_TOLERANCE_MM:
         text += (
             f"; the file carries its axis through the plate's back face, so there its beams "

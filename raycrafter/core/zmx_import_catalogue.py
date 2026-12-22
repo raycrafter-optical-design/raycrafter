@@ -51,7 +51,7 @@ THICKNESS_TOLERANCE_MM = 1e-3
 SEMI_APERTURE_TOLERANCE_MM = 0.01
 # An off-axis parabola's (the catalogue's focal lengths are rounded to 1e-4 mm)
 PARENT_FOCAL_LENGTH_TOLERANCE_MM = 1e-3
-OFF_AXIS_TOLERANCE_DEG = 0.01
+OFF_AXIS_TOLERANCE_DEG = 0.05  # Edmund 36599's file has 89.97 degrees for its 90 (#533)
 
 
 # ------------------------------------------------------------------------------- glasses
