@@ -461,15 +461,22 @@ def test_the_typed_gap_can_be_seen(application):
 def test_focus_guides_are_drawn_on_the_slow_path_cleared_in_drags_and_switched_off(
     application, monkeypatch
 ):
-    """The faint rays from each lens's focus (#495): never worked out on the fast path, gone
-    while something is dragged, back on release; View > Focus guides hides them, remembered."""
-    window = MainWindow(act508_model())
+    """The faint rays from an off-axis parabola's focus (#495), and none for a lens: never
+    worked out on the fast path, gone while something is dragged, back on release; View >
+    Focus guides hides them, remembered."""
+    model = act508_model()
+    lens_z = model.state.elements[0].z
+    model.insert_element(model.make_mirror(lens_z + 400.0, "MPD249-P01"))  # RFL 101.6 mm
+    window = MainWindow(model)
     lines = window.side_view.focus_guides
     window.recompute_and_redraw()
     window.update_slow_plots()
     assert lines.is_drawn
-    front_z = window.model.state.elements[0].z - 200.0  # about f in front of the lens
-    assert min(lines.curve.xData[~np.isnan(lines.curve.xData)]) == pytest.approx(front_z, abs=10)
+    drawn_z = lines.curve.xData[~np.isnan(lines.curve.xData)]
+    # Parallel in for a third of the RFL to its face (drawn at 45 degrees, so its near rim is
+    # half its 50.8 mm across in front of it), and on to its focus one RFL behind.
+    assert min(drawn_z) == pytest.approx(lens_z + 400.0 - 25.4 - 101.6 / 3.0, abs=1)
+    assert max(drawn_z) == pytest.approx(lens_z + 400.0 + 101.6, abs=1)
 
     calls = []
     original = main_window.focus_guides

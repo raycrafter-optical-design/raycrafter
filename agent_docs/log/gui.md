@@ -531,8 +531,10 @@ W: the stacked layout (a fixed-height list over the form) scrolled the lens form
 pixels and left the mirror's and objective's drawers mostly empty.
 
 ### 261222 Focus guides on the side view (#495)
-D: (Rob, 261221-22) View > Focus guides, on by default: dotted `palette.KEY_PLANE` rays from each powered
-element's true focus to its rim, parallel for |f|/3 on the other side, on the straight and folded views;
+D: (Rob, 261221-22) View > Focus guides, on by default: dotted `palette.KEY_PLANE` rays from each
+off-axis parabola's parent focus to its rim, parallel for RFL/3 on the other side, on the straight and
+folded views. OAPs only (Rob 261222): a lens's or on-axis mirror's two foci are equally real, so the
+lines meant little there; the first version drew them for every powered element;
 slow path only (cleared while dragging). A view aid: not in the SVG or the report (Rob). 2 px dots at
 0.9: 1 px at 0.55 was far too faint (Rob).
 

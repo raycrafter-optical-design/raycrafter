@@ -767,7 +767,7 @@ class MainWindow(QMainWindow):
         self.focus_guides_action = view_menu.addAction("Focus guides")
         self.focus_guides_action.setCheckable(True)
         self.focus_guides_action.setChecked(guides_shown_setting())
-        self.focus_guides_action.setToolTip("Faint rays from each element's true focus")
+        self.focus_guides_action.setToolTip("Faint rays from each OAP's true focus")
         self.focus_guides_action.toggled.connect(self.show_focus_guides)
         view_menu.addSeparator()
         teaching_menu = view_menu.addMenu("Teaching overlays")

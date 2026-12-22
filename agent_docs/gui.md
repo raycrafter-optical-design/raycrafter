@@ -400,8 +400,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `focus_guide_lines` (#495): `FocusGuideLines` (`SV.focus_guides`, `FoldedSideView.focus_guides`), the
   focus guides of `c.focus_guides`: one dotted 2 px `palette.KEY_PLANE` curve (`FOCUS_GUIDE_ALPHA` 0.9; 1 px dots at 0.55 were far too faint, Rob 261222), under the
   rays. View > Focus guides (`MW.focus_guides_action`, on by default, kept in `window_settings`, `SHOWN_KEY`).
-  Slow path only (`MW.update_focus_guides`, ~0.1-0.2 ms with the focal points cached; a lens not seen before
-  ~2 ms); the fast path clears them while `MW.is_dragging` (`MW.clear_focus_guides`), so a drag never computes
+  Slow path only (`MW.update_focus_guides`, well under 1 ms); the fast path clears them while `MW.is_dragging` (`MW.clear_focus_guides`), so a drag never computes
   them. Drawn from `SV.drawn_state` (the x-z section in the view from above).
 - `lesson_actions`: Teaching > Optics tutorials (`LessonActions`: server, signals for the page's
   requests, "Switch to lesson", `show_plots`, which may switch the mode; the lesson's end puts the
