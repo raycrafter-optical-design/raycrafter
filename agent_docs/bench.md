@@ -33,7 +33,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   name "Flat mirror"; round, centred, no scan, `turn_deg` ignored; `_check_normal_incidence`; made flat
   at 0 it defaults round and centred; the light goes straight back, as after a curved mirror),
   `offset_mm` (#369: a flat face's centre moved back along the tilt, a Newtonian's diagonal; 0 for a
-  curved or scanning mirror; less than half the face's length; clipped in `optic_builder._face_outline`,
+  curved or scanning mirror; less than half the face's length; clipped in `optic_apertures.face_outline`,
   drawn by `rim_points`; ZMX export refuses it),
   `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing),
   `turned_face` and `swing_rims` (a scanner's
@@ -60,7 +60,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   light goes on to, so a vendor outline (counter-clockwise from the front) takes v or u negated.
   Documented in `c.mirror_outline`: `check_polygon` (convex, area > 0, either winding;
   `fold_mirrors._check_outline`; a polygon is flat, never offset, a changed shape forgets the corners),
-  `ConvexOutline.contains` (numpy, the clip test: `optic_builder._InclusivePolygon`, at rest and, via
+  `ConvexOutline.contains` (numpy, the clip test: `optic_apertures._InclusivePolygon`, at rest and, via
   `scanner_optiland`'s outline, on the turned face), `rim_uv_mm` (`rim_points` draws exactly the
   corners). `half_width_mm` / `half_length_mm` of a polygon = its reach from the axis point.
   A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
@@ -100,7 +100,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
   1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state`; 0 allowed) running outwards from the body's
   centre. `make_obstruction`, `set_obstruction` (tried on a copy), `obstruction_settings`; geometry
-  `blocked` (what the OL surface clips, `c.optic_builder.ObstructionAperture`), `body_outline_mm`,
+  `blocked` (what the OL surface clips, `c.optic_apertures.ObstructionAperture`), `body_outline_mm`,
   `vane_outlines_mm` (drawing), `description`; `image_simulation_reason` (only a centred round body
   with no vanes keeps the rotational symmetry image simulation needs).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:

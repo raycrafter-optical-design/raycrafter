@@ -66,11 +66,8 @@ from raycrafter.core.image_surface import (
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
-from raycrafter.core.optic_builder import (
-    build_optic,
-    is_afocal,
-    obstructions_seen_through,
-)
+from raycrafter.core.optic_apertures import obstructions_seen_through
+from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
     join_rays,

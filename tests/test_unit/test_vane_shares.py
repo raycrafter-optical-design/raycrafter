@@ -298,7 +298,8 @@ def test_the_vanes_stop_rays_again_after_the_weighed_trace():
 def test_obstructions_seen_through_are_not_recorded():
     """Within ``obstructions_seen_through`` an obstruction is not there: no crossing is kept,
     so nothing would be weighed."""
-    from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
+    from raycrafter.core.optic_apertures import obstructions_seen_through
+    from raycrafter.core.optic_builder import build_optic
     from raycrafter.core.ray_launch import (
         launch_rays,
         trace_rays,

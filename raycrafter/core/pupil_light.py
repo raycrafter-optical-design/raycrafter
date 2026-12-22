@@ -13,7 +13,7 @@ import numpy as np
 
 from raycrafter.core import obstructions
 from raycrafter.core.grid_trace import Crossing, GridTrace, grid_pupil
-from raycrafter.core.optic_builder import RIM_TOLERANCE_MM
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM
 from raycrafter.core.pupil_grid_map import (
     ALONG_NODES,
     SPOKES,

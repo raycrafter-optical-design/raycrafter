@@ -53,7 +53,7 @@ def collection_tile(result: CollectionResult) -> tuple[str, str] | None:
 
 
 def collection_card(result: CollectionResult) -> dict | None:
-    """The card, as keyword arguments of ``html_report.card_html``; None if it means nothing
+    """The card, as keyword arguments of ``report_cards.card_html``; None if it means nothing
     (beams for fields)."""
     if result.unavailable_reason:
         return None

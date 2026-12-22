@@ -32,7 +32,7 @@ from raycrafter.core.field_launch import (
     transmitted,
     vignetted_pupil,
 )
-from raycrafter.core.optic_builder import obstructions_seen_through
+from raycrafter.core.optic_apertures import obstructions_seen_through
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState, PlacedMirror
 from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop
 

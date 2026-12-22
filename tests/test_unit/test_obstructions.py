@@ -16,7 +16,8 @@ import pytest
 from raycrafter.core import OpticalModel, obstructions, zmx_export
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.materials import WATER
-from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture, build_optic
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM, ObstructionAperture
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.state import (
     OpticalState,

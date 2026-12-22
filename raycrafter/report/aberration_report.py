@@ -13,18 +13,18 @@ import numpy as np
 
 from raycrafter.core.aberrated_lens import TERM_TITLES as WAVE_TERM_TITLES
 from raycrafter.core.encircled_energy import compute_encircled_energy
-from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.plot_geometry import field_name, unaimable_sweep_text
 from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, compute_seidel
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
 from raycrafter.report import aberration_figures, chart_specs, figures
+from raycrafter.report.report_cards import with_orientation
 
 
 def wavefront_detail_cards(state: OpticalState) -> list[dict]:
     """The wavefront map and OPD fan, then the encircled energy and the angle of incidence,
-    two to a row, as keyword arguments of ``html_report.card_html``. A card that means nothing
+    two to a row, as keyword arguments of ``report_cards.card_html``. A card that means nothing
     for the design (a collimated output has no image) is left out, with no word of it (Rob)."""
     cards = [
         _wavefront_map_card(state),
@@ -108,13 +108,6 @@ def _lens_notes_html(result: SeidelResult) -> str:
     return f'<ul class="notes seidel-lens-notes">{lines}</ul>' if lines else ""
 
 
-def _with_orientation(state: OpticalState, subtitle_html: str) -> str:
-    """A subtitle with the sentence about a mirrored image, if the folds make it so (as
-    ``html_report.with_orientation``, which cannot be imported here: it imports this module)."""
-    note = image_orientation_text(state)
-    return f"{subtitle_html} &middot; {html.escape(note)}" if note else subtitle_html
-
-
 def _wavefront_map_card(state: OpticalState) -> dict | None:
     result = compute_wavefront_map(state)
     title = "Wavefront map"
@@ -130,7 +123,7 @@ def _wavefront_map_card(state: OpticalState) -> dict | None:
     return dict(
         key="wavefront_map",
         title=title,
-        subtitle_html=_with_orientation(state, subtitle),
+        subtitle_html=with_orientation(state, subtitle),
         body=body,
         width_class="span-3",
     )
