@@ -58,6 +58,10 @@ def main() -> None:
         from raycrafter import claude_connect
 
         sys.exit(claude_connect.main())
+    if sys.argv[1:2] == ["connect-codex"]:  # the same for OpenAI's Codex (#512)
+        from raycrafter import codex_connect
+
+        sys.exit(codex_connect.main())
     log_without_console()
     import raycrafter
     from raycrafter.gui.splash import StartupProgress

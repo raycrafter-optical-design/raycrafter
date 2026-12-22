@@ -174,6 +174,16 @@ If you use uv and installed nothing, run RayCrafter through `uvx` instead (find 
 }
 ```
 
+For OpenAI's Codex, run this once instead (with `uvx` or `python -m` as above). The Codex CLI,
+its IDE extension and the ChatGPT desktop app share one file, `~/.codex/config.toml` (or
+`$CODEX_HOME/config.toml`); the command adds RayCrafter to it, or corrects an out-of-date entry,
+and leaves the rest of the file, comments included, alone. Then start Codex again. Help >
+Connect to Codex gives the lines made for your install, including those to paste by hand:
+
+```
+raycrafter connect-codex
+```
+
 Other MCP clients (for example Claude Code: `claude mcp add raycrafter -- raycrafter-mcp`) take
 the same command.
 

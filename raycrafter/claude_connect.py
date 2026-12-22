@@ -11,6 +11,8 @@ Claude Code's config is only read: its user adds the server with one ``claude mc
 desktop's file is nested JSON that is easy to break by hand, so ``connect_claude_desktop`` edits it
 for the user (``raycrafter connect-claude-desktop``, #340): it adds the ``raycrafter`` entry, or
 corrects a stale one, and touches nothing else.
+
+The same for OpenAI's Codex is in ``codex_connect``, which shares the helpers here.
 """
 
 from __future__ import annotations
@@ -113,12 +115,15 @@ def desktop_snippet(launch: ServerLaunch) -> str:
 
 def code_command(launch: ServerLaunch, platform: str | None = None) -> str:
     """The line to type in a terminal to add RayCrafter to Claude Code, quoted for that shell."""
+    return f"claude mcp add {SERVER_NAME} -- {shell_line(launch, platform)}"
+
+
+def shell_line(launch: ServerLaunch, platform: str | None = None) -> str:
+    """The command and arguments of ``launch`` as typed in a terminal, quoted for that shell."""
     windows = (sys.platform if platform is None else platform) == "win32"
     if windows:
-        parts = [subprocess.list2cmdline([part]) for part in launch.as_list()]
-    else:
-        parts = [shlex.quote(part) for part in launch.as_list()]
-    return f"claude mcp add {SERVER_NAME} -- {' '.join(parts)}"
+        return " ".join(subprocess.list2cmdline([part]) for part in launch.as_list())
+    return " ".join(shlex.quote(part) for part in launch.as_list())
 
 
 def _read_json(path: Path) -> dict | None:
@@ -129,7 +134,7 @@ def _read_json(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _entry_status(servers: object) -> Status | None:
+def entry_status(servers: object) -> Status | None:
     """The status of the ``raycrafter`` entry in an ``mcpServers`` table; None if it has none."""
     if not isinstance(servers, dict):
         return None
@@ -147,7 +152,7 @@ def _entry_status(servers: object) -> Status | None:
 def claude_desktop_status(path: Path | None = None) -> Status:
     """Does Claude desktop's config hold a ``raycrafter`` entry that points at something real?"""
     config = _read_json(path or claude_desktop_config_path())
-    status = _entry_status(config.get("mcpServers")) if config else None
+    status = entry_status(config.get("mcpServers")) if config else None
     return status or Status(State.NOT_CONNECTED)
 
 
@@ -156,11 +161,11 @@ def claude_code_status(path: Path | None = None) -> Status:
     config = _read_json(path or claude_code_config_path())
     if not config:
         return Status(State.NOT_CONNECTED)
-    found = [_entry_status(config.get("mcpServers"))]
+    found = [entry_status(config.get("mcpServers"))]
     projects = config.get("projects")
     if isinstance(projects, dict):
         found += [
-            _entry_status(project.get("mcpServers"))
+            entry_status(project.get("mcpServers"))
             for project in projects.values()
             if isinstance(project, dict)
         ]
@@ -189,19 +194,20 @@ class ConnectResult:
     message: str
 
 
-def connect_command(kind: InstallKind | None = None) -> str:
-    """The line to type in a terminal to run ``connect_claude_desktop`` for this install."""
+def connect_command(kind: InstallKind | None = None, subcommand: str = CONNECT_COMMAND) -> str:
+    """The line to type in a terminal to run ``raycrafter <subcommand>`` for this install."""
     kind = detect_install() if kind is None else kind
     if kind is InstallKind.UV_TOOL:
-        return f"raycrafter {CONNECT_COMMAND}"
+        return f"raycrafter {subcommand}"
     if kind is InstallKind.UVX:
-        return f"uvx raycrafter {CONNECT_COMMAND}"
+        return f"uvx raycrafter {subcommand}"
     python = sys.executable
     quoted = subprocess.list2cmdline([python]) if os.name == "nt" else shlex.quote(python)
-    return f"{quoted} -m raycrafter {CONNECT_COMMAND}"
+    return f"{quoted} -m raycrafter {subcommand}"
 
 
-def _wanted_entry(launch: ServerLaunch) -> dict:
+def wanted_entry(launch: ServerLaunch) -> dict:
+    """The ``command`` and ``args`` a client's ``raycrafter`` entry should hold."""
     entry: dict = {"command": launch.command}
     if launch.args:
         entry["args"] = list(launch.args)
@@ -259,7 +265,7 @@ def connect_claude_desktop(
             Outcome.REFUSED, f'"mcpServers" in {path} is not an object; left alone.'
         )
 
-    wanted = _wanted_entry(launch)
+    wanted = wanted_entry(launch)
     entry = servers.get(SERVER_NAME)
     if isinstance(entry, dict):
         if {key: entry.get(key) for key in ("command", "args")} == {
@@ -301,7 +307,7 @@ def main() -> int:
 
 # ----------------------------------------------------------------------------- the page
 
-_STYLE = """
+PAGE_STYLE = """
 body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
 h1{margin-bottom:.2rem} .tabs{display:flex;gap:.6rem;margin:1.2rem 0}
 .tabs button{font:inherit;padding:.6rem 1rem;border:2px solid #2b6cb0;background:#fff;color:#2b6cb0;
@@ -313,7 +319,7 @@ word-break:break-all;margin:.4rem 0} .copy{font:inherit;padding:.2rem .7rem;curs
 li{margin:.5rem 0}
 """
 
-_SCRIPT = """
+PAGE_SCRIPT = """
 function show(id){for(const e of document.querySelectorAll('section,.tabs button'))
 e.classList.toggle('on',e.dataset.id===id)}
 function copyText(button){const text=button.parentElement.previousElementSibling.textContent;
@@ -326,14 +332,16 @@ show(document.body.dataset.start)
 """
 
 
-def _block(text: str) -> str:
+def code_block(text: str) -> str:
+    """Lines to copy, shown in the page with their Copy button."""
     return (
         f"<pre>{html.escape(text)}</pre>"
         '<p><button class="copy" onclick="copyText(this)">Copy</button></p>'
     )
 
 
-def _status_line(client: str, status: Status) -> str:
+def status_line(client: str, status: Status) -> str:
+    """The page's sentence saying whether ``client`` has RayCrafter."""
     if status.state is State.CONNECTED:
         return f'<p class="ok">&#10003; {client} already has RayCrafter and the path works.</p>'
     if status.state is State.BROKEN:
@@ -360,13 +368,13 @@ def build_page(
             " for this install. Reinstall with <code>uv tool install raycrafter</code> and open "
             "this page again.</p>"
         )
-        return _wrap(body, "desktop", version)
+        return page_document(body, "desktop", version)
     desktop_html = (
         "<section data-id='desktop'><h2>Claude desktop</h2>"
-        + _status_line("Claude desktop", desktop)
+        + status_line("Claude desktop", desktop)
         + "<ol>"
         "<li>Open a terminal (on Windows, PowerShell or Command Prompt).</li>"
-        "<li>Copy this line:" + _block(connect_command()) + "</li>"
+        "<li>Copy this line:" + code_block(connect_command()) + "</li>"
         "<li>Paste it into the terminal and press Enter. It adds RayCrafter to "
         f"<code>{html.escape(str(desktop_path))}</code>, or corrects the entry if it is out of "
         "date, and leaves everything else in that file alone.</li>"
@@ -376,7 +384,7 @@ def build_page(
         "<details><summary>Edit the file by hand instead</summary><ol>"
         "<li>In Claude desktop open <b>Settings &rarr; Developer &rarr; Edit Config</b> and open "
         "the file in a text editor.</li>"
-        "<li>Copy these lines:" + _block(desktop_snippet(launch)) + "</li>"
+        "<li>Copy these lines:" + code_block(desktop_snippet(launch)) + "</li>"
         "<li>Paste them into the file. If the file already has an <code>mcpServers</code> "
         'block, do not paste a second one: add just the <code>"raycrafter"</code> part inside '
         "the existing block, with a comma after the entry before it. If it has a "
@@ -385,9 +393,9 @@ def build_page(
         "</ol></details></section>"
     )
     code_html = (
-        "<section data-id='code'><h2>Claude Code</h2>" + _status_line("Claude Code", code) + "<ol>"
+        "<section data-id='code'><h2>Claude Code</h2>" + status_line("Claude Code", code) + "<ol>"
         "<li>Open a terminal (on Windows, PowerShell or Command Prompt).</li>"
-        "<li>Copy this line:" + _block(code_command(launch)) + "</li>"
+        "<li>Copy this line:" + code_block(code_command(launch)) + "</li>"
         "<li>Paste it into the terminal and press Enter. "
         "If a <code>raycrafter</code> entry is already there, first run "
         f"<code>claude mcp remove {SERVER_NAME}</code>.</li>"
@@ -404,18 +412,23 @@ def build_page(
         if desktop.state is State.CONNECTED and code.state is not State.CONNECTED
         else "desktop"
     )
-    return _wrap(tabs + desktop_html + code_html, start, version)
+    return page_document(tabs + desktop_html + code_html, start, version)
 
 
-def _wrap(body: str, start: str, version: str) -> str:
+def page_document(body: str, start: str, version: str, client: str = "Claude") -> str:
+    """The whole page around ``body``: heading, style, script, and where to find it again.
+
+    ``start`` is the tab shown first (pages without tabs ignore it); ``client`` names the program
+    in the title and the Help entry, "Connect to <client>".
+    """
     return (
         "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
-        "<title>Connect RayCrafter to Claude</title>"
-        f"<style>{_STYLE}</style></head><body data-start='{start}'>"
-        "<h1>Connect RayCrafter to Claude</h1>"
+        f"<title>Connect RayCrafter to {client}</title>"
+        f"<style>{PAGE_STYLE}</style></head><body data-start='{start}'>"
+        f"<h1>Connect RayCrafter to {client}</h1>"
         f"<p>Made for this install (RayCrafter {html.escape(version)}). If you move or reinstall "
-        "RayCrafter the lines change: open <b>Help &rarr; Connect to Claude</b> again.</p>"
-        f"{body}<script>{_SCRIPT}</script></body></html>"
+        f"RayCrafter the lines change: open <b>Help &rarr; Connect to {client}</b> again.</p>"
+        f"{body}<script>{PAGE_SCRIPT}</script></body></html>"
     )
 
 

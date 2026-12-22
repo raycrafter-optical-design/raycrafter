@@ -571,6 +571,8 @@ class WindowLayout(_MainWindowPart):
         self.files.add_examples_menu(help_menu, "Examples")
         connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
         connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
+        connect_codex = add_action(help_menu, "Connect to Codex...", self.open_connect_to_codex)
+        connect_codex.setToolTip("Lines to paste to let Codex control RayCrafter")
         if sys.platform == "win32":  # .lnk files: desktop icon and Start menu entry
             help_menu.addAction(
                 "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)

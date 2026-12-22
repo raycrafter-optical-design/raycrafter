@@ -66,6 +66,7 @@ N: 261206 review: the window keeps the last finished report while a newer run is
 ### 261209 Help > Connect to Claude
 D: `raycrafter.claude_connect` (Qt-free) builds the lines to paste for this install (`raycrafter-mcp` beside `sys.executable`, or `uvx` for a uvx run) and a local HTML page with copy buttons; Help always offers it. It only reads Claude desktop's and Claude Code's config files, to say on the page whether each is connected or points at a dead path.
 W: the web docs' paste instructions were too hard. Not hidden once connected (Rob: hiding is dangerous, e.g. connected to one client only).
+Codex (#512): `raycrafter.codex_connect` edits the TOML text itself (no TOML writer dependency, comments survive), checks the result with `tomllib` and refuses what it cannot edit.
 
 ### 261210 Connect to Claude desktop edits the config (#340)
 D: `raycrafter connect-claude-desktop` (dispatched at the top of `gui.app.main`, no Qt) runs `claude_connect.connect_claude_desktop`: adds or corrects only the `raycrafter` entry's `command`/`args`, keeps all else, `.bak` once, refuses a file that is not a JSON object. The page leads with this command; the hand edit is a fallback. Claude Code stays read-only (one `claude mcp add` line).
