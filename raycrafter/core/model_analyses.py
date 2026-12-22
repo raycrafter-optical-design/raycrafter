@@ -161,10 +161,14 @@ class ModelAnalyses:
         return availability.unavailable_reasons(self.evaluated_state(), selected_spot)
 
     def compute_through_focus(
-        self, fast_trace: analysis.FastTrace
+        self, evaluated_trace: analysis.FastTrace | None = None
     ) -> focus_curves.ThroughFocusResult:
-        """RMS radius against image plane position (``focus_curves.compute_through_focus``)."""
-        return focus_curves.compute_through_focus(self.evaluated_state(), fast_trace)
+        """RMS radius against image plane position, at the evaluation plane
+        (``focus_curves.compute_through_focus``). ``evaluated_trace`` is a trace already made
+        at the evaluation plane (``trace_at_evaluation_plane``), to spare tracing it again."""
+        if evaluated_trace is None:
+            evaluated_trace = self.trace_at_evaluation_plane()
+        return focus_curves.compute_through_focus(self.evaluated_state(), evaluated_trace)
 
     def compute_ray_fan(self) -> analysis.RayFanResult:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""

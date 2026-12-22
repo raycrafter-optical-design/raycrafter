@@ -350,3 +350,24 @@ def test_the_plane_changes_no_optics_of_an_imported_design():
     )
     model.set_evaluation_plane(model.state.image_z - 10.0)
     assert model.state.modified_since_import() is False
+
+
+def test_every_front_end_gives_the_through_focus_at_the_evaluation_plane():
+    # The MCP tool and the comparison chart once traced at the image plane, so they put the
+    # best focus at the image plane while ``Bench.through_focus`` put it at the evaluation plane.
+    from raycrafter import Bench
+    from raycrafter.control.tools import DesignTools
+    from raycrafter.report.comparison_charts import overlay_charts
+
+    bench = Bench()
+    bench.autofocus()
+    bench.evaluation_plane = bench.state().image_z - 20.0
+    model = OpticalModel(empty=True)
+    model.state = bench.state()
+    from_bench = bench.through_focus()
+    from_mcp = DesignTools(model).get_through_focus()
+    assert from_bench.best_offset == pytest.approx(20.0, abs=0.5)
+    assert from_mcp["best_offset_mm"] == pytest.approx(from_bench.best_offset, abs=1e-3)
+    assert model.compute_through_focus().best_offset == pytest.approx(from_bench.best_offset)
+    series = dict(overlay_charts(["a"], [model.state]))["Through-focus"].series[0]
+    assert series.x[int(np.nanargmin(series.y))] == pytest.approx(from_bench.best_offset)
