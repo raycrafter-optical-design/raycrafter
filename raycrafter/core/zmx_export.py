@@ -37,6 +37,8 @@ An obstruction is a flat surface with Zemax's obscuration of its body's shape (`
 a second surface, turned by coordinate breaks about z where they are off Zemax's arm directions
 (``zmx_obstructions``, #374, #393, #418).
 
+The front surface of a catalogue lens has its part number as the comment (``name_parts``).
+
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
 
@@ -84,7 +86,12 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLe
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_errors import read_zmx_text
-from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_fold_mirrors
+from raycrafter.core.zmx_fold_export import (
+    ascii_comment,
+    check_foldable,
+    insert_folds,
+    without_fold_mirrors,
+)
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
@@ -158,6 +165,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             save_zemax_file(optic, str(scratch))
         lines = read_zmx_text(scratch).split("\n")  # UTF-16 from Optiland 0.7.0
     lines = mark_plates(lines, straight)
+    lines = name_parts(lines, straight)
     named_glasses = named_model_glasses(optic)
     lines = write_model_glasses(lines, {**model_glasses(optic), **named_glasses})
     lines = mark_materials(lines, named_materials(optic))
@@ -202,6 +210,28 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = put_stop_at_pivot(lines, source_surface_z - pivot_z)
     lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
+
+
+def name_parts(lines: list[str], state: OpticalState) -> list[str]:
+    """Give the front surface of each vendor's lens its part number as the comment, as the
+    vendors' own files do: the importer cannot tell coated variants of a lens apart by their
+    prescription (``zmx_import_catalogue.match_catalogue``, #508).
+
+    ``lines`` is the file as Optiland wrote it from ``state``, with no comments yet: the marks
+    of media and materials go behind the part number (``mark_media``).
+    """
+    part_numbers: dict[int, str] = {}
+    surface_number = 1
+    for element in state.elements:
+        if isinstance(element, PlacedLens) and element.vendor is not None and element.surfaces:
+            part_numbers[surface_number] = ascii_comment(element.part_number)
+        surface_number += element.surface_count
+    named: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
+        if number in part_numbers:
+            block = [block[0], f"  COMM {part_numbers[number]}", *block[1:]]
+        named += block
+    return named
 
 
 def exported_tilts(state: OpticalState) -> list[tuple[float, float]]:

@@ -730,6 +730,7 @@ def _lenses_from_surfaces(
             catalog,
             own_rectangle_mm(current_apertures, rotation_deg),
             rotation_deg,
+            [surface.comment for surface in extras],
         )
         if matched is None and not shaped:
             matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)

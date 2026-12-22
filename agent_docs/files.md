@@ -92,7 +92,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   material, model glass, or a catalogue glass via `read_catalogues`/`catalogue_glass_name`, #213,
   #358) and catalogue lens matching (`match_catalogue`: curvature key, then prescription and
   apertures, either orientation; a rectangular lens by its rectangle instead of its apertures,
-  turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.).
+  turned as in the file, #476; tolerances `RADIUS_TOLERANCE` etc.). Coated variants share a
+  prescription: the part a surface's COMM names is tried first (#508; `zmx_export.name_parts` writes
+  the part number on a vendor lens's front surface, as vendors' files do), else the first match.
 - `c.zmx_import_surfaces`: what RC reads from the text itself (COMM, which OL drops; SQAP and DIAM
   with the fixed flag and decentre, which OL 0.7.0 reads but RC needs more of; see `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on

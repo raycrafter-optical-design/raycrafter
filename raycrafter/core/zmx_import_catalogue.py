@@ -7,7 +7,9 @@ of the name the file gives, looked up in the catalogues the file lists (``read_c
 
 Lenses (``match_catalogue``): a run of glass surfaces is the catalogue lens with the same
 prescription and clear apertures, in either orientation, if there is one; otherwise the importer
-makes an "Imported lens" of it (``zmx_import_lenses``).
+makes an "Imported lens" of it (``zmx_import_lenses``). A part's coated variants share its
+prescription, so the part a surface's comment names, as the vendors' files and ``zmx_export``'s
+do, is tried first (#508).
 
 Split from ``zmx_import`` (#380) to keep that module under 1000 lines. It has no Qt code.
 """
@@ -15,6 +17,7 @@ Split from ``zmx_import`` (#380) to keep that module under 1000 lines. It has no
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from functools import lru_cache
 
 import numpy as np
@@ -37,7 +40,7 @@ from raycrafter.core.state import PlacedLens
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import_surfaces import ClearAperture, SurfaceExtras
 from raycrafter.core.zmx_media import ZEMAX_WATER_NAMES, named_material
-from raycrafter.lenscatalog.catalog import LensCatalog
+from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 
 RADIUS_TOLERANCE = 1e-6  # relative; radii match the catalogue when this close
 ASPHERE_TOLERANCE = 1e-6  # as above, for conic constants and aspheric coefficients
@@ -169,8 +172,13 @@ def match_catalogue(
     catalog: LensCatalog,
     rectangle_mm: tuple[float, float] | None = None,
     rotation_deg: float = 0.0,
+    comments: Sequence[str] = (),
 ) -> PlacedLens | None:
     """The catalogue lens with this prescription, in either orientation, or None.
+
+    Of several (coated variants of one lens), it is the one a surface's comment names
+    (``comments``, front to back), else the first in the catalogue. A part a comment names
+    whose prescription is another is not used.
 
     Only entries with the same curvatures (read cheaply from their ZMX text) are parsed and
     compared in full, since parsing every entry with Optiland would take seconds. The clear
@@ -181,7 +189,7 @@ def match_catalogue(
     """
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
-    for part_number, entry in catalog.items():
+    for part_number, entry in [*_named_entries(comments, catalog), *catalog.items()]:
         if not entry.zmx_text:
             continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
         if not _same_rectangle(entry.rectangle_mm, rectangle_mm):
@@ -211,6 +219,16 @@ def match_catalogue(
                     rotation_deg=rotation_deg,
                 )
     return None
+
+
+def _named_entries(comments: Sequence[str], catalog: LensCatalog) -> list[tuple[str, CatalogEntry]]:
+    """The catalogue parts that surface comments name (a comment that is just the part number,
+    in any case), in the order of the comments."""
+    names = list(dict.fromkeys(comment.strip().upper() for comment in comments if comment.strip()))
+    if not names:
+        return []
+    named = [item for item in catalog.items() if item[0].upper() in names]
+    return sorted(named, key=lambda item: names.index(item[0].upper()))
 
 
 def _same_rectangle(
