@@ -31,6 +31,7 @@ from raycrafter.gui.analysis_panels import (
 from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.eyepiece_view_panel import EyepieceViewPanel
 from raycrafter.gui.focus_guide_lines import remember_guides_shown
+from raycrafter.gui.safety_net import collected_failures, run_part_guarded
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 
 # The attributes and methods this mixin uses are MainWindow's: to the type checker its base is
@@ -45,8 +46,9 @@ class AnalysisTabControl(_MainWindowPart):
         """Recompute the slower plots in view (the others wait until selected) and un-fade
         them. How long they took is kept in ``shown_plots_ms``."""
         start = time.perf_counter()
-        for pane in self.panes.panes:
-            self.update_pane(pane)
+        with collected_failures(self):  # one report, however many panes fail
+            for pane in self.panes.panes:
+                self.update_pane(pane)
         self.set_slow_plots_faded(False)
         self.shown_plots_ms = (time.perf_counter() - start) * 1000
 
@@ -235,10 +237,8 @@ class AnalysisTabControl(_MainWindowPart):
         """
         panel = pane.currentWidget()
         if panel is not None and self.is_in_front(panel):
-            update = self.plot_updates.get(panel)
-            if update is not None:
-                with quick_light_cuts():  # as the redraws (``recompute_and_redraw``)
-                    update()
+            if panel in self.plot_updates:
+                self.update_panel(panel)
         if isinstance(pane, AnalysisPane):
             pane.heading.refresh()
 
@@ -254,8 +254,14 @@ class AnalysisTabControl(_MainWindowPart):
     def update_panel_if_shown(self, panel: QWidget) -> None:
         """Bring one plot up to date if it is in front (its settings changed)."""
         if self.is_in_front(panel):
-            with quick_light_cuts():  # as at every settle (light_cut_policy)
-                self.plot_updates[panel]()
+            self.update_panel(panel)
+
+    def update_panel(self, panel: QWidget) -> None:
+        """Recompute one plot; if that fails, it says why in place of its curves, and nothing
+        else is held up (#517)."""
+        with quick_light_cuts():  # as the redraws (``recompute_and_redraw``)
+            error = run_part_guarded(self, self.plot_updates[panel])
+        self.failure_covers.show_outcome(panel, error)
 
     def update_field_curvature(self) -> None:
         """Compute and draw the field curvature, marking the selected field's angle."""
