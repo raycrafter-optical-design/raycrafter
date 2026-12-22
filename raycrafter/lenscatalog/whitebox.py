@@ -173,6 +173,23 @@ def side_names(part_number: str) -> tuple[str, str]:
     return "input", "output"
 
 
+def scan_mirror_distance_mm(part_number: str | None) -> float | None:
+    """How far (mm) in front of a packaged scan lens's body its vendor puts the scan mirror:
+    the box's input plane, where the vendor file has its stop. None for any other box or part.
+
+    Parameters
+    ----------
+    part_number : str or None
+        A lens's ``black_box``, or a part number.
+    """
+    if part_number is None or part_number not in _records():
+        return None
+    name = short_name(part_number)
+    if name not in KNOWN_BLACK_BOXES or KNOWN_BLACK_BOXES[name][1] != SCAN_LENSES:
+        return None
+    return _record(part_number)["lens_front_z_mm"]
+
+
 def is_microscope_objective(part_number: str) -> bool:
     """True for the black box of a microscope objective (not a scan lens, nor a user's own)."""
     name = short_name(part_number)

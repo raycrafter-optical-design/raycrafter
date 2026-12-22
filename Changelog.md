@@ -38,6 +38,7 @@ Each release also has a release message on
 **Window and agents**
 
 - A scanning mirror in front of every lens that is not on the first lens's front focal point is pointed out again ([#501](https://github.com/raycrafter-optical-design/raycrafter/issues/501)): the gap label says "x off F", its menu offers "Put scanner on F", and so does the bar when autofocus refuses.
+- Before a black-box scan lens (LSM04-BB, LSM54-850, SL50-2P2, FTH100-1064) the scanner belongs on the *scan plane*, the vendor's scan mirror position, not on F ([#529](https://github.com/raycrafter-optical-design/raycrafter/issues/529)): the gap label, its menu entry, the agent and Python tools that put a scanner on focus, and snapping all use it.
 - One analysis pane that fails no longer leaves the others out of date ([#517](https://github.com/raycrafter-optical-design/raycrafter/issues/517)).
 - An agent's edit waits while a menu or dialog is open ([#516](https://github.com/raycrafter-optical-design/raycrafter/issues/516)), and switches *Lock focus* off, saying so, if it places the image plane ([#515](https://github.com/raycrafter-optical-design/raycrafter/issues/515)).
 - An agent's edit also waits while you are dragging something. A design an agent opens is listed under *Open Recent*, and ends a lesson ([#531](https://github.com/raycrafter-optical-design/raycrafter/issues/531)).

@@ -4,7 +4,8 @@ Each air gap is drawn along the bottom of the view as a line with arrowheads bet
 vertices it runs between, labelled with its length. Labels that would overlap are raised to
 another row. A label is coloured by whether the gap can be typed; a locked gap's label is
 also boxed. Where a plane is on a lens's focal point, or close to it, the label says so
-("= F", or on an orange ground "9.2 off F"; see ``core.focal_links``).
+("= F", or on an orange ground "9.2 off F"; "scan plane" for a scanner before a black-box scan
+lens; see ``core.focal_links``).
 ``GapDimensions.update`` runs on every change, including each step of a drag, so
 all the lines are one plot item and a label's text is set only when it changes.
 """

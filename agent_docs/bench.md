@@ -180,6 +180,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
   lens's focal points go on it. `scanner_planes` (#483): each scanning mirror's z and a close-coupled pair's midpoint, for focal points only (a lens's or an OAP's, `takes`); a pair's mirror anchors also "its partner" and "its pair's midpoint" (`_pair_anchors`, from the catalogue gap). `placement.source_gap_holds`: with no lens the lock holds only where
   `fields.source_plane_is_placeless` (collimated beams at one angle, no scanner; #300).
+  **Scan planes** (#529): `scan_plane_z_mm` = where a black-box scan lens's vendor puts the scan
+  mirror (one lens by itself, not flipped; `l.whitebox.scan_mirror_distance_mm`). Its F
+  `KeyPlane` carries it; `targets` adds a `SCAN_PLANE` plane (scanners only) and the lens has an
+  "its scan plane" anchor (onto `SCANNER` planes only). `takes` keeps scanners and that F apart, so
+  the two planes, mm apart, never compete. Apertures and the source plane keep F.
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
   `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens or to the first lens's back
@@ -388,6 +393,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`_move_scanner_onto`, by `key_planes.move_to`: its locked block goes along; refused if a
   locked gap or assembly joins it to the lens). A mirror's place is its face's z (as snapping);
   a close-coupled pair's is its midpoint, or either mirror if that one is on F.
+  Before a black-box scan lens the scanner's target is its scan plane, not F, at every wavelength
+  (#529; `_scanner_target`, `FocalLink.is_scan_plane`; words from `short_name` / `target_name`,
+  never "F"; `FocusWatch.was_on` names what a plane was on).
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld and compares what is

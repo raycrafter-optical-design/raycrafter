@@ -514,7 +514,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `SourceOffFocusError`: the reason and "Put source plane (or scanner) on F of ..", kept until it
   is on F or Dismiss (#279). The same action is in the source gap's menu with an object plane, and
   in the menu of the gap labelled for a front scanner (#501) (`MW.build_gap_menu`,
-  `MW.put_source_on_focus`). That label's off-F warning is `c.focal_links.gap_notes`.
+  `MW.put_source_on_focus`). That label's off-F warning is `c.focal_links.gap_notes`. Before a
+  black-box scan lens all of these say "scan plane", not F (#529); `g.plane_guide` marks the scan
+  plane only while a scanner moves.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
   `FieldCurvatureTab` and `DistortionTab` (the "Field curv." and "Distortion" tabs, one pane
   choosing between them: `FieldCurvaturePanel` with "Zero on axial focus" (#443, redraws only,
