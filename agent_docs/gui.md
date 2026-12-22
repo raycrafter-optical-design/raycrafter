@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -337,7 +337,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
   OBA, image plane/detector, greyed while stale.
 - `scattered_light`: `ScatteredLight` (MW `scattered_light`, demo 261209): with a phantom, `c.scattered_paths` worked out in a
-  `threading.Thread` on a deepcopy of the OS once changes settle (`refresh` in `_update_slow_plots`, keyed by
+  `threading.Thread` on a deepcopy of the OS once changes settle (`refresh` in `update_slow_plots`, keyed by
   `repr(state_to_dict)`; one run at a time, a result for an older generation dropped and the latest started), drawn in SV as
   a rose `FillBetweenItem` (`palette.SCATTERED_LIGHT`, z -20, under lenses and rays) plus 100 faint sample photons; faded
   while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. Angle histograms (`c.scattered_paths`) not shown in the window
@@ -345,7 +345,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it, a flat button that opens
   `light_delivered_dialog` (`LightDeliveredDialog`, #429: all losses against rays only, where rays are lost, each lens's
   coating and loss; with a phantom the share at each place) (#301, `c.collection`; object points
-  only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
+  only; slow path, `MW.update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
@@ -494,8 +494,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
-- `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged
+- `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
+  `run_part_guarded` wraps each readout and plot of the slow path (and the live plots of the fast one), so one
+  that fails holds up no other (#517). `collected_failures` makes one status message of all that fail in an update
+  ("Some results could not be worked out"; the design's message if its redraw failed), each different error logged once.
+  `failure_cover`: `FailureCovers` (`MW.failure_covers`), the reason over a plot whose update failed.
   `install_excepthook` (only in `g.app.main`) logs any other slot's error and says only that
   something went wrong (the design may be fine). The undo step is recorded even if the refocus fails.
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
@@ -576,7 +580,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   and a selection mark. The lower left Delete action names its target.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
-  `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
+  `ct.tool_process` (scripting.md). Requests run in the order they came; an editing one waits while a menu,
+  drop-down list or modal dialog is open (`menu_or_dialog_is_open`, #516: a menu holds element indices), so give a new
+  dialog that acts on an element `exec`, or look the element up again when it closes.
+  "Lock focus" (#515): `_show_edit` switches it off after a tool that placed the IP itself, refocuses before the reply goes out
+  after any other edit, and treats new/load as File > Open (`FileActions.show_replaced_design`), `choose_design` as the
+  design bar (`DesignBar.show_chosen_design`). `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs. It also serves Open in RayCrafter (#292): `open_from_browser`, and
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
@@ -655,8 +664,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
    field about 200 ms on the telescope examples.
 
-5. Safety net (#277): both paths run through `g.safety_net.run_guarded`. A new slot that computes
-   should be called from them, or accept that only `install_excepthook` catches it. A specific
+5. Safety net (#277, #517): the fast path runs through `g.safety_net.run_guarded`, each part of the slow path
+   (a line in `update_slow_plots`' list) and each plot (`MW.update_panel`) through `run_part_guarded`. A new slot
+   that computes should be called from them, or accept that only `install_excepthook` catches it. A specific
    refusal (`ValueError` with a reason) must still be caught where the edit is made; the net is
    the fallback for what no rule refuses yet.
 

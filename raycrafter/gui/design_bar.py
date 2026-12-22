@@ -351,7 +351,7 @@ class DesignBar(QWidget):
         if current is None or not self.confirm_deletion(current):
             return
         self.model.delete_named_design(current)
-        self._show_chosen_design(self.model.current_design())
+        self.show_chosen_design(self.model.current_design())
 
     def choose(self, name: str) -> None:
         """Put a design on the bench; the one left keeps the bench's changes."""
@@ -360,11 +360,11 @@ class DesignBar(QWidget):
             return
         not_kept = model.current_design() is None and model.design_is_edited()
         model.choose_named_design(name)
-        self._show_chosen_design(name)
+        self.show_chosen_design(name)
         if not_kept:
             self._say(f"Design: {name} (the bench was not kept: Undo brings it back)")
 
-    def _show_chosen_design(self, name: str | None) -> None:
+    def show_chosen_design(self, name: str | None) -> None:
         """Redraw for the design the model has just put on the bench (None: an empty bench)."""
         lock_change = self.window.suit_lock_focus_to_chosen_design()
         self.window.docked.frame_next_scene()  # the 3D camera was placed for the design before

@@ -243,6 +243,9 @@ needs something on the bench must be set up in them.
   resolves it with `DesignTools._element_index`; `Bench` sends it with `plain_reference` and
   returns the snapshot with `Bench.element`. Results report indices (`new_element_index`, ...);
   `get_design` gives each element's `id`. -1 still means the source gap in `optimise_gap`.
+- A tool that places the IP itself (`set_image_z`, `autofocus`, `set_gap` behind the last element, `optimise_gap` to
+  focus) calls `self.image_plane_placed()` after the edit: the window then switches "Lock focus" off and adds to the
+  reply's `notes` (#515, `g.agent_link`). A reply that is a whole design (`get_design()` plus keys) is brought up to date with the refocus there.
 - No undo for agents/scripts (Rob's choice). File access unrestricted.
 - A background tool runs in another process on a copy: it may read only the bench and the named
   designs (`design_snapshot`), and must change nothing. Editing tools (`optimise_gap`,

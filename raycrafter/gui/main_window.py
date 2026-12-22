@@ -125,6 +125,7 @@ from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.context_bar import put_in_title_bar
 from raycrafter.gui.element_commands import ElementCommands
 from raycrafter.gui.exact_spots import ExactSpots
+from raycrafter.gui.failure_cover import FailureCovers
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
@@ -132,7 +133,7 @@ from raycrafter.gui.instrument_actions import InstrumentActions
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.report_actions import ReportActions
-from raycrafter.gui.safety_net import run_guarded
+from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
@@ -203,6 +204,11 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # "Lock focus" was switched off for a named design, and is to come back.
         self.lock_focus_released = False
         self.lifted_to_top = False  # see showEvent
+        # What went wrong while redrawing (``safety_net``): whether the last redraw of the design
+        # failed, and the errors of the parts of the update under way (None between updates).
+        self.redraw_failed = False
+        self.part_failures: list[Exception] | None = None
+        self.failure_covers = FailureCovers()  # why, over the plots that failed
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
@@ -303,12 +309,16 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         """Run the model's undo or redo and show the result, unless something is being held."""
         if self.is_dragging():
             return
-        if self.update_timer.isActive():  # a change not yet drawn must be recorded first
-            self.update_timer.stop()
-            self.recompute_and_redraw()
+        self.finish_pending_redraw()  # a change not yet drawn must be recorded first
         if step():
             self.aberrations.follow_replaced_elements()
             self.show_replaced_design()
+
+    def finish_pending_redraw(self) -> None:
+        """Do the redraw that is due, if one is, now: what comes next is another undo step."""
+        if self.update_timer.isActive():
+            self.update_timer.stop()
+            self.recompute_and_redraw()
 
     def record_undo_step(self) -> None:
         """Called by each redraw made with nothing held, so a whole drag is one step.
@@ -458,6 +468,13 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.side_view.set_image_line_locked(False)
         self.lock_focus_button.setEnabled(not image_gap_locked)
 
+    def apply_focus_locks(self) -> None:
+        """Put the image plane where a locked gap to it, or else "Lock focus", wants it."""
+        self.apply_image_gap_lock()
+        if self.lock_focus_button.isChecked():
+            with exact_light_cuts():  # it moves the image plane: measured exactly
+                self.refocus_if_focus_in_view()
+
     def refocus_if_focus_in_view(self) -> None:
         """With "Lock focus" on, move the image plane to focus if that is visible.
 
@@ -524,10 +541,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.show_present_tabs()
         start = time.perf_counter()
         try:
-            self.apply_image_gap_lock()
-            if self.lock_focus_button.isChecked():
-                with exact_light_cuts():  # it moves the image plane: measured exactly
-                    self.refocus_if_focus_in_view()
+            self.apply_focus_locks()
         finally:
             # After any refocus, which is part of the same step; recorded even if the refocus
             # failed, so that Edit > Undo goes back one step, not two (#277).
@@ -629,7 +643,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         ]
         if not live_plots:
             for panel in live_panels:
-                self.plot_updates[panel]()
+                self.update_panel(panel)
         if self.is_in_front(self.detector_panel):
             self.show_detector_light(fast_trace.detector_light)
         if self.side_view.detector.selected:
@@ -768,38 +782,49 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.scattered_light.set_faded(faded)
 
     def update_slow_plots(self) -> None:
-        """Recompute the slower plots (run once changes have settled) and un-fade them.
+        """Recompute the slower plots and readouts (run once changes have settled) and un-fade
+        them. Quick for lightly cut spots, as ``recompute_and_redraw`` is.
 
-        Guarded like ``recompute_and_redraw`` (#277), and quick for lightly cut spots as it is.
+        Each part is guarded on its own, so that one that fails does not keep the others from
+        updating (#517).
         """
-        with quick_light_cuts():
-            run_guarded(self, self._update_slow_plots)
-
-    def _update_slow_plots(self) -> None:
         if self.is_dragging():
             return  # they are recomputed when the drag ends
-        self.side_view.set_rays_settled(True)
-        self.update_focus_guides()
+        parts: list[Callable[[], object]] = [
+            lambda: self.side_view.set_rays_settled(True),
+            self.update_focus_guides,
+        ]
         if not self.update_timer.isActive():  # else a redraw is due, and this runs again after
-            self.status_label.show_settled(self.model)
-            self.focus_notice.refresh(self.status_label.output_is_collimated)
-            self.source_focus_offer.refresh()
-        self.reports.design_settled()
+            parts += [self._show_settled_readouts, self.source_focus_offer.refresh]
+        parts.append(self.reports.design_settled)
         if self.image_window is not None:
-            self.image_window.design_changed()
-        self.docked.refresh_3d()
-        self.design_bar.refresh()  # whether the bench is now an edited design
-        self.side_view.set_glass_hatching(self.glass_readout.refresh())
-        self.collection_readout.refresh()
-        self.phantom_readout.refresh()
-        self.phantom_results.refresh()  # the phantom's light, in a thread
-        self.field_editor.follow_phantom()
-        self.scattered_light.refresh()
+            parts.append(self.image_window.design_changed)
+        parts += [
+            self.docked.refresh_3d,
+            self.design_bar.refresh,  # whether the bench is now an edited design
+            lambda: self.side_view.set_glass_hatching(self.glass_readout.refresh()),
+            self.collection_readout.refresh,
+            self.phantom_readout.refresh,
+            self.phantom_results.refresh,  # the phantom's light, in a thread
+            self.field_editor.follow_phantom,
+            self.scattered_light.refresh,
+        ]
         if self.aberrations.is_open():
-            self.aberrations.refresh()  # the beams and the field's wavelength may have changed
-        self.instruments.refresh_results()  # the warnings of the instruments on the bench
-        self.update_tab_availability()  # before the tabs: it may change which is in front
-        self.update_shown_plots()
+            # The beams and the field's wavelength may have changed.
+            parts.append(self.aberrations.refresh)
+        parts += [
+            self.instruments.refresh_results,  # the warnings of the instruments on the bench
+            self.update_tab_availability,  # before the tabs: it may change which is in front
+            self.update_shown_plots,
+        ]
+        with quick_light_cuts(), collected_failures(self):
+            for part in parts:
+                run_part_guarded(self, part)
+
+    def _show_settled_readouts(self) -> None:
+        """The status bar's slower readouts, and the notice that goes by one of them."""
+        self.status_label.show_settled(self.model)
+        self.focus_notice.refresh(self.status_label.output_is_collimated)
 
     def select_field(self, field_index: int) -> None:
         """Make a field the selected one, as the field panel does."""

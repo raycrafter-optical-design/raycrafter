@@ -15,6 +15,7 @@ Conventions: element and field indices start at 0 and follow the order along the
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import asdict
 
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
@@ -49,7 +50,7 @@ from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.user_part_tools import UserPartTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import availability, cage_cubes
+from raycrafter.core import availability, cage_cubes, gap_optimisation
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.element_drawing import black_box_facing
@@ -224,6 +225,9 @@ class DesignTools(
 
     def __init__(self, model: OpticalModel) -> None:
         self.model = model
+        # Called once a tool has placed the image plane itself, for a front end that would
+        # otherwise move it: the window's "Lock focus" (#515, ``gui.agent_link``).
+        self.image_plane_placed: Callable[[], None] = lambda: None
 
     # ------------------------------------------------------------------ reading
 
@@ -663,6 +667,8 @@ class DesignTools(
         """
         element_index = self._element_index(element)
         self.model.set_gap(element_index, gap_mm)
+        if element_index == len(self.model.state.elements) - 1:
+            self.image_plane_placed()
         return self.get_design()
 
     def lock_gap(self, element: int | str, locked: bool = True) -> dict:
@@ -827,6 +833,7 @@ class DesignTools(
         Refused if the gap to the image plane is locked.
         """
         self.model.set_image_z(image_z_mm)
+        self.image_plane_placed()
         return self.get_design()
 
     def autofocus(self, criterion: str = "spot") -> dict:
@@ -844,6 +851,7 @@ class DesignTools(
         if not self.model.state.focusing_elements:
             raise ValueError("There are no lenses to focus")
         self.model.autofocus(criterion=criterion)
+        self.image_plane_placed()
         return self.get_design()
 
     def optimise_gap(
@@ -890,6 +898,8 @@ class DesignTools(
         if apply:
             flip = bool(flip_if_better) and result.flip_element_index is not None
             self.model.apply_gap_optimisation(result, lock=bool(lock), flip=flip)
+            if goal == gap_optimisation.FOCUS:  # for the image plane where it is
+                self.image_plane_placed()
         optimisation = {
             name: json_number(value) if isinstance(value, float) else value
             for name, value in asdict(result).items()
