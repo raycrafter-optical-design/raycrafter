@@ -33,7 +33,7 @@ Reading (``zmx_import``)
 A glass in a gap becomes a medium (``medium_for_glass``) if it is one RayCrafter can hold: a
 model glass, which becomes the built-in medium it was written from where its numbers are those
 of one, or Zemax's water. Another glass (a catalogue glass such as N-BK7) cannot be a medium;
-it stays glass, as before. Whether such a glass is a medium (``zmx_import._medium_if_one``): yes
+it stays glass, as before. Whether such a glass is a medium (``zmx_import.medium_if_one``): yes
 where its surface carries the marker; without one, where it is Zemax's water or has the numbers
 of a built-in medium and more glass follows, or where it runs up to the image (the chamber
 file); any other model glass followed by glass is a layer of a lens, as before #189. Behind a

@@ -236,7 +236,7 @@ def size_curved_mirrors(
     notes: list[str],
 ) -> None:
     """Size each mirror the file gives no aperture: at least its semi-diameter (an automatic
-    ``DIAM``, at which Zemax blocks nothing; a fixed one is an aperture, ``zmx_import.
+    ``DIAM``, at which Zemax blocks nothing; a fixed one is an aperture, ``zmx_import_surfaces.
     floating_aperture``) and large enough for the file's own rays, with a note.
 
     Parameters

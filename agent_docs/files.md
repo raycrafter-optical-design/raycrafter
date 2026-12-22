@@ -3,7 +3,7 @@
 ## Scope
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
-`c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
+`c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_import_media`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop`
@@ -82,13 +82,17 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
   `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
-  when a finite object would be in front of the axis start), `surface_z_values`.
+  when a finite object would be in front of the axis start), `surface_z_values`; per surface:
+  `surface_shape`, `clear_aperture`, `floating_aperture`, `image_surface_aperture`,
+  `take_face_obscuration`.
 - `c.zmx_import_lenses`: `imported_lens` (unmatched glass lens: each surface keeps the file's
   aperture as `semi_aperture_mm`, the lens size is the widest, notes on annular/off-centre/obscured),
   `paraxial_lens_from_file`, `drawn_semi_aperture`. A SQAP on any face makes a rectangular lens
   (`file_rectangle`, #416: the rectangle inside all its faces' ones, centred, read in the lens's
   own axes; notes on faces with another rectangle, a round aperture or none, and on OBDC; no
   catalogue or window match, `has_rectangle`). A paraxial lens: the circle inside it.
+- `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
+  (`object_medium`) and a gap's (`medium_if_one`).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
   `uses_named_medium` / `has_coated_window` (for `left_out_of_zmx`); reading: `medium_for_glass`,
@@ -265,11 +269,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   the stop's centre) until it lands on the height, as Zemax's does (#204); a note gives the new angles. Aiming
   off/paraxial: OL's angle already does, left alone.
 - Media (#189, #181): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
-  glass, water) is a medium (`_medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
+  glass, water) is a medium (`medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
   marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
   model glass followed by glass is a lens layer; behind a paraxial surface and surface 0 always): behind a
   lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
-  `MediumFace` -> an aperture holding it; an object's -> `source_medium`, at infinity too (#489:
+  `MediumFace` -> an aperture holding it; an object's -> `object_medium`, at infinity too (#489:
   beam angles are in the source medium, as Zemax's are in object space; `_medium_at_infinity`:
   air + note if the glass is no medium or unreadable, or the medium ends before the first
   element, whose flat faces in front are left out). So an image in a model
@@ -299,7 +303,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
   catalogue lens may be thicker than the file's). SQAP -> inscribed circle (in air and on a
   medium face; on a lens face it is the lens's rectangle, #416), CLAP r_min>0 -> outer circle,
-  both noted. `zmx_import._clear_aperture` reads OBDC beside SQAP as the rectangle's decentre. An aperture on the IMG surface: a round centred one is
+  both noted. `zmx_import_surfaces.clear_aperture` reads OBDC beside SQAP as the rectangle's decentre. An aperture on the IMG surface: a round centred one is
   `OS.image_semi_aperture_mm` (`image_surface_semi_aperture`, #225; no element, the focus plane
   stays), any other (SQAP, ring, off centre, obscuration) is left out with a note. Export writes
   CLAP on the last surface (`write_image_aperture`). `make_room_for_image` (any last aperture, stop incl.) keeps the
@@ -353,7 +357,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   each after joining (in a medium both are medium faces: `zmx_import_apertures.elements_for_media`
   joins them the same way, `takes_vanes` / `with_vanes`, #436); kept also in front of the SP (beams are traced back through it; not with a
   finite object). `OBSC` with r_min > 0 (a ring) is left out with a note. On a lens's outer face,
-  a paraxial lens or a centred curved mirror (#396, `zmx_import._take_face_obscuration` ->
+  a paraxial lens or a centred curved mirror (#396, `zmx_import_surfaces.take_face_obscuration` ->
   `SurfaceGrouping.face_obscurations`) it becomes an obstruction at the surface's vertex, in
   front (in the medium of the gap there) or behind a back face in air, path key surface number
   -/+ 0.25; on an inner cemented
@@ -417,7 +421,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   of a collimating OAP's file gives NaN (its conic root choice, as in stage 0 of #376), so that
   is checked by the round trip and an independent trace only.
 - Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,
-  `zmx_import.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
+  `zmx_import_surfaces.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
   CLAP/FLAP/SQAP; a curved mirror's too, #272, Zemax-checked) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A

@@ -136,7 +136,7 @@ Checked in Zemax: evaluation's `apodization_*` designs.
 W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.
 
 ### 261203 ZMX media and windows (#189, #181)
-D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `source_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
+D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `object_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
 W: replaces the #178 flat back face where a medium can hold the glass, so autofocus, PSF, Strehl, wavefront and MTF work on the chamber (Zemax: wavefront 0.1462 against ours 0.1461). A model glass followed by glass is a medium or a cemented layer and the file alone cannot say which; our own files say so, Zemax's are read by the safe rule. Catalogue glass cannot be a medium and keeps the flat face. Rob's choice (marker plus safe rule).
 
 ### 261203 A galvo in collimated light is imported as fields (#168)
@@ -254,7 +254,7 @@ N: changes the .zmx of the evaluation's immersion_achromat_into_water, immersion
 immersion_ideal_lens_into_water, immersion_object_under_coverslip: they need a new Zemax run.
 
 ### 261204 A fixed DIAM on a lens face is a floating aperture (#223)
-D: `SurfaceExtras.fixed_semi_diameter` (DIAM's second word is 1); `zmx_import.floating_aperture` gives a lens face (not the stop,
+D: `SurfaceExtras.fixed_semi_diameter` (DIAM's second word is 1); `zmx_import_surfaces.floating_aperture` gives a lens face (not the stop,
 not mirrors, paraxial or air-only surfaces) with no CLAP/FLAP/SQAP an aperture of radius DIAM. So no "no aperture, Zemax blocks no rays" note there.
 W: US005899585 has no FLAP line and 20 faces with DIAM x 1 0 0 1; Zemax's prescription lists "Floating Aperture, Maximum Radius = DIAM" on exactly those.
 Not a rule for every DIAM x 1: SMOD4.5's surfaces 1 (stop), 2 (mirror), 20 (air) and 21 (paraxial) have it and Zemax lists none. Why Zemax adds one here
@@ -346,7 +346,7 @@ W: Zemax's paraxial trace ignores the decentre, so its pupil (aiming off) is the
 pivot, which the stop at the source plane loses (MPD129 1 deg: 145.960 um, Zemax 144.804). Other
 pivots get a virtual stop (#433, below).
 N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.
-N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`_clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
+N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
 
 ### 261219 Files over the size limit before the merge into main (pre-merge review)
 D: five files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.

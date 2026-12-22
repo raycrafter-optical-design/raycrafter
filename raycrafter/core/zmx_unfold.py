@@ -409,7 +409,7 @@ def _stop_position_is_free(header: list[str], surfaces: list[_Surface]) -> bool:
     That holds when the aperture is an entrance pupil diameter (``ENPD``), the object is at
     infinity, every field is on axis and ray aiming is off: the beam entering is then a
     cylinder of the given diameter about the axis, wherever the stop is. The ``RAIM`` line's
-    second number is 0 for ray aiming off (as in ``zmx_import._ray_aiming_notes``).
+    second number is 0 for ray aiming off (as in ``zmx_import_fields.ray_aiming_kind``).
     """
     has_entrance_pupil = any(line.split()[:1] == ["ENPD"] for line in header)
     aiming_is_off = all(len(row) > 1 and row[1] == 0 for row in _header_numbers(header, "RAIM"))

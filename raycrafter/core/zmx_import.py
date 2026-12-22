@@ -13,7 +13,7 @@ Media (#189, #181): a glass that fills a gap and that RayCrafter can hold as a m
 glass, or water: ``zmx_media``) is not a lens, if the surface in front of it says so: our own
 export marks it with a comment (``zmx_media.MEDIUM_MARKER``); without one, only Zemax's water, a
 built-in medium's numbers, glass that runs to the image, and an object's glass count
-(``_medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
+(``medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
 of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
 (a chamber's wall) it is held by an aperture there, sized to the file's aperture or to pass the
 file's rays; the glass of surface 0 is the source medium (also for an object at infinity, #489).
@@ -83,7 +83,6 @@ from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
-    lens_surface_from_geometry,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -142,21 +141,24 @@ from raycrafter.core.zmx_import_lenses import (
     own_rectangle_mm,
     paraxial_lens_from_file,
 )
-from raycrafter.core.zmx_import_object import has_finite_object
+from raycrafter.core.zmx_import_media import medium_if_one, note_medium, object_medium
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
     ClearAperture,
     MediumFace,
     SurfaceExtras,
     SurfaceGrouping,
+    clear_aperture,
     first_surface_z,
+    floating_aperture,
+    image_surface_aperture,
     read_surface_extras,
+    surface_shape,
     surface_z_values,
+    take_face_obscuration,
 )
 from raycrafter.core.zmx_media import (
-    is_known_medium,
     medium_for_glass,
-    medium_name_in_text,
     window_from_plate,
 )
 from raycrafter.core.zmx_obstructions import obstructions_from_air
@@ -279,7 +281,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             lens_toroids,
         )
         first_front = grouping.first_element()
-        source_medium = _source_medium(
+        source_medium = object_medium(
             optic,
             surface_extras[0],
             file_numbers,
@@ -380,7 +382,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
         image_semi_aperture_mm = image_surface_semi_aperture(
-            _image_surface_aperture(surfaces, surface_extras, file_numbers), ray_extent, notes
+            image_surface_aperture(surfaces, surface_extras, file_numbers), ray_extent, notes
         )
         finite_object = any(isinstance(light, ObjectPoint) for light in imported_fields.fields)
         obstructions: list[tuple[PlacedObstruction, float]] = []
@@ -725,9 +727,9 @@ def _lenses_from_surfaces(
                 raise ZmxImportError(f"{error}.") from error
             cylinders_in_lenses.update(set(current_numbers) & lens_toroids.keys())
         matched = None
-        _take_face_obscuration(grouping, surface_extras, current_numbers[0], file_numbers, -1)
+        take_face_obscuration(grouping, surface_extras, current_numbers[0], file_numbers, -1)
         if medium_after == AIR:  # one in a medium behind the lens stays a note
-            _take_face_obscuration(grouping, surface_extras, current_numbers[-1], file_numbers, 1)
+            take_face_obscuration(grouping, surface_extras, current_numbers[-1], file_numbers, 1)
         extras = [surface_extras[number] for number in current_numbers]
         matched = match_catalogue(
             current_surfaces,
@@ -758,15 +760,15 @@ def _lenses_from_surfaces(
 
     for surface_number, surface in enumerate(surfaces[1:-1], start=1):
         file_number = file_numbers[surface_number]
-        shape = _surface_shape(surface, file_number)
+        shape = surface_shape(surface, file_number)
         if surface_number in lens_toroids:
             shape = replace(shape, is_cylinder=True)  # its own y is its power's (#403)
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
-        aperture = _clear_aperture(surface, extras)
+        aperture = clear_aperture(surface, extras)
         face_aperture = aperture or floating_aperture(surface, extras)
         material = glasses[surface_number]
-        medium = _medium_if_one(
+        medium = medium_if_one(
             material, glasses.get(surface_number + 1), surface_number == last_number, extras
         )
 
@@ -775,7 +777,7 @@ def _lenses_from_surfaces(
             numbers = (surface_number, file_number)
             off_axis = curved_mirror_numbers[surface_number].off_axis
             if off_axis is None:
-                _take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
+                take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
                 extras = surface_extras[surface_number]
             # A fixed DIAM is a floating aperture on a mirror too: Zemax clips there (#272).
             mirror_aperture = aperture if off_axis is not None else face_aperture
@@ -785,13 +787,13 @@ def _lenses_from_surfaces(
         elif getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
-            _take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
+            take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
             extras = surface_extras[surface_number]
             paraxial_lens = paraxial_lens_from_file(surface, z, aperture, [extras], notes)
             behind = medium_for_glass(material)
             if behind is not None and behind != AIR:
                 paraxial_lens.medium_after = behind
-                _note_medium(notes, file_number, behind)
+                note_medium(notes, file_number, behind)
             grouping.add(paraxial_lens, [surface_number], [aperture])
         elif medium is not None and current_surfaces:
             # The glass behind the back surface of the lens being collected is a medium.
@@ -799,7 +801,7 @@ def _lenses_from_surfaces(
             current_numbers.append(surface_number)
             current_apertures.append(face_aperture)
             finish_lens(medium)
-            _note_medium(notes, file_number, medium)
+            note_medium(notes, file_number, medium)
         elif medium is not None and shape.is_flat:
             # A flat surface from air (or a medium) into a medium, with no lens of its own.
             grouping.medium_faces.append(
@@ -871,234 +873,3 @@ def _lenses_from_surfaces(
         )
     grouping.image_z = z
     return grouping
-
-
-def _source_medium(
-    optic: Optic,
-    extras: SurfaceExtras,
-    file_numbers: list[int],
-    notes: list[str],
-    catalogues: tuple[str, ...] = (),
-    first_element_surface: int | None = None,
-) -> str:
-    """The medium the object is in: the glass of surface 0, if RayCrafter can hold it as one.
-
-    An object at infinity in a medium gives beams that start in it: Zemax's field angles are
-    angles in object space, in its medium, as a RayCrafter beam's angle is in the source medium
-    (#489). That needs the medium to reach the first lens or curved mirror
-    (``first_element_surface``): RayCrafter leaves out a flat face in front of it, so the beams
-    could not cross one out of the medium. Where it does not, or the glass is one RayCrafter
-    cannot hold as a medium or cannot find, the beams start in air, with a note, as before #489.
-
-    Raises
-    ------
-    ZmxImportError
-        If a finite object is in a glass that cannot be a medium (a catalogue glass).
-    """
-    surfaces = optic.surfaces.surfaces
-    object_surface = surfaces[0]
-    if not has_finite_object(optic):
-        return _medium_at_infinity(
-            optic, extras, file_numbers, notes, catalogues, first_element_surface
-        )
-    glass = material_name(object_surface, extras, file_numbers[0], [], catalogues)
-    if glass == AIR:
-        return AIR
-    medium = medium_for_glass(glass)
-    if medium is None:
-        raise ZmxImportError(
-            f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium (only "
-            "a model glass, or water, can fill a gap)."
-        )
-    _note_medium(notes, file_numbers[0], medium)
-    return medium
-
-
-def _medium_at_infinity(
-    optic: Optic,
-    extras: SurfaceExtras,
-    file_numbers: list[int],
-    notes: list[str],
-    catalogues: tuple[str, ...],
-    first_element_surface: int | None,
-) -> str:
-    """The source medium for an object at infinity (``_source_medium``)."""
-    surfaces = optic.surfaces.surfaces
-    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
-
-    def index_behind(number: int) -> float:
-        return float(np.asarray(surfaces[number].material_post.n(wavelength_um)).ravel()[0])
-
-    object_index = index_behind(0)
-    if abs(object_index - 1.0) <= 1e-6:
-        return AIR
-    in_air = "RayCrafter put it in air: the angles of its beams are angles in air."
-    try:
-        glass = material_name(surfaces[0], extras, file_numbers[0], [], catalogues)
-    except ZmxImportError:
-        glass = None
-    medium = None if glass is None else medium_for_glass(glass)
-    if medium is None:
-        notes.append(
-            "The object (surface 0) is at infinity in a glass that RayCrafter cannot hold as a "
-            f"medium. {in_air}"
-        )
-        return AIR
-    last_in_front = first_element_surface if first_element_surface is not None else 1
-    for number in range(1, last_in_front):
-        if abs(index_behind(number) - object_index) > 1e-9:
-            notes.append(
-                f"The object (surface 0) is at infinity in {medium_name_in_text(medium)}, which "
-                f"ends at surface {file_numbers[number]}, in front of the first element. {in_air}"
-            )
-            return AIR
-    _note_medium(notes, file_numbers[0], medium)
-    return medium
-
-
-def _medium_if_one(
-    material: str, glass_after_next: str | None, is_last: bool, extras: SurfaceExtras
-) -> str | None:
-    """The medium a glass is, if it fills a gap here; None if it is glass (a lens, as before).
-
-    ``material`` is the glass after a surface, ``glass_after_next`` that after the next surface
-    (None if the next is the image), ``extras`` what the file says of the surface. The glass
-    is a medium if RayCrafter can hold it as one (``medium_for_glass``) and:
-
-    - the surface carries the marker ``zmx_export`` writes where a medium starts
-      (``SurfaceExtras.marks_medium``); or
-    - with no marker, it runs up to the image (a model glass block, as in a light-sheet
-      chamber), or it is water or has the numbers of a built-in medium (``is_known_medium``)
-      and glass follows it (where air follows, it is a lens in air).
-
-    Any other model glass followed by glass may be a layer of a cemented lens, and stays glass.
-    """
-    if material == AIR:
-        return None
-    medium = medium_for_glass(material)
-    if medium is None:
-        return None
-    if extras.marks_medium or is_last:
-        return medium
-    if glass_after_next != AIR and is_known_medium(material):
-        return medium
-    return None
-
-
-def _take_face_obscuration(
-    grouping: SurfaceGrouping,
-    surface_extras: list[SurfaceExtras],
-    surface_number: int,
-    file_numbers: list[int],
-    side: int,
-) -> None:
-    """If the file gives this lens face or mirror an obscuration or a spider, keep it in
-    ``grouping.face_obscurations`` (to become an obstruction beside the surface, on ``side``,
-    #396) and take it out of the surface's extras, so that no note says it was left out."""
-    extras = surface_extras[surface_number]
-    obscuration = extras.obscuration
-    if obscuration is None or not obscuration.keyword:
-        return
-    face = AirAperture(
-        surface_number, file_numbers[surface_number], extras.comment, None, "", obscuration
-    )
-    grouping.face_obscurations.append((face, side))
-    surface_extras[surface_number] = replace(extras, unsupported_aperture="", obscuration=None)
-
-
-def _note_medium(notes: list[str], file_number: int, medium: str) -> None:
-    """Tell the user a glass of the file was imported as the medium of a gap."""
-    where = "the object is in" if file_number == 0 else f"the glass after surface {file_number} is"
-    notes.append(
-        f"In the file {where} {medium_name_in_text(medium)}, which RayCrafter holds as the "
-        "medium of that gap, not as glass."
-    )
-
-
-def _surface_shape(surface, surface_number: int) -> LensSurface:
-    """The shape of a file's surface, as a ``LensSurface`` with nothing behind it.
-
-    A paraxial surface gives a plane.
-
-    Raises
-    ------
-    ZmxImportError
-        For a surface RayCrafter cannot represent.
-    """
-    surface_type = getattr(surface, "surface_type", "standard")
-    if surface_type not in ("standard", "even_asphere", "paraxial"):
-        raise ZmxImportError(
-            f"Surface {surface_number} is of type '{surface_type}', which RayCrafter does not "
-            "support."
-        )
-    if getattr(surface.interaction_model, "is_reflective", False):
-        raise ZmxImportError(f"Surface {surface_number} is a mirror; RayCrafter has no mirrors.")
-    cs = surface.geometry.cs
-    if any(abs(float(getattr(cs, name, 0.0))) > 1e-9 for name in ("x", "y", "rx", "ry", "rz")):
-        raise ZmxImportError(
-            f"Surface {surface_number} is tilted or decentred; RayCrafter has one straight axis."
-        )
-    if surface_type == "paraxial":
-        return LensSurface(np.inf, 0.0, "air")
-    try:
-        return lens_surface_from_geometry(surface.geometry, 0.0, "air")
-    except ValueError as error:
-        raise ZmxImportError(f"Surface {surface_number}: {error}.") from error
-
-
-def _image_surface_aperture(
-    surfaces: list, surface_extras: list[SurfaceExtras], file_numbers: list[int]
-) -> AirAperture | None:
-    """The aperture the file gives its image surface (the last), or None if it has none."""
-    number = len(surfaces) - 1
-    extras = surface_extras[number]
-    aperture = _clear_aperture(surfaces[number], extras)
-    if aperture is None and not extras.unsupported_aperture:
-        return None
-    return AirAperture(
-        number, file_numbers[number], extras.comment, aperture, extras.unsupported_aperture
-    )
-
-
-def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
-    """The surface's aperture in the file (round from Optiland, or SQAP), or None."""
-    aperture = surface.aperture
-    r_max = getattr(aperture, "r_max", None) if aperture is not None else None
-    if r_max is not None:
-        return ClearAperture(
-            float(r_max),
-            inner_radius_mm=float(getattr(aperture, "r_min", 0.0) or 0.0),
-            is_off_centre=bool(
-                getattr(aperture, "offset_x", 0.0) or getattr(aperture, "offset_y", 0.0)
-            ),
-        )
-    if extras.square_half_widths_mm is not None:
-        # A surface has one aperture, so an OBDC beside SQAP decentres the rectangle
-        # (``read_surface_extras`` keeps it as an obscuration with no keyword).
-        decentre = extras.obscuration
-        return ClearAperture(
-            min(extras.square_half_widths_mm),
-            extras.square_half_widths_mm,
-            is_off_centre=bool(decentre and (decentre.centre_x_mm or decentre.centre_y_mm)),
-        )
-    return None
-
-
-def floating_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
-    """The floating aperture Zemax holds on a lens face or curved mirror, or None (#223, #272).
-
-    A surface with a fixed semi-diameter (a ``DIAM`` line whose second word is 1) and no
-    aperture line of its own has, in Zemax, a floating aperture whose maximum radius is that
-    semi-diameter: its prescription says so, and it blocks rays beyond it. This was seen on
-    every glass face of a patent lens file (US005899585) that has no ``FLAP`` lines, and on no
-    face of the Zemax-saved files, which write ``FLAP``. A curved mirror has one too (evaluation
-    ``mirror_fixed_diam_no_aperture``, #272: Zemax lists it and stops the same rays as with a
-    ``CLAP``). It is not seen on a stop, a paraxial surface or a surface in air with air on both
-    sides, so only lens faces and curved mirrors are given one (the caller's choice), and not
-    the stop (whose size is the system's aperture).
-    """
-    if not extras.fixed_semi_diameter or not extras.semi_diameter_mm:
-        return None
-    if getattr(surface, "is_stop", False):
-        return None
-    return ClearAperture(float(extras.semi_diameter_mm))

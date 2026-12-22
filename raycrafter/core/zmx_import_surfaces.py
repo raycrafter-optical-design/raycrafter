@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
+import numpy as np
+
+from raycrafter.core.prescription import LensSurface, lens_surface_from_geometry
 from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.zmx_obstructions import SHAPES as OBSCURATION_KEYWORDS
 from raycrafter.core.zmx_obstructions import (
@@ -331,3 +334,113 @@ class SurfaceGrouping:
         self.lenses.append(lens)
         self.lens_surface_numbers.append(surface_numbers)
         self.lens_surface_has_file_aperture.append([aperture is not None for aperture in apertures])
+
+
+def take_face_obscuration(
+    grouping: SurfaceGrouping,
+    surface_extras: list[SurfaceExtras],
+    surface_number: int,
+    file_numbers: list[int],
+    side: int,
+) -> None:
+    """If the file gives this lens face or mirror an obscuration or a spider, keep it in
+    ``grouping.face_obscurations`` (to become an obstruction beside the surface, on ``side``,
+    #396) and take it out of the surface's extras, so that no note says it was left out."""
+    extras = surface_extras[surface_number]
+    obscuration = extras.obscuration
+    if obscuration is None or not obscuration.keyword:
+        return
+    face = AirAperture(
+        surface_number, file_numbers[surface_number], extras.comment, None, "", obscuration
+    )
+    grouping.face_obscurations.append((face, side))
+    surface_extras[surface_number] = replace(extras, unsupported_aperture="", obscuration=None)
+
+
+def surface_shape(surface, surface_number: int) -> LensSurface:
+    """The shape of a file's surface, as a ``LensSurface`` with nothing behind it.
+
+    A paraxial surface gives a plane.
+
+    Raises
+    ------
+    ZmxImportError
+        For a surface RayCrafter cannot represent.
+    """
+    surface_type = getattr(surface, "surface_type", "standard")
+    if surface_type not in ("standard", "even_asphere", "paraxial"):
+        raise ZmxImportError(
+            f"Surface {surface_number} is of type '{surface_type}', which RayCrafter does not "
+            "support."
+        )
+    if getattr(surface.interaction_model, "is_reflective", False):
+        raise ZmxImportError(f"Surface {surface_number} is a mirror; RayCrafter has no mirrors.")
+    cs = surface.geometry.cs
+    if any(abs(float(getattr(cs, name, 0.0))) > 1e-9 for name in ("x", "y", "rx", "ry", "rz")):
+        raise ZmxImportError(
+            f"Surface {surface_number} is tilted or decentred; RayCrafter has one straight axis."
+        )
+    if surface_type == "paraxial":
+        return LensSurface(np.inf, 0.0, "air")
+    try:
+        return lens_surface_from_geometry(surface.geometry, 0.0, "air")
+    except ValueError as error:
+        raise ZmxImportError(f"Surface {surface_number}: {error}.") from error
+
+
+def image_surface_aperture(
+    surfaces: list, surface_extras: list[SurfaceExtras], file_numbers: list[int]
+) -> AirAperture | None:
+    """The aperture the file gives its image surface (the last), or None if it has none."""
+    number = len(surfaces) - 1
+    extras = surface_extras[number]
+    aperture = clear_aperture(surfaces[number], extras)
+    if aperture is None and not extras.unsupported_aperture:
+        return None
+    return AirAperture(
+        number, file_numbers[number], extras.comment, aperture, extras.unsupported_aperture
+    )
+
+
+def clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
+    """The surface's aperture in the file (round from Optiland, or SQAP), or None."""
+    aperture = surface.aperture
+    r_max = getattr(aperture, "r_max", None) if aperture is not None else None
+    if r_max is not None:
+        return ClearAperture(
+            float(r_max),
+            inner_radius_mm=float(getattr(aperture, "r_min", 0.0) or 0.0),
+            is_off_centre=bool(
+                getattr(aperture, "offset_x", 0.0) or getattr(aperture, "offset_y", 0.0)
+            ),
+        )
+    if extras.square_half_widths_mm is not None:
+        # A surface has one aperture, so an OBDC beside SQAP decentres the rectangle
+        # (``read_surface_extras`` keeps it as an obscuration with no keyword).
+        decentre = extras.obscuration
+        return ClearAperture(
+            min(extras.square_half_widths_mm),
+            extras.square_half_widths_mm,
+            is_off_centre=bool(decentre and (decentre.centre_x_mm or decentre.centre_y_mm)),
+        )
+    return None
+
+
+def floating_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
+    """The floating aperture Zemax holds on a lens face or curved mirror, or None (#223, #272).
+
+    A surface with a fixed semi-diameter (a ``DIAM`` line whose second word is 1) and no
+    aperture line of its own has, in Zemax, a floating aperture whose maximum radius is that
+    semi-diameter: its prescription says so, and it blocks rays beyond it. This was seen on
+    every glass face of a patent lens file (US005899585) that has no ``FLAP`` lines, and on no
+    face of the Zemax-saved files, which write ``FLAP``. A curved mirror has one too (evaluation
+    ``mirror_fixed_diam_no_aperture``, #272: Zemax lists it and stops the same rays as with a
+    ``CLAP``). It is not seen on a stop, a paraxial surface or a surface in air with air on both
+    sides, so only lens faces and curved mirrors are given one (the caller's choice), and not
+    the stop (whose size is the system's aperture).
+    """
+    if not extras.fixed_semi_diameter or not extras.semi_diameter_mm:
+        return None
+    if getattr(surface, "is_stop", False):
+        return None
+    return ClearAperture(float(extras.semi_diameter_mm))
