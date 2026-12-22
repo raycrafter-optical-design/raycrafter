@@ -12,10 +12,18 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import fold_mirrors, oap_parts, project_file, user_parts
+from raycrafter.core import fold_mirrors, key_planes, media, oap_parts, project_file, user_parts
+from raycrafter.core.focus_guides import focus_guides
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import ProjectFileError
-from raycrafter.core.state import OapPart, PlacedMirror, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    BeamField,
+    OapPart,
+    OpticalState,
+    PlacedMirror,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.lenscatalog import off_axis_parabolas, vendors
 from raycrafter.lenscatalog.catalog import OFF_AXIS_PARABOLAS, CatalogEntry
@@ -288,3 +296,21 @@ def test_a_user_part_keeps_the_part(tmp_path):
     (loaded,), problems = user_parts.load_parts(tmp_path)
     assert problems == []
     assert loaded.elements[0].oap_part == OapPart("Thorlabs", "MPD129-P01")
+
+
+def test_an_off_axis_parabola_in_water_focuses_one_rfl_away_as_traced():
+    """A mirror's focus does not scale with the index of the medium, unlike a lens's: the
+    marked F′ and the focus guide sit where the traced beam focuses (review before main)."""
+    entry = vendors.load_catalog().find("MPD249-P01", "Thorlabs")
+    mirror = oap_parts.make_catalogue_mirror(entry, 50.0)
+    state = OpticalState(elements=[mirror], fields=[BeamField(diameter_mm=4.0)])
+    state.image_z = 350.0
+    media.set_gap_medium(state, -1, "WATER")
+    assert mirror.medium_after == "WATER"
+
+    (traced,) = key_planes.foci(state)
+    rear = key_planes.off_axis_focal_planes(state, 0)[-1]
+    assert rear.z_mm == pytest.approx(50.0 + mirror.focal_length_mm)
+    assert rear.z_mm == pytest.approx(traced.z_mm, abs=0.5)
+    (guide,) = focus_guides(state)
+    assert guide.focus_z_mm == pytest.approx(rear.z_mm)

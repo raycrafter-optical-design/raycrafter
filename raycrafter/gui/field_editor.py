@@ -810,9 +810,7 @@ class FieldEditor(QWidget):
         self.wavelengths_button = QPushButton("λ")
         self.wavelengths_button.setFixedSize(*STRIP_BUTTON_SIZE_PX)
         self.wavelengths_button.setStyleSheet(STRIP_BUTTON_STYLE)
-        self.wavelengths_button.setToolTip(
-            "Choose the wavelengths: every angle (or object point) is traced at each"
-        )
+        self.wavelengths_button.setToolTip("Choose wavelengths")
         self.wavelengths_button.clicked.connect(self.ask_for_wavelengths)
         self.add_button.clicked.connect(self.add_field)
         self.remove_button.clicked.connect(self.remove_selected_fields)
@@ -1204,8 +1202,8 @@ class FieldEditor(QWidget):
     # ------------------------------------------------------------------ what sets the values
 
     def show_field_rows(self) -> None:
-        """Show the list, the buttons and the values that the scanners (or a loaded scan
-        mirror) set, greyed out. Cheap enough for every redraw."""
+        """Show the list, the buttons and the values that the scanners set, greyed out. Cheap
+        enough for every redraw."""
         state = self.model.state
         if self.field_list.count() != len(state.fields) or self._scan_labels_changed():
             self.refresh()  # the scan made or removed beams, or turned them
@@ -1229,9 +1227,9 @@ class FieldEditor(QWidget):
         # One wavelength while scanning: it is changed in the table, not chosen as a list
         self.wavelengths_button.setEnabled(not scanners.has_scanners(state))
         self.wavelengths_button.setToolTip(
-            "One wavelength while scanning: change it in the table"
+            "One wavelength while scanning"
             if scanners.has_scanners(state)
-            else "Choose the wavelengths: every angle (or object point) is traced at each"
+            else "Choose wavelengths"
         )
         self.update_remove_button()
         self._arrange()

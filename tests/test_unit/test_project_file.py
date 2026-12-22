@@ -3,10 +3,11 @@
 import copy
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from raycrafter.core import OpticalModel, project_file
+from raycrafter.core import OpticalModel, project_file, scanner_parts, scanners
 from raycrafter.core.project_file import (
     FORMAT_VERSION,
     ProjectFileError,
@@ -359,3 +360,20 @@ def test_an_old_file_with_the_scan_mirror_off_loads_with_no_note(tmp_path):
 
 def test_a_saved_file_has_no_scan_mirror_key():
     assert "scan_mirror" not in project_to_dict(act508_model().state)
+
+
+@pytest.mark.parametrize(
+    "file_name", ["scanner_with_microscope", "scanner_with_phantom", "scanner_two_wavelengths"]
+)
+def test_a_file_from_before_487_with_a_scanner_opens_with_beams_of_one_wavelength(file_name):
+    """Files saved on main before #487 could put object points, a tissue phantom or several
+    wavelengths in front of a scanner; they open with the light made beams of one wavelength,
+    and a note says so (review before main: they were refused)."""
+    path = Path(__file__).parents[1] / "data" / "before_487" / f"{file_name}.raycrafter"
+    project = project_file.read_project(path)
+    state = project.state
+    assert scanners.has_scanners(state)
+    assert scanner_parts.light_is_beams(state)
+    assert len({light.wavelength_nm for light in state.fields}) == 1
+    assert scanners.make_scan_fields(state) == state.fields
+    assert any("#487" in note for note in project.notes)

@@ -199,7 +199,8 @@ def scan_relay() -> OpticalState:
 
     The scan lens is two 100 mm achromats (AC254-100-A) as a Plossl pair, and the tube lens a
     2 inch 250 mm achromat (ACT508-250-A). A 4 mm beam, drawn at 0, 2.5 and 5 degrees, turns
-    about the source plane (the scanner), in the pair's front focal plane. The gap between the
+    about the source plane, in the pair's front focal plane, where a scanner would be (the
+    example has no scanning mirror). The gap between the
     scan and tube lenses collimates the output and is locked. An open aperture, marked as the
     back aperture, and the image plane are where the scanned beams cross again: where an
     objective's back aperture would go.

@@ -28,7 +28,6 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import fold_path
-from raycrafter.core.media import medium_index
 from raycrafter.core.plot_geometry import mirror_outline_mm
 from raycrafter.core.state import OpticalState, PlacedMirror
 
@@ -148,16 +147,11 @@ def _rays(
 def _mirror_guide(state: OpticalState, index: int) -> FocusGuide:
     """The guide of an off-axis parabola. Its rim is the top and bottom of its face as the side
     view draws it, the same in front and behind (it has no thickness). Its parent focus is on
-    the side it collimates from (``collimates``), one RFL away."""
+    the side it collimates from (``collimates``), one RFL away in any medium."""
     mirror = state.elements[index]
     assert isinstance(mirror, PlacedMirror)
     rfl_mm = mirror.focal_length_mm
-    wavelength_nm = state.selected_field.wavelength_nm
-    if mirror.collimates:
-        index_in_front = medium_index(state.medium_behind(index - 1), wavelength_nm)
-        focus_z_mm = mirror.z - index_in_front * rfl_mm
-    else:
-        focus_z_mm = mirror.z + medium_index(mirror.medium_after, wavelength_nm) * rfl_mm
+    focus_z_mm = mirror.z - rfl_mm if mirror.collimates else mirror.z + rfl_mm
     face_z_mm, face_y_mm = mirror_outline_mm(mirror)
     top, bottom = int(np.nanargmax(face_y_mm)), int(np.nanargmin(face_y_mm))
     rims = (

@@ -489,7 +489,8 @@ def _centre_depth_mm(part_number: str, entry_face: str) -> float:
 def _turn_deg(channel: Channel, rotation: np.ndarray) -> float:
     """The fold mirror's ``turn_deg``: the bench direction the light leaves the cube in."""
     leaving = rotation @ np.array(FACES[channel.exit_face], dtype=float)
-    return math.degrees(math.atan2(leaving[1], leaving[0])) % 360.0
+    turn_deg = math.degrees(math.atan2(leaving[1], leaving[0])) % 360.0
+    return 0.0 if turn_deg == 360.0 else turn_deg  # as a tiny negative angle rounds to
 
 
 def _plate_tilts_deg(part_number: str, rotation: np.ndarray) -> tuple[float, float]:

@@ -432,3 +432,17 @@ def test_a_zmx_file_keeps_the_optic_and_says_the_bores_are_left_out(tmp_path):
     zmx_export.save_zmx(model.state, str(tmp_path / "cube.zmx"))
     text = (tmp_path / "cube.zmx").read_text()
     assert text.count("SURF") < 12  # the window's faces and the lens's, not the openings
+
+
+def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():
+    """A tiny negative angle must not come out as 360°, which a file round trip makes 0°
+    (review before main)."""
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")
+    model.add_instrument(
+        "cage_cube", {"part": "DFM1/M", "insert": "mirror", "entry_face": "-z", "roll": "180"}
+    )
+    turns_deg = [
+        element.turn_deg for element in model.state.elements if hasattr(element, "turn_deg")
+    ]
+    assert turns_deg and all(0.0 <= turn < 360.0 for turn in turns_deg)

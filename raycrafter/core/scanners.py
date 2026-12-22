@@ -171,7 +171,7 @@ def face_seen(state: OpticalState, light: AnyField) -> FaceSeen | None:
     return FaceSeen(
         half_across_mm=first.half_width_mm,
         half_along_mm=first.half_length_mm * max(math.cos(incidence), 0.0),
-        rectangular=first.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE),
+        rectangular=first.shape == MirrorShape.RECTANGLE,
     )
 
 

@@ -550,9 +550,13 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
 
 
 def _refuse_scanner_if_not_allowed(state: OpticalState, new_elements: list[AnyElement]) -> None:
-    """ValueError if a new element scans and the design cannot have a scanner."""
+    """ValueError if a new element scans and the design cannot have a scanner, or the scan
+    would then make more fields than ``scanners.MAX_FIELD_COUNT``."""
     if any(isinstance(element, PlacedMirror) and element.scan for element in new_elements):
         scanners.check_design_may_scan(state)
+        with_new = replace(state, elements=[*state.elements, *new_elements])
+        scanners.start_scanning_cheaply(with_new, scanners.has_scanners(state))
+        scanners.check_field_count(with_new)
 
 
 def _append_element(state: OpticalState, new_element: AnyElement) -> None:

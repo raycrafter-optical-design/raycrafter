@@ -279,8 +279,8 @@ class FieldMethods:
         edge's diameter, from 0.1 to 10: 1 (the default) cuts it at the 1/e^2 radius, above 1
         overfills the edge, below 1 underfills it. Spot sizes, best focus, the shares of light
         and the diffraction results (MTF, PSF, Strehl ratio, wavefront error) then count each
-        ray by its brightness. Object points stay uniform, and the Airy radius is that of an
-        evenly lit pupil.
+        ray by its brightness, and the Airy radius is scaled to the cut Gaussian's (an equivalent
+        Airy radius). Object points stay uniform.
 
         Raises
         ------

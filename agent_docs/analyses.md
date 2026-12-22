@@ -320,7 +320,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `formula_range_notes`). Absorption data are used only near their
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
   `CentralRayPath.media`: the path in each filled gap (#188), SP gap from the SP crossing;
-  `absorption_data` (water's k from Hale, `m.absorption_source`). `CentralRayPath.black_boxes`
+  `absorption_data` (water's k from Hale, `c.materials.absorption_source`). `CentralRayPath.black_boxes`
   (#289): each box as `BlackBoxCrossing` (name, `Surrogate`, the ray on its input plane, from
   `BlackBoxInteraction.input_rays`); a box has no glass, so no pieces or surfaces.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
@@ -643,8 +643,8 @@ Gaussian light (`beam_profile.is_gaussian`) what shows it shows the *equivalent 
 times it, under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
 "equivalent" or ""). `analysis.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
 carry the scale (also `c.polychromatic`, `c.wavefront_results`, `c.encircled_energy`); PSF
-windows (`PupilWave.airy_radius_mm`), the RMS-over-Airy indicators (`c.report_header`,
-`c.comparison_metrics`) and the lesson pictures stay uniform. Labels: `figures.note_airy`,
+windows (`PupilWave.airy_radius_mm`), the RMS-over-Airy indicators (`r.report_header`,
+`r.comparison_metrics`) and the lesson pictures stay uniform. Labels: `figures.note_airy`,
 `analysis_panels.show_airy_note`. Agent results keep `airy_radius_um` (the scaled value) and
 add `airy_radius_name`.
 
