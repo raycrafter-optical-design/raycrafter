@@ -4,6 +4,7 @@ The wavefront is the one the Wavefront map shows (``wavefront_map``): each ray's
 difference from the chief ray, in waves, on the reference sphere centred where the chief ray
 meets the evaluation plane, or against a plane wave for a collimated output. Tilt and defocus
 are left in, so terms 2 to 4 say where the image is and how far it is out of focus, as in Zemax.
+The sign is Zemax's (``wavefront_map.zemax_sign_opd_waves``, #505).
 
 Convention: Noll's order, RMS-normalised, as Zemax's "Zernike Standard Coefficients". Term j has
 radial order n and azimuthal order m; an even j goes with cos(m theta) and an odd j with
@@ -38,6 +39,7 @@ from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
+from raycrafter.core.wavefront_map import zemax_sign_opd_waves
 
 TERM_COUNT = 21  # Noll 1 to 21: radial orders 0 to 5
 
@@ -219,7 +221,7 @@ def compute_zernike(state: OpticalState) -> ZernikeResult:
         return result
 
     points, share = wave.quadrature, wave.quadrature_share
-    opd_waves = points.phase_mm / points.wavelength_mm
+    opd_waves = zemax_sign_opd_waves(points)
     terms = zernike_terms()
     polynomials = np.array([zernike_values(term, points.pupil_x, points.pupil_y) for term in terms])
     # The polynomials are orthonormal over the disc and the quadrature is exact for their

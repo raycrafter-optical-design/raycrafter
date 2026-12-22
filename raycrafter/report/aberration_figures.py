@@ -100,7 +100,7 @@ def draw_wavefront_map(result: WavefrontMapResult) -> Figure:
         _say_why(axes, result.unavailable_reason)
         return figure
     axes.grid(False)
-    # Blue below the chief ray's path, red above, white at it.
+    # Red where the OPD is positive, blue where negative (Zemax's sign, #505), white at zero.
     largest = float(np.nanmax(np.abs(result.opd_waves))) or 1e-3
     step_x = result.pupil_x[1] - result.pupil_x[0] if result.pupil_x.size > 1 else 0.01
     step_y = result.pupil_y[1] - result.pupil_y[0] if result.pupil_y.size > 1 else 0.01
@@ -407,7 +407,7 @@ def draw_zernike_bars(result: ZernikeResult) -> Figure:
 def draw_zernike_triangle(result: ZernikeResult) -> Figure:
     """The 21 Zernike shapes in the usual triangle: a row for each radial order n (0 at the
     top), placed across by the azimuthal order m. Each shape is drawn in its own colour scale
-    (red where the wavefront is ahead, blue behind, as the wavefront map), with its index, name
+    (red positive, blue negative, as the wavefront map), with its index, name
     and this design's coefficient; terms too small to matter are faded. With no terms, only
     the reason."""
     if result.unavailable_reason:

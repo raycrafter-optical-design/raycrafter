@@ -37,13 +37,13 @@ def to_paraxial_focus(model: OpticalModel, field_angle_deg: float | None = None)
 def traced_coefficients(model: OpticalModel, field_index: int) -> dict[str, float]:
     """W040, W131, W220 and W222 (waves) fitted to the traced OPD fans of a field at the
     paraxial focus: the sagittal fan is W040 rho^4 + W220 rho^2, the tangential one adds
-    W131 rho^3 and W222 rho^2. Our OPD (as Zemax's) is minus W."""
+    W131 rho^3 and W222 rho^2. Our OPD has Zemax's sign, which is W's (#505)."""
     model.select_field(field_index)
     fan = compute_opd_fan(model.state)
     model.select_field(0)
     fit = np.polynomial.polynomial.polyfit
-    tangential = fit(fan.pupil, -fan.tangential_waves[0], 6)
-    sagittal = fit(fan.pupil, -fan.sagittal_waves[0], 6)
+    tangential = fit(fan.pupil, fan.tangential_waves[0], 6)
+    sagittal = fit(fan.pupil, fan.sagittal_waves[0], 6)
     return {
         "W040": sagittal[4],
         "W131": tangential[3],

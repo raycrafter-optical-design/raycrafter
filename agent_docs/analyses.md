@@ -418,7 +418,7 @@ choose, as Zemax's plot, else -1 to 1) and
     Zemax's signs (S1-S5 Welford's too; CL, CT minus Welford's); `sums`, `wavefront_coefficients_waves` W040 = S1/8 ..., `waves_by_surface`, `to_dict()` for agents (#323); `lens_notes` + `scale_note` (and `lens_brief_notes` + `brief_scale_note`, a few words for the GUI panel): one line when a paraxial lens with aberrations is read scaled (beam fills < 98 % of it or largest field != its full field: W040 x rho^4, W131 x rho^3 H, ...); its H = `aberrated_lens.paraxial_field_slope` / tan(full field), as the trace; `field_angle_at_element_deg` for `c.aberrated_lens_fit`; no note for a lens with every term 0). `Bench.seidel` / `get_seidel` (scripting.md). From OL's
     `optic.aberrations.third_order()` on `build_optic_for_beam` or `build_optic_for_object` with the largest
     fld as full field and every fld wavelength added; OL's sums are minus Welford's, so turned
-    round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = -rim OPD at paraxial
+    round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = rim OPD at paraxial
     focus). OL's marginal ray is positive at the stop, Welford's at the entrance pupil: through a
     stop that images the pupil inverted (behind an intermediate image) S2, S5 and CT
     (`ODD_IN_MARGINAL_RAY`) are turned round (`_marginal_ray_starts_below_axis`; Zemax's sums on

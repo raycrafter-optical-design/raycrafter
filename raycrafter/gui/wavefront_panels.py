@@ -469,8 +469,9 @@ def wavefront_map_title(result: WavefrontMapResult) -> str:
 
 
 class WavefrontMapPanel(pg.PlotWidget):
-    """The selected field's optical path difference across its pupil, face-on, blue below the
-    chief ray's path and red above, with the pupil's rim, as Zemax's "Wavefront Map" (#346).
+    """The selected field's optical path difference across its pupil, face-on, red where it is
+    positive and blue where negative (Zemax's sign, #505), with the pupil's rim, as Zemax's
+    "Wavefront Map" (#346).
     The map is drawn as traced (nothing removed); the title gives its peak-to-valley and its
     RMS about the mean (piston removed, tilt kept); hover for the RMS without tilt too."""
 

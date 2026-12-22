@@ -94,8 +94,9 @@ def test_spherical_aberration_gives_defocus_and_spherical_alone():
     assert coefficients[10] == pytest.approx(1.0 / (6.0 * math.sqrt(5.0)), rel=1e-4)
     others = np.delete(coefficients, [0, 3, 10])
     assert others.max() < 1e-6
-    # Both terms have the sign of the map: the same as each other's for W = rho^4.
-    assert np.sign(result.coefficients_waves[3]) == np.sign(result.coefficients_waves[10])
+    # Zemax's sign (#505): W040 > 0 is a positive wavefront error at the rim, so both terms are
+    # positive, as Zemax's Zernike listing gives them for a lens whose Seidel W040 is positive.
+    assert result.coefficients_waves[3] > 0 and result.coefficients_waves[10] > 0
     assert result.residual_rms_waves < 1e-6
     # The RMS of rho^4 about its mean: sqrt(1/5 - 1/9).
     assert result.rms_waves == pytest.approx(math.sqrt(1 / 5 - 1 / 9), rel=1e-4)
@@ -204,3 +205,15 @@ def test_the_report_has_the_zernike_card_and_both_plots_draw():
     # A cut pupil: the card is left out.
     model.state.selected_field.diameter_mm = 60.0  # wider than the 50.8 mm lens
     assert 'data-key="zernike"' not in build_report_html(model)
+
+
+def test_the_map_and_fan_have_zemaxs_sign():
+    """#505: RayCrafter's OPD had the opposite sign to Zemax's. With W040 = 1 wave at the
+    paraxial focus the OPD at the rim is +1 wave (from the chief ray), and the map agrees."""
+    from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
+
+    state = lens_bench({"W040": 1.0}).state
+    fan = compute_opd_fan(state)
+    assert fan.tangential_waves[0][0] == pytest.approx(1.0, abs=0.01)
+    assert fan.tangential_waves[0][-1] == pytest.approx(1.0, abs=0.01)
+    assert np.nanmax(compute_wavefront_map(state).opd_waves) == pytest.approx(1.0, abs=0.05)
