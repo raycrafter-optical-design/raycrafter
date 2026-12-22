@@ -73,7 +73,7 @@ def test_the_3d_view_frames_a_folded_design_and_draws_its_mirror(application):
     low, high = scene.bounds()
     assert high[1] > 90.0  # up to the image plane after the fold at 45 degrees, turning +y
     # The camera looks at the middle of the folded design's bounding box.
-    centre = 0.5 * (to_view(low) + to_view(high))
+    centre = 0.5 * (to_view(low, view.lying) + to_view(high, view.lying))
     looked_at = view.gl_view.opts["center"]
     assert [looked_at.x(), looked_at.y(), looked_at.z()] == pytest.approx(centre, abs=1e-3)
     view.close()
@@ -278,3 +278,27 @@ def test_the_spot_and_field_of_view_name_their_axes_inside_the_plot(application)
         ]
         assert any(name.startswith("x (") for name in names)
         assert any(name.startswith("y (") for name in names)
+
+
+def test_a_design_folded_upwards_opens_lying_across_a_wide_window(application):
+    """A periscope is taller than wide: the opening view lays it on its side, so its length
+    runs across a wide window; the named views still show it upright."""
+    from raycrafter.core import fold_mirrors
+    from raycrafter.core.scene import build_scene
+    from raycrafter.gui.view_3d import View3D, is_tall
+
+    window = MainWindow()
+    window.model.state.elements.append(fold_mirrors.make_mirror(50.0))
+    window.model.state.image_z = 400.0  # 350 mm up after the fold, 50 mm along the axis
+    scene = build_scene(window.model.state)
+    assert is_tall(scene)
+    view = View3D()
+    view.resize(1200, 500)
+    view.show_scene(scene)
+    assert view.lying
+    view.set_view("Side")
+    assert not view.lying
+    view.set_view("3D")
+    assert view.lying
+    view.close()
+    window.close()

@@ -24,7 +24,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QHBoxLayout,
@@ -98,8 +98,18 @@ class DockedViews(QObject):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Follow the covered panes when the layout moves or resizes them."""
-        if event.type() in (QEvent.Type.Resize, QEvent.Type.Move) and self.area.isVisible():
+        # The event's type first: while a window closes, the area may already be deleted.
+        kind = event.type()
+        following = (QEvent.Type.Resize, QEvent.Type.Move)
+        settling = (QEvent.Type.LayoutRequest, QEvent.Type.Show)
+        if kind not in following + settling or not self.area.isVisible():
+            return False
+        if kind in following:
             self.fit_area()
+        else:
+            # The panes' places are settled only after the layout has run: at start-up the
+            # view is restored before that, and the panes (hidden) get no Move or Resize.
+            QTimer.singleShot(0, self.fit_area)
         return False
 
     def fit_area(self) -> None:
@@ -204,6 +214,7 @@ class DockedViews(QObject):
             # Over the panes, in their parent (set by the time a view is shown).
             if self.area.parentWidget() is not window.middle_tabs.parentWidget():
                 self.area.setParent(window.middle_tabs.parentWidget())
+                window.middle_tabs.parentWidget().installEventFilter(self)  # see eventFilter
             self.fit_area()
         self.area.setVisible(covering)
 
@@ -223,6 +234,12 @@ class DockedViews(QObject):
             self.bench_viewer.refresh(
                 side_view.highlighted_element_index, side_view.highlighted_field_index
             )
+
+    def frame_next_scene(self) -> None:
+        """A different design is on the bench: the 3D view's next scene gets the opening view
+        again, fitted to it, wherever the camera was left for the design before."""
+        if self.view_3d is not None:
+            self.view_3d.frame_next_scene()
 
     def refresh_3d(self) -> None:
         """Bring the 3D view up to date, if it is shown. Not for the fast path (it traces)."""

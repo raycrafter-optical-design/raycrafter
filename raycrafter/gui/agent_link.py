@@ -43,6 +43,8 @@ from raycrafter.control.tools import (
 )
 
 # The tools that add, rename or remove saved parts, which the custom parts drawer lists.
+# The tools that put a different design on the bench, rather than edit the one there.
+DESIGN_REPLACING_TOOL_NAMES = {"new_design", "load_project", "load_zmx", "choose_design"}
 USER_PART_TOOL_NAMES = {
     "save_user_part",
     "rename_user_part",
@@ -192,6 +194,8 @@ class AgentLink(QObject):
         tool_before = self.window.tools.tool  # the palette's
         result = getattr(self.tools, tool_name)(**arguments)
         if tool_name in EDITING_TOOL_NAMES:
+            if tool_name in DESIGN_REPLACING_TOOL_NAMES:
+                self.window.docked.frame_next_scene()  # the 3D camera was for the design before
             self.window.show_new_design()
             self.window.files.update_title()  # a save or load changes the title too
         if tool_name in USER_PART_TOOL_NAMES:  # the custom drawer may list them

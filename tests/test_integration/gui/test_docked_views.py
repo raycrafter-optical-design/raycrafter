@@ -98,6 +98,11 @@ def test_the_buttons_move_nothing_and_the_choice_is_remembered(
     again = shown_window(application)  # the next session starts with the bench shown
     assert again.docked.shown is DockedView.BENCH
     assert again.docked.buttons.buttons[DockedView.BENCH].isChecked()
+    # The view restored at start-up sits over the middle and right panes, not elsewhere.
+    area, middle, right = again.docked.area, again.middle_tabs, again.bottom_right
+    assert area.geometry().left() == middle.geometry().left()
+    assert area.geometry().right() == right.geometry().right()
+    assert area.geometry().top() == middle.geometry().top()
     again.close()
 
 
@@ -188,4 +193,72 @@ def test_the_bench_list_comes_back_after_the_plots(application):
 
     assert window.docked.area.isVisible()
     assert window.docked.bench_viewer.isVisible()
+    window.close()
+
+
+def test_the_3d_view_opens_fitted_and_shift_drag_pans(application):
+    from PyQt6.QtCore import QPoint, QPointF
+    from PyQt6.QtGui import QMouseEvent, QVector3D
+
+    window = shown_window(application)
+    window.docked.show_view(DockedView.VIEW_3D)
+    application.processEvents()
+    view = window.docked.view_3d
+    azimuth, elevation = view.gl_view.opts["azimuth"], view.gl_view.opts["elevation"]
+    assert elevation >= 15.0 and abs(azimuth + 90.0) >= 20.0  # oblique, never edge-on
+    centre = QVector3D(view.gl_view.opts["center"])
+
+    def mouse(kind, position, modifiers):
+        return QMouseEvent(
+            kind, QPointF(position), QPointF(position), Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton, modifiers,
+        )  # fmt: skip
+
+    shift = Qt.KeyboardModifier.ShiftModifier
+    view.gl_view.mouseMoveEvent(mouse(QMouseEvent.Type.MouseMove, QPoint(10, 10), shift))
+    view.gl_view.mouseMoveEvent(mouse(QMouseEvent.Type.MouseMove, QPoint(40, 30), shift))
+    assert view.gl_view.opts["center"] != centre  # panned
+    assert view.gl_view.opts["azimuth"] == azimuth  # not rotated
+    window.close()
+
+
+def test_the_3d_view_is_fitted_to_the_drawing_area_it_ends_up_with(application):
+    import itertools
+
+    import numpy as np
+
+    from raycrafter.gui.view_3d import FIT_MARGIN, fitting_distance, to_view
+
+    window = shown_window(application)
+    window.docked.show_view(DockedView.VIEW_3D)
+    application.processEvents()
+    window.resize(900, 1000)  # a different shape: the view refits until the user moves it
+    application.processEvents()
+    view = window.docked.view_3d
+    low, high = (to_view(corner, view.lying) for corner in view.scene.bounds())
+    corners = np.array(list(itertools.product(*zip(low, high)))) - 0.5 * (low + high)
+    aspect = view.gl_view.width() / view.gl_view.height()
+    options = view.gl_view.opts
+    expected = fitting_distance(corners, options["azimuth"], options["elevation"], aspect)
+    assert abs(options["distance"] - expected) < 1e-6 * expected
+    assert FIT_MARGIN > 1.0
+    window.close()
+
+
+def test_a_new_design_gets_the_opening_3d_view_wherever_the_camera_was_left(application):
+    from raycrafter.core.examples import EXAMPLES
+
+    window = shown_window(application)
+    window.docked.show_view(DockedView.VIEW_3D)
+    application.processEvents()
+    view = window.docked.view_3d
+    view.gl_view.interacted.emit()  # the user turns the camera for this design...
+    view.gl_view.setCameraPosition(distance=1.0, azimuth=10.0, elevation=80.0)
+    assert not view.fit_on_resize
+
+    window.files.new_from_example(next(iter(EXAMPLES)))  # ...then opens another
+    window.update_slow_plots()  # where the 3D view gets its new scene
+    application.processEvents()
+    assert view.gl_view.opts["distance"] > 1.0  # fitted again to the new design
+    assert view.gl_view.opts["elevation"] != 80.0
     window.close()

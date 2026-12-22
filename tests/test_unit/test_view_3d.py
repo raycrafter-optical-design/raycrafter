@@ -13,6 +13,15 @@ def test_the_axis_runs_across_the_view_and_y_is_up():
     assert to_view(np.array([1.0, 2.0, 3.0])) == pytest.approx([3.0, 1.0, 2.0])
 
 
+def test_lying_turns_the_bench_a_quarter_turn_about_its_axis():
+    """Bench x becomes up, bench y goes into the screen; lengths and handedness are kept."""
+    points = np.array([[1.0, 2.0, 3.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    upright, lying = to_view(points), to_view(points, lying=True)
+    assert lying[0] == pytest.approx([3.0, 2.0, -1.0])
+    # A rotation: the same distances and the same handedness.
+    assert np.linalg.det(lying[1:] - lying[1]) == pytest.approx(np.linalg.det(upright[1:]))
+
+
 @pytest.mark.parametrize("view", STANDARD_VIEWS)
 @pytest.mark.parametrize("aspect", [0.7, 1.8])
 def test_a_fitted_camera_sees_every_corner(view, aspect):

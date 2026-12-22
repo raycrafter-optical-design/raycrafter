@@ -367,6 +367,7 @@ class DesignBar(QWidget):
     def _show_chosen_design(self, name: str | None) -> None:
         """Redraw for the design the model has just put on the bench (None: an empty bench)."""
         lock_change = self.window.suit_lock_focus_to_chosen_design()
+        self.window.docked.frame_next_scene()  # the 3D camera was placed for the design before
         self.window.show_new_design()  # redraws, and makes the change of bench an undo step
         self._changed()
         if lock_change:
