@@ -6,8 +6,7 @@ the OAPs fold in. In the U that is a turn about the OAPs' shared parent axis, wh
 paraboloids are symmetric about. A scan in their plane moves the beam where both OAPs' focal
 lengths change the same way, so the errors add: about 7 waves rms of defocus at 5 degrees
 for a 5 mm beam on a pair of RFL 50.8 mm OAPs, against 0.02 across (0.7 waves, mostly coma,
-in a Z). The OAP scanner relay instrument warns the same way
-(``oap_scanner_relay.scan_in_fold_plane_warning``); this is the warning for a relay built by hand.
+in a Z). (The OAP scanner relay instrument, removed in #453, warned the same way.)
 
 On the bench a mirror's ``turn_deg`` is the direction, unfolded, that it turns the light to,
 and a scanner scans along its own turn direction (``scanners.scan_direction``). A scan is
