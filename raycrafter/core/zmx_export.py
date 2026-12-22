@@ -101,6 +101,7 @@ from raycrafter.core.zmx_fold_export import (
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
+    named_material,
     named_materials,
     named_model_glasses,
     window_catalogues,
@@ -541,7 +542,8 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
 
 
 def glass_catalogues(state: OpticalState) -> list[str]:
-    """The Zemax glass catalogues the bench's lenses, windows and media need, each once, in bench order.
+    """The Zemax glass catalogues the bench's lenses, windows and media need, each once,
+    in bench order.
 
     They are those named (``GCAT``) in the vendors' own files for the lenses, and those that
     hold a window's material (``zmx_media.window_catalogues``). Every lens adds, after its
@@ -572,8 +574,10 @@ def glass_catalogues(state: OpticalState) -> list[str]:
 
 def _catalogues_of(materials: list[str]) -> list[str]:
     """The catalogue each catalogue glass among the materials is found in, in their order; a
-    material that is no catalogue's (a model glass, an immersion medium) adds none."""
-    found = (find_glass(material) for material in materials)
+    material that is no catalogue's (a model glass, an immersion medium) adds none. One of
+    RayCrafter's own data adds none either, though Zemax may have a glass of that name (water): it
+    is written as a model glass."""
+    found = (find_glass(each) for each in materials if named_material(each) is None)
     return [entry.catalogue for entry in found if entry is not None]
 
 

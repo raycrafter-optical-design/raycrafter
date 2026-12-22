@@ -538,6 +538,14 @@ def test_a_window_material_is_named_where_the_vendors_files_name_it_else_a_model
             assert "INFRARED" in catalogues
 
 
+@pytest.mark.parametrize("material", [WATER, DIAMOND])
+def test_a_medium_written_as_a_model_glass_names_no_catalogue(material, tmp_path):
+    """Zemax has a WATER of its own, in MISC, which the file does not use."""
+    state = bench_with_media(material, "N-BK7")
+    lines = written_lines(state, tmp_path)
+    assert next(line for line in lines if line.startswith("GCAT ")) == "GCAT SCHOTT"
+
+
 def test_a_fold_mirror_in_a_medium_is_refused_before_anything_is_written(tmp_path):
     model = OpticalModel()
     lens = model.make_paraxial_lens(100.0, z=10.0)
