@@ -92,7 +92,6 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedCubeSection,
     PlacedObstruction,
-    ScanMirror,
     VignettingFactors,
     is_fold_mirror,
 )
@@ -531,13 +530,12 @@ def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
         )
     else:
         centred = replace(light, height_x_mm=0.0, height_y_mm=0.0)
-    # A picture's light comes from the scene: uniform, with no scan mirror in its way.
+    # A picture's light comes from the scene: uniform.
     lit = _replaced(
         state,
         fields=[centred],
         selected_field_index=0,
         source_z=source_z,
-        scan_mirror=ScanMirror(),
         beam_profile=BeamProfile.UNIFORM,
     )
     if 0.0 < _share_through_on_axis(lit) < 1.0:

@@ -217,8 +217,8 @@ class FoldMirrorTools:
         close-coupled pair, a much smaller galvo, else the first on the path), and a
         two-dimensional scan has its angle in y and the first other scanner's in x. Fields
         cannot then be added or removed; a value set on a field (``set_field``) is set at
-        every scan position of its beam. At most 100 fields. Not with the scan mirror on the
-        source plane or a light guide; a design with one cannot be saved as ZMX yet.
+        every scan position of its beam. At most 100 fields. Not with a light guide or object
+        points.
         """
         element_index = self._element_index(element)
         settings = _given(

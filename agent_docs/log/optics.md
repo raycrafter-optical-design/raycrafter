@@ -67,18 +67,8 @@ agreed.
 W: aimed trace, stop behind all lenses (M-series Mac), 12 lenses x 9 flds, dragging a lens:
 96 ms afresh, 47 ms from the last (18 ms unaimed).
 
-### 261130 Overfilled scan mirror: its outline sets the beams (#79)
-D: optional mirror on SP (minor axis, thickness; face sqrt(2) x minor long; axis at half the
-thickness; 45 deg at rest). While on, the flds are its scan (angles to a max, every wavelength)
-and rays fill the face. No clipping or collision checks: SV draws it at true size. Off
-by default.
-W: Rob's choices: the lab's lasers overfill the mirror a little, so the beam's width along the
-scan changes (+8%/-9% at -/+10 deg). Tried first: a laser narrower than the mirror (little
-changes).
-
 ### 261130 Beam profile: uniform or Gaussian (#133)
-D: design setting, uniform by default; the scan mirror switches it to Gaussian. Edge: beam width, filled
-stop, or mirror at rest (the laser stands still before the mirror); the 1/e^2 level is the fill factor
+D: design setting, uniform by default. Edge: beam width or filled stop; the 1/e^2 level is the fill factor
 (261203, #141). Object points stay uniform (a light guide's do not, 261209). Ray averages, power shares,
 PSF, Strehl, wavefront error and both MTFs use it.
 W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
@@ -140,15 +130,8 @@ W: the common way to say an objective's back aperture is overfilled. Rejected: t
 ### 261203 A beam can be round across itself (#208)
 D: `BeamField.round_across_beam` (default False): rays fill D in x and D/cos(angle) in y at SP,
 as a laser beam stays round after a mirror. Off: D in SP, as Zemax does. No effect under fill
-stop or scan mirror. Galvo imports set it. Rob approved; an underfilled scan mirror is stage 2.
+stop. Galvo imports set it.
 W: TWINKLE galvo beams were 1.8% (spot) and 5% (wavefront) low at 8 deg; now spot = Zemax.
-
-### 261203 An underfilled scan mirror (#208)
-D: `ScanMirror.underfilled` (default off) + `laser_diameter_mm` (4): the laser, a round beam, is
-traced to the turned face and reflected; rays outside the ellipse are blocked. Rob approved.
-W: reflection keeps a beam round across itself, so the stage-1 geometry (`round_across_beam`)
-comes out exactly (tested against it) while the clipping and thickness motion need the real
-reflection; the beam's centre is where the face meets the laser's axis.
 
 ### 261203 Pupil coordinates stay at the entrance pupil when the stop is inverted (#212)
 D: when the fields fill a stop that is an inverted image of the entrance pupil (a relay before it), (px, py) is aimed at -(px, py) times the stop's radius, so the pupil coordinate keeps its sign at the entrance, as in Zemax. Decided from the aiming's own Jacobian, per axis; no setting.
@@ -246,7 +229,7 @@ N: US08964096-2 (beams at +16 and +23 deg) is unchanged. No Zemax run: a design 
 ### 261206 The colour rule follows the fields until both angle and wavelength vary (#284)
 D: `OS.colour_rule_automatic` (True for a new design, an import and an example that does not choose its
 colours): `c.field_colours.update_automatic_rule` is called after every field edit (one decorator on the
-OM wrappers `add_field` `remove_fields` `set_field_value` `set_field_wavelengths` `set_finite_object` `set_scan_mirror`, and on the
+OM wrappers `add_field` `remove_fields` `set_field_value` `set_field_wavelengths` `set_finite_object`, and on the
 ZMX import and example loading, `start_automatic_rule`). One wavelength + several angles/positions: angle;
 otherwise wavelength. Several of both: wavelength, and the flag goes off for good (Rob: "If the user starts to
 add wavelengths then it should switch to colour coding by wavelength"; also independent of the order a
@@ -301,11 +284,11 @@ D: `OS.light_guide` (core diameter, NA) makes the flds: object points at the cor
 W: Rob (#330): an extended source, so the core images as a disc (he chose it over a diverging Gaussian beam, which is one virtual point with no etendue). Reuses object points, so every analysis works unchanged. Left out: drawn rays and image analyses weigh across the pupil plane (Zemax's object point; tan theta), light delivered in the direction sine: cos^4 apart, 2 % at NA 0.22, 15 % at 0.39 at the edge; a guide off the axis or not round.
 
 ### 261209 A light guide is a source of its own, not a set of fields (Rob)
-D: switching a guide on keeps the user's light aside (`LightGuide.light_before`: fields, selection, profile, scan mirror, SP z and lock; format 35) and switching it off puts it back as it was. The window shows the guide (sliders, `FibreSketch`, its wavelengths in the list's place), never its points as fields. The analyses of one fld do not apply (`light_guide.NOT_FOR_LIGHT_GUIDE`, Rob: "does not apply for now"); the spot is the image of the whole core (`c.light_guide_image`). Several wavelengths, set with "λ" (Rob wrote "wavelength(s)"; assumed, not asked).
+D: switching a guide on keeps the user's light aside (`LightGuide.light_before`: fields, selection, profile, SP z and lock; format 35; a `scan_mirror_enabled` key in an old file is ignored) and switching it off puts it back as it was. The window shows the guide (sliders, `FibreSketch`, its wavelengths in the list's place), never its points as fields. The analyses of one fld do not apply (`light_guide.NOT_FOR_LIGHT_GUIDE`, Rob: "does not apply for now"); the spot is the image of the whole core (`c.light_guide_image`). Several wavelengths, set with "λ" (Rob wrote "wavelength(s)"; assumed, not asked).
 W: Rob: "The user has selected a fibre ... It is its own thing", independent of beams and object points. The guide's points stay as `OS.fields` internally (tracing, drawing, light delivered and ZMX export need nothing new) rather than being made at trace time: every analysis reads `OS.fields`, so that would have touched ~40 modules. Rejected: reporting field analyses at the core's centre and edge (Rob chose "does not apply").
 
 ### 261209 Switching a guide off fits the light put back to the design now; the guide's NA stands (review)
-D: `clear_light_guide` regenerates a returning scan mirror's beams from its current settings (fill off), restores the user's `fields_fill_stop` only with a stop, and if the kept object points' NA is not below the SP medium's index now, leaves the guide's centre points (picked over clamping the NA: the same fallback as a guide with nothing kept). Fill-the-stop is treated as for the scan mirror: refused, never switched on automatically, `filled_stop` None under a guide.
+D: `clear_light_guide` restores the user's `fields_fill_stop` only with a stop, and if the kept object points' NA is not below the SP medium's index now, leaves the guide's centre points (picked over clamping the NA: the same fallback as a guide with nothing kept). Fill-the-stop under a guide: refused, never switched on automatically, `filled_stop` None.
 W: pre-release review: each case saved a design that would not reopen, or filling the stop overrode the guide's NA. Logged, not asked (routine choice).
 
 ### 261214 The datasheet objective (#355)
@@ -451,7 +434,7 @@ W: a filled stop's beam heavily cut by the system has many hopeless probes, each
 the Nikon CFI75 LWD 16XW). Checked: same rays through and light share on that and both Olympus objectives (0 % lost).
 Rejected: a global switch; capping the exact pass too.
 
-### 261221 A laser on a scanner is cut by the face, as the old scan mirror did
+### 261221 A laser on a scanner is cut by the face (as #79's scan mirror did)
 D: (Rob, 261221) `scanners.face_window`: with a scanner, a beam's rays are launched across the first scanner's face as the beam
 sees it (across: half width; along: half length x cos(incidence + a/2), as #79), not across the typed width with the face
 blocking the rest. For a Gaussian beam the typed width is its 1/e^2 diameter, rays go out to the face or to 1.5 radii (1.1 % as
@@ -473,3 +456,14 @@ width is a Gaussian's 1/e^2 diameter in every case. W: a window there needs the 
 launch (the fast path). X: the cost is rays: at a fill of 150 % about 60 % of them reach past the face, at 300 % about 20 %.
 With fields filling the stop the stop sets the beam, as without scanners, and the faces clip it in the trace.
 `instrument_clipping` counts the rim rays the first face cuts before launch as lost at that scanner.
+
+### 261222 The source-plane scan mirror is removed (#482)
+D: (Rob, 261220) `c.scan_mirror`, `ScanMirror`, `OS.scan_mirror`, `LightBeforeGuide.scan_mirror_enabled`, `set_scan_mirror` (OM, `Bench`, MCP, `get_design["scan_mirror"]`), its drawings (side view, folded, 3D, SVG, report) and
+tests are gone: a scanning mirror on the bench (#375, #451) does what it did, from the front of the bench. An old file with a
+`scan_mirror` key loads (`project_file.LEGACY_DESIGN_KEYS`, no format bump): the key is dropped, with a project note if the mirror was
+on, and its beams stay as ordinary beams. `update_scan_mirror_files.py` (a one-off, not in the repo) turned the examples into a scanner at z = 1 mm.
+W: checked on three designs (scanner_off_focus, thor_cousa_scan, Scan_engine_with_nikon16x) with a front scanner of the same face and
+beam: spots, power shares, telecentricity, distortion and field curvature equal; an underfilled laser's power share is 0.95-0.98 (the
+Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: the "scanner off F" label and "Put scanner on F" (#279; bench
+scanners get the plain autofocus refusal); relative illumination with the mirror's face as the aperture (#134: now the system's stop,
+e.g. 0.96 -> 0.77 at 5 deg on thor_cousa_scan); teaching overlays drawn from the mirror (#134); the underfilled-laser mode (#208).

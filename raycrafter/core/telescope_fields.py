@@ -11,7 +11,7 @@ capped by the field the telescope lights fully (``TelescopeOptics.lit_field_mm``
 Newtonian's and the SCT's), so that the edge beam is not vignetted by the telescope's design.
 A telescope that lights no field (an SCT with a field of 0) gets the axis alone.
 
-Object points, a scan mirror, scanners and a light guide make their own fields: then the
+Object points, scanners and a light guide make their own fields: then the
 fields are left as they are. This module has no Qt code.
 """
 
@@ -83,11 +83,10 @@ def set_telescope_fields(
 
 
 def _fields_made_elsewhere(state: OpticalState) -> bool:
-    """True if the fields are object points or something else makes them: the scan mirror,
-    a scanning mirror, a light guide."""
+    """True if the fields are object points or something else makes them: a scanning mirror,
+    a light guide."""
     return (
         state.has_finite_object
-        or state.scan_mirror.enabled
         or state.light_guide is not None
         or any(light.scan_angles_deg for light in state.fields)
     )

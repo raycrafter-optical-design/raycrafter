@@ -7,7 +7,7 @@ ray, then, where the fields fill a stop, solved again through the stop's centre:
 angle becomes a RayCrafter field at the primary wavelength, and each other wavelength an on-
 axis field. When there are several angles, the fields are coloured by angle, as Zemax does.
 A file whose object is at a finite distance has object points instead (``zmx_import_object``).
-When the stop is in air in front of the first lens (a scan mirror, say), the source plane,
+When the stop is in air in front of the first lens, the source plane,
 where the beams are defined, is put at the stop: each beam's chief ray passes through its
 centre, so it reaches the first lens off axis. Otherwise the source plane is at the first
 lens and the beams are centred on it, as RayCrafter's own fields are. Either way the gap

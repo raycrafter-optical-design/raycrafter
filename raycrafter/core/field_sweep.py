@@ -51,7 +51,6 @@ from raycrafter.core.back_aperture import (
 )
 from raycrafter.core.beam_profile import (
     airy_note,
-    mirror_power_shares,
     ray_weights,
     share,
     weighted_mean,
@@ -218,23 +217,21 @@ class BackApertureResult:
     # A rectangular lens's opening (#365), half its sides along x and y: the clear opening in
     # place of ``radius_mm`` (``back_aperture.clear_rectangle_half_sides_mm``).
     rectangle_half_sides_mm: tuple[float, float] | None = None
-    # The share of the whole laser that comes off the scan mirror at each of these angles
-    # (``beam_profile.mirror_power_shares``), or off the first scanner's face (#492): empty
-    # without either, or (scan mirror) without a Gaussian beam.
-    # It needs no back aperture.
+    # The share of the whole laser that comes off the scanners at each of these angles
+    # (``_scanner_power_shares``): empty without scanners. It needs no back aperture.
     mirror_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
     mirror_share: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The share of the laser's power that the launched rays carry, at the same angles: with
-    # scanners what the first face passes (the rays are launched across it; later scanners clip
-    # them in the trace, so ``share_inside`` counts those already); else ``mirror_share``.
+    # The share of the laser's power that the launched rays carry, at the same angles: what the
+    # first face passes (the rays are launched across it; later scanners clip them in the trace,
+    # so ``share_inside`` counts those already).
     launched_share: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The name of ``mirror_share``'s curve: off the scan mirror, or off two or more scanners.
+    # The name of ``mirror_share``'s curve: off the mirror, or off two or more scanners.
     mirror_name: str = "off the mirror"
 
     @property
     def share_of_launched(self) -> np.ndarray:
         """What each ray's share of the laser's power is scaled by (``launched_share``)."""
-        return self.launched_share if self.launched_share.size else self.mirror_share
+        return self.launched_share
 
     @property
     def share_inside(self) -> np.ndarray:
@@ -693,8 +690,6 @@ def compute_back_aperture(
     reason = light_guide_reason(state, "pupil_walk") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
     launched_share, mirror_share = _scanner_power_shares(state, angles)
-    if not mirror_share.size:
-        mirror_share = mirror_power_shares(state, angles)
     mirror_angles = angles if mirror_share.size else np.empty(0)
     several = len(scanners.scanning_mirrors(state)) > 1 and launched_share.size > 0
     mirror_name = "off the scanners" if several else "off the mirror"

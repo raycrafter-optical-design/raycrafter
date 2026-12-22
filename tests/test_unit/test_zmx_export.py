@@ -25,7 +25,6 @@ from raycrafter.core.zmx_export import (
     set_glass_catalogues,
     source_plane_stop_gap_mm,
     virtual_stop_pivot_z,
-    writes_gaussian_apodization,
 )
 from raycrafter.core.zmx_import import _read_optic, load_zmx
 from raycrafter.core.zmx_left_out import left_out_of_zmx
@@ -357,20 +356,7 @@ def test_object_points_are_uniform_so_have_no_apodization(tmp_path):
     model.state = state
     model.set_beam_profile("gaussian")
 
-    assert not writes_gaussian_apodization(model.state)
     assert not any(line.startswith("GFAC") for line in exported_lines(model.state, tmp_path))
-
-
-def test_a_gaussian_beam_under_a_scan_mirror_is_not_written(tmp_path):
-    # Its edge is the mirror, which the file does not hold.
-    model = gaussian_bench_with_stop_at_source_plane()
-    model.set_scan_mirror(enabled=True)
-
-    assert not writes_gaussian_apodization(model.state)
-    assert not any(line.startswith("GFAC") for line in exported_lines(model.state, tmp_path))
-
-
-# ------------------------------------------------- beams pivoting off the source plane (#433)
 
 
 def _pivoting_act508(source_gap_mm: float, pivot_behind_lens_mm: float) -> OpticalModel:

@@ -269,8 +269,8 @@ class FoldMirrorMethods:
         Raises
         ------
         ValueError
-            If the element is not a flat mirror, a setting is out of range, the design has the
-            scan mirror on the source plane or a light guide, or there would be more than 100
+            If the element is not a flat mirror, a setting is out of range, the design has a
+            light guide, object points, or there would be more than 100
             fields. Nothing changes then.
 
         Example

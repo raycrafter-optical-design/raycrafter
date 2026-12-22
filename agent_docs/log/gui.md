@@ -352,7 +352,7 @@ memory of the last phantom's values.
 ### 261209 Field editor: room kept for what comes and goes; taller drop-downs and boxes (Rob)
 D: the profile drop-down and the fill factor keep their room while hidden (`_keep_room`: `setRetainSizeWhenHidden`),
 so a Gaussian profile or object points move and resize nothing. "Fill N % of the stop" moved from the values to the
-settings, under "Fields fill the stop", in the row the scan mirror's first box has (the two are never both on).
+settings, under "Fields fill the stop", in the row the (since removed) scan mirror's first box had.
 The "Light"/profile drop-downs are `COMBO_HEIGHT_PX` (32) high, every number box `SPIN_BOX_HEIGHT_PX` (26). The phantom
 page's vertical policy is Ignored, so its height is not in the stack's least. Least height of the editor 398 px
 (412 before). CLAUDE.md: "A control appearing or disappearing moves nothing else". Test: `test_fields`

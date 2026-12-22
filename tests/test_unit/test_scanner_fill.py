@@ -1,7 +1,7 @@
 """A laser that overfills a scanner: the face cuts it as the beam sees it (#491 follow-up).
 
 The beam's rays are launched across the face, as the old scan mirror at the source plane did
-(#79), so rays at the same height in beams of different angles cross at different z before the
+(#79, removed in #482), so rays at the same height in beams of different angles cross at different z before the
 image, as they did in RayCrafter 0.1.0.
 """
 
@@ -39,24 +39,6 @@ def scanner_bench(beam_mm: float = FACE_MM, profile: str = "gaussian") -> Optica
     return model
 
 
-def old_scan_mirror_bench() -> OpticalModel:
-    """The same, with the scan mirror of the source plane (#79) in place of the scanner."""
-    model = OpticalModel(empty=True)
-    model.state.fields[0].diameter_mm = FACE_MM
-    model.set_scan_mirror(
-        True, minor_diameter_mm=FACE_MM, max_scan_angle_deg=SCAN_DEG, angle_count=3
-    )
-    source_z = model.state.source_z
-    model.state.elements.extend(
-        [
-            placement.make_paraxial_lens(50.0, z=source_z + 50.0, diameter_mm=60.0),
-            placement.make_paraxial_lens(50.0, z=source_z + 150.0, diameter_mm=60.0),
-        ]
-    )
-    model.state.image_z = source_z + 250.0
-    return model
-
-
 def crossing_heights_mm(model: OpticalModel, pivot_z_mm: float) -> np.ndarray:
     """The z (mm, from the pivot at ``pivot_z_mm``) where each ray of the first beam crosses the same-height ray
     of the middle beam, after the relay: one per ray."""
@@ -75,14 +57,15 @@ def crossing_heights_mm(model: OpticalModel, pivot_z_mm: float) -> np.ndarray:
     return np.array(crossings)
 
 
-def test_rays_cross_at_different_z_as_with_the_old_scan_mirror():
+def test_rays_at_one_height_cross_at_different_z():
     """A 4 mm Gaussian beam on a 4 mm scanner (the edge 13.5 % as bright): the beam is as wide
-    as the face seen, so it is wider at -5 degrees and narrower at +5, as the old mirror's was."""
-    new = crossing_heights_mm(scanner_bench(), MIRROR_Z)
-    old_bench = old_scan_mirror_bench()
-    old = crossing_heights_mm(old_bench, old_bench.state.source_z)
-    assert np.ptp(old) > 1.5  # not one z (mm): rays at one height cross apart, as in 0.1.0
-    np.testing.assert_allclose(new, old, atol=0.3)
+    as the face seen, so it is wider at -5 degrees and narrower at +5, and rays at one height in
+    the beams cross apart (199 to 201 mm from the scanner), as the old source-plane scan mirror's
+    did (#79, since removed, #482) and RayCrafter 0.1.0's."""
+    crossings = crossing_heights_mm(scanner_bench(), MIRROR_Z)
+    assert np.ptp(crossings) == pytest.approx(2.13, abs=0.05)  # not one z (mm)
+    assert crossings.min() == pytest.approx(198.93, abs=0.05)
+    assert crossings.max() == pytest.approx(201.07, abs=0.05)
 
 
 def test_a_beam_narrower_than_the_face_is_not_cut():

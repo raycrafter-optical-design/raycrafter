@@ -34,6 +34,7 @@ from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.state import (
     BeamField,
+    LightGuide,
     OpticalState,
     PlacedMirror,
     ScannerPart,
@@ -413,8 +414,8 @@ def test_a_scanner_goes_between_elements_and_makes_the_fields():
 
 def test_a_scanner_is_refused_where_a_scanner_cannot_be():
     state = OpticalState(source_gap_locked=False)
-    state.scan_mirror = dataclasses.replace(state.scan_mirror, enabled=True)
-    with pytest.raises(ValueError, match="scan mirror"):
+    state.light_guide = LightGuide()
+    with pytest.raises(ValueError, match="laser beam"):
         scanner_parts.place_scanner(state, find_scanner("GVS002"))
     assert state.elements == []
 

@@ -359,9 +359,8 @@ def shows_its_current_text(box) -> bool:
     """Whether a drop-down is as wide as its style asks for the text it shows.
 
     Its size hint is for its longest text; that text's width is swapped for the current
-    one's. On Linux the scan mirror's rows narrow the light drop-down below its hint (#262):
-    too narrow for "Object points (finite object)", which never shows with a mirror, but
-    not for the beams' text that it shows.
+    one's. On Linux the light drop-down was once narrower than its hint (#262): too narrow for
+    "Object points (finite object)", but not for the beams' text that it shows.
     """
     metrics = box.fontMetrics()
     widest_px = max(metrics.horizontalAdvance(box.itemText(index)) for index in range(box.count()))
@@ -467,36 +466,6 @@ def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box(application):
     window.close()
 
 
-# ------------------------------------------------------------------ the scan mirror (#79)
-
-
-def test_a_loaded_scan_mirror_shows_with_no_box_to_change_it(application):
-    """The source-plane scan mirror has no controls in the window any more (#487, #482), but a
-    design that has one still traces and shows it, with the values it sets greyed out."""
-    window, editor = editor_of_a_new_window(application)
-    window.resize(1280, 800)  # a small laptop screen
-    application.processEvents()
-    assert not hasattr(editor, "mirror_box") and not hasattr(editor, "underfilled_box")
-    assert not hasattr(editor, "mirror_sliders")
-    assert editor.value_sliders["offset_mm"].isEnabled() and editor.add_button.isEnabled()
-
-    window.model.set_scan_mirror(True, angle_count=5)
-    window.recompute_and_redraw()
-    application.processEvents()
-    editor.refresh()
-    assert not editor.value_sliders["offset_mm"].isEnabled()
-    assert not editor.add_button.isEnabled() and editor.field_list.count() == 5
-    assert window.side_view.source_label.toPlainText() == "scan mirror"
-    assert sum(shape.isVisible() for shape in window.side_view.mirror.shapes) == 3
-    assert "Scan mirror" in build_report_html(window.model)
-
-    window.model.set_scan_mirror(False)
-    window.recompute_and_redraw()
-    editor.refresh()
-    assert editor.value_sliders["offset_mm"].isEnabled() and editor.add_button.isEnabled()
-    window.close()
-
-
 # ------------------------------------------------------------------ the beam profile (#133)
 
 
@@ -548,19 +517,7 @@ def test_the_beam_profile_is_chosen_beside_the_end_view(application):
     window.undo()
     assert box.currentData() == BeamProfile.UNIFORM
 
-    window.model.set_scan_mirror(True)  # a mirror makes the beams Gaussian
-    window.recompute_and_redraw()
-    assert box.currentData() == BeamProfile.GAUSSIAN
     window.tools.escape()  # the plots come back in place of the field editor
-    panel = window.back_aperture_panel
-    window.show_tab(panel)
-    panel.power_button.click()
-    window.update_slow_plots()
-    assert panel.stack.currentWidget() is panel.power_plot
-    # No back aperture is marked, and the power off the mirror needs none.
-    assert [curve.name() for curve in panel.power_plot.getPlotItem().listDataItems()] == [
-        "off the mirror"
-    ]
 
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
@@ -592,17 +549,13 @@ def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_
     editor.field_list.setCurrentRow(0)
     assert editor.round_box.isChecked()
 
-    # The stop and a scan mirror set the beams: each hides the box, for a row of its own.
+    # The stop sets the beams: it hides the box, for a row of its own.
     window.model.set_stop(0)
     window.model.set_fields_fill_stop(True)
     editor.refresh()
     assert not editor.round_box.isVisibleTo(editor)  # the fill fraction takes its row
     assert editor.fill_fraction_row.isVisibleTo(editor)
     window.model.set_fields_fill_stop(False)
-    window.model.set_scan_mirror(True)
-    editor.refresh()
-    assert not editor.round_box.isVisibleTo(editor)  # a loaded scan mirror sets the beams
-    window.model.set_scan_mirror(False)
 
     # Object points have none.
     window.model.set_finite_object(True)

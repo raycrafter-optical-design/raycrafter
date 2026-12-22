@@ -12,7 +12,7 @@ one: object distance, object-space NA and object heights (each point's distance 
 axis).
 
 A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beams turn about
-the source plane, so when that is in front of the first surface (a scan mirror, say) and the
+the source plane, so when that is in front of the first surface and the
 fields do not fill a stop, the file gets one more surface: a flat one in air at the source
 plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
 It is surface 1, so every later surface has a number one higher than in RayCrafter. Beams
@@ -174,7 +174,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = set_paraxial_opd_mode(lines)
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
     lines = write_vignetting_factors(lines, straight)
-    if writes_gaussian_apodization(straight):
+    if is_gaussian(straight):
         fill_factor = straight.gaussian_fill_factor
         if shaped_by_scanner(state):
             # The scanner's face cuts the beam, not an edge of its own: the file's pupil is wide
@@ -637,20 +637,6 @@ def set_paraxial_opd_mode(lines: list[str]) -> list[str]:
             block = [*block[: position + 1], "  PARM 2 1", *block[position + 1 :]]
         corrected += block
     return corrected
-
-
-def writes_gaussian_apodization(state: OpticalState) -> bool:
-    """Whether the file can carry the design's Gaussian profile: it has one, and the edge of
-    the file's entrance pupil is the beam's edge.
-
-    The pupil is the beam's width (a stop at the source plane) or the stop the fields fill, and
-    the profile is cut at the same edge. Under a scan mirror, with no stop filled, the edge is
-    the mirror, which the file does not hold. Object points are uniform, so there is nothing to
-    write.
-    """
-    if not is_gaussian(state):
-        return False
-    return not (state.scan_mirror.enabled and filled_stop(state) is None)
 
 
 # A Gaussian beam on a scanner is launched to the face or out to this many 1/e^2 radii

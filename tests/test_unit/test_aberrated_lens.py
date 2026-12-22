@@ -24,7 +24,7 @@ from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.seidel import IDEAL_LENS_REASON, _paraxial_system, compute_seidel
-from raycrafter.core.state import LensAberrations, ObjectPoint, state_to_dict
+from raycrafter.core.state import LensAberrations, LightGuide, ObjectPoint, state_to_dict
 from raycrafter.report.report_header import ideal_lenses_only
 
 WAVELENGTH_NM = 555.0
@@ -468,9 +468,9 @@ def test_adding_an_aberrated_lens_fits_the_beams_only_when_asked():
     assert other.model.state.elements[reply["new_element_index"]].aberrations.full_field_deg == 5.0
 
 
-def test_a_scan_mirror_that_sets_the_beams_stops_them_being_fitted():
+def test_a_light_guide_that_sets_the_beams_stops_them_being_fitted():
     tools = default_bench_with_a_paraxial_lens()
-    tools.model.state.scan_mirror.enabled = True
+    tools.model.state.light_guide = LightGuide()
     assert tools.set_lens_aberrations(0, w040_waves=1.0, fill=True)["filled"] is False
     assert not tools.model.state.elements[0].is_stop
 

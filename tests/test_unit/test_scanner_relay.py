@@ -261,11 +261,11 @@ def test_a_rebuild_with_too_many_fields_is_refused_and_changes_nothing():
 
 
 def test_a_rebuild_is_refused_where_the_design_cannot_scan():
-    """The scan mirror on the source plane cannot be on with scanners part way along the path:
-    a rebuild of scanning mirrors runs the same check as placing one."""
+    """A light guide cannot be on with scanners part way along the path: a rebuild of scanning
+    mirrors runs the same check as placing one."""
     model = model_with_relay()
-    model.state.scan_mirror.enabled = True  # as a file or an older bench might have it
-    with pytest.raises(ValueError, match="scan mirror on the source plane"):
+    model.state.light_guide = LightGuide()  # as a file or an older bench might have it
+    with pytest.raises(ValueError, match="laser beam"):
         model.set_instrument_inputs(0, {"f1_mm": 60.0})
     assert model.state.instruments[1].inputs["f1_mm"] == 50.0
 

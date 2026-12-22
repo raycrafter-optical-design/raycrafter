@@ -175,7 +175,7 @@ scanning mid-path mirrors (#151).
 
 ### 261201 A design brings its own stop, filled (#146)
 D: a lens with its own stop put on a bench with no stop becomes the stop and the fields fill it
-(not with the scan mirror on). Added, inserted or swapped in; not on loading a file.
+Added, inserted or swapped in; not on loading a file.
 W: Rob chose this over only tagging it, or nothing: a design's rays should go through its iris
 without being asked. Typed widths and object NA are then unused until filling is unticked.
 
@@ -296,8 +296,7 @@ saved in project files (format 27).
 W: the issue (proposal item 2).
 
 ### 261205 A scanner is not tied to a lens it never had a gap to (#265, #260)
-D: switching the scan mirror on with the SP on the first lens moves the SP to the axis start, unlocked;
-lenses snap and "Move to" by F/F′ onto scanner or object. Lock on an empty bench: 261206 (#300).
+D: lenses snap and "Move to" by F/F′ onto scanner or object. Lock on an empty bench: 261206 (#300).
 W: the default lock put a 0 mm gap under a physical mirror.
 
 ### 261206 Cutting a perturbed design off keeps its misalignments (#253)
@@ -305,11 +304,11 @@ D: `evaluation_plane.cut_off` of a `PerturbedState` returns a `PerturbedEvaluate
 W: a cut build lost its decentres and tilts. Rob asked for the tolerance analysis at the EP (#253).
 
 ### 261206 A scanner off F is flagged and fixable; autofocus says why it refused (#279)
-D: with the scan mirror on, the source gap label warns "x off F" however far the SP is from the first lens's F
-(tooltip: a scanner normally sits there); without it nothing changes (near-F rule only). Autofocus's refusal
+D: the source gap label warned "x off F" however far the SP was from the first lens's F while the (since removed,
+#482) scan mirror was on; now only the near-F rule applies, and bench scanners get no such flag. Autofocus's refusal
 for a collimated output with no real SP image names the cause (SP off F of the first lens unit, and where the
 beams cross once on F; plain message if on F would not give a real image). `focal_links.put_source_on_focus`
-(gap menu "Put scanner on F of ..", a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
+(gap menu "Put scanner on F of .." (gone with the mirror), a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
 moves the SP only, refused while the source gap is locked. Rob: "If there are scanners on the bench then we
 should assume something needs to be 1 f from the scanners. So it's ok to have the flag in this situation.
 Normally I would not presume what the user intends."
@@ -324,7 +323,7 @@ plane to the source. That should happen, I feel."
 
 ### 261206 The source gap's lock holds on an empty bench only where the source plane is placeless (#300)
 D: `placement.source_gap_holds` (empty bench) = locked and `fields.source_plane_is_placeless`: only collimated
-beams at one angle, no scan mirror, no pivot z. Every other source (scanner, beams at several angles, beams
+beams at one angle, no pivot z. Every other source (scanner, beams at several angles, beams
 with vergence, a point source, object points, any future kind) has a place of its own, so the first lens goes
 where it is put, the SP stays, and the gap is unlocked (`append_element` too, not only `insert_elements`).
 Diverging beams of one vergence are a point source: their point (SP - 1000/|V| mm) is a target for a lens's F

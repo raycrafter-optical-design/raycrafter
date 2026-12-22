@@ -381,20 +381,6 @@ def test_a_ray_that_misses_a_mirror_ends_at_it():
             assert (line[-1] - [0, 0, 200.0]) @ normal == pytest.approx(0.0, abs=1e-6)
 
 
-def test_the_scan_mirror_starts_the_rays_on_the_first_leg():
-    state = folded_state([lens_at(LENS_Z), big_mirror(200.0)])
-    state.source_z = 50.0
-    model = act508_model()
-    model.state = state
-    model.set_scan_mirror(enabled=True)
-    rays = objects_of(model.build_scene(), scene.RAYS)[0]
-    paths = trace_ray_bundles(state, scene.RAY_RINGS)[0]
-    starts = np.array([line[0] for line in rays.lines])
-    # Row 0 is the point on the scan mirror: in the first leg's axes, so as traced.
-    expected = np.column_stack([paths.x[0], paths.y[0], paths.z[0]])
-    assert starts == pytest.approx(expected[: len(starts)], abs=1e-9)
-
-
 def test_a_folded_scene_survives_the_json_round_trip():
     state = folded_state([lens_at(LENS_Z), big_mirror(200.0, 30.0, 45.0), lens_at(250.0)])
     built = scene.build_scene(state)
@@ -453,33 +439,6 @@ def test_a_set_aperture_before_a_mirror_keeps_its_ray_points_on_the_first_leg():
             0.0, abs=1e-6
         )
         assert line[mirror_row + 1][1] > line[mirror_row][1]
-
-
-def test_the_scan_mirror_is_drawn_at_true_size_where_the_rays_start():
-    model = act508_model()
-    model.set_scan_mirror(enabled=True, minor_diameter_mm=10.0, thickness_mm=2.0)
-    built = model.build_scene()
-    mirrors = objects_of(built, scene.MIRROR)
-    assert [item.name for item in mirrors][0] == "scan mirror" and len(mirrors) == 3
-    assert [item.name for item in objects_of(built, scene.PLANE)] == ["image"]  # no disc through it
-    rest = mirrors[0]
-    # An elliptical plate: the minor axis across, sqrt(2) times as long, 2 mm thick.
-    volume_mm3 = np.pi * 5.0 * 5.0 * np.sqrt(2.0) * 2.0
-    for item in mirrors:
-        assert signed_volume_mm3(item.meshes[0]) == pytest.approx(volume_mm3, rel=2e-3)
-    front = rest.lines[0]
-    assert front[:, 0].max() == pytest.approx(5.0)
-    assert front[:, 1].max() == pytest.approx(5.0, rel=1e-3)  # as seen along the axis
-    # Every ray of the beam sent along the axis starts on the face at rest.
-    normal = np.cross(front[1] - front[0], front[len(front) // 3] - front[0])
-    normal /= np.linalg.norm(normal)
-    middle_field = len(model.state.fields) // 2
-    assert model.state.fields[middle_field].angle_deg == pytest.approx(0.0)
-    starts = np.array([line[0] for line in objects_of(built, scene.RAYS)[middle_field].lines])
-    assert (starts - front[0]) @ normal == pytest.approx(np.zeros(len(starts)), abs=1e-3)
-
-
-# ------------------------------------------------------------------ curved mirrors (#385)
 
 
 def curved_mirror(kind: str):

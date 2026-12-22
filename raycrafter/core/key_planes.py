@@ -14,7 +14,7 @@ Three kinds of plane are found:
   along the path (``off_axis_focal_planes``): paraxially about the path it is a thin lens of
   focal length RFL, whichever way round it is used, so a relay of OAPs is laid out as a 4f
   relay of lenses is, and its scanners snap onto the OAPs' foci.
-- The **source plane**, where it is a thing to build on: the scan mirror, the object plane
+- The **source plane**, where it is a thing to build on: the object plane
   (#260) or the pivot of beams at several angles (#286). Only a lens's focal points go on it,
   and only while it stays where it is.
 - The **scanners** part way along the path (#483): each scanning mirror, and the midpoint
@@ -592,14 +592,12 @@ def scanner_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) ->
 
 def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
     """The source, as a plane to put a lens's focal point on: in a list of one if it is the
-    scan mirror, the object plane, the pivot of beams at several angles (#286) or the point
+    object plane, the pivot of beams at several angles (#286) or the point
     that diverging beams come from (#300), and stays put while ``moving_indices`` move, else
     empty. Beams at several angles with the plane on the first lens by a lock with no gap
     offer nothing. Collimated beams at one angle have no place to build on, so offer nothing."""
     source_z = state.source_z
-    if state.scan_mirror.enabled:
-        owner = "scanner"
-    elif state.has_finite_object:
+    if state.has_finite_object:
         owner = "object plane"
     elif has_angled_beams(state):
         owner = "source plane"

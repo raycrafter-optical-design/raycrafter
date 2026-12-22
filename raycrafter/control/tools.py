@@ -29,7 +29,6 @@ from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import (
     MirrorTools,
     light_guide_properties,
-    mirror_properties,
 )
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.objective_tools import ObjectiveTools
@@ -45,7 +44,7 @@ from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import analysis, availability, cage_cubes, media, scan_mirror
+from raycrafter.core import analysis, availability, cage_cubes, media
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -54,7 +53,7 @@ from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.scanner_parts import scanner_warnings
-from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
+from raycrafter.core.scanners import check_may_set, fast_mirror, has_scanners, part_limit_deg
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -209,7 +208,6 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_back_aperture",
     "set_fields_fill_stop",
     "set_stop_fill_fraction",
-    "set_scan_mirror",
     "set_light_guide",
     "set_beam_profile",
     "set_tissue_phantom",
@@ -477,8 +475,7 @@ class DesignTools(
 
         ``detector`` is the sensor on the image plane (null if none; see ``get_detector``).
         ``stop`` says which element is the aperture stop and whether the fields fill it (see
-        ``set_stop`` and ``get_stop``). ``scan_mirror`` is the mirror on the source plane,
-        which makes the fields while ``enabled`` (see ``set_scan_mirror``).
+        ``set_stop`` and ``get_stop``).
 
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
@@ -622,7 +619,6 @@ class DesignTools(
             "evaluation_plane": evaluation_plane_properties(self.model),
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
-            "scan_mirror": mirror_properties(self.model),
             "scan_pattern": str(state.scan_pattern),
             # The scanning mirror the sweeps turn (``scanners.fast_mirror``), by name; null
             # without scanners
@@ -1147,7 +1143,7 @@ class DesignTools(
         ``round_across_beam`` true, the diameter is across the beam itself (a laser beam kept
         round by a mirror): a tilted beam is then diameter / cos(angle) tall in the source
         plane. False (default): round in the source plane, as Zemax has it. No effect while
-        the fields fill the stop or the scan mirror is on.
+        the fields fill the stop.
 
         An object point (kind "object_point", see ``set_finite_object``) has heights on the source
         plane and an object-space numerical aperture. Only a field's own kind of property
@@ -1203,7 +1199,8 @@ class DesignTools(
             )
 
         given = {name: value for name, value in numbers.items() if value is not None}
-        scan_mirror.check_may_set(self.model.state, list(given))  # before anything changes
+        for name, value in given.items():  # before anything changes
+            check_may_set(self.model.state, name, value)
         for name, value in given.items():
             self.model.set_field_value(field_index, name, value)
         if colour is not None:
@@ -1243,9 +1240,8 @@ class DesignTools(
         per wavelength given (ordered by position, then by wavelength), so every combination is
         traced. A field at a kept wavelength keeps its values; a new one is a copy of its
         position's first field. With several angles and several wavelengths the colour rule
-        becomes "wavelength". Under a scan mirror its angles take the wavelengths. Refused if
-        none is given, one is not positive or repeats, or a black box or medium has no data
-        there; nothing changes then. One undo step.
+        becomes "wavelength". Refused if none is given, one is not positive or repeats, or a black
+        box or medium has no data there; nothing changes then. One undo step.
         """
         self.model.set_field_wavelengths(wavelengths_nm)
         return self.get_design()
@@ -1284,7 +1280,7 @@ class DesignTools(
     def set_source_gap(self, gap_mm: float) -> dict:
         """Set the distance from the source plane to the first lens's front vertex.
 
-        The source plane is where every field is defined: a light source, a scan mirror or a
+        The source plane is where every field is defined: a light source or a
         stop. Every lens and the image plane shift together; the source plane stays put.
         Refused while the gap is locked (it is by default, at 0 mm, so the fields are
         defined at the first lens): unlock it with ``lock_source_gap(locked=False)``.
@@ -1311,7 +1307,7 @@ class DesignTools(
         return self.get_design()
 
     def put_source_on_focus(self) -> dict:
-        """Put the source plane (the scanner with the scan mirror on, or the object plane) on
+        """Put the source plane (or the object plane) on
         the front focal point (F) of the first lens or assembly: each beam then leaves it
         collimated, as the start of a 4f scan relay needs, and autofocus can put the image
         plane where the beams cross. Only the source plane moves.

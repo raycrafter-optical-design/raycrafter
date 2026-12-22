@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import light_guide, media, scan_mirror, scanners
+from raycrafter.core import light_guide, media, scanners
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
@@ -369,20 +369,18 @@ def set_field_value(
 ) -> None:
     """Set one value of a field, e.g. its ``angle_deg`` (or ``round_across_beam``, a flag).
 
-    Under a scan mirror a wavelength changes at every angle and a vergence in every beam
-    (``scan_mirror.fields_sharing``); with scanning mirrors part way along the path a value
-    changes at every scan point (``scanners.fields_sharing``); under a light guide a wavelength at each of its points
+    With scanning mirrors part way along the path a value changes at every scan point
+    (``scanners.fields_sharing``); under a light guide a wavelength at each of its points
     (``light_guide.fields_sharing``).
 
     Raises
     ------
     ValueError
-        If the scan mirror, the light guide or the scanners set that value
+        If the light guide or the scanners set that value
         (``scanners.check_may_set``), a beam angle is 90 degrees or more
         (``check_field_angle``), or an object point's NA would not be less than the index of
         the medium it is in (``media.check_numerical_apertures``).
     """
-    scan_mirror.check_may_set(state, [attribute])
     light_guide.check_may_set(state, [attribute])
     scanners.check_may_set(state, attribute, value)
     if attribute in ("angle_deg", "angle_x_deg"):
@@ -391,7 +389,7 @@ def set_field_value(
     if sharing is None:
         sharing = scanners.fields_sharing(state, field_index, attribute)
     if sharing is None:
-        sharing = scan_mirror.fields_sharing(state, field_index, attribute)
+        sharing = [state.fields[field_index]]  # a field is changed on its own
     old_values = [getattr(light, attribute) for light in sharing]
     old_pivots = [getattr(light, "pivot_z_mm", None) for light in sharing]
     for light in sharing:
@@ -449,11 +447,10 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
     The design's fields are grouped by position: those that differ only in wavelength and
     colour are one position, and the positions keep the order they first appear in. Each
     becomes one field per wavelength, ordered by position and then by the wavelengths given
-    (as the scan mirror's fields are). A new field is a copy of its position's first field at
+    (as the scanners' fields are). A new field is a copy of its position's first field at
     the new wavelength; a field of a wavelength that stays keeps its own values and colour. The
     selected field stays at its position and, if its wavelength is kept, at it, else at the
-    first wavelength. A scan mirror keeps its angles and takes the wavelengths
-    (``scan_mirror.set_wavelengths``).
+    first wavelength.
 
     Raises
     ------
@@ -475,11 +472,7 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
     old_fields, old_selected = state.fields, state.selected_field_index
     old_set_aside = state.set_aside_fields
     try:
-        if state.scan_mirror.enabled:
-            scan_mirror.set_wavelengths(state, wavelengths)
-            state.set_aside_fields = ()  # the mirror makes its fields afresh
-        else:
-            _cross_with_wavelengths(state, wavelengths)
+        _cross_with_wavelengths(state, wavelengths)
         scanners.check_field_count(state)
         media.check_numerical_apertures(state)
     except ValueError:
@@ -554,8 +547,6 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     if finite:
         scanners.check_light_may_change(state)  # scanners need beams (#487)
     source_before = (state.source_z, state.source_gap_locked, source_to_lens_mm(state))
-    if finite:
-        state.scan_mirror.enabled = False  # a mirror turns beams
     if finite and state.lenses and source_to_lens_mm(state) <= 0.0:
         place_object_in_front(state)
     if finite and state.elements:
@@ -682,14 +673,14 @@ def has_angled_beams(state: OpticalState) -> bool:
 def source_plane_is_placeless(state: OpticalState) -> bool:
     """True if where the source plane stands means nothing optically (#300).
 
-    That is so only for collimated beams that all come in at one angle with no scan mirror:
+    That is so only for collimated beams that all come in at one angle:
     such a beam is the same at every z, so "the beam is defined at the first lens" is as good
     as anywhere, and a lock may tie the plane to a lens not yet placed. Everything else has a
-    place of its own: a scan mirror, the pivot of beams at several angles, an object plane, a
+    place of its own: the pivot of beams at several angles, an object plane, a
     beam with vergence (its point is a set distance from the plane) or with a pivot z. A new
     kind of source is placed by default, and has to say it is placeless to be anything else.
     """
-    if state.has_finite_object or state.scan_mirror.enabled or not has_one_beam_angle(state):
+    if state.has_finite_object or not has_one_beam_angle(state):
         return False
     return all(
         light.vergence_dioptres == 0.0 and light.pivot_z_mm is None

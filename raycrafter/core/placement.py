@@ -16,7 +16,7 @@ At the front of the bench:
   it was, or to the start of the axis if that is behind the new element
   (``release_source_behind_front``; #486).
 - The lock on the gap from the source plane holds on an empty bench only where the source
-  plane has no place of its own (collimated beams at one angle). A scan mirror, the pivot of
+  plane has no place of its own (collimated beams at one angle). The pivot of
   beams at several angles, a point source or an object plane stand where they are, so there is
   no gap to keep (``source_gap_holds``): the first lens leaves the source plane where it is,
   and the gap is then unlocked (#265, #286, #300).

@@ -4,7 +4,7 @@
 measured vertex to vertex along the axis: behind each lens, to the next lens or (behind the
 last) to the image plane, and in front of the first lens, from the source plane. The source
 plane is where every field's diameter, offset, angle and vergence are defined: a light
-source, a scan mirror or a stop. On an empty bench its gap is locked at 0 mm, so the fields are
+source or a stop. On an empty bench its gap is locked at 0 mm, so the fields are
 defined at the first lens and move with it. The default design's source plane is at z = 0, 71 mm
 in front of its lens, with the gap unlocked.
 
@@ -155,7 +155,7 @@ class GapMethods:
         self._call("set_source_z", source_z_mm=float(source_z_mm))
 
     def put_source_on_focus(self) -> float:
-        """Put the source plane (the scanner, with the scan mirror on; else the object plane)
+        """Put the source plane (or the object plane)
         on the front focal point F of the first lens or assembly, and return its z (mm).
 
         Each beam then leaves that lens collimated, as the start of a 4f scan relay needs,

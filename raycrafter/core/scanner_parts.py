@@ -376,8 +376,8 @@ def insert_scanner(
     Raises
     ------
     ValueError
-        As ``make_scanner``; if the design cannot have a scanner (a light guide, the scan mirror
-        on the source plane: ``scanners.check_design_may_scan``); or as
+        As ``make_scanner``; if the design cannot have a scanner (a light guide, object points:
+        ``scanners.check_design_may_scan``); or as
         ``placement.insert_elements`` (overlap, a locked gap). Nothing is changed then.
     """
     new_mirrors: list[AnyElement] = list(

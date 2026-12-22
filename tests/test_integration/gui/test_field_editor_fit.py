@@ -52,11 +52,6 @@ def test_nothing_in_the_field_editor_is_cut_off_on_a_small_laptop(application, w
         assert cut_off(editor) == [], mode
 
     settled("beams")
-    window.model.set_scan_mirror(True)  # as a loaded file may have it
-    editor.refresh()
-    settled("scan mirror")
-    window.model.set_scan_mirror(False)
-    editor.refresh()
     for kind in (True, GUIDE_LIGHT, False):
         light.setCurrentIndex(light.findData(kind))
         settled(str(kind))

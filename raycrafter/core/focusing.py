@@ -162,8 +162,7 @@ def no_source_image_error(state: OpticalState) -> ValueError:
     if state.has_finite_object:
         head, they = "The object points have no real image behind the lenses", "they are imaged"
     else:
-        scanned = "scanned " if state.scan_mirror.enabled else ""
-        head, they = f"The {scanned}beams cross nowhere behind the lenses", "they cross"
+        head, they = "The beams cross nowhere behind the lenses", "they cross"
     direction = "behind" if link.offset_mm > 0 else "in front of"
     return SourceOffFocusError(
         f"{head}: the {focal_links.source_noun(state)} is {abs(link.offset_mm):.1f} mm "

@@ -108,7 +108,6 @@ from raycrafter.core import (
     project_file,
     ray_export,
     replacement,
-    scan_mirror,
     scanner_parts,
     scanners,
     scattered_collection,
@@ -852,7 +851,6 @@ class OpticalModel:
         BeamField or ObjectPoint
             The new field (the last in ``state.fields``).
         """
-        scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
         scanners.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
@@ -874,7 +872,6 @@ class OpticalModel:
         IndexError
             If any index is not a field; nothing is removed then.
         """
-        scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
         scanners.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
@@ -968,11 +965,6 @@ class OpticalModel:
     def set_gaussian_fill_factor(self, fill_factor: float) -> None:
         """Set how much Gaussian beams overfill their edge (see ``beam_profile.set_fill_factor``)."""
         beam_profile.set_fill_factor(self.state, fill_factor)
-
-    @_edits_fields
-    def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
-        """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
-        scan_mirror.set_scan_mirror(self.state, enabled, **settings)
 
     @_edits_fields
     def set_light_guide(

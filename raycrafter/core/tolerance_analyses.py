@@ -398,10 +398,10 @@ def _inside_one_part(state: OpticalState, element_index: int) -> bool:
 
 def is_round(state: OpticalState, grid: FieldGrid) -> bool:
     """True if the design is the same turned about its axis, so that an error in y does what
-    the same error in x does: no fold mirror, a scan mirror off, no cylindrical or rectangular
+    the same error in x does: no fold mirror, no cylindrical or rectangular
     lens, a round image surface and a field grid made from a beam centred on the axis (or
     object points)."""
-    if not grid.is_symmetric or state.scan_mirror.enabled:
+    if not grid.is_symmetric:
         return False
     if any(is_shaped(lens) for lens in state.lenses):  # a cylinder or rectangle (#402)
         return False

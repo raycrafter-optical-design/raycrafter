@@ -114,7 +114,7 @@ def test_a_beam_copy_keeps_the_setting():
     assert beam_at_first_lens(act508_model().state, beam).round_across_beam is True
 
 
-def test_the_stop_and_the_scan_mirror_set_the_beams_so_the_setting_does_nothing():
+def test_the_stop_sets_the_beams_so_the_setting_does_nothing():
     plain = BeamField(diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG)
     round_beam = BeamField(diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG, round_across_beam=True)
     model = act508_model()
@@ -123,11 +123,6 @@ def test_the_stop_and_the_scan_mirror_set_the_beams_so_the_setting_does_nothing(
     pupil = edge_points()
     assert source_plane_crossings(model, plain, *pupil)[1] == pytest.approx(
         source_plane_crossings(model, round_beam, *pupil)[1]
-    )
-    mirrored = act508_model()
-    mirrored.set_scan_mirror(True)
-    assert source_plane_crossings(mirrored, plain, *pupil)[1] == pytest.approx(
-        source_plane_crossings(mirrored, round_beam, *pupil)[1]
     )
 
 

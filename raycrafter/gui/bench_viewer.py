@@ -470,7 +470,6 @@ class BenchViewer(QDialog):
             bool(field_indices)
             and not element_indices
             and len(field_indices) < len(self.model.state.fields)
-            and not self.model.state.scan_mirror.enabled  # it makes the fields
         )
         label = "Delete"
         if field_indices:

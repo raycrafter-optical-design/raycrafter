@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.fields import pivoted
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import (
@@ -24,7 +23,7 @@ from raycrafter.core.state import (
     PlacedCubeSection,
     PlacedMirror,
 )
-from raycrafter.core.zmx_export import file_pivot_z_mm, writes_gaussian_apodization
+from raycrafter.core.zmx_export import file_pivot_z_mm
 from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
@@ -84,13 +83,6 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         left_out.append("the back aperture mark")
     if state.evaluation_plane_separate:
         left_out.append("the evaluation plane (the file's analyses are at its image plane)")
-    if is_gaussian(state) and not writes_gaussian_apodization(state):
-        left_out.append(
-            "the Gaussian beam profile (its edge is the scan mirror, which is not in the file, "
-            "so Zemax analyses the beam as uniform)"
-        )
-    if state.scan_mirror.enabled:
-        left_out.append("the scan mirror")
     if state.light_guide is not None:
         left_out.append(
             "the light guide (its points are written as object fields, but RayCrafter launches "
@@ -186,8 +178,8 @@ def _has_own_offset(state: OpticalState, beam: BeamField) -> bool:
 
 def _has_beam_round_across_itself(state: OpticalState) -> bool:
     """True if a tilted beam is round across itself and that changes the rays: it does not
-    while the fields fill the stop or the scan mirror is on (``BeamField.round_across_beam``)."""
-    if state.fields_fill_stop or state.scan_mirror.enabled:
+    while the fields fill the stop (``BeamField.round_across_beam``)."""
+    if state.fields_fill_stop:
         return False
     return any(
         isinstance(light, BeamField) and light.round_across_beam and light.angle_to_axis_deg != 0.0

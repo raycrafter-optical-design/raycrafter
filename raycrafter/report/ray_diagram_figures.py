@@ -43,7 +43,6 @@ from raycrafter.core.plot_geometry import (
     overlay_plane_labels,
     principal_plane_half_height_mm,
     ray_polylines,
-    scan_mirror_outlines,
     stamp_font_px,
 )
 from raycrafter.core.scattered_paths import ScatteredPaths
@@ -506,18 +505,6 @@ def draw_ray_diagram(
             )
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
-    for outline_z, outline_y, faint in scan_mirror_outlines(state):  # its cross-section
-        alpha = palette.FAINT_MIRROR_ALPHA if faint else 1.0
-        axes.fill(
-            outline_z,
-            outline_y,
-            facecolor=palette.MIRROR if not faint else "none",
-            edgecolor=palette.MIRROR,
-            linewidth=1.4,
-            alpha=alpha,
-            zorder=2.8,  # under the rays, so that where each starts on a face is seen
-        )
-
     for region in medium_regions(state):  # immersion media: a wash behind lenses and rays
         alpha = palette.MEDIUM_ALPHA / 255
         axes.fill(region.z, region.y, color=region.colour, alpha=alpha, linewidth=0, zorder=1.5)

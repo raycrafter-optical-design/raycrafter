@@ -1,6 +1,6 @@
 """Where scanned beams cross behind the lenses, and how far the beam's centre moves.
 
-Beams that tilt about the source plane (a scan mirror) and leave collimated cross the axis
+Beams that tilt about the source plane and leave collimated cross the axis
 somewhere behind the lenses: the pupil, where an objective's back aperture would go. Two things
 decide how still the beam is there:
 

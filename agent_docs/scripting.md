@@ -95,7 +95,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `set_obstruction` (`c.obstructions`); `get_design` type "obstruction" with its body and vane
   keys, `ElementInfo` `height_mm`, `centre_x_mm`, `centre_y_mm`, `vane_*`. Bench side:
   `raycrafter.obstruction_methods`.
-- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
+- `ct.mirror_tools`: the light guide and the beam profile, not fold mirrors. `DesignTools` mixin: `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
   it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every
   angle with every wavelength (`ct.tools` `DesignTools`, `field_methods`).

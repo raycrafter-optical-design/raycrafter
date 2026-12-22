@@ -691,7 +691,7 @@ def draw_pupil_walk(result: BackApertureResult) -> Figure:
 
 
 def draw_pupil_power(result: BackApertureResult) -> Figure:
-    """The power off the scan mirror and in the back aperture against scan angle."""
+    """The power off the scanners and in the back aperture against scan angle."""
     curves = power_curves(result)
     label = power_axis_label(result)
     figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "optical scan angle (deg)", label)

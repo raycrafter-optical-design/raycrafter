@@ -187,10 +187,8 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
 
 
 def source_name(state: OpticalState) -> str:
-    """What the source of the design's light is called in a tolerance analysis: "Scanner"
-    with the scan mirror on, "Object" for object points, else "Input beam"."""
-    if state.scan_mirror.enabled:
-        return "Scanner"
+    """What the source of the design's light is called in a tolerance analysis: "Object" for
+    object points, else "Input beam"."""
     return "Object" if state.has_finite_object else "Input beam"
 
 
@@ -209,7 +207,7 @@ def source_tolerances(state: OpticalState) -> LensTolerances:
         values[name] = value
         basis[name] = SOURCE_BASIS[name] if value == SOURCE_DEFAULTS[name] else SOURCE_OWN_BASIS
     is_beam = isinstance(state.fields[0], BeamField) if state.fields else True
-    if is_beam and state.fields_fill_stop and not state.scan_mirror.enabled:
+    if is_beam and state.fields_fill_stop:
         for name in SOURCE_TOLERANCE_OF:
             values[name], basis[name] = 0.0, STOP_FILLED_BASIS
     if not is_beam:

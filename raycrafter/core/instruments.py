@@ -33,9 +33,8 @@ The rules (Rob, 2026-12-15):
   the last instrument keeps the image plane where it was relative to that focus (a focus
   moved by hand stays as far off it), unless the image gap is locked.
 - **Scanning mirrors** in an instrument (#366) are checked as placing one is: building or
-  rebuilding it is refused if the design cannot have a scanner (the scan mirror on the source
-  plane, a light guide) or the scan would make too many fields, and the fields of the scan are
-  made again after each.
+  rebuilding it is refused if the design cannot have a scanner (a light guide, object points) or the scan would make
+  too many fields, and the fields of the scan are made again after each.
 - **A telescope sets the fields** (#459): placing or rebuilding one makes them a beam on the
   axis and one at the edge of the field seen, at the wavelengths they had
   (``telescope_fields``), so the edge follows the eyepiece.

@@ -1058,8 +1058,8 @@ class BeamField(_FieldWavelength):
         the beam, so in the source plane the rays fill an ellipse about the beam's centre,
         ``diameter_mm`` wide across the tilt's projection on the plane and
         ``diameter_mm`` / cos(angle to the axis) along it. It has no
-        effect while the fields fill the stop (``OpticalState.fields_fill_stop``), or while
-        the scan mirror is on: the stop or the mirror then sets the beam.
+        effect while the fields fill the stop (``OpticalState.fields_fill_stop``): the stop then
+        sets the beam.
     vignetting : VignettingFactors
         Which part of the pupil the beam's rays fill (#222): Zemax's vignetting factors, kept
         for a design imported from a ZMX file; the default is the whole pupil. Not editable
@@ -1167,8 +1167,6 @@ class LightBeforeGuide:
         Which of them was selected.
     beam_profile : BeamProfile
         Their profile (a guide starts Gaussian).
-    scan_mirror_enabled : bool
-        Whether the scan mirror made them (a guide switches it off).
     source_z : float
         Where the source plane was (z, mm): a guide may move it forward, as object points do.
     source_gap_locked : bool
@@ -1180,7 +1178,6 @@ class LightBeforeGuide:
     fields: tuple[AnyField, ...]
     selected_field_index: int
     beam_profile: BeamProfile
-    scan_mirror_enabled: bool
     source_z: float
     source_gap_locked: bool
     fields_fill_stop: bool = False
@@ -1395,44 +1392,6 @@ class Instrument:
 
 
 @dataclass
-class ScanMirror:
-    """The scan mirror on the source plane, over- or underfilled by the laser (see ``scan_mirror``).
-
-    While it is enabled the fields are the beams of its scan.
-
-    Attributes
-    ----------
-    enabled : bool
-        Whether there is one. Without it each beam is as its field describes it, and keeps
-        its footprint on the source plane at every angle.
-    minor_diameter_mm : float
-        Width of the elliptical face across its short axis. Along its tilt it is the square
-        root of 2 times as long, so that at rest a beam off it is round.
-    thickness_mm : float
-        The mirror turns about an axis half of this behind its face; 0 puts it on the face.
-    max_scan_angle_deg : float
-        The scan's beams reach this angle to each side of the axis: the optical angle, twice
-        the mirror's turn.
-    angle_count : int
-        How many angles the scan has.
-    underfilled : bool
-        False: the laser overfills the face, whose outline sets each beam. True: the laser is
-        narrower than the face (``laser_diameter_mm`` across, round across itself at every
-        angle) and the face clips it only where it is too small.
-    laser_diameter_mm : float
-        The underfilled laser beam's diameter, across the beam. Unused while overfilled.
-    """
-
-    enabled: bool = False
-    minor_diameter_mm: float = 10.0
-    thickness_mm: float = 0.0
-    max_scan_angle_deg: float = 5.0
-    angle_count: int = 3
-    underfilled: bool = False
-    laser_diameter_mm: float = 4.0
-
-
-@dataclass
 class OpticalState:
     """Everything the user can change: the lenses, the beams and the image plane.
 
@@ -1459,7 +1418,7 @@ class OpticalState:
         moves with the last lens, and cannot be moved on its own (e.g. by autofocus).
     source_z : float
         z of the source plane, where every field is defined (see ``BeamField``), in mm. It
-        could be a light source, a scan mirror or a stop. It is never behind the first lens
+        could be a light source or a stop. It is never behind the first lens
         or in front of the start of the axis. With beams, apertures may stand in front of
         it; with object points, nothing may, as it is the object plane.
     source_gap_locked : bool
@@ -1490,9 +1449,6 @@ class OpticalState:
         While the fields fill the stop, their rays fill this fraction (0.05 to 1) of the stop's
         radius: 1 fills it, less underfills it, as Zemax does with a smaller pupil. Unused
         otherwise (``raycrafter.core.stop.set_stop_fill_fraction``).
-    scan_mirror : ScanMirror
-        The scan mirror on the source plane. While it is enabled it makes the fields, which
-        are then beams that do not fill the stop.
     beam_profile : BeamProfile
         Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
     gaussian_fill_factor : float
@@ -1577,7 +1533,6 @@ class OpticalState:
     detector: Detector | None = None
     fields_fill_stop: bool = False
     stop_fill_fraction: float = 1.0
-    scan_mirror: ScanMirror = field(default_factory=ScanMirror)
     beam_profile: BeamProfile = BeamProfile.UNIFORM
     gaussian_fill_factor: float = 1.0
     source_medium: str = "air"
@@ -1736,8 +1691,6 @@ class OpticalState:
                 source_medium_before_phantom=None,
                 source_gap_tissue=None,
                 fast_scanner_id=None,  # which scan a sweep turns changes no optics
-                # The size of a mirror that is switched off changes nothing.
-                scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
                 # Nor does the fill factor of beams that are uniform.
                 gaussian_fill_factor=state.gaussian_fill_factor
                 if state.beam_profile == BeamProfile.GAUSSIAN
@@ -1920,7 +1873,6 @@ def state_from_dict(data: dict) -> OpticalState:
             "tissue_phantom": phantom,
             "emitter": None if emitter_data is None else Emitter(**emitter_data),
             "detector": detector,
-            "scan_mirror": ScanMirror(**data["scan_mirror"]),
             "beam_profile": BeamProfile(data["beam_profile"]),
             "elements": elements,
             "fields": fields,

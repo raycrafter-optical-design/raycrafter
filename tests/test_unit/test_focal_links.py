@@ -64,50 +64,25 @@ def test_a_plane_far_from_a_focal_point_says_nothing():
     assert SOURCE_GAP_INDEX not in gap_notes(relay(SCAN_Z).state, point_out_near=True)
 
 
-@pytest.mark.parametrize("point_out_near", [True, False])
-def test_a_scanner_off_the_scan_lens_focal_point_is_flagged_however_far_off(point_out_near):
-    model = relay(source_z=0.0)  # 25 mm in front of F: not "near" (25% of 75 mm is 18.75)
-    model.state.scan_mirror.enabled = True
-    note = gap_notes(model.state, point_out_near)[SOURCE_GAP_INDEX]
-    assert (note.text, note.is_warning) == ("25.0 off F", True)
-    assert note.explanation.startswith("Scanner is 25.00 mm in front of F of Paraxial f=+75 mm.")
-    assert "scanner normally sits on the front focal point" in note.explanation
-
-
-def test_a_scanner_on_the_focal_point_is_noted_as_on_it():
-    model = relay()
-    model.state.scan_mirror.enabled = True
-    note = gap_notes(model.state, point_out_near=False)[SOURCE_GAP_INDEX]
-    assert (note.text, note.is_warning) == ("= F", False)
-
-
-def test_without_a_scanner_a_far_source_plane_is_not_flagged():
-    """Rob (#279): the source plane is not presumed to belong on F unless there is a scanner."""
+def test_a_far_source_plane_is_not_flagged():
+    """Rob (#279): the source plane is not presumed to belong on F."""
     model = relay(source_z=0.0)
-    assert not model.state.scan_mirror.enabled
     assert SOURCE_GAP_INDEX not in gap_notes(model.state, point_out_near=True)
     assert SOURCE_GAP_INDEX not in gap_notes(model.state, point_out_near=False)
 
 
-def test_the_scanner_flag_is_only_for_the_source_plane():
-    model = relay()
-    model.state.scan_mirror.enabled = True
-    model.state.image_z += 100.0  # the image plane far off F': still not flagged
-    notes = gap_notes(model.state, point_out_near=False)
-    assert 1 not in notes
-
-
-def unlocked_scanner_relay(source_z: float) -> OpticalModel:
+def unlocked_object_relay(source_z: float) -> OpticalModel:
     model = relay(source_z)
-    model.state.scan_mirror.enabled = True
+    model.set_finite_object(True)
     model.state.source_gap_locked = False
     return model
 
 
-def test_the_scanner_is_put_on_the_front_focal_point_and_nothing_else_moves():
-    model = unlocked_scanner_relay(source_z=0.0)
+def test_the_object_plane_is_put_on_the_front_focal_point_and_nothing_else_moves():
+    model = unlocked_object_relay(source_z=0.0)
+    model.state.source_z = 0.0
     lens_zs = [element.z for element in model.state.elements]
-    assert put_source_on_focus_text(model.state) == "Put scanner on F of Paraxial f=+75 mm"
+    assert put_source_on_focus_text(model.state) == "Put object plane on F of Paraxial f=+75 mm"
 
     model.put_source_on_focus()
 
@@ -119,9 +94,8 @@ def test_the_scanner_is_put_on_the_front_focal_point_and_nothing_else_moves():
 
 
 def test_the_source_plane_and_object_plane_are_named_for_what_they_are():
-    model = unlocked_scanner_relay(source_z=0.0)
-    assert source_noun(model.state) == "scanner"
-    model.state.scan_mirror.enabled = False
+    model = relay(source_z=0.0)
+    model.state.source_gap_locked = False
     assert source_noun(model.state) == "source plane"
     assert put_source_on_focus_text(model.state) == "Put source plane on F of Paraxial f=+75 mm"
     model.set_finite_object(True)

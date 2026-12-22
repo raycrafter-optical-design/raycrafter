@@ -10,10 +10,6 @@ they are an assembly. Two things help the user see this (#57):
 - ``FocusWatch`` notices when an edit that changes a lens (replacing or flipping it, making a
   Plossl pair) takes a plane off a focal point it was on; ``put_back_on_focus`` moves it back.
 
-With a scan mirror on the bench, the source plane is the scanner, and a scanner is normally on
-the front focal point of the scan lens: its gap label then says so however far off it is
-(``gap_notes``), and ``put_source_on_focus`` puts it there (#279).
-
 Focal points are paraxial, at the selected field's wavelength (as ``key_planes``). Relative to
 the glass they depend only on the lenses, so they are worked out once for each lens and then
 looked up: asking is cheap enough for every step of a drag.
@@ -210,25 +206,16 @@ def gap_notes(state: OpticalState, point_out_near: bool) -> dict[int, GapNote]:
     """The notes for the gap labels, by the gap's index (``gaps.SOURCE_GAP_INDEX`` for the
     source gap): where a plane is on a focal point and, if ``point_out_near`` (see
     ``planes_matter``), where one is close to it.
-
-    With the scan mirror on (``state.scan_mirror.enabled``) the source plane is a scanner,
-    which normally sits at the scan lens's front focal point: off it, it is pointed out
-    however far off it is, and whatever ``point_out_near`` says (Rob, #279). Without a
-    scanner nothing is assumed about what the user intends.
     """
     notes = {}
     for link in focal_links(state):
         if link.gap_index is None:
             continue
-        scanner = link.plane == SOURCE and state.scan_mirror.enabled
-        plane_name = "Scanner" if scanner else link.plane_name
-        sentence = f"{plane_name} is {link.where_text}."
+        sentence = f"{link.plane_name} is {link.where_text}."
         if link.is_on:
             notes[link.gap_index] = GapNote(f"= {link.side}", False, sentence)
             continue
-        if scanner:
-            sentence += " A scanner normally sits on the front focal point (F) of the scan lens."
-        if scanner or (point_out_near and link.is_near):
+        if point_out_near and link.is_near:
             offset = abs(link.offset_mm)
             shown = f"{offset:.1f}" if offset >= 1.0 else f"{offset:.2f}"
             notes[link.gap_index] = GapNote(f"{shown} off {link.side}", True, sentence)
@@ -242,15 +229,12 @@ def source_link(state: OpticalState) -> FocalLink | None:
 
 
 def source_noun(state: OpticalState) -> str:
-    """What the source plane is called in a sentence: "scanner", "object plane" or "source
-    plane"."""
-    if state.scan_mirror.enabled:
-        return "scanner"
+    """What the source plane is called in a sentence: "object plane" or "source plane"."""
     return "object plane" if state.has_finite_object else "source plane"
 
 
 def put_source_on_focus_text(state: OpticalState) -> str | None:
-    """The words of the action ``put_source_on_focus``, e.g. "Put scanner on F of Thorlabs
+    """The words of the action ``put_source_on_focus``, e.g. "Put source plane on F of Thorlabs
     SL50-2P2"; None if there is nothing to do (no front focal point, or already on it)."""
     link = source_link(state)
     if link is None or link.is_on:
@@ -259,7 +243,7 @@ def put_source_on_focus_text(state: OpticalState) -> str | None:
 
 
 def put_source_on_focus(state: OpticalState) -> None:
-    """Move the source plane (the scanner or the object plane) onto the front focal point of
+    """Move the source plane (or the object plane) onto the front focal point of
     the first lens or assembly (F, in front of its glass), so that each beam leaves it
     collimated: the start of a 4f relay (#279).
 

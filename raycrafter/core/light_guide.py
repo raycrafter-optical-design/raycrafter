@@ -51,7 +51,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import scan_mirror, scanners
+from raycrafter.core import scanners
 from raycrafter.core.beam_profile import gaussian_intensity, is_gaussian
 from raycrafter.core.media import check_numerical_apertures, medium_index
 from raycrafter.core.state import (
@@ -155,9 +155,8 @@ def set_light_guide(
     Values left out are the guide's own (a new guide's are ``LightGuide``'s defaults); ``rays``
     chooses what is drawn (``GuideRays``) and changes nothing else. Switching
     one on keeps the user's light aside (``LightBeforeGuide``), makes the fields object points
-    (``fields.set_finite_object``: the scan mirror goes off and the source plane moves in front
-    of the first lens), the profile Gaussian and "Fields fill the stop" off (the guide's NA
-    stands). The guide takes the fields' wavelengths.
+    (``fields.set_finite_object``: the source plane moves in front of the first lens), the
+    profile Gaussian and "Fields fill the stop" off (the guide's NA stands). The guide takes the fields' wavelengths.
 
     Raises
     ------
@@ -205,7 +204,6 @@ def _light_before(state: OpticalState) -> LightBeforeGuide:
         fields=tuple(copy.deepcopy(state.fields)),
         selected_field_index=state.selected_field_index,
         beam_profile=state.beam_profile,
-        scan_mirror_enabled=state.scan_mirror.enabled,
         source_z=state.source_z,
         source_gap_locked=state.source_gap_locked,
         fields_fill_stop=state.fields_fill_stop,
@@ -219,9 +217,6 @@ def clear_light_guide(state: OpticalState) -> None:
     What comes back is made to fit the design as it is now, so that it can be saved and opened
     again (log 261209):
 
-    - A scan mirror that comes back makes its beams afresh from its settings now (they may have
-      been changed meanwhile), at the kept fields' wavelengths, and the fields do not fill the
-      stop.
     - "Fields fill the stop" comes back only if there is still a stop.
     - Object points whose NA is no longer below the index of the medium they are in (the
       source gap's medium changed meanwhile) are not put back: the guide's centre points stay
@@ -251,14 +246,10 @@ def clear_light_guide(state: OpticalState) -> None:
         state.fields = state.fields[:count]
         return
     state.beam_profile = before.beam_profile
-    state.scan_mirror.enabled = before.scan_mirror_enabled
     if not state.elements or before.source_z <= state.elements[0].z:
         state.source_z = before.source_z
         state.source_gap_locked = before.source_gap_locked
     state.fields_fill_stop = before.fields_fill_stop and stop_index(state) is not None
-    if state.scan_mirror.enabled:
-        state.fields_fill_stop = False
-        scan_mirror.set_wavelengths(state, _wavelengths(state))
 
 
 def point_place(light: AnyField, rays: GuideRays = GuideRays.POINTS) -> str:

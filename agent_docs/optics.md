@@ -1,7 +1,7 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
@@ -22,8 +22,8 @@ Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted t
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
 box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_rim_tolerance` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
-`test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
-(materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
+`test_prescription` `test_aspheres` `test_beam_profile` `test_windows`
+(materials, e-line model glass) `test_round_across_beam`
 `test_overlapping_surfaces` `test_perturbation` (each build error against an exact result)
 `test_aberrated_lens` (#323: each term read back by Seidel, alone and mixed; deviations add; traced
 transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans from its own terms; stop shift, algebra and its row behind a real lens against the traced W, beam and finite object; file; agent tools; report not ideal-only; H from the light's field: opposite terms in contact cancel, both orders, beams and a finite object, 10 mm apart, the arriving vergence follows what is in front, a finite object at the stop unmixed, LA1509-A corrected by its negated Seidel W).
@@ -146,7 +146,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `stop_fill_fraction` 1 + full field := `seidel.field_angle_at_element_deg` (the largest field's
   angle at the lens, `aberrated_lens.paraxial_field_slope` = ubar - (u/h) hbar, the H of the trace and
   of `seidel_terms_mm`; so after any optics in front; 10 deg if every field is on the axis, as Seidel
-  takes it; kept if 0); False with the scan mirror or a light guide on (`stop.light_set_elsewhere`). Not locked.
+  takes it; kept if 0); False with a light guide on (`stop.light_set_elsewhere`). Not locked.
   `OM.fit_beams_to_lens`. Used only by "Fill this lens" and `fill=True` of `Bench` and the agent tools
   (ticking, placing and editing never fit, gui.md 261208).
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
@@ -191,9 +191,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   subclasses) keeping the misalignments of the lenses kept (#253). Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
   go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
   moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
-  fields traced (`moved_light`: a beam's offset/angle, an object point's position). With the
-  scan mirror on, `c.field_launch` adds a beam's offset (0 for the mirror's own) to the mirror's
-  rays, so it moves the scanner across.
+  fields traced (`moved_light`: a beam's offset/angle, an object point's position).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
   toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `_InclusiveRectangle` (#365); `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
@@ -255,8 +253,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `BeamField.round_across_beam` (#208): `launch_beam` makes the SP section an ellipse stretched by
   1/cos(angle to the axis) along the tilt's projection (`_section_offsets`; vergence works from
   the stretched position); the only place the geometry lives. No effect while the flds fill the
-  stop (`Aim`, which takes the x tilt and `offset_x_mm` into its guess) or the scan mirror is on
-  (`fields_match_mirror` refuses a mirror with x tilts in a file; switching it on makes new beams).
+  stop (`Aim`, which takes the x tilt and `offset_x_mm` into its guess) .
   Pupil coordinates mean the entrance pupil also while the stop is filled (#212): `_pupil_signs`
   reads from the aiming's Jacobian (stop position per unknown) whether the stop is an inverted
   image of the entrance pupil, per axis, and `Aim._targets` then aims at -(px, py) of the stop.
@@ -315,26 +312,13 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.aim_maps`: `AimMap`, a polynomial in stop position fitted to a fld's solved unknowns
   (`fit_map`): its guesses and slopes start the next aiming of the fld at any pupil points
   (`stop_aiming.Aim._known_maps`), inside the box of the rays it was fitted to only.
-- `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
-  takes from the flds and the flds it then makes; an SP on the first lens goes to the axis start,
-  unlocked, #265), what may be edited meanwhile
-  (`check_may_set`, `check_may_add_or_remove`, `fields_sharing`), `fields_match_mirror` (files),
-  and the geometry: `mirror_rays` (rays spread over the turned elliptical face),
-  `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its
-  docstring. Setting: `ScanMirror` on `OS.scan_mirror`. Underfilled: `_underfilled_rays` traces
-  the laser's section (pupil = laser, `laser_diameter_mm`) to the turned face plane and reflects
-  it; `MirrorRays.hits_face` False (outside the ellipse) -> `launch_beam` sets those rays' `i` to 0.
-  Scan flds then have the laser's diameter (`scan_beam_diameter_mm`) and `round_across_beam`;
-  `ray_weights` uses pupil coordinates (the laser's edge); `mirror_power_shares` counts hits.
-  Analyses that aim a copy of a field at a stop would ignore the mirror: relative illumination and
-  the overlays' rays launch as described instead (log/analyses.md 261205, #134).
 - `c.light_guide`: the end of a light guide (fibre) on SP (#330; `OS.light_guide`, `LightGuide`):
-  `set_light_guide` / `clear_light_guide`; it makes the flds as the scan mirror does (object points
+  `set_light_guide` / `clear_light_guide`; it makes the flds (object points
   at its centre and rim, `POINT_HEIGHTS`, x every wavelength; guards `check_may_set`,
   `check_may_add_or_remove`, `fields_sharing`; file check `fields_match_guide`; list names
   `point_place` names them in legends; the user's light is kept aside, `LightGuide.light_before`
   (`LightBeforeGuide`, with its `fields_fill_stop`), and `clear_light_guide` puts it back, fitted to the design
-  now: a scan mirror's beams made afresh, fill-the-stop only with a stop and no mirror, object points whose NA the
+  now: fill-the-stop only with a stop, object points whose NA the
   SP medium no longer allows replaced by the guide's centre points). Its points are
   Gaussian under `OS.beam_profile` (`beam_profile.is_gaussian`); `emission_weights` for the light
   delivered (`c.collection`). Simplifications in its docstring. `light_guide_reason(state, kind)`:
@@ -343,7 +327,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,
-  `mirror_power_shares`, `set_beam_profile`, `set_fill_factor` (`OS.gaussian_fill_factor`,
+  `set_beam_profile`, `set_fill_factor` (`OS.gaussian_fill_factor`,
   #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `gaussian_diffraction_limit`.
   Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
 - `c.all_fields`: one value of every fld changed at once (context bar "All fields", Rob 261214): angle and height y scale from the outermost fld (`FieldSpread` remembers the spread through zero), offset shifts, width and NA set all. Atomic. `OM.set_all_fields`. `c.fields.set_fields_value`: one value for chosen flds (the light editor's table with several rows selected, #454), all or none; `OM.set_fields_value`.
@@ -353,7 +337,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   what a collimated output does, `c.focusing`); `source_plane_is_placeless` (collimated, one angle, no
   scanner: the SP has no position, so the source gap's lock may tie it to a lens yet to come, #300),
   `has_angled_beams`, `diverging_point_distance_mm` (the point source's distance in front of SP);
-  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `_edits_fields`; under the scan mirror it hands to `scan_mirror.set_wavelengths`).
+  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `_edits_fields`).
 - `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
   it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
   (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
@@ -502,12 +486,6 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `give_scan_angles`), or the scanner traces them at rest. Code that builds its own `RealRays` from a
   fld would see the scanners at rest: the collection paths from tissue refuse scanners
   (`scanners.COLLECTION_REASON`, in `collection.unavailable_reason`, #388).
-- With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
-  angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
-  the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
-  add/remove, which keep to this. Ray paths drawn start on the face (`c.analysis`,
-  `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (ZMX export) or
-  image simulation (switched off).
 - The profile moves no ray and is not in the rays' intensity (OL's, which absorption changes):
   anything that averages over rays or counts a share of them must weigh them with
   `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints

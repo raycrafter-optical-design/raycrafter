@@ -51,7 +51,6 @@ from raycrafter.core.prescription import (
     surface_sag,
     surfaces_in_air,
 )
-from raycrafter.core.scan_mirror import scan_angles_deg, side_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -161,8 +160,6 @@ def axis_ranges(
             tallest_semi_aperture = max(tallest_semi_aperture, shell.radius_mm)
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
-    for _z, outline_y, _faint in scan_mirror_outlines(state):
-        tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     for _outline_z, outline_y in mirror_outlines:
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     for element in elements:
@@ -699,8 +696,8 @@ def mirror_outline_mm(
 
 def mirror_swing_outlines_mm(mirror: PlacedMirror) -> list[tuple[np.ndarray, np.ndarray]]:
     """The z and y (mm) of a scanning mirror's face turned to each end of its scan
-    (``fold_mirrors.swing_rims``), which the drawings show faint beside the face at rest (as
-    the scan mirror's, ``scan_mirror_poses``). Empty for a mirror that does not scan."""
+    (``fold_mirrors.swing_rims``), which the drawings show faint beside the face at rest. Empty
+    for a mirror that does not scan."""
     return [(rim[:, 2], rim[:, 1]) for rim in swing_rims(mirror)]
 
 
@@ -1103,7 +1100,7 @@ def back_aperture_text(result: BackApertureResult, with_name: bool = True) -> st
 
 def power_curves(result: BackApertureResult) -> list[tuple[str, np.ndarray, str, bool]]:
     """The curves of the power plot, against ``power_angles_deg``: (name, values in percent,
-    colour, dashed). With the share of the laser off the scan mirror known, that and how much
+    colour, dashed). With the share of the laser off the scanners known, that and how much
     of the laser is in the back aperture; without it, the share of the beam's light there."""
     curves = []
     from_mirror = result.mirror_share
@@ -1150,8 +1147,6 @@ def beam_profile_text(state: OpticalState) -> str:
     edge = "the beam's width"
     if state.light_guide is not None:
         edge = f"the light guide's NA ({state.light_guide.numerical_aperture:g})"
-    if state.scan_mirror.enabled:
-        edge = "the laser's width" if state.scan_mirror.underfilled else "the mirror at rest"
     if filled_stop(state) is not None:
         fraction = state.stop_fill_fraction
         edge = "the stop" if fraction == 1.0 else f"{fraction:.0%} of the stop's radius"
@@ -1202,48 +1197,12 @@ def unaimable_sweep_text(angles_deg: list[float]) -> str:
 
 def source_caption(state: OpticalState) -> str:
     """The side view's caption for the source plane: "light guide" for one (#330), "object"
-    for another finite object, else "scan mirror" if one is on it, else "source"."""
+    for another finite object, else "source"."""
     if state.light_guide is not None:
         return "light guide"
     if state.has_finite_object:
         return "object"
-    return "scan mirror" if state.scan_mirror.enabled else "source"
-
-
-def scan_mirror_text(state: OpticalState) -> str:
-    """The scan mirror's size and scan, e.g.
-    "10 mm minor axis, 0 mm thick; 3 angles to \u00b15 deg"."""
-    mirror = state.scan_mirror
-    count = scan_angles_deg(state).size
-    angles = (
-        "1 angle"
-        if count == 1
-        else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg optical"
-    )
-    laser = f", laser {mirror.laser_diameter_mm:g} mm" if mirror.underfilled else ""
-    return (
-        f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick{laser}; "
-        f"{angles}"
-    )
-
-
-def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
-    """What the side view draws of the scan mirror: the z and y (mm) of its cross-section at
-    each of ``scan_mirror_poses``, with whether it is drawn faint."""
-    return [(*side_outline(state, angle), faint) for angle, faint in scan_mirror_poses(state)]
-
-
-def scan_mirror_poses(state: OpticalState) -> list[tuple[float, bool]]:
-    """The positions the scan mirror is drawn in, as the angle (deg) of the beam it then
-    sends out, each with whether it is drawn faint: at rest, then turned for the two outermost
-    beams, faint. Empty with no mirror."""
-    if not state.scan_mirror.enabled:
-        return []
-    poses = [(0.0, False)]
-    angles = scan_angles_deg(state)
-    if angles.size > 1:
-        poses += [(float(angle), True) for angle in (angles[0], angles[-1])]
-    return poses
+    return "source"
 
 
 def field_position_text(light: AnyField) -> str:

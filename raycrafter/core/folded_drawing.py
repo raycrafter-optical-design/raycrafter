@@ -43,7 +43,6 @@ from raycrafter.core.plot_geometry import (
     mirror_outline_mm,
     mirror_swing_outlines_mm,
     obstruction_lines_mm,
-    scan_mirror_outlines,
 )
 from raycrafter.core.scene import MINIMUM_PLANE_RADIUS_MM, rays_in_space
 from raycrafter.core.state import (
@@ -114,7 +113,7 @@ class FoldedDrawing:
     axis : Polyline
         The optical axis, bending at each mirror.
     source : list of Polyline
-        The source plane (or the scan mirror's poses); empty where the straight view draws no
+        The source plane; empty where the straight view draws no
         plane either (a beam's source plane on the first lens).
     image : Polyline or None
         The image surface.
@@ -208,12 +207,7 @@ def folded_drawing(
     )
     source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
     source = []
-    if state.scan_mirror.enabled:  # it stands where the source plane would be drawn
-        source = [
-            _placed(legs_list, (outline_z, outline_y), source_leg)
-            for outline_z, outline_y, _faint in scan_mirror_outlines(state)
-        ]
-    elif state.has_finite_object or not (
+    if state.has_finite_object or not (
         state.focusing_elements and state.source_z == state.first_lens_z()
     ):
         plane = (np.full(2, state.source_z), np.array([-1.0, 1.0]) * plane_half_height_mm)

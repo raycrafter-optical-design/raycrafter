@@ -254,15 +254,6 @@ def test_fewer_wavelengths_drop_fields_and_bad_ones_change_nothing():
     assert _angle_and_wavelength(model) == [(0.0, 600.0)]
 
 
-def test_wavelengths_under_a_scan_mirror_are_made_for_every_scan_angle():
-    model = act508_model()
-    model.set_scan_mirror(True, angle_count=3)
-    model.set_field_wavelengths([486.0, 656.0])
-    angles = sorted({light.angle_deg for light in model.state.fields})
-    assert len(model.state.fields) == 6 and len(angles) == 3
-    assert {light.wavelength_nm for light in model.state.fields} == {486.0, 656.0}
-
-
 def test_several_fields_take_one_value_all_or_none(monkeypatch):
     """#454: the value typed in the table for several selected rows goes to all of them, or,
     if one refuses it, to none."""

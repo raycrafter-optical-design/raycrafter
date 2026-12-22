@@ -36,7 +36,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   stop box, round box) beside the end view
   (`sketch_panel`). A guide's `fibre_sketch` (`fibre_drawing`) sits in the column under its
   core and NA, with a gap before the settings; its caption gives only the half-angle (core and
-  NA are in the boxes). `_arrange` shows what the light has (a guide has no stop box; the end view hides under a loaded scan mirror and for a guide) and spreads object
+  NA are in the boxes). `_arrange` shows what the light has (a guide has no stop box; the end view hides for a guide) and spreads object
   points' fewer settings (`OBJECT_ROW_SPACING_PX`). The values' height is their layout's
   (`set_values_height`: no fixed height, which squeezed rows); spare height goes to the
   drawing. Phantom results span the form.
@@ -237,9 +237,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
-- `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
-  `c.plot_geometry.scan_mirror_outlines`), and each scanning mirror's face faint at the ends of
-  its scan (`mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
+- `mirror_graphics`: each scanning mirror's face faint at the ends of
+  its scan (`MirrorGraphics`; `mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
   draws the same as the mirror's `thin_lines` ("swing", faint).
 - `evaluation_plane_view`: the EP (#245; rules in `c.evaluation_plane`, bench.md):
   `SideEvaluationPlane` (`SV.evaluation_plane`: dashed `palette.EVALUATION_PLANE` line + "evaluation"
@@ -492,9 +491,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
-  field again); `is_dragging` (part of `MW.is_dragging`). The source-plane scan mirror has no
-  controls here (#487; core `scan_mirror` goes with #482): `show_field_rows` greys out what a loaded one
-  sets. With scanners (`scanners.has_scanners`) the light is beams only: `show_light_kinds_allowed` greys
+  field again); `is_dragging` (part of `MW.is_dragging`). With scanners (`scanners.has_scanners`) the light is beams only: `show_light_kinds_allowed` greys
   the other "Light" entries (item disabled, `BEAMS_ONLY_TIP`), and `show_scan_set_values` greys
   the beam's angle and offset boxes (`SCAN_LOCKED_ATTRIBUTES`; room kept), the table's angle
   column (`FieldTable.may_edit`) and the context bar's angle and y offset (`FieldSettings.refresh`);
@@ -502,10 +499,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `check_light_may_change`). The beam
   profile's drop-down is in the settings panel for beams and beside the guide controls for fibre
   (`show_profile`, #133). "Round across the beam" box
-  (`round_box`, `show_round_across_beam`, #208): beams only, hidden under fill stop or a loaded mirror.
+  (`round_box`, `show_round_across_beam`, #208): beams only, hidden under fill stop.
   `show_tilt_in_x` (#210): a label only (no slider) when the beam has `angle_x_deg`; set it with
   `Bench.set_field`. A beam's `offset_x_mm` has its own "Offset x" row below "Offset y" (#399);
-  both greyed with scanners or a loaded scan mirror. "Fill [n] % of the stop"
+  both greyed with scanners. "Fill [n] % of the stop"
   (`fill_fraction_row`, `fill_fraction_box`, #204) shows while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live above the tree in the left CatalogueDrawer:
   |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects (an off-axis parabola, #481, is a row of its own category "Off-axis parabolas"; `ToolActions.on_catalogue_lens_chosen` places it as a mirror through `OM.make_catalogue_part`; replacing a lens hides them, `LensFilter.lenses_only`). Placement clears the choice but keeps the drawer open. A complete

@@ -1184,10 +1184,8 @@ class MainWindow(QMainWindow):
         state = self.model.state
         if element_index == SOURCE_GAP_INDEX and state.light_guide is not None:
             self.add_guide_rays_menu(menu)
-        if element_index == SOURCE_GAP_INDEX and (
-            state.scan_mirror.enabled or state.has_finite_object
-        ):
-            # A scanner or an object plane is a thing to put on F; a bare source plane is not
+        if element_index == SOURCE_GAP_INDEX and state.has_finite_object:
+            # An object plane is a thing to put on F; a bare source plane is not
             # offered unless autofocus refuses for it (``SourceFocusOffer``).
             put_text = put_source_on_focus_text(state)
             if put_text is not None:

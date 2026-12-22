@@ -73,7 +73,7 @@ class SweepTools:
         points): walk_mm is how far the beam's centre is from where it is at 0 degrees, zero
         if the scanner is imaged onto this plane. With a Gaussian beam the shares count each
         part of the beam by its brightness (see ``set_beam_profile``). ``mirror_power`` is,
-        with a scan mirror and a Gaussian beam, the share of the whole laser's power that
+        with scanners and a Gaussian beam, the share of the whole laser's power that
         comes off the mirror at each angle (empty otherwise; it needs no back aperture);
         multiply it by ``fraction_inside`` for the share of the laser inside the aperture.
         """

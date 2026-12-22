@@ -2,7 +2,6 @@
 beam's angle and offsets (#487)."""
 
 import pytest
-from PyQt6.QtWidgets import QCheckBox
 
 from raycrafter.core import scanners
 from raycrafter.core.model import OpticalModel
@@ -185,8 +184,3 @@ def test_the_width_is_capped_at_the_rated_beam_of_a_catalogue_scanner(applicatio
     assert slider.box.maximum() == usual_maximum
     assert slider.slider_maximum == 50.0
     window.close()
-
-
-def test_there_is_no_scan_mirror_box(window):
-    texts = [box.text() for box in window.field_editor.findChildren(QCheckBox)]
-    assert "Scan mirror" not in texts and "Underfilled" not in texts

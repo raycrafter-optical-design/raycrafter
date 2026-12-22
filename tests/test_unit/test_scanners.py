@@ -160,17 +160,10 @@ def test_too_many_angles_or_fields_are_refused():
 
 def test_what_cannot_go_with_a_scanner():
     model = scanner_model(90.0)
-    with pytest.raises(ValueError, match="source plane"):
-        model.set_scan_mirror(enabled=True)
     with pytest.raises(ValueError, match="laser beam, not a light guide"):
         model.set_light_guide()
     with pytest.raises(ValueError, match="flat"):
         model.set_mirror(0, radius_mm=200.0)
-    plain = OpticalModel(empty=True)
-    plain.add_mirror()
-    plain.set_scan_mirror(enabled=True)
-    with pytest.raises(ValueError, match="source plane"):
-        plain.set_mirror_scan(0)
 
 
 def test_undo_brings_back_the_scan():

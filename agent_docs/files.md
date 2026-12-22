@@ -31,7 +31,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   refuses what that writer loses or cannot name.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 35, user parts 13).
   Reads only the current version (`_check_version`; older: "save it with RayCrafter 0.0.15
-  first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`. A
+  first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`; one in
+  `LEGACY_DESIGN_KEYS` (the removed `scan_mirror`, #482; also `scan_mirror_enabled` in a guide's `light_before`) is read and
+  dropped, with a `Project.notes` line if the mirror was on. A
   refused file written by another RayCrafter gets "update RayCrafter" added to the message.
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; `ProjectFileError`.
@@ -64,7 +66,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `field_from_dict`, the light guide (`light_guide_to_dict`, `read_light_guide`, `_read_light_before`,
   `LIGHT_*_KEYS`). `c.project_values`: `ProjectFileError` and the value checks (`check_keys`,
   `read_number`, `read_text`, ...). `project_file` keeps the header, `DESIGN_KEYS`, save/load, the
-  design, detector, scan mirror, scanners, stop/lock/assembly checks and the imported source, and
+  design, detector, scanners, stop/lock/assembly checks and the imported source, and
   re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses.
   OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
@@ -306,8 +308,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files and, for lenses with none,
   the catalogue `find_glass` finds each glass in,
   `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_gaussian_apodization` (`GFAC 1 1`)
-  where `writes_gaussian_apodization` (Gaussian profile, and the file's pupil is the beam's
-  edge: not under a scan mirror, not object points), then `set_afocal_image_space` if the output is
+  where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
   plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). Beams that all pivot at one

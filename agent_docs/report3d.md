@@ -87,9 +87,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
   draw both sides, so it only matters to code reading the normals). A mirror is a plate
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
-  The scan mirror is a `MIRROR` plate too (`scan_mirror_objects`, in the poses of
-  `plot_geometry.scan_mirror_poses`: at rest and faint at the ends of the scan, as the side view),
-  in place of the source plane's disc. A scanning mirror part way along the path (#388) is drawn at
+  A scanning mirror part way along the path (#388) is drawn at
   rest with its face faint at the ends of its scan (`swing_objects`; ray diagram
   `draw_fold_mirror`, SVG, folded drawing's `thin_lines`: `plot_geometry.mirror_swing_outlines_mm`),
   not at the selected fld's angle.

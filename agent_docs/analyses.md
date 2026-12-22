@@ -303,10 +303,7 @@ choose, as Zemax's plot, else -1 to 1) and
   axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
-  `PUPILS` `CARDINAL` `LENGTHS`. Scan mirror on (#134): the rays are the mirror's beams, not aimed
-  at the stop (`_rays_from_scan_mirror`: chief = the selected beam's middle, marginal = the top and
-  bottom of the beam at rest), drawn from the face, with a note and no dashed carry to the pupils;
-  the pupils and cardinal points stay the lenses' own. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
+  `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
   crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
@@ -341,8 +338,8 @@ choose, as Zemax's plot, else -1 to 1) and
   share transmitted (also cut by the image surface's clear opening, `image_surface.
   inside_image_aperture`, named "the image surface's aperture"; #225) and `Blocker`s (the element
   that stops each lost ray), and relative
-  illumination with the aperture filled (`stop.with_stop_filled`; with the scan mirror on, the
-  mirror's face as seen at each angle is the aperture, `stop_name` "scan mirror", #134): light through per patch of
+  illumination with the aperture filled (`stop.with_stop_filled`; under scanners the aperture is the stop, not the
+  scanner's face): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
   beams. With the EP in front of the stop the stop is in `stop.stop_holder(state)` (the whole
@@ -552,7 +549,7 @@ so with one that clips nothing every result equals the bench without it
   out (`_mirror_clipping_reason`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number) is found from
   fans in 36 directions where a mirror clips (the f-number from the circle of the same area); a
   bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
-  with the turn (and a pivot at a mirror, #169, or the scan mirror, #134, count).
+  with the turn (and a pivot at a mirror, #169, counts).
 
 - `c.focal_links` looks through mirrors (`_past_mirrors`): a gap label is on the gap in front of
   the plane. `c.key_planes.foci` skips mirrors.
@@ -618,7 +615,7 @@ diagram: every fld, no sweep.
 ## Beam profile (#133)
 Every ray average or share takes `c.beam_profile.ray_weights`; a spot's rays take
 `SpotPupil.weights` (that times the area each ray stands for, `c.spot_pupil`); `c.field_sweep`'s
-back aperture result also carries `mirror_share` (power off the scan mirror against angle),
+back aperture result also carries `mirror_share` (power off the scanners against angle),
 drawn with `plot_geometry.power_curves`. The Airy radius stays the uniform-pupil one; with
 Gaussian beams everything that shows it says so (`beam_profile.airy_note` / `airy_name`, a
 result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).

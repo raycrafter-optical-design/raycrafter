@@ -37,7 +37,7 @@ copying its value.
 
 - The field editor shows a compact scrollable table (five visible rows) whose values
   edit in place. Below it, the offsets and the ray settings (profile, colour, ray count, stop
-  and scan mirror) in one column, beside a square end view of the source (one scale for x
+  and stop) in one column, beside a square end view of the source (one scale for x
   and y, a frame with ticks); dragging it moves the source. No drill-down. The context bar
   retains quick sliders.
 - Analysis modes and joined plot choices use a warm ink selection and cream text.

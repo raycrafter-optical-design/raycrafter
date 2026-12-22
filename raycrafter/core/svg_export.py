@@ -1,7 +1,7 @@
 """The bench as an SVG drawing, to edit in a drawing program such as Affinity Designer.
 
 It draws what the side view shows on the rail: the optical axis, media, a tissue phantom, every
-field's rays, the elements, the scan mirror and the planes. There is no text, background, grid,
+field's rays, the elements and the planes. There is no text, background, grid,
 axes or gap dimensions. It is drawn to scale, 1 SVG unit = 1 mm, with the path
 straight past fold mirrors, from the side view's own geometry (``raycrafter.core.plot_geometry``).
 
@@ -42,7 +42,6 @@ from raycrafter.core.plot_geometry import (
     mirror_swing_outlines_mm,
     obstruction_lines_mm,
     ray_polylines,
-    scan_mirror_outlines,
     source_caption,
 )
 from raycrafter.core.state import (
@@ -190,7 +189,6 @@ def save_svg(state: OpticalState, file_path: str | Path) -> Path:
         dashed=True,
     )
     _draw_media_and_phantom(drawing, state)
-    _draw_scan_mirror(drawing, state)
     _draw_rays(drawing, state, trace)
     _draw_elements(drawing, state, trace)
     _draw_planes(drawing, state, half_height)
@@ -253,25 +251,6 @@ def _draw_media_and_phantom(drawing: _Drawing, state: OpticalState) -> None:
             stroke=palette.TISSUE,
             fill=palette.TISSUE,
             fill_alpha=0.35,
-        )
-
-
-def _draw_scan_mirror(drawing: _Drawing, state: OpticalState) -> None:
-    """The scan mirror's cross-section, faint where it is turned for the outermost beams."""
-    outlines = scan_mirror_outlines(state)
-    if not outlines:
-        return
-    layer = drawing.layer("Scan mirror")
-    for outline_z, outline_y, faint in outlines:
-        alpha = palette.FAINT_MIRROR_ALPHA if faint else 1.0
-        drawing.path(
-            layer,
-            outline_z,
-            outline_y,
-            stroke=palette.MIRROR,
-            width_px=1.4,
-            fill="none" if faint else palette.MIRROR,
-            stroke_alpha=alpha,
         )
 
 

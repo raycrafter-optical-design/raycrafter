@@ -5,8 +5,9 @@ or resonant scanner that turns about the line in its face across the tilt, so it
 own plane of incidence. It is traced unfolded by ``scanner_optiland``. Rob's decisions
 (2026-12-15): the path stays straight, and **scan positions are fields**: each field is an input
 beam (or object point) together with the angle of every scanner (``BeamField.scan_angles_deg``,
-in the order the light meets them; the optical angle, twice the mirror's turn, as for the scan
-mirror on the source plane, #79).
+in the order the light meets them; the optical angle, twice the mirror's turn).
+(The scan mirror that #79 once put on the source plane is gone, #482: a scanner at the front of
+the bench does its work.)
 So an analysis "against field" is one against scan angle.
 
 Lists and legends name a scanner by its element name (``scan_label``): never x and y, which
@@ -45,7 +46,7 @@ A laser beam off the middle of a scanning mirror (#136) is the field's offset
 pivot is imaged (``test_scan_analyses``). The user cannot set it with scanners on the bench
 (#487, below), but a file or script may have given one.
 
-What a scanner cannot be with: the scan mirror on the source plane (#79), or any light but beams
+What a scanner cannot be with: any light but beams
 (object points, a light guide, a tissue phantom: the light before a scanner is a laser beam, Rob,
 #487; this reverses #375's leaving object points). The scanners set a beam's angle and offset
 (``check_may_set``): its width, wavelengths and profile are the user's. The scanning mirror
@@ -119,9 +120,8 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     A laser wider than the face (it overfills the scanner, as a Gaussian one is meant to) is
     cut by the face as the beam sees it: ``half_width_mm`` across the tilt, and along the tilt
     the face's half length times the cosine of the angle of incidence, which the scan turns by
-    half its optical angle (a positive angle makes the face seen narrower, as for the scan
-    mirror of #79). The beam that leaves is that, so its rays are launched across it instead
-    of across the laser's whole width, most of which the face would block.
+    half its optical angle (a positive angle makes the face seen narrower). The beam that leaves is that, so its
+    rays are launched across it instead of across the laser's whole width, most of which the face would block.
 
     The beam's width is that of the whole beam when it is uniform, and its 1/e^2 diameter when
     it is Gaussian (``beam_profile``): the rays then reach out to the face or to
@@ -610,11 +610,6 @@ def check_may_scan(state: OpticalState, element_index: int) -> None:
 
 def check_design_may_scan(state: OpticalState) -> None:
     """ValueError if the design cannot have a scanning mirror part way along the path."""
-    if state.scan_mirror.enabled:
-        raise ValueError(
-            "The scan mirror on the source plane is on: switch it off to scan with a mirror "
-            "part way along the path"
-        )
     if state.light_guide is not None:
         raise ValueError("A scanning mirror needs a laser beam, not a light guide")
     if state.tissue_phantom is not None or state.has_finite_object:

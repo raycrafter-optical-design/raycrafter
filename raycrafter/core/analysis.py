@@ -37,7 +37,6 @@ from raycrafter.core import (
     obstructions,
     pupil_fit,
     ray_fan_vanes,
-    scan_mirror,
     shadow_quadrature,
 )
 from raycrafter.core.aim_memory import (
@@ -776,30 +775,6 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
     return refit_sparse_spots(state, optic, [beam], [spot])[0]
 
 
-def _start_on_mirror(
-    state: OpticalState,
-    paths: RayPaths,
-    light: AnyField,
-    pupil_x: np.ndarray,
-    pupil_y: np.ndarray,
-) -> RayPaths:
-    """With a scan mirror, a field's rays drawn from where they leave its face, not from the
-    start of the axis (``paths`` changed in place and returned)."""
-    if state.scan_mirror.enabled and isinstance(light, BeamField):
-        face = scan_mirror.mirror_rays(
-            state,
-            pupil_x,
-            pupil_y,
-            light.angle_deg,
-            light.vergence_dioptres / 1000.0,
-            light.angle_x_deg,
-        )
-        paths.x[0] = face.face_x + light.offset_x_mm  # a scanner moved across (#254)
-        paths.y[0] = face.face_y + light.offset_mm
-        paths.z[0] = face.face_z
-    return paths
-
-
 def _guide_beam_paths(
     state: OpticalState, optic: Optic, fan_x: np.ndarray, fan_y: np.ndarray
 ) -> list[RayPaths] | None:
@@ -812,14 +787,8 @@ def _guide_beam_paths(
     )
     trace_rays(optic, join_rays(launched))
     return [
-        _start_on_mirror(
-            state,
-            _ray_paths(state, optic, slice(n * fan_x.size, (n + 1) * fan_x.size)),
-            light,
-            fan_x,
-            fan_y,
-        )
-        for n, light in enumerate(state.fields)
+        _ray_paths(state, optic, slice(n * fan_x.size, (n + 1) * fan_x.size))
+        for n in range(len(state.fields))
     ]
 
 
@@ -1113,9 +1082,7 @@ def trace_fast(
             )
         )
         if beam_paths is None:
-            paths.append(
-                _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
-            )
+            paths.append(_ray_paths(state, optic, fan_rays))
         else:
             paths.append(beam_paths[field_number])
         chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan
@@ -1248,10 +1215,9 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     )
     trace_rays(optic, join_rays(launched))
     paths = []
-    for number, light in enumerate(state.fields):
+    for number in range(len(state.fields)):
         first = number * pupil_x.size
-        traced = _ray_paths(state, optic, slice(first, first + pupil_x.size))
-        paths.append(_start_on_mirror(state, traced, light, pupil_x, pupil_y))
+        paths.append(_ray_paths(state, optic, slice(first, first + pupil_x.size)))
     return paths
 
 

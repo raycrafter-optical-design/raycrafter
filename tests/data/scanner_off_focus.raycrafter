@@ -1,11 +1,40 @@
 {
   "format": "raycrafter-project",
   "format_version": 35,
-  "written_by": "RayCrafter 0.0.16.dev4+g32f8d0bc4",
+  "written_by": "RayCrafter 0.0.16.dev543+g5a5f880e3.d20261222",
   "elements": [
     {
+      "type": "fold_mirror",
+      "front_z_mm": 1.0,
+      "incidence_deg": 45.0,
+      "turn_deg": 90.0,
+      "shape": "ellipse",
+      "diameter_mm": 5.5,
+      "width_mm": 25.4,
+      "length_mm": 36.0,
+      "radius_mm": null,
+      "conic": 0.0,
+      "offset_mm": 0.0,
+      "off_axis_deg": 0.0,
+      "collimates": false,
+      "outline_mm": null,
+      "scan": {
+        "max_angle_deg": 5.0,
+        "angle_count": 3,
+        "pivot_depth_mm": 0.0,
+        "part": null
+      },
+      "oap_part": null,
+      "medium_after": "air",
+      "label": "Scan mirror",
+      "assembly": null,
+      "locked_to_next": false,
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
       "type": "black_box",
-      "front_z_mm": 69.74050055340744,
+      "front_z_mm": 70.74050055340744,
       "part_number": "Thorlabs SL50-2P2",
       "flipped": false,
       "medium_after": "air",
@@ -23,7 +52,7 @@
         "mount_type": null,
         "clear_diameter_mm": 50.8
       },
-      "front_z_mm": 388.8272347432247,
+      "front_z_mm": 389.8272347432247,
       "flipped": true,
       "surfaces": [
         {
@@ -33,7 +62,8 @@
           "conic": 0.0,
           "aspheric_coefficients": [],
           "semi_aperture_mm": null,
-          "is_own_stop": false
+          "is_own_stop": false,
+          "cylinder": false
         },
         {
           "radius_mm": -140.2076296799917,
@@ -42,7 +72,8 @@
           "conic": 0.0,
           "aspheric_coefficients": [],
           "semi_aperture_mm": null,
-          "is_own_stop": false
+          "is_own_stop": false,
+          "cylinder": false
         },
         {
           "radius_mm": -930.3769757287057,
@@ -51,9 +82,14 @@
           "conic": 0.0,
           "aspheric_coefficients": [],
           "semi_aperture_mm": null,
-          "is_own_stop": false
+          "is_own_stop": false,
+          "cylinder": false
         }
       ],
+      "rotation_deg": 0.0,
+      "rectangle_mm": null,
+      "tilt_x_deg": 0.0,
+      "tilt_y_deg": 0.0,
       "medium_after": "air",
       "label": "",
       "assembly": null,
@@ -68,7 +104,7 @@
     {
       "kind": "beam",
       "diameter_mm": 5.5,
-      "angle_deg": -5.0,
+      "angle_deg": 0.0,
       "vergence_dioptres": 0.0,
       "offset_mm": 0.0,
       "wavelength_nm": 922.0,
@@ -83,7 +119,10 @@
         "compress_y": 0.0,
         "angle_deg": 0.0
       },
-      "pivot_z_mm": null
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        -5.0
+      ]
     },
     {
       "kind": "beam",
@@ -103,12 +142,15 @@
         "compress_y": 0.0,
         "angle_deg": 0.0
       },
-      "pivot_z_mm": null
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        0.0
+      ]
     },
     {
       "kind": "beam",
       "diameter_mm": 5.5,
-      "angle_deg": 5.0,
+      "angle_deg": 0.0,
       "vergence_dioptres": 0.0,
       "offset_mm": 0.0,
       "wavelength_nm": 922.0,
@@ -123,11 +165,14 @@
         "compress_y": 0.0,
         "angle_deg": 0.0
       },
-      "pivot_z_mm": null
+      "pivot_z_mm": null,
+      "scan_angles_deg": [
+        5.0
+      ]
     }
   ],
   "selected_field": 1,
-  "image_z_mm": 460.41196240613436,
+  "image_z_mm": 461.41196240613436,
   "image_tangential_radius_mm": null,
   "image_sagittal_radius_mm": null,
   "image_semi_aperture_mm": null,
@@ -140,15 +185,6 @@
   "detector": null,
   "fields_fill_stop": false,
   "stop_fill_fraction": 1.0,
-  "scan_mirror": {
-    "enabled": true,
-    "minor_diameter_mm": 5.5,
-    "thickness_mm": 0.0,
-    "max_scan_angle_deg": 5.0,
-    "laser_diameter_mm": 4.0,
-    "angle_count": 3,
-    "underfilled": false
-  },
   "beam_profile": "gaussian",
   "gaussian_fill_factor": 1.0,
   "source_medium": "air",
@@ -168,7 +204,8 @@
       "focal_length_percent",
       "centre_thickness_mm",
       "wedge_deg",
-      "source"
+      "source",
+      "turn_deg"
     ],
     "monte_carlo_builds": 500,
     "seed": 1,
@@ -183,6 +220,9 @@
   "source_medium_before_phantom": null,
   "source_gap_tissue": null,
   "light_guide": null,
+  "scan_pattern": "lines_and_corners",
+  "fast_scanner": null,
+  "instruments": [],
   "imported_from": null,
   "named_designs": []
 }

@@ -69,7 +69,6 @@ from raycrafter.core.plot_geometry import (
     power_text,
     psf_text,
     rms_radius_text,
-    scan_mirror_text,
     stop_warnings,
     strehl_text,
     unaimable_sweep_text,
@@ -569,8 +568,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
     for assembly_id in sorted(state.instruments):  # live instruments: kind and inputs (#377)
         chips.append(chip_html("Instrument", html.escape(instruments.describe(state, assembly_id))))
-    if state.scan_mirror.enabled:
-        chips.append(chip_html("Scan mirror", html.escape(scan_mirror_text(state))))
     if beam_profile_text(state):
         chips.append(chip_html("Beam profile", html.escape(beam_profile_text(state))))
     if collimation.is_collimated:
@@ -829,7 +826,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 "span-3",
             ),
         ]
-    # The power off a scan mirror needs no back aperture to be marked; with nothing scanned
+    # The power off a scanner needs no back aperture to be marked; with nothing scanned
     # (e.g. a light guide) there is no card.
     if back_aperture.angles_deg.size or back_aperture.mirror_share.size:
         cards.append(

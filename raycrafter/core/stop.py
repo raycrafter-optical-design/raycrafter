@@ -17,9 +17,9 @@ stop, or ``stop_fill_fraction`` of its radius (``stop_aiming`` aims them): a bea
 angle and vergence, and the stop sets its offset and width; an object point keeps its
 position, and the stop sets its direction and cone. The chief ray passes through the centre
 of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
-The scan mirror and a light guide set their own light, so the fields never fill the stop while
-either is on (``fill_refusal``; a light guide's points keep its NA, and a setting left on
-is ignored under one, ``filled_stop``).
+A light guide sets its own light, so the fields never fill the stop while it is on
+(``fill_refusal``; its points keep its NA, and a setting left on is ignored under one,
+``filled_stop``).
 
 A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
 and the fields fill it (``take_up_own_stop``).
@@ -116,7 +116,7 @@ def has_own_stop(element: AnyElement) -> bool:
 def take_up_own_stop(state: OpticalState, added: Sequence[AnyElement]) -> None:
     """If the bench has no stop and one of these elements, just put on it, is a lens with a
     stop of its own, make the first such the stop and have the fields fill it, as in the real
-    lens. The fields are left as typed while the scan mirror or a light guide is on, which
+    lens. The fields are left as typed while a light guide is on, which
     sets the light (``fill_refusal``).
     """
     if stop_index(state) is not None:
@@ -190,16 +190,13 @@ def set_stop(
 
 
 def light_set_elsewhere(state: OpticalState) -> bool:
-    """Whether the scan mirror or a light guide sets the light, so the fields cannot fill the
-    stop."""
-    return state.scan_mirror.enabled or state.light_guide is not None
+    """Whether a light guide sets the light, so the fields cannot fill the stop."""
+    return state.light_guide is not None
 
 
 def fill_refusal(state: OpticalState) -> str:
     """Why the fields cannot be made to fill a stop now, in words for the user ("" if they
-    can): the scan mirror sets the beams, or a light guide its cone."""
-    if state.scan_mirror.enabled:
-        return "The scan mirror sets the beams: switch it off to fill the stop"
+    can): a light guide sets its cone."""
     if state.light_guide is not None:
         return "The light guide sets its NA: switch it off to fill the stop"
     return ""
@@ -211,7 +208,7 @@ def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
     Raises
     ------
     ValueError
-        If ``fill`` is True and there is no stop, or the scan mirror or a light guide is on
+        If ``fill`` is True and there is no stop, or a light guide is on
         (``fill_refusal``).
     """
     if fill and fill_refusal(state):

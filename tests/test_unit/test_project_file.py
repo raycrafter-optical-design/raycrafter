@@ -324,3 +324,38 @@ def test_a_failed_save_leaves_the_earlier_file_intact(model, tmp_path):
         save_project(model.state, project_path)
     assert project_path.read_bytes() == earlier
     assert list(tmp_path.iterdir()) == [project_path]  # no temporary file left behind
+
+
+def old_scan_mirror_block(enabled: bool) -> dict:
+    """The ``scan_mirror`` block files had before the mirror was removed (#482)."""
+    return {
+        "enabled": enabled,
+        "minor_diameter_mm": 5.0,
+        "thickness_mm": 2.0,
+        "max_scan_angle_deg": 5.0,
+        "angle_count": 3,
+        "underfilled": False,
+        "laser_diameter_mm": 4.0,
+    }
+
+
+def test_an_old_file_with_a_scan_mirror_loads_with_a_note_and_its_beams(tmp_path):
+    data = project_to_dict(act508_model().state)
+    data["scan_mirror"] = old_scan_mirror_block(True)
+    path = tmp_path / "old.raycrafter"
+    path.write_text(json.dumps(data))
+    project = project_file.read_project(path)
+    assert any("scan mirror" in note for note in project.notes)
+    assert len(project.state.fields) == len(act508_model().state.fields)
+
+
+def test_an_old_file_with_the_scan_mirror_off_loads_with_no_note(tmp_path):
+    data = project_to_dict(act508_model().state)
+    data["scan_mirror"] = old_scan_mirror_block(False)
+    path = tmp_path / "old.raycrafter"
+    path.write_text(json.dumps(data))
+    assert project_file.read_project(path).notes == []
+
+
+def test_a_saved_file_has_no_scan_mirror_key():
+    assert "scan_mirror" not in project_to_dict(act508_model().state)

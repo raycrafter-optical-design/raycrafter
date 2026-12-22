@@ -58,7 +58,7 @@ the first reads as afocal, one with only `HYPR` does not (Zemax checks, round 04
 ### 261202 Save ZMX lists what the file leaves out (#173)
 D: `c.zmx_left_out.left_out_of_zmx` lists the parts of a design that a ZMX file cannot hold
 (other fields' widths, vergences, offsets, colours, wavelengths; assemblies; detector; back
-aperture; Gaussian profile; scan mirror; named designs). `OM.save_zmx` returns the list; the
+aperture; Gaussian profile; named designs). `OM.save_zmx` returns the list; the
 window, `DesignTools.save_zmx` (`left_out`) and `Bench.save_zmx` (a `UserWarning`) tell the user.
 Rob agreed. Stores nothing; the file is unchanged.
 W: cheapest answer to #11 #12 #105 #110 #111 #140 #134: no ZMX place for them, so say so. Storing
@@ -131,7 +131,7 @@ W: diverging beams gave the rays but no object heights, magnification or fixed o
 
 ### 261202 Export writes a Gaussian profile as apodization factor 1 (#140)
 D: `GFAC 1 1` (before `GCAT`) where the file's pupil is the beam's edge: stop at the SP with EPD =
-beam width, or a filled stop. Under a scan mirror with no filled stop: left out, with the reason.
+beam width, or a filled stop.
 Checked in Zemax: evaluation's `apodization_*` designs.
 W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.
 

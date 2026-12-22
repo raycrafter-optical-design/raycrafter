@@ -38,7 +38,7 @@ def x_section_refusal(state: OpticalState) -> str:
     elements = state.elements
     if any(isinstance(element, PlacedMirror) for element in elements):
         return "Not with mirrors"
-    if state.scan_mirror.enabled or scanners.has_scanners(state):
+    if scanners.has_scanners(state):
         return "Not with scanning"
     if any(isinstance(element, PlacedObstruction) for element in elements):
         return "Not with obstructions"

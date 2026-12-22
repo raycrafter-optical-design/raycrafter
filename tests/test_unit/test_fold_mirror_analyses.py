@@ -72,8 +72,6 @@ def design(kind: str) -> OpticalState:
             ObjectPoint(numerical_aperture=0.05),
             ObjectPoint(height_y_mm=3.0, numerical_aperture=0.05),
         ]
-    if kind == "scan":
-        model.set_scan_mirror(enabled=True)
     if kind in ("beam", "object"):  # so that the detector and back aperture results exist
         model.set_detector(shape="rectangle", width_mm=3.0, height_mm=2.0)
         model.set_back_aperture(0)
@@ -173,7 +171,6 @@ CASES = {
     "stop filled, mirror in front": ("stop", [(50.0, 0.0)]),
     "stop filled, mirror behind": ("stop", [(200.0, 90.0)]),
     "object points, mirror between lens and image": ("object", [(600.0, 90.0)]),
-    "scan mirror, mirror behind": ("scan", [(200.0, 90.0)]),
 }
 # Two mirrors (no turning over, so the plots carry no extra sentence) in front and behind.
 PLOT_CASES = {

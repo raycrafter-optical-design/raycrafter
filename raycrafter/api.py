@@ -375,7 +375,7 @@ class FieldInfo:
     round_across_beam : bool or None
         A beam: True if its diameter is measured across the beam (a laser beam), so a tilted
         beam fills an ellipse ``diameter_mm`` / cos(angle to the axis) long at the source plane; False if it is round
-        in the source plane. No effect while the fields fill the stop or the scan mirror is on.
+        in the source plane. No effect while the fields fill the stop.
     height_x_mm, height_y_mm : float or None
         Where an object point is on the source plane.
     numerical_aperture : float or None

@@ -36,9 +36,7 @@ first lens (``perturbed``), so these are errors of the source against the lenses
 plane, which stay where they are. The decentre and tilt change the light itself, not the
 design, so they are applied to the fields traced (``moved_light``): a beam's offset and angle,
 or an object point's position (its tilt changes nothing: its rays fill the pupil whatever way
-it faces). With the scan mirror on, a beam's offset moves the mirror across
-(``ray_launch.launch_rays``) and its angle turns the scan: a scanner placed off the axis, or
-turned in its mount. A tilt turns the light about where it crosses the source plane.
+it faces). A tilt turns the light about where it crosses the source plane.
 
 Only lenses and the source take errors; apertures and fold mirrors are left as they are. It
 has no Qt code.

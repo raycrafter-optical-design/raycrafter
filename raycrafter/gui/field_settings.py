@@ -80,7 +80,6 @@ CONTROLS: dict[str, ValueControl] = {
     control.attribute: control for control in BEAM_CONTROLS + OBJECT_POINT_CONTROLS + GUIDE_CONTROLS
 }
 SCAN_SET_BOXES = ("angle_deg", "offset_mm")  # the beam values the scanners set
-MIRROR_TIP = "The scan mirror sets the beams"
 SCANNERS_TIP = "Set by the scanners"
 STOP_TIP = "Set by the aperture stop, which the fields fill"
 
@@ -278,21 +277,20 @@ class FieldSettings(QWidget):
             self.wavelength_box.setValue(light.wavelength_nm)
             self.wavelength_box.blockSignals(False)
         for attribute, _label, _suffix in BEAM_VALUES if kind == "beams" else POINT_VALUES:
-            mirrored = state.scan_mirror.enabled
             scanned = scanners.sets_value(state, attribute)  # greyed out, with its room kept
             calculated = None
             if state.fields_fill_stop and attribute in STOP_SET_ATTRIBUTES:
                 calculated = None if stop_values is None else getattr(stop_values, attribute)
             if calculated is not None:
                 value = calculated
-            elif self.all_chosen and not mirrored:
+            elif self.all_chosen:
                 value = all_fields.shown_value(state, attribute, self._spread(attribute))
             else:
                 value = getattr(light, attribute)
             self._show(attribute, value, width_cap(attribute, state))
             slider = self.sliders[attribute]
-            slider.setEnabled(not mirrored and not scanned and calculated is None)
-            tip = MIRROR_TIP if mirrored else SCANNERS_TIP if scanned else ""
+            slider.setEnabled(not scanned and calculated is None)
+            tip = SCANNERS_TIP if scanned else ""
             tip = tip or (STOP_TIP if calculated is not None else "")
             slider.setToolTip(tip)
 

@@ -17,11 +17,9 @@ from raycrafter.core import (
 )
 from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
-    mirror_power_shares,
     ray_weights,
     root_of_mean_square,
 )
-from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
@@ -120,71 +118,6 @@ def test_best_focus_follows_the_light():
     through = model.compute_through_focus(model.trace_fast())
     assert through.best_offset == pytest.approx(0.0, abs=1e-9)
     assert np.argmin(through.rms_current) == np.argmin(np.abs(through.offsets))
-
-
-@pytest.mark.parametrize(
-    ("angle_deg", "percent"), [(-10.0, 88.5), (-5.0, 87.5), (0.0, 86.5), (5.0, 85.2), (10.0, 83.6)]
-)
-def test_the_power_off_the_mirror_against_scan_angle(angle_deg, percent):
-    model = paraxial_model()
-    model.set_scan_mirror(True)
-    (share,) = mirror_power_shares(model.state, np.array([angle_deg]))
-    assert 100.0 * share == pytest.approx(percent, abs=0.05)
-
-
-def test_the_power_at_rest_is_exact_and_matches_a_count_of_rays():
-    model = paraxial_model()
-    model.set_scan_mirror(True, thickness_mm=3.0)
-    (rest,) = mirror_power_shares(model.state, np.zeros(1))
-    assert rest == pytest.approx(1.0 - math.exp(-2.0), abs=1e-12)
-    # The integral again, from 20000 rays of equal area over the turned outline.
-    angle = 12.0
-    x, y = pupil_points(20000)
-    weights = ray_weights(model.state, BeamField(angle_deg=angle), x, y)
-    area_over_rest = math.sqrt(2.0) * math.sin(math.radians(45.0 - angle / 2.0))
-    expected = 2.0 * area_over_rest * weights.mean()
-    assert mirror_power_shares(model.state, np.array([angle]))[0] == pytest.approx(expected, 1e-4)
-
-
-def test_the_power_into_a_back_aperture_is_the_mirrors_times_the_share_inside():
-    model = paraxial_model()
-    model.insert_element(model.make_aperture(LENS_Z - 20.0, 6.0))
-    model.set_back_aperture(0)
-    model.set_scan_mirror(True, max_scan_angle_deg=4.0)
-    result = compute_back_aperture(model.state, max_angle_deg=4.0, points=3)
-    off_mirror, into = power_curves(result)
-    assert off_mirror[1] == pytest.approx(100.0 * result.mirror_share)
-    assert into[1] == pytest.approx(100.0 * result.mirror_share * result.share_inside)
-    model.set_back_aperture(None)  # the mirror's power needs no back aperture
-    result = compute_back_aperture(model.state, max_angle_deg=4.0, points=3)
-    assert [name for name, *_rest in power_curves(result)] == ["off the mirror"]
-    reply = DesignTools(model).get_back_aperture(max_angle_deg=4.0, points=3)
-    assert reply["mirror_power"][1] == {"angle_deg": 0.0, "fraction_of_laser": 0.8647}
-
-
-def test_a_mirrors_rays_are_as_bright_as_the_laser_they_came_off():
-    model = paraxial_model()
-    model.set_scan_mirror(True)
-    x, y = np.array([0.0, 0.0]), np.array([1.0, -1.0])
-    light = BeamField(angle_deg=10.0)
-    weights = ray_weights(model.state, light, x, y)
-    # The ends of the turned mirror reach z = r sqrt(2) sin(40 deg) across the laser.
-    reach = math.sqrt(2.0) * math.sin(math.radians(40.0))
-    assert weights == pytest.approx([math.exp(-2.0 * reach**2)] * 2)
-
-
-def test_switching_the_mirror_on_makes_the_beams_gaussian():
-    model = act508_model()
-    assert model.state.beam_profile == BeamProfile.UNIFORM
-    model.set_scan_mirror(True)
-    assert model.state.beam_profile == BeamProfile.GAUSSIAN
-    model.set_beam_profile("uniform")
-    model.set_scan_mirror(max_scan_angle_deg=3.0)  # a change leaves the choice alone
-    assert model.state.beam_profile == BeamProfile.UNIFORM
-    model.set_scan_mirror(False)
-    model.set_scan_mirror(True)
-    model.set_scan_mirror(False)
-    assert model.state.beam_profile == BeamProfile.GAUSSIAN
 
 
 def test_the_profile_in_words():
@@ -338,11 +271,8 @@ def test_an_evenly_lit_pupil_has_the_same_rms_wavefront_by_any_weighting():
     assert wave.rms_waves == pytest.approx(float(np.std(waves)), rel=1e-12)
 
 
-@pytest.mark.parametrize(
-    ("angle_deg", "iris_mm", "mirror"),
-    [(0.0, None, False), (1.0, None, False), (0.0, 12.0, False), (0.0, None, True)],
-)
-def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
+@pytest.mark.parametrize(("angle_deg", "iris_mm"), [(0.0, None), (1.0, None), (0.0, 12.0)])
+def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm):
     # Both are RayCrafter's own (#174). The iris cuts the beam inside its edge; the profile
     # changes these curves by 0.04 to 0.08, far more than the agreement asked for.
     model = act508_model()
@@ -351,8 +281,6 @@ def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm,
     if iris_mm is not None:
         model.insert_element(model.make_aperture(80.0, iris_mm))
     model.autofocus()
-    if mirror:
-        model.set_scan_mirror(True, max_scan_angle_deg=0.0, angle_count=1)
     model.set_beam_profile("gaussian")
     theirs = model.compute_mtf()
     ours = model.compute_polychromatic_mtf()
@@ -464,15 +392,6 @@ def test_a_defocused_spot_has_the_rms_radius_of_its_gaussian_disc(fill_factor):
     assert model.trace_fast().spot.rms_radius == pytest.approx(
         0.5 * math.sqrt(mean_square), rel=1e-4
     )
-
-
-def test_the_power_off_the_mirror_follows_the_fill_factor():
-    model = paraxial_model()
-    model.set_scan_mirror(True)
-    model.set_gaussian_fill_factor(2.0)
-    (rest,) = mirror_power_shares(model.state, np.zeros(1))
-    assert rest == pytest.approx(1.0 - math.exp(-0.5), abs=1e-12)
-    assert beam_profile_text(model.state) == "Gaussian, 1/e² diameter 2 × the mirror at rest"
 
 
 @pytest.mark.parametrize("fill_factor", [0.0, 0.05, 11.0, -1.0])

@@ -66,7 +66,6 @@ from raycrafter.core.project_values import (
     read_number,
     read_text,
 )
-from raycrafter.core.scan_mirror import check_settings, fields_match_mirror
 from raycrafter.core.state import (
     AnyElement,
     ColourRule,
@@ -78,7 +77,6 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
-    ScanMirror,
     ScanPattern,
     raycrafter_version,
 )
@@ -112,7 +110,6 @@ DESIGN_KEYS = [
     "detector",
     "fields_fill_stop",
     "stop_fill_fraction",
-    "scan_mirror",
     "beam_profile",
     "gaussian_fill_factor",
     "source_medium",
@@ -135,6 +132,10 @@ ADDED_DESIGN_KEYS: dict[str, object] = {
     "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
 }
+# Design keys that older files have and that mean nothing now (#482): the scan mirror on the source
+# plane is gone, and a scanner at the front of the bench does its work. They are read and left out;
+# if the mirror was on, its beams stay as ordinary beams and the project says so in its notes.
+LEGACY_DESIGN_KEYS = ["scan_mirror"]
 TOP_LEVEL_KEYS = [
     "format",
     "format_version",
@@ -149,13 +150,6 @@ DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half
 # Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
 # value in a file that lacks it. Never change a value here.
 ADDED_DETECTOR_KEYS: dict[str, object] = {"acceptance_half_angle_deg": None}
-MIRROR_SIZE_KEYS = [
-    "minor_diameter_mm",
-    "thickness_mm",
-    "max_scan_angle_deg",
-    "laser_diameter_mm",
-]
-MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
 ASSEMBLY_KEYS = ["id", "name"]
 SOURCE_KEYS = [
     "format",
@@ -286,7 +280,6 @@ def _design_to_dict(state: OpticalState) -> dict:
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
         "stop_fill_fraction": state.stop_fill_fraction,
-        "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
         "beam_profile": str(state.beam_profile),
         "gaussian_fill_factor": state.gaussian_fill_factor,
         "source_medium": state.source_medium,
@@ -400,8 +393,8 @@ def project_contents_from_dict(data: object) -> Project:
         raise ProjectFileError("This is not a RayCrafter project file.")
     _check_version(data)
     try:
-        check_keys(_with_added_keys(data), TOP_LEVEL_KEYS, "the project")
         notes: list[str] = []
+        check_keys(_with_added_keys(data, notes), TOP_LEVEL_KEYS, "the project")
         state = _design_from_dict(data, prefix="", notes=notes)
         state.imported_from = _source_from_dict(data["imported_from"])
         designs = _named_designs_from_list(data["named_designs"], notes)
@@ -429,7 +422,7 @@ def _named_designs_from_list(data: object, notes: list[str]) -> list[NamedDesign
         design_data = entry["design"]
         if not isinstance(design_data, dict):
             raise ProjectFileError(f"{where} design is not a JSON object.")
-        check_keys(_with_added_keys(design_data), DESIGN_KEYS, f"{where} design")
+        check_keys(_with_added_keys(design_data, notes), DESIGN_KEYS, f"{where} design")
         state = _design_from_dict(design_data, prefix=f"named design {name!r}: ", notes=notes)
         try:
             add_design(designs, state, name, read_text(entry["note"], f"{where} note"))
@@ -522,7 +515,6 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     except ValueError as error:
         raise ProjectFileError(f"{prefix}stop_fill_fraction: {error}.") from error
     state.stop_fill_fraction = fraction
-    _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")
     profile = read_text(data["beam_profile"], f"{prefix}beam_profile")
     try:
         set_beam_profile(state, profile)
@@ -654,26 +646,6 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
-
-
-def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
-    """Set the design's scan mirror from the file's ``scan_mirror``."""
-    if not isinstance(data, dict):
-        raise ProjectFileError(f"{where} is not a JSON object.")
-    check_keys(data, MIRROR_KEYS, where)
-    sizes = {key: read_number(data[key], f"{where}: {key}") for key in MIRROR_SIZE_KEYS}
-    angle_count = read_integer(data["angle_count"], f"{where}: angle_count")
-    try:
-        check_settings(angle_count=angle_count, **sizes)
-    except ValueError as error:
-        raise ProjectFileError(f"{where}: {error}.") from error
-    enabled = read_boolean(data["enabled"], f"{where}: enabled")
-    underfilled = read_boolean(data["underfilled"], f"{where}: underfilled")
-    state.scan_mirror = ScanMirror(
-        enabled=enabled, angle_count=angle_count, underfilled=underfilled, **sizes
-    )
-    if enabled and (state.fields_fill_stop or not fields_match_mirror(state)):
-        raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
 
 
 def _read_scanners(state: OpticalState, pattern: object, fast: object, prefix: str) -> None:
@@ -878,10 +850,19 @@ def _source_from_dict(data: object) -> ImportedSource | None:
 # -------------------------------------------------------------- checking each value
 
 
-def _with_added_keys(design_data: dict) -> dict:
-    """The design's data with each of ``ADDED_DESIGN_KEYS`` it lacks set to its value."""
+def _with_added_keys(design_data: dict, notes: list[str] | None = None) -> dict:
+    """The design's data with each of ``ADDED_DESIGN_KEYS`` it lacks set to its value, and
+    without its ``LEGACY_DESIGN_KEYS``; a scan mirror that was on is said in ``notes``."""
     for key, value in ADDED_DESIGN_KEYS.items():
         design_data.setdefault(key, value)
+    for key in LEGACY_DESIGN_KEYS:
+        legacy = design_data.pop(key, None)
+        if notes is not None and isinstance(legacy, dict) and legacy.get("enabled") is True:
+            notes.append(
+                "The file had a scan mirror on the source plane, which RayCrafter no longer has "
+                "(#482): its beams are kept as ordinary beams. A scanning mirror at the front of "
+                "the bench does the same."
+            )
     return design_data
 
 

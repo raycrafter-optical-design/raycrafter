@@ -39,11 +39,13 @@ LIGHT_BEFORE_KEYS = [
     "fields",
     "selected_field_index",
     "beam_profile",
-    "scan_mirror_enabled",
     "source_z_mm",
     "source_gap_locked",
     "fields_fill_stop",
 ]
+# Keys of ``light_before`` that older files have and that mean nothing now: the source-plane scan
+# mirror they said was on is gone (#482); a file's design simply has no such mirror.
+LEGACY_LIGHT_BEFORE_KEYS = ["scan_mirror_enabled"]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
 FIELD_KEYS = {
     "beam": [
@@ -93,7 +95,6 @@ def light_guide_to_dict(guide: LightGuide | None) -> dict | None:
             "fields": [field_to_dict(light) for light in before.fields],
             "selected_field_index": before.selected_field_index,
             "beam_profile": str(before.beam_profile),
-            "scan_mirror_enabled": before.scan_mirror_enabled,
             "source_z_mm": before.source_z,
             "source_gap_locked": before.source_gap_locked,
             "fields_fill_stop": before.fields_fill_stop,
@@ -129,6 +130,7 @@ def _read_light_before(data: object, where: str) -> LightBeforeGuide | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {key: value for key, value in data.items() if key not in LEGACY_LIGHT_BEFORE_KEYS}
     check_keys(data, LIGHT_BEFORE_KEYS, where)
     fields_data = data["fields"]
     if not isinstance(fields_data, list) or not fields_data:
@@ -149,9 +151,6 @@ def _read_light_before(data: object, where: str) -> LightBeforeGuide | None:
         fields=fields,
         selected_field_index=selected,
         beam_profile=profile,
-        scan_mirror_enabled=read_boolean(
-            data["scan_mirror_enabled"], f"{where} scan_mirror_enabled"
-        ),
         source_z=read_number(data["source_z_mm"], f"{where} source_z_mm"),
         source_gap_locked=read_boolean(data["source_gap_locked"], f"{where} source_gap_locked"),
         fields_fill_stop=read_boolean(data["fields_fill_stop"], f"{where} fields_fill_stop"),

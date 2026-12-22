@@ -14,7 +14,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
   `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
-  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, `ScanMirror` (optics.md), OS
+  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
   `colour_rule` + `colour_rule_automatic`, #284).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
@@ -135,8 +135,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (0 or None removes it), `inside_image_aperture` (what the share of light uses; the trace does not),
   `image_aperture_marks` (the bars the side view and report draw). It moves with the image.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
-  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; never while the scan mirror
-  or a light guide sets the light (`fill_refusal`, `light_set_elsewhere`: the setter raises, automatic triggers skip,
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; never while a light guide sets the light (`fill_refusal`, `light_set_elsewhere`: the setter raises, automatic triggers skip,
   `filled_stop` is None under a guide; `with_stop_filled` drops the guide from its copy); where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
   stop, else the front). A design brings its stop (`take_up_own_stop`, called by
@@ -167,7 +166,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`off_axis_focal_planes`, #495: in `all_focal_planes` and its anchors, not in `lens_unit`, so
   `focal_links` and `beam_crossing` see lenses only; `own_focal_planes`: an element's lens unit's or
   OAP's); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
-  the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
+  the source as a target when it has a place of its own: the object plane, the pivot of beams
   at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
   (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
   lens's focal points go on it. `scanner_planes` (#483): each scanning mirror's z and a close-coupled pair's midpoint, for focal points only (a lens's or an OAP's, `takes`); a pair's mirror anchors also "its partner" and "its pair's midpoint" (`_pair_anchors`, from the catalogue gap). `placement.source_gap_holds`: with no lens the lock holds only where
@@ -348,7 +347,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.telescope_fields` (#459): `set_telescope_fields`, called by `c.instruments` after placing or
   rebuilding a telescope kind: the fields become on axis + edge (`edge_field_deg`: half the visible
   field, capped by `lit_field_mm`), each at every wavelength the fields had; the user's fields are
-  replaced. Object points, scan mirror, scanners, light guide: left alone. Tests `test_telescope_fields`.
+  replaced. Object points, scanners, light guide: left alone. Tests `test_telescope_fields`.
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
   ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
   Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"
@@ -436,8 +435,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (makes room for an aperture off either end: shifts the whole design, or moves the IP back).
   `put_source_on_focus` (#279; `source_link`, `source_noun`, `put_source_on_focus_text` = the
   action's words, None when nothing to do): SP onto the first unit's F, SP only; refused for a
-  locked source gap or an F in front of the axis start. With the scan mirror on, `gap_notes`
-  warns of a source gap off F however far (Rob, 261206).
+  locked source gap or an F in front of the axis start.
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld.
@@ -618,8 +616,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   it (one beam angle: just behind the last element; else the image of the SP). With neither
   (diverging light; several angles with the SP at the first lens) autofocus raises and "Lock
   focus" leaves it. Never clamp it to the last lens.
-- A scanner is presumed to belong on the scan lens's F; a bare source plane is not (#279):
-  only with `OS.scan_mirror.enabled` does the source gap label warn of "off F" at any distance.
+- A bare source plane is not presumed to belong on the first lens's F (#279): its gap label warns of
+  "off F" only when near. (A scanner at the source plane once warned at any distance; the scan
+  mirror is gone, #482, and a scanner on the bench has no such warning.)
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in

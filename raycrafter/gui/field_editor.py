@@ -29,9 +29,7 @@ current in the list is also the one the single-field analyses use.
 
 With scanning mirrors on the bench (#487) the light is beams only: the other kinds in the "Light"
 switch are greyed out, and the beam's angle and offsets, which the scanners set, cannot be
-edited (their boxes stay, greyed, so that nothing moves). The source-plane scan mirror
-(``raycrafter.core.scan_mirror``) has no controls here any more (#482): a design loaded with it
-on still shows it, with those values greyed out.
+edited (their boxes stay, greyed, so that nothing moves).
 
 For a beam, the "Round across the beam" box (``BeamField.round_across_beam``) measures its
 width across the beam itself. Its row is taken by "Fill ... % of the stop"
@@ -288,7 +286,6 @@ STOP_SET_ATTRIBUTES = ("diameter_mm", "offset_mm", "numerical_aperture")
 SCAN_LOCKED_ATTRIBUTES = ("angle_deg", "offset_mm", "offset_x_mm")
 SCANNERS_SET_TIP = "Set by the scanners"
 BEAMS_ONLY_TIP = "Scanners need beams"
-SCAN_MIRROR_SETS_TIP = "The scan mirror sets the beams"
 # Every value once, in the order of the form (the wavelength is shared).
 VALUE_CONTROLS = (
     BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS[:-1] + GUIDE_CONTROLS + [WAVELENGTH_CONTROL]
@@ -560,10 +557,8 @@ class FieldEditor(QWidget):
         state = self.model.state
         guide = state.light_guide is not None
         phantom = state.tissue_phantom is not None
-        mirror = state.scan_mirror.enabled
         self.fibre_drawing.setVisible(guide)
-        # A loaded scan mirror centres its beams: there is nothing to move in the end view.
-        self.sketch_panel.setVisible(not phantom and not guide and not mirror)
+        self.sketch_panel.setVisible(not phantom and not guide)
         spacing = OBJECT_ROW_SPACING_PX if state.has_finite_object else ROW_SPACING_PX
         self.settings_grid.setVerticalSpacing(spacing)
         self.profile_row.setVisible(guide or not state.has_finite_object)
@@ -1167,8 +1162,8 @@ class FieldEditor(QWidget):
         else:
             selected_count = len(self.field_list.selectedIndexes())
             count = len(state.fields)
-        # A loaded scan mirror, or scanning mirrors part way along the path, make the fields.
-        mirrored = state.scan_mirror.enabled or scanners.has_scanners(state)
+        # Scanning mirrors part way along the path make the fields.
+        mirrored = scanners.has_scanners(state)
         self.remove_button.setEnabled(0 < selected_count < count and not mirrored)
 
     def is_dragging(self) -> bool:
@@ -1223,9 +1218,7 @@ class FieldEditor(QWidget):
         self.show_round_across_beam()
         self.show_tilt_in_x()
         self.show_vignetting()
-        self.add_button.setEnabled(
-            not state.scan_mirror.enabled and not scanners.has_scanners(state)
-        )
+        self.add_button.setEnabled(not scanners.has_scanners(state))
         guide = state.light_guide is not None
         self.add_button.setToolTip(
             "Add a wavelength" if guide else "Add a field: a copy of the selected one"
@@ -1244,31 +1237,23 @@ class FieldEditor(QWidget):
         self._arrange()
 
     def show_scan_set_values(self) -> None:
-        """Grey out the beam's angle and offsets while the scanners set them (#487), or a
-        scan mirror loaded with the design centres its beams; the boxes keep their room."""
+        """Grey out the beam's angle and offsets while the scanners set them (#487); the boxes
+        keep their room."""
         state = self.model.state
         locked = [
-            attribute
-            for attribute in self.value_sliders
-            if scanners.sets_value(state, attribute)
-            or (state.scan_mirror.enabled and attribute in ("offset_mm", "offset_x_mm"))
+            attribute for attribute in self.value_sliders if scanners.sets_value(state, attribute)
         ]
-        tip = SCANNERS_SET_TIP if scanners.has_scanners(state) else SCAN_MIRROR_SETS_TIP
         for attribute in SCAN_LOCKED_ATTRIBUTES:
             slider = self.value_sliders[attribute]
             if attribute in locked:
                 slider.setEnabled(False)
-                slider.setToolTip(tip)
+                slider.setToolTip(SCANNERS_SET_TIP)
                 self._scan_locked.add(attribute)
             elif attribute in self._scan_locked:
                 # Enabled again; the stop's code greys the offset in y out if it sets it.
                 self._scan_locked.discard(attribute)
                 slider.setEnabled(True)
                 slider.setToolTip("")
-        if locked:
-            for attribute in ("offset_mm", "offset_x_mm"):
-                if attribute in locked and state.scan_mirror.enabled:
-                    self.value_sliders[attribute].set_value(0.0)
 
     def show_tilt_in_x(self) -> None:
         """Say so when the selected beam leans to the side (x); the angle slider is for y. Its
@@ -1295,7 +1280,7 @@ class FieldEditor(QWidget):
 
     def show_round_across_beam(self) -> None:
         """Show the "Round across the beam" box for the selected beam: only beams have it, and
-        not under a loaded scan mirror or while the fields fill the stop, which set the beams. While
+        not while the fields fill the stop, which sets the beams. While
         they fill the stop, show the fraction of it they fill instead."""
         state = self.model.state
         light = state.selected_field
@@ -1305,7 +1290,7 @@ class FieldEditor(QWidget):
         self.fill_fraction_box.blockSignals(True)
         self.fill_fraction_box.setValue(round(state.stop_fill_fraction * 100))
         self.fill_fraction_box.blockSignals(False)
-        shown = isinstance(light, BeamField) and not state.scan_mirror.enabled and not filling
+        shown = isinstance(light, BeamField) and not filling
         self.round_box.setVisible(shown)
         if not isinstance(light, BeamField) or not shown:
             return
@@ -1338,11 +1323,8 @@ class FieldEditor(QWidget):
         self.show_profile()
         state = self.model.state
         has_stop = stop_index(state) is not None
-        mirrored = state.scan_mirror.enabled
-        self.fill_stop_box.setEnabled(has_stop and not mirrored)
-        if mirrored:
-            tip = "The scan mirror sets the beams"
-        elif has_stop:
+        self.fill_stop_box.setEnabled(has_stop)
+        if has_stop:
             tip = "Aim every field's rays so that they fill the aperture stop"
         else:
             tip = "Choose an aperture stop first: right-click a lens or aperture"
