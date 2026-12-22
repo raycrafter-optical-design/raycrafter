@@ -14,7 +14,9 @@ import time
 from collections.abc import Callable, Hashable
 from dataclasses import replace
 
+from raycrafter.core.scanners import fast_scanner_index
 from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_set import ToleranceSet, tolerances_to_file
 
 MAX_UNDO_STEPS = 200  # older steps are forgotten
 MERGE_WINDOW_S = 1.0  # changes with the same merge key this close together make one step
@@ -28,11 +30,27 @@ def _same_apart_from_image(first: OpticalState, second: OpticalState) -> bool:
     """True if two states differ at most in the image plane and the selected field.
 
     Everything else in the state counts (lenses, fields, locks, the source plane, ...), so
-    that what is added to ``OpticalState`` later is undoable without changes here.
+    that what is added to ``OpticalState`` later is undoable without changes here. What is
+    kept by element id is compared by element index.
     """
 
-    def comparable(state: OpticalState) -> OpticalState:
-        return replace(state, image_z=0.0, selected_field_index=0)
+    def comparable(state: OpticalState) -> tuple:
+        # Element ids are made new each time a design is read, so what the state keeps by
+        # element id is compared by element index, as the project file keeps it: else a
+        # reopened bench would no longer match its named design.
+        element_ids = [element.element_id for element in state.elements]
+        by_index = (
+            fast_scanner_index(state),
+            tolerances_to_file(state.tolerances, element_ids),
+        )
+        rest = replace(
+            state,
+            image_z=0.0,
+            selected_field_index=0,
+            fast_scanner_id=None,
+            tolerances=ToleranceSet(),
+        )
+        return rest, by_index
 
     return comparable(first) == comparable(second)
 

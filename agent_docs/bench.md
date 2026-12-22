@@ -378,7 +378,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   locked source gap or an F in front of the axis start.
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
-  design, so undo gives it back); `same_design` ignores selected fld.
+  design, so undo gives it back); `same_design` ignores selected fld and compares what is
+  kept by element id (fast scanner, tolerances) by element index, as the file does
+  (`scanners.fast_scanner_index`, `tolerances_to_file`): ids are new on every load.
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
   (`design_for_bench`), `matching_design`, which to show after deleting one
   (`design_to_show_after_deleting`; `OM.delete_named_design`, the window; `remove_named_design`
