@@ -8,7 +8,8 @@ beam sees them (``corners_seen_mm``), the share of the beam's power that falls o
 
 Points are (across, along) pairs in mm from the beam's centre, on a plane across the beam:
 ``across`` the tilt of the mirror and ``along`` it, the side the light turns to being positive.
-Outlines are convex, and hold the beam's centre.
+An outline (``SeenOutline`` of a face with corners, ``SeenEllipse``) is convex, and holds the beam's
+centre.
 
 It has no Qt code.
 """
@@ -75,6 +76,67 @@ class SeenOutline:
         return bool(np.all(self.distances_mm >= radius_mm - EDGE_TOLERANCE_MM))
 
 
+@dataclass(frozen=True)
+class SeenEllipse:
+    """An elliptical face as a beam sees it: its half axes, and how far along the tilt its middle
+    is from the beam's centre. It answers as ``SeenOutline`` does."""
+
+    half_across_mm: float
+    half_along_mm: float
+    middle_along_mm: float = 0.0
+
+    @property
+    def holds_centre(self) -> bool:
+        """Whether the beam's centre is on the face."""
+        return abs(self.middle_along_mm) < self.half_along_mm
+
+    def contains(self, across_mm: np.ndarray, along_mm: np.ndarray) -> np.ndarray:
+        """True for each point on the face, its edge included."""
+        out = np.hypot(
+            np.asarray(across_mm) / self.half_across_mm,
+            (np.asarray(along_mm) - self.middle_along_mm) / self.half_along_mm,
+        )
+        return out <= 1.0 + EDGE_TOLERANCE_MM / min(self.half_across_mm, self.half_along_mm)
+
+    def reach_mm(self, cosine: np.ndarray, sine: np.ndarray) -> np.ndarray:
+        """How far the face goes from the beam's centre in each direction, given by the cosine
+        (across) and sine (along) of its angle."""
+        # The positive root t of (t cos / a)^2 + ((t sin - m) / b)^2 = 1.
+        square = (cosine / self.half_across_mm) ** 2 + (sine / self.half_along_mm) ** 2
+        middle = self.middle_along_mm * sine / self.half_along_mm**2
+        rest = 1.0 - (self.middle_along_mm / self.half_along_mm) ** 2
+        return (middle + np.sqrt(middle**2 + square * rest)) / square
+
+    def holds_disc(self, radius_mm: float) -> bool:
+        """Whether a disc of this radius about the beam's centre is wholly on the face."""
+        angle = np.linspace(0.0, 2.0 * math.pi, FACE_DIRECTIONS + 1)  # both axes among them
+        nearest_mm = self.reach_mm(np.cos(angle), np.sin(angle)).min()
+        return bool(nearest_mm >= radius_mm - EDGE_TOLERANCE_MM)
+
+
+def _met_from_middle_mm(incidence_deg: float, turned_deg: float, pivot_depth_mm: float) -> float:
+    """Where a beam along the axis meets a turned face, in the face's own v (mm; 0 at rest):
+    arguments as for ``corners_seen_mm``. (``scanner_optiland`` meets the same face ray by ray;
+    ``test_scanner_face`` compares them.)"""
+    turned = math.radians(turned_deg)
+    met_at = math.radians(incidence_deg) + turned
+    return pivot_depth_mm * ((math.cos(turned) - 1.0) * math.tan(met_at) - math.sin(turned))
+
+
+def ellipse_seen(
+    half_width_mm: float,
+    half_length_mm: float,
+    incidence_deg: float,
+    turned_deg: float,
+    pivot_depth_mm: float,
+) -> SeenEllipse:
+    """A turned elliptical face, of these half sizes across the tilt and along it, as a beam along
+    the axis sees it. The other arguments are those of ``corners_seen_mm``."""
+    foreshortening = math.cos(math.radians(incidence_deg + turned_deg))
+    met_mm = _met_from_middle_mm(incidence_deg, turned_deg, pivot_depth_mm)
+    return SeenEllipse(half_width_mm, half_length_mm * foreshortening, -met_mm * foreshortening)
+
+
 def corners_seen_mm(
     face_corners_mm: np.ndarray, incidence_deg: float, turned_deg: float, pivot_depth_mm: float
 ) -> np.ndarray:
@@ -94,17 +156,14 @@ def corners_seen_mm(
         How far behind the face it turns. The turned face is then met off its origin.
     """
     corners = np.asarray(face_corners_mm, dtype=float)
-    turned = math.radians(turned_deg)
-    met_at = math.radians(incidence_deg) + turned
-    # Where the axis meets the turned face, in the face's own v (``scanner_optiland`` meets the
-    # same face ray by ray; ``test_scanner_face`` compares them).
-    centre_v_mm = pivot_depth_mm * ((math.cos(turned) - 1.0) * math.tan(met_at) - math.sin(turned))
+    met_at = math.radians(incidence_deg + turned_deg)
+    centre_v_mm = _met_from_middle_mm(incidence_deg, turned_deg, pivot_depth_mm)
     # u, v and the normal the light goes on along are right-handed, and so are along, -across
     # and the light's direction: u is minus ``across``.
     return np.column_stack([-corners[:, 0], (corners[:, 1] - centre_v_mm) * math.cos(met_at)])
 
 
-def launch_ellipse(outline: SeenOutline, beam_reach_mm: float) -> tuple[float, float]:
+def launch_ellipse(outline: SeenOutline | SeenEllipse, beam_reach_mm: float) -> tuple[float, float]:
     """The half axes (across, along; mm) of an ellipse about the beam's centre, within the beam,
     that holds all of the face the beam lights.
 
@@ -112,8 +171,11 @@ def launch_ellipse(outline: SeenOutline, beam_reach_mm: float) -> tuple[float, f
     the face's own proportions through its outermost corner: sqrt(2) times a rectangle's half
     sides, less for cut corners. Where that would stick out of the beam, the longer half axis
     is the beam's and the other as short as still holds every corner. With a corner outside
-    the beam only the whole beam holds everything lit.
+    the beam only the whole beam holds everything lit. The same goes for an elliptical face that
+    is wider than the beam one way and narrower the other: the two edges cross.
     """
+    if isinstance(outline, SeenEllipse):
+        return beam_reach_mm, beam_reach_mm
     corners = np.abs(outline.corners_mm)
     if np.hypot(corners[:, 0], corners[:, 1]).max() >= beam_reach_mm:
         return beam_reach_mm, beam_reach_mm
@@ -152,9 +214,10 @@ def power_within(reach_mm: np.ndarray, beam_radius_mm: float, gaussian: bool) ->
     return float(np.mean(np.minimum(reach_mm, beam_radius_mm) ** 2) / beam_radius_mm**2)
 
 
-def power_on_outline(outline: SeenOutline, beam_radius_mm: float, gaussian: bool) -> float:
-    """The share of a round beam's power (0 to 1) that falls on a straight-sided face
-    (``power_within``)."""
+def power_on_outline(
+    outline: SeenOutline | SeenEllipse, beam_radius_mm: float, gaussian: bool
+) -> float:
+    """The share of a round beam's power (0 to 1) that falls on a face (``power_within``)."""
     return power_within(outline.reach_mm(*_directions()), beam_radius_mm, gaussian)
 
 

@@ -16,7 +16,7 @@ from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide_image import compute_core_image
 from raycrafter.core.scanner_parts import scanner_warnings
-from raycrafter.core.spots import airy_ring, single_airy_radius
+from raycrafter.core.spots import airy_ring, drawn_rays_launched, single_airy_radius
 from raycrafter.core.state import OpticalState
 
 
@@ -94,6 +94,9 @@ class DesignSummary:
         where the spot sizes and the chief ray are taken; None while it is the image plane.
     rays_transmitted : list of int
         How many rays of each field's drawn pattern get through.
+    rays_launched : list of int
+        How many of them were part of the beam: fewer than the whole pattern where a scanner's
+        face cuts the beam to its own outline, as rays that pass beside it are no light lost.
     core_image_rms_radius_um : float or None
         With a light guide, the RMS radius of the image of its core (at the evaluation plane
         while that is separate), NaN with no light; None without a light guide.
@@ -116,6 +119,7 @@ class DesignSummary:
     airy_half_widths_um: list[tuple[float, float] | None] = field(default_factory=list)
     airy_radius_name: str = "Airy radius"  # "Equivalent Airy radius" with Gaussian light
     rays_transmitted: list[int] = field(default_factory=list)
+    rays_launched: list[int] = field(default_factory=list)
     core_image_rms_radius_um: float | None = None
     core_image_centroid_mm: tuple[float, float] | None = None
 
@@ -178,6 +182,9 @@ def compute_design_summary(
         ],
         airy_radius_name=airy_name(airy_note(state)),
         rays_transmitted=[int(spot.pattern_rays_through) for spot in spots],
+        rays_launched=[]
+        if guide
+        else [drawn_rays_launched(state, light) for light in state.fields],
         core_image_rms_radius_um=None if core_image is None else core_image.rms_radius_um,
         core_image_centroid_mm=None
         if core_image is None

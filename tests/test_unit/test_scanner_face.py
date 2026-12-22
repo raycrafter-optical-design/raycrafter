@@ -9,6 +9,7 @@ import pytest
 from raycrafter.core import (
     OpticalModel,
     apertures,
+    design_summary,
     detector,
     field_sweep,
     placement,
@@ -16,9 +17,11 @@ from raycrafter.core import (
     scanner_parts,
     scanners,
     telecentricity,
+    wavefront_map,
     wavefront_results,
+    zernike,
 )
-from raycrafter.core.analysis import compute_f_number, trace_fast, trace_spot
+from raycrafter.core.analysis import compute_f_number, compute_ray_fan, trace_fast, trace_spot
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.field_launch import give_scan_angles
 from raycrafter.core.fields import swung_to_angle
@@ -279,3 +282,111 @@ def test_the_rated_beam_is_never_wider_than_the_face(part_number, largest_mm):
     # Scanning, it passes less, and not suddenly.
     small = scanner_parts.passing_beam_mm(part_number, None, (1.0,))
     assert at_rest_mm - 0.5 <= small <= at_rest_mm
+
+
+def ellipse_bench(beam_mm: float, **settings) -> OpticalModel:
+    """A beam on an elliptical scanner, 8 mm across the tilt and seen 4.2 mm along it at rest."""
+    model = rectangle_bench(beam_mm, **settings)
+    mirror = model.state.elements[0]
+    mirror.shape = MirrorShape.ELLIPSE_FREE
+    mirror.width_mm = 8.0
+    return model
+
+
+@pytest.mark.parametrize("pivot_depth_mm", [0.0, 3.0])
+@pytest.mark.parametrize("profile", ["uniform", "gaussian"])
+def test_an_ellipse_wider_one_way_than_the_beam_is_lit_all_over(profile, pivot_depth_mm):
+    """The rays were launched over an ellipse as wide as the beam one way and as the face the
+    other, which left out up to 11 % of the light, where the two edges cross (#532)."""
+    beam_mm = 5.0 if profile == "uniform" else 4.0
+    state = ellipse_bench(
+        beam_mm, profile=profile, scan_deg=20.0, pivot_depth_mm=pivot_depth_mm
+    ).state
+    x, y = detector.pupil_points(40000)
+    for light in state.fields:
+        across, along = scanners.launch_window(state, light)
+        weights = ray_weights(state, light, x, y)
+        # The power the rays carry over the whole beam's: exp(-2 r^2) integrates to pi / 2.
+        whole_beam = 1.0 if profile == "uniform" else 0.5
+        carried = across * along * float(np.mean(weights)) / whole_beam
+        expected = share_past_scanner(state, light)
+        assert scanners.face_power_share(state, light) == pytest.approx(expected, abs=2e-3)
+        # A Gaussian's rays end at 1.5 of its 1/e^2 radii, short of up to exp(-4.5) of its power.
+        beyond_the_rays = 0.0 if profile == "uniform" else math.exp(-4.5)
+        assert expected - beyond_the_rays - 2e-3 < carried < expected + 2e-3
+        # A ray carries light if, and only if, the traced face passes it.
+        optic = build_optic(state)
+        trace_rays(optic, launch_fields(state, [light], optic, x, y)[0])
+        passed = np.asarray(optic.surfaces.intensity)[state.surface_range(0)[1]] > 0.0
+        assert np.array_equal(weights > 0.0, passed)
+
+
+def test_an_ellipse_wider_or_narrower_than_the_beam_both_ways_is_launched_as_before():
+    small, large = ellipse_bench(4.0, scan_deg=0.0).state, ellipse_bench(12.0, scan_deg=0.0).state
+    assert scanners.face_window(small, small.fields[0]) == (1.0, 1.0)
+    half_along_mm = HALF_LENGTH_MM * math.cos(math.radians(45.0))
+    assert scanners.face_window(large, large.fields[0]) == pytest.approx(
+        (4.0 / 6.0, half_along_mm / 6.0)
+    )
+    for state in (small, large):
+        assert not scanners.is_cut_to_outline(state, state.fields[0])
+
+
+def test_the_ray_and_opd_fans_cover_the_face_and_end_where_it_does():
+    """They ended at 0.7 of the plot, the rest blank (#532). Out of focus by d, the ray error of
+    an ideal lens is the ray's height on the face times d / f."""
+    model = rectangle_bench(12.0, scan_deg=0.0)
+    defocus_mm = 2.0
+    model.state.image_z += defocus_mm
+    fan = compute_ray_fan(model.state)
+    half_along_mm = HALF_LENGTH_MM * math.cos(math.radians(45.0))  # along y
+    for pupil, error_mm, half_mm in (
+        (fan.pupil, fan.tangential_error, half_along_mm),
+        (fan.sagittal_pupil, fan.sagittal_error, HALF_WIDTH_MM),
+    ):
+        assert pupil[[0, -1]] == pytest.approx([-1.0, 1.0])
+        assert error_mm == pytest.approx(-pupil * half_mm * defocus_mm / FOCAL_LENGTH_MM, abs=1e-6)
+    opd = wavefront_map.compute_opd_fan(model.state)
+    assert np.isfinite(opd.tangential_waves).all() and np.isfinite(opd.sagittal_waves).all()
+    # Defocus: as the square of the ray's height on the face.
+    ratio = opd.tangential_waves[0, -1] / opd.sagittal_waves[0, -1]
+    assert ratio == pytest.approx((half_along_mm / HALF_WIDTH_MM) ** 2, rel=0.01)
+
+
+def test_the_fan_s_shorter_side_ends_short_of_one_on_a_face_off_the_beam_s_middle():
+    """GVS002's first face reaches 3.4 mm one way across the tilt and 4.6 mm the other."""
+    state = part_bench("GVS002", 12.0).state
+    state.selected_field_index = 4  # both mirrors at rest
+    fan = compute_ray_fan(state)
+    ends = [sorted(np.abs(pupil[[0, -1]])) for pupil in (fan.pupil, fan.sagittal_pupil)]
+    assert min(ends)[0] == pytest.approx(3.4 / 4.6, abs=1e-3)
+    assert [end[1] for end in ends] == pytest.approx([1.0, 1.0])
+
+
+def test_the_summary_says_how_many_rays_are_part_of_the_beam():
+    """Rays launched beside the face are not light lost: as many get through as set out (#532)."""
+    summary = design_summary.compute_design_summary(rectangle_bench(12.0).state)
+    assert summary.rays_transmitted == summary.rays_launched
+    assert summary.rays_launched[0] < 127  # the whole pattern
+    whole = design_summary.compute_design_summary(rectangle_bench(3.0).state)
+    assert whole.rays_transmitted == whole.rays_launched == [127, 127, 127]
+
+
+def test_zernike_terms_are_refused_for_the_face_s_shape_and_not_as_a_cut():
+    overfilled = rectangle_bench(12.0).state
+    assert zernike.compute_zernike(overfilled).unavailable_reason == zernike.SCANNER_FACE_REASON
+    overfilled.elements.insert(1, apertures.make_aperture(MIRROR_Z + 20.0, 3.0))
+    assert zernike.compute_zernike(overfilled).unavailable_reason == zernike.CUT_PUPIL_REASON
+    assert not zernike.compute_zernike(rectangle_bench(3.0).state).unavailable_reason
+
+
+def test_the_fill_has_the_face_s_corners_as_the_beam_sees_them():
+    fill = scanners.beam_fill(rectangle_bench(5.0).state)
+    half_along_mm = HALF_LENGTH_MM * math.cos(math.radians(45.0))
+    assert np.abs(fill.corners_mm) == pytest.approx(np.tile([HALF_WIDTH_MM, half_along_mm], (4, 1)))
+    assert fill.edges_across_mm == pytest.approx((-HALF_WIDTH_MM, HALF_WIDTH_MM))
+    lopsided = scanners.beam_fill(part_bench("GVS002", 8.0).state)
+    assert len(lopsided.corners_mm) == 8
+    assert lopsided.edges_across_mm == pytest.approx((-3.4, 4.6), abs=0.01)
+    ellipse = scanners.beam_fill(ellipse_bench(5.0).state)
+    assert ellipse.corners_mm == () and ellipse.edges_across_mm == (-4.0, 4.0)

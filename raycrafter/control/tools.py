@@ -453,6 +453,10 @@ class DesignTools(
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
 
+        Each spot's rays_transmitted is how many rays of its pattern get through, of the
+        rays_launched that are part of the beam (all of the pattern, but for rays that pass
+        beside a scanner's face the beam overfills).
+
         With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
         centroid of the image of its whole core.
 
@@ -485,14 +489,16 @@ class DesignTools(
                 if half_widths is None
                 else [json_number(half_width) for half_width in half_widths],
                 "rays_transmitted": rays,
+                "rays_launched": launched,
                 "chief_ray_image_mm": [json_number(x), json_number(y)],
             }
-            for index, (rms, airy, half_widths, rays, (x, y)) in enumerate(
+            for index, (rms, airy, half_widths, rays, launched, (x, y)) in enumerate(
                 zip(
                     summary.rms_spot_radius_um,
                     summary.airy_radius_um,
                     summary.airy_half_widths_um,
                     summary.rays_transmitted,
+                    summary.rays_launched,
                     summary.chief_ray_image_mm,
                     strict=True,
                 )

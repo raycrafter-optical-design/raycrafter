@@ -133,7 +133,7 @@ def test_beam_fill_is_the_beam_over_the_face_and_sets_the_width_back():
     model = scanner_bench(beam_mm=0.93 * FACE_MM)
     fill = scanners.beam_fill(model.state)
     assert fill.fraction == pytest.approx(0.93)
-    assert fill.gaussian and not fill.rectangular
+    assert fill.gaussian and not fill.corners_mm
     assert fill.across_mm == pytest.approx(FACE_MM)
     assert fill.along_mm == pytest.approx(FACE_MM)  # a round face is seen round at 45 degrees
     # A round face and a Gaussian beam: 1 - exp(-2 / fill^2).

@@ -311,6 +311,8 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     # the light only seems to have passed it.
     stop_virtual = any(stop_element.z < element.z < stop_z for element in state.elements)
     result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, stop_virtual, PUPILS))
+    if {1, 2} & set(unaimable):
+        return  # the lights that find the pupils do not go through the stop, whose images they are
     # Pupils are real or virtual as seen from the first and last lens or aperture: a fold
     # mirror in front or behind bends nothing and changes none of them.
     first_z = state.first_surface_z_ignoring_mirrors()

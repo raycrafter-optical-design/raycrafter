@@ -22,7 +22,7 @@ choose, as Zemax's plot, else -1 to 1) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`,
+  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228; over a scanner's face with an outline both fans, and the OPD's, end at its edge, shown as 1: `scanners.fan_across_light`, #532), `compute_f_number`,
   `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
@@ -315,7 +315,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from where a near-axis chief ray and the
   axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
-  crossings; a scanned beam with no stop chosen: the fast scanner stands in, marginal rays = the beam's edges, #502), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
+  crossings; left out, with a note, where the light cannot be aimed through the stop, #532; a scanned beam with no stop chosen: the fast scanner stands in, marginal rays = the beam's edges, #502), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
@@ -419,7 +419,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `residual_rms_waves` is what 21 terms miss, and terms 2-21 plus residual add to `rms_waves` (about
   the mean). Refused (`unavailable_reason`) unless the pupil is a whole disc: any ray of the 33-grid cut
   (`some_rays_cut`: vignetting, apertures, obstructions, vanes), a cylinder, `has_no_jumps` false, a
-  light guide, quadrature rays lost. Own polynomials (`zernike_values`), checked against OL's
+  light guide, quadrature rays lost; a beam cut only to the shape of a scanner's face says so (`SCANNER_FACE_REASON`, #532). Own polynomials (`zernike_values`), checked against OL's
   `ZernikeNoll` in `test_zernike`. OM `compute_zernike`; GUI `g.wavefront_panels.ZernikePanel`; report
   `r.aberration_report.zernike_card` (`PLOT_KINDS` "zernike", "zernike_triangle"); `Bench.zernike`,
   MCP `get_zernike`. In `NOT_FOR_LIGHT_GUIDE`, `NOT_FOR_CYLINDERS`, `NOT_FOR_AFOCAL_PHANTOM`.
