@@ -9,19 +9,17 @@ orientation and catalogue data (``zmx_import_catalogue``, which also names the g
 lens that is not found keeps its prescription and is named "Imported lens N", with each
 surface's own clear aperture from the file (``zmx_import_lenses``). A flat plate of a window material becomes a window.
 
-Media (#189, #181): a glass that fills a gap and that RayCrafter can hold as a medium (a model
-glass, or water: ``zmx_media``) is not a lens, if the surface in front of it says so: our own
+Media (#189, #181, #200): a glass that fills a gap (a model glass, water or a catalogue glass:
+``zmx_media``) is not a lens, if the surface in front of it says so: our own
 export marks it with a comment (``zmx_media.MEDIUM_MARKER``); without one, only Zemax's water, a
 built-in medium's numbers, glass that runs to the image, and an object's glass count
 (``medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
 of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
 (a chamber's wall) it is held by an aperture there, sized to the file's aperture or to pass the
 file's rays; the glass of surface 0 is the source medium (also for an object at infinity, #489).
-So an image inside a model glass, from a flat face or after a lens, is an image in a medium, and
-the analyses that need a focus behind the last element work. Glass that cannot be a medium (a
-catalogue glass such as N-BK7) and runs right up to the image surface is still given a flat back
-face at the image plane, as RayCrafter's image is in air (#178), with a note; elsewhere it is
-part of a lens, as before.
+So an image inside glass is an image in a medium, and the analyses that need a focus behind the
+last element work. Where that glass starts at a curved surface with no lens of its own, a thin
+lens of the same glass holds the curve.
 
 Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
 ``PlacedMirror`` among the lenses, in path order. ``zmx_unfold`` takes the folds out of the
@@ -36,6 +34,9 @@ normal incidence (a bare flat ``MIRROR`` surface, #421) becomes a flat ``PlacedM
 incidence 0 (``zmx_unfold``).
 Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
+
+A thickness that Zemax solves for the marginal ray's height when it opens the file is solved
+here too, before anything else is read (``zmx_thickness_solves``, #491).
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
 mirrors that are neither simple folds nor scanning mirrors (see ``zmx_unfold``: one first in
@@ -144,10 +145,16 @@ from raycrafter.core.zmx_import_fields import (
 from raycrafter.core.zmx_import_lenses import (
     has_rectangle,
     imported_lens,
+    lens_semi_aperture,
     own_rectangle_mm,
     paraxial_lens_from_file,
 )
-from raycrafter.core.zmx_import_media import medium_if_one, note_medium, object_medium
+from raycrafter.core.zmx_import_media import (
+    curved_front_thickness_mm,
+    medium_if_one,
+    note_medium,
+    object_medium,
+)
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
     ClearAperture,
@@ -169,8 +176,9 @@ from raycrafter.core.zmx_media import (
 )
 from raycrafter.core.zmx_obstructions import obstructions_from_air
 from raycrafter.core.zmx_optiland_text import for_optiland, raycrafter_glasses
-from raycrafter.core.zmx_plate import tilt_imported_plates
+from raycrafter.core.zmx_plate import ZmxTiltedPlate, tilt_imported_plates
 from raycrafter.core.zmx_scanner import apply_scanners
+from raycrafter.core.zmx_thickness_solves import StraightSystem, solve_thicknesses
 from raycrafter.core.zmx_toroid import (
     ImageToroid,
     LensToroid,
@@ -238,27 +246,18 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     text = decode_zmx(content)
     # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
     text, virtual_stop_mm = take_out_virtual_stop(text)
-    unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
-    # A flat plate tilted by SCBD and back is imported untilted, and tilted on the bench (#425).
-    if unfolded is None:
-        straight_text, plates = refuse_surface_tilts(text)
-    else:
-        straight_text, plates = unfolded.text, unfolded.plates
-    folds = unfolded.folds if unfolded else []
-    straight_text, image_toroid = take_out_image_toroid(straight_text)
-    try:  # cylindrical lens surfaces (#403), read as surfaces of revolution and marked after
-        toroid_free_text, lens_toroids = take_out_lens_toroids(straight_text)
-    except ValueError as error:
-        raise ZmxImportError(f"{error}.") from error
-    straight_text = toroid_free_text
-
     # Optiland warns about catalogue and glass details that do not matter here, also later
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = _read_optic(straight_text)
+        # The thicknesses Zemax solves when it opens the file (#491).
+        text, solve_notes = solve_thicknesses(text, _system_to_solve)
+        system = _read_straight_system(text)
+        unfolded, plates, optic = system.unfolded, system.plates, system.optic
+        straight_text, image_toroid = system.text, system.image_toroid
+        lens_toroids = system.lens_toroids
+        folds = unfolded.folds if unfolded else []
         curved_mirrors = unfolded.curved_mirrors if unfolded is not None else []
-        give_power(optic, curved_mirrors)  # before anything traces the system
 
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
@@ -269,6 +268,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         scan = read_galvo_scan(text, galvo) if galvo is not None else None
         scanning = unfolded.scanners if unfolded is not None else []
         notes: list[str] = [] if scan is not None or scanning else _configuration_notes(text)
+        notes += solve_notes
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
             notes += unfolded.out_of_order_notes
@@ -292,7 +292,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             catalogues,
             None if first_front is None else first_front[1],
         )
-        shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
+        shape = _image_shape(surfaces[-1], image_toroid, notes)
         surface_z = surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
 
@@ -485,6 +485,65 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 # ----------------------------------------------------------------- reading the file
 
 
+@dataclass
+class _StraightFile:
+    """A file's text made straight, and the Optiland system read from it.
+
+    Attributes
+    ----------
+    text : str
+        The straight text Optiland read: unfolded, with its toroids taken out.
+    optic : Optic
+        The system, with RayCrafter's glasses and curved mirrors.
+    unfolded : UnfoldedZmx or None
+        What was taken out of a file that needed unfolding.
+    plates : list of ZmxTiltedPlate
+        The flat plates the file tilts, straight here (#425).
+    image_toroid : ImageToroid or None
+        A toroidal image surface, taken out of the text.
+    lens_toroids : dict of int to LensToroid
+        The cylindrical lens surfaces (#403), read as surfaces of revolution.
+    """
+
+    text: str
+    optic: Optic
+    unfolded: UnfoldedZmx | None
+    plates: list[ZmxTiltedPlate]
+    image_toroid: ImageToroid | None
+    lens_toroids: dict[int, LensToroid]
+
+
+def _read_straight_system(text: str) -> _StraightFile:
+    """Make a file's text straight and read it with Optiland."""
+    unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
+    # A flat plate tilted by SCBD and back is imported untilted, and tilted on the bench (#425).
+    if unfolded is None:
+        straight_text, plates = refuse_surface_tilts(text)
+    else:
+        straight_text, plates = unfolded.text, unfolded.plates
+    straight_text, image_toroid = take_out_image_toroid(straight_text)
+    try:  # cylindrical lens surfaces (#403), read as surfaces of revolution and marked after
+        straight_text, lens_toroids = take_out_lens_toroids(straight_text)
+    except ValueError as error:
+        raise ZmxImportError(f"{error}.") from error
+    optic = _read_optic(straight_text)
+    if unfolded is not None:
+        give_power(optic, unfolded.curved_mirrors)  # before anything traces the system
+    return _StraightFile(straight_text, optic, unfolded, plates, image_toroid, lens_toroids)
+
+
+def _system_to_solve(text: str) -> StraightSystem:
+    """The straight system of a file's text, for its thickness solves."""
+    system = _read_straight_system(text)
+    file_numbers = _file_surface_numbers(system.unfolded, len(system.optic.surfaces.surfaces))
+    why_not = ""
+    if system.lens_toroids:  # read as round: the ray would be wrong
+        why_not = "the file has cylindrical lenses"
+    elif system.plates:  # read as untilted
+        why_not = "the file has a tilted plate"
+    return StraightSystem(system.optic, file_numbers, why_not)
+
+
 def _check_galvo_beam(optic) -> None:
     """Refuse a scanning mirror whose beam is not set by an entrance pupil diameter: with any
     other aperture (e.g. "float by stop size") the beam would be aimed through the stop rather
@@ -573,9 +632,7 @@ def _ignored_surface_notes(numbers: list[int]) -> list[str]:
     return [f"Left out the surfaces Zemax is set to ignore: {listed}."]
 
 
-def _image_shape(
-    image_surface, toroid: ImageToroid | None, grouping: SurfaceGrouping, notes: list[str]
-) -> ImageShape:
+def _image_shape(image_surface, toroid: ImageToroid | None, notes: list[str]) -> ImageShape:
     """The shape of the file's image surface, as RayCrafter keeps it.
 
     A spherical or toroidal image is imported (#191); unfolding has already turned its signs
@@ -595,8 +652,6 @@ def _image_shape(
         return FLAT_IMAGE
     if aspheric or conic != 0.0:
         why = "it is neither a sphere nor a plain toroid"
-    elif grouping.image_in_glass:
-        why = "it is inside glass"
     elif min(abs(tangential_mm), abs(sagittal_mm)) < SMALLEST_IMAGE_RADIUS_MM:
         why = f"a radius of it is under {SMALLEST_IMAGE_RADIUS_MM:g} mm"
     else:
@@ -678,8 +733,8 @@ def _lenses_from_surfaces(
     A run of glass between air and air is a lens. A glass that RayCrafter can hold as a medium
     (``zmx_media.medium_for_glass``) is one instead where it fills a gap (see ``zmx_import_media.medium_if_one``):
     behind the back surface of the lens in front of it (``finish_lens``), or after a flat
-    surface with no lens of its own (a ``MediumFace``). Any other glass up to the image is
-    given a flat back face there, as before (#178).
+    surface with no lens of its own (a ``MediumFace``), or, up to the image, after a curved one
+    (a thin lens of the same glass holds the curve, #200).
 
     ``file_numbers`` gives each surface's number in the file, for what the user is told.
     ``catalogues`` are the glass catalogues the file lists, searched for its glasses in order.
@@ -816,6 +871,23 @@ def _lenses_from_surfaces(
                     extras.obscuration,
                 )
             )
+        elif medium is not None and surface_number == last_number:
+            # One curved surface, and its glass runs up to the image: a thin lens of the glass
+            # holds the curve, and the gap behind it the same glass as a medium (#200).
+            size_mm = lens_semi_aperture([face_aperture], [extras])
+            depth_mm = curved_front_thickness_mm(shape, size_mm, thickness)
+            lens_front_z = z
+            current_surfaces.append(replace(shape, thickness_after=depth_mm, material_after=medium))
+            current_surfaces.append(LensSurface(np.inf, 0.0, AIR))
+            current_numbers += [surface_number, surface_number + 1]
+            current_apertures += [face_aperture, None]
+            finish_lens(medium)
+            note_medium(notes, file_number, medium)
+            notes.append(
+                f"Surface {file_number} is curved, so it was imported as the front of a lens of "
+                f"that glass, {depth_mm:.3g} mm thick. The flat back face of the lens, in the "
+                "same glass, bends no light."
+            )
         elif material != AIR:
             if not current_surfaces:
                 lens_front_z = z
@@ -848,19 +920,6 @@ def _lenses_from_surfaces(
                 )
         z += thickness
 
-    if current_surfaces:  # the image is inside glass that cannot be a medium here
-        grouping.image_in_glass = True
-        notes.append(
-            f"The image is inside the glass behind surface {file_numbers[current_numbers[-1]]}. "
-            "RayCrafter can hold that as a medium only where the glass is a model glass that "
-            "starts at a flat surface or follows a lens; this is not, so the glass was given a "
-            "flat back face at the image plane: rays meet the image where they do in Zemax. "
-            "Moving the image plane away from the glass puts it in air."
-        )
-        current_surfaces.append(LensSurface(np.inf, 0.0, "air"))
-        current_numbers.append(len(surfaces) - 1)  # that face is at the file's image surface
-        current_apertures.append(None)
-        finish_lens()
     not_in_a_lens = sorted(lens_toroids.keys() - cylinders_in_lenses)
     if not_in_a_lens:
         raise ZmxImportError(

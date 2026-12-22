@@ -3,7 +3,10 @@
 The drop-down offers a list of named materials (``materials.WINDOW_MATERIALS`` for a window,
 ``materials.IMMERSION_MEDIA`` for a gap) and "Custom". A custom material is given by its
 refractive index and Abbe number at the d or e line, typed into the boxes that appear beside
-the drop-down; it becomes a model glass (``prescription.model_glass_name``). Whatever the
+the drop-down; it becomes a model glass (``prescription.model_glass_name``). A material
+that is not offered (a gap of an imported design may hold any catalogue glass, #200) is
+added to the list, in front of "Custom", when it is shown, and stays there until another
+such material takes its place. Whatever the
 material's data source says the user should know (``materials.material_note``) is its
 tooltip.
 """
@@ -13,7 +16,7 @@ from __future__ import annotations
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QWidget
 
-from raycrafter.core.materials import NamedMaterial, material_note
+from raycrafter.core.materials import NamedMaterial, material_label, material_note
 from raycrafter.core.prescription import (
     D_LINE,
     E_LINE,
@@ -61,6 +64,7 @@ class MaterialChoice(QWidget):
         self.material_box = drop_down(MATERIAL_BOX_WIDTH_PX)
         for material in materials:
             self.material_box.addItem(material.label, material.name)
+        self.offered_count = len(materials)
         self.material_box.addItem("Custom (n, V)", CUSTOM)
         self.material_box.activated.connect(lambda _row: self._chosen())
         layout.addWidget(self.material_box)
@@ -127,7 +131,8 @@ class MaterialChoice(QWidget):
 
     def show_material(self, name: str) -> None:
         """Show a material, without emitting ``material_changed``. A model glass that is not
-        one of the named materials is shown as a custom one."""
+        one of the named materials is shown as a custom one; any other material that is not
+        in the list is added to it."""
         row = self.material_box.findData(name)
         numbers = model_glass_numbers(name)
         if row < 0 and numbers is not None:
@@ -138,9 +143,20 @@ class MaterialChoice(QWidget):
                 box.setValue(value)
                 box.blockSignals(False)
             self.line_box.setCurrentIndex(self.line_box.findData(model_glass_line(name)))
-        self.material_box.setCurrentIndex(max(row, 0))
+        elif row < 0:
+            row = self._add_guest(name)
+        self.material_box.setCurrentIndex(row)
         self._show_custom_boxes(self.material_box.currentData() == CUSTOM)
         self._show_note()
+
+    def _add_guest(self, name: str) -> int:
+        """Put a material that is not offered behind the offered ones, in place of the one
+        added before; its row."""
+        row = self.offered_count
+        if self.material_box.itemData(row) != CUSTOM:
+            self.material_box.removeItem(row)
+        self.material_box.insertItem(row, material_label(name), name)
+        return row
 
     def _show_custom_boxes(self, shown: bool) -> None:
         for widget in self.custom_widgets:

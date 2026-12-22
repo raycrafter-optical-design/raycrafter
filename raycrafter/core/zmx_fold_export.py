@@ -73,7 +73,7 @@ import math
 import unicodedata
 from dataclasses import dataclass
 
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -131,7 +131,7 @@ def check_foldable(state: OpticalState) -> None:
             if medium != AIR:
                 label = f' "{element.label}"' if element.label else ""
                 raise ValueError(
-                    f"Mirror {number}{label} stands in {material_label(medium).lower()}. "
+                    f"Mirror {number}{label} stands in {material_in_text(medium)}. "
                     "A ZMX file of a mirror in a medium cannot be written yet: put it in air."
                 )
 

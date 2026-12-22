@@ -65,7 +65,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR, material_in_text, material_label
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
@@ -708,7 +708,7 @@ class ToolActions:
         self.bar.medium_settings.show_medium(medium)
         self.window.side_view.media.start_picking(medium)
         self.window.statusBar().showMessage(
-            f"Click a gap to fill it with {material_label(medium).lower()}. Esc ends."
+            f"Click a gap to fill it with {material_in_text(medium)}. Esc ends."
         )
 
     def on_medium_changed(self, medium: str) -> None:

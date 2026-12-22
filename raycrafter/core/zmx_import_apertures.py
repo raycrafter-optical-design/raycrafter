@@ -27,6 +27,7 @@ from raycrafter.core.field_launch import (
     pupil_points,
 )
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.materials import material_in_text
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import (
     AnyField,
@@ -41,7 +42,7 @@ from raycrafter.core.zmx_import_surfaces import (
     ClearAperture,
     SurfaceGrouping,
 )
-from raycrafter.core.zmx_media import face_semi_diameter_mm, medium_name_in_text
+from raycrafter.core.zmx_media import face_semi_diameter_mm
 from raycrafter.core.zmx_obstructions import obstruction_of, takes_vanes, with_vanes
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
@@ -569,7 +570,7 @@ def elements_for_media(
         reach_mm = None if ray_extent is None else float(ray_extent.radius[face.surface_number])
         semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)
         name = f"Surface {face.file_number}" + (f' ("{face.comment}")' if face.comment else "")
-        what = f"is a flat face with {medium_name_in_text(face.medium)} behind it"
+        what = f"is a flat face with {material_in_text(face.medium)} behind it"
         element: PlacedAperture | PlacedObstruction
         made = None
         if face.obscuration is not None and face.obscuration.keyword:

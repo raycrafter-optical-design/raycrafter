@@ -85,7 +85,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
   `raycrafter.medium_methods` (also `source_medium`, `image_medium`, `medium_label`;
   `ElementInfo.medium_after`). `raycrafter.material_info`: `MaterialInfo` for the lists.
-  A material or medium is a name, a label, or a custom model glass from `refractive_index` +
+  A material or medium is a name (a medium: any catalogue glass's too, #200), a label, or a custom model glass from `refractive_index` +
   `abbe_number` (+ `line` d or e): `c.materials.resolve_material` does that, `c.windows.named_coating`
   the coating; the tools only pass the arguments.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.

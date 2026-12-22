@@ -247,7 +247,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Aberrations panel, no Replace/Plossl/user-part/Aperture stop/Flip in its menu.
 - `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
   Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not
-  offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->
+  offered (`FILLING_MEDIA`), nor the catalogue glasses: a gap that holds one shows it in an added row
+  (`MaterialChoice._add_guest`, #200). Delete empties a selected gap (`MW.delete_under_pointer` ->
   `ToolActions.remove_selected_medium`), as other things are removed.
 - `medium_graphics`: `MediumGraphics` (`SV.media`): each filled gap washed in its colour
   (`c.element_drawing.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the

@@ -310,7 +310,6 @@ class SurfaceGrouping:
     unsized_mirrors: list[tuple[PlacedMirror, int, int, float | None]] = field(default_factory=list)
     face_obscurations: list[tuple[AirAperture, int]] = field(default_factory=list)
     image_z: float = 0.0
-    image_in_glass: bool = False
 
     def first_element(self) -> tuple[float, int] | None:
         """The z (mm) and surface number of the front of the first lens or curved mirror (the

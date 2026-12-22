@@ -385,7 +385,7 @@ MEDIUM_COLOURS = {
 
 
 def medium_colour(medium: str) -> str:
-    """The colour a medium is drawn in (a custom one is lavender)."""
+    """The colour a medium is drawn in (a custom one, or a glass, is lavender)."""
     return MEDIUM_COLOURS.get(medium, palette.MEDIUM_CUSTOM)
 
 
