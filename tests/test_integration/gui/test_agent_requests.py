@@ -4,10 +4,12 @@ import threading
 import time
 
 import pytest
-from PyQt6.QtWidgets import QComboBox, QDialog
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QComboBox, QDialog, QFileDialog
 
 from raycrafter.control.link import LinkClient
 from raycrafter.gui import agent_link as agent_link_module
+from raycrafter.gui import main_window, recent_files
 from raycrafter.gui.agent_link import AgentLink
 from raycrafter.gui.main_window import MainWindow
 from tests.act508 import act508_model
@@ -303,3 +305,155 @@ def test_choosing_a_named_design_treats_lock_focus_as_the_design_bar_does(applic
     assert "Lock focus is back on" in design["notes"][0]
     assert window.lock_focus_button.isChecked()
     assert not model.design_is_edited()
+
+
+# ------------------------------------------------------ drags, lessons, recent files (#531)
+
+
+def test_a_native_dialog_counts_as_a_dialog_in_the_way(window_and_client):
+    """For a native file dialog Qt shows the system's panel and keeps its own dialog modal but
+    not drawn (WA_DontShowOnScreen). Off screen there is no system panel: this tests only that
+    such a dialog is seen."""
+    window, _client = window_and_client
+    dialog = QFileDialog(window)
+    dialog.setModal(True)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    assert not agent_link_module.menu_or_dialog_is_open()
+    dialog.show()
+    assert agent_link_module.menu_or_dialog_is_open()
+    dialog.close()
+    assert not agent_link_module.menu_or_dialog_is_open()
+
+
+def test_an_edit_waits_for_the_end_of_a_drag_and_is_an_undo_step_of_its_own(
+    application, window_and_client
+):
+    window, client = window_and_client
+    window.model.clear_undo_history()
+    line = window.side_view.image_line
+    line.moving = True
+    line.setValue(window.model.state.image_z + 5.0)
+    editing, _edited = start_call(client, "delete_element", element=0)
+    run_events_for(application, 0.3)
+    assert editing.is_alive() and len(names(window)) == 3
+    line.moving = False
+    line.sigPositionChangeFinished.emit(line)
+    finish(application, editing)
+    run_events_for(application, 0.05)
+    assert len(names(window)) == 2
+    assert undo_step_count(window) == 2  # the drag, and the agent's edit
+
+
+def test_a_reading_call_does_not_wait_for_a_drag(application, window_and_client):
+    window, client = window_and_client
+    window.side_view.image_line.moving = True
+    reading, read = start_call(client, "get_design")
+    finish(application, reading)
+    window.side_view.image_line.moving = False
+    assert len(read["result"]["elements"]) == 3
+
+
+def test_an_edit_given_up_during_a_drag_says_so(application, window_and_client, monkeypatch):
+    window, client = window_and_client
+    monkeypatch.setattr(agent_link_module, "REQUEST_TIMEOUT_S", 0.3)
+    window.side_view.image_line.moving = True
+    thread, outcome = start_call(client, "delete_element", element=0)
+    finish(application, thread)
+    window.side_view.image_line.moving = False
+    assert "dragging something" in str(outcome["error"])
+    assert "menu" not in str(outcome["error"])
+    run_events_for(application, 0.2)
+    assert len(names(window)) == 3
+
+
+def test_a_drag_whose_release_was_lost_does_not_hold_up_agents(
+    application, window_and_client, monkeypatch, simulated_drags_are_held
+):
+    window, client = window_and_client
+    monkeypatch.setattr(main_window, "mouse_button_is_down", simulated_drags_are_held)
+    window.side_view.image_line.moving = True
+    assert len(ask(application, client, "delete_element", element=0)["elements"]) == 2
+
+
+LESSON_TOOLS = ["load_project", "load_zmx", "new_design"]
+
+
+def start_a_lesson(window):
+    window.model.mark_saved()
+    window.lessons.step_requested.emit("camera_lenses", 2)
+    window.finish_pending_redraw()
+    assert window.lessons.session.active
+
+
+def opening_arguments(tool_name, folder):
+    """The arguments of a design-opening tool, with the file it needs made in ``folder``."""
+    if tool_name == "load_project":
+        act508_model().save_project(folder / "other.raycrafter")
+        return {"file_path": str(folder / "other.raycrafter")}
+    if tool_name == "load_zmx":
+        act508_model().save_zmx(str(folder / "other.zmx"))
+        return {"file_path": str(folder / "other.zmx")}
+    return {}
+
+
+@pytest.mark.parametrize("tool_name", LESSON_TOOLS)
+def test_a_design_an_agent_opens_ends_the_lesson_and_asks_nothing(
+    application, locked, tmp_path, tool_name, discard_unsaved_changes, modal_messages
+):
+    window, client = locked
+    mode = window.panes.mode
+    start_a_lesson(window)
+    assert not window.lock_focus_button.isChecked()
+    design = ask(application, client, tool_name, **opening_arguments(tool_name, tmp_path))
+    assert agent_link_module.LESSON_ENDED_NOTE in design["notes"]
+    assert not window.lessons.session.active and not window.lessons.bar.isVisible()
+    # The design opened is on the bench, not the user's own three lenses or the lesson's
+    assert len(names(window)) == len(design["elements"]) == (0 if tool_name == "new_design" else 1)
+    assert window.panes.mode == mode and window.lock_focus_button.isChecked()  # as before it
+    assert design["image_z_mm"] == pytest.approx(window.model.state.image_z, abs=1e-3)
+    assert window.model.named_designs == []
+    assert not window.model.has_unsaved_changes() and not window.model.history.can_undo
+    assert discard_unsaved_changes == [] and modal_messages == []
+
+
+def test_a_design_that_cannot_be_opened_leaves_the_lesson_and_open_recent_alone(
+    application, window_and_client, tmp_path
+):
+    window, client = window_and_client
+    start_a_lesson(window)
+    on_bench = names(window)
+    for tool_name in ("load_project", "load_zmx"):
+        with pytest.raises(ValueError):
+            ask(application, client, tool_name, file_path=str(tmp_path / "missing.zmx"))
+    assert window.lessons.session.active and names(window) == on_bench
+    assert recent_files.read_recent_files() == []
+
+
+def test_unsaved_work_set_aside_for_a_lesson_is_not_thrown_away_unasked(
+    application, window_and_client
+):
+    window, client = window_and_client
+    start_a_lesson(window)
+    window.lessons.end_lesson()
+    window.model.state.image_z += 3.0  # the user's own design is changed, and not saved
+    window.lessons.step_requested.emit("camera_lenses", 2)
+    window.finish_pending_redraw()
+    with pytest.raises(ValueError, match="set aside"):
+        ask(application, client, "new_design")
+    assert window.lessons.session.active
+    ask(application, client, "new_design", discard_unsaved=True)
+    assert not window.lessons.session.active and names(window) == []
+
+
+@pytest.mark.parametrize("tool_name", ["load_project", "load_zmx"])
+def test_a_file_an_agent_opens_is_listed_under_open_recent(
+    application, window_and_client, tmp_path, tool_name
+):
+    window, client = window_and_client
+    window.model.mark_saved()
+    arguments = opening_arguments(tool_name, tmp_path)
+    design = ask(application, client, tool_name, **arguments)
+    assert agent_link_module.LESSON_ENDED_NOTE not in design.get("notes", [])
+    assert [str(path) for path in recent_files.read_recent_files()] == [arguments["file_path"]]
+    listed = [action.text() for action in window.files.recent_menu.actions()]
+    assert listed == [arguments["file_path"].rsplit("/", 1)[-1]]

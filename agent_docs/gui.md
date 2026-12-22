@@ -588,11 +588,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). Requests run in the order they came; an editing one waits while a menu,
-  drop-down list or modal dialog is open (`menu_or_dialog_is_open`, #516: a menu holds element indices), so give a new
+  drop-down list or modal dialog is open (`menu_or_dialog_is_open`, #516: a menu holds element indices) or something is dragged (`MW.is_dragging`, #531), so give a new
   dialog that acts on an element `exec`, or look the element up again when it closes.
   "Lock focus" (#515): `_show_edit` switches it off after a tool that placed the IP itself, refocuses before the reply goes out
   after any other edit, and treats new/load as File > Open (`FileActions.show_replaced_design`), `choose_design` as the
-  design bar (`DesignBar.show_chosen_design`). `agent_activity`: `AgentActivity`, the moving bar in the
+  design bar (`DesignBar.show_chosen_design`). New/load during a lesson ends it, with a note (#531; `LessonActions.end_lesson(bring_back_design=False)`;
+  refused if the user's own design, set aside, is unsaved, without `discard_unsaved`); a loaded file joins Open Recent (`FileActions.remember`).
+  No agent call may open a dialog. `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs. It also serves Open in RayCrafter (#292): `open_from_browser`, and
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain

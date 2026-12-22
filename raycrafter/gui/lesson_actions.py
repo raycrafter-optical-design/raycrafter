@@ -7,7 +7,8 @@ the bench (``raycrafter.lessons.session``), shows the plots the step names (swit
 analysis mode if the one in use cannot show them all at once), switches on its
 teaching overlays, and switches "Lock focus" off. Ending the lesson puts the student's own
 design, analysis mode, plots, overlays and "Lock focus" back; so does quitting, or starting or opening a
-design from the File menu, which then acts on the student's own. A step's bench that the
+design from the File menu, which then acts on the student's own. A design an agent opens ends the
+lesson too, and takes the place of the student's own (``agent_link``). A step's bench that the
 student has saved to a file of their own, and changed since, is asked about before it is left.
 The server answers from its own thread, so its requests reach the window through Qt signals;
 they are ignored while a dialog is open.
@@ -213,17 +214,19 @@ class LessonActions(QObject):
             return True
         return self.window.files.confirm_discard_changes(action_text)
 
-    def end_lesson(self) -> None:
-        """Put the student's own design, plots, overlays and "Lock focus" back."""
+    def end_lesson(self, bring_back_design: bool = True) -> None:
+        """Put the student's own design, plots, overlays and "Lock focus" back; all but the
+        design if ``bring_back_design`` is False, as when an agent has just put another one on
+        the bench (#531)."""
         if not self.session.active:
             return
         window = self.window
         assert self.session.lesson is not None
         self._ended_lesson = self.session.lesson.name
         window.lock_focus_button.setChecked(False)  # not to move the lesson's image plane
-        self.session.end(window.model)
+        self.session.end(window.model, bring_back_design)
         self.bar.hide()
-        window.docked.frame_next_scene()  # the student's design again
+        window.docked.frame_next_scene()  # not the lesson's design any more
         window.show_replaced_design()
         if self._mode_before is not None:
             window.set_analysis_mode(self._mode_before)
@@ -233,7 +236,11 @@ class LessonActions(QObject):
         window.set_teaching_groups(self._overlays_before or set())
         window.lock_focus_button.setChecked(self._lock_focus_before)
         window.files.update_title()
-        self._say("Lesson ended: your own design is back")
+        self._say(
+            "Lesson ended: your own design is back"
+            if bring_back_design
+            else "Lesson ended: another design was opened"
+        )
 
     def stop(self) -> None:
         """When the window closes: end any lesson and stop serving."""

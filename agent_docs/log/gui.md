@@ -546,9 +546,14 @@ not computed. W: rejected mock-ups: tabs at the right of the Analysis row (the i
 covers them), buttons in the side view's corner (they hit the image tag).
 
 ### 261222 Agents' edits wait for an open menu or dialog (#516)
-D: `AgentLink` keeps the calls in order and holds edits while a menu, drop-down list or modal dialog is open (`menu_or_dialog_is_open`); calls that only read go through. Left: #531.
+D: `AgentLink` keeps the calls in order and holds edits while a menu, drop-down list or modal dialog is open (`menu_or_dialog_is_open`); calls that only read go through. So they are while the user drags something (#531).
 W: a menu holds element indices, so an edit under it made the user's choice hit another element.
 
 ### 261222 An agent's edit that places the image plane switches Lock focus off (#515)
 D: and its reply says so. Rob: if he asked an agent to do something, it should switch the lock off when it needs to.
 W: Lock focus refocused straight after, so the agent's image plane was lost without a word.
+
+### 261222 A design an agent opens during a lesson ends the lesson (#531)
+D: Rob: as File > Open does, but nothing is asked; the reply's notes say so. The user's own design, set aside for the
+lesson, is replaced too; the call is refused if that has unsaved changes, unless `discard_unsaved` (the rule outside lessons).
+W: the bench left the lesson, but its bar, page and "Lock focus" stayed as if it were on.

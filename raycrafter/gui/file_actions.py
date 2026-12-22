@@ -256,7 +256,7 @@ class FileActions:
             )
             return
         self.show_replaced_design()
-        self._remember(file_path)
+        self.remember(file_path)
         self._show_status(
             " ".join([f"Opened {file_path}.", *notes]) if notes else f"Opened {file_path}"
         )
@@ -366,7 +366,7 @@ class FileActions:
             )
             return False
         self.update_title()
-        self._remember(file_path)
+        self.remember(file_path)
         self._show_status(f"Saved {file_path}")
         return True
 
@@ -392,7 +392,7 @@ class FileActions:
             )
             return
         self.show_replaced_design()
-        self._remember(file_path)
+        self.remember(file_path)
         if notes:
             QMessageBox.information(
                 self.window,
@@ -599,7 +599,7 @@ class FileActions:
         self.window.show_replaced_design(counts_as_saved=counts_as_saved)
         self.update_title()
 
-    def _remember(self, file_path: str | Path) -> None:
+    def remember(self, file_path: str | Path) -> None:
         """Put a file just used at the top of Open Recent."""
         recent_files.add_recent_file(file_path)
         # Not only when File opens: an empty submenu is greyed out until it is refilled.
