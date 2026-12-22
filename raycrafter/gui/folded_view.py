@@ -44,7 +44,7 @@ from raycrafter.gui.style import colour_with_alpha, join_with_gaps, style_plot
 FIT_PADDING = 0.06  # room round the design, as a fraction of its size
 OUT_OF_PLANE_NOTE = (
     "A fold mirror turns the light out of the plane of this view, so it cannot be drawn "
-    "folded here. View > 3D view shows it in space."
+    "folded here. The 3D button shows it in space."
 )
 # Pen widths (px) of what the straight view draws with an InfiniteLine or its own items.
 PLANE_LINE_WIDTH_PX = 2

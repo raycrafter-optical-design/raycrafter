@@ -15,13 +15,13 @@ from raycrafter.report.html_report import REPORT_TITLE_KEY
 
 
 def test_the_3d_view_follows_the_bench_once_changes_settle(application):
-    """Issue #52, #499: View > 3D view shows the bench in 3D, not updated during a drag."""
+    """Issue #52, #499: the 3D button shows the bench in 3D, not updated during a drag."""
     window = MainWindow()
     window.show()
     application.processEvents()
     assert window.docked.view_3d is None  # OpenGL is loaded only when asked for
 
-    window.docked.actions[DockedView.VIEW_3D].trigger()
+    window.docked.buttons.buttons[DockedView.VIEW_3D].click()
     view = window.docked.view_3d
     assert view.isVisible()
     assert [item.name for item in view.scene.objects if item.kind == "lens"] == ["ACT508-200-A"]
@@ -46,11 +46,13 @@ def test_the_3d_view_follows_the_bench_once_changes_settle(application):
     assert view.gl_view.opts["azimuth"] == -90 and view.gl_view.opts["elevation"] == 0
     assert view.gl_view.opts["distance"] != camera_distance
 
-    window.docked.actions[DockedView.VIEW_3D].trigger()  # unticked: the plots come back
+    window.docked.buttons.buttons[DockedView.VIEW_3D].click()  # clicked again: the plots come back
     window.model.delete_element(1)
     window.update_slow_plots()
     assert view.scene is scene_before  # a closed view costs nothing
-    window.docked.actions[DockedView.VIEW_3D].trigger()  # opening it again brings it up to date
+    window.docked.buttons.buttons[
+        DockedView.VIEW_3D
+    ].click()  # opening it again brings it up to date
     assert len([item for item in view.scene.objects if item.kind == "lens"]) == 1
     window.close()
 

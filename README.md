@@ -27,7 +27,7 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
 - **Analysis:** every analysis can be worked out at an evaluation plane placed anywhere in the
   system, not only at the image. Tolerancing gives sensitivities, a holder specification and
   Monte Carlo runs.
-- **3D view:** View > 3D view shows the lenses and rays in 3D, in place of two of the plots; drag to rotate it.
+- **3D view:** the 3D button shows the lenses and rays in 3D, in place of two of the plots; drag to rotate it.
 - **Files:** save designs as RayCrafter project files, import and export Zemax `.zmx` files, insert lenses designed in Zemax or Optiland,
   and open the Web report (Analyse menu) with a 3D view in your browser, which updates as you
   change the design and can be saved as one file to send to others. The ZMX import handles

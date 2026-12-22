@@ -531,9 +531,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   not in the grid: it lies over the covered widgets (`place_over`: middle pane, `editor_rule`,
   `bottom_right`, kept sized while hidden by `setRetainSizeWhenHidden`, set after their size
   policies) and follows them (`fit_area`, event filter); over the middle pane only while the
-  illumination editor is open (`arrange`, called by `MW.show_in_bottom_right`). Switched by
-  View > Bench view (Ctrl+B) / 3D view (checkable) and `DockedViewButtons` (Bench | 3D in the
-  mode buttons' style, after them in the Analysis row; the lit one clicked = plots). Covered
+  illumination editor is open (`arrange`, called by `MW.show_in_bottom_right`). Switched only
+  by `DockedViewButtons` (Bench | 3D, after the mode buttons in the Analysis row, their shape in
+  dark blue `VIEW_BUTTON_INK` via property `docked`; Bench has Ctrl+B; the lit one clicked =
+  plots; no View menu items, Rob 261222). Covered
   panes are not computed (`covers` in `MW.is_in_front`); `MW.show_tab` of a covered plot brings
   the plots back; on hiding, the middle and right panes are updated. Costs: bench list refreshed
   on the fast path only while shown (`refresh_bench`), 3D scene on the slow path only while shown

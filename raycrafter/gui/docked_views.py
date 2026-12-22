@@ -1,9 +1,9 @@
 """The bench list and the 3D view, docked in place of the middle and right plots (#499).
 
-``DockedViews`` (``MainWindow.docked``) holds the two views, the View menu's items that show
-and hide them, and the joined buttons Bench | 3D beside the analysis modes that do the same
-(``DockedViewButtons``; clicking the lit one brings the plots back). One view is shown at a
-time.
+``DockedViews`` (``MainWindow.docked``) holds the two views and the joined buttons Bench | 3D
+beside the analysis modes that show and hide them (``DockedViewButtons``; clicking the lit one
+brings the plots back; Ctrl+B clicks Bench). They are in dark blue, so that the eye tells them
+from the analysis modes beside them. One view is shown at a time.
 It covers the middle and right panes of plots; the left pane, which holds the spot in most
 analysis modes, stays. While the illumination editor holds the right column, the view covers
 the middle pane only. Hidden again, the plots come back as they were and are brought up to
@@ -25,10 +25,9 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QKeySequence
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QHBoxLayout,
-    QMenu,
     QPushButton,
     QStackedWidget,
     QTabWidget,
@@ -54,13 +53,9 @@ class DockedView(Enum):
     VIEW_3D = "3d"
 
 
-MENU_TEXTS = {DockedView.BENCH: "Bench view", DockedView.VIEW_3D: "3D view"}
-MENU_TIPS = {
-    DockedView.BENCH: "Elements and fields, numbered as scripts number them",
-    DockedView.VIEW_3D: "The bench in 3D, folds included",
-}
-MENU_SHORTCUTS = {DockedView.BENCH: "Ctrl+B", DockedView.VIEW_3D: None}
 BUTTON_TEXTS = {DockedView.BENCH: "Bench", DockedView.VIEW_3D: "3D"}
+BUTTON_TIPS = {DockedView.BENCH: "Bench view", DockedView.VIEW_3D: "3D view"}
+BUTTON_SHORTCUTS = {DockedView.BENCH: "Ctrl+B", DockedView.VIEW_3D: None}
 
 
 class DockedViews(QObject):
@@ -79,7 +74,6 @@ class DockedViews(QObject):
         self.shown = DockedView.PLOTS
         self.bench_viewer: BenchViewer | None = None  # each made when first shown
         self.view_3d: View3D | None = None
-        self.actions: dict[DockedView, QAction] = {}
 
         # The views' area: paper behind them, so the plots' column rules do not show through.
         self.area = QStackedWidget()
@@ -126,17 +120,6 @@ class DockedViews(QObject):
         """True while the illumination editor holds the right column."""
         return self.window.bottom_right.currentWidget() is self.window.editor_scroll
 
-    def add_menu_actions(self, menu: QMenu) -> None:
-        """Add the checkable items that show and hide the views."""
-        for view, text in MENU_TEXTS.items():
-            action = menu.addAction(text)
-            action.setCheckable(True)
-            action.setToolTip(MENU_TIPS[view])
-            if MENU_SHORTCUTS[view] is not None:
-                action.setShortcut(QKeySequence(MENU_SHORTCUTS[view]))
-            action.toggled.connect(lambda on, view=view: self.set_shown(view, on))
-            self.actions[view] = action
-
     def restore(self) -> None:
         """Show the view shown at the end of the last session, if any."""
         value = analysis_modes.window_settings().value(SHOWN_KEY, DockedView.PLOTS.value)
@@ -170,7 +153,7 @@ class DockedViews(QObject):
 
     def set_shown(self, view: DockedView, shown: bool) -> None:
         """Show ``view``, or the plots if ``shown`` is False and ``view`` is the one shown
-        (the menu items and the buttons)."""
+        (the buttons)."""
         if shown:
             self.show_view(view)
         elif self.shown is view:
@@ -203,11 +186,7 @@ class DockedViews(QObject):
             self.refresh_3d()
 
     def _show_choice(self) -> None:
-        """Tick the menu item and light the button of the view shown, and no other."""
-        for view, action in self.actions.items():
-            action.blockSignals(True)  # a tick set here is not a user's choice
-            action.setChecked(view is self.shown)
-            action.blockSignals(False)
+        """Light the button of the view shown, and no other."""
         self.buttons.show_view(self.shown)
 
     def arrange(self) -> None:
@@ -252,7 +231,8 @@ class DockedViews(QObject):
 
 
 class DockedViewButtons(QWidget):
-    """The joined buttons Bench | 3D, beside the analysis modes, in their style.
+    """The joined buttons Bench | 3D, beside the analysis modes, in their shape but dark blue
+    (the style sheet's ``modeButton[docked="true"]``).
 
     Each shows its view in place of the right-hand plots; clicking the lit one brings the
     plots back. ``toggled(DockedView, bool)`` is emitted when one is clicked.
@@ -272,9 +252,12 @@ class DockedViewButtons(QWidget):
             button.setObjectName("modeButton")
             # The style sheet rounds the outer ends only, so that the buttons read as one.
             button.setProperty("position", "first" if number == 0 else "last")
+            button.setProperty("docked", True)  # dark blue, unlike the analysis modes
             button.setCheckable(True)
             button.setFixedHeight(BOX_HEIGHT_PX)
-            button.setToolTip(MENU_TEXTS[view])
+            button.setToolTip(BUTTON_TIPS[view])
+            if BUTTON_SHORTCUTS[view] is not None:
+                button.setShortcut(QKeySequence(BUTTON_SHORTCUTS[view]))
             button.clicked.connect(lambda checked, view=view: self.toggled.emit(view, checked))
             layout.addWidget(button)
             self.buttons[view] = button

@@ -1,6 +1,6 @@
 """The 3D view: the bench's lenses, rays and planes, which can be turned round (#52).
 
-Shown from View > 3D view, docked in place of the middle and right plots
+Shown by the 3D button, docked in place of the middle and right plots
 (``raycrafter.gui.docked_views``, #499). It draws the scene that ``raycrafter.core.scene`` builds
 (the same one the HTML report shows) with ``pyqtgraph.opengl``, and holds nothing of its
 own but the camera. The main window gives it a new scene once changes have settled, never

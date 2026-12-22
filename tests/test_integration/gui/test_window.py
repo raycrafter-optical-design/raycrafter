@@ -25,10 +25,10 @@ from tests.act508 import act508_model
 from .helpers import element_menu_action
 
 
-def test_view_menu_has_shortcuts_for_the_bench_and_image_simulation(application):
+def test_shortcuts_for_the_bench_and_image_simulation(application):
     window = MainWindow(act508_model())
     assert window.web_report_action.shortcut().isEmpty()  # Rob: the web report needs none
-    assert window.docked.actions[DockedView.BENCH].shortcut() == QKeySequence("Ctrl+B")
+    assert window.docked.buttons.buttons[DockedView.BENCH].shortcut() == QKeySequence("Ctrl+B")
     assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
 
 
@@ -42,7 +42,7 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     window.side_view.rebuild_element_graphics()
     window.show()
     window.recompute_and_redraw()
-    window.docked.actions[DockedView.BENCH].trigger()
+    window.docked.buttons.buttons[DockedView.BENCH].click()
     viewer = window.docked.bench_viewer
     assert viewer.isVisible()
 
@@ -92,7 +92,7 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     # Closing the viewer removes the highlight.
     viewer.tree.setCurrentItem(viewer.element_section.child(0))
     assert window.side_view.highlighted_element_index == 0
-    window.docked.actions[DockedView.BENCH].trigger()  # unticked: the plots come back
+    window.docked.buttons.buttons[DockedView.BENCH].click()  # clicked again: the plots come back
     assert window.side_view.highlighted_element_index is None
     window.close()
 

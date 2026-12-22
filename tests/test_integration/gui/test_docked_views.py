@@ -1,8 +1,10 @@
 """The bench and 3D views docked in place of the middle and right plots (#499)."""
 
 from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtGui import QColor
 from PyQt6.QtTest import QTest
 
+from raycrafter import palette
 from raycrafter.gui.docked_views import SHOWN_KEY, DockedView
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -23,7 +25,7 @@ def test_a_docked_view_takes_the_place_of_the_middle_and_right_plots(application
     left_before = window.left_tabs.geometry()
     middle, right = window.middle_tabs.geometry(), window.bottom_right.geometry()
 
-    docked.actions[DockedView.BENCH].trigger()
+    docked.buttons.buttons[DockedView.BENCH].click()
     application.processEvents()
     assert docked.area.isVisible() and docked.bench_viewer.isVisible()
     assert not window.middle_tabs.isVisible() and not window.bottom_right.isVisible()
@@ -35,23 +37,48 @@ def test_a_docked_view_takes_the_place_of_the_middle_and_right_plots(application
     assert not window.is_in_front(window.middle_tabs.currentWidget())
     assert not window.is_in_front(window.right_tabs.currentWidget())
 
-    # The menu item and the button stay in step, whichever is used.
+    # One button is lit at a time.
     assert docked.buttons.buttons[DockedView.BENCH].isChecked()
     docked.buttons.buttons[DockedView.VIEW_3D].click()
     assert docked.shown is DockedView.VIEW_3D
-    assert docked.actions[DockedView.VIEW_3D].isChecked()
-    assert not docked.actions[DockedView.BENCH].isChecked()
+    assert docked.buttons.buttons[DockedView.VIEW_3D].isChecked()
+    assert not docked.buttons.buttons[DockedView.BENCH].isChecked()
     assert not docked.buttons.buttons[DockedView.BENCH].isChecked()
 
     # Clicking the lit button brings the plots back as they were.
     docked.buttons.buttons[DockedView.VIEW_3D].click()
     application.processEvents()
     assert docked.shown is DockedView.PLOTS and not docked.area.isVisible()
-    assert not any(action.isChecked() for action in docked.actions.values())
+    assert not any(button.isChecked() for button in docked.buttons.buttons.values())
     assert window.middle_tabs.isVisible() and window.bottom_right.isVisible()
     assert window.middle_tabs.geometry() == middle and window.bottom_right.geometry() == right
     assert window.left_tabs.geometry() == left_before
     assert window.is_in_front(window.middle_tabs.currentWidget())
+    window.close()
+
+
+def test_the_view_buttons_are_dark_blue_and_have_no_menu_items(application):
+    """Rob 261222: Bench and 3D stand out from the analysis modes beside them, in dark blue
+    lettering, and dark blue behind the lit one; the View menu no longer lists them."""
+    window = shown_window(application)
+    ink = QColor(palette.VIEW_BUTTON_INK)
+    bench = window.docked.buttons.buttons[DockedView.BENCH]
+    bench.click()
+    application.processEvents()
+    lit = bench.grab().toImage()
+    assert lit.pixelColor(lit.width() // 2, 2) == ink  # the ground, above the lettering
+
+    other = window.docked.buttons.buttons[DockedView.VIEW_3D].grab().toImage()
+    colours = {
+        other.pixelColor(x, y).name() for x in range(other.width()) for y in range(other.height())
+    }
+    assert ink.name() in colours  # the lettering
+
+    view_menu = next(
+        action.menu() for action in window.menuBar().actions() if action.text() == "View"
+    )
+    texts = [action.text() for action in view_menu.actions()]
+    assert "Bench view" not in texts and "3D view" not in texts
     window.close()
 
 
@@ -70,7 +97,7 @@ def test_the_buttons_move_nothing_and_the_choice_is_remembered(
 
     again = shown_window(application)  # the next session starts with the bench shown
     assert again.docked.shown is DockedView.BENCH
-    assert again.docked.actions[DockedView.BENCH].isChecked()
+    assert again.docked.buttons.buttons[DockedView.BENCH].isChecked()
     again.close()
 
 

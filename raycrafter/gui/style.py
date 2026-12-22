@@ -117,6 +117,10 @@ QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
 QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
 QPushButton#modeButton:checked { background: $text; color: $paper; }
 QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
+/* Bench | 3D (gui.docked_views): the same shape in dark blue, so the eye tells them apart. */
+QPushButton#modeButton[docked="true"], QPushButton#modeButton[docked="true"]:hover {
+    color: $view_button_ink; }
+QPushButton#modeButton[docked="true"]:checked { background: $view_button_ink; color: $paper; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
 QPushButton#switchToLessonButton { background: $accent; color: $paper;
