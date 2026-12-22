@@ -58,7 +58,7 @@ CUSTOM_NAME = "Custom phantom"
 DEFAULT_EMITTER_THICKNESS_UM = 1.0
 # The default emitter's radius when the object field has none (one on-axis point, or beams)
 MIN_EMITTER_RADIUS_UM = 1.0
-SUMMARY_NAME_CHARS = 24  # of the phantom's name in the window's status bar
+SUMMARY_NAME_CHARS = 20  # of the phantom's name in the status bar, which must fit 1150 px
 
 PHANTOM_KEYS = [each.name for each in dataclass_fields(TissuePhantom)]
 EMITTER_KEYS = [each.name for each in dataclass_fields(Emitter)]
