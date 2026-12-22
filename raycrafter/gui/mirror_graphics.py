@@ -1,5 +1,5 @@
 """The scanning mirrors on the side view: their faces turned to the ends of their scans, faintly
-(``plot_geometry.mirror_swing_outlines_mm``; their faces at rest are drawn as any fold
+(``element_drawing.mirror_swing_outlines_mm``; their faces at rest are drawn as any fold
 mirror's, by ``lens_shapes``)."""
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from PyQt6.QtGui import QColor, QPolygonF
 from PyQt6.QtWidgets import QGraphicsPolygonItem
 
 from raycrafter import palette
-from raycrafter.core.plot_geometry import mirror_swing_outlines_mm
+from raycrafter.core.element_drawing import mirror_swing_outlines_mm
 from raycrafter.core.scanners import scanning_mirrors
 from raycrafter.core.state import OpticalState
 

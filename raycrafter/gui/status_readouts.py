@@ -9,7 +9,7 @@ from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import QLabel, QPushButton
 
 from raycrafter import palette
-from raycrafter.core.analysis import FastTrace, airy_ring
+from raycrafter.core.analysis import FastTrace
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
@@ -31,6 +31,7 @@ from raycrafter.core.plot_geometry import (
     stop_warnings,
 )
 from raycrafter.core.scanner_parts import scanner_warnings
+from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane

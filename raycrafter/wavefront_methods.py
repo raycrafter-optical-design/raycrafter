@@ -1,5 +1,5 @@
 """The ``Bench`` methods for the wavefront: the point spread function, the Strehl ratio
-and wavefront error across the field, and the Seidel coefficients.
+and wavefront error across the field, the Seidel coefficients and the Zernike terms.
 
 ``Bench`` (``raycrafter.api``) inherits them. They are kept apart from ``raycrafter.api`` to
 keep that file a manageable size.
@@ -24,6 +24,7 @@ from raycrafter.core.wavefront_results import (
     compute_psf,
     compute_wavefront_vs_field,
 )
+from raycrafter.core.zernike import ZernikeResult, compute_zernike
 
 if TYPE_CHECKING:
     from raycrafter.core.state import OpticalState
@@ -150,3 +151,27 @@ class WavefrontMethods:
         ('ACT508-200-A s1', (3, 7))
         """
         return compute_seidel(self._evaluated(field_index))
+
+    def zernike(self, field_index: int | None = None) -> ZernikeResult:
+        """The first 21 Zernike terms of one field's wavefront (default: selected), in waves.
+
+        The terms are in Noll's order and RMS-normalised, as Zemax's "Zernike Standard
+        Coefficients": ``coefficients_waves[j - 1]`` is term j, named in ``terms``. The
+        wavefront is the Wavefront map's, tilt and defocus included. ``rms_waves`` is the RMS
+        about the mean, ``residual_rms_waves`` what the 21 terms leave out; ``to_dict()`` gives
+        all of it as plain numbers. A pupil that is not a whole disc (vignetting, an aperture
+        cutting the beam, an obstruction), a cylindrical lens or a light guide gives no terms
+        and ``unavailable_reason`` says why.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field.
+
+        Example
+        -------
+        >>> result = Bench().zernike(0)
+        >>> result.terms[10].name, result.coefficients_waves.shape
+        ('Spherical', (21,))
+        """
+        return compute_zernike(self._evaluated(field_index))

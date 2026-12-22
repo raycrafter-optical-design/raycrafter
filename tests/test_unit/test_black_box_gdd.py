@@ -124,7 +124,7 @@ def test_the_gdd_of_a_design_with_a_box_is_the_box_and_the_glass_together():
 def test_a_design_with_a_box_has_no_transmission_and_says_why_but_keeps_its_gdd():
     state = bench(0.0)
     result = compute_transmission(state)
-    assert math.isnan(result.total)
+    assert math.isnan(result.total) and not result.black_boxes
     assert PART in result.unavailable_reason and "no transmission data" in result.unavailable_reason
     assert compute_transmission_spectrum(state).total.size == 0
     assert not compute_dispersion(state).unavailable_reason

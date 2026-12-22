@@ -129,10 +129,6 @@ def _read_json(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _command_exists(command: str) -> bool:
-    return Path(command).is_file() or shutil.which(command) is not None
-
-
 def _entry_status(servers: object) -> Status | None:
     """The status of the ``raycrafter`` entry in an ``mcpServers`` table; None if it has none."""
     if not isinstance(servers, dict):
@@ -143,7 +139,7 @@ def _entry_status(servers: object) -> Status | None:
     command = entry.get("command")
     if not isinstance(command, str) or not command:
         return Status(State.BROKEN, "no command")
-    if _command_exists(command):
+    if Path(command).is_file() or shutil.which(command) is not None:
         return Status(State.CONNECTED)
     return Status(State.BROKEN, command)
 

@@ -37,7 +37,7 @@ import numpy as np
 from raycrafter.core.fold_mirrors import SIZE_RANGE_MM
 from raycrafter.core.media import medium_index
 from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
-from raycrafter.core.optic_builder import RIM_TOLERANCE_MM
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM
 from raycrafter.core.state import BeamField, MirrorShape, ObjectPoint, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_off_axis_mirror import ZmxOffAxisMirror
@@ -236,7 +236,7 @@ def size_curved_mirrors(
     notes: list[str],
 ) -> None:
     """Size each mirror the file gives no aperture: at least its semi-diameter (an automatic
-    ``DIAM``, at which Zemax blocks nothing; a fixed one is an aperture, ``zmx_import.
+    ``DIAM``, at which Zemax blocks nothing; a fixed one is an aperture, ``zmx_import_surfaces.
     floating_aperture``) and large enough for the file's own rays, with a note.
 
     Parameters

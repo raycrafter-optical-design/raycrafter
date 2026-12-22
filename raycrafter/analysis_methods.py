@@ -25,6 +25,7 @@ from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spot_pupil import SPOT_RINGS
+from raycrafter.core.spots import SpotResult, airy_ring, single_airy_radius
 from raycrafter.report import figures
 
 if TYPE_CHECKING:
@@ -151,8 +152,8 @@ class AnalysisMethods:
         # it is the image plane, else that of the design cut off at it.
         evaluated = evaluated_state(state)
         evaluated_trace = fast_trace if evaluated is state else analysis.trace_fast(evaluated)
-        airy_radii_mm = [analysis.single_airy_radius(state, spot) for spot in evaluated_trace.spots]
-        airy_rings = [analysis.airy_ring(state, spot) for spot in evaluated_trace.spots]
+        airy_radii_mm = [single_airy_radius(state, spot) for spot in evaluated_trace.spots]
+        airy_rings = [airy_ring(state, spot) for spot in evaluated_trace.spots]
 
         def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
             return None if value is None else float(value)
@@ -181,7 +182,7 @@ class AnalysisMethods:
             airy_radius_name=airy_name(airy_note(state)),
         )
 
-    def spots(self, rings: int | None = None) -> list[analysis.SpotResult]:
+    def spots(self, rings: int | None = None) -> list[SpotResult]:
         """The spot diagram of every field at the image plane, one ``SpotResult`` each.
 
         ``rings`` is the number of hexapolar rings drawn (default ``SPOT_RINGS``, 6: 127 rays;

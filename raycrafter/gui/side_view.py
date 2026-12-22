@@ -42,19 +42,16 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QCursor, QFont, QPainter
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QCursor, QFont, QPainter
+from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
-from raycrafter.core import instruments, moving, obstructions
+from raycrafter.core import moving
 from raycrafter.core.analysis import RayPaths
-from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
-from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
-from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
@@ -69,24 +66,14 @@ from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Z_RANGE,
     IMAGE_EDGE_GAP_MM,
     axis_ranges,
-    back_aperture_tag_text,
-    black_box_side_text,
-    lens_label_text,
-    mirror_text,
     ray_polylines,
-    scanner_hover_text,
     source_caption,
 )
 from raycrafter.core.section_view import Y_SECTION, drawn_state
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
-    Instrument,
     OpticalState,
-    PlacedAperture,
-    PlacedLens,
-    PlacedMirror,
-    PlacedObstruction,
 )
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
@@ -94,19 +81,10 @@ from raycrafter.gui.focus_guide_lines import FocusGuideLines
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
-    ApertureShape,
     ElementGraphics,
     LensShape,
-    MirrorShapeOnPlot,
-    ObstructionShapeOnPlot,
     Placement,
-    drawn_extent_z,
-    drawn_half_height_mm,
-    ghost_colour,
     hatch_pitch,
-    mirror_is_at,
-    paraxial_grab_margin_mm,
-    shape_for,
 )
 from raycrafter.gui.medium_graphics import MediumGraphics
 from raycrafter.gui.mirror_graphics import MirrorGraphics
@@ -122,8 +100,10 @@ from raycrafter.gui.side_readouts import (
     draw_grid,
     grid_step_mm,
 )
+from raycrafter.gui.side_view_hover import SideViewHover
+from raycrafter.gui.side_view_placement import SideViewPlacement
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
-from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
+from raycrafter.gui.tag_labels import PlaneLabel, TagLabel
 from raycrafter.gui.teaching_overlays import TeachingOverlays
 
 SIDE_PLOT_MIN_HEIGHT_PX = 120  # fit the axes even above a tall editor on a small screen
@@ -131,21 +111,15 @@ SIDE_PLOT_MIN_HEIGHT_PX = 120  # fit the axes even above a tall editor on a smal
 SIDE_PLOT_TOP_GAP_PX = 22
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
-LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
-IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
-GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
 
 
-def option_key_held() -> bool:
-    """True while Option (Alt on Windows) is held: it changes the lens label under the pointer.
-
-    Qt reports Option as the Alt modifier on macOS too.
-    """
-    return bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier)
-
-
-class SideView(pg.PlotWidget):
+class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
     """The optical axis, drawn to scale, with draggable lenses and image plane.
+
+    Its methods are in three files: this one (drawing and dragging),
+    ``side_view_hover.SideViewHover`` (what is under the pointer, element colours and name
+    tags) and ``side_view_placement.SideViewPlacement`` (placing a new element with a ghost
+    that follows the pointer).
 
     The view shows the whole design: ``fit_to_design`` widens it for a design too long or
     tall for the default range (see ``plot_geometry.axis_ranges``). It is called by the main
@@ -666,242 +640,6 @@ class SideView(pg.PlotWidget):
 
     # ------------------------------------------------------------- hover and colours
 
-    def element_index_at(self, view_point: QPointF) -> int | None:
-        """Index of the (frontmost) element whose outline contains the point, or None.
-
-        A paraxial lens or an aperture has no thickness, so it counts as under the pointer a
-        few pixels either side. A fold mirror does, in a band round its z and near its tilted
-        face (``mirror_is_at``), but not over the rest of the face, so a lens behind it can
-        still be reached. An aperture or mirror is picked in preference to a lens it touches.
-        """
-        plot_item = self.getPlotItem()
-        grab_margin_mm = paraxial_grab_margin_mm(plot_item)
-        mm_per_pixel = tuple(plot_item.vb.viewPixelSize())
-        found_index = found_thin_insert = None
-        for index, element in enumerate(self.model.state.elements):
-            if isinstance(element, PlacedMirror):
-                found = mirror_is_at(element, view_point, mm_per_pixel)
-            else:
-                front_z, back_z = drawn_extent_z(element)
-                margin_mm = grab_margin_mm if front_z == back_z else 0.0
-                found = front_z - margin_mm <= view_point.x() <= back_z + margin_mm and (
-                    abs(view_point.y()) <= self.drawn_half_height_mm(index)
-                )
-            if found:
-                found_index = index
-                if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
-                    found_thin_insert = index
-        return found_index if found_thin_insert is None else found_thin_insert
-
-    def open_diameter_mm(self, index: int) -> float:
-        """The diameter the aperture at ``index`` has while open, from the last trace."""
-        return self.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
-
-    def drawn_half_height_mm(self, index: int) -> float:
-        """How far above the axis the element at ``index`` is drawn (mm)."""
-        element = self.drawn_state.elements[index]
-        if isinstance(element, PlacedObstruction):
-            reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
-            body, vanes = obstructions.side_profile_mm(element, reach_mm)
-            return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
-        return drawn_half_height_mm(element, self.open_diameter_mm(index))
-
-    def element_colour(self, index: int) -> str:
-        """Blue for a lens (purple in an assembly, as is a mirror in one), grey for an aperture
-        (paler while open), steel for a fold mirror, near black for an obstruction; darker when
-        it, or an element joined to it by locked gaps, is under the pointer or highlighted in the
-        bench viewer. Selection is shown by a glow instead."""
-        element = self.model.state.elements[index]
-        # Elements joined by locked gaps move as one, so they are highlighted as one.
-        darkened = []
-        for marked_index in (self.hovered_index, self.highlighted_element_index):
-            if marked_index is not None and marked_index < len(self.model.state.elements):
-                darkened += self.model.block_indices(marked_index)
-        if has_no_size(element):
-            normal, hover = palette.BACK_APERTURE, palette.BACK_APERTURE_HOVER
-        elif isinstance(element, PlacedAperture):
-            normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
-            hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
-        elif isinstance(element, PlacedMirror) and element.assembly_id is None:
-            normal, hover = palette.FOLD_MIRROR, palette.FOLD_MIRROR_HOVER
-        elif isinstance(element, PlacedObstruction) and element.assembly_id is None:
-            normal, hover = palette.OBSTRUCTION, palette.OBSTRUCTION_HOVER
-        elif element.assembly_id is not None:
-            normal, hover = palette.ASSEMBLY, palette.ASSEMBLY_HOVER
-        else:
-            normal, hover = palette.LENS, palette.LENS_HOVER
-        return hover if index in darkened else normal
-
-    def refresh_element_colours(self) -> None:
-        """Redraw the elements in their current colours (no re-trace needed), and the name
-        tag."""
-        for index, (element, graphics) in enumerate(
-            zip(self.drawn_state.elements, self.element_graphics)
-        ):
-            if isinstance(graphics.shape, ApertureShape):
-                graphics.shape.open_diameter_mm = self.open_diameter_mm(index)
-            if isinstance(graphics.shape, ObstructionShapeOnPlot):
-                assert isinstance(element, PlacedObstruction)
-                graphics.shape.reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
-                graphics.shape.is_hole = is_mirror_hole(self.model.state, element)
-            if isinstance(graphics.shape, MirrorShapeOnPlot):
-                assert isinstance(element, PlacedMirror)
-                graphics.shape.hole_mm = hole_radius_mm(self.model.state, element)
-            selected = index == self.selected_index
-            graphics.update(element, self.element_colour(index), selected)
-        self.place_name_tag()
-
-    def set_selected_element(self, element_index: int | None) -> None:
-        """Select a lens (None: no lens), redraw the colours and emit ``element_selected``."""
-        if element_index == self.selected_index:
-            return
-        self.selected_index = element_index
-        if len(self.element_graphics) == len(self.model.state.elements):
-            self.refresh_element_colours()
-        self.element_selected.emit(element_index)
-
-    def set_hovered_element(self, element_index: int | None) -> None:
-        """Remember which lens the pointer is over and recolour the lenses if that changed."""
-        if element_index != self.hovered_index:
-            self.hovered_index = element_index
-            self.refresh_element_colours()
-
-    def place_name_tag(self) -> None:
-        """Show the name tag where it belongs, and the stop's tag around it."""
-        self._place_hover_tag()
-        if self.role_markers is not None and self.guide is not None:
-            self.role_markers.update()
-            self.guide.update()
-
-    def _place_hover_tag(self) -> None:
-        """Show the hovered lens's part number centred above it, a few pixels clear of its top.
-
-        A lens in an assembly is labelled with the assembly's name too. The tag's box is a
-        shade darker than the lens outline. It is hidden when no lens is hovered.
-        """
-        # While lenses are being placed, the tag names the ghost instead.
-        placement = self.placement
-        if placement is not None:
-            if placement.is_visible():
-                self._show_name_tag(
-                    placement.name,
-                    drawn_extent_z(placement.elements[0])[0],
-                    drawn_extent_z(placement.elements[-1])[1],
-                    max(drawn_half_height_mm(element) for element in placement.elements),
-                    ghost_colour(placement),
-                )
-            else:
-                self.name_tag.hide()
-            return
-
-        detector = self.model.state.detector
-        if self.detector.hovered and detector is not None and not self.is_dragging():
-            self._show_name_tag(
-                f"Detector {detector.size_text}",
-                self.detector.z,
-                self.detector.z,
-                self.detector.half_height_mm,
-                palette.DETECTOR,
-            )
-            return
-
-        # The tag is not drawn while a lens is being dragged: it would flicker as the hover
-        # state changes under the moving lens. It reappears when the drag ends.
-        if self.hovered_index is None or self.element_drag_active:
-            self.name_tag.hide()
-            return
-
-        state = self.model.state
-        cube = single_part_indices(state, self.hovered_index)
-        if cube is not None:  # a cage cube is named as one part, above the whole of it
-            first, last = state.elements[cube[0]], state.elements[cube[-1]]
-            self._show_name_tag(
-                instruments.describe_part(state, self.hovered_index),
-                drawn_extent_z(first)[0],
-                drawn_extent_z(last)[1],
-                max(self.drawn_half_height_mm(index) for index in cube),
-                self.element_colour(self.hovered_index),
-            )
-            return
-        element = state.elements[self.hovered_index]
-        name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
-        if element.label and not isinstance(element, PlacedMirror):
-            name = f"{element.label} · {element.usual_name}"  # the user's name, then the part
-        if isinstance(element, PlacedObstruction):  # its body and vanes in a few words (#374)
-            name = f"{element.label or 'Obstruction'} · {obstructions.description(element)}"
-        if isinstance(element, PlacedLens) and option_key_held():
-            # Option (Alt) swaps the part number for the supplier, diameter and focal length.
-            focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)
-            name = lens_label_text(element, focal_length_mm)
-            if element.provenance:  # a datasheet objective: how far to trust it (#355)
-                name = f"{element.provenance}, {name}"
-        assembly_name = self.model.assembly_name(self.hovered_index)
-        if isinstance(element, PlacedMirror) and element.scan is not None:
-            name, assembly_name = scanner_hover_text(element), None  # short, so not clipped
-        text = name if assembly_name is None else f"{name} · {assembly_name}"
-        if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
-            text += f" · {black_box_side_text(element)}"
-        if element.is_stop:
-            text += " · stop"
-        if element.is_back_aperture:
-            text += f" · {back_aperture_tag_text(element)}"
-        self._show_name_tag(
-            text,
-            *drawn_extent_z(element),
-            self.drawn_half_height_mm(self.hovered_index),
-            self.element_colour(self.hovered_index),
-        )
-
-    def _show_name_tag(
-        self, text: str, front_z: float, back_z: float, top_y: float, element_colour: str
-    ) -> None:
-        """Put the name tag above what runs from ``front_z`` to ``back_z`` and up to ``top_y``.
-
-        Its box is a shade darker than ``element_colour``.
-        """
-        plot_item = self.getPlotItem()
-        lens_top_centre = plot_item.mapFromScene(
-            plot_item.vb.mapViewToScene(QPointF(0.5 * (front_z + back_z), top_y))
-        )
-
-        # The drawn box is TAG_TRIM_PX inside the text item at top and bottom, so allow
-        # for that when leaving the gap above the lens; never let it poke out of the plot top.
-        tag_height = self.name_tag.boundingRect().height()
-        tag_bottom = max(
-            lens_top_centre.y() - LENS_NAME_GAP_PX + TAG_TRIM_PX,
-            tag_height - TAG_TRIM_PX + 2.0,
-        )
-
-        self.name_tag.setText(text)
-        self.name_tag.box_colour = QColor(element_colour).darker(125)
-        self.name_tag.setPos(lens_top_centre.x(), tag_bottom)
-        self.name_tag.show()
-
-    def is_over_image_line(self, scene_position: QPointF) -> bool:
-        """True if the pointer is within a few pixels of the image line and it can be dragged."""
-        if self.image_line_fixed:
-            return False
-        view_box = self.getPlotItem().vb
-        line_scene_x = view_box.mapViewToScene(QPointF(self.image_line.value(), 0.0)).x()
-        return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
-
-    def is_over_source_line(self, scene_position: QPointF) -> bool:
-        """True if the pointer is within a few pixels of the source line and it can be dragged."""
-        if not self.source_line.movable:
-            return False
-        view_box = self.getPlotItem().vb
-        line_scene_x = view_box.mapViewToScene(QPointF(self.source_line.value(), 0.0)).x()
-        return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
-
-    def is_over_evaluation_line(self, scene_position: QPointF) -> bool:
-        """True if the pointer is within a few pixels of the evaluation plane's line."""
-        line = self.evaluation_plane.line
-        if not line.isVisible():
-            return False
-        view_box = self.getPlotItem().vb
-        line_scene_x = view_box.mapViewToScene(QPointF(line.value(), 0.0)).x()
-        return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
-
     def update_source_line(self) -> None:
         """Put the source line and caption at the source plane; draggable unless its gap is
         locked. Hidden with no lenses, when there is no gap to set."""
@@ -939,42 +677,6 @@ class SideView(pg.PlotWidget):
         self.image_label.set_plane_z(self.image_line.value())
         self.image_surface.update(self.image_line.value())
 
-    def on_hover(self, scene_position: QPointF) -> None:
-        """Track the lens under the pointer; show a left/right arrow over anything draggable.
-
-        While a lens is being placed, move its ghost to the pointer instead.
-        """
-        if self.placement is not None:
-            self.move_ghost(self.placement, scene_position)
-            return
-        if self.detector.placing:
-            self.detector.move_ghost(scene_position)
-            return
-
-        view_point = self.getPlotItem().vb.mapSceneToView(scene_position)
-        gap = self.gap_dimensions.gap_at(scene_position)
-        self.detector.set_hovered(gap is None and self.detector.is_at(view_point))
-        hovered_index = (
-            None if gap is not None or self.detector.hovered else self.element_index_at(view_point)
-        )
-        self.set_hovered_element(hovered_index)
-        over_medium_gap = gap is None and self.media.on_hover(view_point)  # Immersion tool
-
-        if over_medium_gap or (gap is not None and self.why_gap_is_fixed(gap) is None):
-            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-        elif (
-            hovered_index is not None
-            or self.is_over_image_line(scene_position)
-            or self.is_over_source_line(scene_position)
-            or self.is_over_evaluation_line(scene_position)
-        ):
-            self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
-        elif gap is None and not self.detector.hovered and self.image_surface.is_at(scene_position):
-            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)  # a click selects it
-        else:
-            self.viewport().unsetCursor()
-        self.place_name_tag()
-
     def eventFilter(self, watched, event) -> bool:
         """Clear the hover when the pointer leaves the view (no mouse-move event is sent then)."""
         if watched is self.viewport() and event.type() == QEvent.Type.Leave:
@@ -992,178 +694,6 @@ class SideView(pg.PlotWidget):
         return super().eventFilter(watched, event)
 
     # ------------------------------------------------------------ placing a new lens
-
-    def start_placement(
-        self,
-        new_lenses: list[AnyElement],
-        assembly_name: str | None = None,
-        instrument: Instrument | None = None,
-    ) -> None:
-        """Let the user put new lenses on the axis: their ghost follows the pointer.
-
-        ``new_lenses`` is one lens, or the lenses of a user part (``assembly_name`` is then
-        the part's name), which are placed together as one assembly: a live instrument if
-        ``instrument``, the part's recipe, is given (#398). They are not in the
-        model until the user clicks. Lenses on the bench cannot be dragged meanwhile, so a
-        click near one places the new lenses rather than moving it.
-        """
-        self.cancel_placement()  # in case a previous placement is still going on
-        self.close_gap_editor()
-        placement = Placement(
-            elements=new_lenses, assembly_name=assembly_name, instrument=instrument
-        )
-        for element in new_lenses:
-            ghost = shape_for(self.getPlotItem(), element)
-            ghost.set_z_value(GHOST_Z_VALUE)
-            placement.ghosts.append(ghost)
-        placement.set_visible(False)  # shown once the pointer is over the plot
-        self.placement = placement
-        # Before the ghost is seen, so that nothing changes size when it is put down.
-        self.fit_to_design()
-        assert self.guide is not None  # made with the plot
-        self.guide.start_placement(new_lenses)
-        self.restyle_ray_curves()  # quickly: the ghost repaints them as it moves
-
-        for graphics in self.element_graphics:
-            graphics.set_movable(False)
-        self.set_hovered_element(None)
-        self.viewport().setCursor(Qt.CursorShape.CrossCursor)
-
-        # If the pointer is already over the plot, show the ghost there straight away.
-        pointer_in_view = self.viewport().mapFromGlobal(QCursor.pos())
-        if self.viewport().rect().contains(pointer_in_view):
-            self.move_ghost(self.placement, self.mapToScene(pointer_in_view))
-
-    def move_ghost(self, placement: Placement, scene_position: QPointF) -> None:
-        """Centre the ghost on the pointer's z, snapped into the nearest gap it fits in.
-
-        The ghost is hidden while the pointer is outside the plotting area (e.g. over an
-        axis). Where the lenses fit nowhere, the ghost is drawn red under the pointer.
-        """
-        view_box = self.getPlotItem().vb
-        if not view_box.sceneBoundingRect().contains(scene_position):
-            placement.set_visible(False)
-            assert self.guide is not None  # made with the plot
-            self.guide.hide_own_planes()
-            self.place_name_tag()
-            return
-
-        pointer_z = view_box.mapSceneToView(scene_position).x()
-        assert self.guide is not None  # made with the plot
-        requested_front_z = self.guide.snapped(pointer_z - placement.length_mm / 2.0)
-        free_front_z = self.model.free_front_z(
-            placement.elements,
-            requested_front_z,
-            max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
-        )
-        placement.fits = free_front_z is not None
-        placement.move_to(requested_front_z if free_front_z is None else free_front_z)
-        self.guide.arrived(requested_front_z, placement.elements[0].z)
-
-        placement.draw()
-        placement.set_visible(True)
-        self.place_name_tag()
-
-    def on_scene_clicked(self, event) -> None:
-        """A left click types a gap or selects a lens; while placing, it puts the new lenses
-        where their ghost is."""
-        if event.button() != Qt.MouseButton.LeftButton:
-            return
-        if self.detector.placing:
-            if self.detector.place_at(event.scenePos()):
-                self.detector.end_placement()
-                self.detector.update()
-                self.changed.emit()
-                self.detector_placed.emit()
-            return
-        placement = self.placement
-        if placement is None:
-            gap = self.gap_dimensions.gap_at(event.scenePos())
-            if gap is not None:
-                # Open the box once the mouse release has been handled: on Linux, focus
-                # moving at the end of the release otherwise reached the new box as a
-                # focus-out, which accepts and closes it at once.
-                QTimer.singleShot(0, lambda: self.open_gap_editor(gap))
-                return
-            view_point = self.getPlotItem().vb.mapSceneToView(event.scenePos())
-            if self.media.picking_medium is not None:  # the Immersion tool
-                self.media.fill_at(view_point)
-                return
-            on_detector = self.detector.is_at(view_point)
-            if not on_detector:
-                self.detector.set_selected(False)
-            element_index = None if on_detector else self.element_index_at(view_point)
-            on_image = (
-                not on_detector
-                and element_index is None
-                and self.image_surface.is_at(event.scenePos())
-            )
-            if not on_image:
-                self.image_surface.set_selected(False)
-            self.set_selected_element(element_index)
-            # A click in a filled gap selects its medium; anything else clears that.
-            elsewhere = element_index is None and not on_detector and not on_image
-            self.media.select_at(view_point if elsewhere else None)
-            if on_detector:
-                self.detector.set_selected(True)
-            if on_image:
-                self.image_surface.set_selected(True)
-            return
-        self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
-        if not (placement.fits and placement.is_visible()):
-            return
-        try:
-            if placement.instrument is None:
-                self.model.insert_elements(
-                    placement.elements,
-                    max_image_z=self.image_max_z(),
-                    assembly_name=placement.assembly_name,
-                )
-            else:
-                self.model.insert_instrument(
-                    placement.instrument,
-                    placement.elements,
-                    max_image_z=self.image_max_z(),
-                    assembly_name=placement.assembly_name,
-                )
-        except ValueError as error:  # e.g. a black box with no data for a beam (#268)
-            self.message_requested.emit(str(error))
-            return  # the ghost stays, so the user can change the beam or Escape
-        self._end_placement(placement)
-        self.last_placed_elements = placement.elements
-        self.rebuild_element_graphics()
-        self.changed.emit()
-        self.placement_finished.emit(True)
-
-    def update_ghost_elements(self, new_lenses: list[AnyElement]) -> None:
-        """Swap the lenses being placed for ones of the same kind (e.g. a new focal length)."""
-        if self.placement is None:
-            return
-        self.placement.elements = new_lenses
-        self.placement.draw()
-        self.place_name_tag()
-
-    def cancel_placement(self) -> None:
-        """Stop placing a lens without adding it (Escape or right click)."""
-        if self.detector.placing:
-            self.detector.end_placement()
-            self.placement_finished.emit(False)
-        elif self.placement is not None:
-            self._end_placement(self.placement)
-            self.placement_finished.emit(False)
-
-    def _end_placement(self, placement: Placement) -> None:
-        """Remove the ghost and make the lenses on the bench draggable again."""
-        placement.remove()
-        self.placement = None
-        self.fit_to_design()
-        assert self.guide is not None  # made with the plot
-        self.guide.stop()
-        self.restyle_ray_curves()
-        for graphics in self.element_graphics:
-            graphics.set_movable(True)
-        self.viewport().unsetCursor()
-        self.name_tag.hide()
 
     # ------------------------------------------------------------ user interaction
 

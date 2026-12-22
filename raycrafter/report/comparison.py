@@ -41,6 +41,7 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     magnification_text,
 )
+from raycrafter.core.spots import SpotResult, airy_ring
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
 from raycrafter.report import (
     comparison_charts,
@@ -195,13 +196,13 @@ def _focal_length_number(focal_length_mm: float) -> str:
     return "∞" if np.isinf(focal_length_mm) else f"{focal_length_mm:.2f}"
 
 
-def _spot_radius_text(state: OpticalState, spot: analysis.SpotResult) -> str:
+def _spot_radius_text(state: OpticalState, spot: SpotResult) -> str:
     """The RMS radius and, where there is one, the Airy radius, in µm, e.g.
     "RMS = 1.23, Airy = 2.34 µm", or "Equivalent Airy" with Gaussian light."""
     if not spot.has_light:
         return "no light"
     text = f"RMS = {spot.rms_radius * 1000:.2f}"
-    airy = analysis.airy_ring(state, spot)  # an ellipse with a cylinder (#477)
+    airy = airy_ring(state, spot)  # an ellipse with a cylinder (#477)
     if airy is not None:
         # Named in the text, so that compared designs share the row
         kind = "Equivalent Airy" if airy_note(state) else "Airy"

@@ -1,7 +1,7 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.element_drawing`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
 `c.folded_drawing`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
 Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
@@ -13,10 +13,12 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   packaged boxes). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
   folded view or 3D.
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
-  such as `f_number_text`). Change a drawing here once. A mirror's drawing: `mirror_outline_mm`
+  such as `f_number_text`). Change a drawing here once.
+- `c.element_drawing`: how each element is drawn and labelled, for both GUI and report:
+  `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`. A mirror's drawing: `mirror_outline_mm`
   (the face seen from the side, true angle and size; a curved one's profile as the unfolded path
   sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
   a central hole (an obstruction on the face: `c.fold_mirrors.hole_radius_mm`, `is_mirror_hole`,
@@ -53,7 +55,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   traced. Drawn by
   `g.focus_guide_lines` (gui.md); not in the SVG, the report or 3D (a view aid, like the
   teaching overlays).
-- An obstruction (#374) is drawn alike everywhere from `c.plot_geometry.obstruction_lines_mm`
+- An obstruction (#374) is drawn alike everywhere from `c.element_drawing.obstruction_lines_mm`
   (side view, SVG, report, folded view: body thick, vanes thin, out to
   `c.obstructions.drawn_reach_mm`) and in 3D by `c.scene.obstruction_object` (kind `OBSTRUCTION`).
 - A cage cube (#450) is drawn cut, from `c.cage_cube_drawing.section_cut` on its front section
@@ -88,7 +90,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
   A scanning mirror part way along the path (#388) is drawn at
   rest with its face faint at the ends of its scan (`swing_objects`; ray diagram
-  `draw_fold_mirror`, SVG, folded drawing's `thin_lines`: `plot_geometry.mirror_swing_outlines_mm`),
+  `draw_fold_mirror`, SVG, folded drawing's `thin_lines`: `element_drawing.mirror_swing_outlines_mm`),
   not at the selected fld's angle.
   Viewers fit the camera to `Scene.bounds` (app) and the scene's bounding box (report), so the folded design is framed. The data
   format is unchanged (v1): "mirror" is only a new `kind`, which the viewers treat as any other.
@@ -193,8 +195,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The
   "footprint" card is titled "Field of view".
 - `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
-  `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
-  two rows of two after the PSF cards; `seidel_card`: full width, after the colour
+  `draw_incident_angles`, `draw_seidel`, `draw_zernike_bars`, `draw_zernike_triangle`: an axes per shape
+  in rows n, columns m, each in its own scale, faded below `ZERNIKE_FADE_SHARE` of the largest of terms
+  5-21 or `ZERNIKE_FADE_WAVES`) and `r.aberration_report` (`wavefront_detail_cards`:
+  two rows of two after the PSF cards; `zernike_card` (#504): triangle then bars, full width, left out
+  when refused; `seidel_card`: full width, after the colour
   cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage; a mm | waves switch sets the whole card, chart and table, sums and full report (`.seidel-view`, `draw_seidel_waves`); a line under the card per aberrated lens read scaled, `_lens_notes_html`), #229, #323. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
   `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
@@ -222,7 +227,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   tissue phantom", `HeaderFacts.afocal_phantom`); it keeps the ray diagram, parts, 3D view, vignetting, the phantom card, the
   loss, angle and detector-density cards, with `AFOCAL_NOTE` at the top. Designs without a phantom or a detector are unchanged.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
-  `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
+  `state_to_dict` data). `r.report_cards`: its building blocks (`card_html`, `chip_html`,
+  `analysis_card_html`: an analysis that means nothing has no card) and its groups of cards
+  (`field_sweep_cards`, `illumination_cards`, `scan_cards`, `distortion_cards`, `detector_card`, ...). A
   light guide (#331): the cards of one fld drop out by their results' `unavailable_reason`
   (set in `c`, analyses.md), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
   chip and tile are the core image's, and the header's indicators of one fld are grey
@@ -265,7 +272,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   own clear radius, flat from there to the element's wider one, and blades about a narrower
   opening in air (`surfaces_in_air`). Others are one body. Side view, report, 3D and STEP agree.
 - `r` must not import Qt. Report building never runs in the GUI process (it stalls drags).
-- GUI and report must draw the same thing: shared geometry goes in `c.plot_geometry` / `c.scene`.
+- GUI and report must draw the same thing: shared geometry goes in `c.plot_geometry` / `c.element_drawing` / `c.scene`.
 - A report must work offline as one file (three.js embedded; packed, a report is ~1.2 to 1.4 MB, a test
   holds one lens under 1.5 MB). Browser tests (`test_report_browser.py`, playwright from the dev extra) skip
   where there is no browser.

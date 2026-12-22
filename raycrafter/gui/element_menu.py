@@ -8,8 +8,8 @@ from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
+from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.instruments import instrument_id, single_part_indices
-from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
 

@@ -1,6 +1,6 @@
 """The immersion media on the side view (#186): a wash of colour in every filled gap.
 
-Each filled gap is washed in its medium's colour (``plot_geometry.medium_regions``), from the
+Each filled gap is washed in its medium's colour (``element_drawing.medium_regions``), from the
 face of the element in front to the face of the element behind, following their curves, and a
 little past the source or image plane. The wash lies behind the lenses and rays.
 
@@ -25,14 +25,14 @@ from PyQt6.QtCore import QObject, QPointF, Qt, pyqtSignal
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
-from raycrafter.core.gaps import gap_index_at
-from raycrafter.core.media import joined_gaps
-from raycrafter.core.plot_geometry import (
+from raycrafter.core.element_drawing import (
     gap_outline,
     medium_colour,
     medium_regions,
     principal_plane_half_height_mm,
 )
+from raycrafter.core.gaps import gap_index_at
+from raycrafter.core.media import joined_gaps
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.style import colour_with_alpha
 
@@ -43,10 +43,6 @@ MEDIUM_Z_VALUE = -8  # above the grid (-10), below the gap dimension lines (-5) 
 OUTLINE_Z_VALUE = 2  # the outline of the picked gap: above the rays, below the tags
 PREVIEW_ALPHA = 45  # the wash of a gap about to be filled
 OUTLINE_WIDTH_PX = 2.0
-
-
-def _path(outline_z: np.ndarray, outline_y: np.ndarray):
-    return pg.arrayToQPath(outline_z, outline_y, connect="all")
 
 
 class MediumGraphics(QObject):
@@ -97,7 +93,7 @@ class MediumGraphics(QObject):
         while len(self.washes) < len(regions):
             self.washes.append(self._new_path_item(MEDIUM_Z_VALUE))
         for wash, region in zip(self.washes, regions):
-            wash.setPath(_path(region.z, region.y))
+            wash.setPath(pg.arrayToQPath(region.z, region.y, connect="all"))
             wash.setBrush(pg.mkBrush(colour_with_alpha(region.colour, palette.MEDIUM_ALPHA)))
             wash.show()
         for wash in self.washes[len(regions) :]:

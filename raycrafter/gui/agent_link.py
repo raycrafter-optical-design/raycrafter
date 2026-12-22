@@ -32,15 +32,15 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from raycrafter.control.design_download import check_repository_path, download_design
 from raycrafter.control.link import EXTRA_TIMEOUTS_S, LinkServer
-from raycrafter.control.tool_process import ToolProcess, design_snapshot
-from raycrafter.control.tools import (
+from raycrafter.control.tool_names import (
     BACKGROUND_TOOL_NAMES,
     EDITING_TOOL_NAMES,
     LINK_ONLY_TOOL_NAMES,
     OWN_WORKER_TOOL_NAMES,
     TOOL_NAMES,
-    DesignTools,
 )
+from raycrafter.control.tool_process import ToolProcess, design_snapshot
+from raycrafter.control.tools import DesignTools
 
 # The tools that add, rename or remove saved parts, which the custom parts drawer lists.
 # The tools that put a different design on the bench, rather than edit the one there.

@@ -282,8 +282,8 @@ def test_the_drawings_show_each_scanners_swing(tmp_path):
     from matplotlib.figure import Figure
 
     from raycrafter.core import fold_mirrors
+    from raycrafter.core.element_drawing import mirror_swing_outlines_mm
     from raycrafter.core.folded_drawing import folded_drawing
-    from raycrafter.core.plot_geometry import mirror_swing_outlines_mm
     from raycrafter.core.scene import build_scene
     from raycrafter.core.svg_export import save_svg
     from raycrafter.report.ray_diagram_figures import draw_fold_mirror

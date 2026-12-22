@@ -36,13 +36,7 @@ from raycrafter.core import detector, scanners
 from raycrafter.core.aim_memory import (
     AimMemory,
 )
-from raycrafter.core.analysis import (
-    SpotResult,
-    refit_sparse_spots,
-    single_airy_radius,
-    spot_from_rays,
-    transmitted,
-)
+from raycrafter.core.analysis import transmitted
 from raycrafter.core.back_aperture import (
     back_aperture_index,
     back_aperture_problem,
@@ -72,6 +66,7 @@ from raycrafter.core.ray_launch import (
     trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import SpotResult, refit_sparse_spots, single_airy_radius, spot_from_rays
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).

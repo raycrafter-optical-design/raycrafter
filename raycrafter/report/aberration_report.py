@@ -1,5 +1,6 @@
 """The report's cards for the aberrations in depth (#229): the wavefront map and OPD fan, the
-encircled energy, the angle of incidence against image height, and the Seidel coefficients.
+encircled energy, the angle of incidence against image height, the Seidel coefficients, and the
+Zernike terms (#504).
 
 They are in the report only for now (not in the window), so they are computed from the bench
 state here rather than through ``OpticalModel``.
@@ -13,18 +14,19 @@ import numpy as np
 
 from raycrafter.core.aberrated_lens import TERM_TITLES as WAVE_TERM_TITLES
 from raycrafter.core.encircled_energy import compute_encircled_energy
-from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.plot_geometry import field_name, unaimable_sweep_text
 from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, compute_seidel
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
+from raycrafter.core.zernike import compute_zernike
 from raycrafter.report import aberration_figures, chart_specs, figures
+from raycrafter.report.report_cards import with_orientation
 
 
 def wavefront_detail_cards(state: OpticalState) -> list[dict]:
     """The wavefront map and OPD fan, then the encircled energy and the angle of incidence,
-    two to a row, as keyword arguments of ``html_report.card_html``. A card that means nothing
+    two to a row, as keyword arguments of ``report_cards.card_html``. A card that means nothing
     for the design (a collimated output has no image) is left out, with no word of it (Rob)."""
     cards = [
         _wavefront_map_card(state),
@@ -33,6 +35,31 @@ def wavefront_detail_cards(state: OpticalState) -> list[dict]:
         _incident_angle_card(state),
     ]
     return [card for card in cards if card is not None]
+
+
+def zernike_card(state: OpticalState) -> dict | None:
+    """The triangle of the 21 Zernike shapes with this design's terms, and the terms as bars,
+    across the page; None if they cannot be worked out (a pupil that is not a whole disc)."""
+    result = compute_zernike(state)
+    if result.unavailable_reason:
+        return None
+    against = " &middot; against a plane wave" if result.collimated else ""
+    subtitle = (
+        f"{field_name(result.field_index)}, {result.wavelength_nm:g} nm &middot; Noll order, "
+        f"RMS-normalised (Zemax Standard) &middot; RMS {result.rms_waves:.3g} waves, "
+        f"{result.residual_rms_waves:.2g} beyond term 21{against}"
+    )
+    svg = figures.figure_to_inline_svg
+    body = svg(aberration_figures.draw_zernike_triangle(result)) + svg(
+        aberration_figures.draw_zernike_bars(result)
+    )
+    return dict(
+        key="zernike",
+        title="Zernike terms",
+        subtitle_html=with_orientation(state, subtitle),
+        body=body,
+        width_class="span-6",
+    )
 
 
 def seidel_card(state: OpticalState) -> dict | None:
@@ -108,13 +135,6 @@ def _lens_notes_html(result: SeidelResult) -> str:
     return f'<ul class="notes seidel-lens-notes">{lines}</ul>' if lines else ""
 
 
-def _with_orientation(state: OpticalState, subtitle_html: str) -> str:
-    """A subtitle with the sentence about a mirrored image, if the folds make it so (as
-    ``html_report.with_orientation``, which cannot be imported here: it imports this module)."""
-    note = image_orientation_text(state)
-    return f"{subtitle_html} &middot; {html.escape(note)}" if note else subtitle_html
-
-
 def _wavefront_map_card(state: OpticalState) -> dict | None:
     result = compute_wavefront_map(state)
     title = "Wavefront map"
@@ -130,7 +150,7 @@ def _wavefront_map_card(state: OpticalState) -> dict | None:
     return dict(
         key="wavefront_map",
         title=title,
-        subtitle_html=_with_orientation(state, subtitle),
+        subtitle_html=with_orientation(state, subtitle),
         body=body,
         width_class="span-3",
     )

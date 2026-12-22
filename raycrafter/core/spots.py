@@ -1,0 +1,605 @@
+"""A spot at the image plane (``SpotResult``) and how it is measured.
+
+A spot is built from traced rays (``spot_from_rays``); where rims or obstructions cut the beam so
+that few of its rays get through, its numbers come from rays laid over the light that is left
+(``refit_sparse_spots``, #410, #412). The rays are straight lines after the last surface, so the
+RMS radius at other planes needs no new trace (``rms_through_focus``). ``airy_ring`` gives the
+Airy radius the spot is compared with.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+import numpy as np
+from optiland.optic import Optic
+
+from raycrafter.core import (
+    aiming,
+    grid_trace,
+    light_cut_policy,
+    obstructions,
+    pupil_fit,
+    shadow_quadrature,
+)
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
+from raycrafter.core.beam_profile import (
+    airy_scale,
+    root_of_mean_square,
+    weighted_mean,
+)
+from raycrafter.core.cylinders import has_cylinders, is_shaped
+from raycrafter.core.field_launch import (
+    transmitted,
+)
+from raycrafter.core.image_surface import (
+    FLAT_IMAGE,
+    ImageShape,
+    on_shifted_image,
+)
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
+from raycrafter.core.spot_pupil import SPOT_RINGS, spot_pupil
+from raycrafter.core.state import (
+    AnyField,
+    OpticalState,
+)
+
+# Where something cuts the beam so heavily that fewer of a spot's drawn rays than this get
+# through, a gap optimisation (``gap_optimisation``) counts the light by the fitted pattern
+# (``pupil_fit``). Two rings' worth. A spot, and the collimation, fit their pattern to the light
+# at any cut that leaves a round opening (``pattern_is_cut``, ``fit_is_better``).
+MIN_SPOT_RAYS = 19
+# Of the drawn rays of a pattern fitted to a cut beam, the share that must get through for the
+# fit to be of a round opening (``fit_is_better``).
+FIT_FILLS_OPENING = 0.99
+
+
+# ``SpotResult.measured_by``: which rays a spot's numbers come from.
+PATTERN = "pattern"
+LIT_PUPIL = shadow_quadrature.LIT_PUPIL
+FITTED_PATTERN = "fitted pattern"
+PLAIN_GRID = "plain grid"
+# Rays across the box of the light (``_plain_grid_spot``) where the shadow rays cannot measure a
+# spot, and how much wider than the box the grid is laid (a share of its size on each side).
+PLAIN_GRID_SAMPLES, PLAIN_GRID_MARGIN = 65, 0.02
+
+
+@dataclass
+class SpotResult:
+    """Spot diagram data at the image plane.
+
+    A spot has two sets of rays (``spot_pupil``): those drawn, and those its numbers come
+    from. ``x`` and ``y`` are the drawn rays only, relative to the spot centroid, for plotting.
+    The ``position_*`` and ``slope_*`` arrays are those of all the rays, ``drawn`` marking the
+    drawn ones: their absolute transverse positions and slopes (dx/dz, dy/dz) at the image
+    plane. With them the rays can be propagated to other planes, which is how
+    autofocus and the through-focus plot work without re-tracing. ``numerical_aperture`` is
+    n' sin(theta'): the index of the medium the image is in (``image_index``) times the sine
+    of the half-angle of the converging cone (0 for a parallel beam). ``wavelength_um`` is
+    the wavelength the rays were traced at, in vacuum (as everywhere in RayCrafter).
+
+    Each ray counts by the light it stands for (``weight``, see ``SpotPupil.weights``) in the
+    centroid, the RMS radius and the best focus; a drawn ray counts for nothing. Where rims or
+    obstructions cut the light, the rays that count are those of ``shadow_quadrature`` (#410,
+    #412); the weights of those that take spider vanes' shadows off are negative (#414).
+    ``measured_by`` says which rays: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
+    (``shadow_quadrature``'s), ``PLAIN_GRID`` (a grid over the light, where those cannot be laid
+    out or their weights are not those of light: wide vanes) or ``FITTED_PATTERN``
+    (``pupil_fit``'s, where the plain grid finds no light either).
+
+    Only rays that reach the image plane are included. If none do, the arrays are empty and
+    ``rms_radius`` is NaN.
+
+    Where the measuring rays of a cut beam cannot be laid out over its light, they are those of
+    a plain grid over it (``refit_sparse_spots``). ``pattern_rays_through`` still counts
+    those of the pattern over the whole beam: its drawn rays that get through. Use it to ask
+    how much is cut off.
+    """
+
+    x: np.ndarray
+    y: np.ndarray
+    rms_radius: float
+    centroid_y: float
+    position_x: np.ndarray
+    position_y: np.ndarray
+    slope_x: np.ndarray
+    slope_y: np.ndarray
+    numerical_aperture: float
+    wavelength_um: float
+    weight: np.ndarray
+    drawn: np.ndarray  # of bool, one per ray: True for those of the spot diagram
+    image_index: float = 1.0  # of the medium at the image plane (#188)
+    image_shape: ImageShape = FLAT_IMAGE  # of the image surface (#191)
+    pattern_rays_through: int = 0  # drawn rays of the pattern over the whole beam
+    # The normalised pupil radius of each ray in ``x`` and ``y`` in its spot pattern (for a
+    # refitted spot, before the pattern was fitted to the light), which tells its ring; known
+    # for ``trace_fast``'s spots, None for others (#360).
+    drawn_pupil_radius: np.ndarray | None = None
+    measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID or FITTED_PATTERN (see above)
+    # The NA of each section: n' times the largest sine across x (y) from the beam's mean
+    # direction. A cylinder's two sections differ (``airy_ring``, #477).
+    numerical_aperture_x: float = 0.0
+    numerical_aperture_y: float = 0.0
+
+    @property
+    def depth_of_focus_mm(self) -> float:
+        """n' lambda / NA^2 (mm): the scale over which the focus blurs; inf for parallel rays."""
+        if self.numerical_aperture <= 0.0:
+            return float("inf")
+        wavelength_mm = self.wavelength_um * 1e-3
+        return self.image_index * wavelength_mm / self.numerical_aperture**2
+
+    @property
+    def has_light(self) -> bool:
+        """True if at least one ray reaches the image plane."""
+        return self.position_x.size > 0
+
+    @property
+    def drawn_position_x(self) -> np.ndarray:
+        """The absolute x (mm) of the drawn rays on the image plane."""
+        return self.position_x[self.drawn]
+
+    @property
+    def drawn_position_y(self) -> np.ndarray:
+        """The absolute y (mm) of the drawn rays on the image plane."""
+        return self.position_y[self.drawn]
+
+    @property
+    def measuring_ray_count(self) -> int:
+        """The number of rays that count in the centroid, RMS radius and focus (not drawn)."""
+        return int(np.count_nonzero(self.weight))
+
+
+def spot_from_rays(
+    rays,
+    wavelength_um: float,
+    which: slice = slice(None),
+    *,
+    weights: np.ndarray,
+    drawn: np.ndarray,
+    image_index: float = 1.0,
+    image_shape: ImageShape = FLAT_IMAGE,
+    pupil_radius: np.ndarray | None = None,
+) -> SpotResult:
+    """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
+
+    ``which`` picks the spot's rays out of a trace that holds others too, ``weights`` is the
+    light each of those stands for (``SpotPupil.weights``) and ``drawn`` marks those of the
+    spot diagram (``SpotPupil.drawn``). ``image_index`` is the
+    index of the medium the image is in (``media.image_index``), which the NA includes, and
+    ``image_shape`` the shape of the image surface (``image_surface``). ``pupil_radius``, if
+    given, is the normalised pupil radius each of the spot's rays was launched at; the drawn
+    ones' are kept (``SpotResult.drawn_pupil_radius``).
+    """
+    keep = np.zeros(np.size(rays.x), dtype=bool)
+    keep[which] = transmitted(rays)[which]
+    if not keep.any():
+        no_rays = np.empty(0)
+        return SpotResult(
+            x=no_rays,
+            y=no_rays,
+            rms_radius=float("nan"),
+            centroid_y=0.0,
+            position_x=no_rays,
+            position_y=no_rays,
+            slope_x=no_rays,
+            slope_y=no_rays,
+            numerical_aperture=0.0,
+            wavelength_um=wavelength_um,
+            weight=no_rays,
+            drawn=np.empty(0, dtype=bool),
+            image_index=image_index,
+            image_shape=image_shape,
+        )
+
+    x, y = np.asarray(rays.x, dtype=float)[keep], np.asarray(rays.y, dtype=float)[keep]
+    direction_x = np.asarray(rays.L, dtype=float)[keep]
+    direction_y = np.asarray(rays.M, dtype=float)[keep]
+    direction_z = np.asarray(rays.N, dtype=float)[keep]
+
+    arrived_among_them = keep[which]
+    weight = np.asarray(weights, dtype=float)[arrived_among_them]
+    is_drawn = np.asarray(drawn, dtype=bool)[arrived_among_them]
+    if not weight.any():
+        # Only drawn rays get through (a sliver of the beam between the quadrature's rings):
+        # count those alike rather than have no spot.
+        weight = is_drawn.astype(float)
+    centroid_x, centroid_y = weighted_mean(x, weight), weighted_mean(y, weight)
+    squared = (x - centroid_x) ** 2 + (y - centroid_y) ** 2
+    rms_radius = float(root_of_mean_square(weighted_mean(squared, weight)))
+
+    # Numerical aperture: the largest angle of any ray from the mean direction of the beam
+    # (using the mean direction handles tilted beams). A parallel beam gives zero.
+    cone_sine = np.hypot(direction_x - direction_x.mean(), direction_y - direction_y.mean())
+
+    return SpotResult(
+        x=x[is_drawn] - centroid_x,
+        y=y[is_drawn] - centroid_y,
+        rms_radius=rms_radius,
+        centroid_y=float(centroid_y),
+        position_x=x,
+        position_y=y,
+        slope_x=direction_x / direction_z,
+        slope_y=direction_y / direction_z,
+        numerical_aperture=image_index * float(cone_sine.max()),
+        numerical_aperture_x=image_index * float(np.abs(direction_x - direction_x.mean()).max()),
+        numerical_aperture_y=image_index * float(np.abs(direction_y - direction_y.mean()).max()),
+        wavelength_um=wavelength_um,
+        weight=weight,
+        drawn=is_drawn,
+        image_index=image_index,
+        image_shape=image_shape,
+        pattern_rays_through=int(is_drawn.sum()),
+        drawn_pupil_radius=(
+            None
+            if pupil_radius is None
+            else np.asarray(pupil_radius, dtype=float)[arrived_among_them][is_drawn]
+        ),
+    )
+
+
+def pattern_is_cut(drawn_rays_through: int, rings: int = SPOT_RINGS) -> bool:
+    """Whether something stops some of a spot pattern's drawn rays, so that its rays may no
+    longer sample the light that gets through well (#4).
+
+    The numbers of a spot are averages over rays spread evenly over the pupil. A round cut in
+    the pupil leaves the rim of the light between two rings of the pattern, and the rings that
+    the cut passes whole make those averages too small or too big: a negative lens that clips
+    the back of a wide beam (37 of 127 drawn rays through) gave an RMS spot 8% too small and a
+    radius 8% too small, as the outermost ring through was at 0.50 of the pupil's radius and
+    the edge at 0.54. The pattern is then fitted to the light (``pupil_fit``), if that helps:
+    see ``fit_is_better``.
+    """
+    return drawn_rays_through < int(spot_pupil(rings).drawn.sum())
+
+
+def fit_is_better(
+    drawn_rays_through: int, fitted_drawn_rays_through: int, rings: int = SPOT_RINGS
+) -> bool:
+    """Whether the pattern fitted to the light (``pupil_fit``) should replace the pattern
+    over the whole beam, of which ``drawn_rays_through`` drawn rays get through, given that
+    ``fitted_drawn_rays_through`` of the fitted pattern's do.
+
+    The fit is an ellipse in the box about the light: exact for a round opening, which every
+    drawn ray of it then gets through. Where the light is not an ellipse (a fold mirror's
+    straight edge on a round beam: 75 to 86% of the fitted rays get through) the fit leaves
+    out the corners of the light and is worse than the plain pattern, as long as the plain one
+    still has MIN_SPOT_RAYS drawn rays through. Below that the fit is used if it has more.
+    """
+    drawn = int(spot_pupil(rings).drawn.sum())
+    if fitted_drawn_rays_through <= drawn_rays_through:
+        return False
+    if drawn_rays_through < min(MIN_SPOT_RAYS, drawn):
+        return True
+    return fitted_drawn_rays_through >= FIT_FILLS_OPENING * drawn
+
+
+def refit_sparse_spots(
+    state: OpticalState,
+    optic: Optic,
+    lights: list[AnyField],
+    spots: list[SpotResult],
+    rings: int = SPOT_RINGS,
+    grids: Sequence[grid_trace.GridTrace | None] | None = None,
+    memory: AimMemory | None = None,
+) -> list[SpotResult]:
+    """The spots, drawn and measured again where rims or obstructions cut their light.
+
+    ``spots`` are the lights' spots (``spot_pupil``), drawn with ``rings`` hexapolar rings.
+
+    - Drawn: one with any of its drawn rays stopped (``pattern_is_cut``) is replaced by that
+      of the pattern fitted to the part of the pupil that gets through (``pupil_fit``, #129),
+      where that is better (``fit_is_better``): so that a beam cut to a small part of itself
+      still shows its spot. A spot with no light that the fit finds none for stays as it is.
+    - Measured: the measuring rays of a cut spot, or of any in a design with obstructions
+      (#374), are then those laid out over the part of the pupil that gets through
+      (``shadow_quadrature``, #410, #412): the edge of the light falls between the rings of
+      ``spot_pupil``, and the fitted pattern is an ellipse in the box about the light. Where
+      they cannot be, those of a plain grid over the light (#365, #474), or failing that
+      those of the fitted pattern (``SpotResult.measured_by``).
+
+    Either way the new spot's weights add up to the share of the light that gets through, so
+    spots can still be added together. ``grids`` are the lights'
+    ``grid_trace.GridTrace``, if the caller has traced them already (None for a light
+    that needs none); else they are traced here. ``memory`` speeds up aiming their fields at
+    the stop (``aim_memory.AimMemory``).
+
+    This traces again, which overwrites what ``optic`` holds of its last trace.
+    """
+    pattern = spot_pupil(rings)
+    drawn_rays = int(pattern.drawn.sum())
+    # A light cut keeps its pattern within ``light_cut_policy.quick_light_cuts`` (the window).
+    cut = [
+        pattern_is_cut(spot.pattern_rays_through, rings)
+        and not light_cut_policy.keeps_pattern(spot.pattern_rays_through, drawn_rays)
+        for spot in spots
+    ]
+    if grids is None:
+        needed = [
+            number
+            for number, is_cut in enumerate(cut)
+            if is_cut or obstructions.has_obstructions(state)
+        ]
+        traced_grids: list[grid_trace.GridTrace | None] = [None] * len(lights)
+        if needed:
+            needed_lights = [lights[number] for number in needed]
+            traced = grid_trace.trace_grids(state, optic, needed_lights, memory=memory)
+            for number, traced_grid in zip(needed, traced, strict=True):
+                traced_grids[number] = traced_grid
+        grids = traced_grids
+    complete = grid_trace.complete_grids(state, optic, lights, grids, memory)
+    drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
+    shaped = any(is_shaped(lens) for lens in state.lenses)  # cylindrical or rectangular
+    obstructed = obstructions.has_obstructions(state)
+    refitted = []
+    for light, spot, is_cut, grid in zip(lights, spots, cut, complete, strict=True):
+        found = pupil_fit.FoundLight(state, optic, light, memory)  # searched for once at most
+        shadow = None
+        if grid is not None:
+            shadow = shadow_quadrature.shadow_rays(
+                state, optic, light, grid, drawn_x, drawn_y, spot.pattern_rays_through, memory
+            )
+        # A spot a rim cuts is refitted, so the drawn pattern fills its lit pupil; a spot
+        # only obstructions cut keeps the pattern, whose light spans the whole pupil.
+        fitted = is_cut and (shadow is None or shadow.cut_by_rims)
+        if fitted:
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
+        measured = None
+        if shadow is not None:
+            measured = shadow_quadrature.measured_spot(state, light, spot, shadow)
+        if measured is None and shadow is not None:
+            # The shadow rays' weights are not those of light (``measured_spot``; wide vanes,
+            # #423 review): measured by a plain grid over the light instead.
+            measured = _plain_grid_spot(state, optic, light, spot, found)
+        if measured is None and is_cut and not fitted:
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
+        if measured is None and is_cut and (shaped or not obstructed):
+            # No shadow rays: the light's edge is not where a rim stops rays (total internal
+            # reflection at a steep face, a cylinder's slab, which the shadow rays' disc may not
+            # cover), or they could not be laid out. The fitted pattern (an ellipse in the box
+            # about the light) measures such a spot small: 2 % for a cone overfilling a steep
+            # plano-convex, 6 % for a light guide's NA 0.59 cone on a curved face, 17 % for a
+            # rectangular cylinder (#365, #474). A plain grid over the light measures them to
+            # 0.2 % (1 % off axis) of a grid 6 times finer. Off the drag path only
+            # (``exact_lit_pupil``): a grid's trace more per such spot per settled change
+            # (0.3 s on an Olympus objective, where the fitted pattern takes 1.5 s). With
+            # obstructions the pattern stays (vanes narrower than the grid's cells, #413).
+            measured = _plain_grid_spot(state, optic, light, spot, found)
+        refitted.append(spot if measured is None else measured)
+    return refitted
+
+
+def has_kept_patterns(spots: list[SpotResult], rings: int = SPOT_RINGS) -> bool:
+    """Whether a rim cuts a spot that is still measured by its pattern although it is
+    ``light_cut_policy.lightly_cut``: one that ``quick_light_cuts`` kept, which an exact
+    pass measures better. A spot cut more than that, or with no light, is left out: the exact
+    pass would give it nothing better."""
+    drawn_rays = int(spot_pupil(rings).drawn.sum())
+    return any(
+        spot.measured_by == PATTERN
+        and pattern_is_cut(spot.pattern_rays_through, rings)
+        and light_cut_policy.lightly_cut(spot.pattern_rays_through, drawn_rays)
+        for spot in spots
+    )
+
+
+def quickly_refit_spots(
+    state: OpticalState,
+    optic: Optic,
+    lights: list[AnyField],
+    spots: list[SpotResult],
+    rings: int,
+    keep_pattern: list[bool],
+    memory: AimMemory | None = None,
+) -> list[SpotResult]:
+    """The spots as ``refit_sparse_spots`` gives them, but quicker and less exactly: for while
+    something is dragged (``trace_fast``'s ``exact_lit_pupil``), as before #410 and #412.
+
+    A cut spot is drawn and measured by the pattern fitted to its light (``pupil_fit``), to
+    within about 1 % on its RMS radius, unless ``keep_pattern`` says that only obstructions
+    cut it (#374), or only the rim of an off-axis parabola's filled stop, inside its disc
+    (``pupil_fit.cut_only_inside_oap_stop``, #406): its light then spans (most of) the whole
+    pupil, and it is measured by the rings of ``spot_pupil``, which may be about 1 % off as
+    well (#410). No grid is traced. The rays that will not aim are given up on sooner
+    (``aiming.WHILE_DRAGGING``, #447).
+
+    ``memory`` speeds up aiming their fields at the stop (``aim_memory.AimMemory``). This
+    traces again, which overwrites what ``optic`` holds of its last trace.
+    """
+    refitted = []
+    for light, spot, keep in zip(lights, spots, keep_pattern, strict=True):
+        if pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, aiming.WHILE_DRAGGING)
+        refitted.append(spot)
+    return refitted
+
+
+def _plain_grid_spot(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    spot: SpotResult,
+    found: pupil_fit.FoundLight | None = None,
+) -> SpotResult | None:
+    """``spot`` with its measuring rays those of a plain square grid over the box of the pupil
+    its light gets through (``pupil_fit.find_light_box``, widened by ``PLAIN_GRID_MARGIN``),
+    ``PLAIN_GRID_SAMPLES`` across, each through it standing for its cell: no negative weights,
+    so a sound measure, if coarser than the shadow rays (the grid's staircase at the edges of
+    the light). None if no light is found. ``found``: the field's light box, if the fitted
+    pattern searched for it already, and its chief ray (searched for again, the box took an
+    objective's spot 1 s more, #474 review)."""
+    if found is None:
+        found = pupil_fit.FoundLight(state, optic, light)
+    box = found.box()
+    if box is None:
+        return None
+    margin = PLAIN_GRID_MARGIN * (box.high - box.low)
+    low, high = np.maximum(box.low - margin, -1.0), np.minimum(box.high + margin, 1.0)
+    step = (high - low) / PLAIN_GRID_SAMPLES
+    middles = (np.arange(PLAIN_GRID_SAMPLES) + 0.5) / PLAIN_GRID_SAMPLES
+    pupil_x, pupil_y = (
+        each.ravel()
+        for each in np.meshgrid(
+            low[0] + middles * (high[0] - low[0]), low[1] + middles * (high[1] - low[1])
+        )
+    )
+    inside = np.hypot(pupil_x, pupil_y) <= 1.0
+    pupil_x, pupil_y = pupil_x[inside], pupil_y[inside]
+    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y, found.chiefs))
+    through = transmitted(rays)
+    if not through.any():
+        return None
+    direction_z = np.asarray(rays.N, dtype=float)[through]
+    grid = shadow_quadrature.ShadowRays(
+        pupil_x=pupil_x[through],
+        pupil_y=pupil_y[through],
+        share=np.full(int(through.sum()), float(np.prod(step)) / np.pi),
+        position_x=np.asarray(rays.x, dtype=float)[through],
+        position_y=np.asarray(rays.y, dtype=float)[through],
+        slope_x=np.asarray(rays.L, dtype=float)[through] / direction_z,
+        slope_y=np.asarray(rays.M, dtype=float)[through] / direction_z,
+        cut_by_rims=True,
+    )
+    measured = shadow_quadrature.measured_spot(state, light, spot, grid)
+    return None if measured is None else replace(measured, measured_by=PLAIN_GRID)
+
+
+def _fitted_spot(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    spot: SpotResult,
+    rings: int,
+    memory: AimMemory | None = None,
+    effort: aiming.AimingEffort = aiming.EXACT,
+    found: pupil_fit.FoundLight | None = None,
+) -> SpotResult:
+    """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
+    is better (``fit_is_better``); else the spot as it is. ``memory``: a start for aiming
+    the field, and ``effort`` how hard to try for rays that will not aim, or ``found`` its
+    light box already searched for (``pupil_fit.trace_fitted``)."""
+    pattern = spot_pupil(rings)
+    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory, effort, found)
+    if fit is None:
+        return spot
+    new = spot_from_rays(
+        fit.rays,
+        spot.wavelength_um,
+        weights=pattern.weights(state, light, fit.pupil_x, fit.pupil_y),
+        drawn=pattern.drawn,
+        image_index=spot.image_index,
+        image_shape=spot.image_shape,
+        pupil_radius=None if spot.drawn_pupil_radius is None else np.hypot(pattern.x, pattern.y),
+    )
+    if not fit_is_better(spot.pattern_rays_through, new.x.size, rings):
+        return spot
+    whole = pattern.weights(state, light).sum()
+    new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
+    new.pattern_rays_through = spot.pattern_rays_through
+    new.measured_by = FITTED_PATTERN
+    return new
+
+
+def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
+    """RMS spot radius (mm) if the image plane were moved by each of ``offsets`` (mm).
+
+    Each ray is a straight line after the last surface, so where it meets the moved image
+    follows without tracing (``image_surface.on_shifted_image``). This is vectorised over
+    offsets (rows) and rays (columns).
+    All NaN if no light reaches the image plane.
+    """
+    if not spot.has_light:
+        return np.full(len(offsets), np.nan)
+    offsets = np.asarray(offsets, dtype=float)[:, None]
+    xs, ys, _rate_x, _rate_y = on_shifted_image(
+        spot.image_shape,
+        spot.position_x[None, :],
+        spot.position_y[None, :],
+        spot.slope_x[None, :],
+        spot.slope_y[None, :],
+        offsets,
+    )
+    share_of_light = spot.weight / spot.weight.sum()
+    spread = (xs - (xs @ share_of_light)[:, None]) ** 2
+    spread += (ys - (ys @ share_of_light)[:, None]) ** 2
+    return root_of_mean_square(spread @ share_of_light)
+
+
+def airy_radius(spot: SpotResult) -> float | None:
+    """Radius (mm) of the first dark ring of the spot's Airy pattern, 0.61 lambda / NA.
+
+    Returns None if the numerical aperture is effectively zero (a parallel beam).
+    """
+    if spot.numerical_aperture < 1e-6:
+        return None
+    return 0.61 * spot.wavelength_um * 1e-3 / spot.numerical_aperture
+
+
+@dataclass(frozen=True)
+class AiryRing:
+    """The first dark ring of a spot's diffraction pattern: its half widths (mm) along x and y.
+
+    A circle for a design of revolution (``x_mm == y_mm``). With a cylindrical lens the two
+    sections have their own NA, the round pupil is squeezed into an ellipse of directions, and
+    the pattern is an Airy pattern stretched the same way: its first dark ring is the ellipse of
+    half widths 0.61 lambda / NA of each section (#477).
+    """
+
+    x_mm: float
+    y_mm: float
+
+    @property
+    def mean_radius_mm(self) -> float:
+        """The radius of the circle of the same area, sqrt(x y): the scale a spot's RMS radius is
+        judged against (the Airy radius for a circle)."""
+        return math.sqrt(self.x_mm * self.y_mm)
+
+    @property
+    def is_circle(self) -> bool:
+        """True if the ring is a circle (the design is one of revolution)."""
+        return self.x_mm == self.y_mm
+
+    def text_um(self, digits: int = 1) -> str:
+        """The radius, or both half widths, in µm: "2.3 µm" or "x 2.3, y 4.6 µm"."""
+        if self.is_circle:
+            return f"{self.x_mm * 1000:.{digits}f} µm"
+        return f"x {self.x_mm * 1000:.{digits}f}, y {self.y_mm * 1000:.{digits}f} µm"
+
+
+def airy_ring(state: OpticalState, spot: SpotResult) -> AiryRing | None:
+    """The first dark ring of ``spot``: a circle of ``airy_radius`` for a design of revolution,
+    or each section's 0.61 lambda / NA with a cylindrical lens (``AiryRing``). None if a
+    section's light is parallel (its NA is effectively zero: no ring).
+
+    With Gaussian light it is the *equivalent* Airy ring, ``beam_profile.airy_scale`` times
+    larger (#139): not a dark ring but the size of an evenly lit pupil's with the same FWHM.
+    """
+    return airy_ring_of(spot, has_cylinders(state), airy_scale(state))
+
+
+def airy_ring_of(spot: SpotResult, anamorphic: bool, scale: float = 1.0) -> AiryRing | None:
+    """``airy_ring`` where whether the design has a cylindrical lens (``anamorphic``) is
+    already known, and the radii are ``scale`` times the Airy radii (``airy_scale``)."""
+    if not anamorphic:
+        radius = airy_radius(spot)
+        return None if radius is None else AiryRing(scale * radius, scale * radius)
+    apertures = (spot.numerical_aperture_x, spot.numerical_aperture_y)
+    if min(apertures) < 1e-6:
+        return None
+    width_x, width_y = (0.61 * spot.wavelength_um * 1e-3 / aperture for aperture in apertures)
+    return AiryRing(scale * width_x, scale * width_y)
+
+
+def single_airy_radius(state: OpticalState, spot: SpotResult) -> float | None:
+    """``airy_radius`` (the equivalent one with Gaussian light, as ``airy_ring``), where one
+    radius describes the ring: None with a cylindrical lens, whose ring is an ellipse
+    (``airy_ring``, #477), as for a parallel beam."""
+    radius = None if has_cylinders(state) else airy_radius(spot)
+    return None if radius is None else airy_scale(state) * radius

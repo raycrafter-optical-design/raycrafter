@@ -1,10 +1,10 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.analysis` `c.spots` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
-`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
+`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
@@ -13,18 +13,21 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
-- `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
+- `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
   `DetectorLight` `FastTrace` `RayFanResult`; its `pupil` / `sagittal_pupil` are the window of the pupil a beam's vignetting factors
 choose, as Zemax's plot, else -1 to 1) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`, `rms_through_focus`,
-  `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
+  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`,
+  `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
+  (`refit_sparse_spots`, drag route `quickly_refit_spots`), `rms_through_focus`, `airy_radius`,
+  `airy_ring`, `single_airy_radius`.
 - `c.spot_pupil` (#170): a spot's rays, `spot_pupil` -> `SpotPupil`: the drawn hexapolar
   ones (`SPOT_RINGS` = 6 by default, 127; `spot_pupil(rings)` for another count, e.g. 10 = 331 as Zemax;
   `Bench.spots(rings=)`, `trace_fast(spot_rings=)`; ring r has 6r points from angle 0, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
@@ -49,11 +52,11 @@ choose, as Zemax's plot, else -1 to 1) and
   lit, a vane's pupil points not found, drawn rays through not between the counts expected,
   a ray laid out missing a surface)
   -> the plain grid (below; with obstructions and no shaped lens, the pattern or the fitted
-  pattern stays, as vanes are narrower than its cells), else the fitted pattern's rays. `analysis.refit_sparse_spots` swaps
+  pattern stays, as vanes are narrower than its cells), else the fitted pattern's rays. `spots.refit_sparse_spots` swaps
   them in (`measured_spot`) for cut spots and any with obstructions; `SpotResult.measured_by`
   says which rays measured it (`PATTERN`, `LIT_PUPIL`, `PLAIN_GRID`, `FITTED_PATTERN`; tests). Shadow rays whose
   weighted moments are not those of light (`shadow_quadrature._moments_are_light`: wide vanes, whose shares
-  do not add up, #423 review) are not kept: `analysis._plain_grid_spot` measures it on a plain grid over the
+  do not add up, #423 review) are not kept: `spots._plain_grid_spot` measures it on a plain grid over the
   light box (`PLAIN_GRID_SAMPLES`), within 0.4 % of dense traces. Any cut spot with no shadow rays
   (an edge from total internal reflection, not a rim; a cylinder's slab |y| < R the grid's disc may
   miss) is measured on the plain grid too (#365, #474: the fitted pattern read 2 % small on a steep
@@ -66,8 +69,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
 - `c.light_cut_policy` (Rob 261216): within `quick_light_cuts` (a ContextVar, so per thread; the
   window's redraws, slow plots and panes) a spot with >= `QUICK_THROUGH_SHARE` (0.9) of its drawn
-  rays through and no obstruction keeps its pattern (`analysis.refit_sparse_spots`; RMS within
-  1.4 % on every cut field of the evaluation designs); `analysis.has_kept_patterns` says one was.
+  rays through and no obstruction keeps its pattern (`spots.refit_sparse_spots`; RMS within
+  1.4 % on every cut field of the evaluation designs); `spots.has_kept_patterns` says one was.
   The report (own process), `Bench`, MCP: default, exact. `g.exact_spots` measures them exactly later.
 - `c.pupil_grid_map`: interpolation through `c.grid_trace`'s grid (`SPOKES` x `GRID_RINGS`):
   `values_at` (along diameters, then round by `angle_basis`), `values_on_spokes`, `values_along_spokes`;
@@ -76,8 +79,8 @@ choose, as Zemax's plot, else -1 to 1) and
   triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
-  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `cut_only_inside_oap_stop` (drag only): fields cut only by an OAP stop's rim inside its filled disc keep the pattern (#406). `analysis.refit_sparse_spots` uses it for
-  the drawn rays of spots with any drawn ray stopped (their measuring rays: `c.shadow_quadrature`, unless it fails), `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
+  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `cut_only_inside_oap_stop` (drag only): fields cut only by an OAP stop's rim inside its filled disc keep the pattern (#406). `spots.refit_sparse_spots` uses it for
+  the drawn rays of spots with any drawn ray stopped (their measuring rays: `c.shadow_quadrature`, unless it fails), `spots.pattern_is_cut` (#4; fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise. Gap
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
@@ -124,7 +127,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`meets_sphere`: finite, nonzero, every ray meets it), else the rays' own directions (an
   exit pupil at infinity). `PupilWave.fresnel_number` (`fresnel_number`, the smaller section's
   a theta / lambda): below `MIN_FRESNEL_NUMBER` (10) the Debye sum is wrong ->
-  `NOT_FOCUSED_REASON` for PSF, MTF, colour MTF (`wavefront.diffraction_reason`), NaN Strehl
+  `NOT_FOCUSED_REASON` for PSF (`wavefront.psf_unavailable_reason`), MTF, colour MTF, NaN Strehl
   in the sweep with a note, EE geometric only (`limit` empty). PSF and Strehl still need
   `is_resolved`; EE's limit is the unaberrated pupil (an ellipse). A line focus's own profile
   (light sheet) is #439. Image simulation stays refused (one radius, rotated). Checks: RMS =
@@ -400,13 +403,25 @@ choose, as Zemax's plot, else -1 to 1) and
   EP); GUI `g.wavefront_panels` (`OpdFanPanel`, `WavefrontMapPanel`, #346); report
   `r.aberration_report`.
 
+- `c.zernike` (#504): `compute_zernike` -> `ZernikeResult` (selected fld, Noll 1-21, RMS-normalised =
+  Zemax "Zernike Standard"; even j cos, odd j sin, theta from pupil x to y). Same OPD and reference as
+  `c.wavefront_map` (tilt, defocus left in; plane wave for a collimated output). Coefficients are the
+  projections over `c.pupil_quadrature`'s points (exact there; unweighted by the beam profile);
+  `residual_rms_waves` is what 21 terms miss, and terms 2-21 plus residual add to `rms_waves` (about
+  the mean). Refused (`unavailable_reason`) unless the pupil is a whole disc: any ray of the 33-grid cut
+  (`some_rays_cut`: vignetting, apertures, obstructions, vanes), a cylinder, `has_no_jumps` false, a
+  light guide, quadrature rays lost. Own polynomials (`zernike_values`), checked against OL's
+  `ZernikeNoll` in `test_zernike`. OM `compute_zernike`; GUI `g.wavefront_panels.ZernikePanel`; report
+  `r.aberration_report.zernike_card` (`PLOT_KINDS` "zernike", "zernike_triangle"); `Bench.zernike`,
+  MCP `get_zernike`. In `NOT_FOR_LIGHT_GUIDE`, `NOT_FOR_CYLINDERS`, `NOT_FOR_AFOCAL_PHANTOM`.
+
 - Report only for now (#229, Rob's choice), no panel, no OM wrapper (`r.aberration_report`
   calls them on the OS; `PLOT_KINDS` gives them to scripts and agents):
   - `c.seidel`: `compute_seidel` -> `SeidelResult` (per lens surface S1-S5, CL, CT in mm,
     Zemax's signs (S1-S5 Welford's too; CL, CT minus Welford's); `sums`, `wavefront_coefficients_waves` W040 = S1/8 ..., `waves_by_surface`, `to_dict()` for agents (#323); `lens_notes` + `scale_note` (and `lens_brief_notes` + `brief_scale_note`, a few words for the GUI panel): one line when a paraxial lens with aberrations is read scaled (beam fills < 98 % of it or largest field != its full field: W040 x rho^4, W131 x rho^3 H, ...); its H = `aberrated_lens.paraxial_field_slope` / tan(full field), as the trace; `field_angle_at_element_deg` for `c.aberrated_lens_fit`; no note for a lens with every term 0). `Bench.seidel` / `get_seidel` (scripting.md). From OL's
     `optic.aberrations.third_order()` on `build_optic_for_beam` or `build_optic_for_object` with the largest
     fld as full field and every fld wavelength added; OL's sums are minus Welford's, so turned
-    round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = -rim OPD at paraxial
+    round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = rim OPD at paraxial
     focus). OL's marginal ray is positive at the stop, Welford's at the entrance pupil: through a
     stop that images the pupil inverted (behind an intermediate image) S2, S5 and CT
     (`ODD_IN_MARGINAL_RAY`) are turned round (`_marginal_ray_starts_below_axis`; Zemax's sums on
@@ -629,7 +644,7 @@ drawn with `plot_geometry.power_curves`. The Airy radius is the uniform-pupil on
 Gaussian light (`beam_profile.is_gaussian`) what shows it shows the *equivalent Airy radius*,
 `beam_profile.airy_scale(state)` (= `equivalent_airy_ratio(F)`, cached; 1 for uniform light)
 times it, under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
-"equivalent" or ""). `analysis.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
+"equivalent" or ""). `spots.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
 carry the scale (also `c.polychromatic`, `c.wavefront_results`, `c.encircled_energy`); PSF
 windows (`PupilWave.airy_radius_mm`), the RMS-over-Airy indicators (`r.report_header`,
 `r.comparison_metrics`) and the lesson pictures stay uniform. Labels: `figures.note_airy`,

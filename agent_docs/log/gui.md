@@ -32,7 +32,7 @@ W: match the toolbar drawings and keep numerical labels legible against the tiss
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
 short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as
-fits (`c.plot_geometry.stamp_font_px`), left out below 9 px. Rob asked for it, 2026-12-06. Folded:
+fits (`c.element_drawing.stamp_font_px`), left out below 9 px. Rob asked for it, 2026-12-06. Folded:
 only a box square to the page (a 90 degree turn is square).
 W: `StampLabel` is made only for a black box, so other lenses pay nothing (30 drags: 0.41 s before,
 0.40 s after). Tests: `test_black_box_stamp.py` (unit and GUI).

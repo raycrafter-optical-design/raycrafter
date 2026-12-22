@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.control.tools import TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import collection
 from raycrafter.core.collection import BESIDE_DETECTOR, compute_collection
 from raycrafter.core.model import OpticalModel

@@ -20,12 +20,7 @@ from matplotlib.figure import Figure
 
 from raycrafter import palette
 from raycrafter.core import analysis
-from raycrafter.core.analysis import (
-    DetectorLight,
-    FastTrace,
-    RayFanResult,
-    airy_ring,
-)
+from raycrafter.core.analysis import DetectorLight, FastTrace, RayFanResult
 from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
@@ -79,6 +74,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
+from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
@@ -805,13 +801,23 @@ PLOT_KINDS = (
     "encircled_energy",
     "incident_angles",
     "seidel",
+    "zernike",
+    "zernike_triangle",
     "star_field",
     "star_test",
 )
 
 
 # The plots of ``aberration_figures`` (#229).
-ABERRATION_PLOTS = ("wavefront_map", "opd_fan", "encircled_energy", "incident_angles", "seidel")
+ABERRATION_PLOTS = (
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",
+    "zernike",
+    "zernike_triangle",
+)
 # The plots worked out at the evaluation plane while it is separate (#245); the others are of
 # the whole design and its image plane.
 EVALUATION_PLANE_PLOTS = (
@@ -836,6 +842,8 @@ EVALUATION_PLANE_PLOTS = (
     "encircled_energy",
     "incident_angles",
     "seidel",  # the sums of the surfaces in front of the plane (#249)
+    "zernike",
+    "zernike_triangle",
 )
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 

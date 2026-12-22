@@ -1,6 +1,6 @@
 """The plots of the wavefront: the point spread function (#49), the image quality against
 field angle (the RMS spot radius, RMS wavefront error or Strehl ratio, #47, #345), the OPD fan
-and the wavefront map (#346).
+and the wavefront map (#346), and the wavefront's Zernike terms (#504).
 
 Each panel's ``refresh`` computes its analysis (``raycrafter.core.wavefront``) on the model
 and draws it. The main window calls it only for a panel that is showing, once changes have
@@ -34,6 +34,7 @@ from raycrafter.core.plot_geometry import circle_outline, field_name, psf_levels
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
+from raycrafter.core.zernike import ZernikeResult, zernike_terms, zernike_text
 from raycrafter.gui.light_sheet_plot import LightSheetPlot
 from raycrafter.gui.style import SquareView, add_legend, label_axes_inside, plot_choices, style_plot
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
@@ -468,8 +469,9 @@ def wavefront_map_title(result: WavefrontMapResult) -> str:
 
 
 class WavefrontMapPanel(pg.PlotWidget):
-    """The selected field's optical path difference across its pupil, face-on, blue below the
-    chief ray's path and red above, with the pupil's rim, as Zemax's "Wavefront Map" (#346).
+    """The selected field's optical path difference across its pupil, face-on, red where it is
+    positive and blue where negative (Zemax's sign, #505), with the pupil's rim, as Zemax's
+    "Wavefront Map" (#346).
     The map is drawn as traced (nothing removed); the title gives its peak-to-valley and its
     RMS about the mean (piston removed, tilt kept); hover for the RMS without tilt too."""
 
@@ -518,3 +520,114 @@ class WavefrontMapPanel(pg.PlotWidget):
         if result.collimated:
             notes.append("Against a plane wave")
         self.setToolTip("\n".join(notes))
+
+
+# Terms 1 to 4 (piston, tilt, defocus) depend on the reference and on where the evaluation
+# plane is, so their bars are muted; the rest are the aberrations proper.
+PLACEMENT_TERMS = 4
+BAR_WIDTH = 0.7  # of the spacing between bars
+
+
+class ZernikePanel(QWidget):
+    """The selected field's first 21 Zernike coefficients (waves, Noll's order, RMS-normalised,
+    as Zemax's "Zernike Standard Coefficients"), one bar for each (#504). The heading gives the
+    RMS about the mean; the line below, what the 21 terms leave out and the wavelength. Hover over a bar for its
+    name and value. The web report has the triangle of the shapes too
+    (``report.aberration_figures``)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.result: ZernikeResult | None = None
+        self.title = QLabel()
+        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title.setStyleSheet(f"color: {palette.TEXT}; font-size: 10pt;")
+        self.title.setMinimumWidth(1)  # a long reason is cut, never widens the panel
+        self.plot_widget = pg.PlotWidget()
+        style_plot(self.plot_widget, "Noll index j", "coefficient (waves)")
+        plot = self.plot_widget.getPlotItem()
+        plot.showGrid(x=False, y=True, alpha=0.15)
+        plot.addLine(y=0, pen=pg.mkPen(palette.TEXT_MUTED))
+        indices = [term.noll_index for term in zernike_terms()]
+        plot.getAxis("bottom").setTicks(
+            [[(j, str(j)) for j in indices if j % 2 or j <= PLACEMENT_TERMS], []]
+        )
+        plot.setXRange(0.4, indices[-1] + 0.6, padding=0)
+        self.bars: list[pg.BarGraphItem] = []
+        # The note's row is kept while it is empty, so the plot never moves.
+        self.note = QLabel(" ")
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.note.setStyleSheet(f"color: {palette.TEXT_MUTED}; font-size: 9pt;")
+        self.note.setMinimumWidth(1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.title)
+        layout.addWidget(self.plot_widget, stretch=1)
+        layout.addWidget(self.note)
+        self.plot_widget.scene().sigMouseMoved.connect(self._show_bar_under_pointer)
+
+    @property
+    def plots(self) -> list[pg.PlotWidget]:
+        """The plot, for the window's fading of stale plots."""
+        return [self.plot_widget]
+
+    def refresh(self, model: OpticalModel) -> None:
+        """Compute the selected field's Zernike terms and draw them."""
+        self.show_result(model.compute_zernike())
+
+    def show_result(self, result: ZernikeResult) -> None:
+        """Draw the bars; with none, the title says so and the tooltip why."""
+        self.result = result
+        self.plot_widget.setToolTip("")  # a bar's, which would hide the reason
+        plot = self.plot_widget.getPlotItem()
+        for bars in self.bars:
+            plot.removeItem(bars)
+        self.bars = []
+        if result.unavailable_reason:
+            self.setProperty("headingValue", "")
+            self.title.show()
+            self.title.setText("No Zernike terms (hover for why)")
+            self.note.setText(" ")
+            self.setToolTip(result.unavailable_reason)
+            return
+        values = result.coefficients_waves
+        indices = np.arange(1, values.size + 1)
+        for chosen, colour in (
+            (indices <= PLACEMENT_TERMS, palette.TEXT_MUTED),
+            (indices > PLACEMENT_TERMS, palette.ACCENT),
+        ):
+            bars = pg.BarGraphItem(
+                x=indices[chosen],
+                height=values[chosen],
+                width=BAR_WIDTH,
+                brush=pg.mkBrush(colour),
+                pen=pg.mkPen(None),
+            )
+            plot.addItem(bars)
+            self.bars.append(bars)
+        largest = float(np.abs(values).max(initial=0.0)) or 1e-3
+        plot.setYRange(-1.1 * largest, 1.1 * largest, padding=0)
+        self.title.setText(f"{field_name(result.field_index)}: {zernike_text(result)}")
+        self.setProperty("headingValue", f"RMS {result.rms_waves:.2g} λ")
+        self.title.hide()
+        notes = [f"residual {result.residual_rms_waves:.1g} λ", f"{result.wavelength_nm:g} nm"]
+        if result.collimated:
+            notes.append("against a plane wave")
+        self.note.setText(", ".join(notes))
+        self.setToolTip("")
+
+    def _show_bar_under_pointer(self, scene_point) -> None:
+        """Name the bar under the pointer in the plot's tooltip: "Z11 Spherical: -0.012 λ"."""
+        result = self.result
+        if result is None or result.unavailable_reason:
+            self.plot_widget.setToolTip("")
+            return
+        view = self.plot_widget.getPlotItem().getViewBox()
+        x = view.mapSceneToView(scene_point).x()
+        index = int(round(x))
+        if not 1 <= index <= result.coefficients_waves.size or abs(x - index) > BAR_WIDTH / 2:
+            self.plot_widget.setToolTip("")
+            return
+        term = zernike_terms()[index - 1]
+        value = result.coefficients_waves[index - 1]
+        self.plot_widget.setToolTip(f"Z{term.noll_index} {term.name}: {value:.3g} λ")

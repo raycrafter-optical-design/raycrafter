@@ -14,9 +14,9 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPaintEvent, QPen
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from raycrafter import palette
+from raycrafter.core.element_drawing import medium_colour
 from raycrafter.core.materials import AIR
 from raycrafter.core.phantom_layout import PhantomLayout
-from raycrafter.core.plot_geometry import medium_colour
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.gui.style import serif_family
 

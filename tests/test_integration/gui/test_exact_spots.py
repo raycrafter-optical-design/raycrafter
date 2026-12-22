@@ -6,7 +6,7 @@ import time
 
 from PyQt6.QtWidgets import QApplication
 
-from raycrafter.core.analysis import LIT_PUPIL, PATTERN
+from raycrafter.core.spots import LIT_PUPIL, PATTERN
 from raycrafter.gui import exact_spots
 from raycrafter.gui.main_window import MainWindow
 from tests.test_unit.test_light_cut_policy import lightly_cut_bench

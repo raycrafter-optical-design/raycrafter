@@ -71,6 +71,8 @@ EXAMPLES = {
     "encircled_energy": "Energy enclosed as the radius increases.",
     "wavefront_map": "Wavefront error across the pupil.",
     "opd_fan": "Optical path difference along two pupil axes.",
+    "zernike": "The wavefront's first 21 Zernike terms.",
+    "zernike_triangle": "The 21 Zernike shapes, with their terms.",
     "wavefront_vs_field": "Strehl ratio and wavefront error across the field.",
     "colour_spot": "How spot patterns differ by wavelength.",
     "focal_shift": "How focus moves with wavelength.",

@@ -34,7 +34,7 @@ from raycrafter.core.tolerance_analyses import (
 )
 from raycrafter.report import chart_specs, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
-from raycrafter.report.html_report import card_html
+from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_figures import tolerance_text
 
 # The words of an error that stands for x and y alike on a round design.

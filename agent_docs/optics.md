@@ -1,7 +1,7 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
@@ -197,11 +197,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; an obstruction (#374) is a flat surface whose aperture is
   `ObstructionAperture` (clips what `c.obstructions.blocked` says; none if it blocks nothing);
-  `obstructions_seen_through(optic)` lets reference rays pass it; the OL stop is the first lens surface, or the element the flds fill
+  the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
   `c.zmx_export`, and `c.seidel`).
+- `c.optic_apertures`: the OL apertures `c.optic_builder` gives the surfaces: inclusive rims
+  (`RIM_TOLERANCE_MM`), `lens_aperture`, `iris_opening`, `face_outline` (fold mirror),
+  `ObstructionAperture`; `obstructions_seen_through(optic)` lets reference rays pass obstructions.
 - `c.ray_launch`: the entry points (`launch_fields`, `launch_rays`, `unaimable_fields`); rays are
   joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
 - `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
@@ -382,7 +385,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - A black box turned round (#299; `PlacedLens.flipped`): `optic_builder._add_black_box` puts
   `BlackBoxInteraction(reverse=True)` on the first surface, which is then the surrogate's *output*
   plane (light arrives there; the body, `black_box_surfaces`, is the same two flats, drawn
-  mirrored: `plot_geometry.lens_outline` puts the input stop 1 mm in front of the far end).
+  mirrored: `element_drawing.lens_outline` puts the input stop 1 mm in front of the far end).
   `_reversed` solves, per wavelength, for the input-plane ray whose forward image is the reverse of
   the arriving one (`c.black_box_inverse.solve_input_ray`, #302: from an approximate inverse fitted
   per wavelength to the rays let through, its own correction, Newton with the exact Jacobian as a
@@ -398,9 +401,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   given up), far below the clipping fit's own error.
   Round trip forward -> reversed: 2e-11 mm, 5e-12 in direction, equal optical path.
 - Which way round a box is (#299): drawn as a body that narrows towards its output (focus, sample)
-  end (`c.plot_geometry._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
+  end (`c.element_drawing._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
   `l.whitebox.facing_text` / `side_names` (objective: back aperture / sample; scan lens: scan mirror /
-  focus; else input / output) through `c.plot_geometry.black_box_facing` ("sample side faces the
+  focus; else input / output) through `c.element_drawing.black_box_facing` ("sample side faces the
   light") and `black_box_side_text` ("reversed: ..." when turned round, else the facing). Used by the hover tag, status line
   after a flip, flip menu tooltip, bench viewer, report names and table, `ElementInfo.reversed` /
   `.facing`, MCP `get_design` elements (`reversed`, `facing`).
@@ -516,9 +519,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
   stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
   of the first lens, where they are centred.
-- Rims are inclusive, to `RIM_TOLERANCE_MM` (1e-9 mm, `c.optic_builder`; #390): every rim built
+- Rims are inclusive, to `RIM_TOLERANCE_MM` (1e-9 mm, `c.optic_apertures`; #390): every rim built
   there (iris, lens, mirror outlines) is that much wider, and an obstruction that much smaller,
-  so a beam as wide as an opening loses no rays to rounding. New rims use `_radial_aperture`.
+  so a beam as wide as an opening loses no rays to rounding. New rims use `radial_aperture`.
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION` (1e-7 of its radius); it must stay
   further inside than the coarsest aiming tolerance (`c.stop_aiming.AIM_TOLERANCE`,
   `WARM_AIM_TOLERANCE`: 1e-8, 3e-8), or edge rays are blocked. Zemax's rim rays are at exactly 1,

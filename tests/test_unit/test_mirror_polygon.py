@@ -14,9 +14,9 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, fold_mirrors, mirror_outline, scanners
+from raycrafter.core.element_drawing import mirror_size_text
 from raycrafter.core.field_launch import local_z
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.plot_geometry import mirror_size_text
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.state import (

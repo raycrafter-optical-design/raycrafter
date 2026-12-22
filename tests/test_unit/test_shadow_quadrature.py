@@ -30,21 +30,14 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import (
-    analysis,
     grid_trace,
     obstructions,
     pupil_grid_map,
     pupil_light,
     shadow_quadrature,
 )
-from raycrafter.core.analysis import (
-    FITTED_PATTERN,
-    LIT_PUPIL,
-    PATTERN,
-    PLAIN_GRID,
-    rms_through_focus,
-    trace_fast,
-)
+from raycrafter.core import spots as spot_module
+from raycrafter.core.analysis import trace_fast
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.field_launch import (
@@ -56,6 +49,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
+from raycrafter.core.spots import FITTED_PATTERN, LIT_PUPIL, PATTERN, PLAIN_GRID, rms_through_focus
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog import vendors
 from tests.vane_references import vaned_bench
@@ -374,7 +368,7 @@ def test_a_plain_grid_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypatc
     gridded = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
     assert gridded[1].measured_by == PLAIN_GRID
     assert gridded[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)
-    monkeypatch.setattr(analysis, "_plain_grid_spot", lambda *arguments: None)
+    monkeypatch.setattr(spot_module, "_plain_grid_spot", lambda *arguments: None)
     fitted = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
     assert fitted[1].measured_by == FITTED_PATTERN
     assert fitted[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)

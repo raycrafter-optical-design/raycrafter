@@ -5,7 +5,7 @@ vendor's CAD (``lenscatalog.scanners``). ``PlacedMirror.outline_mm`` holds its v
 ``MirrorShape.POLYGON``.
 
 The axes. The vertices are ``(u, v)`` pairs in mm in the face's own axes, the ones
-``fold_mirrors.face_axes`` returns and ``optic_builder._face_outline`` clips in: ``u`` runs
+``fold_mirrors.face_axes`` returns and ``optic_apertures.face_outline`` clips in: ``u`` runs
 across the tilt (along the line a scanning mirror turns about, so along its shaft), ``v``
 along the tilt, positive towards the side the light turns to; the origin is where the path's
 axis meets the face at rest. A ``RECTANGLE`` of width w and length l is therefore the polygon
@@ -110,7 +110,7 @@ class ConvexOutline:
 
     The edges are worked out once. A point is inside if its distance from every edge's line,
     measured towards the inside, is at least ``-tolerance_mm``: a point on an edge, or a
-    rounding error outside it, is inside (``optic_builder.RIM_TOLERANCE_MM``).
+    rounding error outside it, is inside (``optic_apertures.RIM_TOLERANCE_MM``).
 
     Parameters
     ----------

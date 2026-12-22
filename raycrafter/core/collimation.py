@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.analysis import fit_is_better, pattern_is_cut, transmitted
+from raycrafter.core.analysis import transmitted
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.pupil_fit import trace_fitted
@@ -39,6 +39,7 @@ from raycrafter.core.ray_launch import (
     trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import fit_is_better, pattern_is_cut
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
 
 COLLIMATED_DIVERGENCE_URAD = 1000.0  # 1 mrad RMS

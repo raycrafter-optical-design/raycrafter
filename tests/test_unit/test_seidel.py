@@ -7,7 +7,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import READ_ONLY_TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
@@ -57,7 +58,8 @@ def test_axial_colour_is_the_thin_lens_value():
 
 def test_spherical_term_is_the_traced_wavefront_at_paraxial_focus():
     # W040 = S1 / 8 is the wavefront error at the rim of the pupil, measured from the paraxial
-    # focus. Our OPD (as Zemax's) is the reference sphere less the wavefront: minus W.
+    # focus. Our OPD has Zemax's sign, which is W's (#505: Zemax's own Seidel W040 and Zernike
+    # Z11 have the same sign, +113 and +9.4 waves for 100mm_TL_biconvex in the evaluation).
     model = singlet(beam_diameter_mm=6.0)
     from raycrafter.core.optic_builder import build_optic_for_beam
 
@@ -70,7 +72,7 @@ def test_spherical_term_is_the_traced_wavefront_at_paraxial_focus():
     w040 = compute_seidel(model.state).wavefront_coefficients_waves["W040"]
     rim_opd = compute_opd_fan(model.state).tangential_waves[0, 0]
     assert w040 > 0.0  # undercorrected, as a simple positive lens is
-    assert rim_opd == pytest.approx(-w040, rel=0.01)
+    assert rim_opd == pytest.approx(w040, rel=0.01)
 
 
 # ------------------------------------------------------- the evaluation plane (#249)

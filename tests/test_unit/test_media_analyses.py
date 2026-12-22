@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, key_planes
-from raycrafter.core.analysis import airy_radius, compute_f_number, system_summary
+from raycrafter.core.analysis import compute_f_number, system_summary
 from raycrafter.core.availability import mtf_reason
 from raycrafter.core.dispersion import compute_dispersion, group_velocity_dispersion
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -13,6 +13,7 @@ from raycrafter.core.materials import WATER
 from raycrafter.core.media import medium_index
 from raycrafter.core.mtf import compute_mtf
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.spots import airy_radius
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront_results import compute_psf

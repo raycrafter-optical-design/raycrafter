@@ -27,12 +27,7 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core import focusing
-from raycrafter.core.analysis import (
-    SpotResult,
-    refit_sparse_spots,
-    spot_from_rays,
-    transmitted,
-)
+from raycrafter.core.analysis import transmitted
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_launch import (
     pupil_points,
@@ -47,6 +42,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import SpotResult, refit_sparse_spots, spot_from_rays
 from raycrafter.core.state import AnyField, OpticalState
 
 FAN_RAYS = 15  # across the beam, for each wavelength; odd, so one is the central ray

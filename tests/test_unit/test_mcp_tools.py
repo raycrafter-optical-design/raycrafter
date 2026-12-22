@@ -356,7 +356,7 @@ def phantom_tools() -> DesignTools:
 
 
 def test_the_phantom_tools_are_listed_where_they_belong():
-    from raycrafter.control.tools import (
+    from raycrafter.control.tool_names import (
         BACKGROUND_TOOL_NAMES,
         EDITING_TOOL_NAMES,
         READ_ONLY_TOOL_NAMES,

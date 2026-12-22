@@ -31,6 +31,7 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_rays import compute_focal_rays, focus_groups
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import detector_outline
+from raycrafter.core.spots import airy_radius
 from raycrafter.core.state import ObjectPoint, OpticalState
 from raycrafter.report import figures, ray_diagram_figures
 from raycrafter.report.comparison import share_axis_limits
@@ -326,7 +327,7 @@ def _spot_panel(axes, state: OpticalState, fast_trace: analysis.FastTrace, group
         y_um = (spot.drawn_position_y - centre_y) * 1000.0
         axes.scatter(x_um, y_um, s=5, color=colours[number], linewidths=0)
         reach_um = max(reach_um, float(np.max(np.abs([x_um, y_um]), initial=0.0)))
-    airy = analysis.airy_radius(centre)
+    airy = airy_radius(centre)
     if airy is not None:
         angles = np.linspace(0.0, 2.0 * np.pi, 120)
         radius_um = airy * 1000.0

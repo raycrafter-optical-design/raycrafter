@@ -13,7 +13,7 @@ from PyQt6.QtCore import QPointF
 
 from raycrafter import palette
 from raycrafter.core.back_aperture import back_aperture_index
-from raycrafter.core.plot_geometry import back_aperture_tag_text
+from raycrafter.core.element_drawing import back_aperture_tag_text
 from raycrafter.core.stop import stop_index
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 

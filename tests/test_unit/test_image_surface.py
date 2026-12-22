@@ -13,6 +13,7 @@ from raycrafter.core.image_surface import ImageShape, image_sag_mm, image_shape,
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.scene import build_scene
+from raycrafter.core.spots import rms_through_focus
 from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 from tests.act508 import act508_bench, act508_model
 
@@ -212,7 +213,7 @@ def test_through_focus_moves_a_toroid_with_its_shape(radii):
     set_image_radius(model.state, *radii)
     spot = analysis.trace_spot(model.state)
 
-    moved = float(analysis.rms_through_focus(spot, [0.5])[0])
+    moved = float(rms_through_focus(spot, [0.5])[0])
     model.state.image_z += 0.5
 
     assert moved == pytest.approx(analysis.trace_spot(model.state).rms_radius, rel=1e-3)

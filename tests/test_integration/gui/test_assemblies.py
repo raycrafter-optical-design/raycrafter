@@ -50,7 +50,7 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     ]
 
     monkeypatch.setattr(
-        "raycrafter.gui.main_window.QInputDialog.getText", lambda *_args, **_kw: ("Pair", True)
+        "raycrafter.gui.element_commands.QInputDialog.getText", lambda *_args, **_kw: ("Pair", True)
     )
     window.save_as_user_part(0)
     assert [part.name for part in window.model.user_parts()] == ["Pair"]

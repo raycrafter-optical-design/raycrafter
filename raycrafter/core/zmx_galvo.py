@@ -273,7 +273,7 @@ def galvo_fields(
             "scanning mirror only with one field on the axis, the beam it turns."
         )
     distance_mm = mirror_z - source_z
-    # One field for each different beam, from the lowest tilt; ``tilt_index`` maps a tilt to it.
+    # One field for each different beam, from the lowest tilt.
     tilt_order = sorted(range(len(scan.tilts_deg)), key=lambda index: scan.tilts_deg[index])
     directions = [(beams.angles_deg[index], beams.angles_x_deg[index]) for index in tilt_order]
     different = list(dict.fromkeys(directions))

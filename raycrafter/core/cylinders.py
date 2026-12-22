@@ -17,7 +17,7 @@ paraxial numbers of its own; it is refused.
 traced ray by ray (spots, ray fans, footprints, autofocus, ...) is right, and so are the
 wavefront, PSF, MTF and encircled energy, with their pupil laid out on the reference sphere
 (``cylinder_wavefront``, #400). Checked in the audit of #365: a cut spot is measured by a plain
-grid over its light (``analysis.refit_sparse_spots``); a rectangle is the clear opening of the
+grid over its light (``spots.refit_sparse_spots``); a rectangle is the clear opening of the
 footprint diagram and the back aperture (``back_aperture.clear_rectangle_half_sides_mm``); the
 collimated output is given for each section (``collimation``); a line focus counts as a focus
 (``key_planes.foci``). Field curvature is that of the two sections (a section with no power
@@ -48,12 +48,14 @@ TURN_TOLERANCE_DEG = 1e-9
 # The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume symmetry about the axis
 # or one paraxial section, so are refused for a design with a cylindrical lens (#401, #452: the
 # image simulation traces one radius of the picture and turns it; Seidel sums have no meaning
-# without that symmetry); the star test, a telescope's, is left out too (its spots follow the
-# rays' own directions), and the eyepiece view, whose pupil is found with the teaching
-# overlays' entrance pupil.
+# without that symmetry; Zernike terms, #504, are fitted about a round reference); the star
+# test, a telescope's, is left out too (its spots follow the rays' own directions), and the
+# eyepiece view, whose pupil is found with the teaching overlays' entrance pupil.
 NOT_FOR_CYLINDERS = (
     "image_simulation",
     "seidel",
+    "zernike",
+    "zernike_triangle",
     "teaching",
     "star_test",
     "eyepiece_view",

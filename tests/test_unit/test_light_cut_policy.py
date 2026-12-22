@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from raycrafter.core.analysis import LIT_PUPIL, PATTERN, has_kept_patterns, trace_fast
+from raycrafter.core.analysis import trace_fast
 from raycrafter.core.light_cut_policy import (
     QUICK_THROUGH_SHARE,
     exact_light_cuts,
@@ -15,6 +15,7 @@ from raycrafter.core.light_cut_policy import (
 )
 from raycrafter.core.placement import make_lens
 from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import LIT_PUPIL, PATTERN, has_kept_patterns
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog import vendors
 

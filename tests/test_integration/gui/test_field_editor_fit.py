@@ -9,7 +9,7 @@ import pytest
 from PyQt6.QtCore import QPoint, QRect
 from PyQt6.QtWidgets import QAbstractSpinBox, QCheckBox, QComboBox
 
-from raycrafter.gui.field_editor import GUIDE_LIGHT
+from raycrafter.gui.field_controls import GUIDE_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 

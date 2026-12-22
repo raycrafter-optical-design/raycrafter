@@ -29,6 +29,7 @@ CARDS_OF_SECTION = {
     "wavefront": (
         "opd_fan",
         "wavefront_map",
+        "zernike",
         "wavefront_vs_field",
         "seidel",
         "incident_angles",
@@ -80,7 +81,7 @@ def card_ids(page_html: str) -> set[str]:
 
 
 def card_key(card: str) -> str:
-    """The key a card was made with (``html_report.card_html`` writes it as ``data-card``)."""
+    """The key a card was made with (``report_cards.card_html`` writes it as ``data-card``)."""
     match = _CARD_KEY.match(card)
     return "" if match is None else match.group(1)
 

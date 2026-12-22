@@ -13,11 +13,11 @@ import numpy as np
 
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import field_sweep, vignetting
-from raycrafter.core.analysis import SpotResult
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import unaimable_sweep_text, vignetting_notes
+from raycrafter.core.spots import SpotResult
 
 
 def _rounded(values, digits: int = 5) -> list[float | None]:

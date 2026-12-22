@@ -46,6 +46,7 @@ from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.scattered_collection import phantom_unavailable_reason
+from raycrafter.core.spots import SpotResult
 from raycrafter.core.star_field import star_field_reason
 from raycrafter.core.star_test import star_test_reason
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
@@ -69,6 +70,8 @@ NOT_FOR_AFOCAL_PHANTOM = (
     "psf",
     "wavefront_vs_field",
     "wavefront_map",
+    "zernike",
+    "zernike_triangle",
     "opd_fan",
     "encircled_energy",
     "incident_angles",
@@ -81,7 +84,7 @@ NOT_FOR_AFOCAL_PHANTOM = (
 )
 
 
-def focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
+def focus_reason(state: OpticalState, spot: SpotResult) -> str:
     """Why a spot's light has no focus to analyse ("" if it comes to a real one, the test
     autofocus uses: ``focusing.real_focus_z``)."""
     if not state.focusing_elements:
@@ -224,7 +227,7 @@ def first_order(
     return summary, analysis.compute_f_number(state)
 
 
-def through_focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
+def through_focus_reason(state: OpticalState, spot: SpotResult) -> str:
     """Why there is no through-focus curve for the selected field, whose spot is given."""
     return focus_reason(state, spot)
 
@@ -288,7 +291,7 @@ def afocal_phantom_reason(state: OpticalState, kind: str, collimated: bool | Non
 
 
 def unavailable_reasons(
-    state: OpticalState, selected_spot: analysis.SpotResult | None = None
+    state: OpticalState, selected_spot: SpotResult | None = None
 ) -> dict[str, str]:
     """For each analysis that is not available for every design, why it is not now ("" if it
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast

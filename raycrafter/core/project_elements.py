@@ -550,7 +550,11 @@ def _objective_from_dict(data: dict, where: str) -> PlacedLens:
             raise ProjectFileError(f"The field limit of {where} is not one this RayCrafter has.")
         check_keys(limit, FIELD_LIMIT_KEYS[limit["type"]], f"the field limit of {where}")
         limit = {
-            key: _number_list(value, f"{where} {key}") if isinstance(value, list) else value
+            key: (
+                [read_number(item, f"{where} {key}") for item in value]
+                if isinstance(value, list)
+                else value
+            )
             for key, value in limit.items()
         }
     try:
@@ -558,10 +562,6 @@ def _objective_from_dict(data: dict, where: str) -> PlacedLens:
         return make_objective(objective, read_number(data["front_z_mm"], f"{where} front_z_mm"))
     except (ValueError, TypeError) as error:
         raise ProjectFileError(f"{where}: {error}.") from error
-
-
-def _number_list(value: list, where: str) -> list[float]:
-    return [read_number(item, where) for item in value]
 
 
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:

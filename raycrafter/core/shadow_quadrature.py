@@ -49,7 +49,7 @@ The traced spot's drawn rays check this: as many must get through as the interpo
 give or take those near an edge. Where they do not (something stops light that is not a rim
 or an obstruction, such as total internal reflection), or the grid cannot be traced over the
 light, there are no such rays, and the spot is measured by the pattern fitted to the light, as
-before #412 (``analysis.refit_sparse_spots``; ``SpotResult.measured_by`` says which).
+before #412 (``spots.refit_sparse_spots``; ``SpotResult.measured_by`` says which).
 
 It has no Qt code.
 """
@@ -72,7 +72,7 @@ from raycrafter.core.ray_launch import join_rays, launch_fields_reporting
 from raycrafter.core.state import AnyField, OpticalState
 
 if TYPE_CHECKING:  # ``analysis`` imports this module
-    from raycrafter.core.analysis import SpotResult
+    from raycrafter.core.spots import SpotResult
 
 
 # The spokes start at the middle of the light, not of the pupil, if those are this far apart

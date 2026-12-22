@@ -20,19 +20,12 @@ from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.cage_cube_drawing import section_cut
-from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fold_mirrors import hole_radius_mm
-from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
-from raycrafter.core.overlays import Annotations
-from raycrafter.core.plot_geometry import (
-    NO_SIZE_PLANE_HALF_HEIGHT_MM,
+from raycrafter.core.element_drawing import (
     STAMP_ALPHA,
     aperture_blade_mm,
     aperture_radius_mm,
-    axis_ranges,
     back_aperture_tag_text,
     element_stamp,
-    length_line_heights_mm,
     lens_outline,
     medium_regions,
     mirror_outline_mm,
@@ -40,10 +33,19 @@ from raycrafter.core.plot_geometry import (
     mirror_tag_text,
     objective_shape,
     obstruction_lines_mm,
-    overlay_plane_labels,
     principal_plane_half_height_mm,
-    ray_polylines,
     stamp_font_px,
+)
+from raycrafter.core.field_colours import field_colours
+from raycrafter.core.fold_mirrors import hole_radius_mm
+from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
+from raycrafter.core.overlays import Annotations
+from raycrafter.core.plot_geometry import (
+    NO_SIZE_PLANE_HALF_HEIGHT_MM,
+    axis_ranges,
+    length_line_heights_mm,
+    overlay_plane_labels,
+    ray_polylines,
 )
 from raycrafter.core.scattered_paths import ScatteredPaths
 from raycrafter.core.state import (
@@ -118,7 +120,7 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
 
 def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
     """A black box's name across its middle, faint, as big as fits the box as drawn (the
-    window's side view does the same, with ``plot_geometry.stamp_font_px``)."""
+    window's side view does the same, with ``element_drawing.stamp_font_px``)."""
     stamp = element_stamp(lens)
     if stamp is None:
         return
@@ -509,7 +511,7 @@ def draw_ray_diagram(
         alpha = palette.MEDIUM_ALPHA / 255
         axes.fill(region.z, region.y, color=region.colour, alpha=alpha, linewidth=0, zorder=1.5)
 
-    # Lenses: filled glass, with every surface outlined (``plot_geometry.lens_outline``).
+    # Lenses: filled glass, with every surface outlined (``element_drawing.lens_outline``).
     for element_index, element in enumerate(state.elements):
         with linking.tagged(axes, f"element-{element_index}"):
             if isinstance(element, PlacedObstruction):

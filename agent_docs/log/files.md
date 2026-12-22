@@ -136,7 +136,7 @@ Checked in Zemax: evaluation's `apodization_*` designs.
 W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.
 
 ### 261203 ZMX media and windows (#189, #181)
-D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `source_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
+D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `object_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
 W: replaces the #178 flat back face where a medium can hold the glass, so autofocus, PSF, Strehl, wavefront and MTF work on the chamber (Zemax: wavefront 0.1462 against ours 0.1461). A model glass followed by glass is a medium or a cemented layer and the file alone cannot say which; our own files say so, Zemax's are read by the safe rule. Catalogue glass cannot be a medium and keeps the flat face. Rob's choice (marker plus safe rule).
 
 ### 261203 A galvo in collimated light is imported as fields (#168)
@@ -254,7 +254,7 @@ N: changes the .zmx of the evaluation's immersion_achromat_into_water, immersion
 immersion_ideal_lens_into_water, immersion_object_under_coverslip: they need a new Zemax run.
 
 ### 261204 A fixed DIAM on a lens face is a floating aperture (#223)
-D: `SurfaceExtras.fixed_semi_diameter` (DIAM's second word is 1); `zmx_import.floating_aperture` gives a lens face (not the stop,
+D: `SurfaceExtras.fixed_semi_diameter` (DIAM's second word is 1); `zmx_import_surfaces.floating_aperture` gives a lens face (not the stop,
 not mirrors, paraxial or air-only surfaces) with no CLAP/FLAP/SQAP an aperture of radius DIAM. So no "no aperture, Zemax blocks no rays" note there.
 W: US005899585 has no FLAP line and 20 faces with DIAM x 1 0 0 1; Zemax's prescription lists "Floating Aperture, Maximum Radius = DIAM" on exactly those.
 Not a rule for every DIAM x 1: SMOD4.5's surfaces 1 (stop), 2 (mirror), 20 (air) and 21 (paraxial) have it and Zemax lists none. Why Zemax adds one here
@@ -346,16 +346,12 @@ W: Zemax's paraxial trace ignores the decentre, so its pupil (aiming off) is the
 pivot, which the stop at the source plane loses (MPD129 1 deg: 145.960 um, Zemax 144.804). Other
 pivots get a virtual stop (#433, below).
 N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.
-N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`_clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
+N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
 
-### 261219 Files over the size limit before the merge into main (pre-merge review)
-D: five files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.
-N: `g.main_window` 1869 (last logged 1761): one `QMainWindow` that wires every tool, menu and analysis tab (instruments, scanners, eyepieces, mirrors added since); its sections (controls, undo, files, redraw) could become mixins.
-N: `c.model` 1550 (last logged 1509): thin one-line wrappers for each new editing operation (mirrors, scanners, instruments); by the rules their work is in topic modules.
-N: `c.analysis` 1382 (last logged 1263): the spot results and their refits (`refit_sparse_spots`, #412) and every image-plane analysis share the result dataclasses and helpers; the spot code is the part to split out.
-N: `c.zmx_unfold` 1194 (last logged 1156): the unfolder's folds, galvo, scanner, plate and spider steps keep its state, so they stay methods; splitting the unfolder is the way back under the limit (see the #376 and #151 notes above).
-N: `c.state` 1752 (last logged 1730): the dataclass of every element type, field and instrument with their dict readers (`element_from_dict`, `state_from_dict`), which must live beside them.
-N: the audit of cylindrical lenses (#365, 261220) grew `c.analysis` 1387 -> 1412 (`_rim_sag` for a rectangle's rim in the side view; the plain-grid measure of a cut spot with a shaped lens in `refit_sparse_spots`) and `c.plot_geometry` 1490 -> 1530 (`opening_outline`; each section's collimated beam in `collimation_text`). `c.optic_builder` went back under the limit (983 -> 961): the cylinder workarounds moved to `c.cylinder_optiland`.
+### 261222 Large files split along their sections (code tidy)
+D: (Rob asked, 261222) the files over ~1000 lines were split into cohesive modules, moves only: `c.state` -> `c.state_elements`, `c.state_fields` (re-exported by `c.state`); `c.model` -> mixins `c.model_analyses`, `c.model_files`; `c.analysis` -> `c.spots`; `c.plot_geometry` -> `c.element_drawing`; `c.optic_builder` -> `c.optic_apertures`; `c.zmx_import` -> `c.zmx_import_media`, `c.zmx_import_surfaces`; `ct.tools` -> `ct.tool_names` and mixins `ct.field_tools`, `ct.file_tools`, `ct.user_part_tools`; `g.main_window` -> mixins `g.window_layout`, `g.element_commands`, `g.analysis_tab_control`; `g.field_editor` -> `g.field_controls`, mixin `g.field_editor_display`; `g.side_view` -> mixins `g.side_view_hover`, `g.side_view_placement`; `r.html_report` -> `r.report_cards`.
+W: CLAUDE.md's soft limit. A GUI mixin's base is `Any` to the type checker (the host's attributes are taken on trust).
+N: still over, left for now: `c.zmx_unfold` 1201 (the unfolder's steps keep its state; see the #376 and #151 notes above), `c.wavefront` 1310 (log/analyses.md), `c.scattered_collection` 1305, `raycrafter.api` 1182 (`ElementInfo`, `FieldInfo`, `Bench`), `c.model` 1008 (the editing wrappers).
 
 ### 261221 Save ZMX keeps any single pivot with a virtual stop (#433)
 D: (Rob's proposal in #433, agreed 261221) collimated beams sharing one `pivot_z_mm` off the source

@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
 from raycrafter.core import scanner_parts
+from raycrafter.core.element_drawing import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.scanners import ScannerEntry
 

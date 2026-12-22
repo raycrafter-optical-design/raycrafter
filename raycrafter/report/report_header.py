@@ -18,10 +18,10 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core.analysis import SpotResult, airy_ring_of
 from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.plot_geometry import f_number_text, focal_length_text, magnification_text
+from raycrafter.core.spots import SpotResult, airy_ring_of
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
 # Thresholds, each "within" (the first) and "near" (the second); beyond the second is "beyond".
@@ -117,7 +117,7 @@ def airy_scale(
 ) -> tuple[float | None, str]:
     """What a spot's RMS radius is judged against (mm; None for a parallel beam) and its name:
     the Airy radius, or with a cylindrical lens (``cylinders``) the mean radius of its elliptical
-    Airy ring (``analysis.AiryRing.mean_radius_mm``, #477). With Gaussian light
+    Airy ring (``spots.AiryRing.mean_radius_mm``, #477). With Gaussian light
     ``diffraction_scale`` (``beam_profile.airy_scale``, not 1) makes it the equivalent one
     (#139), and the name says so."""
     ring = airy_ring_of(spot, cylinders, diffraction_scale)

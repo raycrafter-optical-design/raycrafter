@@ -68,7 +68,7 @@ class ScanningMirrorModel(BaseInteractionModel):
     pivot_depth_mm : float
         How far behind the face the mirror turns.
     outline
-        Optiland's aperture of the face, in its own axes (``optic_builder._face_outline``).
+        Optiland's aperture of the face, in its own axes (``optic_apertures.face_outline``).
     """
 
     interaction_type = "raycrafter_scanning_mirror"

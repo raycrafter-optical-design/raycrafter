@@ -148,7 +148,7 @@ def emitter_text(emitter) -> str:
 
 
 def phantom_card(result: ScatteredCollection) -> dict:
-    """The card, as keyword arguments of ``html_report.card_html``."""
+    """The card, as keyword arguments of ``report_cards.card_html``."""
     phantom, depth = result.phantom, result.depths[0]
     rows = [
         ("Scattering length", f"{phantom.scattering_length_um:g} µm"),

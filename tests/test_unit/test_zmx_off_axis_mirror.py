@@ -18,7 +18,7 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import fold_mirrors, off_axis_parabola, pupil_fit, zmx_off_axis_mirror
-from raycrafter.core.analysis import PATTERN, SPOT_RINGS, spot_pupil, trace_fast
+from raycrafter.core.analysis import SPOT_RINGS, spot_pupil, trace_fast
 from raycrafter.core.field_launch import (
     pupil_points,
     transmitted,
@@ -30,6 +30,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
+from raycrafter.core.spots import PATTERN
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx

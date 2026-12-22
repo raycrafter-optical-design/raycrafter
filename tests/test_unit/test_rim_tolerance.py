@@ -7,7 +7,7 @@ import pytest
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import obstructions
 from raycrafter.core.obstructions import make_obstruction
-from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM, ObstructionAperture
 from tests.test_unit.test_curved_mirror import APERTURE_MM, mirror_bench
 
 # Zemax, and RayCrafter's own fine quadrature, for the sphere's on-axis RMS spot (mm).
@@ -46,9 +46,9 @@ def test_beam_equal_to_an_iris_keeps_every_ray():
 
 
 def test_a_ray_outside_a_rim_is_still_stopped():
-    from raycrafter.core.optic_builder import _radial_aperture
+    from raycrafter.core.optic_apertures import radial_aperture
 
-    aperture = _radial_aperture(10.0)
+    aperture = radial_aperture(10.0)
     inside, outside = np.array([10.0, 10.0 + 1e-6]), np.zeros(2)
     assert list(aperture.contains(inside, outside)) == [True, False]
 

@@ -12,7 +12,7 @@ The benches are made through the model's editing calls and the key planes' snapp
   mirrors cannot both be imaged there, so each walks the beam by (the distance from its pivot
   to the plane the scan lens has its focal point on) x tan(angle) x the magnification: the
   d tan(a) M with the focal point on the second mirror
-  (``test_close_coupled_scanners_walk_the_beam_d_tan_a_where_the_relay_gives_none``), half of
+  (``test_with_the_focal_point_on_the_second_mirror_the_walk_is_d_tan_a_m``), half of
   that for each mirror with it on the midpoint. 2 in. lenses, because the scan's corner (f tan
   5 degrees = 8.7 mm on both axes) and the beam cut the rim of a 1 in. one.
 - **A 4f relay between two single galvos** (a QS7X-AG, an AC254-075-A, an AC508-150-A and a

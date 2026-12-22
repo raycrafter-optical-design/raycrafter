@@ -69,6 +69,7 @@ from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import first_path_element
+from raycrafter.core.spots import SpotResult, rms_through_focus
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
@@ -343,7 +344,7 @@ def _is_behind_and_near(last_lens_z: float, focus_z: float, beam_width_mm: float
     return focus_is_near_enough(focus_z - last_lens_z, beam_width_mm)
 
 
-def beam_width_at_last_lens_mm(state: OpticalState, spot: analysis.SpotResult) -> float:
+def beam_width_at_last_lens_mm(state: OpticalState, spot: SpotResult) -> float:
     """The full width (mm) of a spot's measured rays where they leave the last lens: twice the
     largest distance of a ray from the light's centroid there. The rays are straight behind the
     last lens, so it follows from the spot's rays with nothing traced. NaN with none."""
@@ -362,7 +363,7 @@ def beam_width_at_last_lens_mm(state: OpticalState, spot: analysis.SpotResult) -
     return float(2.0 * np.hypot(xs - xs @ share, ys - ys @ share).max())
 
 
-def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None:
+def real_focus_z(state: OpticalState, spot: SpotResult) -> float | None:
     """The z (mm) of a real focus of a spot's light, or None if it comes to none (see the
     module docstring). The spot must have been traced to the current image plane.
 
@@ -391,7 +392,7 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
         return None
     # The light is straight behind the last lens: a mirror after it does not change the test.
     offsets = [last_lens_z - state.image_z, best_z - state.image_z]
-    at_lens, at_best = analysis.rms_through_focus(spot, offsets)
+    at_lens, at_best = rms_through_focus(spot, offsets)
     if at_best < FOCUS_SHRINK * at_lens:
         return best_z
     if has_cylinders(state) and _narrows_to_a_line(spot, offsets):
@@ -399,7 +400,7 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     return None
 
 
-def _narrows_to_a_line(spot: analysis.SpotResult, offsets: list[float]) -> bool:
+def _narrows_to_a_line(spot: SpotResult, offsets: list[float]) -> bool:
     """True if the light at the second offset (mm from the image plane) is narrower, across
     the direction in which it is narrowest there, than FOCUS_SHRINK of its width across the
     same direction at the first offset: a line focus of a cylindrical lens (#365).
@@ -427,7 +428,7 @@ def _narrows_to_a_line(spot: analysis.SpotResult, offsets: list[float]) -> bool:
     return bool(variances[0] < FOCUS_SHRINK**2 * width_at_lens_sq)
 
 
-def is_collimated(spot: analysis.SpotResult) -> bool:
+def is_collimated(spot: SpotResult) -> bool:
     """True if a spot's rays leave the lenses collimated.
 
     The same measure as ``collimation.compute_collimation`` takes, from rays already traced

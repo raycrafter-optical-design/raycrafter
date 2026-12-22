@@ -36,7 +36,7 @@ from raycrafter.core.tolerance_analyses import (
 from raycrafter.core.tolerance_set import SOURCE_KIND, SOURCE_TOLERANCE_OF, TOLERANCE_NAMES
 from raycrafter.report import report_page, report_sections, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
-from raycrafter.report.html_report import card_html
+from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import tolerance_text
 from raycrafter.report.tolerance_summary import (

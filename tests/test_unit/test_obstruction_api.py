@@ -8,12 +8,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter.api import Bench
 from raycrafter.control.link import LinkServer
-from raycrafter.control.tools import (
-    EDITING_TOOL_NAMES,
-    LINK_ONLY_TOOL_NAMES,
-    TOOL_NAMES,
-    DesignTools,
-)
+from raycrafter.control.tool_names import EDITING_TOOL_NAMES, LINK_ONLY_TOOL_NAMES, TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.mcp_server.server import build_server
 

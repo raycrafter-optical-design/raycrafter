@@ -17,7 +17,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core.aim_memory import AimMemory
 from raycrafter.core.field_launch import transmitted
-from raycrafter.core.optic_builder import ObstructionAperture
+from raycrafter.core.optic_apertures import ObstructionAperture
 from raycrafter.core.pupil_grid_map import GRID_RINGS, SPOKES, spoke_angles, unit_nodes
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting
 from raycrafter.core.state import AnyField, OpticalState

@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.field_launch import (
     pupil_points,
     transmitted,
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
-from raycrafter.core.plot_geometry import lens_outline
 from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,

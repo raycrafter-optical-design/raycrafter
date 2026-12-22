@@ -20,7 +20,8 @@ from mcp.server.mcpserver.utilities.types import Image
 
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tolerance_jobs import ToleranceJobs
-from raycrafter.control.tools import TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict

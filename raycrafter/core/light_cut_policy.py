@@ -1,7 +1,7 @@
 """Whether a spot that rims cut only lightly is refitted to its light, or keeps its pattern.
 
 A spot whose drawn rays a rim stops is measured again over the part of the pupil its light
-gets through (``analysis.refit_sparse_spots``: ``shadow_quadrature``, else ``pupil_fit``;
+gets through (``spots.refit_sparse_spots``: ``shadow_quadrature``, else ``pupil_fit``;
 #129, #410, #412). That costs a trace or two of each such field, which on an objective of
 some 30 surfaces is 0.3 to 0.8 s at every settle. Where the rims stop only a little of it,
 the pattern over the whole beam is close: with ``QUICK_THROUGH_SHARE`` or more of its drawn

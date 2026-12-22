@@ -156,7 +156,7 @@ W: one ray looked collimated. Rejected: refusing; fixing autofocus alone; more r
 N: gap optimisation: #193 (same fit per trial gap; gaps compared by share of light, within 10%).
 
 ### 261203 Any cut of the spot pattern fits it to the light, not only a heavy one (#4)
-D: `analysis.pattern_is_cut` / `fit_is_better`: a spot (and the collimation) with any drawn ray
+D: `spots.pattern_is_cut` / `fit_is_better`: a spot (and the collimation) with any drawn ray
 stopped is traced again, fitted to the light (`c.pupil_fit`), and the fit is used if the opening is
 round (>= 99% of the fitted pattern's drawn rays get through) or if fewer than 19 of 127 drawn rays
 got through (as before). Gap optimisation keeps the 19 (it compares gaps by the share of light, #193).
@@ -658,3 +658,14 @@ disagree with the trace; and OL's own row, a flat refracting surface's, with a s
 0.5 (ubar'^2 - ubar^2) distortion (50x the true S5 behind a singlet). Zemax's help lists the
 Paraxial surface among those its Seidel window does not describe, so what Zemax shows for it is
 for the #232 part 3 check to find out.
+
+### 261222 Zernike terms of the wavefront (#504)
+D: Noll 1-21, RMS-normalised (= Zemax "Zernike Standard"); 21 terms only (Rob). Fitted to the
+Wavefront map's OPD (tilt and defocus left in) by projection over `c.pupil_quadrature`, unweighted
+by the beam profile. Refused unless the pupil is a whole disc: any lost ray of the 33-grid refuses,
+no tolerance (Rob), as do cylinders, jumps and a light guide. Own polynomials, checked against OL's
+`ZernikeNoll` (OL's carry its backend; ours are plain numpy). Report: a triangle of the shapes,
+each normalised, the coefficient printed and small terms faded (Rob), and the bars.
+W: on a cut pupil the terms are not orthogonal and mislead; Noll/Standard matches Zemax and the
+adaptive-optics convention users know. The quadrature is exact for these polynomials, so the
+squares of terms 2-21 and the residual add exactly to the RMS.

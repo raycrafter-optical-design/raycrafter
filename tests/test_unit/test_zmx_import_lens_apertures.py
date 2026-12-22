@@ -16,8 +16,8 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.state import PlacedLens, PlacedObstruction
-from raycrafter.core.zmx_import import floating_aperture, load_zmx
-from raycrafter.core.zmx_import_surfaces import SurfaceExtras
+from raycrafter.core.zmx_import import load_zmx
+from raycrafter.core.zmx_import_surfaces import SurfaceExtras, floating_aperture
 from tests.test_unit.test_zmx_import import SCANNER_ZMX
 
 FRONT_AND_BACK = """SURF 2
