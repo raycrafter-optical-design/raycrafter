@@ -18,6 +18,7 @@ from PyQt6.QtGui import (
 )
 
 from raycrafter.core import scanner_parts
+from raycrafter.core.fields import WAVELENGTH_RANGE_NM
 from raycrafter.core.light_guide import DIAMETER_RANGE_MM
 from raycrafter.core.state import (
     AnyField,
@@ -152,7 +153,7 @@ class ValueControl:
 
 
 WAVELENGTH_CONTROL = ValueControl(
-    "wavelength_nm", "Wavelength (nm)", (400.0, 1100.0), (300.0, 2000.0), 5.0, 0
+    "wavelength_nm", "Wavelength (nm)", (400.0, 1100.0), WAVELENGTH_RANGE_NM, 5.0, 0
 )
 BEAM_CONTROLS = [
     ValueControl("diameter_mm", "Width (mm)", (0.1, 50.0), (0.1, 200.0), 1.0, 1, exponent=2.0),

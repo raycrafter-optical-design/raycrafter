@@ -117,6 +117,11 @@ def test_a_refused_set_field_changes_nothing(tools):
     assert field["diameter_mm"] == 10.0 and field["angle_deg"] == 0.0
 
 
+def test_a_wavelength_out_of_range_is_refused(tools):
+    with pytest.raises(ValueError, match="300 to 2000 nm"):
+        tools.set_field(0, wavelength_nm=5.0)
+
+
 def test_a_refused_beam_profile_changes_nothing(tools):
     # The profile was once made Gaussian before the fill factor was refused.
     with pytest.raises(ValueError):

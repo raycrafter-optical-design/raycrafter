@@ -40,6 +40,26 @@ MAX_FIELD_ANGLE_DEG = 90.0
 
 SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
 
+# The wavelengths (nm) a field may be given, by any front end (the window's box too): the
+# ultraviolet to the near infrared, where the catalogues' glasses have data.
+WAVELENGTH_RANGE_NM = (300.0, 2000.0)
+
+
+def check_wavelength(wavelength_nm: float) -> None:
+    """Refuse a field wavelength (nm) outside ``WAVELENGTH_RANGE_NM``.
+
+    Raises
+    ------
+    ValueError
+        If it is outside the range, or is not a number.
+    """
+    low, high = WAVELENGTH_RANGE_NM
+    if not low <= wavelength_nm <= high:
+        raise ValueError(
+            f"A wavelength of {wavelength_nm:g} nm is outside the range RayCrafter traces, "
+            f"{low:g} to {high:g} nm"
+        )
+
 
 def check_field_angle(angle_deg: float) -> None:
     """Refuse a beam angle (degrees) of 90 or more either way: such a beam would travel away
@@ -376,15 +396,17 @@ def set_field_value(
     Raises
     ------
     ValueError
-        If the light guide or the scanners set that value
-        (``scanners.check_may_set``), a beam angle is 90 degrees or more
-        (``check_field_angle``), or an object point's NA would not be less than the index of
+        If the light guide or the scanners set that value (``scanners.check_may_set``), a
+        beam angle is 90 degrees or more (``check_field_angle``), a wavelength is out of range
+        (``check_wavelength``), or an object point's NA would not be less than the index of
         the medium it is in (``media.check_numerical_apertures``).
     """
     light_guide.check_may_set(state, [attribute])
     scanners.check_may_set(state, attribute, value)
     if attribute in ("angle_deg", "angle_x_deg"):
         check_field_angle(float(value))
+    if attribute == "wavelength_nm":
+        check_wavelength(float(value))
     sharing = light_guide.fields_sharing(state, field_index, attribute)
     if sharing is None:
         sharing = scanners.fields_sharing(state, field_index, attribute)
@@ -475,15 +497,15 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
     Raises
     ------
     ValueError
-        If no wavelength is given, one is not a positive number or is repeated, or a medium or
-        black box has no data at one (``media.check_numerical_apertures``,
+        If no wavelength is given, one is outside ``WAVELENGTH_RANGE_NM`` or is repeated, or a
+        medium or black box has no data at one (``media.check_numerical_apertures``,
         ``check_black_box_wavelengths``). Nothing is changed then.
     """
     wavelengths = [float(wavelength) for wavelength in wavelengths_nm]
     if not wavelengths:
         raise ValueError("Give at least one wavelength")
-    if any(not 0.0 < wavelength < np.inf for wavelength in wavelengths):
-        raise ValueError("A wavelength must be a positive number of nanometres")
+    for wavelength in wavelengths:
+        check_wavelength(wavelength)
     if len(set(wavelengths)) != len(wavelengths):
         raise ValueError("A wavelength is given more than once")
     if scanners.has_scanners(state):

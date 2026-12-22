@@ -11,6 +11,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from raycrafter.core import media
+from raycrafter.core.fields import check_wavelength
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scanners import check_may_set
 from raycrafter.core.state import (
@@ -140,6 +141,8 @@ class FieldTools:
                 raise ValueError(f"{name} must be a finite number")
         if diameter_mm is not None and diameter_mm <= 0:
             raise ValueError("diameter_mm must be positive")
+        if wavelength_nm is not None:
+            check_wavelength(wavelength_nm)
         if numerical_aperture is not None:
             # NA = n sin(theta) in the medium the object is in (``media``).
             state = self.model.state
@@ -150,8 +153,6 @@ class FieldTools:
                     f"numerical_aperture must be above 0 and below {index:.4f}, the index of "
                     "the medium the object is in"
                 )
-        if wavelength_nm is not None and wavelength_nm <= 0:
-            raise ValueError("wavelength_nm must be positive")
         if colour is not None and colour != WAVELENGTH_COLOUR and not is_hex_colour(colour):
             raise ValueError(
                 f"colour must be a hex colour such as '#ff8800', or {WAVELENGTH_COLOUR!r}"
