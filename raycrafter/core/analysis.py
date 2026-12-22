@@ -798,8 +798,8 @@ def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
     that gets through is not round. Where a mirror cuts some of the beam (found by tracing
     ``MIRROR_PROBE_SPOKES`` fans through the beam's middle with and without the mirrors), the
     beam that gets through is described by those fans instead: by its farthest ray
-    (``widest``) and by the circle of equal area, the root mean square of the extents along
-    them (``equal_area``). Both are the same however the mirror turns the light, and a beam
+    (``widest_diameter_mm``) and by the circle of equal area, the root mean square of the
+    extents along them (``equal_area_diameter_mm``). Both are the same however the mirror turns the light, and a beam
     clipped in x alone is found to be clipped. Where no mirror cuts any of it, the result is
     that of the bench without the mirrors.
 

@@ -679,7 +679,7 @@ def _lenses_from_surfaces(
     """Group the file's surfaces (object first, image last) into lenses, windows, media faces.
 
     A run of glass between air and air is a lens. A glass that RayCrafter can hold as a medium
-    (``zmx_media.medium_for_glass``) is one instead where it fills a gap (see ``_is_medium``):
+    (``zmx_media.medium_for_glass``) is one instead where it fills a gap (see ``zmx_import_media.medium_if_one``):
     behind the back surface of the lens in front of it (``finish_lens``), or after a flat
     surface with no lens of its own (a ``MediumFace``). Any other glass up to the image is
     given a flat back face there, as before (#178).

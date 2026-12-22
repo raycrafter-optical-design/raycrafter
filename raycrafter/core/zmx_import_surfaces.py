@@ -78,7 +78,7 @@ class SurfaceExtras:
     fixed_semi_diameter : bool
         True if the DIAM line's second word is 1 (the semi-diameter is fixed, not automatic).
         On a lens face with no aperture line, Zemax then holds a floating aperture of that
-        radius, which blocks rays (``zmx_import.lens_face_aperture``, #223).
+        radius, which blocks rays (``floating_aperture``, #223).
     square_half_widths_mm : tuple of float or None
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None

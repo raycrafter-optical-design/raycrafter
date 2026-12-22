@@ -409,7 +409,7 @@ def beam_warnings(state: OpticalState) -> list[str]:
 
     In front of anything with power (a lens or a curved mirror) the beam's width is the widest
     diameter the fields describe. Behind one it is that width scaled by the paraxial marginal
-    ray (``beam_width_behind_power_mm``, #485): the light at rest, on the axis, so a beam that
+    ray (``_beam_width_behind_power_mm``, #485): the light at rest, on the axis, so a beam that
     the field angle or the scan moves across the face is not counted wider. Object points
     have no beam diameter.
     """
