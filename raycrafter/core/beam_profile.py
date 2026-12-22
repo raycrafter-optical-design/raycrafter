@@ -189,20 +189,34 @@ def ray_weights(
     Returns
     -------
     numpy.ndarray
-        One weight per ray: all 1 for uniform light.
+        One weight per ray: all 1 for uniform light; 0 for a ray launched beside a scanner's face
+        with corners (``scanners.on_first_face``).
     """
     pupil_x, pupil_y = np.asarray(pupil_x, dtype=float), np.asarray(pupil_y, dtype=float)
-    if not is_gaussian(state) or (not isinstance(light, BeamField) and state.light_guide is None):
-        return np.ones(pupil_x.size)
-    if not isinstance(light, BeamField):
-        # A light guide's point: the edge is that of its cone, the edge of the pupil.
-        return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
+    brightness = np.ones(pupil_x.size)
+    if has_gaussian_profile(state, light):
+        brightness = np.exp(-2.0 * np.sum(gaussian_radii(state, light, pupil_x, pupil_y) ** 2, 0))
+    # Rays launched beside a scanner's face with corners are no part of the beam (#507).
+    on_face = scanners.on_first_face(state, light, pupil_x, pupil_y)
+    return brightness if on_face is None else np.where(on_face, brightness, 0.0)
+
+
+def has_gaussian_profile(state: OpticalState, light: AnyField) -> bool:
+    """Whether this field, which need not be one of the bench, is Gaussian (``is_gaussian``)."""
+    return is_gaussian(state) and (isinstance(light, BeamField) or state.light_guide is not None)
+
+
+def gaussian_radii(
+    state: OpticalState, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> np.ndarray:
+    """Where pupil points lie in a Gaussian beam: their places from its centre (2 x n), in its
+    1/e^2 radii, so that the brightness is exp(-2 r^2)."""
     # A scanned beam (``scanners.launch_window``): the rays start across the first face or out
     # to 1.5 radii, and the beam's width is the Gaussian's own 1/e^2 diameter, with no edge.
-    if scanners.launch_window(state, light) is not None:
-        across, along = scanners.windowed_pupil(state, light, pupil_x, pupil_y)
-        return gaussian_intensity(across**2 + along**2, 1.0)
-    return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
+    if isinstance(light, BeamField) and scanners.launch_window(state, light) is not None:
+        return np.array(scanners.windowed_pupil(state, light, pupil_x, pupil_y))
+    # Else the pupil's rim is the beam's edge (a light guide's point: that of its cone).
+    return np.array([pupil_x, pupil_y]) / state.gaussian_fill_factor
 
 
 def weighted_mean(values: np.ndarray, weights: np.ndarray) -> float:

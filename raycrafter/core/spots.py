@@ -22,6 +22,7 @@ from raycrafter.core import (
     light_cut_policy,
     obstructions,
     pupil_fit,
+    scanners,
     shadow_quadrature,
 )
 from raycrafter.core.aim_memory import (
@@ -260,6 +261,55 @@ def pattern_is_cut(drawn_rays_through: int, rings: int = SPOT_RINGS) -> bool:
     return drawn_rays_through < int(spot_pupil(rings).drawn.sum())
 
 
+def drawn_rays_launched(state: OpticalState, light: AnyField, rings: int = SPOT_RINGS) -> int:
+    """How many of a spot pattern's drawn rays are part of the beam: all, but for those launched
+    beside a scanner's face with corners (``scanners.on_first_face``, #507). Fewer than these
+    getting through means that something cuts the light on its way."""
+    pattern = spot_pupil(rings)
+    drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
+    on_face = scanners.on_first_face(state, light, drawn_x, drawn_y)
+    return drawn_x.size if on_face is None else int(on_face.sum())
+
+
+def cut_only_by_first_face(
+    state: OpticalState, light: AnyField, spot: SpotResult, rings: int = SPOT_RINGS
+) -> bool:
+    """Whether the only rays missing from a spot's pattern are those launched beside a scanner's
+    face with corners (``drawn_rays_launched``). The pattern is then clipped to the shape of the
+    face, which it fills: an ellipse fitted to that (``pupil_fit``) would leave out its corners."""
+    if not pattern_is_cut(spot.pattern_rays_through, rings) or not spot.has_light:
+        return False
+    return spot.pattern_rays_through >= drawn_rays_launched(state, light, rings)
+
+
+FACE_RIM_POINTS = 360  # round the edge of a scanner's face (``_with_face_apertures``)
+
+
+def _with_face_apertures(
+    state: OpticalState, light: AnyField, spot: SpotResult, rings: int
+) -> SpotResult:
+    """A spot that is ``cut_only_by_first_face`` with the numerical apertures of the whole
+    face: its outermost rays are up to a ring short of the face's edge, so what they give is scaled by
+    how far the edge is from them. The larger of the two sections is the spot's, as for a
+    wavefront (``PupilWave.numerical_aperture``), not the distance to a corner."""
+    pattern = spot_pupil(rings)
+    on_face = scanners.on_first_face(state, light, pattern.x, pattern.y)
+    angle = np.linspace(0.0, 2.0 * np.pi, FACE_RIM_POINTS, endpoint=False)
+    edge = scanners.pupil_drawn_in_to_face(state, light, np.cos(angle), np.sin(angle))
+    along_x, along_y = (
+        float(np.ptp(rim) / np.ptp(points[on_face]))
+        for rim, points in zip(edge, (pattern.x, pattern.y), strict=True)
+    )
+    aperture_x = along_x * spot.numerical_aperture_x
+    aperture_y = along_y * spot.numerical_aperture_y
+    return replace(
+        spot,
+        numerical_aperture=max(aperture_x, aperture_y),
+        numerical_aperture_x=aperture_x,
+        numerical_aperture_y=aperture_y,
+    )
+
+
 def fit_is_better(
     drawn_rays_through: int, fitted_drawn_rays_through: int, rings: int = SPOT_RINGS
 ) -> bool:
@@ -297,7 +347,9 @@ def refit_sparse_spots(
     - Drawn: one with any of its drawn rays stopped (``pattern_is_cut``) is replaced by that
       of the pattern fitted to the part of the pupil that gets through (``pupil_fit``, #129),
       where that is better (``fit_is_better``): so that a beam cut to a small part of itself
-      still shows its spot. A spot with no light that the fit finds none for stays as it is.
+      still shows its spot. A spot with no light that the fit finds none for stays as it is,
+      and one that only a scanner's face cuts keeps the clipped pattern
+      (``cut_only_by_first_face``, #507).
     - Measured: the measuring rays of a cut spot, or of any in a design with obstructions
       (#374), are then those laid out over the part of the pupil that gets through
       (``shadow_quadrature``, #410, #412): the edge of the light falls between the rings of
@@ -348,7 +400,10 @@ def refit_sparse_spots(
             )
         # A spot a rim cuts is refitted, so the drawn pattern fills its lit pupil; a spot
         # only obstructions cut keeps the pattern, whose light spans the whole pupil.
-        fitted = is_cut and (shadow is None or shadow.cut_by_rims)
+        clipped = cut_only_by_first_face(state, light, spot, rings)
+        if clipped:
+            spot = _with_face_apertures(state, light, spot, rings)
+        fitted = is_cut and not clipped and (shadow is None or shadow.cut_by_rims)
         if fitted:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
         measured = None
@@ -358,7 +413,7 @@ def refit_sparse_spots(
             # The shadow rays' weights are not those of light (``measured_spot``; wide vanes,
             # #423 review): measured by a plain grid over the light instead.
             measured = _plain_grid_spot(state, optic, light, spot, found)
-        if measured is None and is_cut and not fitted:
+        if measured is None and is_cut and not fitted and not clipped:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
         if measured is None and is_cut and (shaped or not obstructed):
             # No shadow rays: the light's edge is not where a rim stops rays (total internal
@@ -407,7 +462,8 @@ def quickly_refit_spots(
     cut it (#374), or only the rim of an off-axis parabola's filled stop, inside its disc
     (``pupil_fit.cut_only_inside_oap_stop``, #406): its light then spans (most of) the whole
     pupil, and it is measured by the rings of ``spot_pupil``, which may be about 1 % off as
-    well (#410). No grid is traced. The rays that will not aim are given up on sooner
+    well (#410). The same goes for one that only a scanner's face with corners cuts (#507),
+    out of the ellipse round it. No grid is traced. The rays that will not aim are given up on sooner
     (``aiming.WHILE_DRAGGING``, #447).
 
     ``memory`` speeds up aiming their fields at the stop (``aim_memory.AimMemory``). This
@@ -415,7 +471,9 @@ def quickly_refit_spots(
     """
     refitted = []
     for light, spot, keep in zip(lights, spots, keep_pattern, strict=True):
-        if pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
+        if cut_only_by_first_face(state, light, spot, rings):
+            spot = _with_face_apertures(state, light, spot, rings)
+        elif pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, aiming.WHILE_DRAGGING)
         refitted.append(spot)
     return refitted

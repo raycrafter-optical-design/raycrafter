@@ -460,7 +460,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   before any power (also what `fit_beams_to_scanners` uses); the window caps the width there. `passing_beam_mm(part,
   mirror_index, max_angles_deg)` (Rob 261221: realistic for the scan set, no margin): the part alone on a probe bench,
   grid of each mirror's ends and centre, `analysis.trace_ray_bundles` with the rim, bisection to 0.05 mm, floored to
-  0.1 mm; lru-cached (20-70 ms a miss: only when a scan range changes). The catalogue's `max_beam_diameter_mm` is the
+  0.1 mm; a beam wider than the 1st face never passes (`face_window`, #507); lru-cached (20-70 ms a miss: only when a scan range changes). The catalogue's `max_beam_diameter_mm` is the
   maker's statement, shown nowhere and used by nothing on the bench.
   **The fast axis** (Rob 261220): fast/slow is not a per-mirror property (only inside a close-coupled pair
   is it meaningful, and there the first, smaller mirror is fast). The design has one fast axis, the

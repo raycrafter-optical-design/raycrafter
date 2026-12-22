@@ -255,7 +255,7 @@ def compute_wavefront_vs_field(
             continue
         place = np.unravel_index(number, shape)
         result.rms_waves[place] = wave.rms_waves
-        result.vignetted[place] = wave.some_rays_cut
+        result.vignetted[place] = wave.light_is_cut
         if wave.fresnel_number < MIN_FRESNEL_NUMBER:  # a cylinder's (#400)
             unfocused = True
         elif wave.is_resolved:

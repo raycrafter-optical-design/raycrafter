@@ -21,7 +21,7 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import obstructions
+from raycrafter.core import obstructions, scanners
 from raycrafter.core.aim_memory import AimMemory, ChiefMemory
 from raycrafter.core.field_launch import launch_as_described, local_z
 from raycrafter.core.optic_apertures import obstructions_seen_through
@@ -91,11 +91,16 @@ def launch_fields_reporting(
     memory: AimMemory | None = None,
     chiefs: ChiefMemory | None = None,
     draw_guide_beams: bool = False,
+    drawn_in: slice | None = None,
 ) -> tuple[list[RealRays], list[int]]:
     """As ``launch_fields``, also saying which fields could not fill the stop.
 
     ``draw_guide_beams`` is for drawing only: with a light guide set to ``GuideRays.DIRECTIONS``
     the points launch as its beams (``_launch_guide_beam``). Never set for an analysis.
+
+    ``drawn_in`` picks the pupil points of rays that stand for a beam's width (a drawn fan,
+    marginal rays): where a scanner's face with corners cuts a beam they are drawn in to its edge
+    (``scanners.pupil_drawn_in_to_face``), so that none is launched beside it (#507).
 
     ``chiefs`` (not with ``memory``) keeps the fields' chief rays for the next launch of the
     same fields (see ``ChiefMemory``).
@@ -112,7 +117,13 @@ def launch_fields_reporting(
     stop = filled_stop(aimed_by)
     if stop is None:
         as_described = [
-            launch_as_described(state, light, optic, pupil_x, pupil_y, draw_guide_beams)
+            launch_as_described(
+                state,
+                light,
+                optic,
+                *_drawn_in(state, light, pupil_x, pupil_y, drawn_in),
+                draw_guide_beams,
+            )
             for light in lights
         ]
         return as_described, []
@@ -145,6 +156,23 @@ def launch_fields_reporting(
     if aim_optic is not optic:
         _move_to_optic(launched, local_z(state, optic, 0.0) - local_z(aimed_by, aim_optic, 0.0))
     return launched, unaimable()
+
+
+def _drawn_in(
+    state: OpticalState,
+    light: AnyField,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    which: slice | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The pupil points, those of the rays ``which`` drawn in to the edge of a scanner's face
+    (``launch_fields_reporting``)."""
+    if which is None:
+        return pupil_x, pupil_y
+    moved_x, moved_y = scanners.pupil_drawn_in_to_face(state, light, pupil_x[which], pupil_y[which])
+    pupil_x, pupil_y = np.array(pupil_x, dtype=float), np.array(pupil_y, dtype=float)
+    pupil_x[which], pupil_y[which] = moved_x, moved_y
+    return pupil_x, pupil_y
 
 
 def _aiming(state: OpticalState, optic: Optic) -> tuple[OpticalState, Optic]:

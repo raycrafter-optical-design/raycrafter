@@ -541,7 +541,7 @@ def test_the_beam_fill_box_sets_the_beam_width_and_shows_the_edge(application):
     assert controls.profile.fill is controls.picture.fill  # the profile beside it shows it too
     window.model.set_beam_profile("uniform")
     window.tools.scanner_tool.show_selected()
-    assert controls.power_label.text() == "power 100 %"  # a uniform beam as wide as the face
+    assert controls.power_label.text() == "power 98 %"  # the face's corners are cut off
     window.close()
 
 

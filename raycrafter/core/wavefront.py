@@ -297,6 +297,9 @@ class PupilWave:
     # obstructions weighed in, ``open_share``): the rays are then those of a grid over the light
     # that gets through (``trace_wavefronts``).
     some_rays_cut: bool = False
+    # True if some of the light is cut on its way: the grid's rays blocked, but for those launched
+    # beside a scanner's face with corners, which are no part of the beam (#507).
+    light_is_cut: bool = False
     # True if a rim or an aperture stopped some of the standard grid's rays: not only cells
     # covered by obstructions weighed in, which stop none.
     rays_stopped: bool = False
@@ -744,6 +747,7 @@ def trace_wavefronts(
             # grid's staircase at the pupil's rim put it up to 0.4 % off (#424).
             fitted.fraction_through = wave.fraction_through
         fitted.some_rays_cut, fitted.rays_stopped = True, wave.rays_stopped
+        fitted.light_is_cut = wave.light_is_cut
         waves[number] = fitted
     _mark_collimated_off_axis(state, optic, lights, waves, pupil_mm)
     if edge_rays:
@@ -1012,6 +1016,8 @@ def _trace_lights(
             shaded &= _beside(through, shaded, row, column)  # the MTF needs only the edge
         wave.some_rays_cut = not bool(through.all())
         wave.rays_stopped = not bool(arrived[own][1:].all())
+        brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
+        wave.light_is_cut = bool((~through & (brightness > 0.0)).any())
         if number in unaimable:
             wave.unavailable_reason = CANNOT_FILL_STOP
             continue
@@ -1068,7 +1074,6 @@ def _trace_lights(
         wave.image_index = index
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
-        brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
         wave.amplitude = np.sqrt(brightness[through])
         wave.fraction_through = share(through, brightness)
         if open_share is not None:

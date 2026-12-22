@@ -66,7 +66,13 @@ from raycrafter.core.ray_launch import (
     trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
-from raycrafter.core.spots import SpotResult, refit_sparse_spots, single_airy_radius, spot_from_rays
+from raycrafter.core.spots import (
+    SpotResult,
+    drawn_rays_launched,
+    refit_sparse_spots,
+    single_airy_radius,
+    spot_from_rays,
+)
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
@@ -550,10 +556,13 @@ def compute_rms_vs_field(
         for angle in angles
     ]
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
-    ray_count = int(spot_pupil().drawn.sum())
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
     result.vignetted[:] = np.reshape(
-        [spot.pattern_rays_through < ray_count for spot in spots], shape
+        [
+            spot.pattern_rays_through < drawn_rays_launched(state, light)
+            for spot, light in zip(spots, swept, strict=True)
+        ],
+        shape,
     )
     for row in range(len(wavelengths)):
         # On the axis; None with no light, or a cylinder's (an ellipse, #477)
@@ -594,7 +603,10 @@ def trace_to_surface(
     # Each light's rays: its chief ray, those over the pupil's area, then the rim's.
     pupil_x = np.concatenate([[0.0], area_x, np.cos(rim_angle)])
     pupil_y = np.concatenate([[0.0], area_y, np.sin(rim_angle)])
-    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    rim = slice(1 + area_x.size, None)
+    launched, unaimable = launch_fields_reporting(
+        state, lights, optic, pupil_x, pupil_y, drawn_in=rim
+    )
     trace_rays(optic, join_rays(launched))
 
     records = {
