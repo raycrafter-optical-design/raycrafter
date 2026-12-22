@@ -94,6 +94,7 @@ NOT_FOR_LIGHT_GUIDE = (
     "teaching",
     "dispersion",
     "wavefront_map",
+    "zernike",
     "opd_fan",
     "encircled_energy",
     "incident_angles",

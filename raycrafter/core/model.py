@@ -127,6 +127,7 @@ from raycrafter.core import (
     wavefront_map,
     wavefront_results,
     windows,
+    zernike,
     zmx_export,
     zmx_import,
     zmx_insert,
@@ -1300,6 +1301,10 @@ class OpticalModel:
     def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
         """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""
         return wavefront_map.compute_wavefront_map(self.evaluated_state())
+
+    def compute_zernike(self) -> zernike.ZernikeResult:
+        """The selected field's first 21 Zernike terms (``zernike.compute_zernike``)."""
+        return zernike.compute_zernike(self.evaluated_state())
 
     def compute_opd_fan(self) -> wavefront_map.OpdFanResult:
         """The selected field's OPD fans (``wavefront_map.compute_opd_fan``)."""
