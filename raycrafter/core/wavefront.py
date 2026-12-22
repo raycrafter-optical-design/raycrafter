@@ -89,6 +89,10 @@ from raycrafter.core.aim_memory import (
 )
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
+    airy_scale,
+    gaussian_radii,
+    has_gaussian_profile,
+    light_fill_factor,
     ray_weights,
     share,
 )
@@ -266,6 +270,9 @@ class PupilWave:
     # where the grid was traced with the vanes weighed that way; empty: every cell is whole.
     open_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     fraction_through: float = 0.0  # of the light launched
+    # Of Gaussian light: the beam's 1/e^2 radius over the radius of the light that gets through
+    # (``beam_profile.light_fill_factor``, #506); None for uniform light.
+    light_fill_factor: float | None = None
     # Where the light is cut by a rim (``rim_quadrature``): the extra rays traced on the edge of
     # the light, and the triangles the lit part is cut into (corners: numbers of rays, this
     # wave's and then ``rim``'s; areas in cells of the grid). They are for the integrals of
@@ -559,6 +566,12 @@ class PupilWave:
         """0.61 wavelength (in vacuum) / NA; NaN for parallel rays."""
         na = self.numerical_aperture
         return 0.61 * self.wavelength_mm / na if na > 0.0 else float("nan")
+
+    @property
+    def shown_airy_radius_mm(self) -> float:
+        """The Airy radius to show: ``airy_radius_mm``, or with Gaussian light the equivalent one
+        (``beam_profile.airy_scale``) of the light that gets through (``light_fill_factor``)."""
+        return self.airy_radius_mm * airy_scale(self.light_fill_factor)
 
     def largest_phase_step_waves(self) -> float:
         """The most the wavefront error changes between neighbouring rays of the grid."""
@@ -1075,6 +1088,9 @@ def _trace_lights(
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
         wave.amplitude = np.sqrt(brightness[through])
+        if has_gaussian_profile(state, light):  # the light's radius, measured as the NA is
+            radii = gaussian_radii(state, light, wave.pupil_x, wave.pupil_y)
+            wave.light_fill_factor = light_fill_factor(0.5 * float(np.ptp(radii, axis=1).max()))
         wave.fraction_through = share(through, brightness)
         if open_share is not None:
             wave.open_share = open_share[through]

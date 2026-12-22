@@ -30,7 +30,7 @@ from datetime import datetime
 
 import raycrafter
 from raycrafter.core import availability, instruments
-from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
@@ -561,7 +561,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         phantom=phantom_run is not None,
         afocal_phantom=afocal_phantom,
         cylinders=has_cylinders(state),
-        diffraction_scale=airy_scale(state),
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
     parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
@@ -593,7 +592,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             afocal_phantom=afocal_phantom,
             section_note="of the y-z section" if sections is not None else "",  # (#365)
             cylinders=facts.cylinders,
-            diffraction_scale=facts.diffraction_scale,
         ),
         report_header.indicators(facts),
         "".join(chips),

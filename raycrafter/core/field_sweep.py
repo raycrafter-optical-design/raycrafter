@@ -429,6 +429,7 @@ def _trace_spots(
                 spot_rays,
                 weights=pattern.weights(state, light),
                 drawn=pattern.drawn,
+                gaussian_radii=pattern.gaussian_radii(state, light),
                 image_index=index,
                 image_shape=image_shape(state),
             )

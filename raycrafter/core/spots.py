@@ -30,6 +30,7 @@ from raycrafter.core.aim_memory import (
 )
 from raycrafter.core.beam_profile import (
     airy_scale,
+    light_fill_factor,
     root_of_mean_square,
     weighted_mean,
 )
@@ -128,6 +129,10 @@ class SpotResult:
     # direction. A cylinder's two sections differ (``airy_ring``, #477).
     numerical_aperture_x: float = 0.0
     numerical_aperture_y: float = 0.0
+    # Of Gaussian light: the beam's 1/e^2 radius over the radius of the light that gets through
+    # (``beam_profile.light_fill_factor``, #506), which sets its equivalent Airy radius. None for
+    # uniform light.
+    light_fill_factor: float | None = None
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -165,6 +170,7 @@ def spot_from_rays(
     *,
     weights: np.ndarray,
     drawn: np.ndarray,
+    gaussian_radii: np.ndarray | None,
     image_index: float = 1.0,
     image_shape: ImageShape = FLAT_IMAGE,
     pupil_radius: np.ndarray | None = None,
@@ -173,7 +179,9 @@ def spot_from_rays(
 
     ``which`` picks the spot's rays out of a trace that holds others too, ``weights`` is the
     light each of those stands for (``SpotPupil.weights``) and ``drawn`` marks those of the
-    spot diagram (``SpotPupil.drawn``). ``image_index`` is the
+    spot diagram (``SpotPupil.drawn``). ``gaussian_radii`` (``SpotPupil.gaussian_radii``) is where
+    each of them lies in a Gaussian beam, None for uniform light; it has no default, so that no
+    caller's Airy radius is taken as a uniform beam's by mistake. ``image_index`` is the
     index of the medium the image is in (``media.image_index``), which the NA includes, and
     ``image_shape`` the shape of the image surface (``image_surface``). ``pupil_radius``, if
     given, is the normalised pupil radius each of the spot's rays was launched at; the drawn
@@ -220,6 +228,12 @@ def spot_from_rays(
     # (using the mean direction handles tilted beams). A parallel beam gives zero.
     cone_sine = np.hypot(direction_x - direction_x.mean(), direction_y - direction_y.mean())
 
+    fill_factor = None
+    if gaussian_radii is not None:  # the light's radius, measured as the NA is
+        radii_x, radii_y = np.asarray(gaussian_radii, dtype=float)[:, arrived_among_them]
+        from_middle = np.hypot(radii_x - radii_x.mean(), radii_y - radii_y.mean())
+        fill_factor = light_fill_factor(float(from_middle.max()))
+
     return SpotResult(
         x=x[is_drawn] - centroid_x,
         y=y[is_drawn] - centroid_y,
@@ -232,6 +246,7 @@ def spot_from_rays(
         numerical_aperture=image_index * float(cone_sine.max()),
         numerical_aperture_x=image_index * float(np.abs(direction_x - direction_x.mean()).max()),
         numerical_aperture_y=image_index * float(np.abs(direction_y - direction_y.mean()).max()),
+        light_fill_factor=fill_factor,
         wavelength_um=wavelength_um,
         weight=weight,
         drawn=is_drawn,
@@ -302,11 +317,17 @@ def _with_face_apertures(
     )
     aperture_x = along_x * spot.numerical_aperture_x
     aperture_y = along_y * spot.numerical_aperture_y
+    edge_radii = pattern.gaussian_radii(state, light, *edge)
     return replace(
         spot,
         numerical_aperture=max(aperture_x, aperture_y),
         numerical_aperture_x=aperture_x,
         numerical_aperture_y=aperture_y,
+        light_fill_factor=(
+            None
+            if edge_radii is None
+            else light_fill_factor(0.5 * float(np.ptp(edge_radii, axis=1).max()))
+        ),
     )
 
 
@@ -551,6 +572,7 @@ def _fitted_spot(
         fit.rays,
         spot.wavelength_um,
         weights=pattern.weights(state, light, fit.pupil_x, fit.pupil_y),
+        gaussian_radii=pattern.gaussian_radii(state, light, fit.pupil_x, fit.pupil_y),
         drawn=pattern.drawn,
         image_index=spot.image_index,
         image_shape=spot.image_shape,
@@ -591,7 +613,8 @@ def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
 
 
 def airy_radius(spot: SpotResult) -> float | None:
-    """Radius (mm) of the first dark ring of the spot's Airy pattern, 0.61 lambda / NA.
+    """Radius (mm) of the first dark ring of the spot's Airy pattern, 0.61 lambda / NA, were its
+    light uniform (``single_airy_radius`` for the radius to show).
 
     Returns None if the numerical aperture is effectively zero (a parallel beam).
     """
@@ -638,13 +661,15 @@ def airy_ring(state: OpticalState, spot: SpotResult) -> AiryRing | None:
 
     With Gaussian light it is the *equivalent* Airy ring, ``beam_profile.airy_scale`` times
     larger (#139): not a dark ring but the size of an evenly lit pupil's with the same FWHM.
+    The scale is that of the spot's own light (``SpotResult.light_fill_factor``, #506).
     """
-    return airy_ring_of(spot, has_cylinders(state), airy_scale(state))
+    return airy_ring_of(spot, has_cylinders(state))
 
 
-def airy_ring_of(spot: SpotResult, anamorphic: bool, scale: float = 1.0) -> AiryRing | None:
+def airy_ring_of(spot: SpotResult, anamorphic: bool) -> AiryRing | None:
     """``airy_ring`` where whether the design has a cylindrical lens (``anamorphic``) is
-    already known, and the radii are ``scale`` times the Airy radii (``airy_scale``)."""
+    already known."""
+    scale = airy_scale(spot.light_fill_factor)
     if not anamorphic:
         radius = airy_radius(spot)
         return None if radius is None else AiryRing(scale * radius, scale * radius)
@@ -660,4 +685,4 @@ def single_airy_radius(state: OpticalState, spot: SpotResult) -> float | None:
     radius describes the ring: None with a cylindrical lens, whose ring is an ellipse
     (``airy_ring``, #477), as for a parallel beam."""
     radius = None if has_cylinders(state) else airy_radius(spot)
-    return None if radius is None else airy_scale(state) * radius
+    return None if radius is None else airy_scale(spot.light_fill_factor) * radius

@@ -646,8 +646,10 @@ Every ray average or share takes `c.beam_profile.ray_weights`; a spot's rays tak
 back aperture result also carries `mirror_share` (power off the scanners against angle),
 drawn with `plot_geometry.power_curves`. The Airy radius is the uniform-pupil one; with
 Gaussian light (`beam_profile.is_gaussian`) what shows it shows the *equivalent Airy radius*,
-`beam_profile.airy_scale(state)` (= `equivalent_airy_ratio(F)`, cached; 1 for uniform light)
-times it, under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
+`beam_profile.airy_scale(F)` (= `equivalent_airy_ratio(F)`, cached; 1 for uniform light, F None)
+times it, F being the fill factor of the light that gets through, not the design's (#506):
+`SpotResult.light_fill_factor` / `PupilWave.light_fill_factor` (`light_fill_factor`: 1 / the light's radius in 1/e^2 radii,
+measured from the traced rays as the NA is; `gaussian_radii`), under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
 "equivalent" or ""). `spots.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
 carry the scale (also `c.polychromatic`, `c.wavefront_results`, `c.encircled_energy`); PSF
 windows (`PupilWave.airy_radius_mm`), the RMS-over-Airy indicators (`r.report_header`,

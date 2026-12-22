@@ -215,6 +215,7 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
         beam.wavelength_um,
         weights=pattern.weights(state, beam),
         drawn=pattern.drawn,
+        gaussian_radii=pattern.gaussian_radii(state, beam),
         image_index=index,
         image_shape=image_shape(state),
     )
@@ -528,6 +529,7 @@ def trace_fast(
                 spot_rays,
                 weights=pattern.weights(state, beam),
                 drawn=pattern.drawn,
+                gaussian_radii=pattern.gaussian_radii(state, beam),
                 image_index=index,
                 image_shape=image_shape(state),
                 pupil_radius=np.hypot(spot_x, spot_y),

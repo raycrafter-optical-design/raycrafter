@@ -165,6 +165,7 @@ def compute_focal_rays(
                 spot_rays,
                 weights=pattern.weights(state, traced[number]),
                 drawn=pattern.drawn,
+                gaussian_radii=pattern.gaussian_radii(state, traced[number]),
                 image_index=index,
                 image_shape=image_shape(state),
             )

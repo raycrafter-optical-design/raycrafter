@@ -254,8 +254,9 @@ EXPLANATIONS = {
             "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>. "
             "With a Gaussian beam the circle is the <b>equivalent Airy radius</b>: the Airy radius "
             "of an evenly lit pupil whose spot is as wide (FWHM) as the Gaussian pupil's, from "
-            "the fill factor alone (1.10 times the Airy radius at fill factor 1). It is not a "
-            "dark ring, and ignores aberrations, obstructions and scan mirrors.",
+            "how much of the beam gets through (1.10 times the Airy radius if it is cut at its "
+            "1/e² radius, less if something cuts it closer in). It is not a "
+            "dark ring, and ignores aberrations and obstructions.",
             "Each field (beam) is drawn in its own colour, centred on its own spot. The Airy disk and "
             "the RMS radius quoted are those of the selected field.",
         ],
