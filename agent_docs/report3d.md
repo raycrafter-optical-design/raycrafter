@@ -225,7 +225,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   loss, angle and detector-density cards, with `AFOCAL_NOTE` at the top. Designs without a phantom or a detector are unchanged.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data). `r.report_cards`: its building blocks (`card_html`, `chip_html`,
-  `analysis_card_html`: an analysis that means nothing has no card) and cards of its own. A
+  `analysis_card_html`: an analysis that means nothing has no card) and its groups of cards
+  (`field_sweep_cards`, `illumination_cards`, `scan_cards`, `distortion_cards`, `detector_card`, ...). A
   light guide (#331): the cards of one fld drop out by their results' `unavailable_reason`
   (set in `c`, analyses.md), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
   chip and tile are the core image's, and the header's indicators of one fld are grey

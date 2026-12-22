@@ -30,39 +30,29 @@ from datetime import datetime
 
 import raycrafter
 from raycrafter.core import availability, instruments
-from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
-from raycrafter.core.focal_rays import compute_focal_rays
-from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide_image import compute_core_image
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
-    back_aperture_text,
     beam_profile_text,
     collimation_text,
     detector_fraction_text,
-    distortion_current_value,
-    distortion_title,
     f_number_text,
     field_name,
     field_of_view_text,
     field_position_text,
     image_point_text,
     magnification_text,
-    power_text,
     rms_radius_text,
     stop_warnings,
     strehl_text,
-    unaimable_sweep_text,
-    vignetting_notes,
-    vignetting_text,
 )
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spots import airy_ring
@@ -74,7 +64,6 @@ from raycrafter.core.stop import stop_index
 from raycrafter.report import (
     chart_specs,
     figures,
-    footprint_figures,
     phantom_report,
     ray_diagram_figures,
     report_header,
@@ -97,11 +86,15 @@ from raycrafter.report.report_cards import (
     chip_html,
     colour_cards,
     crossing_card,
+    detector_card,
+    distortion_cards,
     element_html,
     field_html,
+    field_sweep_cards,
+    illumination_cards,
+    scan_cards,
     spot_card,
     wavefront_cards,
-    with_orientation,
 )
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
@@ -466,48 +459,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.insert(1, crossing_card(crossing))  # after the ray diagram card
         crossing_note = top_note_html(crossing)
 
-    swung_name = field_name(footprint.field_index)
-    chief_points = [
-        f'<span style="color:{colours[index]}">{field_name(index)}: '
-        f"{html.escape(image_point_text(*point))}</span>"
-        for index, point in enumerate(footprint.field_chief_ray_points)
-    ]
-    footprint_notes = [
-        html.escape(f"Field of view: {field_of_view_text(footprint)} ({swung_name} swung)"),
-        *chief_points,
-    ]
-    rms_notes = [html.escape(f"{swung_name} swung, on the image plane")]
-    if rms_vs_field.vignetted.any():
-        rms_notes.append("hollow markers: some light is cut off")
-    for notes, result in ((footprint_notes, footprint), (rms_notes, rms_vs_field)):
-        warning = unaimable_sweep_text(result.unaimable_angles_deg)
-        if warning:
-            notes.append(f"<b>{html.escape(warning)}</b>")
-    # A card whose analysis has no data is left out, not drawn empty (Rob 261206).
-    if not footprint.unavailable_reason:
-        cards.append(
-            card_html(
-                "footprint",
-                "Field of view",
-                with_orientation(state, " &middot; ".join(footprint_notes)),
-                figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
-                "span-3",
-            )
-        )
-    if not rms_vs_field.unavailable_reason:
-        cards.append(
-            card_html(
-                "rms_vs_field",
-                "RMS spot radius against field angle",
-                " &middot; ".join(rms_notes),
-                chart_specs.plot_html(
-                    chart_specs.rms_vs_field_chart(rms_vs_field),
-                    lambda: figures.draw_rms_vs_field(rms_vs_field),
-                ),
-                "span-3",
-            )
-        )
-
+    cards += field_sweep_cards(state, footprint, rms_vs_field, colours)
     cards += wavefront_cards(model, psf, sweep)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
@@ -515,118 +467,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if seidel is not None:
         cards.append(card_html(**seidel))
 
-    if not vignetting.unavailable_reason:
-        cards.append(
-            card_html(
-                "vignetting",
-                "Vignetting and relative illumination",
-                html.escape(vignetting_text(vignetting)),
-                chart_specs.plot_html(
-                    chart_specs.vignetting_chart(vignetting),
-                    lambda: figures.draw_vignetting(vignetting),
-                )
-                + figures.notes_html(vignetting_notes(vignetting)),
-                "span-6",
-            )
-        )
-
-    focal = compute_focal_rays(state, state.selected_field_index)
-    if not focal.unavailable_reason:
-        cards.append(
-            card_html(
-                "focal_rays",
-                "Rays at focus",
-                "The selected field near the image plane, at every wavelength of the design",
-                figures.figure_to_inline_svg(
-                    figures.draw_focal_rays(focal, figures.focus_label(state, focal))
-                ),
-                "span-3",
-            )
-        )
-
-    diagram = model.compute_footprint_diagram()
-    if not diagram.unavailable_reason:
-        cards.append(
-            card_html(
-                "footprint_diagram",
-                "Footprint diagram",
-                with_orientation(state, html.escape(headline_text(diagram))),
-                figures.figure_to_inline_svg(
-                    footprint_figures.draw_footprint_diagram(state, diagram)
-                ),
-                "span-3",
-            )
-        )
-
-    back_aperture = model.compute_back_aperture()
-    if back_aperture_index(state) is not None:
-        inside = " &middot; ".join(
-            f'<span style="color:{colours[index]}">{field_name(index)}: '
-            f"{html.escape(detector_fraction_text(footprint.fraction_inside))} inside</span>"
-            for index, footprint in enumerate(back_aperture.field_footprints)
-        )
-        walk_notes = [html.escape(back_aperture_text(back_aperture))]
-        warning = unaimable_sweep_text(back_aperture.unaimable_angles_deg)
-        if warning:
-            walk_notes.append(f"<b>{html.escape(warning)}</b>")
-        cards += [
-            card_html(
-                "back_aperture",
-                "Back aperture",
-                with_orientation(state, inside),
-                figures.figure_to_inline_svg(figures.draw_back_aperture(state, back_aperture)),
-                "span-3",
-            ),
-            analysis_card_html(
-                "pupil_walk",
-                "Beam centre on the back aperture",
-                back_aperture.unavailable_reason,  # nothing scanned (e.g. a light guide)
-                " &middot; ".join(walk_notes),
-                lambda: figures.figure_to_inline_svg(figures.draw_pupil_walk(back_aperture)),
-                "span-3",
-            ),
-        ]
-    # The power off a scanner needs no back aperture to be marked; with nothing scanned
-    # (e.g. a light guide) there is no card.
-    if back_aperture.angles_deg.size or back_aperture.mirror_share.size:
-        cards.append(
-            card_html(
-                "pupil_power",
-                "Power against scan angle",
-                html.escape(power_text(back_aperture)),
-                figures.figure_to_inline_svg(figures.draw_pupil_power(back_aperture)),
-                "span-6",
-            )
-        )
-
-    # Only a design with a field off the axis has a grid to distort.
-    if distortion.has_grid:
-        cards += [
-            card_html(
-                "grid_distortion",
-                "Grid distortion",
-                with_orientation(
-                    state,
-                    "Where a square grid of beam angles lands"
-                    if distortion.is_angle_field
-                    else "Where a square grid of object points is imaged",
-                ),
-                figures.figure_to_inline_svg(figures.draw_distortion_grid(distortion)),
-                "span-3",
-            ),
-            card_html(
-                "distortion",
-                "Distortion",
-                distortion_title(distortion),
-                chart_specs.plot_html(
-                    chart_specs.distortion_chart(distortion, distortion_current_value(state)),
-                    lambda: figures.draw_distortion_curve(
-                        distortion, distortion_current_value(state)
-                    ),
-                ),
-                "span-3",
-            ),
-        ]
+    # A card whose analysis has no data is left out, not drawn empty (Rob 261206).
+    cards += illumination_cards(model, vignetting)
+    cards += scan_cards(state, model.compute_back_aperture(), colours)
+    cards += distortion_cards(state, distortion)
 
     collected = collection_card(collection)
     phantom_density_card = False  # the phantom's photons drawn on the detector (replaces its card)
@@ -643,28 +487,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     # With a phantom its photons are drawn on the detector ("phantom-detector"); the ballistic
     # rays' card stays only where those could not be followed there.
     if state.detector is not None and detector_light is not None and not phantom_density_card:
-        shares = " &middot; ".join(
-            f'<span style="color:{colours[index]}">{field_name(index)}: '
-            f"{html.escape(detector_fraction_text(light.fraction))}</span>"
-            for index, light in enumerate(detector_light)
-        )
-        cards.append(
-            card_html(
-                "detector",
-                "Ballistic rays on the detector" if phantom_light is not None else "Detector",
-                with_orientation(
-                    state,
-                    f"{html.escape(state.detector.size_text)} &middot; "
-                    + (
-                        "ballistic rays only"
-                        if phantom_light is not None
-                        else f"light on it: {shares}"
-                    ),
-                ),
-                figures.figure_to_inline_svg(figures.draw_detector(state, detector_light)),
-                "span-3",
-            )
-        )
+        cards.append(detector_card(state, detector_light, colours, phantom_light is not None))
 
     cards += [card_html(**card) for card in glass_cards(model)]
     if afocal_phantom:
