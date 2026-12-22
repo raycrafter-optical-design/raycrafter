@@ -29,9 +29,12 @@ element moves its front vertex along the axis, so the anchor is taken from the u
 (``first_vertex_local_z``).
 
 **Paraxial analyses** (focal lengths, the f-number, aiming seeds) treat the plate as
-untilted: Optiland's scalar paraxial trace takes every surface as centred and normal to the
-axis, and says so with a ``ParaxialDomainWarning``. A flat plate has no power, so this is the
-approximation wanted, and that one warning is silenced here (``_PARAXIAL_IGNORES_TILTS``).
+untilted. A flat plate has no power, so this is the approximation wanted. With beams Optiland's
+scalar paraxial trace does so by itself, and says so with a ``ParaxialDomainWarning``, silenced
+here (``_PARAXIAL_IGNORES_TILTS``). With an object point it can refuse the tilted plate instead
+(``UnsupportedParaxialGeometryError``: a plate, or a lens a tolerance analysis has misaligned,
+in front of every other element), so the paraxial values of the whole bench are taken from
+``as_centred``.
 
 It has no Qt code.
 """
@@ -42,7 +45,7 @@ import copy
 import math
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from optiland.optic import Optic
@@ -112,6 +115,25 @@ def tilted_plates(state: OpticalState) -> list[PlacedLens]:
         for element in state.elements
         if isinstance(element, PlacedLens) and element.is_tilted
     ]
+
+
+def as_centred(state: OpticalState) -> OpticalState:
+    """The bench for paraxial values (see the module docstring): its tilted plates straight and,
+    with build errors (``perturbation.PerturbedState``), its lenses neither tilted nor decentred.
+    ``state`` itself if that changes nothing, otherwise a copy that shares the other elements."""
+    from raycrafter.core.perturbation import PerturbedState  # it imports this module
+
+    if isinstance(state, PerturbedState) and state.misalignments:
+        state = replace(state, misalignments={})
+    if not tilted_plates(state):
+        return state
+    elements = [
+        replace(element, tilt_x_deg=0.0, tilt_y_deg=0.0)
+        if isinstance(element, PlacedLens) and element.is_tilted
+        else element
+        for element in state.elements
+    ]
+    return replace(state, elements=elements)
 
 
 def tilt_angles_deg(tilt_deg: float, axis: str) -> tuple[float, float]:

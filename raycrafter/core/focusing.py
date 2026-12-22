@@ -68,6 +68,7 @@ from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.plate_tilt import as_centred
 from raycrafter.core.spots import SpotResult, rms_through_focus
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -339,7 +340,7 @@ def source_image_z(state: OpticalState) -> float | None:
     """
     if not state.focusing_elements:
         return None
-    optic = build_optic(state)
+    optic = build_optic(as_centred(state))
     last_surface = optic.surfaces.num_surfaces - 2  # the one before the image surface
     matrix = optic.paraxial.ray_transfer_matrix(1, last_surface, state.selected_field.wavelength_um)
     (a, b), (c, d) = np.asarray(matrix, dtype=float)
