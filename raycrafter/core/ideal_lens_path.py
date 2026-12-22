@@ -39,19 +39,19 @@ formula.
 
 Once the arriving light is aberrated the bent rays are not normal to a wavefront: the change in
 direction cosines has a curl, so the phase the lens adds depends on the line it is integrated
-along. Zemax's line is not documented. Measured against its per-ray OPD (mode 1) of the probe
-design ``ideal_lens_behind_aberrated_singlet`` (0, 5 and 10 deg; Zemax's OPD there is 58, 52
-and 42 waves rms): straight lines from the vertex leave 0.0001, 0.03 and 0.24 waves rms,
-straight lines from the chief ray or the beam's middle 0.0001, 0.07 and 0.30, lines along x
-then y, or y then x, 1 to 3 waves, and a line along the pupil's radius (real rays traced along
-it) 0.07 and 0.28; no starting point of straight lines makes it match. That is Zemax's path
-(#233), not the fit of the slopes: degrees 10 and 14 give the same. Zemax's own numbers at the
-lens (its ``rays_at_paraxial_surface_3.csv``, the intercepts, the directions and the paths
-before and after it of every ray) confirm the bending rule above exactly and show that the
-phase it adds has a gradient equal to the change in direction cosines (to 1e-7 on the axis, 2e-4
-to 7e-4 off it), is zero at the chief ray, and is no local formula of a ray's intercept and
-direction; but it is none of the path integrals tried, nor the least-squares potential, to better
-than 0.03 and 0.24 waves. See ``agent_docs/analyses.md``.
+along. Zemax does not document its rule, but its own rays give it (#510, #511): it adds
+
+    integral of ((n' L' - n L) . e) d|r - r_chief|
+
+along the line in the pupil from the chief ray to the ray, following the real rays between them,
+where e is the fixed unit vector on the lens from the chief ray to the ray. That matches its
+per-ray OPD to 0.0002 waves rms on every design tried. RayCrafter keeps its own line on purpose:
+Zemax's rule drops the part of each step sideways to e, so its phase fits the directions of the
+rays less well, up to four times on the telescopes and fold mirrors tried (about equally behind
+the singlet below). The two
+agree on the axis and in the tangential plane. Elsewhere they differ by about 0.02 waves rms on
+those designs, and by 0.03 and 0.22 at 5 and 10 degrees behind a badly aberrated singlet.
+See ``agent_docs/analyses.md``.
 
 The correction is worked out from the traced rays, so Optiland itself is not changed. Only
 RayCrafter's wavefront uses it; the MTF, which Optiland computes, is still wrong off axis.

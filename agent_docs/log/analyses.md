@@ -277,7 +277,7 @@ ideal-lens design, analyze + compare SMOD4.5, scan_and_tube_lens, scoreboard): e
 scoreboard unchanged; the probe's compare takes 17 s, was 108 s.
 N: the off-axis difference (0.029 / 0.243 waves, an x^2 and x^2 y term in lens coordinates about the chief ray,
 cubic in the field, zero on the tangential fan) is Zemax's integration path through a non-conservative field, not a
-RaCr error: nothing in 261204's list reproduces it, and RaCr's straight line from the lens's axis point is as
+RaCr error: nothing in 261204's list reproduces it (the rule: 261222 #510), and RaCr's straight line from the lens's axis point is as
 defensible a choice. The probe's all-rays and sagittal rows stay partial/fail on the evaluation side.
 
 ### 261204 Ideal lens behind an aberrated beam: converged fit, origin at the lens axis (#233)
@@ -300,7 +300,7 @@ along it (Chebyshev in the line parameter) 0.07 / 0.28; the least-squares potent
 vertex -> (0, a y) -> ray at best 0.025 / 0.19 (a = -0.1 to -0.2); the reference sphere: Zemax's exit pupil distance is
 RayCrafter's (30.68549 mm), and its radius would have to be 31.8 / 34.2 mm to cancel the difference at 5 / 10 deg
 (and still leaves 0.025 / 0.20). What is left is an x^2 y term in the pupil (it vanishes on the tangential fan, as it must by symmetry), so
-it is Zemax's path, not documented, and not found.
+it is Zemax's path, not documented (found since: 261222 #510).
 W: the vertex as origin only where the beam covers it: for a beam 10 mm off the axis (Galilean telescope after the
 first lens, radius 2.9 mm) a line from the vertex runs through slopes no ray gives, and its per-ray phase is
 0.06 (clamped to the beam's edge) to 0.11 (the vertex itself) waves off Zemax, against 0.023 from the middle.
@@ -389,6 +389,7 @@ N: Zemax makes the PSF refusal moot there (no Huygens PSF asked); `compare_raycr
 the PSF's refusal as the wavefront's (evaluation change proposed in #218).
 
 ### 261204 What Zemax's Paraxial surface adds, from its own lens-plane numbers (#233)
+(The rule was found later: 261222 #510.)
 D: no code change to `c.ideal_lens_path`: the 0.03 / 0.24 waves (5 / 10 deg) stay. Zemax run 5
 (`rays_at_paraxial_surface_3.csv`: 4921 rays a field, intercepts, directions and OPTH before and after
 the lens; mode 0 too) was analysed; test with a fan of its numbers added (`test_ideal_lens_path`).
@@ -690,3 +691,8 @@ W: neither bends a ray, so only the shadow breaks the symmetry. Within 0.03 of a
 ### 261222 With scanners, relative illumination and overlays use the beam as set (#502)
 D: for a scanned beam (not filling a stop) the relative illumination is the power that gets through, what misses the first face counted as lost, over the area the scan covers, at an even rate. With no stop chosen the teaching overlays take the fast scanner as the stop, as wide as the beam on it (1/e^2 for a Gaussian). A chosen stop is used as before. Rob agreed.
 W: a laser is one beam of set width, not a scene filling an aperture: filling the first lens gave 0.84 at 5 deg on thor_cousa_scan, where nothing is cut and the scan covers the image evenly (0.99 now; the turning mirror catches a little less). Rejected: filling the scanner's face (#134), right only for a beam that fills it.
+
+### 261222 Ideal lens: Zemax's phase rule found, and not copied (#510, #511)
+D: `c.ideal_lens_path` keeps its straight line. Zemax adds the integral of ((n' L' - n L) . e) d|r - r_chief| along the pupil line from the chief ray to the ray (real rays between), e the fixed unit vector on the lens from the chief ray to the ray. The Zernike and per-ray rows of ideal-lens designs stay as explained differences. Rob agreed.
+W: the rule matches Zemax's per-ray OPD to 0.0002 waves rms or better (RaCr's own line: fold_SMOD45 10 deg 0.0185, Galilean 1.5 deg 0.0220, Keplerian 1.5 deg 0.0190, probe 5 / 10 deg 0.026 / 0.221), but it drops each step's part sideways to e. A wave's slope must agree with its rays; the misfit (waves per pupil radius, RaCr / Zemax): 0.021 / 0.084, 0.089 / 0.126, 0.219 / 0.238, probe 3.75 / 3.74 and 8.86 / 8.76.
+N: #511's first suspect, exit-pupil coordinates, is wrong: Zemax's rays fitted on entrance-pupil coordinates give its Zernike terms.
