@@ -112,3 +112,24 @@ def test_a_narrow_status_line_drops_whole_readouts_not_half_a_word(application):
     )
     assert fitted_readouts(line, 5, metrics, values) == "BFL=182.9 mm" + MORE_MARK
     assert fitted_readouts("only one", 5, metrics, values) == "only one"
+
+
+def test_the_status_line_names_the_equivalent_airy_radius_for_gaussian_light(window, application):
+    """Uniform light says "Airy radius"; Gaussian light its own "Equivalent Airy radius" (#139)."""
+
+    def airy_text() -> str:
+        window.recompute_and_redraw()
+        application.processEvents()
+        (text,) = [item for item in readouts(window) if "Airy radius=" in item]
+        return text
+
+    window.model.set_beam_profile("uniform")
+    uniform = airy_text()
+    assert uniform.startswith("Airy radius=")
+    uniform_um = float(re.search(r"=([\d.]+) µm", uniform).group(1))
+
+    window.model.set_beam_profile("gaussian")
+    gaussian = airy_text()
+    assert gaussian.startswith("Equivalent Airy radius=")
+    gaussian_um = float(re.search(r"=([\d.]+) µm", gaussian).group(1))
+    assert gaussian_um / uniform_um == pytest.approx(1.10, abs=0.02)  # fill factor 1

@@ -36,7 +36,7 @@ class MirrorTools:
         light on the detector, back aperture and through the system, and the MTF, PSF, Strehl
         ratio and wavefront error take it as the brightness across the pupil. Object points
         stay uniform, unless they are a light guide's (``set_light_guide``: its cone is the
-        edge). The Airy radius is that of an evenly lit pupil.
+        edge). The Airy radius shown is then the equivalent one (see get_summary).
         """
         if profile is not None:
             self.model.set_beam_profile(profile)

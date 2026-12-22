@@ -110,7 +110,7 @@ EXPLANATIONS = {
             "With an obstruction in the beam it is a perfect lens with the pupil as it is lit: "
             "the same shadow, vignetting and apodisation, without aberrations. The dotted line "
             "is the Airy radius, within which a perfect, unobstructed lens puts 84 % of the "
-            "light.",
+            "light (with a Gaussian beam, the equivalent Airy radius).",
             "Specifications often quote the radius holding 80 %: the subtitle gives it.",
         ],
     ),
@@ -231,8 +231,10 @@ EXPLANATIONS = {
             "off-axis aberrations such as coma.",
             "The <b>dashed grey circle</b> is the Airy disk, the smallest spot even a perfect lens can make "
             "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>. "
-            "The disk is that of an evenly lit (uniform) pupil: with a Gaussian beam the real core "
-            "is a little wider, with fainter rings.",
+            "With a Gaussian beam the circle is the <b>equivalent Airy radius</b>: the Airy radius "
+            "of an evenly lit pupil whose spot is as wide (FWHM) as the Gaussian pupil's, from "
+            "the fill factor alone (1.10 times the Airy radius at fill factor 1). It is not a "
+            "dark ring, and ignores aberrations, obstructions and scan mirrors.",
             "Each field (beam) is drawn in its own colour, centred on its own spot. The Airy disk and "
             "the RMS radius quoted are those of the selected field.",
         ],
@@ -259,8 +261,9 @@ EXPLANATIONS = {
             "The <b>green line</b> marks where the image plane is now. The <b>dotted blue line</b> marks "
             "the best focus, the lowest point of the curve. If they differ, moving the image plane to the "
             "dotted line would sharpen the image (the Autofocus button does this).",
-            "The <b>dashed grey line</b> is the Airy radius of a uniform pupil, the diffraction limit "
-            "(with a Gaussian beam the real core is a little wider). A curve that dips "
+            "The <b>dashed grey line</b> is the Airy radius, the diffraction limit of an evenly lit "
+            "pupil. With a Gaussian beam it is the <b>equivalent Airy radius</b> (see the spot "
+            "diagram). A curve that dips "
             "below it is diffraction limited at its best focus. A narrow dip means a shallow depth of focus.",
             "There is no curve where the light comes to no focus behind the last lens, for "
             "example when it leaves collimated.",

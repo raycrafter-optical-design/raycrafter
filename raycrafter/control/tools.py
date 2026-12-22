@@ -45,6 +45,7 @@ from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import analysis, availability, cage_cubes, media
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -701,7 +702,11 @@ class DesignTools(
 
         Each spot's airy_half_widths_um is its first dark ring's half widths (x, y): equal for a
         design of revolution, whose airy_radius_um they are; with a cylindrical lens the ring is
-        an ellipse and airy_radius_um is null (#477).
+        an ellipse and airy_radius_um is null (#477). With Gaussian light (``set_beam_profile``)
+        these are the *equivalent* Airy radius: the Airy radius of an evenly lit pupil whose
+        spot is as wide (FWHM) as that of the Gaussian pupil, so larger (1.10 times at the
+        default fill factor 1); airy_radius_name says which it is, "Airy radius" or
+        "Equivalent Airy radius".
 
         With a cylindrical lens (#365) the focal lengths, magnification and f-number are
         those of the y-z section, the one the side view shows, and ``sections`` gives the
@@ -759,6 +764,7 @@ class DesignTools(
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
             "image_z_mm": json_number(state.image_z),
             "evaluation_plane_z_mm": self.model.evaluation_z(),
+            "airy_radius_name": airy_name(airy_note(state)),
             "spots": spot_results,
             **self._core_image_summary(),
             **self._section_summary(),

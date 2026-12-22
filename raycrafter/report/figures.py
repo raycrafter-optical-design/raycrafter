@@ -26,7 +26,7 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_ring,
 )
-from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
@@ -165,10 +165,12 @@ def figure_to_png_bytes(figure: Figure, dots_per_inch: int = 100) -> bytes:
 
 
 def note_airy(axes, note: str, what: str = "Airy circle", colour: str = palette.AIRY) -> None:
-    """Say in a plot's bottom left corner what must be said of its Airy circle or line
-    (``beam_profile.airy_note``; nothing for "")."""
+    """Say in a plot's bottom left corner that its Airy circle or line (``what``) is the
+    equivalent one, if ``note`` (``beam_profile.airy_note``) is not ""."""
     if note:
-        axes.text(0.02, 0.02, f"{what}: {note}", transform=axes.transAxes, color=colour, fontsize=8)
+        axes.text(
+            0.02, 0.02, f"Equivalent {what}", transform=axes.transAxes, color=colour, fontsize=8
+        )
 
 
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
@@ -563,14 +565,14 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
         style = dict(color=colour, linestyle="none", marker=marker, markersize=4)
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
-            kind = f"{result.airy_note} " if result.airy_note else ""
-            label += f" ({kind}Airy {airy_um[row]:.2f} µm)"
+            kind = "Equivalent Airy" if result.airy_note else "Airy"
+            label += f" ({kind} {airy_um[row]:.2f} µm)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
             # Named on the plot, above its dashed line, as well as in the legend.
             axes.text(
                 result.angles_deg[-1] * 1.02,
                 airy_um[row],
-                "Airy radius",
+                airy_name(result.airy_note),
                 color=colour,
                 fontsize=8,
                 ha="right",

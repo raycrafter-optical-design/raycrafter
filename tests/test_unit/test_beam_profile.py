@@ -16,6 +16,8 @@ from raycrafter.core import (
     wavefront_results,
 )
 from raycrafter.core.beam_profile import (
+    airy_name,
+    equivalent_airy_ratio,
     gaussian_diffraction_limit,
     ray_weights,
     root_of_mean_square,
@@ -33,7 +35,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.wavefront import PupilWave, pupil_grid
-from raycrafter.report import html_report
+from raycrafter.report import comparison, html_report
 from tests.act508 import act508_bench, act508_model
 
 LENS_Z = 200.0
@@ -328,11 +330,35 @@ def test_the_profile_is_saved_and_sent_to_other_processes():
         project_from_dict(data)
 
 
-@pytest.mark.parametrize("profile, note", [("uniform", ""), ("gaussian", "uniform pupil")])
-def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pupil(profile, note):
+@pytest.mark.parametrize(
+    "fill_factor, ratio", [(2.0, 1.02), (1.0, 1.10), (0.7, 1.23), (0.5, 1.50), (50.0, 1.0)]
+)
+def test_the_equivalent_airy_ratio_is_the_fwhm_over_the_uniform_one(fill_factor, ratio):
+    # The table of #139: FWHM of a Gaussian pupil's spot over a uniform pupil's.
+    assert equivalent_airy_ratio(fill_factor) == pytest.approx(ratio, abs=0.01)
+
+
+def test_the_equivalent_airy_ratio_agrees_with_a_direct_fwhm():
+    # Independent check: sample the PSF of the F = 1 pupil on a fine grid and read off its FWHM.
+    from scipy.special import j0
+
+    radius = np.linspace(0.0, 1.0, 4001)
+    amplitude = np.exp(-(radius**2))  # F = 1
+    x = np.linspace(0.0, 4.0, 4001)
+    field = np.trapezoid(amplitude * j0(np.outer(x, radius)) * radius, radius, axis=1)
+    intensity = (field / field[0]) ** 2
+    half_x = np.interp(0.5, intensity[::-1], x[::-1])
+    uniform_half_x = 1.6163  # 2 J1(x) / x squared is a half at x = 1.6163
+    assert half_x / uniform_half_x == pytest.approx(equivalent_airy_ratio(1.0), abs=1e-3)
+
+
+@pytest.mark.parametrize("profile, note", [("uniform", ""), ("gaussian", "equivalent")])
+def test_with_a_gaussian_beam_the_airy_radius_is_the_equivalent_one(profile, note):
     model = act508_model()
-    model.set_beam_profile(profile)
     state = model.state
+    uniform_um = analysis.single_airy_radius(state, analysis.trace_fast(state).spot) * 1000.0
+    model.set_beam_profile(profile)
+    scale = equivalent_airy_ratio(state.gaussian_fill_factor) if note else 1.0
     fast_trace = analysis.trace_fast(state)
 
     results = [
@@ -343,9 +369,21 @@ def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pu
     ]
 
     assert [result.airy_note for result in results] == [note] * len(results)
-    name = f"Airy radius ({note})" if note else "Airy radius"
+    # Every readout is the uniform Airy radius times the ratio (1 for uniform light)
+    assert results[0].airy_radius * 1000.0 == pytest.approx(uniform_um * scale)
+    assert results[1].airy_radius_um == pytest.approx(uniform_um * scale, rel=1e-6)
+    assert results[3].airy_radius_um == pytest.approx(uniform_um * scale, rel=0.02)
+    assert analysis.airy_ring(state, fast_trace.spot).x_mm * 1000.0 == pytest.approx(
+        uniform_um * scale
+    )
+    name = "Equivalent Airy radius" if note else "Airy radius"
+    assert airy_name(note) == name
     assert name in plot_geometry.psf_text(results[1])
     assert f">{name}<" in html_report.build_report_html(model)  # the report's readout
+    assert (name == "Equivalent Airy radius") == (
+        "Equivalent Airy" in comparison._spot_radius_text(state, fast_trace.spot)
+    )
+    assert DesignTools(model).get_summary()["airy_radius_name"] == name
 
 
 # ---------------------------------------------------------------------- the fill factor (#141)

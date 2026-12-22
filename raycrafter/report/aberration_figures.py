@@ -201,7 +201,7 @@ def draw_encircled_energy(result: EncircledEnergyResult) -> Figure:
         fontsize=8.5,
         labelcolor=palette.TEXT,
     )
-    note_airy(axes, result.airy_note, what="diffraction limit")
+    note_airy(axes, result.airy_note, what="Airy radius")
     return figure
 
 

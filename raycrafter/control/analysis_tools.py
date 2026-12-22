@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
@@ -94,6 +95,7 @@ class AnalysisTools:
             "offset_from_image_plane_mm": _thinned(result.offsets, indices, 3),
             "rms_radius_um": _thinned(result.rms_current * 1000.0, indices, 3),
             "best_offset_mm": json_number(result.best_offset),
+            "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": None
             if result.airy_radius is None
             else json_number(result.airy_radius * 1000.0),

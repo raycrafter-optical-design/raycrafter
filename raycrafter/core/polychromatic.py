@@ -33,6 +33,7 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.beam_profile import (
     airy_note,
+    airy_scale,
     root_of_mean_square,
     weighted_mean,
 )
@@ -185,7 +186,7 @@ def compute_polychromatic_spot(
     result.lateral_colour_um = float(apart.max())
     airy = [radius for radius in map(airy_radius, lit) if radius is not None]
     if airy:
-        result.airy_radius_um = float(np.mean(airy)) * 1000.0
+        result.airy_radius_um = float(np.mean(airy)) * 1000.0 * airy_scale(state)
         result.airy_note = airy_note(state)
     return result
 

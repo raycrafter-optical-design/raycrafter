@@ -120,9 +120,18 @@ defocused, and for a weak lens at its focus. Rob agreed.
 W: not the nearly-afocal rule (#130): a long-focus lens has an image. `c.availability` imports
 `c.analysis`, so `compute_mtf` could not stay there.
 
-### 261202 The Airy radius is the uniform-pupil one, and says so (#139)
-D: with Gaussian beams the Airy radius is not recomputed; it is labelled "uniform pupil".
-W: Rob's choice. To be revisited only if differences from Zemax become a problem.
+### 261222 Gaussian light shows an equivalent Airy radius (#139)
+D: with Gaussian light the Airy radius shown (readouts, spot circle, through-focus line, PSF,
+report, agent results) is 0.61 lambda / NA times the FWHM of the Gaussian pupil's diffraction
+spot over that of an evenly lit pupil, `beam_profile.equivalent_airy_ratio(F)` (1.02 at F = 2,
+1.10 at 1, 1.23 at 0.7, 1.50 at 0.5; 1 for uniform, which keeps "Airy radius"). It is named
+"Equivalent Airy radius" and ignores aberrations, obstructions and scan mirrors. Rob chose it.
+W: it equals Airy for even light and works for underfilled beams. Not chosen: the FWHM itself
+(a diameter, 0.84 of the Airy radius even for uniform light, so it would replace the Airy
+readout everywhere); the 1/e^2 radius (a uniform pupil's is 0.67 of its Airy radius, so the
+number would shrink while the spot widens); the first dark ring (1.17 at F = 1, but at F = 0.5
+the ring is very faint, 2.9). X: the first #139 decision (261202: not recomputed, labelled
+"uniform pupil").
 
 ### 261202 A lens face meets the medium beside it, not air (#186)
 D: `c.glass_path` takes the gap's medium on each side of a lens; `c.transmission` counts a

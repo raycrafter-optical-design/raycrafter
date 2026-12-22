@@ -22,17 +22,21 @@ across it is more even and more is lost; below 1 it is underfilled. The edge is:
 Object points are uniform, unless they are a light guide's (``raycrafter.core.light_guide``):
 their cones are then Gaussian across the entrance pupil, the edge being the cone of the guide's
 NA. Light from a scene is uniform too: relative illumination and image
-simulation. The Airy radius is always that of an evenly lit pupil (a Gaussian one gives a
-slightly wider core with fainter rings); where the beams are Gaussian, what shows it says so
-(``airy_note``, ``airy_name``).
+simulation. The Airy radius is that of an evenly lit pupil. Where the beams are Gaussian a
+pupil cut from one gives a wider core with fainter rings, so what shows the diffraction size
+shows the *equivalent Airy radius* instead (``airy_scale``, ``airy_name``): the Airy radius
+of an evenly lit pupil whose spot is as wide (FWHM) as that of the Gaussian pupil (#139).
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import numpy as np
-from scipy.special import erf
+from scipy.optimize import brentq
+from scipy.special import erf, j0
 
 from raycrafter.core import scanners
 from raycrafter.core.state import AnyField, BeamField, BeamProfile, OpticalState
@@ -83,15 +87,60 @@ def is_gaussian(state: OpticalState) -> bool:
     return not state.has_finite_object or state.light_guide is not None
 
 
+def airy_scale(state: OpticalState) -> float:
+    """What the Airy radius of this design is multiplied by to give the radius shown: 1 for
+    uniform light, else ``equivalent_airy_ratio`` of its fill factor."""
+    if not is_gaussian(state):
+        return 1.0
+    return equivalent_airy_ratio(state.gaussian_fill_factor)
+
+
 def airy_note(state: OpticalState) -> str:
-    """What must be said of the Airy radius of this design: "uniform pupil" where its beams
-    are Gaussian, as the radius is still that of an evenly lit pupil; otherwise ""."""
-    return "uniform pupil" if is_gaussian(state) else ""
+    """What must be said of the diffraction radius of this design: "equivalent" where its
+    beams are Gaussian (the radius is then ``equivalent_airy_ratio`` times the Airy radius);
+    otherwise ""."""
+    return "equivalent" if is_gaussian(state) else ""
 
 
 def airy_name(note: str) -> str:
-    """ "Airy radius", with an ``airy_note`` after it in brackets."""
-    return f"Airy radius ({note})" if note else "Airy radius"
+    """ "Airy radius", or "Equivalent Airy radius" for an ``airy_note``."""
+    return "Equivalent Airy radius" if note else "Airy radius"
+
+
+def equivalent_airy_ratio(fill_factor: float) -> float:
+    """The FWHM of the diffraction spot of a Gaussian pupil over that of an evenly lit one.
+
+    Both pupils are circular and aberration free; the Gaussian one is cut from a beam of fill
+    factor ``fill_factor`` (see the module docstring), its amplitude across the pupil being
+    exp(-r^2 / F^2) at r pupil radii. Multiplying the Airy radius 0.61 lambda / NA by this
+    gives the *equivalent Airy radius*. About 1.02 at F = 2, 1.10 at 1, 1.23 at 0.7, 1.50 at
+    0.5, and 1 for large F.
+    """
+    return _equivalent_airy_ratio(round(float(fill_factor), 4))
+
+
+# The first half-maximum of the intensity of an evenly lit circular pupil, 2 J1(x) / x, in
+# x = 2 pi NA d / lambda (d the distance from the peak): 1.6163, so its FWHM is twice that.
+UNIFORM_HALF_MAXIMUM_X = 1.6163458
+_RADIAL_NODES, _RADIAL_WEIGHTS = np.polynomial.legendre.leggauss(96)
+
+
+@lru_cache(maxsize=256)
+def _equivalent_airy_ratio(fill_factor: float) -> float:
+    """``equivalent_airy_ratio`` for a rounded fill factor, remembered (it may be asked on every
+    drag event; the first call takes about a millisecond)."""
+    radius = 0.5 * (_RADIAL_NODES + 1.0)  # Gauss-Legendre nodes on 0..1
+    weight = 0.5 * _RADIAL_WEIGHTS * radius * np.exp(-(radius**2) / fill_factor**2)
+    peak = weight.sum()
+
+    def intensity_less_half(x: float) -> float:
+        amplitude = (weight * j0(x * radius)).sum() / peak
+        return amplitude**2 - 0.5
+
+    # The pattern falls below half before the first dark ring of the uniform one (x = 3.83),
+    # or, with a narrow Gaussian (the pattern is then a Gaussian of width about 1 / F), by 4 / F.
+    half_maximum_x = brentq(intensity_less_half, 1e-6, max(3.8317, 4.0 / fill_factor))
+    return float(half_maximum_x / UNIFORM_HALF_MAXIMUM_X)
 
 
 def gaussian_intensity(radius_squared: np.ndarray, fill_factor: float) -> np.ndarray:

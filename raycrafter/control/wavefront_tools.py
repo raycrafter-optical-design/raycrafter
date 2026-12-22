@@ -11,6 +11,7 @@ import numpy as np
 
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import wavefront
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
 
@@ -39,6 +40,7 @@ class WavefrontTools:
             "wavelength_nm": result.wavelength_nm,
             "strehl": _number(result.strehl),
             "rms_wavefront_waves": _number(result.rms_wavefront_waves),
+            "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": _number(result.airy_radius_um),
             "peak_um": [_number(value, 3) for value in result.peak_um],
             "fraction_through": _number(result.fraction_through),

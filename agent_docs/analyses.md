@@ -616,9 +616,16 @@ diagram: every fld, no sweep.
 Every ray average or share takes `c.beam_profile.ray_weights`; a spot's rays take
 `SpotPupil.weights` (that times the area each ray stands for, `c.spot_pupil`); `c.field_sweep`'s
 back aperture result also carries `mirror_share` (power off the scanners against angle),
-drawn with `plot_geometry.power_curves`. The Airy radius stays the uniform-pupil one; with
-Gaussian beams everything that shows it says so (`beam_profile.airy_note` / `airy_name`, a
-result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
+drawn with `plot_geometry.power_curves`. The Airy radius is the uniform-pupil one; with
+Gaussian light (`beam_profile.is_gaussian`) what shows it shows the *equivalent Airy radius*,
+`beam_profile.airy_scale(state)` (= `equivalent_airy_ratio(F)`, cached; 1 for uniform light)
+times it, under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
+"equivalent" or ""). `analysis.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
+carry the scale (also `c.polychromatic`, `c.wavefront_results`, `c.encircled_energy`); PSF
+windows (`PupilWave.airy_radius_mm`), the RMS-over-Airy indicators (`c.report_header`,
+`c.comparison_metrics`) and the lesson pictures stay uniform. Labels: `figures.note_airy`,
+`analysis_panels.show_airy_note`. Agent results keep `airy_radius_um` (the scaled value) and
+add `airy_radius_name`.
 
 ## How to add an analysis
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like

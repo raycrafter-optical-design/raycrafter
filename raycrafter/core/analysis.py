@@ -43,7 +43,12 @@ from raycrafter.core.aim_memory import (
     AimMemory,
 )
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.beam_profile import ray_weights, root_of_mean_square, weighted_mean
+from raycrafter.core.beam_profile import (
+    airy_scale,
+    ray_weights,
+    root_of_mean_square,
+    weighted_mean,
+)
 from raycrafter.core.cylinders import has_cylinders, is_shaped
 from raycrafter.core.field_launch import (
     draws_guide_beams,
@@ -728,27 +733,33 @@ class AiryRing:
 def airy_ring(state: OpticalState, spot: SpotResult) -> AiryRing | None:
     """The first dark ring of ``spot``: a circle of ``airy_radius`` for a design of revolution,
     or each section's 0.61 lambda / NA with a cylindrical lens (``AiryRing``). None if a
-    section's light is parallel (its NA is effectively zero: no ring)."""
-    return airy_ring_of(spot, has_cylinders(state))
+    section's light is parallel (its NA is effectively zero: no ring).
+
+    With Gaussian light it is the *equivalent* Airy ring, ``beam_profile.airy_scale`` times
+    larger (#139): not a dark ring but the size of an evenly lit pupil's with the same FWHM.
+    """
+    return airy_ring_of(spot, has_cylinders(state), airy_scale(state))
 
 
-def airy_ring_of(spot: SpotResult, anamorphic: bool) -> AiryRing | None:
+def airy_ring_of(spot: SpotResult, anamorphic: bool, scale: float = 1.0) -> AiryRing | None:
     """``airy_ring`` where whether the design has a cylindrical lens (``anamorphic``) is
-    already known."""
+    already known, and the radii are ``scale`` times the Airy radii (``airy_scale``)."""
     if not anamorphic:
         radius = airy_radius(spot)
-        return None if radius is None else AiryRing(radius, radius)
+        return None if radius is None else AiryRing(scale * radius, scale * radius)
     apertures = (spot.numerical_aperture_x, spot.numerical_aperture_y)
     if min(apertures) < 1e-6:
         return None
     width_x, width_y = (0.61 * spot.wavelength_um * 1e-3 / aperture for aperture in apertures)
-    return AiryRing(width_x, width_y)
+    return AiryRing(scale * width_x, scale * width_y)
 
 
 def single_airy_radius(state: OpticalState, spot: SpotResult) -> float | None:
-    """``airy_radius``, where one radius describes the ring: None with a cylindrical lens,
-    whose ring is an ellipse (``airy_ring``, #477), as for a parallel beam."""
-    return None if has_cylinders(state) else airy_radius(spot)
+    """``airy_radius`` (the equivalent one with Gaussian light, as ``airy_ring``), where one
+    radius describes the ring: None with a cylindrical lens, whose ring is an ellipse
+    (``airy_ring``, #477), as for a parallel beam."""
+    radius = None if has_cylinders(state) else airy_radius(spot)
+    return None if radius is None else airy_scale(state) * radius
 
 
 def _trace_field(

@@ -316,9 +316,10 @@ def airy_note_item() -> pg.TextItem:
 
 
 def show_airy_note(item: pg.TextItem, note: str, half_width: float) -> None:
-    """Put what must be said of the Airy circle (``beam_profile.airy_note``; "" for nothing)
-    in the bottom left corner of a plot that reaches ``half_width`` from its centre."""
-    item.setText(f"Airy circle: {note}" if note else "")
+    """Name the circle "Equivalent Airy circle" if it is the equivalent one (``airy_note`` not
+    "", see ``beam_profile``; "" for nothing) in the bottom left corner of a plot that reaches
+    ``half_width`` from its centre."""
+    item.setText("Equivalent Airy circle" if note else "")
     item.setPos(-half_width, -half_width)
 
 

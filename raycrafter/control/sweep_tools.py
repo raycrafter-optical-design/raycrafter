@@ -14,6 +14,7 @@ import numpy as np
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import field_sweep, vignetting
 from raycrafter.core.analysis import SpotResult
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import unaimable_sweep_text, vignetting_notes
@@ -295,7 +296,8 @@ class SweepTools:
         The selected field is swung from 0 to max_angle_deg (as for get_footprint) at every
         wavelength of the design's fields. Each spot is measured about its own centroid.
         airy_radius_um is that on the axis (null for a parallel beam, or with a cylindrical lens,
-        whose Airy ring is an ellipse: see get_summary). vignetted_angles_deg
+        whose Airy ring is an ellipse: see get_summary; the equivalent Airy radius with Gaussian
+        light, named by airy_radius_name). vignetted_angles_deg
         are those where some of the light is cut off, which can make a spot smaller. Focus
         first (autofocus) to compare designs.
         """
@@ -303,6 +305,7 @@ class SweepTools:
         return {
             "field_index": result.field_index,
             "image_z_mm": round(float(self.model.state.image_z), 4),
+            "airy_radius_name": airy_name(result.airy_note),
             "angle_deg": _rounded(result.angles_deg, 4),
             "curves": [
                 {
