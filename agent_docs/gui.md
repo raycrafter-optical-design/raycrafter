@@ -303,7 +303,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
-  GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
+  GDD of the selected fld; a microscope objective not counted in the transmission, and labelled so, as in the report (#527); slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
   one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip just the phantom's name; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`

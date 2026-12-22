@@ -22,6 +22,7 @@ from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.core.transmission import TransmissionResult
 
 DEFAULT_PULSE_FS = 100.0
+NOT_COUNTED = "not counted"  # the transmission of a microscope objective (#527)
 HEADINGS = ("Lens", "Transmission", "GDD (fs²)")
 
 
@@ -118,6 +119,7 @@ class GlassDialog(QDialog):
                 )
                 for medium in transmission.media
             ]
+            rows += _rows_not_counted(transmission, dispersion)
             total_transmission = percent_text(transmission.total)
         self.heading.setText(heading)
         if rows:
@@ -144,3 +146,24 @@ class GlassDialog(QDialog):
             return
         duration_fs = result.pulse_duration_fs(self.pulse_box.value())
         self.output_label.setText(f"{duration_fs:,.0f} fs   (GDD {gdd_text(result.gdd_fs2)})")
+
+
+def _rows_not_counted(
+    transmission: TransmissionResult, dispersion: DispersionResult
+) -> list[tuple[str, str, str]]:
+    """The rows of a microscope objective's lenses, and the media between them: left out of the
+    transmission (#527), but not of the GDD."""
+    if transmission.unavailable_reason:
+        return []
+    lenses = {lens.element_index for lens in transmission.lenses}
+    lenses |= {box.element_index for box in transmission.black_boxes}
+    gaps = {each.element_index for each in transmission.media}
+    return [
+        (lens.lens_name, NOT_COUNTED, f"{lens.gdd_fs2:,.0f}")
+        for lens in dispersion.lenses
+        if lens.element_index not in lenses
+    ] + [
+        (medium.lens_name, NOT_COUNTED, f"{medium.gdd_fs2:,.0f}")
+        for medium in dispersion.media
+        if medium.element_index not in gaps
+    ]

@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QPushButton, QWidget
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
+from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.gui.glass_dialog import GlassDialog
 from raycrafter.gui.status_readouts import footer_width, paint_readouts
 
@@ -61,7 +62,9 @@ class GlassReadout(QPushButton):
         dialog_open = self.dialog is not None and self.dialog.isVisible()
         if not has_glass and not dialog_open:
             return []
-        transmission = model.compute_transmission()
+        # Without a microscope objective's own losses, as the design report has it (#527).
+        objective = objective_to_leave_out(model.state)
+        transmission = model.compute_transmission(objective)
         dispersion = model.compute_dispersion()
         # Each number on its own: a black box gives the GDD from its surrogate, but no
         # transmission (#289). Say why a "-" is one, in the tooltip and beside it for a box.
@@ -69,6 +72,8 @@ class GlassReadout(QPushButton):
         transmitted = percent_text(transmission.total)
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
+        elif objective:
+            transmitted += " (objective not counted)"
         self.setText(f"Glass/coatings {transmitted}   GDD {gdd_text(dispersion.gdd_fs2)}")
         if reasons:
             self.setToolTip("\n".join(dict.fromkeys(reasons)))

@@ -238,6 +238,19 @@ def objective_elements(state: OpticalState) -> frozenset[int]:
     return frozenset(objective)
 
 
+def objective_to_leave_out(state: OpticalState) -> frozenset[int]:
+    """The elements of the microscope objective (``objective_elements``), whose losses the report,
+    the comparison and the window's footer leave out; none if there would be nothing else to
+    count."""
+    objective = objective_elements(state)
+    others = [
+        element
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedLens) and not element.is_paraxial and index not in objective
+    ]
+    return objective if others else frozenset()
+
+
 def _path_without(
     path: CentralRayPath, leave_out: Collection[int], state: OpticalState
 ) -> CentralRayPath:
