@@ -260,6 +260,8 @@ def objective_only(state: OpticalState) -> OpticalState:
         image_z=state.elements[last_index].back_z + 1.0,
         image_tangential_radius_mm=math.inf,
         image_sagittal_radius_mm=math.inf,
+        image_conic=0.0,
+        image_aspheric_coefficients=(),
         image_semi_aperture_mm=None,
         detector=None,
         fields_fill_stop=False,

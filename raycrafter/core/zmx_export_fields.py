@@ -85,7 +85,7 @@ def is_round_about_axis(state: OpticalState) -> bool:
     """Whether the bench is the same however it is turned about the axis."""
     if any(signs_matter(state)):
         return False
-    if not image_shape(state).is_spherical:
+    if not image_shape(state).is_round:
         return False
     for element in state.elements:
         if isinstance(element, PlacedLens) and is_shaped(element):

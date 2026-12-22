@@ -6,7 +6,7 @@
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -142,8 +142,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `contains`. `c.analysis` traces them.
 - `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
   `OS.image_tangential_radius_mm` (y-z) and `OS.image_sagittal_radius_mm` (x-z), inf = flat,
-  + = centre towards +z; equal = sphere ("bowl"), else a toroid as Zemax TOROIDAL.
-  `set_image_radius` (one radius = bowl), `image_sag_mm`, `on_shifted_image` (moving the IMG
+  + = centre towards +z; equal = round ("bowl", `is_round`), else a toroid as Zemax TOROIDAL. A round one
+  may have `OS.image_conic` and `OS.image_aspheric_coefficients` (#195; r^2, r^4, ... as `LensSurface`,
+  r^2 allowed; tests `test_image_asphere`): `checked_image_shape` is the one validator (a toroid with them:
+  `ValueError`), `is_spherical` picks the sphere's closed forms. "Is it curved?" is `is_flat` /
+  `is_flat_in_side_view`, never the radius (terms on a flat radius). `drawn_limit_mm`: how far to draw it.
+  `set_image_radius` (one radius = bowl; sets the whole shape, so conic and terms go unless given), `image_sag_mm`, `on_shifted_image` (moving the IMG
   moves the surface: use it, not position + slope*t), `on_vertex_plane` (for results about planes).
   `OS.image_semi_aperture_mm` (#225; None = none): a round centred opening, `set_image_semi_aperture`
   (0 or None removes it), `inside_image_aperture` (what the share of light uses; the trace does not),

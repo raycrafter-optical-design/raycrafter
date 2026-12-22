@@ -39,7 +39,12 @@ from raycrafter.core.black_box import check_black_box_media, check_black_box_wav
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
-from raycrafter.core.image_surface import checked_image_radius, checked_image_semi_aperture
+from raycrafter.core.image_surface import (
+    checked_image_radius,
+    checked_image_semi_aperture,
+    checked_image_shape,
+    put_image_shape,
+)
 from raycrafter.core.instruments import instruments_from_file, instruments_to_file
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.phantom_settings import (
@@ -100,6 +105,8 @@ DESIGN_KEYS = [
     "image_z_mm",
     "image_tangential_radius_mm",
     "image_sagittal_radius_mm",
+    "image_conic",
+    "image_aspheric_coefficients",
     "image_semi_aperture_mm",
     "image_gap_locked",
     "source_z_mm",
@@ -131,6 +138,8 @@ ADDED_DESIGN_KEYS: dict[str, object] = {
     "scan_pattern": "lines_and_outline",
     "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
+    "image_conic": 0.0,  # the image surface's conic constant and aspheric terms (#195): none
+    "image_aspheric_coefficients": [],
 }
 # Design keys that older files have and that mean nothing now (#482): the scan mirror on the source
 # plane is gone, and a scanner at the front of the bench does its work. They are read and left out;
@@ -270,6 +279,8 @@ def _design_to_dict(state: OpticalState) -> dict:
         # allow_nan=False makes json refuse inf: flat is written as null.
         "image_tangential_radius_mm": _radius_or_null(state.image_tangential_radius_mm),
         "image_sagittal_radius_mm": _radius_or_null(state.image_sagittal_radius_mm),
+        "image_conic": state.image_conic,
+        "image_aspheric_coefficients": list(state.image_aspheric_coefficients),
         "image_semi_aperture_mm": state.image_semi_aperture_mm,
         "image_gap_locked": state.image_gap_locked,
         "source_z_mm": state.source_z,
@@ -500,6 +511,7 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
                 setattr(state, key, checked_image_radius(read_number(data[key], f"{prefix}{key}")))
             except ValueError as error:
                 raise ProjectFileError(f"{prefix}{key}: {error}.") from error
+    _read_image_asphere(state, data, prefix)
     if data["image_semi_aperture_mm"] is not None:
         try:
             state.image_semi_aperture_mm = checked_image_semi_aperture(
@@ -620,6 +632,25 @@ def _read_evaluation_plane(state: OpticalState, data: dict, prefix: str) -> None
             f"{prefix}evaluation_plane_separate is true, but evaluation_z_mm is null."
         )
     state.evaluation_plane_separate = separate
+
+
+def _read_image_asphere(state: OpticalState, data: dict, prefix: str) -> None:
+    """Give the image surface, whose radii are read already, the file's conic constant and
+    aspheric terms."""
+    where = f"{prefix}image_aspheric_coefficients"
+    coefficients = [
+        read_number(each, where) for each in read_list(data["image_aspheric_coefficients"], where)
+    ]
+    conic = read_number(data["image_conic"], f"{prefix}image_conic")
+    try:
+        shape = checked_image_shape(
+            state.image_tangential_radius_mm, state.image_sagittal_radius_mm, conic, coefficients
+        )
+    except ValueError as error:
+        raise ProjectFileError(
+            f"{prefix}image_conic and image_aspheric_coefficients: {error}."
+        ) from error
+    put_image_shape(state, shape)
 
 
 def _detector_from_dict(data: object, where: str) -> Detector | None:

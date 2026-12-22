@@ -70,6 +70,7 @@ from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.illumination import SourceButton
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
+from raycrafter.gui.image_surface_view import set_conic as set_image_conic
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
 from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
@@ -454,6 +455,9 @@ class WindowLayout(_MainWindowPart):
         self.context_bar.paraxial_drag_finished.connect(self.request_update)
         self.context_bar.image_radius.radii_chosen.connect(
             lambda tangential_mm, sagittal_mm: set_image_radius(self, tangential_mm, sagittal_mm)
+        )
+        self.context_bar.image_radius.conic_chosen.connect(
+            lambda conic: set_image_conic(self, conic)
         )
         self.context_bar.image_radius.aperture_chosen.connect(
             lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)

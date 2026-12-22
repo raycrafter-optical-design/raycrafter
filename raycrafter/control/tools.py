@@ -380,6 +380,8 @@ class DesignTools(
                 key: None if math.isinf(getattr(state, key)) else getattr(state, key)
                 for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm")
             },
+            "image_conic": state.image_conic,
+            "image_aspheric_coefficients": list(state.image_aspheric_coefficients),
             "image_semi_aperture_mm": state.image_semi_aperture_mm,
             "evaluation_plane": evaluation_plane_properties(self.model),
             "detector": detector_properties(state.detector),

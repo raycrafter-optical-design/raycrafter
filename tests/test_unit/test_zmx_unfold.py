@@ -755,13 +755,18 @@ def test_the_image_surface_is_imported_with_its_curvature(tmp_path, radius_mm):
     assert not any("image surface" in note for note in result.notes)
 
 
-def test_an_aspheric_image_surface_is_made_flat_with_a_note(tmp_path):
-    blocks = [plain("INFINITY"), plain(40, 0.0, "STOP"), plain(0, 0.01, "CONI -1")]
+def test_a_conic_image_surface_is_imported_and_a_conic_toroid_made_flat_with_a_note(tmp_path):
+    conic = [plain("INFINITY"), plain(40, 0.0, "STOP"), plain(0, 0.01, "CONI -1")]
+    result = load(tmp_path, zmx_text(conic))
+    assert result.state.image_tangential_radius_mm == pytest.approx(100.0)
+    assert result.state.image_conic == -1.0
+    assert not any("image surface" in note for note in result.notes)
 
-    result = load(tmp_path, zmx_text(blocks))
-
+    toroid = zmx_text(conic).replace("CONI -1", "CONI -1\n  PARM 1 50")
+    before, image = toroid.rsplit("TYPE STANDARD", 1)
+    result = load(tmp_path, before + "TYPE TOROIDAL" + image)
     assert math.isinf(result.state.image_tangential_radius_mm)
-    assert any("made flat, as it is neither a sphere" in note for note in result.notes)
+    assert any("made flat, as it is neither a conic" in note for note in result.notes)
 
 
 # ------------------------------------------------- a stop on a fold mirror that moves no ray (#205)

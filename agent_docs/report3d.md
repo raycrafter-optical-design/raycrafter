@@ -84,7 +84,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `c.off_axis_parabola` and walls along the parent axis, its back behind `face_depth_range_mm`; face, wall and back meshed
   apart so the rims stay sharp, as a lens's, #385; side and folded views draw its unfolded rim,
   `rim_points`); STEP writes the same solids (cad.md, #385). The axis bends at each mirror's axis point.
-  A curved image (#191) is a cap of its sphere in 3D and a solid curve with a faint vertex line
+  A curved image (#191, #195) is a cap of its surface in 3D and a solid curve with a faint vertex line
   in the ray diagram (`image_profile`, `image_half_height_mm`). The detector follows the
   surface in 3D (`scene.detector_object`), the ray diagram and the SV.
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers

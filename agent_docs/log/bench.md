@@ -214,6 +214,8 @@ planes use the plane through its vertex. "Bowl" (keep them equal) is the window'
 W: matching Zemax on the TWINKLE lenses (position + slope*shift was 4 % off on a steep case). A toroid
 has exact circles in both planes and is what Zemax exchanges; Optiland's biconic is a sum of two
 circles, no sphere when the radii are equal.
+N: 261222 (#195): with equal radii the image may also have a conic constant and even aspheric terms
+(`OS.image_conic`, `OS.image_aspheric_coefficients`), as Zemax's EVENASPH; Rob agreed to the fields.
 
 ### 261202 One test for a real focus, measured from the last lens (#167)
 D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a

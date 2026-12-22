@@ -282,7 +282,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
   draggable image line is thin then; selected with Move by clicking the line, curve or caption)
   and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
-  "Sagittal R" and "Bowl" (keeps them equal; ticked on selection if they are). 0 = "flat";
+  "Sagittal R", "Bowl" (keeps them equal; ticked on selection if they are) and "Conic" (greyed unless
+  a bowl, #195). 0 = "flat"; "+ aspheric" names terms from a file or script (no editor; a new radius keeps
+  them and the conic, flat or a toroid drops them);
   `ImageRadiusSpinBox.stepBy` steps the curvature, stopping at flat. Also "Clear radius"
   (`ImageApertureSpinBox`, 0 = "none"; `set_aperture`, #225) and the bars at its edge on the SV
   (`SideImageSurface.opening`). The field editor shows a beam's vignetting factors read only

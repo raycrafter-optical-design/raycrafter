@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from pathlib import Path
@@ -674,10 +674,16 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         focal_links.put_source_on_focus(self.state)
 
     def set_image_radius(
-        self, radius_mm: float | None, sagittal_radius_mm: float | None = None
+        self,
+        radius_mm: float | None,
+        sagittal_radius_mm: float | None = None,
+        conic: float = 0.0,
+        aspheric_coefficients: Sequence[float] = (),
     ) -> None:
         """Curve the image surface, or make it flat (see ``image_surface.set_image_radius``)."""
-        image_surface.set_image_radius(self.state, radius_mm, sagittal_radius_mm)
+        image_surface.set_image_radius(
+            self.state, radius_mm, sagittal_radius_mm, conic, aspheric_coefficients
+        )
 
     def set_image_semi_aperture(self, radius_mm: float | None) -> None:
         """Give the image surface a round clear opening, or none (see

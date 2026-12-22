@@ -536,6 +536,22 @@ def surface_sag(surface: LensSurface, height: np.ndarray) -> np.ndarray:
     return sag
 
 
+def surface_sag_and_slope(
+    surface: LensSurface, heights: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The sag (mm) and its slope dz/dh at these heights; NaN where the surface does not
+    exist (``surface_sag`` holds the sag of its edge there instead)."""
+    curvature = 0.0 if math.isinf(surface.radius) else 1.0 / surface.radius
+    with np.errstate(invalid="ignore"):
+        root = np.sqrt(1.0 - (1.0 + surface.conic) * curvature**2 * heights**2)
+        sag = curvature * heights**2 / (1.0 + root)
+        slope = curvature * heights / root
+    for order, coefficient in enumerate(surface.aspheric_coefficients, start=1):
+        sag = sag + coefficient * heights ** (2 * order)
+        slope = slope + 2 * order * coefficient * heights ** (2 * order - 1)
+    return sag, slope
+
+
 def surface_sag_xy(surface: LensSurface, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """Sag (mm) of a surface at points (x, y) in its own axes: at the distance from the axis,
     or for a cylinder (``LensSurface.is_cylinder``) at y alone (``surface_sag``)."""

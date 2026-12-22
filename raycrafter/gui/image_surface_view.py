@@ -1,7 +1,8 @@
 """A curved image surface in the window: its curve on the side view and its radius box.
 
 With the Move tool a click on the image plane selects it, and the context bar then holds the
-boxes for its tangential and sagittal radii, and "Bowl", which keeps the two equal. The side
+boxes for its tangential and sagittal radii, "Bowl", which keeps the two equal, and the conic
+constant of a bowl. Aspheric terms (from a file or a script) are kept, and only named. The side
 view's straight image line stays as the thing that is dragged, at the vertex of the
 surface; for a curved image it is drawn thin and the surface itself solid. It is kept apart
 from ``raycrafter.gui.side_view`` and ``raycrafter.gui.context_bar`` to keep those files a
@@ -27,6 +28,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.image_surface import (
+    FLAT_IMAGE,
     SMALLEST_IMAGE_RADIUS_MM,
     ImageShape,
     image_aperture_marks,
@@ -47,10 +49,13 @@ CURVE_WIDTH_PX = 3
 STATUS_MESSAGE_MS = 8000
 LARGEST_RADIUS_MM = 1e7  # of the box
 BOX_WIDTH_PX = 106
+CONIC_BOX_WIDTH_PX = 76
 # One press of an arrow changes the curvature (1 / radius) by this much, so that the steps
 # are even in the shape of the surface: from flat the radius goes 2000, 1000, 667, 500 mm.
 CURVATURE_STEP_PER_MM = 0.0005
 FLAT_TEXT = "flat"
+LARGEST_CONIC = 1e4  # of the box, either way
+CONIC_STEP = 0.1
 RADIUS_TIP = (
     "Positive: the centre of curvature is beyond the image; negative: towards the lenses. "
     "The arrows bend the surface a step at a time. Type a radius in mm, or 0 for flat."
@@ -65,6 +70,8 @@ BOWL_TIP = (
     "set them apart (a toroid, or a cylinder with one flat). Ticking gives the sagittal "
     "radius the tangential one."
 )
+CONIC_TIP = "Conic constant of a bowl: 0 is a sphere, -1 a paraboloid"
+ASPHERIC_TIP = "The image has aspheric terms (a flat or toroidal image drops them)"
 
 
 class ImageRadiusSpinBox(QDoubleSpinBox):
@@ -146,14 +153,16 @@ class ImageApertureSpinBox(QDoubleSpinBox):
 
 
 class ImageRadiusControl(QWidget):
-    """The context bar's boxes for the two radii of the image surface, "Bowl", and the clear
-    radius of the image.
+    """The context bar's boxes for the two radii of the image surface, "Bowl", its conic
+    constant and the clear radius of the image.
 
     ``radii_chosen`` gives the tangential and sagittal radius (mm, 0: flat) whenever the user
-    changes the shape; ``aperture_chosen`` the clear radius (mm, 0: none).
+    changes them, ``conic_chosen`` the conic constant, and ``aperture_chosen`` the clear radius
+    (mm, 0: none).
     """
 
     radii_chosen = pyqtSignal(float, float)
+    conic_chosen = pyqtSignal(float)
     aperture_chosen = pyqtSignal(float)
 
     def __init__(self) -> None:
@@ -165,12 +174,26 @@ class ImageRadiusControl(QWidget):
         self.bowl.setToolTip(BOWL_TIP)
         self.bowl.setChecked(True)
         layout.addWidget(self.bowl)
+        label = QLabel("Conic")
+        label.setToolTip(CONIC_TIP)
+        self.conic_box = number_box(CONIC_BOX_WIDTH_PX, (-LARGEST_CONIC, LARGEST_CONIC), 4)
+        self.conic_box.setSingleStep(CONIC_STEP)
+        self.conic_box.setToolTip(CONIC_TIP)
+        layout.addWidget(group(label, self.conic_box))
         label = QLabel("Clear radius")
         label.setToolTip(APERTURE_TIP)
         self.aperture_box = ImageApertureSpinBox()
         self.aperture_box.setToolTip(APERTURE_TIP)
         layout.addWidget(group(label, self.aperture_box))
+        # Last on the page and with its room kept, so that it moves nothing.
+        self.aspheric_label = QLabel("+ aspheric")
+        self.aspheric_label.setToolTip(ASPHERIC_TIP)
+        keep_room = self.aspheric_label.sizePolicy()
+        keep_room.setRetainSizeWhenHidden(True)
+        self.aspheric_label.setSizePolicy(keep_room)
+        layout.addWidget(self.aspheric_label)
 
+        self.conic_box.valueChanged.connect(lambda value: self.conic_chosen.emit(value))
         self.aperture_box.valueChanged.connect(lambda value: self.aperture_chosen.emit(value))
         self.tangential_box.valueChanged.connect(lambda _value: self._chosen(self.tangential_box))
         self.sagittal_box.valueChanged.connect(lambda _value: self._chosen(self.sagittal_box))
@@ -197,16 +220,20 @@ class ImageRadiusControl(QWidget):
 
     def select(self, shape: ImageShape) -> None:
         """Show the shape of an image just selected, ticking "Bowl" if its radii are equal."""
-        self._set_bowl(shape.is_spherical)
+        self._set_bowl(shape.is_round)
         self.show_shape(shape)
 
     def show_shape(self, shape: ImageShape) -> None:
-        """Show the design's radii without reporting them as a change. Unequal radii untick
-        "Bowl"; equal ones leave it as the user has it."""
-        if not shape.is_spherical:
+        """Show the design's shape without reporting it as a change. Unequal radii untick
+        "Bowl"; equal ones leave it as the user has it. The conic constant is greyed for an
+        image that can have none."""
+        if not shape.is_round:
             self._set_bowl(False)
-        for box, radius_mm in zip((self.tangential_box, self.sagittal_box), shape):
-            _show(box, 0.0 if math.isinf(radius_mm) else radius_mm)
+        _show(self.tangential_box, _zero_if_flat(shape.tangential_radius_mm))
+        _show(self.sagittal_box, _zero_if_flat(shape.sagittal_radius_mm))
+        _show(self.conic_box, shape.conic)
+        self.conic_box.setEnabled(shape.is_round and math.isfinite(shape.tangential_radius_mm))
+        self.aspheric_label.setVisible(bool(shape.aspheric_coefficients))
 
     def show_aperture(self, semi_aperture_mm: float | None) -> None:
         """Show the design's clear radius (None: none) without reporting it as a change."""
@@ -223,9 +250,14 @@ class ImageRadiusControl(QWidget):
         self.bowl.blockSignals(False)
 
 
-def _show(box: ImageRadiusSpinBox, value: float) -> None:
+def _zero_if_flat(radius_mm: float) -> float:
+    """A radius as its box has it: 0 for flat."""
+    return 0.0 if math.isinf(radius_mm) else radius_mm
+
+
+def _show(box: QDoubleSpinBox, value: float) -> None:
     """Put ``value`` in the box without reporting it, unless the box shows it already."""
-    if round(value, 3) == round(box.value(), 3):
+    if round(value, box.decimals()) == round(box.value(), box.decimals()):
         return
     box.blockSignals(True)
     box.setValue(value)
@@ -233,9 +265,31 @@ def _show(box: ImageRadiusSpinBox, value: float) -> None:
 
 
 def set_radius(window: MainWindow, tangential_mm: float, sagittal_mm: float) -> None:
-    """Curve the image to the radii chosen (0: flat), or say why that cannot be."""
+    """Curve the image to the radii chosen (0: flat), or say why that cannot be. A bowl keeps
+    its conic constant and aspheric terms; a flat image or a toroid drops them."""
+    shape = image_shape(window.model.state)
+    if tangential_mm != sagittal_mm or tangential_mm == 0.0:
+        shape = FLAT_IMAGE  # nothing to keep
+    _set_shape(window, tangential_mm, sagittal_mm, shape.conic, shape.aspheric_coefficients)
+
+
+def set_conic(window: MainWindow, conic: float) -> None:
+    """Give the image, a bowl, this conic constant."""
+    shape = image_shape(window.model.state)
+    radius_mm = shape.tangential_radius_mm
+    _set_shape(window, radius_mm, radius_mm, conic, shape.aspheric_coefficients)
+
+
+def _set_shape(
+    window: MainWindow,
+    tangential_mm: float,
+    sagittal_mm: float,
+    conic: float,
+    aspheric_coefficients: tuple[float, ...],
+) -> None:
+    """Give the image this shape, or say why that cannot be."""
     try:
-        window.model.set_image_radius(tangential_mm, sagittal_mm)
+        window.model.set_image_radius(tangential_mm, sagittal_mm, conic, aspheric_coefficients)
     except ValueError as error:
         window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
         window.context_bar.image_radius.show_shape(image_shape(window.model.state))
@@ -289,7 +343,7 @@ class SideImageSurface:
         the section shown, #449)."""
         state = self.view.drawn_state
         self._update_opening(state, image_z_mm)
-        if math.isinf(state.image_tangential_radius_mm):
+        if image_shape(state).is_flat_in_side_view:
             self.curve.setVisible(False)
             return
         z, y = image_profile(state, image_half_height_mm(state))
@@ -313,7 +367,7 @@ class SideImageSurface:
         state = self.view.drawn_state
         height_mm = view_box.mapSceneToView(scene_position).y()
         surface_z = [state.image_z]
-        curved = math.isfinite(state.image_tangential_radius_mm)
+        curved = not image_shape(state).is_flat_in_side_view
         if curved and abs(height_mm) <= image_half_height_mm(state):
             sag_mm = float(image_sag_mm(image_shape(state), 0.0, height_mm))
             surface_z.append(state.image_z + sag_mm)

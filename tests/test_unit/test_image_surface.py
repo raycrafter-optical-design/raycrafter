@@ -255,7 +255,8 @@ def test_zmx_export_and_import_keep_a_toroid(tmp_path, radii, fold):
     other = act508_model()
     other.load_zmx(str(path))
 
-    assert image_shape(other.state) == pytest.approx(radii)
+    shape = image_shape(other.state)
+    assert (shape.tangential_radius_mm, shape.sagittal_radius_mm) == pytest.approx(radii)
 
     # As Zemax has it: the radius of rotation in PARM 1, as a radius (after one mirror the
     # signs in the file are the other way round).
