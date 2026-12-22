@@ -39,8 +39,7 @@ class AboutDialog(QDialog):
         self.text_label = QLabel(
             "<h2>RayCrafter</h2>"
             f"<p>Version {version}</p>"
-            "<p>Lens-level optical design: place off-the-shelf lenses on an optical axis<br>"
-            "and see spots, MTF and aberrations update live.</p>"
+            "<p>Intuitive optical design for everyone</p>"
             f'<p><a href="{PROJECT_URL}">{PROJECT_URL}</a></p>'
         )
         self.text_label.setTextFormat(Qt.TextFormat.RichText)

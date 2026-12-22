@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -52,7 +53,7 @@ THUMBNAIL_SIZE_PX = 160  # the size of the pictures; the frame never changes wit
 LIST_HEIGHT_PX = 300  # the check boxes scroll within this
 OVERWRITE_ALL, OVERWRITE_NONE, OVERWRITE_CANCEL = "all", "none", "cancel"
 
-# The order is for the picker only. Keep the report's graph order independent.
+# The picture captions. The picker's order is picker_order(), not this one's.
 EXAMPLES = {
     BENCH_KIND: "The optical layout and rays in side view.",
     "spot_diagram": "Where rays land relative to the Airy disc.",
@@ -83,6 +84,23 @@ EXAMPLES = {
     "transmission": "Light transmitted by glass and coatings.",
     "dispersion": "Group delay dispersion versus wavelength.",
 }
+
+
+# The plots most often exported, listed first; the others follow a separator, by name.
+FIRST_KINDS = (
+    BENCH_KIND,
+    "spot_diagram",
+    "ray_fan",
+    "distortion",
+    "grid_distortion",
+    "opd_fan",
+)
+
+
+def picker_order() -> list[str]:
+    """The order of the check boxes: ``FIRST_KINDS``, then the rest alphabetically."""
+    rest = (kind for kind in EXAMPLES if kind not in FIRST_KINDS)
+    return [*FIRST_KINDS, *sorted(rest, key=lambda kind: KIND_LABELS[kind].lower())]
 
 
 # ``write_files(design_data, directory, stem, kinds, choices)`` returns the names of the
@@ -137,7 +155,14 @@ class SvgExportDialog(QDialog):
         list_widget.setObjectName("figureChoices")
         list_layout.setSpacing(1)
         list_layout.setContentsMargins(6, 6, 6, 6)
-        for kind in EXAMPLES:
+        for index, kind in enumerate(picker_order()):
+            if index == len(FIRST_KINDS):
+                separator = QFrame()
+                separator.setFixedHeight(1)
+                separator.setStyleSheet(f"background: {palette.BORDER};")
+                list_layout.addSpacing(4)
+                list_layout.addWidget(separator)
+                list_layout.addSpacing(4)
             box = QCheckBox(KIND_LABELS[kind])
             box.setChecked(kind == BENCH_KIND and kind not in self.unavailable)
             if kind in self.unavailable:
