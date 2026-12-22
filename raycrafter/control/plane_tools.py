@@ -49,7 +49,8 @@ class PlaneTools:
         To put an element on a plane use ``move_element_to``. ``anchors`` gives, for each
         element, the points of it that can go on a plane, as ``offset_mm`` behind its front
         vertex: for an offset o, ``front_z_mm = plane z_mm - o`` (e.g. an objective's rear
-        focal plane on a tube lens's focal point).
+        focal plane on a tube lens's focal point). A black-box scan lens also has "its scan
+        plane", where its vendor puts the scan mirror: put that, not "its F", on a scanner.
         """
         state = self.model.state
         planes = [*key_planes.all_focal_planes(state), *key_planes.foci(state)]

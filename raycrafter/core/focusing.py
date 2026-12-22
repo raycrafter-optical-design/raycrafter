@@ -133,7 +133,8 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
 
 class SourceOffFocusError(ValueError):
     """Autofocus refused because the source plane, or the scanner in front of the lenses, is off
-    the first lens's front focal point: the front end may offer ``focal_links.put_source_on_focus``."""
+    the first lens's front focal point (or a scanner off a scan lens's scan plane): the front end
+    may offer ``focal_links.put_source_on_focus``."""
 
 
 def no_source_image_error(state: OpticalState) -> ValueError:
@@ -171,9 +172,13 @@ def no_source_image_error(state: OpticalState) -> ValueError:
         scanned = "scanned " if scans else ""
         head, they = f"The {scanned}beams cross nowhere behind the lenses", "they cross"
     direction = "behind" if link.offset_mm > 0 else "in front of"
+    if link.is_scan_plane:
+        target, move = "the scan plane (the vendor's scan mirror position)", "Put it there"
+    else:
+        target, move = "the front focal point (F)", "Put it on F"
     return SourceOffFocusError(
         f"{head}: the {focal_links.source_noun(state)} is {abs(link.offset_mm):.1f} mm "
-        f"{direction} the front focal point (F) of {link.owner}. Put it on F "
+        f"{direction} {target} of {link.owner}. {move} "
         f"({link.focal_distance_mm:.1f} mm from the glass) and {they} at z = {image_z:.1f} mm."
     )
 

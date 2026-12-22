@@ -323,7 +323,7 @@ class ElementCommands(_MainWindowPart):
 
     def put_source_on_focus(self) -> None:
         """Put the source plane, or the scanner in front of the lenses, on the first lens's front
-        focal point, or say why not."""
+        focal point (the scanner on a scan lens's scan plane), or say why not."""
         try:
             self.model.put_source_on_focus()
         except ValueError as error:

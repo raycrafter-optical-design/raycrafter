@@ -1,7 +1,8 @@
 """The bars above the side view about planes and focal points (``raycrafter.core.focal_links``):
 ``FocusNotice`` says an edit moved a plane off a focal point (#57) and offers to move it back;
 ``SourceFocusOffer`` says why autofocus refused when the source plane, or the scanner in front
-of the lenses, is off the first lens's front focal point, and offers to put it there (#279)."""
+of the lenses, is off the first lens's front focal point (for a scanner, a black-box scan lens's
+scan plane), and offers to put it there (#279)."""
 
 from __future__ import annotations
 
@@ -82,10 +83,13 @@ class FocusNotice(QFrame):
     def _show(self, links: list[FocalLink]) -> None:
         self.links = links
         lines = [
-            f"{link.plane_name} was on {link.side}; it is now {link.where_text}." for link in links
+            f"{link.plane_name} was on {self.watch.was_on(link)}; it is now {link.where_text}."
+            for link in links
         ]
         self.label.setText("\n".join(lines))
         tip = "Move each plane named here onto that focal point"
+        if any(link.is_scan_plane for link in links):
+            tip = "Move each plane named here back into place"
         if any(link.plane in (SOURCE, APERTURE) for link in links):
             tip += ", even in a locked gap"
         self.move_button.setToolTip(tip)
@@ -169,7 +173,7 @@ class SourceFocusOffer(QFrame):
         link = source_link(self.window.model.state)
         assert link is not None  # there is a text for the button
         moved = "the scanner" if link.plane == SCANNER else "the source plane"
-        self.put_button.setToolTip(f"Move {moved} to F")
+        self.put_button.setToolTip(f"Move {moved} to {link.target_name}")
         self.show()
         return True
 

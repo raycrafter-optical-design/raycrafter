@@ -162,7 +162,9 @@ class GapMethods:
         Each beam then leaves that lens collimated, as the start of a 4f scan relay needs,
         and ``autofocus`` can put the image plane where the beams cross. With a scanner in
         front of the lenses the scanner moves (a close-coupled pair by its midpoint), else only
-        the source plane. If it is on F already, nothing changes.
+        the source plane. Before a black-box scan lens (by itself, not turned round) the scanner
+        goes to the vendor's scan mirror position, not to F. If it is there already, nothing
+        changes.
 
         Raises
         ------

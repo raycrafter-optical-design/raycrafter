@@ -164,3 +164,31 @@ def test_autofocus_offers_to_put_the_scanner_on_F(application):
     assert window.model.state.elements[0].z == 25.0
     assert not offer.isVisible()
     window.close()
+
+
+def test_a_scan_lens_box_labels_and_offers_its_scan_plane(application):
+    """The vendor's scan mirror position (#529), 17.8 mm in front of the LSM54-850, not F."""
+    window = MainWindow()
+    model = window.model
+    model.delete_element(0)
+    for light in model.state.fields:
+        light.wavelength_nm = 850.0
+    model.insert_element(model.make_lens("Thorlabs LSM54-850", front_z=200.0))
+    model.state.source_gap_locked = False
+    model.state.source_z = 0.0
+    model.insert_element(model.make_mirror(150.0))
+    model.set_mirror_scan(0, max_angle_deg=5.0, angle_count=3)
+    window.show_new_design()
+    window.show()
+    settle(window)
+    assert gap_labels(window)[1] == "50.00 mm  32.2 off scan plane"
+    assert "vendor's scan mirror position" in window.side_view.gap_dimensions.labels[1].toolTip()
+
+    menu = window.build_gap_menu(0)
+    (put,) = [action for action in menu.actions() if "Put " in action.text()]
+    assert put.text() == "Put scanner on the scan plane of Thorlabs LSM54-850"
+    put.trigger()
+    settle(window)
+
+    assert gap_labels(window)[1] == "17.80 mm  = scan plane"
+    window.close()

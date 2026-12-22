@@ -818,7 +818,8 @@ class DesignTools(
 
         With a scanning mirror in front of every lens, it is that scanner which moves (a
         close-coupled pair by its midpoint, both mirrors together); otherwise only the source
-        plane does.
+        plane does. Before a black-box scan lens (by itself, not turned round) the scanner goes
+        to the vendor's scan mirror position, the scan plane, which is not quite F.
 
         Refused, changing nothing, while a locked gap holds what would move to the lens, or if
         it cannot get to F (the start of the axis, or something in the way).

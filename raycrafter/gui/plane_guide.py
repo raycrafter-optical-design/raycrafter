@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
 from raycrafter.core import key_planes
-from raycrafter.core.key_planes import FOCUS, SCANNER, SOURCE, Anchor, KeyPlane
+from raycrafter.core.key_planes import FOCUS, SCAN_PLANE, SCANNER, SOURCE, Anchor, KeyPlane
 from raycrafter.core.state import AnyElement, is_focusing
 from raycrafter.gui.tag_labels import TagLabel
 
@@ -57,6 +57,13 @@ class _Moving:
         return [replace(plane, z_mm=plane.z_mm + shift) for plane in self.own_planes]
 
 
+def _offered(planes: list[KeyPlane], anchors: list[Anchor]) -> list[KeyPlane]:
+    """The planes to mark while what has ``anchors`` moves: a scan plane only for a scanner,
+    which alone can go on it."""
+    takes_scan_plane = any(anchor.is_scanner for anchor in anchors)
+    return [plane for plane in planes if takes_scan_plane or plane.kind != SCAN_PLANE]
+
+
 class PlaneGuide:
     """The marks of the key planes, and the snapping to them.
 
@@ -88,10 +95,11 @@ class PlaneGuide:
             return
         state = self.view.model.state
         moving_indices = key_planes.moving_with(state, element_index)
+        anchors = key_planes.anchors(state, element_index)
         self.moving = _Moving(
             key="element",
-            anchors=key_planes.anchors(state, element_index),
-            planes=key_planes.targets(state, moving_indices),
+            anchors=anchors,
+            planes=_offered(key_planes.targets(state, moving_indices), anchors),
             changes_foci=any(is_focusing(state.elements[i]) for i in moving_indices),
             leader=state.elements[element_index],
             own_planes=key_planes.own_focal_planes(state, element_index),
@@ -101,12 +109,13 @@ class PlaneGuide:
     def start_placement(self, new_elements: list[AnyElement]) -> None:
         """New elements are following the pointer; they snap by the first one's anchors."""
         state = self.view.model.state
+        anchors = key_planes.new_element_anchors(
+            state, new_elements[0], paired=len(new_elements) > 1
+        )
         self.moving = _Moving(
             key="placement",
-            anchors=key_planes.new_element_anchors(
-                state, new_elements[0], paired=len(new_elements) > 1
-            ),
-            planes=key_planes.targets(state),
+            anchors=anchors,
+            planes=_offered(key_planes.targets(state), anchors),
             changes_foci=any(is_focusing(element) for element in new_elements),
             leader=new_elements[0],
             own_planes=key_planes.new_element_focal_planes(state, new_elements[0]),
@@ -125,9 +134,11 @@ class PlaneGuide:
             self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)
             return
         # The source plane moves the foci; the image plane changes nothing. Neither of the two
-        # is put on the source plane itself, nor on a scanner.
+        # is put on the source plane itself, nor on a scanner or a scan plane.
         planes = [
-            plane for plane in key_planes.targets(state) if plane.kind not in (SOURCE, SCANNER)
+            plane
+            for plane in key_planes.targets(state)
+            if plane.kind not in (SOURCE, SCANNER, SCAN_PLANE)
         ]
         if key == "source":
             planes = [plane for plane in planes if plane.kind != FOCUS]
