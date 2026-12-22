@@ -58,12 +58,12 @@ from raycrafter.core.black_box import (
     BlackBoxSurface,
     check_black_box_wavelengths,
 )
-from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.cylinder_optiland import give_cylinder_face
 from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.interaction_paraxial import use_interaction_paraxial
 from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
@@ -544,8 +544,9 @@ def _add_element_and_image_surfaces(
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
-    # Optiland's paraxial calculations do not see a black box (``black_box_paraxial``).
-    use_black_box_paraxial(optic)
+    # Optiland's paraxial calculations do not use a black box's or an objective's own
+    # interaction model (``interaction_paraxial``).
+    use_interaction_paraxial(optic)
     # A paraxial lens with aberrations takes its field from the light arriving (#323), found by
     # a paraxial trace of the centred system, before any lens is misaligned.
     set_arriving_vergences(optic, state)
