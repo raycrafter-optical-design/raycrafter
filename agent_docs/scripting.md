@@ -18,6 +18,15 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   flds, gaps/SP, detector, stop, planes, sweeps, files incl. `reimport_original_zmx`, tool of the same name), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
+- `ct.tool_names`: the tool names by how they run (`READ_ONLY_TOOL_NAMES`, `EDITING_TOOL_NAMES`,
+  `TOOL_NAMES`, `BACKGROUND_TOOL_NAMES`, `OWN_WORKER_TOOL_NAMES`, `LINK_ONLY_TOOL_NAMES`).
+- `ct.field_tools`: `DesignTools` mixin: `set_field`, `set_finite_object`, `add_field`,
+  `remove_fields`, `set_field_wavelengths`, `select_field`, `set_colour_rule`,
+  `set_rays_per_field`; `field_properties` and `FIELD_PROPERTY_NAMES` (`get_design`'s fields).
+- `ct.file_tools`: `DesignTools` mixin: `new_design`, `save_project`, `load_project`, `load_zmx`,
+  `reimport_original_zmx`, `save_zmx`, `save_step`.
+- `ct.user_part_tools`: `DesignTools` mixin: user parts (save, list, rename, delete, insert) and
+  `insert_from_file`.
   HOT.
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
@@ -26,7 +35,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `fill` (default False for both: only the lens changes) fits the beams to the lens
   (`c.aberrated_lens_fit`, optics.md; "Fill this lens"); the reply has `filled`.
   Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
-- `insert_from_file(file_path, front_z_mm)` (#479, `ct.tools`): a ZMX or Optiland file's lenses
+- `insert_from_file(file_path, front_z_mm)` (#479, `ct.user_part_tools`): a ZMX or Optiland file's lenses
   into the design (`c.zmx_insert`, files.md). Bench side: `raycrafter.assembly_methods`, returns
   (elements, notes).
 - `ct.objective_tools` (#355): `DesignTools` mixin: `add_objective(focal_length_mm, numerical_aperture, immersion_index, working_distance_mm, pupil_diameter_mm, pupil_distance_mm, field_limit, front_z_mm, label)`, `set_objective` (null keeps; `remove_field_limit`, `reset_pupil`). `get_design` elements have `objective` (datasheet values) and `provenance`. Bench side: `raycrafter.objective_methods` (`ElementInfo.is_objective`, `.objective`, `.provenance`).
@@ -98,7 +107,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.mirror_tools`: the light guide and the beam profile, not fold mirrors. `DesignTools` mixin: `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
   it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every
-  angle with every wavelength (`ct.tools` `DesignTools`, `field_methods`).
+  angle with every wavelength (`ct.field_tools`, `field_methods`).
 - EP (#245): `ct.plane_tools` `set_evaluation_plane` (z, or none: where it last was),
   `couple_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`; `get_design`'s
   `evaluation_plane` (`separate`, `z_mm` in use, `chosen_z_mm`; `evaluation_plane_properties`). Bench:
@@ -189,7 +198,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `footprint_diagram`, `footprint_surfaces`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `ct.tool_process`: `ToolProcess` (+ `design_snapshot`): the analyses in
-  `ct.tools.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
+  `ct.tool_names.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
   a worker process, so the window does not freeze (#127).
 - `raycrafter.worker_process`: `WorkerProcess`, `run_worker`: a second Python process fed lines
   of JSON; used by `ct.tool_process`, `r.report_process` and `r.tolerance_process`. A long job may
@@ -214,14 +223,14 @@ A background tool instead: Qt thread only takes `design_snapshot` -> `ct.tool_pr
 
 ## How to add an operation
 OM method first (bench.md) -> `DesignTools` method (docstring = what the agent sees) -> add its
-name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `ct.tools` (editing ones make the
+name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `ct.tool_names` (editing ones make the
 window redraw; `m.server` publishes `TOOL_NAMES`); a read-only one that can take long (more than
 about 0.1 s, or growing with a size argument) also to `BACKGROUND_TOOL_NAMES` -> `Bench` method in `api` or a mixin ->
 tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
 New element or fld property (e.g. `angle_x_deg` / `offset_x_mm`, #210, in `set_field`, `FieldInfo`,
-`_field_properties`, `_FIELD_PROPERTY_NAMES`; `round_across_beam`, #208, a bool: `set_field_value`'s
-`FLAG_ATTRIBUTES`; `Bench.set_field` sends it as a bool): also `_element_properties` / `_field_properties` +
-`_FIELD_PROPERTY_NAMES` (`ct.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
+`field_properties`, `FIELD_PROPERTY_NAMES`; `round_across_beam`, #208, a bool: `set_field_value`'s
+`FLAG_ATTRIBUTES`; `Bench.set_field` sends it as a bool): also `_element_properties` (`ct.tools`) / `field_properties` +
+`FIELD_PROPERTY_NAMES` (`ct.field_tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
 `_field_info` (`api`). New plot: `PLOT_KINDS` (report3d.md); tests draw every kind, so one that
 needs something on the bench must be set up in them.
 

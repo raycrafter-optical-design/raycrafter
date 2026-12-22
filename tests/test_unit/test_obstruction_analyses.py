@@ -33,7 +33,7 @@ from scipy.integrate import quad
 from scipy.optimize import brentq
 from scipy.special import j0, j1
 
-from raycrafter.control.tools import READ_ONLY_TOOL_NAMES
+from raycrafter.control.tool_names import READ_ONLY_TOOL_NAMES
 from raycrafter.core import (
     encircled_energy,
     image_simulation,

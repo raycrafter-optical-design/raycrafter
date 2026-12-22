@@ -85,7 +85,7 @@ What is left unsupported and matters gets a `known problem` issue (CLAUDE.md).
    `recompute_and_redraw` / `update_slow_plots`, `show_new_design` (after undo, open);
    `BenchViewer`.
 7. Scripts and agents (scripting.md): `get_design`, `_element_properties` or
-   `_field_properties` + `_FIELD_PROPERTY_NAMES`; the tool name lists; a `Bench` mixin;
+   `field_properties` + `FIELD_PROPERTY_NAMES`; the tool name lists; a `Bench` mixin;
    `ElementInfo` / `FieldInfo` via `_element_info` / `_field_info`.
 8. Report and 3D (report3d.md): `draw_ray_diagram`, `build_report_html` + `EXPLANATIONS`,
    `build_scene` (a new object kind: `g.view_3d.LINE_WIDTH_PX`); a new plot: `PLOT_KINDS`,

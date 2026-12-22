@@ -15,7 +15,8 @@ import raycrafter
 from raycrafter import api, design_files
 from raycrafter.api import Bench
 from raycrafter.control.link import LinkServer
-from raycrafter.control.tools import LINK_ONLY_TOOL_NAMES, TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import LINK_ONLY_TOOL_NAMES, TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.examples import scan_relay
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.lenscatalog import selection

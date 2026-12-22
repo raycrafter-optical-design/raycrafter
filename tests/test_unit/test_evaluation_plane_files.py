@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.control.tools import EDITING_TOOL_NAMES, DesignTools
+from raycrafter.control.tool_names import EDITING_TOOL_NAMES
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import (

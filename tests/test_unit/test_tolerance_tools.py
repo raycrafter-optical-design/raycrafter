@@ -6,14 +6,14 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.link import LinkServer
-from raycrafter.control.tools import (
+from raycrafter.control.tool_names import (
     BACKGROUND_TOOL_NAMES,
     EDITING_TOOL_NAMES,
     LINK_ONLY_TOOL_NAMES,
     READ_ONLY_TOOL_NAMES,
     TOOL_NAMES,
-    DesignTools,
 )
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.tolerance_set import ToleranceSet
 
