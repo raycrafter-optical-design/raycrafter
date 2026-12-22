@@ -503,6 +503,31 @@ a note.
 W: no need for one. It would need its own outline control, a rim not at one sag (rim points, side
 profile, clearance at the corner), a non-revolved 3D and STEP solid and a rule for the stop.
 
+### 261218 Catalogue scanners are scanning mirrors with a part tag (#451)
+D: (Rob, 261218) a placed scanner is a scanning `PlacedMirror` whose `MirrorScan.part` names the
+catalogue part; a pair is two in a locked assembly; no new element type. Faces are the outlines measured
+from the vendors' STEP files (polygon; ellipse for CRS), pivot depth per mirror; a new one scans 5 deg,
+3 angles, capped at the part's maximum. Catalogue parts only (other sizes: the Mirror tool). Housings
+are never drawn or exported. W: tracing, scan fields, ZMX and analyses are reused unchanged.
+
+### 261220 One fast axis, one wavelength, beams fitted to a new scanner (#451)
+D: (Rob, 261220) fast and slow belong to the design, not a mirror (`OS.fast_scanner_id`, else
+`scanners.automatic_fast_number`), replacing #451's per-mirror roles. With scanners the fields have one
+wavelength, and scanning starts with the cheapest pattern. Placing a catalogue scanner in front of any
+power sets every beam to the width it passes at its scan range (`passing_beam_mm`, traced; Rob 261221).
+
+### 261220 Scanners take beams only (#487)
+D: (Rob, 261220) a scanning mirror needs beams: object points, a light guide and a tissue phantom are
+refused while one is on the bench (`scanners.check_design_may_scan`), and placing a scanner switches
+the light to beams (`scanner_parts.switch_light_to_beams`: at once on an empty bench, after asking
+otherwise). This reverses #375's "object points in front of a scanner stay allowed".
+
+### 261221 A scan relay built by hand: Flip orientation, warnings (#495, #485)
+D: (Rob, 261221) an OAP's "Collimates" box is a "Flip orientation" button (which leg holds the true
+focus). Warned, not marked (no fold or scan markers): a scanner scanning nearer the plane the next two
+OAPs fold in than across it (`c.scan_fold_plane`), and a catalogue scanner behind power rated on the
+beam scaled by the paraxial marginal ray (#485, slow path). Focus guides: gui log.
+
 ### 261222 The scanner instruments are removed (#453)
 D: (Rob, 261218) the kinds `scanner_relay` (#366), `oap_scanner_relay` (#367) and `galvo_pair`
 (#428) are gone, with what only they used: `instrument_clipping`, `InstrumentKind.element_roles`,

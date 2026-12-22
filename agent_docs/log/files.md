@@ -364,6 +364,11 @@ plane get a flat apertureless STOP as surface 1 at the pivot, DISZ back to the s
 the beams after. W: Zemax's paraxial pupil (aiming off) is then the pivot; the unfolder and RaCr's
 element order refuse a surface behind the one in front. N: `c.zmx_import` 1035 -> 1045.
 
+### 261221 Save ZMX writes a scanner's polygon plate as the rectangle that holds it (#451, #483)
+D: (Rob, 261221) a catalogue scanner's polygon face goes to the .zmx as its enclosing rectangle, with no
+user-defined aperture (.uda) file. W: simpler files; the corners differ. `gvs002_clipping` in evaluation
+compares the clipping at the scan ends with Zemax.
+
 ### 261221 Save ZMX reverses a collimating OAP's axis behind an odd number of mirrors (#367)
 D: (Rob agreed the probe plan, 261221) `zmx_off_axis_mirror.off_axis_blocks` turns the parent's axes 180 deg about
 x (y and z reversed, CURV > 0: the same mirror) for a collimating OAP behind an odd number of mirrors. W: light from

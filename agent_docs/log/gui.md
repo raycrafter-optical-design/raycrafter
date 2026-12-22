@@ -529,3 +529,16 @@ at its natural width, the drawer as wide as that (no wider). Name and Save part 
 Two drawers and two tools stay. Rob's decision.
 W: the stacked layout (a fixed-height list over the form) scrolled the lens form for a few
 pixels and left the mirror's and objective's drawers mostly empty.
+
+### 261222 Focus guides on the side view (#495)
+D: (Rob, 261221-22) View > Focus guides, on by default: dotted `palette.KEY_PLANE` rays from each powered
+element's true focus to its rim, parallel for |f|/3 on the other side, on the straight and folded views;
+slow path only (cleared while dragging). A view aid: not in the SVG or the report (Rob). 2 px dots at
+0.9: 1 px at 0.55 was far too faint (Rob).
+
+### 261222 The bench list and the 3D view are docked over the right-hand plots (#499)
+D: (Rob's issue; the layout and the switch were chosen overnight under Rob's go-ahead of 261222, open
+to change) one at a time over the middle and right panes, the spot pane kept; the separate windows
+are gone; switched by Bench | 3D buttons beside the mode buttons and the View menu; covered panes are
+not computed. W: rejected mock-ups: tabs at the right of the Analysis row (the illumination editor
+covers them), buttons in the side view's corner (they hit the image tag).
