@@ -13,13 +13,13 @@ from raycrafter.core.model import OpticalModel
 RADII = [(61.3, -44.1, -128.7), (80.2, np.inf)]  # a cemented doublet, then a plano-convex lens
 
 
-def designed_optic(**first_surface) -> Optic:
+def designed_optic(second_glass="N-SF5", **first_surface) -> Optic:
     """A lens group that is in no catalogue, as a designer might make it in Optiland."""
     optic = Optic()
     optic.surfaces.add(index=0, thickness=np.inf)
     first = {"radius": 61.3, "thickness": 7, "material": "N-BK7", "is_stop": True}
     optic.surfaces.add(index=1, **{**first, **first_surface})
-    optic.surfaces.add(index=2, radius=-44.1, thickness=2.5, material="N-SF5")
+    optic.surfaces.add(index=2, radius=-44.1, thickness=2.5, material=second_glass)
     optic.surfaces.add(index=3, radius=-128.7, thickness=15)
     optic.surfaces.add(index=4, radius=80.2, thickness=5, material="N-BK7")
     optic.surfaces.add(index=5, radius=np.inf, thickness=50)
@@ -63,6 +63,17 @@ def test_the_part_keeps_the_files_radii_and_glasses(tmp_path, suffix):
     assert [surface.material_after for surface in part.elements[0].surfaces] == [
         "N-BK7",
         "N-SF5",
+        "air",
+    ]
+
+
+def test_a_json_file_with_glasses_named_with_and_without_a_catalogue_is_read(tmp_path):
+    # Optiland's writer put only Hikari in the ZMX file's catalogues, so N-BK7 was not found.
+    path = write(designed_optic(second_glass=("SF15", "hikari")), tmp_path / "mixed.json")
+    part, _notes = OpticalModel(empty=True).part_from_file(str(path))
+    assert [surface.material_after for surface in part.elements[0].surfaces] == [
+        "N-BK7",
+        "SF15",
         "air",
     ]
 

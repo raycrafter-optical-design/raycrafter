@@ -116,12 +116,16 @@ PUPIL_SPOKES = 128  # round the pupil
 FEWEST_RAYS = 100  # from each cell ...
 MOST_RAYS = 400  # ... and as many as this where the blur is wide
 RAYS_PER_BLUR_PIXEL = 0.3  # rays per pixel of the square of the blur's diameter
-IMAGE_MARGIN = 1.06
-LARGEST_BLUR_MARGIN = 0.25  # the frame widens for blur by at most this fraction
 LATTICE_RANGE = (0.25, 2.0)  # cells across the picture, in image widths in pixels
 DEPOSITS_AT_ONCE = 1_000_000  # rays added up between reports of progress
 CHESSBOARD_SQUARES = 8
 CHESSBOARD_PIXELS = 512
+# Photographs that come with RayCrafter, to choose instead of the chessboard, by name.
+PICTURES_FOLDER = Path(__file__).parent / "pictures"
+BUILT_IN_PICTURES = {
+    "Swiss Alps": PICTURES_FOLDER / "swiss_alps.jpg",
+    "London dog days": PICTURES_FOLDER / "london_dog_days.jpg",
+}
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])  # of red, green and blue, for one wavelength
 # A larger picture is shrunk to this on its longer side: no image has more cells across.
 LARGEST_PICTURE_SIDE = 2 * PIXEL_RANGE[1]
@@ -134,8 +138,10 @@ class ImageSimulationResult:
     """A picture and its image on the image plane.
 
     ``source`` and ``image`` have shape (rows, columns, 3), the first row at the top (+y)
-    and the first column at the left (-x). With nothing to show ``image`` is empty and
-    ``unavailable_reason`` says why.
+    and the first column at the left (-x). An image that lands upside down, as that of a
+    single lens does, is turned upright (``turned_upright``): the picture and its image then
+    look the same way up, and its first row is at -y and its first column at +x. With nothing
+    to show ``image`` is empty and ``unavailable_reason`` says why.
     """
 
     # The picture, as in its file (sRGB, 0 to 1); grey if there is one wavelength.
@@ -154,6 +160,9 @@ class ImageSimulationResult:
     image_orientation: str = ""
     # "at the evaluation plane, z = .. mm" while the image is there, not at the image plane.
     evaluation_plane: str = ""
+    # The image landed upside down, and ``image`` is turned half a turn, so that it stands as
+    # the picture does: its first row is then at -y and its first column at +x.
+    turned_upright: bool = False
     unavailable_reason: str = ""
 
     @property
@@ -200,11 +209,14 @@ def chessboard(squares: int = CHESSBOARD_SQUARES, pixels: int = CHESSBOARD_PIXEL
 def load_picture(path: str | Path) -> np.ndarray:
     """An image file (PNG, JPEG, TIFF, ...) as an array (rows, columns, 3) of 0 to 1.
 
+    ``path`` may also be the name of a built-in picture (``BUILT_IN_PICTURES``).
+
     Raises
     ------
     ValueError
         If the file cannot be read as a picture.
     """
+    path = BUILT_IN_PICTURES.get(str(path), path)
     try:
         with Image.open(path) as opened:
             # Pillow turns a TIFF the right way up itself as it reads it.
@@ -452,6 +464,7 @@ def prepare_image_simulation(
     middle = len(wavelengths) // 2
     through_on_axis = _share_through(traced.arrived[middle, 0], rays)
     cells_per_pixel = (frame.pixel_mm / frame.magnification) ** 2 / (cell_size[0] * cell_size[1])
+    result.turned_upright = frame.inverted
     result.half_width_mm = 0.5 * frame.columns * frame.pixel_mm
     result.half_height_mm = 0.5 * frame.rows * frame.pixel_mm
     result.rays_per_cell = rays
@@ -741,6 +754,7 @@ class _Frame:
     magnification: float  # next to the axis: image mm per object unit (size only)
     largest_magnification: float  # anywhere on the picture
     blur_pixels: float  # the widest blur's diameter
+    inverted: bool  # the picture's top is imaged at the bottom
 
 
 def _frame(
@@ -780,19 +794,19 @@ def _frame(
         for number in np.flatnonzero((counts[channel] > 0) & (radii <= corner))
     ]
     blur = float(max(spread, default=0.0))
-    margin = min(blur, LARGEST_BLUR_MARGIN * max(frame_x, frame_y))
-    half_width_mm = IMAGE_MARGIN * (frame_x + margin)
-    half_height_mm = IMAGE_MARGIN * (frame_y + margin)
-    pixel_mm = 2.0 * half_width_mm / pixels
+    # The frame is the box round the image of the picture, as Optiland's is: no wider for
+    # the blur, so a picture's image fills it, but for what distortion pulls in.
+    pixel_mm = 2.0 * frame_x / pixels
     slopes = np.abs(np.diff(reach)) / np.diff(radii)
     inside = radii[1:] <= corner
     return _Frame(
-        rows=max(1, int(round(2.0 * half_height_mm / pixel_mm))),
+        rows=max(1, int(round(2.0 * frame_y / pixel_mm))),
         columns=pixels,
         pixel_mm=pixel_mm,
         magnification=magnification,
         largest_magnification=max(float(slopes[inside].max(initial=0.0)), magnification),
         blur_pixels=2.0 * blur / pixel_mm,
+        inverted=bool(height[1] < 0.0),
     )
 
 
@@ -941,6 +955,8 @@ def render_image(
             return None
 
     image *= plan.scale
+    if plan.result.turned_upright:  # the system is round, so upside down is half a turn
+        image = image[::-1, ::-1]
     if channels == 1:
         image = np.repeat(image, 3, axis=2)
     return replace(plan.result, image=image)

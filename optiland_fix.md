@@ -252,7 +252,10 @@ entry to "Retired".
 - **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
 - **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote;
   `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
-  and mirror surfaces), as Optiland's writer has no way to write a fold.
+  and mirror surfaces), as Optiland's writer has no way to write a fold. For the catalogues
+  also `raycrafter/core/optiland_json.py`, `_name_glass_catalogues`: an Optiland system
+  imported (an Optiland JSON file, or the examples built from Optiland's samples) has its
+  glasses without a catalogue given the one Optiland found them in, before Optiland writes it.
 - **Problem (0.6.3):** each of these has its own function there.
   - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
     `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
@@ -266,7 +269,8 @@ entry to "Retired".
   `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
   unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.
 - **Remove when:** per function, a release writes the same. For the catalogues, check that old
-  names (BK7, SF2) still get theirs.
+  names (BK7, SF2) still get theirs, and that the reverse telephoto example (N-SK10 beside
+  Hikari's SF15) builds without `_name_glass_catalogues`.
 
 
 ### Zemax writer: model glasses

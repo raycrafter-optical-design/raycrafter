@@ -106,6 +106,8 @@ class ImageSimulationWindow(QDialog):
     def _build_widgets(self) -> None:
         self.picture_box = CurrentFirstComboBox()
         self.picture_box.addItem("Chessboard", CHESSBOARD_ENTRY)
+        for name in simulation.BUILT_IN_PICTURES:
+            self.picture_box.addItem(name, name)  # load_picture takes a built-in's name
         self.load_button = QPushButton("Load picture...")
         self.load_button.clicked.connect(self.choose_picture)
 
@@ -317,6 +319,7 @@ class ImageSimulationWindow(QDialog):
             result.shown,
             result.half_width_mm,
             result.half_height_mm,
+            result.turned_upright,
         )
         self.image_plot.getPlotItem().setTitle(f"Image at {wavelengths} nm", size="10pt")
 
@@ -355,10 +358,18 @@ def _show_picture(
     picture: np.ndarray,
     half_width: float,
     half_height: float,
+    turned_upright: bool = False,
 ) -> None:
     """Put a picture (rows x columns x colour, 0 to 1, first row at the top) about the
-    origin of a plot, and show all of it."""
+    origin of a plot, and show all of it. A picture turned upright (``turned_upright`` of
+    ``ImageSimulationResult``) is put back where it lands, and the axes run the other way,
+    so that it shows upright at its true coordinates."""
+    if turned_upright:
+        picture = picture[::-1, ::-1]
     # The plot's y goes up, so the first row given is the bottom one.
     item.setImage(np.round(255 * picture[::-1]).astype(np.uint8), levels=(0, 255))
     item.setRect(QRectF(-half_width, -half_height, 2 * half_width, 2 * half_height))
-    widget.getPlotItem().autoRange(padding=0.01)
+    plot = widget.getPlotItem()
+    plot.invertX(turned_upright)
+    plot.invertY(turned_upright)
+    plot.autoRange(padding=0.01)

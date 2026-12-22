@@ -69,14 +69,16 @@ class ImageMethods:
         The result has ``image`` (rows x columns x 3, the light on the image plane, 1 for a
         white picture next to the axis), ``shown`` (the same as a screen shows it, for
         saving as a picture), ``source``, ``half_width_mm``, ``half_height_mm``,
-        ``wavelengths_nm`` and ``notes``. With no image to give, ``unavailable_reason``
-        says why.
+        ``wavelengths_nm`` and ``notes``. An image that lands upside down is turned upright,
+        to stand as the picture does (``turned_upright``). With no image to give,
+        ``unavailable_reason`` says why.
 
         Parameters
         ----------
         picture : str, Path or numpy.ndarray, optional
-            An image file, or an array of rows x columns (grey or colour); a chessboard if
-            left out.
+            An image file, the name of a photograph RayCrafter has ("Swiss Alps" or "London
+            dog days"), or an array of rows x columns (grey or colour); a chessboard if left
+            out.
         width : float, optional
             The picture's width: degrees for beams, mm on a finite object. By default its
             corners reach the design's farthest field.

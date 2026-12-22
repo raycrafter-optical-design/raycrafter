@@ -345,7 +345,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `aboutToShow`), greyed out while there are none. The last finished run's numbers are kept
   (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
   scripting.md); `AgentLink` wires it.
-- `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
+- `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
+  Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
   Stop meanwhile); marked
   stale when the design changes (`MW.update_slow_plots`), stopped when MW closes. Imaged at the EP
