@@ -114,8 +114,8 @@ raycrafter/
   design there (`designs/from_raycrafter/`) that Zemax is run on by script
   (`make_zemax_reference.py`; its `RUN_ZEMAX.md` says how). Nothing is read, set or saved by hand
   in OpticStudio: if a check needs a step the script lacks, add it to the script. Rob runs it:
-  label the issue `Test in Zemax` (Rob finds his work by that label), add it to the tracking issue
-  #176, and say in the issue which designs to run, the numbers expected and what counts as a pass.
+  label the issue `Test in Zemax` (Rob finds his work by that label), and say in the issue which
+  designs to run, the numbers expected and what counts as a pass.
 
 
 # Workflow

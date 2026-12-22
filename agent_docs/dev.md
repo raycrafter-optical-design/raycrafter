@@ -38,7 +38,7 @@ Pinned `optiland>=0.6.3,<0.7`. Every workaround in one marked place + an entry i
 ## Zemax checks
 Defined in CLAUDE.md ("Checks that need Zemax"): each check is a design in the evaluation repo's
 `designs/from_raycrafter/`, run in Zemax by its script make_zemax_reference.py, never by hand. Rob
-runs them: the issue is labelled "Test in Zemax", added to tracking issue #176, and names the
+runs them: the issue is labelled "Test in Zemax" and names the
 designs, the numbers expected and what counts as a pass.
 
 ## The evaluation repository
