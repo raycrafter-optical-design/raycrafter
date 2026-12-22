@@ -338,9 +338,11 @@ def place_scanner(
     Raises
     ------
     ValueError
-        As ``make_scanner`` and ``insert_scanner``, or if there is no room: the gap to the image
-        plane is locked.
+        As ``make_scanner`` and ``insert_scanner``, or if the gap to the image plane is locked,
+        or there is no room.
     """
+    # Behind the last element, so not in front of it because that gap is locked (#521)
+    placement.refuse_if_image_gap_locked(state, "add an element behind the last one")
     trial: list[AnyElement] = list(
         make_scanner(entry, 0.0, rotation_deg, state=state, mirror_index=mirror_index)
     )  # for its length
@@ -351,7 +353,7 @@ def place_scanner(
     )
     front_z = placement.free_front_z(state, trial, wanted_z, into_locked_gaps=False)
     if front_z is None:
-        raise ValueError("There is no room for the scanner: the gap to the image plane is locked")
+        raise ValueError("There is no room for the scanner")
     return insert_scanner(state, entry, front_z, rotation_deg, mirror_index=mirror_index)
 
 

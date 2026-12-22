@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from raycrafter.core.model import LENS_GAP_MM, OpticalModel
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import field_limit_from_dict
 from raycrafter.core.state import PlacedLens
@@ -28,6 +28,8 @@ class ObjectiveTools:
         def _element_index(self, element: int | str) -> int: ...
 
         def _place(self, new_element, front_z_mm: float, no_room_message: str) -> dict: ...
+
+        def _append(self, new_element) -> dict: ...
 
     def add_objective(
         self,
@@ -100,10 +102,9 @@ class ObjectiveTools:
         new_lens = self.model.make_objective(objective, label=label.strip())
         if front_z_mm is None:
             state = self.model.state
-            if state.elements:
-                front_z_mm = state.elements[-1].back_z + LENS_GAP_MM
-            else:
-                front_z_mm = state.source_z + objective.object_sphere_radius_mm
+            if state.elements:  # just after the last one; refused by a locked image gap
+                return self._append(new_lens)
+            front_z_mm = state.source_z + objective.object_sphere_radius_mm
         return self._place(new_lens, front_z_mm, "An objective does not fit anywhere")
 
     def set_objective(

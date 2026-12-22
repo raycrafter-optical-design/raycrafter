@@ -57,7 +57,8 @@ class ScannerTools:
     ) -> dict:
         """Put a catalogue scanner just behind the last element; see insert_scanner.
 
-        The result includes ``new_element_indices``, one per mirror.
+        Refused while the gap to the image plane is locked. The result includes
+        ``new_element_indices``, one per mirror.
         """
         _check_part(part_number)
         new_indices = self.model.add_scanner(part_number, _rotation_deg(light_to), mirror_index)

@@ -241,6 +241,10 @@ def test_a_paraxial_lens_with_no_position_goes_after_the_last_lens(tools):
         lambda tools: tools.add_paraxial_lens(focal_length_mm=50.0),
         lambda tools: tools.add_window(),
         lambda tools: tools.add_aberrated_lens(focal_length_mm=50.0, w040_waves=1.0),
+        # These three went in front of the last lens instead (#521)
+        lambda tools: tools.add_objective(focal_length_mm=9.0, numerical_aperture=0.5),
+        lambda tools: tools.add_scanner("GVS002"),
+        lambda tools: tools.add_instrument("relay_4f"),
     ],
 )
 def test_adding_with_no_position_is_refused_while_the_image_gap_is_locked(tools, add):
