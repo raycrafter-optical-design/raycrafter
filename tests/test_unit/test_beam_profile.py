@@ -469,3 +469,36 @@ def test_a_mean_square_just_below_zero_is_rounding():
     assert np.array_equal(root_of_mean_square(np.array([9.0, -1e-30])), [3.0, 0.0])
     assert math.isnan(root_of_mean_square(float("nan")))
     assert math.isnan(root_of_mean_square(-1e-12))
+
+
+def test_the_spot_indicators_and_view_use_the_equivalent_airy_radius():
+    from raycrafter.report import comparison_metrics, report_header
+
+    model = act508_model()
+    state = model.state
+    model.set_beam_profile("gaussian")
+    model.set_gaussian_fill_factor(0.5)
+    scale = equivalent_airy_ratio(0.5)
+    spot = analysis.trace_fast(state).spot
+    uniform_mm = analysis.airy_radius(spot)
+
+    # the report header's judging radius and its name
+    radius_mm, name = report_header.airy_scale(spot, False, scale)
+    assert radius_mm == pytest.approx(uniform_mm * scale)
+    assert name == "equivalent Airy radius"
+    assert report_header.airy_scale(spot, False)[1] == "Airy radius"
+    indicator = report_header.spot_indicator(spot, "", True, diffraction_scale=scale)
+    assert "× the equivalent Airy radius" in indicator.sentence
+    assert "× the Airy radius" not in indicator.sentence
+
+    # the comparison table's ratio is against the same radius
+    values = comparison_metrics.design_metrics(state)
+    assert values["RMS radius over the Airy radius"] == pytest.approx(
+        spot.rms_radius / (uniform_mm * scale), rel=0.05
+    )
+
+    # the spot view reaches the larger circle (it is a tiny spot: the circle sets the view)
+    uniform_view = plot_geometry.spot_view_half_width_um([spot], spot)
+    scaled_view = plot_geometry.spot_view_half_width_um([spot], spot, scale)
+    assert scaled_view >= uniform_view
+    assert scaled_view >= min(uniform_mm * scale * 1000.0 * 1.2, 3 * uniform_view) - 1e-9

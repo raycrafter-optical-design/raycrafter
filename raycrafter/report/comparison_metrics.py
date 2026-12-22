@@ -14,7 +14,7 @@ import html
 import math
 from dataclasses import dataclass
 
-from raycrafter.core import availability
+from raycrafter.core import availability, beam_profile
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -88,10 +88,13 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         return values
     spots = model.trace_at_evaluation_plane().spots
     cylinders = has_cylinders(state)
-    spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
+    scale = beam_profile.airy_scale(state)  # the equivalent Airy radius with Gaussian light
+    spot = spots[worst_spot(spots, cylinders, scale)]  # as the header's spot indicator
     if spot.has_light and not collimation.is_collimated:
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
-        airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
+        airy, _name = airy_scale(
+            spot, cylinders, scale
+        )  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:
             values["RMS radius over the Airy radius"] = spot.rms_radius / airy
     # With every field on the axis the sweep goes to a default angle; only the axis counts then.
