@@ -1023,6 +1023,10 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         self.state.image_z = focusing.focus_z(self.state, criterion)
         return self.state.image_z
 
+    def set_image_z(self, image_z: float) -> None:
+        """Put the image plane at a z, behind the last element (``focusing.set_image_z``)."""
+        focusing.set_image_z(self.state, image_z)
+
     def set_evaluation_plane(self, z_mm: float) -> None:
         """Put the evaluation plane at z and make it separate
         (``evaluation_plane.set_evaluation_plane``)."""

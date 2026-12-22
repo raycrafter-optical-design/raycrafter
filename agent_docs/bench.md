@@ -350,7 +350,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
   `suggest_flip`. Slow path only. A gap that loses light has the finite `LOST_LIGHT_MERIT` (an
   infinite one made Brent's refinement warn "invalid value", #302).
-- `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
+- `c.focusing`: where the IP belongs. Moved by hand: `image_z_within_limits` (side view and
+  Focus rays drags; `behind_last_element_z` the nearest) and `set_image_z` (OM, MCP: refuses a
+  locked image gap or a z too near). `focus_z` (the IP only, as "Lock focus" uses): a real
   focus; else for a collimated output `collimated_image_z` (scanners turning 2+ angles: the first
   scanner's image, `scanner_image_z`, #388; one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first

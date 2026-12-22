@@ -52,8 +52,8 @@ from raycrafter.core.analysis import RayPaths
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
+from raycrafter.core.focusing import image_z_within_limits
 from raycrafter.core.gaps import (
-    MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
     AirGap,
     fixed_in_assembly_reason,
@@ -812,10 +812,11 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         """The image line was dragged: keep it behind the last lens and inside the view."""
         self.close_gap_editor()
         state = self.model.state
-        minimum_z = state.last_back_z() + MIN_IMAGE_GAP_MM if state.elements else self.z_range[0]
         assert self.guide is not None  # made with the plot
         self.guide.start_plane_drag("image")
         wanted_z = self.guide.snapped(self.image_line.value())
-        state.image_z = float(np.clip(wanted_z, minimum_z, self.image_max_z()))
+        state.image_z = image_z_within_limits(
+            state, wanted_z, self.image_max_z(), lowest_z_when_empty=self.z_range[0]
+        )
         self.guide.arrived(wanted_z, state.image_z)
         self.changed.emit()

@@ -430,7 +430,7 @@ UNGUARDED_METHODS = {
             "set_evaluation_plane", "separate_evaluation_plane", "couple_evaluation_plane",
             "move_evaluation_plane_to_nearest_focus", "set_tissue_phantom",
             "clear_tissue_phantom", "set_emitter", "set_tolerances", "set_source_gap_locked",
-            "autofocus", "put_source_on_focus",
+            "autofocus", "put_source_on_focus", "set_image_z",
         ],
         "no element",
     ),

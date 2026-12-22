@@ -57,7 +57,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import analysis, focal_links, gaps, scanners
+from raycrafter.core import analysis, focal_links, gaps, placement, scanners
 from raycrafter.core.best_focus import best_offset_on_image
 from raycrafter.core.collimation import (
     COLLIMATED_DIVERGENCE_URAD,
@@ -68,7 +68,6 @@ from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.placement import first_path_element
 from raycrafter.core.spots import SpotResult, rms_through_focus
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -216,6 +215,38 @@ def behind_last_element_z(state: OpticalState) -> float:
     return state.last_back_z() + gaps.MIN_IMAGE_GAP_MM
 
 
+def image_z_within_limits(
+    state: OpticalState,
+    wanted_z: float,
+    highest_z: float = np.inf,
+    lowest_z_when_empty: float = -np.inf,
+) -> float:
+    """Where the image plane goes when dragged towards ``wanted_z`` (mm): no nearer the last
+    element than ``behind_last_element_z`` (on an empty bench, ``lowest_z_when_empty``), and
+    no further than ``highest_z`` (e.g. the edge of the view). Where the two limits cross,
+    the one behind the last element wins."""
+    lowest_z = behind_last_element_z(state) if state.elements else lowest_z_when_empty
+    return float(max(min(wanted_z, highest_z), lowest_z))
+
+
+def set_image_z(state: OpticalState, image_z: float) -> None:
+    """Put the image plane at ``image_z`` (mm), as a script or agent asks.
+
+    Raises
+    ------
+    ValueError
+        If the gap to the image plane is locked, ``image_z`` is not a finite number, or it is
+        nearer the last element than ``behind_last_element_z``.
+    """
+    placement.refuse_if_image_gap_locked(state, "move the image")
+    if not np.isfinite(image_z):
+        raise ValueError("image_z_mm must be a finite number")
+    lowest_z = behind_last_element_z(state)
+    if image_z < lowest_z:
+        raise ValueError(f"The image plane must be at z >= {lowest_z:.1f} mm (behind the lenses)")
+    state.image_z = float(image_z)
+
+
 def collimated_image_z(state: OpticalState) -> float | None:
     """Where the image plane goes for a collimated output: the first scanner's image while
     scanning mirrors turn the beams (``scanner_image_z``), just behind the last element for
@@ -236,7 +267,7 @@ def source_may_go_to_first_lens(state: OpticalState) -> bool:
         return False
     if scanners.has_scanners(state):  # the first lens may be behind a scanner
         return False
-    if first_path_element(state) is not state.focusing_elements[0]:
+    if placement.first_path_element(state) is not state.focusing_elements[0]:
         return False  # a fold mirror stands in front of the first lens (#486)
     return all(
         light.angle_to_axis_deg == 0.0

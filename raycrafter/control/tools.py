@@ -826,16 +826,7 @@ class DesignTools(
 
         Refused if the gap to the image plane is locked.
         """
-        if self.model.state.elements and self.model.state.image_gap_locked:
-            raise ValueError("The gap to the image plane is locked: unlock it to move the image")
-        minimum_z = self.model.state.last_back_z() + 1.0
-        if not math.isfinite(image_z_mm):
-            raise ValueError("image_z_mm must be a finite number")
-        if image_z_mm < minimum_z:
-            raise ValueError(
-                f"The image plane must be at z >= {minimum_z:.1f} mm (behind the lenses)"
-            )
-        self.model.state.image_z = image_z_mm
+        self.model.set_image_z(image_z_mm)
         return self.get_design()
 
     def autofocus(self, criterion: str = "spot") -> dict:
