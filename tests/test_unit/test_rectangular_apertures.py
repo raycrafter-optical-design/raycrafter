@@ -10,6 +10,7 @@ import pytest
 from scipy.special import erf
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.analysis import stop_clipped_by, transmitted_beam_diameter
 from raycrafter.core.back_aperture import clear_radius_mm, clear_rectangle_half_sides_mm
 from raycrafter.core.element_drawing import aperture_radius_mm
 from raycrafter.core.field_launch import pupil_points
@@ -125,6 +126,59 @@ def test_the_wavefront_is_that_over_the_rectangle():
     waves_per_mm2 = shift_mm / (2.0 * FOCAL_LENGTH_MM**2) / wavelength_mm
     expected = waves_per_mm2 * math.sqrt(4.0 * (6.0**4 + 3.0**4) / 45.0)
     assert result.rms_waves[0, 0] == pytest.approx(expected, rel=0.01)
+
+
+# ------------------------------------------------------------------ the f-number
+
+
+def cut_by(kind: str, width_mm: float, height_mm: float) -> OpticalModel:
+    """The bench with its 20 mm beam cut by a rectangular aperture or by a rectangular window."""
+    if kind == "aperture":
+        return bench_with((width_mm, height_mm))
+    bench = bench_with()
+    window = bench.make_window(diameter_mm=40.0, thickness_mm=2.0)
+    window.z, window.rectangle_mm = 30.0, (width_mm, height_mm)
+    window.semi_aperture = height_mm / 2
+    bench.insert_element(window)
+    return bench
+
+
+@pytest.mark.parametrize("kind", ["aperture", "window"])
+def test_the_f_number_is_that_of_the_circle_of_the_rectangles_area(kind):
+    """A 12 x 6 mm opening wholly inside the beam: f / (2 sqrt(W H / pi)), whichever way round
+    it is. The fans of rays end short of the edges by up to a ray's step (0.1 mm), so the
+    diameter comes out about 1 % small."""
+    wide, tall = (cut_by(kind, *sides).compute_f_number() for sides in ((12.0, 6.0), (6.0, 12.0)))
+    expected_mm = 2.0 * math.sqrt(12.0 * 6.0 / math.pi)
+    assert wide.beam_is_clipped and tall.beam_is_clipped
+    assert wide.transmitted_beam_diameter == pytest.approx(expected_mm, rel=0.012)
+    assert wide.f_number == pytest.approx(FOCAL_LENGTH_MM / expected_mm, rel=0.012)
+    assert tall.transmitted_beam_diameter == pytest.approx(wide.transmitted_beam_diameter, rel=1e-9)
+
+
+def test_the_widest_ray_through_a_rectangle_is_at_its_corner():
+    widest = transmitted_beam_diameter(bench_with((12.0, 6.0)).state)
+    assert widest == pytest.approx(math.hypot(12.0, 6.0), rel=0.02)
+
+
+def test_a_rectangle_that_cuts_nothing_leaves_the_f_number_as_it_was():
+    beside_an_iris = bench_with((9.0, 9.0))
+    beside_an_iris.insert_element(beside_an_iris.make_aperture(20.0, 6.0))
+    alone = bench_with(diameter_mm=6.0)
+    assert beside_an_iris.compute_f_number() == alone.compute_f_number()
+    assert bench_with((30.0, 30.0)).compute_f_number() == bench_with().compute_f_number()
+
+
+@pytest.mark.parametrize(
+    "rectangle_mm, clips",
+    [((9.0, 4.0), True), ((4.0, 9.0), True), ((9.0, 9.0), False)],  # the stop is 8 mm
+)
+def test_a_rectangle_in_front_of_the_stop_is_said_to_cut_the_light(rectangle_mm, clips):
+    bench = bench_with(rectangle_mm)
+    bench.insert_element(bench.make_aperture(80.0, 8.0))
+    bench.set_stop(1)
+    bench.set_fields_fill_stop(True)
+    assert stop_clipped_by(bench.state) == (0 if clips else None)
 
 
 # ------------------------------------------------------------------ rules

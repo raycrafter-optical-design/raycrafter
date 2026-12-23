@@ -646,7 +646,7 @@ so with one that clips nothing every result equals the bench without it
 - A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) lays
   the outline over the rays after the turn (`c.image_shadows`) where a mirror clips any of the light, found with
   16 directions round the axis, mirrors in and out (`_mirrors_cut_light`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number) is found from
-  fans in 36 directions where a mirror clips (the f-number from the circle of the same area); a
+  fans in 36 directions where a mirror, or a rectangular lens, window or aperture (#23, no cylinder on the bench), clips (about 1 % small; the f-number from the circle of the same area); a
   bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
   with the turn (and a pivot at a mirror, #169, counts).
 

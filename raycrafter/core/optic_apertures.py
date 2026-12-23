@@ -68,6 +68,23 @@ class _InclusiveRectangle(_InclusiveRim, RectangularAperture):
         )
 
 
+class RectangularOpening(_InclusiveRectangle):
+    """The rectangular opening of a lens or window face or of an aperture (#365, #23), centred on
+    the surface's own axes. A mirror's rectangular face is a plain ``_InclusiveRectangle``."""
+
+    def __init__(self, rectangle_mm: tuple[float, float]) -> None:
+        self.half_sides_mm = (rectangle_mm[0] / 2.0, rectangle_mm[1] / 2.0)
+        self.seen_through = False  # set by ``rectangles_seen_through``
+        half_width, half_height = self.half_sides_mm
+        super().__init__(-half_width, half_width, -half_height, half_height)
+
+    def contains(self, x, y):
+        """As ``_InclusiveRim.contains``; every point while it is seen through."""
+        if self.seen_through:
+            return np.ones(np.broadcast(np.asarray(x), np.asarray(y)).shape, dtype=bool)
+        return super().contains(x, y)
+
+
 class _InclusiveEllipse(_InclusiveRim, EllipticalAperture):
     def __init__(self, a: float, b: float, offset_y: float = 0.0) -> None:
         super().__init__(a=a, b=b, offset_y=offset_y)
@@ -117,13 +134,7 @@ def lens_aperture(lens: PlacedLens, semi_aperture_mm: float) -> BaseAperture:
     rectangle (in the surface's own axes, which are turned with the lens)."""
     if lens.rectangle_mm is None:
         return radial_aperture(semi_aperture_mm)
-    return _centred_rectangle(lens.rectangle_mm)
-
-
-def _centred_rectangle(rectangle_mm: tuple[float, float]) -> _InclusiveRectangle:
-    """A rectangular opening of this width and height, centred on the axis."""
-    half_width, half_height = (size / 2.0 for size in rectangle_mm)
-    return _InclusiveRectangle(-half_width, half_width, -half_height, half_height)
+    return RectangularOpening(lens.rectangle_mm)
 
 
 def face_outline(mirror: PlacedMirror) -> BaseAperture:
@@ -195,8 +206,7 @@ def take_off_own_outlines(optic: Optic) -> None:
             surface.aperture = None
 
 
-@contextlib.contextmanager
-def obstructions_seen_through(optic: Optic) -> Iterator[None]:
+def obstructions_seen_through(optic: Optic) -> contextlib.AbstractContextManager[None]:
     """Within this block, the system's obstructions block nothing (#374).
 
     For the rays that are references rather than light: chief rays (field curvature,
@@ -205,10 +215,24 @@ def obstructions_seen_through(optic: Optic) -> Iterator[None]:
     Zemax traces those through obscurations too. The light itself (spots, wavefront, PSF, MTF,
     vignetting, detector) is always traced with them blocking.
     """
+    return _seen_through(optic, ObstructionAperture)
+
+
+def rectangles_seen_through(optic: Optic) -> contextlib.AbstractContextManager[None]:
+    """Within this block, the rectangular lenses, windows and apertures of the system block
+    nothing at their edges: to find whether they cut any of the light (#23)."""
+    return _seen_through(optic, RectangularOpening)
+
+
+@contextlib.contextmanager
+def _seen_through(
+    optic: Optic, kind: type[ObstructionAperture] | type[RectangularOpening]
+) -> Iterator[None]:
+    """Within this block, the system's apertures of this kind block nothing."""
     apertures = [
         surface.aperture
         for surface in optic.surfaces.surfaces
-        if isinstance(surface.aperture, ObstructionAperture)
+        if isinstance(surface.aperture, kind)
     ]
     for aperture in apertures:
         aperture.seen_through = True
@@ -222,7 +246,7 @@ def obstructions_seen_through(optic: Optic) -> Iterator[None]:
 def iris_opening(aperture: PlacedAperture) -> BaseAperture:
     """Optiland's aperture for a set iris, round or rectangular."""
     if aperture.rectangle_mm is not None:
-        return _centred_rectangle(aperture.rectangle_mm)
+        return RectangularOpening(aperture.rectangle_mm)
     assert aperture.diameter_mm is not None  # open ones have no surface
     if aperture.diameter_mm == 0.0:
         # r_max=0 alone would let a ray exactly on the axis through; asking for a radius of at
