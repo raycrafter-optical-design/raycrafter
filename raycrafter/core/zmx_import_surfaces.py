@@ -86,6 +86,9 @@ class SurfaceExtras:
     glass_name : str
         The name of the catalogue glass after the surface, as the file spells it (``GLAS``);
         empty for air, a mirror and a model glass.
+    marks_source_plane : bool
+        True if the comment carries ``SOURCE_PLANE_MARKER``: the source plane is at the surface
+        (``marked_source_plane``). The marker is taken out of ``comment``.
     marks_medium : bool
         True if the comment carries ``zmx_media.MEDIUM_MARKER``: the glass behind the surface is
         a medium. The marker is taken out of ``comment``.
@@ -103,6 +106,7 @@ class SurfaceExtras:
     """
 
     comment: str = ""
+    marks_source_plane: bool = False
     marks_medium: bool = False
     named_material: str = ""
     unsupported_aperture: str = ""
@@ -117,6 +121,9 @@ class SurfaceExtras:
 # The comment (COMM) of every surface where a medium starts: the glass written after it is a
 # medium, not the glass of a lens. ``zmx_media`` writes it, ``read_surface_extras`` reads it.
 MEDIUM_MARKER = "RayCrafter medium"
+# The comment of the flat surface ``zmx_export`` puts at the source plane of beams that fill a stop
+# behind it (#548): the importer puts the source plane back there.
+SOURCE_PLANE_MARKER = "RayCrafter source plane"
 # The comment of a surface whose glass is a model glass fitted to a material of RayCrafter's own
 # data (water, diamond ...): the text after it is the material's name (#241).
 MATERIAL_MARKER = "RayCrafter material "
@@ -162,6 +169,9 @@ def read_surface_extras(
                 continue
             if words[0] == "COMM":
                 surface.comment = line.strip()[len("COMM") :].strip()
+                if SOURCE_PLANE_MARKER in surface.comment:
+                    surface.marks_source_plane = True
+                    surface.comment = surface.comment.replace(SOURCE_PLANE_MARKER, "").strip(" -;")
                 if MEDIUM_MARKER in surface.comment:
                     surface.marks_medium = True
                     surface.comment = surface.comment.replace(MEDIUM_MARKER, "").strip(" -;")
@@ -195,6 +205,12 @@ def read_surface_extras(
             surface.obscuration = turned_obscuration(surface.obscuration, turn_deg)
         extras.append(surface)
     return extras
+
+
+def marked_source_plane(extras: list[SurfaceExtras]) -> int | None:
+    """The number of the first surface marked as the source plane (``SOURCE_PLANE_MARKER``,
+    #548), or None. Only RayCrafter's own files have one."""
+    return next((number for number, each in enumerate(extras) if each.marks_source_plane), None)
 
 
 @dataclass

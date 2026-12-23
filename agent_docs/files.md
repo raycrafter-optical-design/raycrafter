@@ -103,7 +103,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
   when a finite object would be in front of the axis start), `surface_z_values`; per surface:
   `surface_shape`, `clear_aperture`, `floating_aperture`, `image_surface_aperture`,
-  `take_face_obscuration`.
+  `take_face_obscuration`; `marked_source_plane` (the surface whose COMM has
+  `SOURCE_PLANE_MARKER`, #548: only RC's own files).
 - `c.zmx_import_lenses`: `imported_lens` (unmatched glass lens: each surface keeps the file's
   aperture as `semi_aperture_mm`, the lens size is the widest, notes on annular/off-centre/obscured),
   `paraxial_lens_from_file`, `drawn_semi_aperture`. A SQAP on any face makes a rectangular lens
@@ -300,7 +301,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `MediumFace` -> an aperture holding it; an object's -> `object_medium`, at infinity too (#489:
   beam angles are in the source medium, as Zemax's are in object space; `_medium_at_infinity`:
   air + note if the glass is no medium or unreadable, or the medium ends before the source plane
-  (the stop if in front of the first element, else that element; flat faces in front of it are
+  (the stop if in front of the first element, else that element, or the surface marked as the
+  source plane in front of it if the stop is behind its front, #548; flat faces in front of it are
   left out); behind the source plane it may end at a face that became an element, e.g. a cage
   cube's entry face (#545), which `source_medium_kept` checks once the elements are made, else
   air + note). So an image in a model
@@ -353,7 +355,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
-  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). Beams that all pivot at one
+  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). Beams that fill a stop behind the
+  first lens's (or curved mirror's) front keep it there; a source plane in front of the first surface
+  gets a flat surface 1 in the source medium, COMM `SOURCE_PLANE_MARKER` (+ the medium's markers),
+  DISZ = gap, the object's finite DISZ less the gap (`source_plane_surface_gap_mm`,
+  `put_source_plane_surface`, #548); `fields_from_optic` puts the source plane back on it
+  (else at the first lens: a cube's openings and the source medium in front were lost). Not with
+  the stop in front of or on the first lens's front (the source plane goes there). Beams that all pivot at one
   `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
   written even at gap 0 (or on an aperture in front of the source plane), and after the folds and
   spiders (before `write_scanners`) a virtual STOP goes in as surface 1 at the pivot, DISZ = z of
@@ -497,7 +505,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - A mirror's outline comes from its SQAP, ELAP, CLAP/FLAP, then DIAM (Zemax does not block at
   DIAM, so the mirror is the larger of it and what the file's rays need); with none, it is
   round and sized to the file's rays. Surface numbers shown to the user are the file's.
-- A fold never moves the source plane: beams are defined at the stop or first lens as ever,
+- A fold never moves the source plane: beams are defined at the stop or first lens (or RC's
+  marked source plane, #548) as ever,
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
   configurations (MNUM): the saved one is imported, with a note, unless they turn a galvo
   (`zmx_galvo`) or scanners (`zmx_scanner`).

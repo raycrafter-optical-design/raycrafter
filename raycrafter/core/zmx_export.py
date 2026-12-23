@@ -24,7 +24,11 @@ moved off its pivot, #433), get a virtual stop there: a flat surface in air at t
 surface 1, and a thickness back from it to the source plane, negative when the pivot is behind
 it (``virtual_stop_pivot_z``, ``put_stop_at_pivot``), so later surfaces are numbered two higher.
 Zemax's paraxial entrance pupil is then the pivot, as nothing is in front of the stop. Other
-pivots are listed as left out (``file_pivot_z_mm``, ``zmx_left_out``).
+pivots are listed as left out (``file_pivot_z_mm``, ``zmx_left_out``). Beams that fill a stop
+behind the front of the first lens keep it on its surface; a source plane in front of the first
+surface then gets a flat surface 1 of its own, marked as the source plane in its comment, so
+that the importer puts it back there, with what is in front of the first lens
+(``put_source_plane_surface``, #548).
 
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
@@ -103,7 +107,11 @@ from raycrafter.core.zmx_fold_export import (
     medium_lines,
     without_fold_mirrors,
 )
-from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
+from raycrafter.core.zmx_import_surfaces import (
+    MATERIAL_MARKER,
+    MEDIUM_MARKER,
+    SOURCE_PLANE_MARKER,
+)
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
     named_material,
@@ -211,6 +219,9 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         assert isinstance(beam, BeamField)  # an object point gets no stop there
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
+    source_gap_mm = source_plane_surface_gap_mm(straight)
+    if source_gap_mm is not None:
+        lines = put_source_plane_surface(lines, source_gap_mm)
     lines = insert_folds(lines, state)  # it renumbers the surfaces
     lines = write_plate_tilts(lines, state)  # breaks round each tilted plate; renumbers too
     lines = separate_spiders(lines)  # a second surface for a spider beside a body
@@ -408,6 +419,67 @@ def put_stop_at_pivot(lines: list[str], pivot_to_source_mm: float) -> list[str]:
     (negative when the pivot is behind it). The object must be at infinity. Surfaces are found
     by their ``SURF`` lines, so any breaks already written are renumbered with the rest."""
     return _with_stop_after_object(lines, pivot_to_source_mm)
+
+
+def source_plane_surface_gap_mm(state: OpticalState) -> float | None:
+    """How far (mm) the source plane is in front of the first surface, where beams that fill a
+    stop get a surface marked as the source plane (``put_source_plane_surface``, #548); None
+    if they get none.
+
+    The stop of such beams stays on its surface of the bench. Where it is behind the front of the
+    first lens (or curved mirror), the importer would otherwise put the source plane at that
+    front, and what is in front of it (a cage cube's openings, the medium the beams start in)
+    would be lost. A stop in front of the first lens gets none, as the importer puts the source
+    plane there, nor one on its front face, where the importer's beams are the file's pupil as
+    it is, pivoting at the source plane.
+    """
+    stop = filled_stop(state)
+    focusing = state.focusing_elements
+    if not isinstance(state.selected_field, BeamField) or stop is None or not focusing:
+        return None
+    first_index = next(index for index, each in enumerate(state.elements) if each is focusing[0])
+    if stop.surface_index <= state.surface_range(first_index)[0]:
+        return None
+    gap_mm = state.first_surface_z() - state.source_z
+    return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None
+
+
+def put_source_plane_surface(lines: list[str], gap_mm: float) -> list[str]:
+    """Put a flat surface marked as the source plane (``SOURCE_PLANE_MARKER``) after the
+    object, ``gap_mm`` in front of the first surface, in the object's medium (#548).
+
+    It bends no ray; the importer puts the source plane there (``marked_source_plane``). The
+    stop stays where it is. An object at a finite distance comes ``gap_mm`` nearer to surface 1.
+    """
+    header, object_surface, *later_surfaces = _surface_blocks(lines)
+    object_surface = [
+        f"  DISZ {_thickness_mm(line) - gap_mm!r}"
+        if line.startswith("  DISZ ") and np.isfinite(_thickness_mm(line))
+        else line
+        for line in object_surface
+    ]
+    comment, object_glass = medium_lines(object_surface)
+    markers = [SOURCE_PLANE_MARKER, *(line.strip()[len("COMM ") :] for line in comment)]
+    source_surface = [
+        "SURF 1",
+        f"  COMM {' - '.join(markers)}",
+        "  TYPE STANDARD",
+        "  CURV 0.0",
+        "  MIRR 2 0",
+        f"  DISZ {float(gap_mm)!r}",
+        *object_glass,
+    ]
+    renumbered = [
+        [f"SURF {number}", *surface[1:]] for number, surface in enumerate(later_surfaces, start=2)
+    ]
+    surfaces = [object_surface, source_surface, *renumbered]
+    return header + [line for surface in surfaces for line in surface]
+
+
+def _thickness_mm(line: str) -> float:
+    """The thickness a ``DISZ`` line gives (mm), infinite for ``INFINITY``."""
+    word = line.split()[1]
+    return np.inf if word.upper().startswith("INF") else float(word)
 
 
 def _with_stop_after_object(

@@ -30,15 +30,17 @@ def object_medium(
     notes: list[str],
     catalogues: tuple[str, ...] = (),
     first_element_surface: int | None = None,
+    marked_source_surface: int | None = None,
 ) -> str:
     """The medium the object is in: the glass of surface 0, if RayCrafter can hold it as one.
 
     An object at infinity in a medium gives beams that start in it: Zemax's field angles are
     angles in object space, in its medium, as a RayCrafter beam's angle is in the source medium
     (#489). The beams start at the source plane, which goes at the stop if it is in front of the
-    first lens or curved mirror (``first_element_surface``), and otherwise at that element
-    (``fields_from_optic``): the medium must reach the source plane, as RayCrafter leaves out a
-    flat face in front of it.
+    first lens or curved mirror (``first_element_surface``), and otherwise at that element, or
+    at a surface in front of it marked as the source plane (``marked_source_surface``, #548)
+    if the stop is behind its front (``fields_from_optic``): the medium must reach the source
+    plane, as RayCrafter leaves out a flat face in front of it.
     Behind the source plane the medium may end at a flat face that becomes an element, such as
     the entry face of a cage cube (#545); ``source_medium_kept`` checks that, once the elements
     are made. Where the medium does not reach the source plane, or the glass is one RayCrafter
@@ -53,7 +55,13 @@ def object_medium(
     object_surface = surfaces[0]
     if not has_finite_object(optic):
         return _medium_at_infinity(
-            optic, extras, file_numbers, notes, catalogues, first_element_surface
+            optic,
+            extras,
+            file_numbers,
+            notes,
+            catalogues,
+            first_element_surface,
+            marked_source_surface,
         )
     glass = material_name(object_surface, extras, file_numbers[0], [], catalogues)
     if glass == AIR:
@@ -74,6 +82,7 @@ def _medium_at_infinity(
     notes: list[str],
     catalogues: tuple[str, ...],
     first_element_surface: int | None,
+    marked_source_surface: int | None,
 ) -> str:
     """The source medium for an object at infinity (``object_medium``)."""
     surfaces = optic.surfaces.surfaces
@@ -93,9 +102,16 @@ def _medium_at_infinity(
         )
         return AIR
     # Where fields_from_optic puts the source plane: the stop if it is in front of the first
-    # element, else the first element.
+    # element, else the element, or a surface in front marked as the source plane if the stop
+    # is behind the element's front.
     source_surface = first_element_surface if first_element_surface is not None else 1
     source_surface = min(source_surface, int(optic.surfaces.stop_index))
+    if (
+        marked_source_surface is not None
+        and first_element_surface is not None
+        and int(optic.surfaces.stop_index) > first_element_surface
+    ):
+        source_surface = min(source_surface, marked_source_surface)
     for number in range(1, source_surface):
         if abs(_index_behind(optic, number) - object_index) > 1e-9:
             notes.append(

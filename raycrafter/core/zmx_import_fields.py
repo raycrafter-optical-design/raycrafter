@@ -510,12 +510,14 @@ def fields_from_optic(
     aim_at_pupil: bool = False,
     vignetting: list[VignettingFactors] | None = None,
     real_aiming: bool = False,
+    marked_source_surface: int | None = None,
 ) -> ImportedFields:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
     A finite object gives object points (``object_points_from_optic``). Otherwise each beam
-    is described at the source plane (see ``BeamField``), which is put at the stop
-    if the stop is in air in front of the first lens, and otherwise at the first lens:
+    is described at the source plane (see ``BeamField``), which is put at the stop if the stop
+    is in air in front of the first lens, else at the first lens, unless a surface in front of
+    it is marked as the source plane (``marked_source_surface``) and the stop is behind its front:
 
     - the beam's width there is the entrance pupil diameter, and its vergence that of light
       from the object (none at infinity, converging to a virtual one);
@@ -552,6 +554,9 @@ def fields_from_optic(
     real_aiming : bool
         True if the file asks for real ray aiming: the NA of a finite object is then that of the
         real ray that reaches the stop's edge (#311).
+    marked_source_surface : int or None
+        The surface ``zmx_export`` marks as the source plane of beams that fill a stop behind
+        the first lens's front (``zmx_import_surfaces.marked_source_plane``, #548), if any.
 
     Returns
     -------
@@ -575,6 +580,15 @@ def fields_from_optic(
     stop_z = FIRST_SURFACE_Z + sum(float(surface.thickness) for surface in surfaces[1:stop_number])
     stop_is_in_front = first_lens_surface is not None and stop_number < first_lens_surface
     source_z = stop_z if stop_is_in_front else first_lens_z
+    if (
+        marked_source_surface is not None
+        and first_lens_surface is not None
+        and stop_number > first_lens_surface
+        and marked_source_surface < first_lens_surface
+    ):
+        source_z = FIRST_SURFACE_Z + sum(
+            float(surface.thickness) for surface in surfaces[1:marked_source_surface]
+        )
     aperture = optic.aperture
     if aperture is not None and aperture.ap_type == "EPD":
         diameter_mm = float(aperture.value)

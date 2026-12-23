@@ -174,6 +174,7 @@ from raycrafter.core.zmx_import_surfaces import (
     first_surface_z,
     floating_aperture,
     image_surface_aperture,
+    marked_source_plane,
     read_surface_extras,
     surface_shape,
     surface_z_values,
@@ -293,6 +294,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             lens_toroids,
         )
         first_front = grouping.first_element()
+        # RayCrafter's own source plane, in front of a filled stop behind the first lens (#548).
+        marked_source_surface = marked_source_plane(surface_extras)
         source_medium = object_medium(
             optic,
             surface_extras[0],
@@ -300,6 +303,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             notes,
             catalogues,
             None if first_front is None else first_front[1],
+            marked_source_surface,
         )
         shape = _image_shape(surfaces[-1], image_toroid, notes)
         surface_z = surface_z_values(surfaces)
@@ -355,6 +359,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             aim_at_pupil,
             file_vignetting_factors(text, len(optic.fields.fields)),
             ray_aiming_kind(text) == "real",
+            marked_source_surface,
         )
         source_z = imported_fields.source_z if first is not None else AXIS_START_Z
         if fields_fill_stop and disc is not None:

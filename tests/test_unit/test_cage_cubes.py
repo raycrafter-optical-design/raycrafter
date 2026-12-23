@@ -550,6 +550,59 @@ def test_a_source_in_a_medium_in_front_of_a_cube_keeps_it_in_a_zmx_file(tmp_path
     assert image_height_mm(read_back.state) == pytest.approx(image_height_mm(model.state), abs=1e-6)
 
 
+@pytest.mark.parametrize("medium", ["water", "N-BK7"])
+def test_a_source_in_a_medium_in_front_of_a_cube_and_a_filled_stop_keeps_it_in_a_zmx_file(
+    tmp_path, medium
+):
+    """#548: with the stop behind the lens, filled by the fields, the file's source plane was the
+    lens, with the cube in front of it: the beams came back in air and the cube's openings were
+    left out (a 2 degree beam's image 1.28 mm lower in water, 1.98 mm in N-BK7)."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=2.0
+    )
+    model.add_instrument(
+        KIND_NAME, {"part": "DFM1/M", "insert": NOTHING, "entry_face": "-z"}, front_z=10.0
+    )
+    model.add_lens("AC254-100-A")
+    model.set_gap_medium(-1, medium)
+    model.add_aperture(8.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(True)
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+    read_back = OpticalModel()
+    notes = read_back.load_zmx(str(path))
+
+    state = read_back.state
+    assert state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note or "left out" in note for note in notes)
+    assert state.fields_fill_stop
+    assert state.elements[0].z - state.source_z == pytest.approx(10.0)
+    # The cube's seven openings, the lens and the stop.
+    assert [type(element).__name__ for element in state.elements] == [
+        *["PlacedAperture"] * 7,
+        "PlacedLens",
+        "PlacedAperture",
+    ]
+
+    def landing_mm(state) -> np.ndarray:
+        optic = build_optic(state)
+        launched, unaimable = launch_fields_reporting(
+            state,
+            [state.selected_field],
+            optic,
+            np.array([0.0, 0.0, 0.7]),
+            np.array([0.0, 0.7, 0.0]),
+        )
+        assert not unaimable
+        rays = trace_rays(optic, join_rays(launched))
+        return np.array([rays.x, rays.y])
+
+    assert landing_mm(state) == pytest.approx(landing_mm(model.state), abs=1e-6)
+
+
 def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():
     """A tiny negative angle must not come out as 360°, which a file round trip makes 0°
     (review before main)."""

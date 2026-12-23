@@ -25,9 +25,11 @@ from raycrafter.core.zmx_export import (
     set_afocal_image_space,
     set_glass_catalogues,
     source_plane_stop_gap_mm,
+    source_plane_surface_gap_mm,
     virtual_stop_pivot_z,
 )
 from raycrafter.core.zmx_import import _read_optic, load_zmx
+from raycrafter.core.zmx_import_surfaces import SOURCE_PLANE_MARKER
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.core.zmx_virtual_stop import take_out_virtual_stop
 from raycrafter.lenscatalog import vendors
@@ -208,6 +210,44 @@ def test_the_stop_stays_where_the_fields_fill_it():
     model.set_fields_fill_stop(True)
 
     assert source_plane_stop_gap_mm(model.state) is None
+
+
+# A converging beam: its virtual object comes 40 mm nearer to surface 1, the new surface.
+@pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0])
+def test_a_source_plane_in_front_of_a_filled_stop_behind_the_lens_loads_back_there(
+    vergence_dioptres, tmp_path
+):
+    """#548: the stop stays behind the lens, and a flat surface marked as the source plane is put
+    in front of it. The source plane was read back at the lens, which lost what was in front."""
+    model = act508_model()
+    model.state.source_z = model.state.first_surface_z() - 40.0
+    model.state.fields[0].vergence_dioptres = vergence_dioptres
+    model.add_aperture(20.0)
+    model.set_stop(1)
+    model.set_fields_fill_stop(True)
+
+    blocks = surface_blocks(model.state, tmp_path)
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(tmp_path / "design.zmx"))
+
+    lens_surfaces = model.state.elements[0].surface_count
+    assert [number for number, block in enumerate(blocks) if "STOP" in block] == [2 + lens_surfaces]
+    assert SOURCE_PLANE_MARKER in " ".join(values(blocks[1], "COMM"))
+    assert float(values(blocks[1], "DISZ")[0]) == pytest.approx(40.0)
+    state = loaded.state
+    assert state.fields_fill_stop
+    assert state.first_surface_z() - state.source_z == pytest.approx(40.0)
+    assert state.fields[0].vergence_dioptres == pytest.approx(vergence_dioptres)
+
+
+def test_a_filled_stop_on_the_front_of_the_lens_gets_no_source_plane_surface():
+    """The importer's beams then pivot at the source plane, which must be the stop (#548)."""
+    model = act508_model()
+    model.state.source_z = model.state.first_surface_z() - 40.0
+    model.set_stop(0)
+    model.set_fields_fill_stop(True)
+
+    assert source_plane_surface_gap_mm(model.state) is None
 
 
 def test_a_finite_object_gets_no_stop_at_the_source_plane():
