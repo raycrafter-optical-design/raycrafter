@@ -87,7 +87,7 @@ from raycrafter.gui.lens_coating_actions import LensCoatingActions
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
-from raycrafter.gui.window_settings import window_settings_of
+from raycrafter.gui.window_settings import changed_window_settings, window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 if TYPE_CHECKING:
@@ -150,6 +150,7 @@ class ToolActions:
         self.palette.focus_criterion_chosen.connect(window.choose_focus_criterion)
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
+        self.bar.aperture_rectangle_changed.connect(self.on_aperture_rectangle_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.obstruction_settings.settings_changed.connect(self.on_obstruction_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
@@ -391,7 +392,7 @@ class ToolActions:
         return index if isinstance(elements[index], PlacedAperture) else None
 
     def show_selected_aperture(self, open_diameters_mm: dict[int, float]) -> None:
-        """Bring the diameter slider up to date with the selected aperture, if one is.
+        """Bring the shape and size up to date with the selected aperture, if one is.
 
         ``open_diameters_mm`` is ``FastTrace.aperture_open_diameters_mm``: its open size
         is the slider's right end.
@@ -405,24 +406,33 @@ class ToolActions:
         if aperture.is_stop and aperture.diameter_mm is not None:
             # The stop cannot be opened: the slider reaches twice its present size instead.
             open_mm = max(2.0 * aperture.diameter_mm, DEFAULT_OPEN_DIAMETER_MM)
-        self.bar.aperture_slider.show_aperture(
-            aperture.diameter_mm,
-            open_mm,
-            can_open=not aperture.is_stop,
-            no_size=has_no_size(aperture),
-        )
+        self.bar.aperture_settings.show_aperture(aperture, open_mm, has_no_size(aperture))
 
     def on_aperture_changed(self, diameter_mm: float | None) -> None:
         """The slider or box: set (or open) the selected aperture, or say why not (an aperture
         that holds two media apart cannot be opened)."""
+        model = self.window.model
+        self._change_aperture(lambda index: model.set_aperture_diameter(index, diameter_mm))
+
+    def on_aperture_rectangle_changed(self, width_mm: float, height_mm: float) -> None:
+        """The width and height boxes, or "Rectangular": make the selected aperture that, or say
+        why not (it is the aperture stop, which is round)."""
+        model = self.window.model
+        self._change_aperture(
+            lambda index: model.set_aperture_rectangle(index, width_mm, height_mm)
+        )
+
+    def _change_aperture(self, change: Callable[[int], None]) -> None:
+        """Make a change to the selected aperture, by its index; a refusal goes to the status
+        bar."""
         index = self.selected_aperture_index()
         if index is None:
             return
         try:
-            self.window.model.set_aperture_diameter(index, diameter_mm)
+            change(index)
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
-            self.window.request_update()  # which shows the slider at the aperture's size again
+            self.window.request_update()  # which shows the aperture as it is again
             return
         # A run of small steps (arrow presses) is one undo step.
         self.window.request_update(undo_merge_key=("aperture", index))
@@ -577,10 +587,11 @@ class ToolActions:
         index = None
         try:
             if self.tool == Tool.ADD_WINDOW:
-                wanted = {**self.next_window_settings, **settings}
+                wanted = changed_window_settings(self.next_window_settings, settings)
                 ghost = side_view.placement
                 new_window = model.make_window(**wanted, z=ghost.elements[0].z if ghost else 0.0)
                 self.next_window_settings = wanted  # only now it is known to be valid
+                self.bar.window_settings.show_window(new_window)  # e.g. the shape's sizes
                 if ghost is not None:
                     side_view.update_ghost_elements([new_window])  # cheap: no new placement
                 return
@@ -589,7 +600,9 @@ class ToolActions:
                 return
             window = model.state.elements[index]
             assert isinstance(window, PlacedLens)  # as selected_window_index found
-            model.set_window(index, **{**window_settings_of(window), **settings})
+            wanted = changed_window_settings(window_settings_of(window), settings)
+            model.set_window(index, **wanted)
+            self._restore_window_settings(index)  # e.g. the shape's sizes
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             self._restore_window_settings(index)

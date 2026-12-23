@@ -235,6 +235,14 @@ class ClearAperture:
     inner_radius_mm: float = 0.0
     is_off_centre: bool = False
 
+    @property
+    def rectangle_mm(self) -> tuple[float, float] | None:
+        """The full width and height of a rectangular aperture; None for a round one."""
+        if self.square_half_widths_mm is None:
+            return None
+        half_x, half_y = self.square_half_widths_mm
+        return 2.0 * half_x, 2.0 * half_y
+
     def describe(self) -> str:
         """E.g. "a 38 mm round aperture" or "a 35 x 48 mm rectangular aperture"."""
         if self.square_half_widths_mm is None:

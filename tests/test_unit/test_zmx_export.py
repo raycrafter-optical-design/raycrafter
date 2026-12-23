@@ -10,6 +10,7 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, fold_mirrors, gaps, scanners
+from raycrafter.core.analysis import trace_spot
 from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
 from raycrafter.core.fields import pivoted
 from raycrafter.core.materials import AIR, WATER
@@ -469,6 +470,49 @@ def test_beams_filling_part_of_the_stop_load_back_filling_the_same_part(where, t
     back_stop = next(element for element in back.elements if element.is_stop)
     assert stop_radius_mm(back_stop) == pytest.approx(rim_mm, rel=1e-9)
     assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-6)
+
+
+def test_a_rectangular_aperture_beside_a_partly_filled_stop_loads_back_as_both(tmp_path):
+    """#23: the rectangle (SQAP) comes back as it was, and the stop with the part the beams fill
+    (#557). The same rays get through: the rectangle cuts the beams, more in y than in x."""
+    model = beams_filling_part_of_a_stop("aperture behind")
+    model.add_aperture(rectangle_mm=(6.0, 3.0))
+    model.set_image_z(model.state.elements[-1].z + 150.0)
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    text = path.read_text(encoding="ascii")
+    assert text.count("  SQAP 3.0 1.5 0") == 1
+
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    _lens, stop, slit = loaded.state.elements
+    assert stop.is_stop and stop.diameter_mm == pytest.approx(20.0)
+    assert loaded.state.stop_fill_fraction == pytest.approx(0.4, rel=1e-9)
+    assert slit.rectangle_mm == pytest.approx((6.0, 3.0)) and slit.diameter_mm is None
+    assert slit.z - stop.z == pytest.approx(model.state.elements[2].z - model.state.elements[1].z)
+    uncut = dataclasses.replace(model.state, elements=model.state.elements[:2])
+    for before, after in zip(model.state.fields, loaded.state.fields, strict=True):
+        spot, spot_after = trace_spot(model.state, before), trace_spot(loaded.state, after)
+        assert 0 < spot.pattern_rays_through < trace_spot(uncut, before).pattern_rays_through
+        assert spot_after.pattern_rays_through == spot.pattern_rays_through
+
+
+@pytest.mark.parametrize("source_on_it", [False, True])
+def test_a_rectangular_aperture_with_no_lens_survives_save_and_load(tmp_path, source_on_it):
+    """#23: with the source plane on it, its surface is the file's STOP, though the bench has
+    none: it is read back as the aperture it was."""
+    model = OpticalModel(empty=True)
+    model.add_aperture(rectangle_mm=(12.0, 6.0))
+    model.set_image_z(model.state.elements[0].z + 100.0)
+    if source_on_it:
+        model.state.source_z = model.state.elements[0].z
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    (slit,) = loaded.state.elements
+    assert slit.rectangle_mm == pytest.approx((12.0, 6.0)) and not slit.is_stop
+    assert loaded.state.image_z - slit.z == pytest.approx(100.0)
 
 
 def test_a_finite_object_gets_no_stop_at_the_source_plane():

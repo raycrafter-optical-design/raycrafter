@@ -376,14 +376,18 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @staticmethod
     def make_window(
-        diameter_mm: float = windows.DEFAULT_DIAMETER_MM,
+        diameter_mm: float | None = None,
         thickness_mm: float = windows.DEFAULT_THICKNESS_MM,
         material: str = windows.DEFAULT_MATERIAL,
         coating: str = UNCOATED,
         z: float = INITIAL_LENS_Z,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> PlacedLens:
         """A flat glass window at ``z``, not yet on the bench (``windows.make_window``)."""
-        return windows.make_window(diameter_mm, thickness_mm, material, coating, z)
+        return windows.make_window(
+            diameter_mm, thickness_mm, material, coating, z, width_mm, height_mm
+        )
 
     @_keeps_instruments
     def set_window(
@@ -393,10 +397,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         thickness_mm: float | None = None,
         material: str | None = None,
         coating: str | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> None:
         """Change a window's size, material or coating; None keeps a setting
         (``windows.set_window``)."""
-        windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
+        windows.set_window(
+            self.state,
+            element_index,
+            diameter_mm,
+            thickness_mm,
+            material,
+            coating,
+            width_mm,
+            height_mm,
+        )
 
     @_keeps_instruments
     def set_gap_medium(self, gap_index: int, medium: str) -> None:
@@ -483,14 +498,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     # ---------------------------------------------------------------- apertures
 
-    def make_aperture(self, z: float, diameter_mm: float | None = None) -> PlacedAperture:
+    def make_aperture(
+        self,
+        z: float,
+        diameter_mm: float | None = None,
+        rectangle_mm: tuple[float, float] | None = None,
+    ) -> PlacedAperture:
         """An aperture not yet on the bench (see ``apertures.make_aperture``)."""
-        return apertures.make_aperture(z, diameter_mm)
+        return apertures.make_aperture(z, diameter_mm, rectangle_mm)
 
     @_keeps_instruments
-    def add_aperture(self, diameter_mm: float | None = None) -> PlacedAperture:
+    def add_aperture(
+        self, diameter_mm: float | None = None, rectangle_mm: tuple[float, float] | None = None
+    ) -> PlacedAperture:
         """Put an aperture just behind the last element (see ``placement.append_element``)."""
-        new_aperture = apertures.make_aperture(0.0, diameter_mm)
+        new_aperture = apertures.make_aperture(0.0, diameter_mm, rectangle_mm)
         placement.append_element(self.state, new_aperture)
         return new_aperture
 
@@ -498,6 +520,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
         """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
         apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
+    @_keeps_instruments
+    def set_aperture_rectangle(
+        self, element_index: int, width_mm: float | None = None, height_mm: float | None = None
+    ) -> None:
+        """Make an aperture rectangular (see ``apertures.set_aperture_rectangle``)."""
+        apertures.set_aperture_rectangle(self.state, element_index, width_mm, height_mm)
 
     # ---------------------------------------------------------------- obstructions
 

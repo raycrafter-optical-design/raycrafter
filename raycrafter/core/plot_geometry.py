@@ -551,8 +551,8 @@ def circle_outline(radius_mm: float, points: int = 120) -> tuple[np.ndarray, np.
 def opening_outline(
     radius_mm: float, rectangle_half_sides_mm: tuple[float, float] | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The (x, y) of a clear opening's closed outline: a rectangular lens's rectangle (#365)
-    if it has one, else a circle of this radius."""
+    """The (x, y) of a clear opening's closed outline: a rectangular lens's or aperture's
+    rectangle (#365, #23) if it has one, else a circle of this radius."""
     if rectangle_half_sides_mm is None:
         return circle_outline(radius_mm)
     half_width, half_height = rectangle_half_sides_mm

@@ -497,8 +497,11 @@ def lens_label_text(lens: PlacedLens, focal_length_mm: float) -> str:
 
 
 def aperture_radius_mm(aperture: PlacedAperture, open_diameter_mm: float) -> float:
-    """The radius of the opening an aperture is drawn with: its own, or while it is open
-    that which follows the rays (``FastTrace.aperture_open_diameters_mm``)."""
+    """How far from the axis the side view draws the edge of an aperture's opening: its radius,
+    half the height of a rectangle (its y-z section), or while it is open the radius that
+    follows the rays (``FastTrace.aperture_open_diameters_mm``)."""
+    if aperture.rectangle_mm is not None:
+        return aperture.rectangle_mm[1] / 2.0
     diameter_mm = open_diameter_mm if aperture.diameter_mm is None else aperture.diameter_mm
     return diameter_mm / 2.0
 

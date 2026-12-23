@@ -6,14 +6,14 @@
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
-  `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
+  `PlacedAperture` (z, `diameter_mm` or `rectangle_mm`, neither = open: test `is_open`, never one size), both with `locked_to_next`, `assembly_id`.
   `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
   `colour_rule` + `colour_rule_automatic`, #284).
@@ -29,8 +29,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   files, user parts).
 - `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
-- `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
-  an open one).
+- `c.apertures`: `make_aperture`, `set_aperture_diameter`, `set_aperture_rectangle` (#23: width
+  along x, height along y, centred, not turned; each size clears the other), `open_diameter_mm`
+  (drawn size of an open one). A rectangular one is never the stop: `c.stop.set_stop`, `set_aperture_rectangle`
+  and the project file refuse it (stop aiming takes a round stop). `size_text` words the size.
 - `c.fold_mirrors`: mirrors (`PlacedMirror`): flat fold mirrors (#150) and curved ones (#373,
   `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
   `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round, centred; None flat again).
@@ -111,7 +113,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   with no vanes keeps the rotational symmetry image simulation assumes: else `c.image_shadows`).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
-  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set; rectangular (#23, `width_mm` and
+  `height_mm` instead of a diameter) with `rectangle_mm`. Never turned about the axis: `set_lens_rotation` refuses it
+  (swap the sides). `c.cylinders.rectangle_of_sides`: the sides asked for, a missing one kept.
 - `c.lens_coating` (#316): the coating the user gives a real-glass lens the catalogue does not know:
   `PlacedLens.coating` (`LensCoating` in `c.state_elements`: kind, design wavelength, reflectance; None =
   unknown, taken as bare). `make_coating` (names from scripts), `check_coating`, `set_lens_coating`
@@ -174,7 +178,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`, `back_aperture_problem` (a lens or an
   aperture only: never a mirror or an obstruction). Analysed by `c.field_sweep`. A rectangular lens
-  (#365): `clear_rectangle_half_sides_mm` (turned with it) is the opening, `inside_opening` tests points;
+  (#365) or aperture (#23): `clear_rectangle_half_sides_mm` (turned with the lens) is the opening, `inside_opening` tests points;
   the footprint diagram and back aperture results carry `rectangle_half_sides_mm`, drawn by
   `plot_geometry.opening_outline`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`: a telescope's eyepiece

@@ -1,5 +1,5 @@
-"""Cylindrical and rectangular lenses in ZMX files (#365, #403): what is written, what is
-refused, and how a cylinder is read.
+"""Cylindrical and rectangular lenses in ZMX files (#365, #403), and rectangular windows and
+apertures (#23): what is written, what is refused, and how a cylinder is read.
 
 **Export.** Every lens is turned by 0 or 90 degrees (``cylinders``). A cylinder turned by 0
 degrees (power in y) is Zemax's ``TOROIDAL`` with its curve in y and a flat x-z section (radius
@@ -12,13 +12,15 @@ surface numbers would then not match. The lines are written by ``zmx_toroid.writ
 (``zmx_toroid`` says why). The surfaces
 are written unturned (``take_out_turns``), so that Optiland writes no coordinate breaks of its
 own. A rectangular lens is clipped by Zemax's rectangular aperture, ``SQAP`` (half its width in
-x and its height in y, swapped when turned by 90).
+x and its height in y, swapped when turned by 90); so are a rectangular window and a rectangular
+aperture (#23), which are never turned.
 
 **Import.** A ``TOROIDAL`` lens surface flat in one section is read as a cylinder
 (``zmx_toroid.take_out_lens_toroids``), and its lens is turned by 90 degrees if its power is in
 x (``cylinder_turn_deg``). A lens with a rectangular aperture (``SQAP``) is read as a rectangular
 lens, its rectangle in the lens's own axes, so turned with it (``zmx_import_lenses.file_rectangle``,
-#416).
+#416), or a window if it is a plate of a window's glass (``zmx_media.window_from_plate``); one in
+air, or where a medium starts, as a rectangular aperture (``zmx_import_apertures``).
 
 It has no Qt code.
 """

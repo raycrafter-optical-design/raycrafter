@@ -3,8 +3,8 @@
 The side view shows the y-z section: the outline of each element cut by the y-z plane and the
 rays of a fan across the pupil along y. Switched to the x-z section, it shows the bench from
 above: each element cut by the x-z plane, and a fan along x drawn by its x (``analysis.trace_fast``
-with ``fan_along="x"``). A round lens looks the same; a cylindrical or rectangular lens shows its
-other section, which is that of the same lens turned by a further quarter turn
+with ``fan_along="x"``). A round lens looks the same; a rectangular aperture and a cylindrical or
+rectangular lens show their other section, which is that of the same lens turned by a further quarter turn
 (``cylinders.x_section_state``); the image surface its sagittal curve, the detector its width.
 The fields are not turned: a beam leaning in y is seen from above as it is, not leaning.
 
@@ -51,8 +51,8 @@ def x_section_refusal(state: OpticalState) -> str:
 
 def x_section_view(state: OpticalState) -> OpticalState:
     """A copy of the design that, drawn as the side view draws a design, shows its x-z section:
-    every cylindrical or rectangular lens turned by a further quarter turn, the image surface's
-    two radii and the detector's two sides swapped. For drawing only."""
+    every cylindrical or rectangular lens and rectangular aperture turned by a further quarter
+    turn, the image surface's two radii and the detector's two sides swapped. For drawing only."""
     turned = x_section_state(state)
     detector = state.detector
     if detector is not None:

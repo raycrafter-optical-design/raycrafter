@@ -79,6 +79,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
   `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
   `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
+  Rectangles (#23): `add_window`, `set_window`, `add_aperture`, `set_aperture` take `width_mm`, `height_mm` instead of
+  `diameter_mm` (both kinds refused; one side alone keeps the other; `set_aperture` with no size opens). `get_design` gives
+  `rectangle_mm` (an aperture also `is_open`), `ElementInfo` `shape` "rectangle", `width_mm`, `height_mm` as on the bench.
 - Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox") with
   `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294; `reversed` and `facing`: which way round, #299); its refusals
   (beam wavelength, media beside it, Plossl) are the core's `ValueError`s. Rays outside its

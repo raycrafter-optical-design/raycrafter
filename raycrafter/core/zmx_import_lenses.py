@@ -53,7 +53,7 @@ def note_rectangular(
     ]
     if rectangular:
         notes.append(
-            f"{lens_name} has {rectangular[0].describe()}; RayCrafter apertures are round, "
+            f"{lens_name} has {rectangular[0].describe()}; a paraxial lens's opening is round, "
             f"so the {2 * rectangular[0].semi_aperture_mm:g} mm circle inside it was used."
         )
 
@@ -131,11 +131,6 @@ def own_rectangle_mm(
     (``imported_lens`` reads it so), for matching it to a catalogue part; None if round."""
     rectangle = file_rectangle(apertures, "", [0] * len(apertures), [])  # notes come later
     return None if rectangle is None else _turned(rectangle, rotation_deg)
-
-
-def has_rectangle(apertures: list[ClearAperture | None]) -> bool:
-    """True if the file clips one of a lens's faces by a rectangle (SQAP)."""
-    return any(aperture and aperture.square_half_widths_mm for aperture in apertures)
 
 
 def file_rectangle(

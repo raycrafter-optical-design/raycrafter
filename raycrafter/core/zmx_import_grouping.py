@@ -25,7 +25,6 @@ from raycrafter.core.zmx_import_catalogue import (
     name_catalogue_mirror,
 )
 from raycrafter.core.zmx_import_lenses import (
-    has_rectangle,
     imported_lens,
     lens_semi_aperture,
     own_rectangle_mm,
@@ -126,8 +125,7 @@ def lenses_from_surfaces(
         nonlocal unmatched_count
         cylindrical = any(surface.is_cylinder for surface in current_surfaces)
         # A cylindrical or rectangular lens (#416) is matched to a catalogue part with its
-        # rectangle and turn (#476), never to a window.
-        shaped = cylindrical or has_rectangle(current_apertures)
+        # rectangle and turn (#476).
         rotation_deg = 0.0
         if cylindrical:
             numbers = [file_numbers[number] for number in current_numbers]
@@ -150,7 +148,7 @@ def lenses_from_surfaces(
             rotation_deg,
             [surface.comment for surface in extras],
         )
-        if matched is None and not shaped:
+        if matched is None and not cylindrical:
             matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)
         if matched is None:
             unmatched_count += 1

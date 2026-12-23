@@ -41,8 +41,8 @@ from raycrafter.core.zmx_media import (
     C_LINE_NM,
     D_LINE_NM,
     F_LINE_NM,
+    aperture_for_face,
     d_line_numbers,
-    face_semi_diameter_mm,
     medium_for_glass,
     model_glass_for,
 )
@@ -220,6 +220,27 @@ def test_a_wall_into_a_medium_before_a_window_is_an_aperture_that_holds_it(tmp_p
     assert loaded.state.medium_behind(1) == WATER and loaded.state.medium_behind(0) == "air"
 
 
+def test_a_rectangular_wall_into_a_medium_is_a_rectangular_aperture_there_and_back(tmp_path):
+    """#23: a tank's rectangular face; it was the circle inside it. Saved and loaded again it is
+    the same rectangle, still holding the medium."""
+    wall = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  GLAS WATER 0 0 1.33 55\n  SQAP 10 4 0\n"
+    loaded = load(write_zmx(tmp_path, LENS_FRONT, LENS_BACK_AIR, wall, WINDOW_FRONT, WINDOW_BACK))
+    _lens, aperture, _window = loaded.state.elements
+    assert isinstance(aperture, PlacedAperture) and aperture.medium_after == WATER
+    assert aperture.rectangle_mm == pytest.approx((20.0, 8.0)) and aperture.diameter_mm is None
+    assert any(
+        "imported as a 20 x 8 mm rectangular aperture (the file's aperture there) that holds"
+        in note
+        for note in loaded.notes
+    )
+
+    path = tmp_path / "again.zmx"
+    save_zmx(loaded.state, str(path))
+    again = load(str(path)).state.elements[1]
+    assert isinstance(again, PlacedAperture) and again.medium_after == WATER
+    assert again.rectangle_mm == pytest.approx((20.0, 8.0))
+
+
 def test_the_stop_on_a_wall_is_the_aperture_that_holds_the_medium(tmp_path):
     wall = (
         "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  GLAS WATER 0 0 1.33 55\n  CLAP 0 5 0\n"
@@ -375,6 +396,64 @@ def test_a_plate_whose_faces_have_different_apertures_stays_an_imported_lens(tmp
     assert lens.window is None and lens.part_number == "Imported lens 1"
 
 
+RECTANGULAR_PLATE = (
+    "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 3\n"
+    "  GLAS {glass} 0 0 1.5 64 0 0 0 0 0 0\n  SQAP 18 12.5 0\n"
+)
+PLATE_BACK = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 50\n  {aperture}\n"
+
+
+def test_a_rectangular_plate_of_a_window_material_is_a_rectangular_window(tmp_path):
+    """#23: it was an imported lens, as a window could only be round."""
+    front = RECTANGULAR_PLATE.format(glass="N-BK7")
+    loaded = load(write_zmx(tmp_path, front, PLATE_BACK.format(aperture="SQAP 18 12.5 0")))
+    (window,) = loaded.state.elements
+    assert window.window is not None and window.window.material == "N-BK7"
+    assert window.window.thickness_mm == pytest.approx(3.0)
+    assert window.rectangle_mm == pytest.approx((36.0, 25.0))
+    assert not any("Imported lens" in note for note in loaded.notes)
+
+
+@pytest.mark.parametrize(
+    ("glass", "back_aperture"),
+    [
+        ("N-SF1", "SQAP 18 12.5 0"),  # not a window's glass (the SMOD4.5 cube's)
+        ("N-BK7", "SQAP 18 10 0"),
+        ("N-BK7", "CLAP 0 12.5 0"),
+        ("N-BK7", "SQAP 18 12.5 0\n  OBDC 0 2"),
+        ("N-BK7", "COMM no aperture"),
+    ],
+)
+def test_a_rectangular_plate_a_window_cannot_hold_stays_a_rectangular_lens(
+    tmp_path, glass, back_aperture
+):
+    front = RECTANGULAR_PLATE.format(glass=glass)
+    loaded = load(write_zmx(tmp_path, front, PLATE_BACK.format(aperture=back_aperture)))
+    (lens,) = loaded.state.elements
+    assert lens.window is None and lens.part_number == "Imported lens 1"
+    assert lens.rectangle_mm is not None
+
+
+@pytest.mark.parametrize("tilt_y_deg", [0.0, 45.0])
+def test_a_rectangular_window_survives_save_and_load_with_its_tilt(tmp_path, tilt_y_deg):
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    window_z = model.state.elements[0].back_z + 40.0
+    window = make_window(thickness_mm=3.0, width_mm=36.0, height_mm=25.0, z=window_z)
+    model.state.elements.append(window)
+    model.set_image_z(model.state.elements[-1].back_z + 60.0)
+    if tilt_y_deg:
+        model.set_plate_tilt(1, 0.0, tilt_y_deg)
+    path = tmp_path / "window.zmx"
+    save_zmx(model.state, str(path))
+    lens, window = load(str(path)).state.elements
+    assert window.window is not None and window.window.material == "N-BK7"
+    assert window.rectangle_mm == pytest.approx((36.0, 25.0))
+    assert window.tilt_y_deg == pytest.approx(tilt_y_deg) and window.tilt_x_deg == 0.0
+    before = model.state.elements
+    assert window.z - lens.z == pytest.approx(before[1].z - before[0].z)
+
+
 # --------------------------------------------------------------------- what is a medium
 
 
@@ -395,21 +474,27 @@ def test_a_model_glass_with_a_built_in_media_numbers_is_that_medium(medium):
 
 def test_a_medium_face_is_as_wide_as_its_aperture_or_else_the_rays_need():
     face = MediumFace(3, 3, "", WATER, semi_diameter_mm=15.0)
-    assert face_semi_diameter_mm(MediumFace(3, 3, "", WATER), None)[0] == 12.7
-    assert face_semi_diameter_mm(face, None)[0] == 15.01  # rounded up
-    assert face_semi_diameter_mm(face, 20.001)[0] == 20.01  # up, so that no ray is blocked
+
+    def diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> float | None:
+        return aperture_for_face(face, 40.0, ray_reach_mm)[0].diameter_mm
+
+    assert diameter_mm(MediumFace(3, 3, "", WATER), None) == 2 * 12.7
+    assert diameter_mm(face, None) == 2 * 15.01  # rounded up
+    assert diameter_mm(face, 20.001) == 2 * 20.01  # up, so that no ray is blocked
     # ``ClearAperture`` radius, when the file has one
     from raycrafter.core.zmx_import_surfaces import ClearAperture
 
     sized = MediumFace(3, 3, "", WATER, aperture=ClearAperture(7.5), semi_diameter_mm=15.0)
-    assert face_semi_diameter_mm(sized, 20.0)[0] == 7.5
-    # A rectangle, decentred, is the circle inside it on the axis, and says so (#416).
+    assert diameter_mm(sized, 20.0) == 15.0
+    # A rectangle stays one (#23); one that is decentred goes on the axis, and says so (#416).
     rectangle = ClearAperture(3.0, (3.0, 5.0), is_off_centre=True)
-    size_mm, source = face_semi_diameter_mm(MediumFace(3, 3, "", WATER, aperture=rectangle), None)
-    assert size_mm == 3.0
+    aperture, source = aperture_for_face(
+        MediumFace(3, 3, "", WATER, aperture=rectangle), 40.0, None
+    )
+    assert aperture.rectangle_mm == (6.0, 10.0) and aperture.diameter_mm is None
+    assert (aperture.z, aperture.medium_after) == (40.0, WATER)
     assert source == (
-        "the circle inside the file's 6 x 10 mm rectangular aperture there, centred on the "
-        "axis, as RayCrafter's apertures are"
+        "the file's aperture there, centred on the axis, as RayCrafter's apertures are"
     )
 
 

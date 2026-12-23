@@ -34,6 +34,8 @@ class CurrentFirstComboBox(QComboBox):
         # entry's text was unreadable) and moves the list so that the current entry sits over
         # the box, so the entries jumped about as one was picked.
         self.setView(QListView())
+        # True for a box too narrow for its longest entries: its list is then wider than it.
+        self.list_shows_whole_entries = False
         self.text_alignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
     def set_text_alignment(self, alignment: Qt.AlignmentFlag) -> None:
@@ -56,8 +58,11 @@ class CurrentFirstComboBox(QComboBox):
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 
     def showPopup(self) -> None:
-        """Open the list, as wide as the box."""
+        """Open the list, as wide as the box (or its entries: ``list_shows_whole_entries``)."""
         view = self.view()
         assert view is not None  # set when the box was made
-        view.setMinimumWidth(self.width())
+        width_px = self.width()
+        if self.list_shows_whole_entries:
+            width_px = max(width_px, view.sizeHintForColumn(0) + 2 * view.frameWidth())
+        view.setMinimumWidth(width_px)
         super().showPopup()

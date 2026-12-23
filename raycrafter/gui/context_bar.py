@@ -40,7 +40,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter.gui.aperture_slider import ApertureSlider
+from raycrafter.gui.aperture_settings import ApertureSettings
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, group, page_row
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
@@ -220,12 +220,15 @@ class ContextBar(QToolBar):
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
     aperture_changed(object)
         The user set the selected aperture's diameter (mm), or opened it (None).
+    aperture_rectangle_changed(float, float)
+        The user set the selected aperture's width and height (mm).
     aperture_drag_finished
         The aperture slider's handle was released.
     """
 
     paraxial_changed = pyqtSignal(float, float)
     aperture_changed = pyqtSignal(object)
+    aperture_rectangle_changed = pyqtSignal(float, float)
     aperture_drag_finished = pyqtSignal()
     paraxial_drag_finished = pyqtSignal()
 
@@ -401,15 +404,13 @@ class ContextBar(QToolBar):
         self.paraxial_changed.emit(*self.paraxial_values_mm())
 
     def _build_aperture_page(self) -> QHBoxLayout:
-        """The diameter of the selected aperture (see ``ApertureSlider``)."""
+        """The shape and size of the selected aperture (see ``ApertureSettings``)."""
         layout = self._new_page()
-        diameter_label = QLabel("Aperture \u2300 =")  # the diameter sign
-        diameter_label.setObjectName("diameterSign")
-        self.aperture_slider = ApertureSlider()
-        self.aperture_slider.box.setFixedHeight(BOX_HEIGHT_PX)
-        self.aperture_slider.box.setAlignment(RIGHT_ALIGNED)
-        layout.addWidget(group(diameter_label, self.aperture_slider))
-        self.aperture_slider.diameter_changed.connect(self.aperture_changed.emit)
+        self.aperture_settings = ApertureSettings()
+        self.aperture_slider = self.aperture_settings.slider
+        layout.addWidget(self.aperture_settings)
+        self.aperture_settings.diameter_changed.connect(self.aperture_changed.emit)
+        self.aperture_settings.rectangle_changed.connect(self.aperture_rectangle_changed.emit)
         self.aperture_slider.drag_finished.connect(self.aperture_drag_finished.emit)
         return layout
 

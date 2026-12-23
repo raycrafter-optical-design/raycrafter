@@ -210,6 +210,7 @@ def test_a_rectangular_neighbour_bounds_the_reach_by_its_extent_along_the_tilt()
 
 def test_turning_a_tilted_rectangle_is_refused_where_its_corners_would_reach_a_neighbour():
     model = rectangle_bench(40.0, 4.0, neighbour_gap_mm=3.0)
+    model.state.elements[0].window = None  # an imported plate: a window is not turned (#23)
     set_plate_tilt(model.state, 0, 30.0, 0.0)
     with pytest.raises(ValueError, match="no room"):
         model.set_lens_rotation(0, 90.0)

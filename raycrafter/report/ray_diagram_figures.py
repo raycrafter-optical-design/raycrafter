@@ -344,7 +344,7 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
                 shape = objective_shape(element)
                 front_z, back_z, half_height = shape.front_z, shape.back_z, shape.barrel_radius
         elif isinstance(element, PlacedAperture):
-            half_height = 0.5 * (element.diameter_mm or 0.0) + 2.0
+            half_height = aperture_radius_mm(element, 0.0) + 2.0
         else:
             continue
         boxes.append((front_z - LABEL_CLEARANCE_MM, back_z + LABEL_CLEARANCE_MM, half_height))

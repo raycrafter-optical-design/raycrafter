@@ -113,3 +113,18 @@ def test_a_design_with_no_objective_says_why():
     result = phantom_on_surface(state, ZINTER_2011_LS100, SMALL_DISC, surface(state, "Image"))
     assert result.unavailable_reason and result.x_mm.size == 0
     assert math.isnan(result.fraction_arriving)
+
+
+def test_a_rectangular_back_aperture_takes_its_own_share():
+    """#23: the photons inside are those in the rectangle, not in a circle; with nothing
+    scattered, the solid angle of a rectangle seen from the point: 4 atan(a b / (d sqrt(a^2 +
+    b^2 + d^2))) of half sides a, b at a distance d (here f, behind an ideal lens whose
+    rays leave at heights f tan(theta))."""
+    state = relay()
+    iris = next(each for each in state.elements if each.name.startswith("Aperture"))
+    iris.diameter_mm, iris.rectangle_mm = None, (16.0, 8.0)
+    back = phantom_on_surface(state, IN_AIR, POINT, surface(state, "Aperture"), **SAMPLING)
+    distance, a, b = FOCAL_LENGTH_MM, 8.0, 4.0
+    solid_angle = 4.0 * math.atan(a * b / (distance * math.sqrt(a**2 + b**2 + distance**2)))
+    assert back.fraction_inside == pytest.approx(solid_angle / (4.0 * math.pi), rel=0.03)
+    assert back.rectangle_half_sides_mm == (8.0, 4.0) and back.opening_reach_mm == 8.0

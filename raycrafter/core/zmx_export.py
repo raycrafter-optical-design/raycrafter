@@ -63,6 +63,7 @@ A scanning mirror part way along the path gets breaks of its own round its mirro
 file one configuration per scan position (``zmx_scanner``, #387).
 A cylindrical lens is Zemax's ``TOROIDAL``, and a rectangular one has a rectangular aperture,
 turned by 0 or 90 degrees only (``zmx_cylinders``, #365).
+A rectangular window or aperture has a rectangular aperture too (#23).
 A tilted flat plate gets a coordinate break on each side, which turn it as the bench does and
 bring the axis behind back to the bench's (``zmx_plate_export``, #425).
 A mirror that turns the light in a direction a file cannot hold is refused with ``ValueError``

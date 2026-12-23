@@ -41,9 +41,12 @@ def clear_radius_mm(element: AnyElement, surface_number: int = 0) -> float | Non
     default, where the beams are looked at as the back aperture). A curved mirror centred on
     the axis has half its diameter, for the footprint diagrams (#385), though no mirror is ever
     the back aperture; a fold mirror or an off-axis parabola has no one radius about the axis:
-    None.
+    None. A rectangular aperture's is that of the circle inside it
+    (``clear_rectangle_half_sides_mm`` is its opening).
     """
     if isinstance(element, PlacedAperture):
+        if element.rectangle_mm is not None:
+            return 0.5 * min(element.rectangle_mm)
         return None if element.diameter_mm is None else 0.5 * element.diameter_mm
     if isinstance(element, PlacedMirror):
         return element.half_width_mm if element.is_curved and not element.is_off_axis else None
@@ -53,9 +56,12 @@ def clear_radius_mm(element: AnyElement, surface_number: int = 0) -> float | Non
 
 
 def clear_rectangle_half_sides_mm(element: AnyElement) -> tuple[float, float] | None:
-    """Half the width along x and half the height along y (mm) of a rectangular lens's
-    opening on the bench, turned with the lens (#365); None for any other element, whose
-    opening is round (``clear_radius_mm``)."""
+    """Half the width along x and half the height along y (mm) of the opening on the bench of a
+    rectangular lens, turned with it (#365), or a rectangular aperture (#23); None for any other
+    element, whose opening is round (``clear_radius_mm``)."""
+    if isinstance(element, PlacedAperture) and element.rectangle_mm is not None:
+        width_mm, height_mm = element.rectangle_mm
+        return 0.5 * width_mm, 0.5 * height_mm
     if not isinstance(element, PlacedLens) or element.rectangle_mm is None:
         return None
     width_mm, height_mm = element.rectangle_mm

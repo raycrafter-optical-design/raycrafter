@@ -181,3 +181,66 @@ def test_nothing_far_beyond_the_image_plane_is_a_gap(application):
     image_z = window.model.state.image_z
     assert media.gap_at(QPointF(image_z + 1.0, 0.0)) == 0
     assert media.gap_at(QPointF(image_z + 50.0, 0.0)) is None
+
+
+# ------------------------------------------------------------- rectangular windows (#23)
+
+
+def choose_shape(settings, shape: str) -> None:
+    """Pick a shape in the drop-down, as the mouse does."""
+    settings.shape_box.setCurrentIndex(settings.shape_box.findData(shape))
+    settings.shape_box.activated.emit(settings.shape_box.currentIndex())
+
+
+def test_a_window_is_placed_rectangular(application):
+    window = new_window(application)
+    window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
+    settings = window.context_bar.window_settings
+    choose_shape(settings, "rectangle")
+    assert settings.size_slot.currentIndex() == 1
+    settings.height_box.setValue(10.0)
+    click_at(window, 200.0)
+    placed = window.model.state.elements[1]
+    assert placed.rectangle_mm == (25.4, 10.0)
+    window.close()
+
+
+def test_the_shape_of_a_selected_window_is_changed_and_moves_nothing_else(application):
+    window = new_window(application)
+    window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
+    click_at(window, 200.0)
+    settings = window.context_bar.window_settings
+    application.processEvents()
+
+    def places():
+        others = (settings.thickness_box, settings.coating_box, settings.tilt)
+        return [box.mapTo(settings, box.rect().topLeft()) for box in others]
+
+    before = places()
+    choose_shape(settings, "rectangle")
+    application.processEvents()
+    assert window.model.state.elements[1].rectangle_mm == (25.4, 25.4)
+    assert places() == before
+    settings.width_box.setValue(30.0)
+    settings.thickness_box.setValue(3.0)  # the sides are kept
+    settings.tilt.tilt_changed.emit(20.0, "x")
+    element = window.model.state.elements[1]
+    assert (element.rectangle_mm, element.thickness, element.tilt_x_deg) == (
+        (30.0, 25.4),
+        3.0,
+        20.0,
+    )
+    choose_shape(settings, "round")
+    assert window.model.state.elements[1].rectangle_mm is None
+    assert window.model.state.elements[1].semi_aperture == pytest.approx(12.7)
+    assert settings.diameter_box.value() == 25.4
+    window.close()
+
+
+def test_the_coatings_list_shows_every_name_whole(application):
+    window = new_window(application)
+    box = window.context_bar.window_settings.coating_box
+    box.showPopup()
+    assert box.view().minimumWidth() >= box.view().sizeHintForColumn(0) > box.width()
+    box.hidePopup()
+    window.close()

@@ -565,12 +565,12 @@ choose, as Zemax's plot, else -1 to 1) and
   Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
   cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
   `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a
-  scene lights it; an obstruction's shadow is not taken for a field wider than the aperture, #379)
+  scene lights it; an obstruction's shadow is not taken for a field wider than the aperture, #379, nor what a rectangle cuts: only a round aperture is filled, #23)
   and `add_light` are shared with the star pictures.
 
-- `c.image_shadows` (#392): what an obstruction that is not round about the axis, or a fold mirror that cuts
-  light, stops in the picture. The radii are traced past them (`shadows_recorded`: `ObstructionShadow`,
-  `MirrorOutline`, where each ray crosses them), the crossing is turned with the ray, and only then tested
+- `c.image_shadows` (#392): what an obstruction that is not round about the axis, or a fold mirror or a
+  rectangular lens, window or aperture (#23, `_rectangles_cut_light`) that cuts light, stops in the picture. The radii are traced past them (`shadows_recorded`: `ObstructionShadow`,
+  `MirrorOutline`, `RectangleEdges`, `TiltedPlateEdges`, where each ray crosses them), the crossing is turned with the ray, and only then tested
   (`open_share`: the share of the ray's patch of the beam that gets past, so that thin vanes do not ripple an even
   picture). Any other design keeps the plain trace. Checked against `star_field.trace_stars`, which
   assumes no symmetry. A new element that only blocks light and is not round needs a `Shadow` of its own.
@@ -653,7 +653,7 @@ so with one that clips nothing every result equals the bench without it
 - A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) lays
   the outline over the rays after the turn (`c.image_shadows`) where a mirror clips any of the light, found with
   16 directions round the axis, mirrors in and out (`_mirrors_cut_light`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number) is found from
-  fans in 36 directions where a mirror clips (the f-number from the circle of the same area); a
+  fans in 36 directions where a mirror, or a rectangular lens, window or aperture (#23, no cylinder on the bench), clips (about 1 % small; the f-number from the circle of the same area); a
   bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
   with the turn (and a pivot at a mirror, #169, counts).
 

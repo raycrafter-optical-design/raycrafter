@@ -895,7 +895,10 @@ def _element_from_dict(data: dict) -> AnyElement:
     if "vane_count" in data:
         return PlacedObstruction(**{**data, "shape": ObstructionShape(data["shape"])})
     if "diameter_mm" in data:
-        return PlacedAperture(**data)
+        rectangle = data.get("rectangle_mm")
+        return PlacedAperture(
+            **{**data, "rectangle_mm": None if rectangle is None else tuple(rectangle)}
+        )
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
     window = None if data.get("window") is None else WindowSpec(**data["window"])
     aberrations = data.get("aberrations")

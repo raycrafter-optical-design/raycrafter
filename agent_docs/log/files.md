@@ -94,9 +94,9 @@ file extras and shared records (`SurfaceExtras`, `ClearAperture`, `AirAperture`,
 W: 1314 lines, and #22, #148 and #65 each add to it.
 
 ### 261202 Apertures in air are imported as apertures (#22)
-D: every round aperture in air behind the SP (SQAP: the circle inside it; annulus: its outer
-circle) becomes a set aperture, blocking or not. Left out with a note: in front of or at the SP,
-obscurations, elliptical, off-centre, size 0, wider of two at one z, ones that do not fit beside
+D: every round or rectangular aperture in air behind the SP (SQAP: a rectangle since #23, but the
+circle inside it on a stop; annulus: its outer circle) becomes a set aperture, blocking or not. Left out with a note: in front of or at the SP,
+obscurations, elliptical, off-centre, size 0, larger of two at one z, ones that do not fit beside
 a lens. The image is moved behind any last aperture. Rob agreed.
 W: the bench should match the file; leaving them out let through rays Zemax blocks.
 

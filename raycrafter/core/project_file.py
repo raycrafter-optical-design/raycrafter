@@ -587,7 +587,7 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
     for index, element in enumerate(state.elements):
-        if isinstance(element, PlacedAperture) and element.diameter_mm is None:
+        if isinstance(element, PlacedAperture) and element.is_open:
             problem = media.open_aperture_problem(state, index)
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")

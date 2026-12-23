@@ -8,6 +8,8 @@ Each release also has a release message on
 
 - **Import ZMX** keeps an aperture in front of where the beams start, which clips their rays as in Zemax: a narrow one there could pass rays Zemax stops ([#552](https://github.com/raycrafter-optical-design/raycrafter/issues/552)). A source plane on a face where the medium ends, such as a cage cube's entry face, comes back in that medium; it was read back in air (a 2° beam in water imaged at 3.46 mm, not 4.62 mm). Save ZMX marks such a source plane with a filled stop too.
 - **ZMX import of a file with several configurations** (a zoom lens's positions, say): choose which one to import; scripts and agents pass `configuration` to `load_zmx` ([#524](https://github.com/raycrafter-optical-design/raycrafter/issues/524)).
+- **Rectangular apertures and windows** ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)): choose the shape in the bar, or give `width_mm` and `height_mm` in a script. ZMX files keep both; a rectangle in air was read as the circle inside it. A rectangular aperture cannot be the aperture stop.
+- **Where a rectangle cuts the beam**, the f-number is that of the circle of equal area, not of the height alone, and image simulation and the star pictures blur to a rectangle, not a circle ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)).
 
 
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)

@@ -40,7 +40,7 @@ import math
 from dataclasses import replace
 
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
 
 CYLINDER_REASON = "Not for cylindrical lenses"
 QUARTER_TURN_DEG = 90.0
@@ -71,6 +71,15 @@ def has_cylinders(state: OpticalState) -> bool:
 def is_shaped(lens: PlacedLens) -> bool:
     """True for a lens that is cylindrical or rectangular: one whose turn matters."""
     return lens.is_cylindrical or lens.rectangle_mm is not None
+
+
+def has_shaped_openings(state: OpticalState) -> bool:
+    """True if a lens on the bench is cylindrical or rectangular (``is_shaped``) or an aperture
+    is rectangular (#23): the design is then not the same all round the axis."""
+    return any(is_shaped(lens) for lens in state.lenses) or any(
+        isinstance(element, PlacedAperture) and element.rectangle_mm is not None
+        for element in state.elements
+    )
 
 
 def cylinder_reason(state: OpticalState, kind: str) -> str:
@@ -131,13 +140,16 @@ def set_lens_rotation(state: OpticalState, index: int, rotation_deg: float) -> N
         If there is no element ``index``.
     ValueError
         If the element is not a lens that is cylindrical or rectangular (a round lens of
-        revolution looks the same however it is turned), or the angle is not 0 or 90 degrees,
+        revolution looks the same however it is turned), it is a window (whose width and height
+        are set instead, ``windows.set_window``), or the angle is not 0 or 90 degrees,
         or a tilted rectangular plate, turned, would reach a neighbour (#438; nothing
         changes).
     """
     element = state.elements[index]
     if not isinstance(element, PlacedLens) or not is_shaped(element):
         raise ValueError("Only a cylindrical or rectangular lens can be turned about the axis")
+    if element.window is not None:
+        raise ValueError("A rectangular window is not turned: swap its width and height instead")
     turn_deg = checked_rotation_deg(rotation_deg)
     before = copy.copy(element)
     element.rotation_deg = turn_deg
@@ -184,23 +196,43 @@ def side_section(lens: PlacedLens) -> PlacedLens:
 
 def quarter_turned(element: AnyElement) -> AnyElement:
     """A cylindrical or rectangular lens turned by a further quarter turn (0 to 90 degrees and
-    90 to 0, the same as 180), so that its y-z section is its x-z section where it was; any
-    other element as it is (a round lens is the same turned)."""
+    90 to 0, the same as 180), so that its y-z section is its x-z section where it was, and a
+    rectangular aperture with its sides swapped; any other element as it is (a round lens is the
+    same turned)."""
+    if isinstance(element, PlacedAperture) and element.rectangle_mm is not None:
+        width_mm, height_mm = element.rectangle_mm
+        return replace(element, rectangle_mm=(height_mm, width_mm))
     if isinstance(element, PlacedLens) and is_shaped(element):
         return replace(element, rotation_deg=QUARTER_TURN_DEG - element.rotation_deg)
     return element
 
 
 def x_section_state(state: OpticalState) -> OpticalState:
-    """A copy of the design with every cylindrical or rectangular lens turned by a further
-    quarter turn (``quarter_turned``): its y-z section is the design's x-z section. For the
-    paraxial trace, the f-number and the focal points (#404): nothing else of the design (its
-    fields, say) is turned."""
+    """A copy of the design with every cylindrical or rectangular lens, and every rectangular
+    aperture, turned by a further quarter turn (``quarter_turned``): its y-z section is the
+    design's x-z section. For the paraxial trace, the f-number and the focal points (#404):
+    nothing else of the design (its fields, say) is turned."""
     return replace(state, elements=[quarter_turned(element) for element in state.elements])
 
 
 def check_rectangle(width_mm: float, height_mm: float) -> None:
-    """ValueError unless both sides of a rectangular lens are finite and above 0 mm."""
+    """ValueError unless both sides of a rectangular lens or window are finite and above 0 mm."""
     for name, size in (("width", width_mm), ("height", height_mm)):
         if not (math.isfinite(size) and size > 0.0):
             raise ValueError(f"A rectangular lens's {name} must be above 0 mm, not {size!r}")
+
+
+def rectangle_of_sides(
+    width_mm: float | None,
+    height_mm: float | None,
+    kept_mm: tuple[float, float] | None = None,
+    what: str = "window",
+) -> tuple[float, float]:
+    """The rectangle (width, height) a user asks for; a side left out (None) is that of
+    ``kept_mm``, what the element ("window" or "aperture") has now. ValueError if it has none."""
+    kept_width_mm, kept_height_mm = kept_mm or (None, None)
+    width_mm = kept_width_mm if width_mm is None else width_mm
+    height_mm = kept_height_mm if height_mm is None else height_mm
+    if width_mm is None or height_mm is None:
+        raise ValueError(f"A rectangular {what} needs both a width and a height")
+    return float(width_mm), float(height_mm)
