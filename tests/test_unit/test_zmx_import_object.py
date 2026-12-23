@@ -289,13 +289,8 @@ def test_the_object_distance_is_measured_to_the_first_surface_not_the_first_lens
     zmx_path.write_text(LEADING_AIR_ZMX, encoding="utf-8")
     state, notes = load_state(str(zmx_path))
 
-    # The lens is 150 mm from the object; the stop, which is the entrance pupil, 100 mm. The
-    # stop is an aperture the fields fill, as wide as the file's entrance pupil (#547).
-    stop, lens = state.elements
-    assert lens.z - state.source_z == pytest.approx(150.0)
-    assert stop.z - state.source_z == pytest.approx(100.0)
-    assert stop.is_stop and state.fields_fill_stop
-    assert stop.diameter_mm == pytest.approx(5.0)
+    # The lens is 150 mm from the object; the stop, which is the entrance pupil, 100 mm.
+    assert state.elements[0].z - state.source_z == pytest.approx(150.0)
     assert state.fields[0].numerical_aperture == pytest.approx(2.5 / np.hypot(100.0, 2.5))
     assert not any("chief rays" in note for note in notes)  # on axis: nothing to miss
 
@@ -353,11 +348,12 @@ def test_a_stop_behind_the_lens_is_filled_with_an_object_na_too_and_the_chief_ra
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 0.05
 
 
-def test_a_stop_in_front_of_the_first_lens_is_filled_and_its_rays_are_optilands(tmp_path):
-    # The stop 50 mm in front of the lens, with nothing in front of it: it is its own paraxial
-    # pupil, so Zemax's chief rays pass its centre and its rays fill it, whatever the aiming.
-    # Until #547 it was imported as an aperture that was not the stop, with the chief rays aimed
-    # at the lens's centre instead, 2.5 mm from where they cross it in the file.
+def test_a_stop_in_front_of_the_first_lens_is_not_filled_and_the_chief_ray_miss_is_reported(
+    tmp_path,
+):
+    # The one case the importer still measures (it was also the case for a stop behind the lens
+    # before #204): the stop 50 mm in front of the lens, so Zemax's chief rays cross the lens off
+    # its centre, where RayCrafter aims them.
     path = Path(write_singlet(tmp_path, "OBNA 0.05 0 0", stop_surface=""))
     text = path.read_text().replace(
         "DISZ 150.0\nSURF 1\n",
@@ -373,19 +369,94 @@ def test_a_stop_in_front_of_the_first_lens_is_filled_and_its_rays_are_optilands(
         "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
     )
     path.write_text(text)
+    state, notes = load_state(str(path))
+
+    assert not state.fields_fill_stop
+    (note,) = [note for note in notes if "chief rays" in note]
+    assert "centre of the first lens (surface 2)" in note and "up to 2.5 mm" in note
+    assert "stop is elsewhere (surface 1)" in note and "in front of it" in note
+
+
+def front_stop_file(
+    tmp_path: Path, aperture_line: str, stop_lines: str, gap_mm: float = 50.0, name: str = "front"
+) -> str:
+    """The singlet with its stop moved to a flat surface in air ``gap_mm`` in front of it (the
+    object stays 150 mm from the lens), carrying ``stop_lines`` (its aperture lines)."""
+    path = Path(write_singlet(tmp_path, aperture_line, stop_surface=""))
+    text = path.read_text().replace(
+        "DISZ 150.0\nSURF 1\n",
+        f"DISZ {150.0 - gap_mm!r}\nSURF 1\n  STOP\n  TYPE STANDARD\n  CURV 0.0\n{stop_lines}"
+        f"  DISZ {gap_mm!r}\nSURF 1\n",
+        1,
+    )
+    numbered, number = [], 0
+    for line in text.split("\n"):  # renumber the surfaces
+        if line.startswith("SURF "):
+            line, number = f"SURF {number}", number + 1
+        numbered.append(line)
+    written = tmp_path / f"{name}.zmx"
+    written.write_text("\n".join(numbered), encoding="utf-8")
+    return str(written)
+
+
+def test_a_stop_the_file_floats_in_front_of_the_first_lens_is_filled_and_its_rays_are_optilands(
+    tmp_path,
+):
+    # #547: "float by stop size", as Save ZMX writes a stop the fields fill. With nothing in front
+    # of the stop it is its own paraxial pupil: Optiland's rays (and Zemax's) fill it.
+    zmx_path = front_stop_file(tmp_path, "FLOA", '  DIAM 2 1 0 0 1 ""\n  CLAP 0 2 0\n')
     state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
-        str(path)
+        zmx_path
     )
 
-    assert state.fields_fill_stop
     stop = state.elements[0]
-    assert isinstance(stop, PlacedAperture) and stop.is_stop
-    # The pupil the file's NA gives there: the on-axis marginal ray 100 mm from the object.
-    assert stop.diameter_mm == pytest.approx(2.0 * 100.0 * np.tan(np.arcsin(0.05)), rel=1e-6)
-    assert not any("chief rays" in note for note in notes)
-    assert not any("ray aiming" in note for note in notes)  # the file has none, and needs none
+    assert isinstance(stop, PlacedAperture) and stop.is_stop and state.fields_fill_stop
+    assert stop.diameter_mm == pytest.approx(4.0)
+    assert not any("chief rays" in note or "ray aiming" in note for note in notes)
     assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-6
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-6
+
+
+def test_a_front_stop_smaller_than_an_object_na_clips_the_cone_and_is_not_filled(tmp_path):
+    # With an object-space NA the cone is the file's, and a 4 mm stop 100 mm out (the NA's
+    # pupil there is 10 mm across) only clips it, as Zemax does: not filled, which would
+    # override the NA (the marginal ray -1.248 mm at the image, not Optiland's -3.496, #547).
+    zmx_path = front_stop_file(tmp_path, "OBNA 0.05 0 0", "  CLAP 0 2 0\n")
+    state, notes = load_state(zmx_path)
+    optic = optiland_of(zmx_path)
+
+    assert not state.fields_fill_stop
+    assert not any(element.is_stop for element in state.elements)
+    assert state.fields[0].numerical_aperture == pytest.approx(0.05)
+    _, marginal = image_positions(state, 1)
+    _, optiland_marginal = optiland_image_positions(optic, [(0.0, 0.0)])
+    assert marginal[0] == pytest.approx(optiland_marginal[0], abs=1e-6)
+
+
+def test_a_floating_stop_on_a_concave_first_face_is_imported_as_before(tmp_path):
+    # A stop dummy with DISZ 0 on the lens's concave front is not clear of it: no aperture is
+    # made there (it would overlap the lens, #547), and the rays are Optiland's.
+    path = Path(front_stop_file(tmp_path, "FLOA", '  DIAM 4 1 0 0 1 ""\n', gap_mm=0.0))
+    path.write_text(path.read_text().replace("CURV 0.02\n", "CURV -0.02\n", 1))
+    state, _, (chief, optiland_chief), _ = check_against_optiland(str(path))
+
+    assert not any(isinstance(element, PlacedAperture) for element in state.elements)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-6
+
+
+def test_a_floating_stop_stepped_back_behind_the_first_lens_stays_in_z_order(tmp_path):
+    # Patent files (e.g. US04174151-1) put the stop first and step back with a negative
+    # thickness: the stop is behind the first lens's front along the axis, so it is not a stop
+    # in front of the lenses (#547), and the elements stay in z order.
+    path = Path(front_stop_file(tmp_path, "FLOA", '  DIAM 3 1 0 0 1 ""\n', gap_mm=-3.0))
+    state, _ = load_state(str(path))
+
+    z_values = [element.z for element in state.elements]
+    assert z_values == sorted(z_values)
+    assert not any(
+        isinstance(element, PlacedAperture) and element.z < state.elements[0].z
+        for element in state.elements
+    )
 
 
 def test_a_filled_stop_in_front_of_the_first_lens_comes_back_from_zmx_with_the_same_rays(tmp_path):

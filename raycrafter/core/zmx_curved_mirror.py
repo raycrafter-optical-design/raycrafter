@@ -50,6 +50,7 @@ if TYPE_CHECKING:  # not at run time: zmx_import_surfaces imports zmx_unfold, wh
 
 RAY_CLEARANCE = 1.05  # a mirror sized from the file's rays is this much larger than they reach
 UNSIZED_DIAMETER_MM = 25.4  # when neither the file nor its rays give a size
+SAME_PLANE_MM = 1e-6  # a pupil this close to where the light meets an OAP is on the mirror
 
 
 @dataclass
@@ -279,7 +280,15 @@ def pivot_at_zemax_pupil(
         if not mirror.is_stop or reading is None or reading.pupil_offset_mm is None:
             continue
         if not any(isinstance(light, BeamField) for light in fields):
-            return fields  # object points are aimed at the mirror, as written (#547)
+            # Object points are aimed at the mirror, where Save ZMX writes their stop (#547).
+            if abs(reading.pupil_offset_mm) > SAME_PLANE_MM:
+                notes.append(
+                    f"The stop is on the off-axis parabola at surface "
+                    f"{reading.file_surface_number}. Zemax aims the object points' rays at its "
+                    f"paraxial entrance pupil, {reading.pupil_offset_mm:.4g} mm beyond the mirror "
+                    "(ray aiming off); RayCrafter aims them at the mirror, so their rays differ."
+                )
+            return fields
         pupil_z = mirror.z + reading.pupil_offset_mm
         notes.append(
             f"The stop is on the off-axis parabola at surface {reading.file_surface_number}. "

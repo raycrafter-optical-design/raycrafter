@@ -133,9 +133,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `has_finite_object`): SP at the object, gap unlocked; heights = where OL's chief ray of each
   field starts on the object; NA = sin of OL's on-axis marginal ray (paraxial-aimed, or iterative
   = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311) (air only; a glass on
-  surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre (only
-  where the stop is not made an element: a stop between the object and the first lens is an
-  aperture the flds fill, its own paraxial pupil, #547). Its
+  surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre (not
+  for a stop in front that the file floats: an aperture the flds fill, #547). Its
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.
 - `c.zmx_curved_mirror` (#380): a bare MIRROR (no breaks) with CURV != 0, STANDARD, no SCBD,
@@ -315,8 +314,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   dispersion is estimated and that coatings (windows', and those given to lenses, #316) are not kept.
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it if the file's aiming is real (see RAIM) unless it is the first lens's front. `stop_in_air` / `settle_stop_in_air`: a stop in air
-  behind the first lens (with a finite object, anywhere behind the object: filled whatever the
-  aiming, no aiming note, #547) becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and
+  behind the first lens (with a finite object and FLOA, also one between the object and the
+  first lens's front along the axis, clear of it by `gaps.touching_gap_mm`: its own paraxial
+  pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; with OBNA etc. it only clips
+  the file's cone: a plain aperture) becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and
   the aperture is not FLOA) twice the on-axis marginal ray's height there, as real aiming
   fills (`marginal_ray_radius_at_stop_mm`), not its drawn DIAM. Other round air
   apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
