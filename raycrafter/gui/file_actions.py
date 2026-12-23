@@ -1,4 +1,4 @@
-"""The File menu of the main window: New, New from Example, Open, Open Recent, Save, Save As,
+"""The File menu of the main window: New, Open, Open Recent, Save, Save As,
 Import ZMX, and Export > ZMX, STEP and SVG.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
@@ -17,9 +17,9 @@ Export SVG writes the bench and the plots as SVG files (``raycrafter.gui.svg_exp
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 offers to install it (and restart) if it is missing.
 
-New from Example (and Help > Examples) starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
-microscope. New, New from Example, Open, Open Recent, Import ZMX and Quit ask first if the
-design has unsaved changes.
+Help > Examples (built here, by ``add_examples_menu``) starts from one of
+``raycrafter.core.examples.EXAMPLES``, such as a basic microscope. New, an example, Open, Open
+Recent, Import ZMX and Quit ask first if the design has unsaved changes.
 
 Open Recent lists the last files opened, saved or imported from this menu
 (``raycrafter.gui.recent_files``). Each time the File menu opens, those that no longer exist
@@ -106,7 +106,6 @@ class FileActions:
             return action
 
         add_action("New", self.new_design, QKeySequence.StandardKey.New)
-        self.add_examples_menu(file_menu, "New from Example")
         add_action("Open...", self.open_project, QKeySequence.StandardKey.Open)
         self.recent_menu = file_menu.addMenu("Open Recent")
         self.recent_menu.setToolTipsVisible(True)  # each entry's tooltip is its full path
@@ -131,7 +130,7 @@ class FileActions:
             export_menu.addAction(text).triggered.connect(slot)
 
     def add_examples_menu(self, menu: QMenu, title: str) -> None:
-        """Add a submenu of the example designs to ``menu``: File's and Help's list the same."""
+        """Add a submenu of the example designs to ``menu`` (Help > Examples)."""
         examples_menu = menu.addMenu(title)
         for name in EXAMPLES:
             action = examples_menu.addAction(name)
@@ -184,8 +183,7 @@ class FileActions:
         self.show_replaced_design()
 
     def new_from_example(self, name: str) -> None:
-        """Help > Examples (or File > New from Example) > ``name``: start again from that
-        example design."""
+        """Help > Examples > ``name``: start again from that example design."""
         if not self.ready_to_replace("starting a new design"):
             return
         self.model.new_design_from_example(name)

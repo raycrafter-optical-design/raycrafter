@@ -426,8 +426,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   own sample lenses, `optiland.samples.objectives`, unchanged, as in its gallery; `_optiland_sample`
   imports them by `c.optiland_json.import_optic`, names the lenses, sizes each `LENS_SIZE_MARGIN`
   wider than its rays; the reverse telephoto is scaled from Optiland's f = 2 mm to 50 mm, Rob
-  261222, and its stop in air is dropped by the import), parts on the bench with no teaching text; Help > Examples and File >
-  New from Example. Collimating gaps are solved when built, then locked.
+  261222, and its stop in air is dropped by the import), parts on the bench with no teaching text; Help > Examples.
+  Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
 - GUI: MW and its helpers call OM directly, then `MW.request_update()`.

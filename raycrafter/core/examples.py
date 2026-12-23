@@ -2,7 +2,7 @@
 
 Each example is a function that returns a new ``OpticalState``: just parts on the bench, with
 no teaching text (the lessons are ``raycrafter.lessons``). The GUI offers them under
-Help > Examples and File > New from Example (``EXAMPLES``); scripts and agents can call them
+Help > Examples (``EXAMPLES``); scripts and agents can call them
 directly. Where a design needs a collimated output, the gap is found by ``gap_optimisation``
 and left locked.
 """

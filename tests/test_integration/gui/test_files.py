@@ -43,7 +43,7 @@ def test_file_menu_new_save_open_import_and_export(
     ]
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
-        "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
+        "New", "Open...", "Open Recent", "Save", "Save As...",
         "Save Without Original ZMX...", "Import ZMX...", "Re-import Original ZMX...",
         "Insert custom optics...",
         "Export",
@@ -179,13 +179,11 @@ def test_opening_a_project_with_lock_focus_on_leaves_nothing_unsaved(
     window.close()
 
 
-def test_new_from_example_opens_the_microscope_with_its_readouts(application):
+def test_an_example_opens_the_microscope_with_its_readouts(application):
     window = MainWindow(act508_model())
     window.show()
-    file_menu = window.menuBar().actions()[1].menu()
-    examples_menu = next(
-        action.menu() for action in file_menu.actions() if action.text() == "New from Example"
-    )
+    help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
+    examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
     next(a for a in examples_menu.actions() if a.text() == "Basic microscope").trigger()
     window.recompute_and_redraw()
     window.update_slow_plots()
