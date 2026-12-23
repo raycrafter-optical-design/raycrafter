@@ -161,6 +161,7 @@ from raycrafter.core.zmx_import_media import (
     medium_if_one,
     note_medium,
     object_medium,
+    source_medium_kept,
 )
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
@@ -420,6 +421,16 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
                 obstructions.append((element, surface_number))
             else:
                 air_apertures.append((element, surface_number))
+        # Surfaces that became an element of their own, which can hold a medium behind it. A
+        # face obstruction carries a fractional number (its face's number +- 0.25): left out.
+        surfaces_made_elements = {
+            int(surface_number)
+            for _, surface_number in [*air_apertures, *obstructions]
+            if surface_number == int(surface_number)
+        }
+        source_medium = source_medium_kept(
+            optic, source_medium, first_lens_surface, surfaces_made_elements, file_numbers, notes
+        )
 
         for lens in grouping.lenses:
             if not lens.is_paraxial and lens.part_number.startswith("Imported"):

@@ -35,9 +35,13 @@ def object_medium(
 
     An object at infinity in a medium gives beams that start in it: Zemax's field angles are
     angles in object space, in its medium, as a RayCrafter beam's angle is in the source medium
-    (#489). That needs the medium to reach the first lens or curved mirror
-    (``first_element_surface``): RayCrafter leaves out a flat face in front of it, so the beams
-    could not cross one out of the medium. Where it does not, or the glass is one RayCrafter
+    (#489). The beams start at the source plane, which goes at the stop if it is in front of the
+    first lens or curved mirror (``first_element_surface``), and otherwise at that element
+    (``fields_from_optic``): the medium must reach the source plane, as RayCrafter leaves out a
+    flat face in front of it.
+    Behind the source plane the medium may end at a flat face that becomes an element, such as
+    the entry face of a cage cube (#545); ``source_medium_kept`` checks that, once the elements
+    are made. Where the medium does not reach the source plane, or the glass is one RayCrafter
     cannot hold as a medium or cannot find, the beams start in air, with a note, as before #489.
 
     Raises
@@ -73,12 +77,7 @@ def _medium_at_infinity(
 ) -> str:
     """The source medium for an object at infinity (``object_medium``)."""
     surfaces = optic.surfaces.surfaces
-    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
-
-    def index_behind(number: int) -> float:
-        return float(np.asarray(surfaces[number].material_post.n(wavelength_um)).ravel()[0])
-
-    object_index = index_behind(0)
+    object_index = _index_behind(optic, 0)
     if abs(object_index - 1.0) <= 1e-6:
         return AIR
     in_air = "RayCrafter put it in air: the angles of its beams are angles in air."
@@ -93,9 +92,12 @@ def _medium_at_infinity(
             f"medium. {in_air}"
         )
         return AIR
-    last_in_front = first_element_surface if first_element_surface is not None else 1
-    for number in range(1, last_in_front):
-        if abs(index_behind(number) - object_index) > 1e-9:
+    # Where fields_from_optic puts the source plane: the stop if it is in front of the first
+    # element, else the first element.
+    source_surface = first_element_surface if first_element_surface is not None else 1
+    source_surface = min(source_surface, int(optic.surfaces.stop_index))
+    for number in range(1, source_surface):
+        if abs(_index_behind(optic, number) - object_index) > 1e-9:
             notes.append(
                 f"The object (surface 0) is at infinity in {material_in_text(medium)}, which "
                 f"ends at surface {file_numbers[number]}, in front of the first element. {in_air}"
@@ -103,6 +105,46 @@ def _medium_at_infinity(
             return AIR
     note_medium(notes, file_numbers[0], medium)
     return medium
+
+
+def source_medium_kept(
+    optic: Optic,
+    source_medium: str,
+    first_element_surface: int | None,
+    element_surfaces: set[int],
+    file_numbers: list[int],
+    notes: list[str],
+) -> str:
+    """The source medium of an object at infinity, or air if the bench cannot end it where the
+    file does (``object_medium``).
+
+    Between the source plane and the first element the medium may end, or change, only at a
+    surface that became an element (``element_surfaces``, numbers in what Optiland read): an
+    aperture, which holds what is behind it (#545: a cage cube's entry face, as ``zmx_export``
+    writes it). Elsewhere the change would be lost, and the medium would run on to the next
+    element; the beams then start in air instead, with a note, as before #489.
+    """
+    if source_medium == AIR or has_finite_object(optic) or first_element_surface is None:
+        return source_medium
+    for number in range(1, first_element_surface):
+        changes = abs(_index_behind(optic, number) - _index_behind(optic, number - 1)) > 1e-9
+        if changes and number not in element_surfaces:
+            notes.remove(_medium_note(file_numbers[0], source_medium))
+            notes.append(
+                f"The object (surface 0) is at infinity in {material_in_text(source_medium)}, "
+                f"which ends at surface {file_numbers[number]}, in front of the first element, "
+                "where RayCrafter has no element to end it. RayCrafter put it in air: the angles "
+                "of its beams are angles in air."
+            )
+            return AIR
+    return source_medium
+
+
+def _index_behind(optic: Optic, number: int) -> float:
+    """The refractive index behind surface ``number`` at the primary wavelength."""
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    material = optic.surfaces.surfaces[number].material_post
+    return float(np.asarray(material.n(wavelength_um)).ravel()[0])
 
 
 def medium_if_one(
@@ -155,8 +197,13 @@ def curved_front_thickness_mm(
 
 def note_medium(notes: list[str], file_number: int, medium: str) -> None:
     """Tell the user a glass of the file was imported as the medium of a gap."""
+    notes.append(_medium_note(file_number, medium))
+
+
+def _medium_note(file_number: int, medium: str) -> str:
+    """What ``note_medium`` tells the user."""
     where = "the object is in" if file_number == 0 else f"the glass after surface {file_number} is"
-    notes.append(
+    return (
         f"In the file {where} {material_in_text(medium)}, which RayCrafter holds as the "
         "medium of that gap, not as glass."
     )

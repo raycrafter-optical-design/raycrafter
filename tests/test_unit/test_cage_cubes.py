@@ -516,6 +516,40 @@ def test_water_round_a_cube_ends_at_its_faces_in_a_zmx_file(tmp_path, insert):
     assert landing(read_back.state) == pytest.approx(landing(model.state), abs=1e-8)
 
 
+@pytest.mark.parametrize("medium", ["water", "N-BK7"])
+def test_a_source_in_a_medium_in_front_of_a_cube_keeps_it_in_a_zmx_file(tmp_path, medium):
+    """#545: the medium the beams start in ends at the cube's entry face. It was read back in air,
+    so a beam at 2 degrees in water came back as 2 degrees in air: its image 1.16 mm off (1.80 mm
+    in N-BK7)."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=2.0
+    )
+    model.add_instrument(
+        KIND_NAME, {"part": "DFM1/M", "insert": NOTHING, "entry_face": "-z"}, front_z=10.0
+    )
+    model.add_lens("AC254-100-A")
+    model.set_gap_medium(-1, medium)
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+    read_back = OpticalModel()
+    notes = read_back.load_zmx(str(path))
+
+    assert read_back.state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note for note in notes)
+
+    def image_height_mm(state) -> float:
+        optic = build_optic(state)
+        launched, unaimable = launch_fields_reporting(
+            state, [state.selected_field], optic, np.zeros(1), np.zeros(1)
+        )
+        assert not unaimable
+        return float(trace_rays(optic, join_rays(launched)).y[0])
+
+    assert image_height_mm(read_back.state) == pytest.approx(image_height_mm(model.state), abs=1e-6)
+
+
 def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():
     """A tiny negative angle must not come out as 360°, which a file round trip makes 0°
     (review before main)."""

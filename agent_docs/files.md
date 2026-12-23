@@ -111,7 +111,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   own axes; notes on faces with another rectangle, a round aperture or none, and on OBDC; no
   catalogue or window match, `has_rectangle`). A paraxial lens: the circle inside it.
 - `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
-  (`object_medium`) and a gap's (`medium_if_one`); `curved_front_thickness_mm` (below, #200).
+  (`object_medium`, then `source_medium_kept`) and a gap's (`medium_if_one`);
+  `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
   `uses_named_medium` / `has_coated_window` / `has_coated_lens` (for `left_out_of_zmx`); reading: `medium_for_glass`,
@@ -296,8 +297,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
   `MediumFace` -> an aperture holding it; an object's -> `object_medium`, at infinity too (#489:
   beam angles are in the source medium, as Zemax's are in object space; `_medium_at_infinity`:
-  air + note if the glass is no medium or unreadable, or the medium ends before the first
-  element, whose flat faces in front are left out). So an image in a model
+  air + note if the glass is no medium or unreadable, or the medium ends before the source plane
+  (the stop if in front of the first element, else that element; flat faces in front of it are
+  left out); behind the source plane it may end at a face that became an element, e.g. a cage
+  cube's entry face (#545), which `source_medium_kept` checks once the elements are made, else
+  air + note). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
   A catalogue glass is a medium by its name, as a model glass is (#200: `materials.check_medium`).
   Glass up to the image behind a curved surface with no lens of its own: a thin lens of that
