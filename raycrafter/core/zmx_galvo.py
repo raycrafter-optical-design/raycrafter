@@ -27,7 +27,8 @@ the mirror, so at the source plane it is offset in x as well as y (``offset_x_mm
 
 Configurations. Zemax files hold a galvo's scan as configurations that each set the tilt
 (``PRAM`` rows in the multi-configuration editor). Every angle becomes a field, if the rows set
-nothing but that tilt; otherwise only the saved angle is used, with a note.
+nothing but that tilt; otherwise only the angle of the configuration imported is used, with a
+note.
 
 This module has no Qt code and does not use Optiland.
 """
@@ -40,7 +41,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.state import BeamField, ColourRule
-from raycrafter.core.zmx_configurations import configuration_rows
+from raycrafter.core.zmx_configurations import configuration_rows, read_configurations
 from raycrafter.core.zmx_import_object import ImportedFields
 from raycrafter.core.zmx_unfold import ZmxGalvo, ZmxImportError
 
@@ -99,9 +100,10 @@ def read_galvo_scan(text: str, galvo: ZmxGalvo) -> GalvoScan | None:
     if why_not is not None:
         if not galvo.axis:
             return None
+        imported = read_configurations(text).active  # the chosen one, if any (#524)
         note = (
-            f"The file has {count} configurations, but {why_not}; only the saved angle of the "
-            f"scanning mirror ({galvo.tilt_deg:g} degrees) was imported."
+            f"The file has {count} configurations, but {why_not}; only the scanning mirror's "
+            f"angle in configuration {imported} ({galvo.tilt_deg:g} degrees) was imported."
         )
         return GalvoScan([galvo.tilt_deg], galvo.tilt_deg, galvo.axis, [note])
 

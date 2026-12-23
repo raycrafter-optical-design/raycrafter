@@ -329,16 +329,19 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
 def _source_to_dict(source: ImportedSource | None) -> dict | None:
     if source is None:
         return None
-    return {
+    data: dict = {
         "format": source.file_format,
         "file_name": source.file_name,
         "sha256": source.sha256,
         "imported_by": source.imported_by,
         "notes": list(source.notes),
         "imported_design": _design_to_dict(source.imported_design),
-        "configuration": source.configuration,
-        "content_base64": source.content_base64,  # last, as it is long
     }
+    if source.configuration is not None:
+        # Only when one was chosen, so that RayCrafter 0.1.7 opens ordinary imports (#524).
+        data["configuration"] = source.configuration
+    data["content_base64"] = source.content_base64  # last, as it is long
+    return data
 
 
 # ----------------------------------------------------------------------------- loading

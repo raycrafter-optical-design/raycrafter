@@ -80,10 +80,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `zmx_galvo` and `zmx_scanner` read a scan from). `with_configuration` (first thing `load_zmx`
   does): the active one (default) leaves the text as it is; another gets its THIC CRVT CONN GLSS
   MIND MABB SDIA PRAM APER XFIE YFIE WAVE values written into the text and `MNUM` naming it;
-  other operands that differ are named in a note. `is_scan` (only PRAM tilts): imported whole
+  other operands that differ are named in a note. Pickups: PZUP (`zmx_thickness_solves.with_thickness`)
+  and PPAR follow; a curvature, glass or conic picked up from a changed surface keeps the saved value,
+  with a note. `is_scan` (only PRAM tilts): imported whole
   as a scan, another configuration refused; `can_choose` tells the GUI
   (`g.zmx_configuration_dialog`) to ask. The choice is `ImportedSource.configuration`
-  (project file key, in `ADDED_SOURCE_KEYS`), which `zmx_reimport` passes back.
+  (None for the saved one; the project file key is written only when set, for 0.1.7, and is in
+  `ADDED_SOURCE_KEYS`), which `zmx_reimport` passes back.
 - `c.zmx_import_grouping` (split from `zmx_import`, #555): `lenses_from_surfaces` groups the
   surfaces into lenses (catalogue, window, imported, paraxial), curved mirrors, `MediumFace`s and air apertures.
   OL reads the UNFOLDED text (`_read_optic`, a temporary UTF-16 file, the text as

@@ -138,9 +138,11 @@ class ZmxConfigurations:
     @property
     def is_scan(self) -> bool:
         """True if the configurations only turn coordinate breaks: a scanning mirror's angles,
-        which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``)."""
-        return bool(self.rows) and all(
-            row.operand == "PRAM" and row.second_number in _TILT_PARAMETERS for row in self.rows
+        which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``). Unused rows
+        (``MOFF``) do not count."""
+        used = [row for row in self.rows if row.operand != _UNUSED_ROW]
+        return bool(used) and all(
+            row.operand == "PRAM" and row.second_number in _TILT_PARAMETERS for row in used
         )
 
     @property
@@ -276,21 +278,112 @@ def with_configuration(text: str, configuration: int | None) -> tuple[str, list[
     lines = text.splitlines()
     active_values = configurations.values_of(configurations.active)
     left_as_saved: list[str] = []
+    changed_rows: list[ConfigurationRow] = []
     for target, row in chosen_rows.items():
         if row.operand == _UNUSED_ROW:
             continue
         written = target in written_thicknesses or _write_row(lines, row)
         saved = active_values.get(target)
-        if not written and (saved is None or saved.value_text != row.value_text):
+        differs = saved is None or saved.value_text != row.value_text
+        if not written and differs:
             left_as_saved.append(_row_name(row))
+        elif written and differs:
+            changed_rows.append(row)
+    # A coordinate break that picks up a parameter (PPAR), such as the break that undoes a fold's
+    # tilt, follows it as a thickness does.
+    for row in changed_rows:
+        if row.operand == "PRAM" and row.second_number >= 0:
+            _follow_parameter(lines, row.first_number, row.second_number, row.value)
     _set_active(lines, configurations.count, chosen)
     if left_as_saved:
         notes.append(
             f"Configuration {chosen} also changes {', '.join(left_as_saved)}, which RayCrafter "
             f"cannot set; these are as in configuration {configurations.active}."
         )
+    notes += _stale_pickup_notes(lines, changed_rows, chosen, configurations.active)
     ending = "\n" if text.endswith("\n") else ""
     return "\n".join(lines) + ending, notes
+
+
+# What another surface picks up of a surface, by the operand that changes it: the pickup's
+# keyword, its solve word ("" for a pickup line of its own) and what the note calls it.
+_PICKUPS_OF = {
+    "CRVT": ("CURV", "4", "curvature"),
+    "GLSS": ("GLAS", "2", "glass"),
+    "MIND": ("GLAS", "2", "glass"),
+    "MABB": ("GLAS", "2", "glass"),
+    "CONN": ("PKUP", "", "conic constant"),
+}
+
+
+def _follow_parameter(lines: list[str], surface: int, parameter: int, value: float) -> None:
+    """Set each parameter that picks up this one (``PPAR <parameter> <surface> <scale>
+    <offset> [0]``, as ``zmx_unfold`` reads it), and those that pick those up, in turn."""
+    waiting = [(surface, value)]
+    done = {surface}
+    while waiting:
+        source, source_value = waiting.pop()
+        current = None
+        for line in lines:
+            words = line.split()
+            if words[:1] == ["SURF"] and not line[:1].isspace():
+                current = int(words[1]) if len(words) > 1 and words[1].isdigit() else None
+                continue
+            if (
+                current is None
+                or current in done
+                or len(words) < 5
+                or words[:3] != ["PPAR", str(parameter), str(source)]
+                or words[5:6] not in ([], ["0"])
+            ):
+                continue
+            try:
+                picked = float(words[3]) * source_value + float(words[4])
+            except ValueError:
+                continue
+            _write_surface_word(
+                lines,
+                current,
+                "PARM",
+                2,
+                repr(picked),
+                f"PARM {parameter} {picked!r}",
+                first_word=str(parameter),
+            )
+            done.add(current)
+            waiting.append((current, picked))
+
+
+def _stale_pickup_notes(
+    lines: list[str], changed_rows: list[ConfigurationRow], chosen: int, active: int
+) -> list[str]:
+    """A note naming the values picked up from a surface this configuration changes, which
+    keep the saved configuration's value (only thicknesses and parameters follow)."""
+    stale = []
+    for row in changed_rows:
+        if row.operand not in _PICKUPS_OF:
+            continue
+        keyword, solve, name = _PICKUPS_OF[row.operand]
+        current = None
+        for line in lines:
+            words = line.split()
+            if words[:1] == ["SURF"] and not line[:1].isspace():
+                current = words[1] if len(words) > 1 else None
+                continue
+            if solve:
+                picks_up = words[:1] == [keyword] and words[2:4] == [solve, str(row.first_number)]
+            else:
+                picks_up = words[:2] == [keyword, str(row.first_number)]
+            text = f"the {name} of surface {current}"
+            if picks_up and current is not None and text not in stale:
+                stale.append(text)
+    if not stale:
+        return []
+    return [
+        f"Some values are picked up from surfaces that configuration {chosen} changes "
+        f"({', '.join(stale)}); RayCrafter does not follow those pickups, so these keep "
+        f"configuration {active}'s values."
+    ]
 
 
 def _is_finite_thickness(row: ConfigurationRow) -> bool:

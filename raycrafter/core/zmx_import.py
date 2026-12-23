@@ -98,7 +98,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
     raycrafter_version,
 )
-from raycrafter.core.zmx_configurations import with_configuration
+from raycrafter.core.zmx_configurations import read_configurations, with_configuration
 from raycrafter.core.zmx_curved_mirror import (
     cones_through_disc,
     give_power,
@@ -229,6 +229,9 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
     except OSError as error:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = decode_zmx(content)
+    # The configuration the design records: None for the saved one, however it was chosen.
+    if configuration == read_configurations(text).active:
+        configuration = None
     # The chosen configuration's values, written into the text before anything reads it (#524).
     text, configuration_notes = with_configuration(text, configuration)
     # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
@@ -254,7 +257,9 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         galvo = unfolded.galvo if unfolded is not None else None
         scan = read_galvo_scan(text, galvo) if galvo is not None else None
         scanning = unfolded.scanners if unfolded is not None else []
-        notes: list[str] = [] if scan is not None or scanning else configuration_notes
+        # A scan that took every configuration says so itself; a galvo held at one angle does not.
+        took_all = bool(scanning) or (scan is not None and len(scan.tilts_deg) > 1)
+        notes: list[str] = [] if took_all else configuration_notes
         notes += solve_notes
         notes += _pickup_notes(text)
         if unfolded is not None:
@@ -634,7 +639,7 @@ def _galvo_fields(
 def _pickup_notes(text: str) -> list[str]:
     """A note naming the values the file picks up from another surface (Zemax's pickups).
 
-    They come in as Zemax solved them (``zmx_optiland_text.without_pickups``); RayCrafter keeps
+    They come in with their values (``zmx_optiland_text.without_pickups``); RayCrafter keeps
     no link between them. A coordinate break's parameters (``PPAR``) are left out: unfolding
     the folds (or a galvo's scan) uses those links itself.
     """
@@ -655,9 +660,9 @@ def _pickup_notes(text: str) -> list[str]:
     if not found:
         return []
     return [
-        f"The file picks up some values from other surfaces ({', '.join(found)}). They have "
-        "the values the file holds, but no link: changing one in RayCrafter does not "
-        "change the other."
+        f"The file picks up some values from other surfaces ({', '.join(found)}). They were "
+        "imported with their values but without the link: changing one in RayCrafter does "
+        "not change the other."
     ]
 
 

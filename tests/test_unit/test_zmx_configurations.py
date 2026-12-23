@@ -30,7 +30,8 @@ ZOOM_FOCAL_LENGTHS_MM = {1: 28.97, 2: 49.96, 3: 76.96}
 CATALOG = OpticalModel(empty=True).catalog
 
 # A small file of two configurations, with a row of each operand written, one that cannot be
-# written (a vignetting factor) and an unused row. Surface 5 picks up surface 4's thickness.
+# written (a vignetting factor) and an unused row. Surface 5 picks up surface 4's thickness,
+# surface 6 surface 3's curvature, and break 7 break 2's decentre, times -1.
 SMALL_FILE = """VERS 190513 80 123457 L123457
 MODE SEQ
 ENPD 10
@@ -69,6 +70,16 @@ SURF 5
   DISZ  50
   PZUP 4 1 0 0
 SURF 6
+  TYPE STANDARD
+  CURV -0.01 4 3 1 0 ""
+  DISZ  1
+SURF 7
+  TYPE COORDBRK
+  CURV 0 0 0 0 0
+  PARM 1 0
+  PPAR 1 2 -1.000000000000E+00 0.000000000000E+00 0
+  DISZ  0
+SURF 8
   TYPE STANDARD
   CURV 0 0 0 0 0
   DISZ  0
@@ -150,6 +161,8 @@ def test_each_operand_is_written_into_the_text():
     assert _surface_line(text, 1, "GLAS")[4] == "1.600000000000E+00"  # the model glass's index
     assert _surface_line(text, 1, "DIAM")[1] == "9.000000000000E+00"
     assert _surface_line(text, 2, "PARM", "1")[2] == "2.500000000000E-01"
+    assert _surface_line(text, 7, "PARM", "1")[2] == "-0.25"  # it picks up break 2's, times -1
+    assert _surface_line(text, 6, "CURV")[1] == "-0.01"  # a curvature pickup is not followed
     assert _system_line(text, "ENPD")[1] == "8.000000000000E+00"
     assert _system_line(text, "YFLN")[3] == "7.000000000000E+00"
     assert [line for line in text.splitlines() if line.startswith("WAVM 2")] == [
@@ -162,7 +175,19 @@ def test_each_operand_is_written_into_the_text():
         "saved in configuration 1).",
         "Configuration 2 also changes FVCX 2, which RayCrafter cannot set; these are as in "
         "configuration 1.",
+        "Some values are picked up from surfaces that configuration 2 changes (the curvature of "
+        "surface 6); RayCrafter does not follow those pickups, so these keep configuration 1's "
+        "values.",
     ]
+
+
+def test_unused_rows_do_not_stop_a_scan_being_one():
+    text = read_zmx_text(DATA / "twinkle_scan_lens.zmx").replace(
+        "MNUM 18 1", 'MNUM 18 1\nMOFF   0   1 "" 0 0 0 1 1 0 0.0 "" 0'
+    )
+    configurations = read_configurations(text)
+    assert configurations.rows[0].operand == "MOFF"
+    assert configurations.is_scan
 
 
 def test_a_configuration_the_file_does_not_have_is_refused():
@@ -237,10 +262,59 @@ def test_a_note_names_the_values_picked_up_from_other_surfaces(tmp_path):
     from raycrafter.core.zmx_import import _pickup_notes
 
     assert _pickup_notes(SMALL_FILE) == [
-        "The file picks up some values from other surfaces (the thickness after surface 5). "
-        "They have the values the file holds, but no link: changing one in RayCrafter does "
-        "not change the other."
+        "The file picks up some values from other surfaces (the thickness after surface 5, the "
+        "curvature of surface 6). They were imported with their values but without the link: "
+        "changing one in RayCrafter does not change the other."
     ]
     notes = load_zmx(str(DATA / "twinkle_collection.zmx"), CATALOG).notes
     assert any("the curvature of surface 8" in note for note in notes)
     assert not _pickup_notes(read_zmx_text(ZOOM))
+
+
+def test_bench_and_agent_tools_take_the_configuration():
+    """``Bench.from_zmx`` and the ``load_zmx`` tool import the configuration asked for, and
+    refuse one the file does not have; the saved one is recorded as no choice."""
+    from raycrafter.api import Bench
+    from raycrafter.control.tools import DesignTools
+
+    long_end = Bench.from_zmx(ZOOM, configuration=3)
+    assert long_end._state().imported_from.configuration == 3
+    assert any("Only configuration 3" in note for note in long_end._state().imported_from.notes)
+    with pytest.raises(ValueError, match="no configuration 5"):
+        Bench.from_zmx(ZOOM, configuration=5)
+
+    tools = DesignTools(OpticalModel(empty=True))
+    design = tools.load_zmx(str(ZOOM), configuration=2)
+    assert any("Only configuration 2" in note for note in design["notes"])
+    assert tools.model.state.imported_from.configuration == 2
+    tools.load_zmx(str(ZOOM), discard_unsaved=True, configuration=1)  # the saved one
+    assert tools.model.state.imported_from.configuration is None
+    with pytest.raises(ValueError, match="no configuration 0"):
+        tools.load_zmx(str(ZOOM), discard_unsaved=True, configuration=0)
+
+
+def test_a_project_of_an_ordinary_import_has_no_configuration_key(tmp_path):
+    """So that RayCrafter 0.1.7 still opens it."""
+    import json
+
+    path = tmp_path / "achromat.raycrafter"
+    save_project(load_zmx(str(DATA / "achromat.zmx"), CATALOG).state, path)
+    assert "configuration" not in json.loads(path.read_text())["imported_from"]
+    assert load_project(path).imported_from.configuration is None
+
+
+def test_a_galvo_held_at_a_chosen_configurations_angle_says_which(tmp_path):
+    """Configurations that also change something else are not a scan: one is imported, and the
+    galvo's angle is that configuration's, its return break following it (PPAR)."""
+    text = read_zmx_text(DATA / "twinkle_scan_lens.zmx").replace(
+        "MNUM 18 1",
+        "MNUM 18 1\n"
+        + "\n".join(f'FVCX   1 {number:3d} 0.1 0 0 0 1 1 0 0.0 "" 0' for number in range(1, 19)),
+    )
+    path = tmp_path / "galvo.zmx"
+    path.write_text(text, encoding="utf-8")
+    notes = load_zmx(str(path), CATALOG, configuration=2).notes
+    assert any("Only configuration 2 was imported" in note for note in notes)
+    assert any(
+        "only the scanning mirror's angle in configuration 2 (-8 degrees)" in note for note in notes
+    )
