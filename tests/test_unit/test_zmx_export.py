@@ -1,5 +1,6 @@
 """What an exported ZMX file says to Zemax, line by line."""
 
+import dataclasses
 import math
 import warnings
 from pathlib import Path
@@ -13,6 +14,8 @@ from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telesc
 from raycrafter.core.fields import pivoted
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
     launch_rays,
     trace_rays,
 )
@@ -212,6 +215,37 @@ def test_the_stop_stays_where_the_fields_fill_it():
 
 def test_a_finite_object_gets_no_stop_at_the_source_plane():
     assert source_plane_stop_gap_mm(basic_microscope()) is None
+
+
+def test_a_source_plane_on_an_aperture_in_front_of_the_lens_gets_the_stop(tmp_path):
+    """#549: the stop stayed on the lens behind the aperture, so the file's beams pivoted at the
+    lens, which the import took as the source plane: a 5 degree beam imaged 0.007 mm off."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=5.0
+    )
+    model.add_aperture(diameter_mm=8.0)
+    model.add_lens("AC254-100-A")
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    model.state.source_z = model.state.elements[0].z  # on the aperture
+    assert source_plane_stop_gap_mm(model.state) == 0.0
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    read_back_model = OpticalModel()
+    read_back_model.load_zmx(str(path))
+    read_back = read_back_model.state
+
+    def image_height_mm(state) -> float:
+        optic = build_optic(state)
+        launched, unaimable = launch_fields_reporting(
+            state, [state.selected_field], optic, np.zeros(1), np.zeros(1)
+        )
+        assert not unaimable
+        return float(trace_rays(optic, join_rays(launched)).y[0])
+
+    lens_z = read_back.first_lens_z()
+    assert lens_z - read_back.source_z == pytest.approx(10.0)
+    assert image_height_mm(read_back) == pytest.approx(image_height_mm(model.state), abs=1e-6)
 
 
 def test_a_catalogue_line_already_written_is_replaced():

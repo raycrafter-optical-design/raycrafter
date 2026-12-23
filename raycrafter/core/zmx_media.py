@@ -132,17 +132,20 @@ def d_line_numbers(medium: str) -> tuple[float, float]:
     return index_d, (index_d - 1.0) / spread
 
 
-def medium_surface_numbers(state: OpticalState) -> list[int]:
+def medium_surface_numbers(state: OpticalState, source_medium: str | None = None) -> list[int]:
     """The numbers (in the optic ``optic_builder`` builds, which the file follows) of the surfaces
     behind which a medium begins: the object surface if the object is in a medium, and the last
     surface of each element whose gap holds one.
 
     ``state`` is the bench without its fold mirrors (``zmx_fold_export.without_fold_mirrors``).
+    ``source_medium``, if given, is the medium the object is in instead of the one ``state``
+    gives (a cage cube's entry face on the source plane, ``zmx_export._put_object_in``, #549).
     """
     surfaced = [element for element in state.elements if element.surface_count]
     if not surfaced:
         return []  # the file has one flat dummy surface: nothing to say a medium starts at
-    numbers = [0] if state.medium_at_source() != AIR else []
+    object_medium = state.medium_at_source() if source_medium is None else source_medium
+    numbers = [0] if object_medium != AIR else []
     last_surface = 0
     for element in surfaced:
         last_surface += element.surface_count

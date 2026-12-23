@@ -345,6 +345,24 @@ def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> No
         optic.set_aperture("float_by_stop_size", 2.0 * stop.radius_mm)
 
 
+def unfilled_stop_element(state: OpticalState) -> AnyElement | None:
+    """The element whose front surface carries Optiland's stop while the fields fill no stop: the
+    first lens, else the first element with a surface. An obstruction is never the stop (#374),
+    nor a cage cube's section (#450), unless nothing else has a surface. None if no element has
+    a surface."""
+    surfaced = [element for element in state.elements if element.surface_count]
+    first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
+    if first_lens is not None:
+        return first_lens
+    unobstructing = [
+        element
+        for element in surfaced
+        if not isinstance(element, (PlacedObstruction, PlacedCubeSection))
+    ]
+    candidates = unobstructing or surfaced
+    return candidates[0] if candidates else None
+
+
 def _add_element_and_image_surfaces(
     optic: Optic, state: OpticalState, wavelength_um: float
 ) -> None:
@@ -375,13 +393,7 @@ def _add_element_and_image_surfaces(
         _add_image_surface(optic, state, 2, state.medium_at_source())
         return
 
-    first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
-    # An obstruction is never the stop (#374), nor a cage cube's section (#450), unless nothing
-    # else has a surface.
-    unobstructing = [
-        e for e in surfaced if not isinstance(e, (PlacedObstruction, PlacedCubeSection))
-    ] or surfaced
-    stop_element = unobstructing[0] if first_lens is None else first_lens
+    stop_element = unfilled_stop_element(state)
     stop = filled_stop(state)
     if stop is not None:
         stop_element = state.elements[stop.element_index]

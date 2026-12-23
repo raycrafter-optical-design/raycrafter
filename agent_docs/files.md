@@ -348,8 +348,12 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   surface's `PARM 2 1` itself from 0.7.0), then `set_gaussian_apodization` (`GFAC 1 1`)
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
-  plane in front of the first surface, the file's stop is a new surface in air at the source
-  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). Beams that all pivot at one
+  plane in front of the first surface, or on an aperture in front of the lens with OL's stop
+  (`c.optic_builder.unfilled_stop_element`; gap 0, e.g. a cube's entry face, #549), the file's
+  stop is a new surface at the source plane, in its medium (`source_plane_stop_gap_mm`,
+  `put_stop_at_source_plane`). The object's medium is the whole bench's `medium_at_source`
+  (`_put_object_in`): in `with_round_openings` a cube's entry face on the source plane is an
+  aperture in front of it, in air (#549). Beams that all pivot at one
   `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
   written even at gap 0 (or on an aperture in front of the source plane), and after the folds and
   spiders (before `write_scanners`) a virtual STOP goes in as surface 1 at the pivot, DISZ = z of

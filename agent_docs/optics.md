@@ -212,7 +212,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; an obstruction (#374) is a flat surface whose aperture is
   `ObstructionAperture` (clips what `c.obstructions.blocked` says; none if it blocks nothing);
-  the OL stop is the first lens surface, or the element the flds fill
+  the OL stop is the first lens surface (`unfilled_stop_element`), or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
