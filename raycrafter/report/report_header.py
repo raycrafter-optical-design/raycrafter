@@ -22,6 +22,7 @@ from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.plot_geometry import f_number_text, focal_length_text, magnification_text
 from raycrafter.core.spots import SpotResult, airy_ring_of
+from raycrafter.core.strehl_bound import bound_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
 # Thresholds, each "within" (the first) and "near" (the second); beyond the second is "beyond".
@@ -172,15 +173,21 @@ def in_field(angles_deg, field_angle_deg: float) -> np.ndarray:
 
 def worst_strehl(sweep, field_angle_deg: float = math.inf) -> tuple[float, float] | None:
     """(the lowest Strehl ratio of the sweep up to ``field_angle_deg``, its field angle in
-    degrees); NaN, which stands for too much aberration to compute it, counts as lowest. None if
-    there is no sweep."""
+    degrees); NaN, which stands for too much aberration to compute it and nothing known of it,
+    counts as lowest. Where only a bound is known (#551; the Strehl ratio is 0, about 0, or NaN)
+    the bound counts. None if there is no sweep."""
     if sweep.unavailable_reason or not np.asarray(sweep.strehl).size:
         return None
     columns = np.flatnonzero(in_field(sweep.angles_deg, field_angle_deg))
     if not columns.size:
         return None
     swept = np.asarray(sweep.strehl)[:, columns]
-    row, column = np.unravel_index(np.argmin(np.where(np.isnan(swept), -1.0, swept)), swept.shape)
+    score = np.where(np.isnan(swept), -1.0, swept)
+    bounds = np.asarray(getattr(sweep, "strehl_bound", np.empty(0)))
+    if bounds.shape == np.asarray(sweep.strehl).shape:
+        bounds = bounds[:, columns]
+        score = np.where(np.isfinite(bounds), bounds, score)
+    row, column = np.unravel_index(np.argmin(score), swept.shape)
     return float(swept[row, column]), float(sweep.angles_deg[columns[column]])
 
 
@@ -224,6 +231,12 @@ def rms_wavefront_text(sweep, angle_deg: float) -> str:
     return ""
 
 
+def worst_strehl_text(value: float) -> str:
+    """The worst Strehl ratio as the header gives it: 0 stands for one too aberrated to work out
+    and known to be under ``strehl_bound.ABOUT_ZERO`` (#551)."""
+    return bound_text(0.0) if value == 0.0 else f"{value:.2f}"
+
+
 def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.inf) -> Indicator:
     """The worst Strehl ratio over the field against the 0.8 of the diffraction limit."""
     worst = worst_strehl(sweep, field_angle_deg)
@@ -250,7 +263,8 @@ def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.
     return Indicator(
         "Wavefront",
         grade(value, STREHL, True),
-        f"Worst Strehl ratio{plane_note} {value:.2f} (at {angle_text(angle)}), {side} the "
+        f"Worst Strehl ratio{plane_note} {worst_strehl_text(value)} (at {angle_text(angle)}), "
+        f"{side} the "
         f"{limit:g} usually called "
         f"diffraction-limited; near down to {STREHL[1]:g}.",
         "wavefront_vs_field",
@@ -642,7 +656,7 @@ def key_numbers(
     if worst is not None and not math.isnan(worst[0]) and not ideal_only and not afocal_phantom:
         where = "at the image plane, " if plane_note else ""
         note = f"{where}at {angle_text(worst[1])}" + "".join(f", {each}" for each in of_ballistic)
-        tiles.append(kpi_html("Worst Strehl ratio", f"{worst[0]:.2f}", note))
+        tiles.append(kpi_html("Worst Strehl ratio", html.escape(worst_strehl_text(worst[0])), note))
     if delivered is not None:
         tiles.append(kpi_html("Light delivered", html.escape(delivered[0]), delivered[1]))
     if (

@@ -156,7 +156,13 @@ def colour_cards(model: OpticalModel) -> list[str]:
     mtf_subtitle = f"Field {mtf.field_index} at every wavelength"
     cards: list[tuple[str, str, Any, str, Callable[[Any], Figure]]] = [
         ("colour_spot", "Spot at all wavelengths", spot, colour_spot_text(spot), draw_colour_spot),
-        ("colour_mtf", "Polychromatic MTF", mtf, mtf_subtitle, draw_colour_mtf),
+        (
+            "colour_mtf",
+            "Polychromatic geometric MTF" if mtf.geometric else "Polychromatic MTF",
+            mtf,
+            mtf_subtitle,
+            draw_colour_mtf,
+        ),
         (
             "focal_shift",
             "Focus shift with wavelength",

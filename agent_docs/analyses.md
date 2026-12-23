@@ -1,8 +1,8 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.spots` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
+`c.analysis` `c.spots` `c.mtf` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -12,8 +12,8 @@
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
-`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_availability` `test_mtf` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
@@ -152,7 +152,18 @@ choose, as Zemax's plot, else -1 to 1) and
   lens 0.0028 at 129, now 0.0010 at any grid). A pupil a rim cuts keeps the grid's edge.
   Zemax's FFT MTF (S_256x256) loses such a strip too: 0.0029 off the exact curve of a perfect
   lens, its cutoff 0.7 % short, so ours is ~0.001 further from it than before #480. Empty with an `unavailable_reason` (no light,
-  collimated output, no image, too steep, too little light).
+  collimated output, no image, too little light). Too steep for the diffraction MTF (`_is_sampled`): the geometric MTF in its
+  place (`MtfResult.geometric`, `instead_of_diffraction`, a note), times the same pupil's limit; `compute_mtf(geometric=True)`
+  (and `compute_polychromatic_mtf`, `Bench.mtf`, `get_mtf`) asks for it anywhere (#551).
+- `c.geometric_mtf` (#551): the geometric MTF, |sum of ray_light exp(-2 pi i f y)| over the rays of `trace_mtf_waves`
+  (no histogram of the LSF; wavelengths equal power, each ray where it lands). `c.mtf._geometric_result` multiplies it by
+  the diffraction limit (Zemax's "Multiply by diffraction limit"; its manual: "should always be used"),
+  read off the limit's own frequencies. `sampled_frequency`: f x step between grid neighbours <= 0.5 cycle for all but 1 %
+  of the light, NaN beyond. `frequencies`: to where both curves stay under `FADED` (searched to 8 / RMS radius), x1.2.
+  Checks (`test_geometric_mtf`): uniform disc = |2 J1(x)/x| to 0.002, truncated Gaussian to 0.001, = diffraction MTF to
+  0.014 (12 waves defocus at f/2.5) and 0.012/0.021 (MPD129-G01 at 0.25 deg, 4.1 waves of coma). ~0.1 s (MPD129 1 deg),
+  slow path only (MTF tab in front). The diffraction MTF of a plane mm from focus at f/10 uses the rays' cosines, so its
+  frequency axis is that of the rays' NA, not of the reference sphere's (7 % at 7 mm, #551 found; not changed).
 - `c.height_colours` (#360): "Colour by height", a view of one fld: `HEIGHT_RAY_COUNT` (7) drawn rays
   (`trace_fast(ray_count=)`, OS's `rays_per_field` untouched), class = |height| step (`fan_ray_classes`); spot
   rings by `SpotResult.drawn_pupil_radius` (`spot_ray_classes`; kept through `refit_sparse_spots` as the
@@ -380,8 +391,10 @@ choose, as Zemax's plot, else -1 to 1) and
   with the plane too (`wavefront._mark_collimated_off_axis`, `PupilWave.axis_collimated`, #406). IP far from any focus and
   not collimated (#218): the wavefront and RMS are given as Zemax's (defocus included); PSF and
   Strehl only where `is_resolved`, else `PsfResult.unavailable_reason` = `OUT_OF_FOCUS_PSF_REASON`
-  (with `rms_wavefront_waves` set) and a NaN Strehl in the sweep. Grids: `pupil_grid`,
-  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep.
+  (with `rms_wavefront_waves` set). Grids: `pupil_grid`,
+  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF if still too steep: then only a bound on the Strehl ratio
+  (`c.strehl_bound`, `PsfResult.strehl_bound`, `WavefrontVsFieldResult.strehl_bound`; strehl 0 where <= 0.01, #551;
+  not for a collimated output or an unfocused cylinder).
   Where the first grid over the whole pupil has blocked rays (`PupilWave.some_rays_cut`),
   `c.pupil_fit.find_light_box` finds the light and the same number of rays are laid over its box
   (`_box_grid`; `fraction_through` from the area they stand for). `PupilWave` also keeps each
@@ -397,6 +410,11 @@ choose, as Zemax's plot, else -1 to 1) and
   points of `c.pupil_quadrature` (12 rings in r^2 x 36 spokes = 432 rays, one trace for all the sweep's fields, the
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
   not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
+- `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
+  side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
+  checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the
+  Strehl where that is > 0.001), not a theorem (docstring). Not Marechal: a line focus has 0.013 at 4 waves RMS. MPD129-G01
+  at 1 deg: bound 0.0006 (Zemax Strehl 0.000). Tolerancing's Strehl still NaN where too steep.
 - `c.cut_pupil_quadrature` (#298): `with_cut_quadrature` gives a CUT pupil's wave its own points (`lit_nodes`: 144 spokes
   from the middle of the light, the edge found along each, 12 Gauss-Legendre points per lit stretch) in the same
   `PupilWave.quadrature`, so a sliver cut moves the RMS by a sliver. Call it after `with_quadrature`: a cut the grid's rays

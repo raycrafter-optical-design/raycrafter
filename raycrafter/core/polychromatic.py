@@ -100,6 +100,7 @@ class PolychromaticMtfResult:
     limit_sagittal: np.ndarray = field(default_factory=lambda: np.empty(0))
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
+    geometric: bool = False  # the geometric MTF (``mtf.MtfResult.geometric``, #551)
 
 
 @dataclass
@@ -235,10 +236,12 @@ def compute_focal_shift(
 
 
 def compute_polychromatic_mtf(
-    state: OpticalState, field_index: int | None = None
+    state: OpticalState, field_index: int | None = None, geometric: bool = False
 ) -> PolychromaticMtfResult:
     """The MTF of one field (default: selected) for all the design's wavelengths together,
     on the current image plane (see the module docstring; the method is that of ``mtf``).
+    With ``geometric``, or where the aberrations are too large for a diffraction MTF, the
+    geometric MTF (``geometric_mtf``, #551).
 
     Raises
     ------
@@ -252,7 +255,7 @@ def compute_polychromatic_mtf(
     wavelengths = _design_wavelengths(state)
     lights = _at_wavelengths(state, field_index, wavelengths)
     traced = trace_mtf_waves(state, lights)
-    together = mtf_of_waves(traced, obstructions.has_obstructions(state))
+    together = mtf_of_waves(traced, obstructions.has_obstructions(state), geometric)
     if together.unavailable_reason:
         return PolychromaticMtfResult(field_index, unavailable_reason=together.unavailable_reason)
     notes = _colour_notes(state, wavelengths) + together.notes
@@ -270,6 +273,7 @@ def compute_polychromatic_mtf(
         together.limit_tangential,
         together.limit_sagittal,
         notes=notes,
+        geometric=together.geometric,
     )
 
 

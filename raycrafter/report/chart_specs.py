@@ -93,7 +93,8 @@ def through_focus_chart(result: ThroughFocusResult) -> Chart | None:
 
 
 def mtf_chart(mtf: MtfResult) -> Chart | None:
-    """Tangential and sagittal MTF and the diffraction limit of the light that gets through."""
+    """Tangential and sagittal MTF and the diffraction limit of the light that gets through; a
+    geometric MTF (#551) says so in its curves' names."""
     if mtf.unavailable_reason:
         return None
     if mtf.limits_agree:
@@ -106,9 +107,10 @@ def mtf_chart(mtf: MtfResult) -> Chart | None:
     series = [
         Series(name, mtf.frequency, values, colour, DASHED, 1.3) for values, colour, name in limits
     ]
+    kind = " (geometric)" if mtf.geometric else ""
     series += [
-        Series("tangential", mtf.frequency, mtf.tangential, palette.TANGENTIAL),
-        Series("sagittal", mtf.frequency, mtf.sagittal, palette.SAGITTAL),
+        Series(f"tangential{kind}", mtf.frequency, mtf.tangential, palette.TANGENTIAL),
+        Series(f"sagittal{kind}", mtf.frequency, mtf.sagittal, palette.SAGITTAL),
     ]
     # A parallel output beam has no cutoff (#57): its frequency axis is 0 long.
     last = float(mtf.frequency[-1])

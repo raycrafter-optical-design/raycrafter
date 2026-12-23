@@ -7,6 +7,7 @@ update fails the test, as does anything logged as an error.
 """
 
 import logging
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -149,14 +150,18 @@ def test_the_demo_examples_open_and_every_tab_draws(application, example):
 
 
 def test_the_strehl_tab_draws_a_design_with_no_strehl_ratio_at_all(application):
-    """The relay in water, not refocused, is too far from focus for any Strehl ratio: its
-    curve is all NaN, which pyqtgraph could not find the bounds of (a warning, an error here)."""
+    """The relay in water, not refocused, is too far from focus to work out any Strehl ratio:
+    it is about 0 (#551). A curve that is all NaN (no bound either) pyqtgraph could not find the
+    bounds of (a warning, an error here)."""
     window, _phantom = phantom_window(application)
     unfocused = OpticalModel(empty=True)
     unfocused.state = relay(source_medium="WATER")
     result = unfocused.compute_wavefront_vs_field()
-    assert result.strehl.size > 0 and np.isnan(result.strehl).all()
+    assert result.strehl.size > 0 and (result.strehl == 0.0).all()
     window.quality_panel.wavefront_panel.show_result(result)
+    application.processEvents()
+    no_bound = replace(result, strehl=np.full_like(result.strehl, np.nan))
+    window.quality_panel.wavefront_panel.show_result(no_bound)
     application.processEvents()
     window.close()
 

@@ -43,6 +43,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.strehl_bound import bound_text
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.core.wavefront_results import PsfResult
 
@@ -855,17 +856,27 @@ def vignetting_notes(result: VignettingResult) -> list[str]:
     return notes
 
 
-def strehl_text(strehl: float) -> str:
-    """A Strehl ratio as readouts show it; "-" where there is none."""
+def strehl_text(strehl: float, bound: float = math.nan) -> str:
+    """A Strehl ratio as readouts show it; where only a ``bound`` on it is known (too
+    aberrated to work it out, #551), e.g. "≈ 0 (< 0.01)"; "-" where there is neither."""
+    if np.isfinite(bound):
+        return bound_text(bound)
     return f"{strehl:.3f}" if np.isfinite(strehl) else "-"
 
 
 def psf_text(result: PsfResult) -> str:
-    """The PSF's numbers in a line, e.g. "Strehl 0.912   RMS wavefront 0.048 waves"."""
+    """The PSF's numbers in a line, e.g. "Strehl 0.912   RMS wavefront 0.048 waves"; with no
+    PSF, why not, and the Strehl ratio's bound if there is one."""
     if result.unavailable_reason:
+        if np.isfinite(result.strehl_bound):
+            return (
+                f"{result.unavailable_reason}. Strehl "
+                f"{strehl_text(result.strehl, result.strehl_bound)}   RMS wavefront "
+                f"{result.rms_wavefront_waves:.3f} waves"
+            )
         return result.unavailable_reason
     return (
-        f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
+        f"Strehl {strehl_text(result.strehl, result.strehl_bound)}   RMS wavefront "
         f"{result.rms_wavefront_waves:.3f} waves   "
         f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} µm"
     )

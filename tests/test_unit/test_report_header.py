@@ -57,15 +57,14 @@ def test_a_strehl_too_aberrated_to_compute_gives_the_rms_wavefront_error_there()
 
 def test_a_telescope_has_spot_and_strehl_of_the_same_worst_case():
     """#285: the Keplerian's axis is Strehl 0.3 with an RMS spot 1.7 times the Airy radius, but its
-    1.5 degree beam has 8 waves RMS (Zemax: 8.26, Strehl 0.000): "cannot be computed" is right
-    there, and the spot indicator now judges that beam too (76 times)."""
+    1.5 degree beam has 8 waves RMS (Zemax: 8.26, Strehl 0.000): too aberrated to work out, it
+    is about 0 there (#551; it was "cannot be computed"), and the spot indicator now judges that
+    beam too (76 times)."""
     page = report_of_example("Keplerian telescope")
     whys = dict(
         re.findall(r'<b>(.*?)</b><span class="word">.*?<span class="why">(.*?)</span>', page)
     )
-    assert re.search(
-        r"cannot be computed at 0\.\d°? ?\(RMS wavefront error [2-9]", whys["Wavefront"]
-    )
+    assert "Worst Strehl ratio ≈ 0 (&lt; 0.01) (at 1.5°)" in whys["Wavefront"]
     assert re.search(r"is \d\d × the Airy radius", whys["Spot size"])  # tens of times, not 1.7
 
 

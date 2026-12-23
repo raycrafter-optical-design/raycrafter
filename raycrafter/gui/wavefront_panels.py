@@ -10,6 +10,8 @@ settled, never during a drag. The pictures are those of the report
 
 from __future__ import annotations
 
+import html
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QRectF, Qt, QThread, pyqtSignal
@@ -30,7 +32,13 @@ from raycrafter.core.light_sheet import (
     finish_light_sheet,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import circle_outline, field_name, psf_levels, psf_text
+from raycrafter.core.plot_geometry import (
+    circle_outline,
+    field_name,
+    psf_levels,
+    psf_text,
+    strehl_text,
+)
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
@@ -179,7 +187,13 @@ class PsfPanel(_SwitchedPanel):
         if result is None:
             return
         if result.unavailable_reason:
-            plot.setTitle("No diffraction image (hover for why)", size="10pt")
+            # Too aberrated for a picture, the Strehl ratio may still be known to be about 0.
+            title = "No diffraction image (hover for why)"
+            if np.isfinite(result.strehl_bound):
+                strehl = strehl_text(result.strehl, result.strehl_bound)
+                # The title is HTML: "<" must be escaped.
+                title = html.escape(f"Strehl {strehl}: no diffraction image (hover)")
+            plot.setTitle(title, size="10pt")
             self.setToolTip(result.unavailable_reason)
             return
         values, low, high = psf_levels(result.intensity, self.second_chosen)

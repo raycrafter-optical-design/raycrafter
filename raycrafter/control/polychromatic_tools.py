@@ -55,13 +55,13 @@ class PolychromaticTools:
             "note": result.unavailable_reason,
         }
 
-    def get_polychromatic_mtf(self) -> dict:
+    def get_polychromatic_mtf(self, geometric: bool = False) -> dict:
         """The selected field's MTF for all the design's wavelengths together, each with the
         same power, at frequencies from 0 to the cutoff, with the diffraction limit.
 
-        See get_plot("colour_mtf"). note says why there is none.
+        geometric is as for get_mtf. See get_plot("colour_mtf"). note says why there is none.
         """
-        result = self.model.compute_polychromatic_mtf()
+        result = self.model.compute_polychromatic_mtf(geometric=geometric)
         picked: np.ndarray = np.empty(0, dtype=int)
         if result.frequency.size:
             picked = np.linspace(0, result.frequency.size - 1, MTF_VALUES).round().astype(int)
@@ -74,6 +74,7 @@ class PolychromaticTools:
             "wavelengths_nm": result.wavelengths_nm,
             "frequency_cycles_per_mm": [_number(value, 2) for value in result.frequency[picked]],
             **curves,
+            "geometric": result.geometric,
             "notes": result.notes,
             "note": result.unavailable_reason,
         }
