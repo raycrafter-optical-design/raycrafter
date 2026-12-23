@@ -388,3 +388,7 @@ W: replaces the flat back face at the image (#178), with which nothing could foc
 ### 261222 An imported curved mirror is tagged as a catalogue part only if the file names it (#497, #534)
 D: `zmx_import_catalogue.name_catalogue_mirror`: a comment must name the part, and its focal length, conic, angle and size must be the file's.
 W: vendors sell one shape in several coatings, not all in the catalogue, so shape alone would guess.
+
+### 261223 A multi-configuration ZMX: the user chooses which configuration to import (#524)
+D: (Rob decided, 261223) one configuration becomes the design: the active one by default (text untouched), else `c.zmx_configurations.with_configuration` writes that configuration's editor values into the text before anything reads it; operands it cannot write are named in a note. The GUI asks (`g.zmx_configuration_dialog`), scripts and agents pass `configuration`; a scan (PRAM tilts only) is still imported whole. Pickups stay out of scope (values as Zemax solved them).
+W: RC has one design per file, so "a design per configuration" is a choice at import. Writing into the text reuses the whole import unchanged; the active configuration is how the surfaces are saved, so the default import cannot change.

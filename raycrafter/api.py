@@ -546,18 +546,19 @@ class Bench(
         return bench
 
     @classmethod
-    def from_zmx(cls, file_path: str | Path) -> Bench:
+    def from_zmx(cls, file_path: str | Path, configuration: int | None = None) -> Bench:
         """A headless bench holding the design in a Zemax .zmx file.
 
         Lenses that match a catalogue part become that part; others keep their prescription
-        as "Imported lens N". See ``load_zmx`` for the notes on anything simplified.
+        as "Imported lens N". See ``load_zmx`` for the notes on anything simplified, and for
+        ``configuration`` (which of the file's configurations; default the saved one).
 
         Example
         -------
         >>> bench = Bench.from_zmx("my_design.zmx")  # doctest: +SKIP
         """
         bench = cls(empty=True)
-        bench.load_zmx(file_path)
+        bench.load_zmx(file_path, configuration=configuration)
         return bench
 
     @property

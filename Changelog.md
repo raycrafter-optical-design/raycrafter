@@ -4,6 +4,11 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+- **ZMX import of a file with several configurations** (a zoom lens's positions, say): choose which one to import; scripts and agents pass `configuration` to `load_zmx` ([#524](https://github.com/raycrafter-optical-design/raycrafter/issues/524)).
+
+
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)
 
 - **Optiland 0.7.1** is the version RayCrafter installs and is tested with. Designs with cylindrical lenses or obstructions are saved to ZMX with it ([#543](https://github.com/raycrafter-optical-design/raycrafter/issues/543)).

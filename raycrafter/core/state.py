@@ -415,6 +415,9 @@ class ImportedSource:
         None).
     notes : tuple of str
         The notes on what the import simplified, as the user was shown them.
+    configuration : int or None
+        The file's configuration that was imported (from 1, #524); None for the one its
+        surfaces are saved in. A re-import takes the same one.
     """
 
     file_format: str
@@ -424,6 +427,7 @@ class ImportedSource:
     imported_by: str
     imported_design: OpticalState
     notes: tuple[str, ...] = ()
+    configuration: int | None = None
 
     @classmethod
     def from_bytes(
@@ -434,6 +438,7 @@ class ImportedSource:
         imported_by: str,
         imported_design: OpticalState,
         notes: list[str] | tuple[str, ...] = (),
+        configuration: int | None = None,
     ) -> ImportedSource:
         """Make the record from the file's bytes, encoding them and computing the hash.
 
@@ -447,6 +452,7 @@ class ImportedSource:
             imported_by=imported_by,
             imported_design=copy.deepcopy(replace(imported_design, imported_from=None)),
             notes=tuple(notes),
+            configuration=configuration,
         )
 
     def content(self) -> bytes:

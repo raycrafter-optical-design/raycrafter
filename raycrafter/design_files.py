@@ -113,10 +113,18 @@ class DesignFileMethods:
         """
         self._call("load_project", file_path=_absolute(file_path), discard_unsaved=discard_unsaved)
 
-    def load_zmx(self, file_path: str | Path, discard_unsaved: bool = False) -> list[str]:
+    def load_zmx(
+        self,
+        file_path: str | Path,
+        discard_unsaved: bool = False,
+        configuration: int | None = None,
+    ) -> list[str]:
         """Replace the design with the one in a Zemax .zmx file (an import).
 
-        The imported design has no project file until ``save_project`` is called.
+        The imported design has no project file until ``save_project`` is called. Of a file
+        with several configurations (a zoom lens's positions, say), one is imported: the one
+        its surfaces are saved in, unless ``configuration`` names another (from 1). A scan's
+        configurations are all imported, as a scanning mirror's angles.
 
         Returns
         -------
@@ -126,15 +134,19 @@ class DesignFileMethods:
         Raises
         ------
         ValueError
-            If the file cannot be read, or there are unsaved changes and ``discard_unsaved``
-            is False.
+            If the file cannot be read, has no such configuration, or there are unsaved
+            changes and ``discard_unsaved`` is False.
 
         Example
         -------
         >>> notes = bench.load_zmx("my_design.zmx", discard_unsaved=True)  # doctest: +SKIP
+        >>> notes = bench.load_zmx("zoom.zmx", configuration=3)  # doctest: +SKIP
         """
         result = self._call(
-            "load_zmx", file_path=_absolute(file_path), discard_unsaved=discard_unsaved
+            "load_zmx",
+            file_path=_absolute(file_path),
+            discard_unsaved=discard_unsaved,
+            configuration=configuration,
         )
         return result["notes"]
 

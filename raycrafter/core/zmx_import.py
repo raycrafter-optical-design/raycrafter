@@ -47,7 +47,8 @@ than spheres, conics and even aspheres without an r^2 term make the import fail 
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
 can be told (such as an image surface with odd aspheric terms, made flat), as is a file with
-several configurations (only one is imported, unless they turn a scanning mirror). A spherical,
+several configurations (only one is imported, the active one unless another is chosen:
+``zmx_configurations``; all of them if they turn a scanning mirror). A spherical,
 conic, even aspheric or toroidal image surface is imported as it is.
 
 Because the import is lossy, the file's exact bytes are kept with the design
@@ -97,6 +98,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
     raycrafter_version,
 )
+from raycrafter.core.zmx_configurations import with_configuration
 from raycrafter.core.zmx_curved_mirror import (
     cones_through_disc,
     give_power,
@@ -196,7 +198,7 @@ class ZmxImport:
     notes: list[str] = field(default_factory=list)
 
 
-def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
+def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = None) -> ZmxImport:
     """Read a .zmx file and turn it into a bench.
 
     A file with fold mirrors is unfolded first (``zmx_unfold``): Optiland reads the straight
@@ -208,6 +210,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         The Zemax file.
     catalog : LensCatalog
         Lenses found here keep their part number and vendor.
+    configuration : int, optional
+        Which of the file's configurations to import (from 1); by default the active one, the
+        one its surfaces are saved in (``zmx_configurations``, #524).
 
     Returns
     -------
@@ -224,6 +229,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     except OSError as error:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = decode_zmx(content)
+    # The chosen configuration's values, written into the text before anything reads it (#524).
+    text, configuration_notes = with_configuration(text, configuration)
     # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
     text, virtual_stop_mm = take_out_virtual_stop(text)
     # Optiland warns about catalogue and glass details that do not matter here, also later
@@ -247,8 +254,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         galvo = unfolded.galvo if unfolded is not None else None
         scan = read_galvo_scan(text, galvo) if galvo is not None else None
         scanning = unfolded.scanners if unfolded is not None else []
-        notes: list[str] = [] if scan is not None or scanning else _configuration_notes(text)
+        notes: list[str] = [] if scan is not None or scanning else configuration_notes
         notes += solve_notes
+        notes += _pickup_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
             notes += unfolded.out_of_order_notes
@@ -490,6 +498,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         imported_by=raycrafter_version(),
         imported_design=state,
         notes=notes,
+        configuration=configuration,
     )
     return ZmxImport(state, notes)
 
@@ -622,22 +631,34 @@ def _galvo_fields(
     )
 
 
-def _configuration_notes(text: str) -> list[str]:
-    """A note if the file has several configurations (MNUM): only one is imported."""
+def _pickup_notes(text: str) -> list[str]:
+    """A note naming the values the file picks up from another surface (Zemax's pickups).
+
+    They come in as Zemax solved them (``zmx_optiland_text.without_pickups``); RayCrafter keeps
+    no link between them. A coordinate break's parameters (``PPAR``) are left out: unfolding
+    the folds (or a galvo's scan) uses those links itself.
+    """
+    found = []
+    surface = None
     for line in text.splitlines():
         words = line.split()
-        if words and words[0] == "MNUM" and len(words) > 1:
-            try:
-                count = int(words[1])
-            except ValueError:
-                return []
-            if count > 1:
-                active = words[2] if len(words) > 2 else "1"
-                return [
-                    f"The file has {count} configurations. Only configuration {active}, "
-                    "the one its surfaces are saved in, was imported."
-                ]
-    return []
+        if not words:
+            continue
+        if words[0] == "SURF" and len(words) > 1:
+            surface = words[1]
+        elif words[0] == "PZUP":
+            found.append(f"the thickness after surface {surface}")
+        elif words[0] == "CURV" and words[2:3] == ["4"]:
+            found.append(f"the curvature of surface {surface}")
+        elif words[0] == "GLAS" and words[2:3] == ["2"]:
+            found.append(f"the glass of surface {surface}")
+    if not found:
+        return []
+    return [
+        f"The file picks up some values from other surfaces ({', '.join(found)}). They have "
+        "the values the file holds, but no link: changing one in RayCrafter does not "
+        "change the other."
+    ]
 
 
 def _ignored_surface_notes(numbers: list[int]) -> list[str]:

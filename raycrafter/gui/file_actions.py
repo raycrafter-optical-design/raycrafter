@@ -3,8 +3,9 @@ Import ZMX, and Export > ZMX, STEP and SVG.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
 everything. A Zemax file is a lossy exchange format: Import ZMX replaces the design with the
-file's system, and Export ZMX writes the system out but does not count as saving the design,
-so quitting after an export still asks to save. The window title shows the project file's
+file's system (asking which configuration, if it has several: ``zmx_configuration_dialog``),
+and Export ZMX writes the system out but does not count as saving the design, so quitting
+after an export still asks to save. The window title shows the project file's
 name, and marks it as modified when there are unsaved changes. For an imported design it
 also names the Zemax file and says whether the design has changed since the import.
 
@@ -44,6 +45,8 @@ from raycrafter.core.step_export import (
     StepExportError,
     step_available,
 )
+from raycrafter.core.zmx_configurations import read_configurations
+from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
@@ -52,6 +55,7 @@ from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.gui.svg_export_dialog import SvgExportDialog
 from raycrafter.gui.tool_icons import unsaved_design_icon
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.zmx_configuration_dialog import ask_configuration
 from raycrafter.report.report_process import ReportProcess
 
 if TYPE_CHECKING:
@@ -382,8 +386,18 @@ class FileActions:
         self._load_zmx(file_path)
 
     def _load_zmx(self, file_path: str) -> None:
+        """Import a Zemax file, first asking which configuration if it has several (#524)."""
+        configuration = None
         try:
-            notes = self.model.load_zmx(file_path)
+            configurations = read_configurations(read_zmx_text(file_path))
+        except OSError:
+            configurations = None  # the import itself says what is wrong with the file
+        if configurations is not None and configurations.can_choose:
+            configuration = ask_configuration(configurations, Path(file_path).name, self.window)
+            if configuration is None:
+                return  # cancelled
+        try:
+            notes = self.model.load_zmx(file_path, configuration)
         except ZmxImportError as error:
             QMessageBox.critical(
                 self.window, "Import failed", f"Could not import {file_path}:\n{error}"

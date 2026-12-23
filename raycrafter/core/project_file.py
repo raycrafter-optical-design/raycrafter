@@ -167,8 +167,12 @@ SOURCE_KEYS = [
     "imported_by",
     "notes",
     "imported_design",
+    "configuration",
     "content_base64",
 ]
+# Source keys added without a new format version (as ``ADDED_DESIGN_KEYS``): key -> its value in
+# a file that lacks it. Never change a value here.
+ADDED_SOURCE_KEYS: dict[str, object] = {"configuration": None}  # the ZMX configuration (#524)
 
 
 @dataclass
@@ -332,6 +336,7 @@ def _source_to_dict(source: ImportedSource | None) -> dict | None:
         "imported_by": source.imported_by,
         "notes": list(source.notes),
         "imported_design": _design_to_dict(source.imported_design),
+        "configuration": source.configuration,
         "content_base64": source.content_base64,  # last, as it is long
     }
 
@@ -861,6 +866,7 @@ def _source_from_dict(data: object) -> ImportedSource | None:
     where = "imported_from"
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_SOURCE_KEYS, **data}
     check_keys(data, SOURCE_KEYS, where)
     design_data = data["imported_design"]
     if not isinstance(design_data, dict):
@@ -875,6 +881,11 @@ def _source_from_dict(data: object) -> ImportedSource | None:
         imported_design=_design_from_dict(design_data, prefix="imported "),
         notes=tuple(
             read_text(note, f"{where} note") for note in read_list(data["notes"], f"{where} notes")
+        ),
+        configuration=(
+            None
+            if data["configuration"] is None
+            else read_integer(data["configuration"], f"{where} configuration")
         ),
     )
     # A damaged copy is refused rather than kept, as it could not be imported again.

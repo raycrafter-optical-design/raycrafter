@@ -98,4 +98,5 @@ def reimport_original_zmx(
         # Only the final name component: the stored name is never trusted as a path.
         file_path = Path(folder) / (Path(state.imported_from.file_name).name or FALLBACK_NAME)
         file_path.write_bytes(state.imported_from.content())
-        return load_zmx(str(file_path), catalog)
+        # The same configuration of the file as before (#524).
+        return load_zmx(str(file_path), catalog, state.imported_from.configuration)

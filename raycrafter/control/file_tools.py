@@ -68,14 +68,19 @@ class FileTools:
             design["notes"] = notes
         return design
 
-    def load_zmx(self, file_path: str, discard_unsaved: bool = False) -> dict:
+    def load_zmx(
+        self, file_path: str, discard_unsaved: bool = False, configuration: int | None = None
+    ) -> dict:
         """Import a Zemax .zmx file in place of the design. Returns the design and any notes.
 
-        The imported design has no project file until ``save_project`` is called.
+        The imported design has no project file until ``save_project`` is called. A file with
+        several configurations (a zoom lens's positions, say) has one imported: the one its
+        surfaces are saved in, unless ``configuration`` names another (from 1). The notes say
+        how many there are. A scan's configurations are all imported, as a scanning mirror's.
         """
         self._check_nothing_to_lose(discard_unsaved)
         try:
-            notes = self.model.load_zmx(file_path)
+            notes = self.model.load_zmx(file_path, configuration)
         except (ZmxImportError, OSError) as error:
             raise ValueError(f"Could not load {file_path}: {error}") from error
         return {**self.get_design(), "notes": notes}

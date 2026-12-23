@@ -324,6 +324,16 @@ def _curvature(surface: _Surface) -> float:
     return float(surface.words.get("CURV", ["", "0"])[1])
 
 
+def with_thickness(text: str, number: int, thickness_mm: float) -> str | None:
+    """The text with the thickness after surface ``number`` set, and those that pick it up
+    (``PZUP``); None if the file has no such surface or thickness. Used by
+    ``zmx_configurations`` too (#524)."""
+    try:
+        return _with_thickness(text, number, thickness_mm)
+    except (_CannotSolve, KeyError):
+        return None
+
+
 def _with_thickness(text: str, number: int, thickness_mm: float) -> str:
     """The text with the thickness after surface ``number`` set, and those that pick it up."""
     surfaces = _surfaces(text)
