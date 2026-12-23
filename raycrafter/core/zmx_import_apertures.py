@@ -10,8 +10,10 @@ A surface with no aperture in the file keeps its catalogue or drawn size, which 
 real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
 surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of
 the same diameter, whether or not it blocks the file's rays (``apertures_from_air``); the
-stop's is made by ``zmx_import_stop.stop_in_air``. Those it cannot import (in front of the
-source plane, obscurations, off-axis ones, ones that do not fit) are left out and reported.
+stop's is made by ``zmx_import_stop.stop_in_air``. With beams, one at or in front of the source
+plane is kept there: the bench clips the beams' rays, carried back, as Zemax does tracing them
+from the object (#552). Those it cannot import (in front of the source plane of an object point
+or a scan, obscurations, off-axis ones, ones that do not fit) are left out and reported.
 """
 
 from __future__ import annotations
@@ -402,6 +404,7 @@ def apertures_from_air(
     source_z: float,
     ray_extent: RayExtent | None,
     notes: list[str],
+    keep_in_front_from_z: float | None = None,
 ) -> list[tuple[PlacedAperture, int]]:
     """Make an aperture of each aperture the file has on a surface in air, and tell the user.
 
@@ -411,7 +414,11 @@ def apertures_from_air(
     Optiland read), to be put among the lenses in path order. These are left out, each with
     a note:
 
-    - one at or in front of the source plane, where RayCrafter's beams start;
+    - one at or in front of the source plane, where RayCrafter's beams start, unless it is at
+      or behind ``keep_in_front_from_z`` (given for beams, whose rays the bench carries back to
+      an aperture there and clips, as Zemax does tracing them from the object: #552, the case of
+      #561; it is the last change of medium in front of the source plane, which the rays carried
+      back do not cross);
     - one centred off the axis, of no size, or that is only an obscuration or something else
       RayCrafter cannot import;
     - one that cannot stand where the file puts it: at the same place as a narrower aperture,
@@ -420,7 +427,9 @@ def apertures_from_air(
     """
     candidates: list[tuple[AirAperture, PlacedAperture]] = []
     for air in grouping.air_apertures:
-        problem = _why_not_imported(air, surface_z[air.surface_number], source_z)
+        z_mm = surface_z[air.surface_number]
+        kept_in_front = keep_in_front_from_z is not None and z_mm >= keep_in_front_from_z - 1e-9
+        problem = _why_not_imported(air, z_mm, -np.inf if kept_in_front else source_z)
         if problem is not None:
             notes.append(f"{_surface_name(air)} {problem}, so it was left out.")
         else:
@@ -549,6 +558,8 @@ def elements_for_media(
     source_z: float,
     ray_extent: RayExtent | None,
     notes: list[str],
+    in_front_medium: str | None = None,
+    keep_in_front_from_z: float = np.inf,
 ) -> list[tuple[PlacedAperture | PlacedObstruction, int]]:
     """Make an aperture of each flat surface that has a medium behind it and no lens of its own
     (``MediumFace``; see ``zmx_media``), and tell the user. A surface with an obscuration
@@ -562,7 +573,10 @@ def elements_for_media(
     (``zmx_media.face_semi_diameter_mm``): it is only there to stand where the medium begins.
     Each is returned with its surface's number (in what Optiland read), to be put among the
     lenses in path order. One is left out, with a note that says the medium behind it is lost,
-    if it is at or in front of the source plane, or does not fit beside a lens.
+    if it is at or in front of the source plane, or does not fit beside a lens. One in front of
+    the source plane is kept if the medium behind it is ``in_front_medium``, the one the beams
+    start in, and it is at or behind ``keep_in_front_from_z`` (as for ``apertures_from_air``,
+    #552): there it clips the rays and changes no medium on the bench.
     """
     kept: list[tuple[PlacedAperture | PlacedObstruction, int]] = []
     for face in grouping.medium_faces:
@@ -584,7 +598,8 @@ def elements_for_media(
         else:
             element = PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
         lens_name = _lens_in_the_way(element, face.surface_number, grouping)
-        if z_mm <= source_z + Z_TOLERANCE_MM:
+        kept_in_front = face.medium == in_front_medium and z_mm >= keep_in_front_from_z - 1e-9
+        if z_mm <= source_z + Z_TOLERANCE_MM and not kept_in_front:
             problem = "is at or in front of the source plane, where RayCrafter's beams start"
         elif lens_name is not None:
             problem = f"does not fit beside {lens_name}"

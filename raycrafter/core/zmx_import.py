@@ -86,6 +86,7 @@ from raycrafter.core.image_surface import (
     ImageShape,
     checked_image_shape,
 )
+from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -94,6 +95,7 @@ from raycrafter.core.state import (
     ImportedSource,
     ObjectPoint,
     OpticalState,
+    PlacedAperture,
     PlacedObstruction,
     raycrafter_version,
 )
@@ -136,8 +138,11 @@ from raycrafter.core.zmx_import_fields import (
 )
 from raycrafter.core.zmx_import_grouping import lenses_from_surfaces
 from raycrafter.core.zmx_import_media import (
+    last_medium_change_z,
+    nudge_note,
     object_medium,
     source_medium_kept,
+    source_plane_off_medium_change,
 )
 from raycrafter.core.zmx_import_stop import (
     filled_front_stop_radius_mm,
@@ -338,6 +343,16 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             marked_source_surface,
         )
         source_z = imported_fields.source_z if first is not None else AXIS_START_Z
+        # Beams start at the source plane; the bench clips their rays, carried back, at the
+        # apertures in front of it, as Zemax does tracing from the object (#552). A scan's
+        # source plane is on its mirror, and an object point's light starts at the object.
+        beams_only = all(isinstance(light, BeamField) for light in imported_fields.fields)
+        keep_in_front = beams_only and galvo is None and not scanning and first is not None
+        nudged_off = None
+        if keep_in_front:
+            source_z, nudged_off = source_plane_off_medium_change(
+                optic, grouping, surface_z, source_z
+            )
         if fields_fill_stop and disc is not None:
             fields = cones_through_disc(imported_fields.fields, disc, source_z, source_medium)
             imported_fields.fields = fields
@@ -397,9 +412,22 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         )
         obstructions += [(each, number + 0.25 * sides[number]) for each, number in on_faces]
         face_obstructions_in_front = [each for each, number in on_faces if sides[number] < 0]
-        air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
+        # Kept in front of the source plane only where the medium behind them is the one the
+        # beams start in: there they clip the rays and change no medium (#552).
+        # Nor beyond a change of medium in front of the source plane, which the rays carried
+        # back to them would not cross.
+        in_front_medium = source_medium if keep_in_front else None
+        keep_from_z = last_medium_change_z(optic, surface_z, source_z) if keep_in_front else np.inf
+        air_apertures = apertures_from_air(
+            grouping,
+            surface_z,
+            source_z,
+            ray_extent,
+            notes,
+            keep_from_z if in_front_medium == AIR else None,
+        )
         for element, surface_number in elements_for_media(
-            grouping, surface_z, source_z, ray_extent, notes
+            grouping, surface_z, source_z, ray_extent, notes, in_front_medium, keep_from_z
         ):
             if isinstance(element, PlacedObstruction):
                 obstructions.append((element, surface_number))
@@ -414,6 +442,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         }
         if air_stop is not None:
             surfaces_made_elements.add(air_stop.surface_number)  # a stop in front (#555)
+        if nudged_off in surfaces_made_elements:
+            notes.append(nudge_note(file_numbers[nudged_off]))
         source_medium = source_medium_kept(
             optic, source_medium, first_lens_surface, surfaces_made_elements, file_numbers, notes
         )
@@ -456,6 +486,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     for index, placed in enumerate(state.elements):
         if any(placed is mirror for mirror in mirrors):
             placed.medium_after = state.medium_behind(index - 1)
+    # An aperture in front of the source plane stands in the medium the beams start in (#552).
+    for placed in state.elements:
+        if isinstance(placed, PlacedAperture) and state.is_in_front_of_source(placed):
+            placed.medium_after = state.source_medium
     # One in front of a lens face or mirror stands in the gap in front of it, in its medium
     # (water in front of a lens, say), which it must not change (#396).
     for index, placed in enumerate(state.elements):

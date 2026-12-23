@@ -502,6 +502,7 @@ def source_plane_surface_gap_mm(state: OpticalState) -> float | None:
     cage cube's openings, the medium the beams start in (#548), the stop's aperture itself and
     the gap to it (#555). A stop on the first lens's front gets none: the importer keeps the
     source plane at that front, and the beams, in the same medium, fill the stop as before.
+    A source plane on a surface in front of the first lens gets one too, with gap 0 (#552).
     """
     stop = filled_stop(state)
     focusing = state.focusing_elements
@@ -511,7 +512,14 @@ def source_plane_surface_gap_mm(state: OpticalState) -> float | None:
     if stop.surface_index == state.surface_range(first_index)[0]:
         return None
     gap_mm = state.first_surface_z() - state.source_z
-    return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None
+    if gap_mm > MIN_SOURCE_GAP_MM:
+        return gap_mm
+    # On a surface in front of the first lens (a cage cube's entry face, #552): marked there too,
+    # or the importer would put the source plane at the lens and leave out what is in front.
+    first_surfaced = next(element for element in state.elements if element.surface_count)
+    if abs(gap_mm) <= MIN_SOURCE_GAP_MM and first_surfaced is not focusing[0]:
+        return 0.0
+    return None
 
 
 def put_source_plane_surface(lines: list[str], gap_mm: float) -> list[str]:
