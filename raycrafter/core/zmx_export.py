@@ -823,7 +823,7 @@ def set_ray_aiming(lines: list[str], real: bool) -> list[str]:
     ``OpticalState.fields_fill_stop``), off otherwise (#204).
 
     The line goes after the glass catalogues (``GCAT``), where Zemax puts it. Importing the
-    file reads it back (``zmx_import_fields.ray_aiming_kind``).
+    file reads it back (``zmx_import_stop.ray_aiming_kind``).
     """
     first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
     header = [line for line in lines[:first_surface] if not line.startswith("RAIM ")]
