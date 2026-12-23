@@ -89,6 +89,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   region and picking are a band round z and the neighbourhood of the drawn face
   (`MirrorDragRegion`, `mirror_is_at`), not the plot's height, so a lens behind the face can
   still be grabbed.
+- `aperture_settings` (#23): the context bar's page for a selected aperture (`ApertureSettings`): Round / Rectangular, then in
+  one slot the diameter (`ApertureSlider`) or "size = w × h". Round -> the square as wide, back -> the circle inside.
 - `obstruction_settings` (#374): the context bar's page for an obstruction (`ObstructionSettings`:
   shape drop-down, one slot (`size_slot`, a stack) holding "⌀ =" or "size = w × h", "x, y ="
   (centre), "vanes = n × width at angle"). Labels are terse so the page fits the 1150 px bar
@@ -215,8 +217,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   ipykernel in a second process, where rc is `Bench.connect(that link)` (`startup_lines`);
   imported only on first use. Keys typed there are kept from the window's shortcuts; Cmd/Ctrl
   ones are the window's, except undo/redo.
-- `window_settings`: the context bar's page for a window (`WindowSettings`: diameter,
-  thickness, material, coating; `window_settings_of`). Shown for the Window tool and for a
+- `window_settings`: the context bar's page for a window (`WindowSettings`: shape (signs "⌀", "▭") and
+  size (one slot, #23), thickness, material, coating; `window_settings_of`, `changed_window_settings`: a diameter and a
+  width and height replace each other). As wide as the bar allows at 1150 px, so terse. Shown for the Window tool and for a
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
