@@ -39,6 +39,7 @@ from raycrafter.core.plot_geometry import (
     psf_text,
     strehl_text,
 )
+from raycrafter.core.strehl_bound import is_known
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
@@ -189,7 +190,7 @@ class PsfPanel(_SwitchedPanel):
         if result.unavailable_reason:
             # Too aberrated for a picture, the Strehl ratio may still be known to be about 0.
             title = "No diffraction image (hover for why)"
-            if np.isfinite(result.strehl_bound):
+            if is_known(result.strehl_bound):
                 strehl = strehl_text(result.strehl, result.strehl_bound)
                 # The title is HTML: "<" must be escaped.
                 title = html.escape(f"Strehl {strehl}: no diffraction image (hover)")

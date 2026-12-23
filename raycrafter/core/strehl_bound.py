@@ -72,6 +72,11 @@ def strehl_upper_bound(wave: PupilWave) -> float:
     return min(NOTHING_KNOWN, STREHL_SAFETY * estimate)
 
 
+def is_known(bound: float) -> bool:
+    """True if ``bound`` says something: a number below ``NOTHING_KNOWN``."""
+    return bool(bound < NOTHING_KNOWN)
+
+
 def reported_strehl(bound: float) -> float:
     """The Strehl ratio to report where only ``bound`` is known: 0 if it is at most
     ``ABOUT_ZERO`` (so that a plot of it keeps its point), else NaN."""
@@ -96,8 +101,8 @@ def rounded_up(value: float) -> float:
 
 def bound_note(bounds: np.ndarray) -> str:
     """What to say of the Strehl ratios that are too aberrated to work out, given their bounds
-    (NaN where not needed); "" for none."""
-    bounds = bounds[np.isfinite(bounds)]
+    (NaN where not needed); "" for none, or where they say nothing (``NOTHING_KNOWN``)."""
+    bounds = bounds[bounds < NOTHING_KNOWN]
     if not bounds.size:
         return ""
     if bounds.max() <= ABOUT_ZERO:

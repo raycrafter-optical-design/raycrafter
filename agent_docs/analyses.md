@@ -159,11 +159,10 @@ choose, as Zemax's plot, else -1 to 1) and
   (no histogram of the LSF; wavelengths equal power, each ray where it lands). `c.mtf._geometric_result` multiplies it by
   the diffraction limit (Zemax's "Multiply by diffraction limit"; its manual: "should always be used"),
   read off the limit's own frequencies. `sampled_frequency`: f x step between grid neighbours <= 0.5 cycle for all but 1 %
-  of the light, NaN beyond. `frequencies`: to where both curves stay under `FADED` (searched to 8 / RMS radius), x1.2.
+  of the light, NaN beyond (a note and "(stops short)" in the legend; `frequencies` goes x1.2 past it). `frequencies`: to where both curves stay under `FADED` (searched to 8 / RMS radius), x1.2.
   Checks (`test_geometric_mtf`): uniform disc = |2 J1(x)/x| to 0.002, truncated Gaussian to 0.001, = diffraction MTF to
   0.014 (12 waves defocus at f/2.5) and 0.012/0.021 (MPD129-G01 at 0.25 deg, 4.1 waves of coma). ~0.1 s (MPD129 1 deg),
-  slow path only (MTF tab in front). The diffraction MTF of a plane mm from focus at f/10 uses the rays' cosines, so its
-  frequency axis is that of the rays' NA, not of the reference sphere's (7 % at 7 mm, #551 found; not changed).
+  slow path only (MTF tab in front).
 - `c.height_colours` (#360): "Colour by height", a view of one fld: `HEIGHT_RAY_COUNT` (7) drawn rays
   (`trace_fast(ray_count=)`, OS's `rays_per_field` untouched), class = |height| step (`fan_ray_classes`); spot
   rings by `SpotResult.drawn_pupil_radius` (`spot_ray_classes`; kept through `refit_sparse_spots` as the

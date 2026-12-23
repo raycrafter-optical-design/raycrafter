@@ -134,3 +134,15 @@ def test_the_objective_is_left_out_of_the_transmission_as_in_the_design_report(f
     assert values[TRANSMISSION] > counted[TRANSMISSION]
     table = comparison_metrics.summary_table_html(["marked", "not marked"], [values, counted])
     assert table.count("objective not counted") == 1  # only at the design it is true of
+
+
+def test_a_strehl_ratio_only_known_to_be_about_0_is_shown_so_and_never_best():
+    """#551 review: a worst Strehl ratio of 0 is one too aberrated to work out, known only to be
+    below 0.01; it reads so, with no difference from it, and a computed 0.004 is not 'best' over
+    it (nor it over 0.004)."""
+    strehl = comparison_metrics.STREHL
+    table = comparison_metrics.summary_table_html(
+        ["bounded", "computed"], [{strehl: 0.0}, {strehl: 0.004}]
+    )
+    assert "≈ 0 (&lt; 0.01)" in table and "0.000" not in table
+    assert "best-mark" not in table and "delta" not in table

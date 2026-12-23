@@ -22,7 +22,7 @@ from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.plot_geometry import f_number_text, focal_length_text, magnification_text
 from raycrafter.core.spots import SpotResult, airy_ring_of
-from raycrafter.core.strehl_bound import bound_text
+from raycrafter.core.strehl_bound import NOTHING_KNOWN, bound_text, rounded_up
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
 # Thresholds, each "within" (the first) and "near" (the second); beyond the second is "beyond".
@@ -173,9 +173,10 @@ def in_field(angles_deg, field_angle_deg: float) -> np.ndarray:
 
 def worst_strehl(sweep, field_angle_deg: float = math.inf) -> tuple[float, float] | None:
     """(the lowest Strehl ratio of the sweep up to ``field_angle_deg``, its field angle in
-    degrees); NaN, which stands for too much aberration to compute it and nothing known of it,
-    counts as lowest. Where only a bound is known (#551; the Strehl ratio is 0, about 0, or NaN)
-    the bound counts. None if there is no sweep."""
+    degrees); NaN, which stands for too much aberration to compute it (and no bound as low as
+    ``strehl_bound.ABOUT_ZERO``, #551), counts as lowest: it may be lower than any computed one.
+    Next comes 0, about 0 (only its bound known), below any computed one; ties go to the lowest
+    bound. None if there is no sweep."""
     if sweep.unavailable_reason or not np.asarray(sweep.strehl).size:
         return None
     columns = np.flatnonzero(in_field(sweep.angles_deg, field_angle_deg))
@@ -183,11 +184,12 @@ def worst_strehl(sweep, field_angle_deg: float = math.inf) -> tuple[float, float
         return None
     swept = np.asarray(sweep.strehl)[:, columns]
     score = np.where(np.isnan(swept), -1.0, swept)
-    bounds = np.asarray(getattr(sweep, "strehl_bound", np.empty(0)))
-    if bounds.shape == np.asarray(sweep.strehl).shape:
-        bounds = bounds[:, columns]
-        score = np.where(np.isfinite(bounds), bounds, score)
-    row, column = np.unravel_index(np.argmin(score), swept.shape)
+    bounds = np.full(swept.shape, np.inf)
+    known = np.asarray(getattr(sweep, "strehl_bound", np.empty(0)))
+    if known.shape == np.asarray(sweep.strehl).shape:
+        bounds = np.nan_to_num(known[:, columns], nan=np.inf)
+    order = np.lexsort((bounds.ravel(), score.ravel()))
+    row, column = np.unravel_index(order[0], swept.shape)
     return float(swept[row, column]), float(sweep.angles_deg[columns[column]])
 
 
@@ -231,6 +233,18 @@ def rms_wavefront_text(sweep, angle_deg: float) -> str:
     return ""
 
 
+def bound_sentence_text(sweep, angle_deg: float) -> str:
+    """ ", from the rays it is below 0.02" for the largest bound known at that angle (#551), or ""."""
+    bounds = np.asarray(getattr(sweep, "strehl_bound", np.empty(0)), dtype=float)
+    if bounds.shape != np.asarray(sweep.strehl).shape or not bounds.size:
+        return ""
+    column = int(np.argmin(np.abs(np.asarray(sweep.angles_deg, dtype=float) - angle_deg)))
+    known = bounds[:, column][bounds[:, column] < NOTHING_KNOWN]
+    if not known.size:
+        return ""
+    return f"; from the rays it is below {rounded_up(float(known.max())):g}"
+
+
 def worst_strehl_text(value: float) -> str:
     """The worst Strehl ratio as the header gives it: 0 stands for one too aberrated to work out
     and known to be under ``strehl_bound.ABOUT_ZERO`` (#551)."""
@@ -256,7 +270,8 @@ def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.
             BEYOND,
             f"Strehl ratio{plane_note} cannot be computed at {angle_text(angle)}"
             f"{rms_wavefront_text(sweep, angle)}: the wavefront error is too large for a "
-            f"diffraction calculation (the usual diffraction-limit is {limit:g}).",
+            f"diffraction calculation{bound_sentence_text(sweep, angle)} (the usual "
+            f"diffraction-limit is {limit:g}).",
             "wavefront_vs_field",
         )
     side = "at or above" if value >= limit else "below"

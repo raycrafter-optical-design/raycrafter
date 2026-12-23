@@ -55,16 +55,34 @@ def test_a_strehl_too_aberrated_to_compute_gives_the_rms_wavefront_error_there()
     assert "cannot be computed at 2° (RMS wavefront error 3.3 waves)" in result.sentence
 
 
+def test_a_field_only_bounded_above_counts_as_the_worst():
+    """#551 review: a field too aberrated to work out whose bound (0.5) says little may be worse
+    than a computed 0.3: it counts as the worst, as before #551. One known to be about 0 (strehl
+    0) is below any computed value; of several, the lowest bound is the worst."""
+    swept = sweep([0.3, np.nan, 0.0], (0.0, 1.0, 2.0))
+    swept.strehl_bound = np.array([[np.nan, 0.5, 0.008]])
+    assert report_header.worst_strehl(swept)[1] == 1.0
+    swept = sweep([0.004, 0.0, 0.0], (0.0, 1.0, 2.0))
+    swept.strehl_bound = np.array([[np.nan, 0.008, 0.002]])
+    assert report_header.worst_strehl(swept) == (0.0, 2.0)
+    assert (
+        "Worst Strehl ratio ≈ 0 (< 0.01) (at 2°)" in report_header.strehl_indicator(swept).sentence
+    )
+
+
 def test_a_telescope_has_spot_and_strehl_of_the_same_worst_case():
     """#285: the Keplerian's axis is Strehl 0.3 with an RMS spot 1.7 times the Airy radius, but its
-    1.5 degree beam has 8 waves RMS (Zemax: 8.26, Strehl 0.000): too aberrated to work out, it
-    is about 0 there (#551; it was "cannot be computed"), and the spot indicator now judges that
-    beam too (76 times)."""
+    1.5 degree beam has 8 waves RMS (Zemax: 8.26, Strehl 0.000): "cannot be computed" is right,
+    where too aberrated to work out and not known to be below 0.01 (#551: 1.2 degrees, below
+    0.02), and the spot indicator now judges that beam too (76 times)."""
     page = report_of_example("Keplerian telescope")
     whys = dict(
         re.findall(r'<b>(.*?)</b><span class="word">.*?<span class="why">(.*?)</span>', page)
     )
-    assert "Worst Strehl ratio ≈ 0 (&lt; 0.01) (at 1.5°)" in whys["Wavefront"]
+    assert re.search(
+        r"cannot be computed at 1\.\d°? ?\(RMS wavefront error [2-9].*from the rays it is below 0\.0\d",
+        whys["Wavefront"],
+    )
     assert re.search(r"is \d\d × the Airy radius", whys["Spot size"])  # tens of times, not 1.7
 
 

@@ -3,6 +3,7 @@ as about 0, with the bound and why, in the PSF's numbers and against field angle
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -14,7 +15,7 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import psf_text, strehl_text
 from raycrafter.core.wavefront import trace_wavefronts
-from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
+from raycrafter.core.wavefront_results import PsfResult, compute_psf, compute_wavefront_vs_field
 from raycrafter.core.zmx_import import load_zmx
 
 DATA = Path(__file__).parents[1] / "data" / "zemax"
@@ -125,3 +126,58 @@ def test_how_a_bound_reads(bound, text):
 def test_a_strehl_ratio_worked_out_reads_as_before():
     assert strehl_text(0.91234) == "0.912"
     assert strehl_text(math.nan) == "-"
+
+
+def fourier_strehl_and_bound(wave_waves, gradient, size: int = 256, padded: int = 2048):
+    """The Strehl ratio of a pupil wave (in waves, over the unit disc) from the peak of a finely
+    sampled Fourier transform, and the bound from its rays: each lands at minus the gradient of
+    the wave, in units of lambda F / a (pupil radius a), where the Airy radius is 0.61."""
+    centres = (np.arange(size) - (size - 1) / 2) / (size / 2)
+    x, y = np.meshgrid(centres, centres)
+    inside = x**2 + y**2 <= 1.0
+    field = np.zeros((padded, padded), complex)
+    field[:size, :size] = inside * np.exp(2j * np.pi * wave_waves(x, y))
+    strehl = np.abs(np.fft.fft2(field)).max() ** 2 / inside.sum() ** 2
+    slope_x, slope_y = gradient(x[inside], y[inside])
+    rays = SimpleNamespace(
+        ray_light=np.ones(slope_x.size),
+        shown_airy_radius_mm=0.61,
+        image_mm=np.column_stack([-slope_x, -slope_y]),
+    )
+    return strehl, strehl_bound.strehl_upper_bound(rays)
+
+
+def test_the_bound_is_above_the_strehl_ratio_of_a_caustic():
+    """Two of the module docstring's checks: a line focus (c x^2) and spherical aberration
+    (c rho^4), both 4 waves RMS, whose Strehl ratios fall only slowly with the error (0.013 and
+    0.010; Marechal would give 1e-275). The bound is above both, and not by too much."""
+    line = 16.0  # RMS of c x^2 over the disc: c / 4
+    strehl, bound = fourier_strehl_and_bound(
+        lambda x, y: line * x**2, lambda x, y: (2.0 * line * x, 0.0 * y)
+    )
+    assert strehl == pytest.approx(0.0128, abs=5e-4)
+    assert strehl < bound < 20.0 * strehl
+
+    spherical = 4.0 / math.sqrt(1.0 / 5.0 - 1.0 / 9.0)  # RMS of rho^4: sqrt(1/5 - 1/9)
+    strehl, bound = fourier_strehl_and_bound(
+        lambda x, y: spherical * (x**2 + y**2) ** 2,
+        lambda x, y: (4.0 * spherical * x * (x**2 + y**2), 4.0 * spherical * y * (x**2 + y**2)),
+    )
+    assert strehl == pytest.approx(0.0105, abs=5e-4)
+    assert strehl < bound < 20.0 * strehl
+
+
+def test_a_bound_that_says_nothing_is_not_given():
+    """A bound of 1 (``NOTHING_KNOWN``) is no Strehl ratio at all: no note, and the PSF's text
+    is as before #551, the reason alone."""
+    assert strehl_bound.bound_note(np.array([strehl_bound.NOTHING_KNOWN, np.nan])) == ""
+    assert not strehl_bound.is_known(strehl_bound.NOTHING_KNOWN)
+    assert not strehl_bound.is_known(math.nan)
+    result = PsfResult(
+        field_index=0,
+        wavelength_nm=587.6,
+        unavailable_reason="No diffraction image: too aberrated",
+        rms_wavefront_waves=3.0,
+        strehl_bound=strehl_bound.NOTHING_KNOWN,
+    )
+    assert "Strehl" not in psf_text(result)

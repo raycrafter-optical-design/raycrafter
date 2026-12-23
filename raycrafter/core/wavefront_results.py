@@ -21,7 +21,12 @@ from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import OpticalState
-from raycrafter.core.strehl_bound import bound_note, reported_strehl, strehl_upper_bound
+from raycrafter.core.strehl_bound import (
+    bound_note,
+    is_known,
+    reported_strehl,
+    strehl_upper_bound,
+)
 
 # ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
 # there (``test_pupil_quadrature``) still takes effect here.
@@ -145,7 +150,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
             airy_radius_um=wave.shown_airy_radius_mm * 1000.0,
             airy_note=airy_note(state),
             fraction_through=wave.fraction_through,
-            notes=[bound_note(np.array([bound]))] if np.isfinite(bound) else [],
+            notes=[bound_note(np.array([bound]))] if is_known(bound) else [],
             unavailable_reason=(
                 NOT_FOCUSED_REASON
                 if unfocused

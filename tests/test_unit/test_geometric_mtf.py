@@ -117,6 +117,13 @@ def test_frequencies_beyond_what_the_rays_sample_are_not_given():
     transfer = geometric_mtf.transfer([wave], frequency, 1)
     assert np.isfinite(transfer[:2]).all() and np.isnan(transfer[2])
 
+    # The disc's transfer has not faded by then: the curves stop short, a fifth before the
+    # frequencies end, and a note says why.
+    result = mtf._geometric_result([wave], obstructed=False)
+    shown = result.frequency[np.isfinite(result.tangential)]
+    assert shown[-1] <= sampled < result.frequency[-1] <= 1.25 * sampled
+    assert any("not shown: too few rays" in note for note in result.notes)
+
 
 # -------------------------------------------------------------- against the diffraction MTF
 

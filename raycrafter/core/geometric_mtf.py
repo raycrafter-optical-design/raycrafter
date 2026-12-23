@@ -52,15 +52,15 @@ MARGIN = 1.2
 
 def frequencies(waves: list[PupilWave], cutoff: float, count: int) -> np.ndarray:
     """``count`` frequencies (cycles/mm) from 0 to the diffraction ``cutoff``, or less where the
-    spot is large: to where the geometric MTF has faded for good (see ``FADED``), but no
-    further than the rays sample (``sampled_frequency``)."""
+    spot is large: to where the geometric MTF has faded for good (see ``FADED``). Where the
+    rays cannot sample it that far (``sampled_frequency``), the curves stop short (NaN) and the
+    frequencies still go a fifth past where they stop, so that the plot shows they do."""
     radius_mm = spot_rms_radius_mm(waves)
-    sampled = min(sampled_frequency(wave, axis) for wave in waves for axis in (0, 1))
-    reach = min(cutoff, sampled, SEARCH_RMS_RADII / radius_mm if radius_mm > 0.0 else np.inf)
+    reach = min(cutoff, SEARCH_RMS_RADII / radius_mm if radius_mm > 0.0 else np.inf)
     if not np.isfinite(reach):
         return np.linspace(0.0, cutoff, count)
     trial = np.linspace(0.0, reach, count)
-    seen = np.fmax(transfer(waves, trial, 0), transfer(waves, trial, 1)) > FADED
+    seen = np.fmax(transfer(waves, trial, 0), transfer(waves, trial, 1)) > FADED  # NaN: not
     last = trial[np.flatnonzero(seen)[-1]]
     shortest = SHORTEST_RMS_RADII / radius_mm if radius_mm > 0.0 else reach
     return np.linspace(0.0, min(reach, max(MARGIN * last, shortest)), count)
@@ -81,11 +81,11 @@ def transfer(waves: list[PupilWave], frequency: np.ndarray, axis: int) -> np.nda
     positions = np.concatenate([wave.image_mm[:, axis] for wave in waves])
     positions = positions - np.mean(positions)  # only for the rounding: the modulus is the same
     weights = _weights(waves)
-    modulation = np.array(
-        [abs(np.sum(weights * np.exp(-2j * np.pi * f * positions))) for f in frequency]
-    )
     sampled = min(sampled_frequency(wave, axis) for wave in waves)
-    modulation[frequency > sampled] = np.nan
+    modulation = np.full(len(frequency), np.nan)
+    for index, f in enumerate(frequency):
+        if f <= sampled:
+            modulation[index] = abs(np.sum(weights * np.exp(-2j * np.pi * f * positions)))
     return modulation
 
 

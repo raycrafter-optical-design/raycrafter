@@ -43,7 +43,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.core.stop import filled_stop
-from raycrafter.core.strehl_bound import bound_text
+from raycrafter.core.strehl_bound import bound_text, is_known
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.core.wavefront_results import PsfResult
 
@@ -868,7 +868,7 @@ def psf_text(result: PsfResult) -> str:
     """The PSF's numbers in a line, e.g. "Strehl 0.912   RMS wavefront 0.048 waves"; with no
     PSF, why not, and the Strehl ratio's bound if there is one."""
     if result.unavailable_reason:
-        if np.isfinite(result.strehl_bound):
+        if is_known(result.strehl_bound):
             return (
                 f"{result.unavailable_reason}. Strehl "
                 f"{strehl_text(result.strehl, result.strehl_bound)}   RMS wavefront "
