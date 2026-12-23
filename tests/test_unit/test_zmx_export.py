@@ -12,6 +12,7 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
 from raycrafter.core.fields import pivoted
+from raycrafter.core.materials import AIR, WATER
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -275,17 +276,56 @@ def test_a_source_plane_on_an_aperture_in_front_of_the_lens_gets_the_stop(tmp_pa
     read_back_model.load_zmx(str(path))
     read_back = read_back_model.state
 
-    def image_height_mm(state) -> float:
-        optic = build_optic(state)
-        launched, unaimable = launch_fields_reporting(
-            state, [state.selected_field], optic, np.zeros(1), np.zeros(1)
-        )
-        assert not unaimable
-        return float(trace_rays(optic, join_rays(launched)).y[0])
-
     lens_z = read_back.first_lens_z()
     assert lens_z - read_back.source_z == pytest.approx(10.0)
-    assert image_height_mm(read_back) == pytest.approx(image_height_mm(model.state), abs=1e-6)
+    assert chief_ray_image_height_mm(read_back) == pytest.approx(
+        chief_ray_image_height_mm(model.state), abs=1e-6
+    )
+
+
+def chief_ray_image_height_mm(state) -> float:
+    """Where the selected field's chief ray meets the image (y, mm), as the bench traces it."""
+    optic = build_optic(state)
+    launched, unaimable = launch_fields_reporting(
+        state, [state.selected_field], optic, np.zeros(1), np.zeros(1)
+    )
+    assert not unaimable
+    return float(trace_rays(optic, join_rays(launched)).y[0])
+
+
+@pytest.mark.parametrize("medium", [AIR, WATER])
+def test_a_source_plane_behind_an_aperture_gets_the_stop_behind_it(medium, tmp_path):
+    """#553: the stop stayed on the lens, 5 mm behind the source plane, so the file's beams
+    pivoted there: a 5 degree beam imaged 0.0037 mm off in air, 0.233 mm with water between the
+    aperture and the source plane."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=5.0, wavelength_nm=550.0
+    )
+    model.add_aperture(diameter_mm=8.0)
+    model.add_lens("AC254-100-A")
+    model.set_gap_medium(0, medium)
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    model.state.source_z = model.state.elements[0].z + 5.0  # 5 mm behind the aperture
+    assert source_plane_stop_gap_mm(model.state) == pytest.approx(-5.0)
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+
+    blocks = surface_blocks(model.state, tmp_path)
+    assert "STOP" in blocks[2]  # behind the aperture, surface 1
+    assert values(blocks[1], "DISZ") == ["5.0"] and float(values(blocks[2], "DISZ")[0]) == 5.0
+    read_back_model = OpticalModel()
+    read_back_model.load_zmx(str(path))
+    bench_mm = chief_ray_image_height_mm(model.state)
+    assert chief_ray_image_height_mm(read_back_model.state) == pytest.approx(bench_mm, abs=1e-6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    optic.trace_generic(0.0, 1.0, 0.0, 0.0, 0.55)
+    # Water is written as a model glass from its n_d and V_d, which Optiland's index at 550 nm
+    # follows to about 1e-5: 7e-5 mm at the image, as with the source plane on the aperture.
+    tolerance_mm = 1e-6 if medium == AIR else 2e-4
+    assert float(np.asarray(optic.surfaces.y)[-1][0]) == pytest.approx(bench_mm, abs=tolerance_mm)
 
 
 def test_a_catalogue_line_already_written_is_replaced():
