@@ -168,7 +168,7 @@ def test_search_lists_lenses_before_mirrors_of_the_same_focal_length():
 def test_a_placed_part_is_the_mirror_tool_s_mirror_with_the_part_tag(part_number):
     entry = mirrors.find_mirror(part_number)
     model = OpticalModel(empty=True)
-    placed = model.make_catalogue_part(part_number, 12.0)
+    (placed,), _no_assembly = model.make_catalogue_part(part_number, 12.0)
     by_hand = model.make_mirror(
         12.0,
         radius_mm=entry.on_axis.radius_mm,

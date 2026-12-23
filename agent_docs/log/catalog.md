@@ -169,3 +169,13 @@ them is in the new data). Mirrors with a hole through the middle left out: all 1
 part's shape cannot be edited, as an OAP's.
 W: Rob's choices (261222); the approach of #481 (entries beside the lenses, placed as a tagged `PlacedMirror`), so
 that the lens path knows nothing of mirrors.
+
+### 261223 A collimating asphere comes with its laser diode's window, as a locked assembly (#144)
+D: the 345 Thorlabs and Edmund parts whose file holds a diode window (a thin flat plate at
+either end) are placed as the lens and a window element at the file's spacing, locked as an
+assembly named after the part; the ZMX import rebuilds that assembly. The window is uncoated, in
+the file's glass, never narrower than the lens. Replacing a lens with one gives the lens alone.
+W: Rob (261223). The lenses are corrected for the window (68117 at NA 0.58: 0.12 um RMS with
+it, 2.6 um without; Airy 0.68 um), so dropping it would misrepresent them; fused into the lens it
+was not the part one buys, and exported and imported as two unknown lenses. Rejected: dropping
+the window; keeping it fused with a note.

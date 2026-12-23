@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -17,7 +17,7 @@ figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_c
 their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
 the sections, not matched to a round lens on import, ZMX and project round trips, a replacement
 keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
-wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test_part_metadata`
+wavefront behind its paraboloid) `test_lens_support` `test_diode_windows` (#144: which parts, the locked assembly, the lens for scripts and replacement, traced as the whole file, edited window, ZMX round trip) `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
 best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
@@ -84,6 +84,18 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
   it cannot hold is a reason, not a crash. A model glass in the lens is held by its numbers
   (`c.prescription.model_glasses_in_zmx_text`, #144); one that is no glass is a reason.
+- `c.diode_windows` (#144, Rob 261223): a collimating asphere's vendor file (Thorlabs, Edmund; 345 parts:
+  A, C, N, 354xxx, Edmund moulded and 681xx) holds the laser diode's window (thin flat plate,
+  <= `MAX_WINDOW_THICKNESS_MM`, BK7/N-BK7/K3/ZnSe, in air at either end), for which the lens is
+  corrected (without it a fast one is ~4x Airy). `diode_window(entry)` -> `DiodeWindow` (lens
+  surfaces, `WindowSpec` uncoated, gap, side). `placement.make_catalogue_elements` places lens +
+  window (a `c.windows` window, never narrower than the lens) as an asm named after the part;
+  `placement.make_lens` is the lens alone (replacement, previews). OM `add_lens`/`insert_lens`
+  (-> `placement.place_run`) and `make_catalogue_part` (-> elements, asm name; the drawer's ghost)
+  place both; MCP `add_lens`/`insert_lens` give the lens's index. ZMX import: `match_catalogue`
+  compares the lens alone, `join_imported_windows` makes the plate beside it the window, and
+  `zmx_import` the asm. `windows.check_spec` also allows a diode window's glass (`WINDOW_GLASSES`: BK7, K3, ZnSe). A symmetric lens (N414) may be matched unturned: its window is looked for on both sides. A vendor's own file whose apertures differ from the catalogue's (63 parts, e.g. 354340) is still not matched (`_same_apertures`).
+  Not "Other" (a design's cover glass is its own). Old projects keep their saved surfaces.
 - `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
   the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:

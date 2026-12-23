@@ -322,6 +322,9 @@ class SurfaceGrouping:
         The obscurations and spiders on a lens's outer face, a paraxial lens or a curved mirror
         (#396), each with the side of the surface its obstruction stands on (-1 in front, +1
         behind): ``zmx_import`` makes them obstructions at the surface's vertex.
+    diode_window_pairs : list of tuple
+        Each catalogue lens and its laser diode's window (front one, back one, part number;
+        ``diode_windows.join_imported_windows``, #144): ``zmx_import`` makes each an assembly.
     """
 
     lenses: list[PlacedLens] = field(default_factory=list)
@@ -333,6 +336,7 @@ class SurfaceGrouping:
     curved_mirror_surface_numbers: list[int] = field(default_factory=list)
     unsized_mirrors: list[tuple[PlacedMirror, int, int, float | None]] = field(default_factory=list)
     face_obscurations: list[tuple[AirAperture, int]] = field(default_factory=list)
+    diode_window_pairs: list[tuple[PlacedLens, PlacedLens, str]] = field(default_factory=list)
     image_z: float = 0.0
 
     def first_element(self) -> tuple[float, int] | None:

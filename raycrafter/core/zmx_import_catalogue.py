@@ -23,6 +23,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from raycrafter.core import diode_windows
 from raycrafter.core.glass_catalogues import (
     DEFAULT_CATALOGUES,
     find_glass,
@@ -206,6 +207,14 @@ def match_catalogue(
         if rectangle_mm is None and any(aperture > widest_mm for aperture in known_apertures):
             continue  # no surface of the entry is this wide: not worth parsing it
         catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
+        diode_window = diode_windows.split_diode_window(catalogue_surfaces)
+        if (
+            diode_window is not None
+            and entry.vendor in diode_windows.WINDOW_VENDORS
+            and not entry.rectangle_mm
+        ):
+            # The lens alone: its window is a plate of its own (``diode_windows``, #144).
+            catalogue_surfaces = diode_window.lens_surfaces
         for flipped in (False, True):
             oriented = flipped_prescription(catalogue_surfaces) if flipped else catalogue_surfaces
             if _same_prescription(oriented, surfaces) and (
@@ -316,11 +325,14 @@ _R_SQUARED_PATTERN = re.compile(r"^\s*PARM\s+1\s+(\S+)", re.MULTILINE)
 def _catalogue_curvature_key(zmx_text: str) -> tuple[float, ...]:
     """The curvature key of a catalogue ZMX text, from its CURV lines (cached per text).
 
-    A flat even asphere with an r^2 term is read as the parabola of curvature 2 a_1
+    The object and image surfaces are left out. A flat even asphere with an r^2 term is read as
+    the parabola of curvature 2 a_1
     (``prescription.flat_base_as_parabola``), as the bench reads it.
     """
     curvatures = []
-    for block in re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[1:]:
+    # From the first surface after the object to the last before the image: those two are no
+    # lens's (68117's file has a curved image surface).
+    for block in re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[2:-1]:
         found = _CURV_PATTERN.search(block)
         curvature = float(found.group(1)) if found else 0.0
         r_squared = _R_SQUARED_PATTERN.search(block)

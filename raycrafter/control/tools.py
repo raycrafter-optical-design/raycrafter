@@ -572,11 +572,13 @@ class DesignTools(
         (``set_fields_fill_stop`` turns that off). An immersion objective (``get_lens`` gives
         its ``immersion``) brings no medium: fill the gap on its front with it, the source gap
         (``set_source_medium``) if it faces the source, the gap after it (``set_gap_medium``)
-        if turned round; ``get_summary`` warns until then.
+        if turned round; ``get_summary`` warns until then. A collimating asphere whose design
+        includes a laser diode's window comes with that window, locked to it as an assembly
+        named after the part; ``new_element_index`` is the lens's.
         """
         entry = self._catalog_entry(part_number, vendor)
-        self.model.add_lens(entry.part_number, entry.vendor)
-        return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
+        new_lens = self.model.add_lens(entry.part_number, entry.vendor)
+        return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
     def insert_lens(self, part_number: str, front_z_mm: float, vendor: str | None = None) -> dict:
         """Place a catalogue lens with its front vertex as near ``front_z_mm`` as fits.
@@ -587,8 +589,13 @@ class DesignTools(
         front, as for ``add_lens``; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
-        new_lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
-        return self._place(new_lens, front_z_mm, f"{part_number} does not fit anywhere")
+        try:
+            new_lens = self.model.insert_lens(entry.part_number, front_z_mm, entry.vendor)
+        except ValueError as error:
+            if "no room" in str(error):
+                raise ValueError(f"{part_number} does not fit anywhere on the bench") from error
+            raise
+        return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
     def add_paraxial_lens(
         self,
@@ -914,6 +921,10 @@ class DesignTools(
         (refused while the gap to the image plane is locked)."""
         new_element_index = self.model.append_element(new_element)
         return {**self.get_design(), "new_element_index": new_element_index}
+
+    def _index_of(self, element: AnyElement) -> int:
+        """Where an element on the bench is in its list."""
+        return next(i for i, each in enumerate(self.model.state.elements) if each is element)
 
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
         """Put an element not yet on the bench into the free position nearest ``front_z_mm``."""

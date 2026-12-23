@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from raycrafter.core import diode_windows
 from raycrafter.core.materials import AIR
 from raycrafter.core.prescription import (
     LensSurface,
@@ -303,6 +304,12 @@ def lenses_from_surfaces(
             f"Surface {file_numbers[not_in_a_lens[0]]} is toroidal but no face of a lens; "
             "RayCrafter reads a toroidal surface only as a face of a cylindrical lens."
         )
+    # A catalogue collimating asphere's diode window, read as a plate, is made that window
+    # (#144); ``zmx_import`` makes each pair an assembly named after the part.
+    imported = [lens for lens in grouping.lenses if lens.part_number.startswith("Imported lens")]
+    grouping.diode_window_pairs = diode_windows.join_imported_windows(grouping.lenses, catalog)
+    joined = [element for pair in grouping.diode_window_pairs for element in pair[:2]]
+    unmatched_count -= sum(1 for lens in imported if any(lens is each for each in joined))
     if unmatched_count:
         notes.append(
             f'{unmatched_count} lens(es) are not in the catalogue and were named "Imported lens N".'
