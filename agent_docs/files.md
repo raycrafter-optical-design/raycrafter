@@ -111,7 +111,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   own axes; notes on faces with another rectangle, a round aperture or none, and on OBDC; no
   catalogue or window match, `has_rectangle`). A paraxial lens: the circle inside it.
 - `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
-  (`object_medium`, then `source_medium_kept`) and a gap's (`medium_if_one`); `curved_front_thickness_mm` (below, #200).
+  (`object_medium`, then `source_medium_kept`) and a gap's (`medium_if_one`);
+  `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
   `uses_named_medium` / `has_coated_window` / `has_coated_lens` (for `left_out_of_zmx`); reading: `medium_for_glass`,
