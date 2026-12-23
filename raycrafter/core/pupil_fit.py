@@ -68,6 +68,7 @@ class FittedTrace:
     pupil_x: np.ndarray  # where in the pupil each ray was launched
     pupil_y: np.ndarray
     light_share: float  # of the light launched, that which gets through (about)
+    box: LightBox  # the pattern was squeezed into (the light's extent: ``spots``' NA, #546)
 
 
 @dataclass
@@ -221,7 +222,7 @@ def trace_fitted(
     pupil_x = box.centre[0] + box.half_width[0] * pattern_x
     pupil_y = box.centre[1] + box.half_width[1] * pattern_y
     rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y, chiefs)
-    return FittedTrace(rays, pupil_x, pupil_y, box.light_share)
+    return FittedTrace(rays, pupil_x, pupil_y, box.light_share, box)
 
 
 def get_through(

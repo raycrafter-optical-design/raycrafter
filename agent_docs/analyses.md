@@ -13,7 +13,7 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_scan_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
@@ -477,6 +477,16 @@ choose, as Zemax's plot, else -1 to 1) and
 - Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
   from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
   NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
+- NA of a spot and of a wave, one rule (#546): per section n' x half the spread (ptp) of the
+  direction cosines across x (y) of the light through, the larger being the NA
+  (`spot_from_rays`, `PupilWave.numerical_aperture`); not the largest angle to the mean
+  direction (larger for lopsided light: a polygonal scanner face, an opening crossed off-centre;
+  the spots' Airy radius was up to 7 % off the PSF's). Rays short of the light's edge are scaled
+  out to it by pupil width (`spots._apertures_out_to`): a face-only cut to the face's rim
+  (`_with_face_apertures`), a rim cut to the light box (`FittedTrace.box`; `_fitted_spot`, also
+  when the fit is not kept), a wave on a box grid to `light_box` (undoing `FIT_MARGIN`). Spot and
+  PSF agree to 0.1 %; both within the box's placing of a hand-worked edge (0.25 % on a round
+  opening's widest point; `test_scan_airy_radius`).
 - Airy ring (#477): `airy_ring(state, spot)` -> `AiryRing` (half widths x, y): a circle of
   `airy_radius`, or with a cylinder an ellipse of 0.61 lambda / NA per section
   (`SpotResult.numerical_aperture_x/_y`); None if a section is parallel. Spot plots draw it;

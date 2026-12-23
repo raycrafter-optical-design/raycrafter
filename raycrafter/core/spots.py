@@ -83,8 +83,9 @@ class SpotResult:
     drawn ones: their absolute transverse positions and slopes (dx/dz, dy/dz) at the image
     plane. With them the rays can be propagated to other planes, which is how
     autofocus and the through-focus plot work without re-tracing. ``numerical_aperture`` is
-    n' sin(theta'): the index of the medium the image is in (``image_index``) times the sine
-    of the half-angle of the converging cone (0 for a parallel beam). ``wavelength_um`` is
+    n' sin(theta'), the index of the medium the image is in (``image_index``) times the sine
+    of the half-angle of the converging cone: the larger of its two sections' (0 for a parallel
+    beam), as for a wavefront (``PupilWave.numerical_aperture``). ``wavelength_um`` is
     the wavelength the rays were traced at, in vacuum (as everywhere in RayCrafter).
 
     Each ray counts by the light it stands for (``weight``, see ``SpotPupil.weights``) in the
@@ -125,8 +126,8 @@ class SpotResult:
     # for ``trace_fast``'s spots, None for others (#360).
     drawn_pupil_radius: np.ndarray | None = None
     measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID or FITTED_PATTERN (see above)
-    # The NA of each section: n' times the largest sine across x (y) from the beam's mean
-    # direction. A cylinder's two sections differ (``airy_ring``, #477).
+    # The NA of each section: n' times half the spread of the direction cosines across x (y)
+    # of the light that gets through (#546). A cylinder's two sections differ (``airy_ring``, #477).
     numerical_aperture_x: float = 0.0
     numerical_aperture_y: float = 0.0
     # Of Gaussian light: the beam's 1/e^2 radius over the radius of the light that gets through
@@ -224,9 +225,13 @@ def spot_from_rays(
     squared = (x - centroid_x) ** 2 + (y - centroid_y) ** 2
     rms_radius = float(root_of_mean_square(weighted_mean(squared, weight)))
 
-    # Numerical aperture: the largest angle of any ray from the mean direction of the beam
-    # (using the mean direction handles tilted beams). A parallel beam gives zero.
-    cone_sine = np.hypot(direction_x - direction_x.mean(), direction_y - direction_y.mean())
+    # Numerical aperture of each section: half the spread of the direction cosines across x (y),
+    # as for a wavefront (``PupilWave.numerical_aperture``), which handles tilted beams. Half the
+    # spread, not the largest angle from the mean direction: that is larger where the light is
+    # lopsided (a scanner's face, a beam cut off-centre), which spot and PSF then disagreed on
+    # (#546). A parallel beam gives zero.
+    aperture_x = image_index * 0.5 * float(np.ptp(direction_x))
+    aperture_y = image_index * 0.5 * float(np.ptp(direction_y))
 
     fill_factor = None
     if gaussian_radii is not None:  # the light's radius, measured as the NA is
@@ -243,9 +248,9 @@ def spot_from_rays(
         position_y=y,
         slope_x=direction_x / direction_z,
         slope_y=direction_y / direction_z,
-        numerical_aperture=image_index * float(cone_sine.max()),
-        numerical_aperture_x=image_index * float(np.abs(direction_x - direction_x.mean()).max()),
-        numerical_aperture_y=image_index * float(np.abs(direction_y - direction_y.mean()).max()),
+        numerical_aperture=max(aperture_x, aperture_y),
+        numerical_aperture_x=aperture_x,
+        numerical_aperture_y=aperture_y,
         light_fill_factor=fill_factor,
         wavelength_um=wavelength_um,
         weight=weight,
@@ -304,30 +309,56 @@ def _with_face_apertures(
     state: OpticalState, light: AnyField, spot: SpotResult, rings: int
 ) -> SpotResult:
     """A spot that is ``cut_only_by_first_face`` with the numerical apertures of the whole
-    face: its outermost rays are up to a ring short of the face's edge, so what they give is scaled by
-    how far the edge is from them. The larger of the two sections is the spot's, as for a
-    wavefront (``PupilWave.numerical_aperture``), not the distance to a corner."""
+    face (``_apertures_out_to`` its edge), and the light fill factor of a Gaussian beam's
+    there."""
     pattern = spot_pupil(rings)
     on_face = scanners.on_first_face(state, light, pattern.x, pattern.y)
     angle = np.linspace(0.0, 2.0 * np.pi, FACE_RIM_POINTS, endpoint=False)
     edge = scanners.pupil_drawn_in_to_face(state, light, np.cos(angle), np.sin(angle))
-    along_x, along_y = (
-        float(np.ptp(rim) / np.ptp(points[on_face]))
-        for rim, points in zip(edge, (pattern.x, pattern.y), strict=True)
+    spot = _apertures_out_to(
+        spot, pattern.x[on_face], pattern.y[on_face], float(np.ptp(edge[0])), float(np.ptp(edge[1]))
     )
-    aperture_x = along_x * spot.numerical_aperture_x
-    aperture_y = along_y * spot.numerical_aperture_y
     edge_radii = pattern.gaussian_radii(state, light, *edge)
     return replace(
         spot,
-        numerical_aperture=max(aperture_x, aperture_y),
-        numerical_aperture_x=aperture_x,
-        numerical_aperture_y=aperture_y,
         light_fill_factor=(
             None
             if edge_radii is None
             else light_fill_factor(0.5 * float(np.ptp(edge_radii, axis=1).max()))
         ),
+    )
+
+
+def _apertures_out_to(
+    spot: SpotResult,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    light_width_x: float,
+    light_width_y: float,
+) -> SpotResult:
+    """``spot`` with the NA of each section scaled out to the edge of the light (#546).
+
+    The spot's rays got through at pupil points ``pupil_x``, ``pupil_y``, whose spread is
+    up to a ring of the pattern short of the light's width across the pupil (``light_width_x``,
+    ``light_width_y``): a face's polygon or an opening's corners lie between the rings, or
+    beyond the ellipse a pattern is fitted into. The spread of their direction cosines is scaled
+    by the light's width over theirs, as the cosines change nearly in proportion across so
+    small a step. A section with no spread of pupil points is left as it is. The larger section
+    is the spot's NA, as for a wavefront (``PupilWave.numerical_aperture``): not the
+    distance to a corner."""
+    apertures = []
+    for aperture, points, light_width in (
+        (spot.numerical_aperture_x, pupil_x, light_width_x),
+        (spot.numerical_aperture_y, pupil_y, light_width_y),
+    ):
+        spread = float(np.ptp(points)) if np.size(points) else 0.0
+        apertures.append(aperture * light_width / spread if spread > 0.0 else aperture)
+    aperture_x, aperture_y = apertures
+    return replace(
+        spot,
+        numerical_aperture=max(aperture_x, aperture_y),
+        numerical_aperture_x=aperture_x,
+        numerical_aperture_y=aperture_y,
     )
 
 
@@ -561,7 +592,8 @@ def _fitted_spot(
     found: pupil_fit.FoundLight | None = None,
 ) -> SpotResult:
     """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
-    is better (``fit_is_better``); else the spot as it is. ``memory``: a start for aiming
+    is better (``fit_is_better``); else the spot as it is, but for its NA, which is the fitted
+    rays' either way (``_apertures_out_to`` the light's box). ``memory``: a start for aiming
     the field, and ``effort`` how hard to try for rays that will not aim, or ``found`` its
     light box already searched for (``pupil_fit.trace_fitted``)."""
     pattern = spot_pupil(rings)
@@ -578,8 +610,23 @@ def _fitted_spot(
         image_shape=spot.image_shape,
         pupil_radius=None if spot.drawn_pupil_radius is None else np.hypot(pattern.x, pattern.y),
     )
+    # The fitted rays span the light better than the pattern over the whole beam, kept or not:
+    # its NA is theirs, out to the light's box (#546).
+    through = transmitted(fit.rays)
+    light_width_x, light_width_y = fit.box.high - fit.box.low
+    reaching = _apertures_out_to(
+        new, fit.pupil_x[through], fit.pupil_y[through], light_width_x, light_width_y
+    )
     if not fit_is_better(spot.pattern_rays_through, new.x.size, rings):
-        return spot
+        if not new.has_light:
+            return spot
+        return replace(
+            spot,
+            numerical_aperture=reaching.numerical_aperture,
+            numerical_aperture_x=reaching.numerical_aperture_x,
+            numerical_aperture_y=reaching.numerical_aperture_y,
+        )
+    new = reaching
     whole = pattern.weights(state, light).sum()
     new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
     new.pattern_rays_through = spot.pattern_rays_through
