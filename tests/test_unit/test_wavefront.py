@@ -8,7 +8,7 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
-from raycrafter.core.overlays import exit_pupil_distance_mm
+from raycrafter.core.overlays import compute_annotations, exit_pupil_distance_mm
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
@@ -568,3 +568,40 @@ def test_a_psf_on_a_grid_reads_its_strehl_ratio_from_the_pixels_as_zemaxs_huygen
     assert coarse.intensity[64, 64] == pytest.approx(0.1334, abs=0.002)  # at the chief ray
     assert coarse.intensity[65, 64] == pytest.approx(0.114, abs=0.003)  # 2 um further along y
     assert fine.strehl_on_grid == pytest.approx(coarse.strehl, abs=0.002)
+
+
+def _scanned_beam_expander(source_to_scanner_mm: float) -> Bench:
+    """A scanner, then two lenses that send the beam on nearly collimated, aberrated."""
+    bench = Bench(empty=True)
+    bench.add_scanner("GVS001", z_mm=800.0)
+    bench.add_lens("AC254-100-A", front_z_mm=896.0)
+    bench.add_lens("AC254-100-A", front_z_mm=1096.0)
+    bench.set_source_z(800.0 - source_to_scanner_mm)
+    bench.set_image_z(1300.0)
+    for index in range(len(bench.fields)):
+        bench.set_field(index, diameter_mm=5.0)
+    return bench
+
+
+def test_a_scanned_beams_wavefront_does_not_depend_on_the_source_or_the_selected_field():
+    """Its exit pupil is the image of the scanner. For the scanner at rest it was that of the source
+    plane, so moving a collimated source changed the wavefront (review of 0.1.6)."""
+    distances, rms = [], []
+    for source_to_scanner_mm in (10.0, 700.0):
+        bench = _scanned_beam_expander(source_to_scanner_mm)
+        rest = next(n for n, each in enumerate(bench.fields) if not any(each.scan_angles_deg))
+        for selected in range(len(bench.fields)):
+            bench.select_field(selected)
+            state = bench.state()
+            distances.append(exit_pupil_distance_mm(state))
+            wave = trace_wavefronts(state, [state.fields[rest]], 65)[0]
+            if wave.is_collimated:
+                wave = wave.against_plane_wave()
+            rms.append(wave.rms_waves)
+    assert len(distances) >= 6
+    assert distances == pytest.approx([distances[0]] * len(distances), rel=1e-5)
+    assert rms == pytest.approx([rms[0]] * len(rms), rel=1e-5)
+
+    overlays = compute_annotations(state)
+    (pupil,) = (plane for plane in overlays.planes if plane.kind == "exit_pupil")
+    assert distances[0] == pytest.approx(state.image_z - pupil.z_mm, rel=1e-3)

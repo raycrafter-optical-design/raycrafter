@@ -203,18 +203,22 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     The chief ray of the selected field put just off the axis, as the field launches it (so
     through the middle of its beam, or of the stop where the rays are aimed at it), crosses
     the axis there: it is the pupil of the light as it is traced (Zemax's pupil, for a beam
-    that pivots in front of the first lens). The ray is followed from where it meets the image
-    plane, so nothing depends on how the rays are drawn in front of it
-    (``compute_annotations`` reads two points of the drawn path, and aims at the first lens
-    where no stop is chosen).
+    that pivots in front of the first lens). A scanned beam is put off the axis by the fast
+    scanner, whatever its scan position, so the pupil is the scanner's image and does not depend on
+    where a collimated source stands. The ray is followed from where it meets the image plane, so
+    nothing depends on how the rays are drawn in front of it (``compute_annotations`` reads two
+    points of the drawn path, and aims at the first lens where no stop is chosen).
     """
     if not state.focusing_elements:
         return None
     optic = build_optic(state)
-    on_axis = _on_axis(state.selected_field)
+    on_axis = _on_axis(_at_rest(state.selected_field))
     if isinstance(on_axis, BeamField):  # an offset beam does not cross the axis at the pupil
         on_axis = replace(on_axis, offset_mm=0.0, offset_x_mm=0.0)
-    light = _slightly_off_axis(on_axis, state)
+    if scanners.is_scanned(state, on_axis):
+        light = scanners.with_swept_angle(state, on_axis, PARAXIAL_ANGLE_DEG)
+    else:
+        light = _slightly_off_axis(on_axis, state)
     # In a build with a lens decentred or tilted (``perturbation``, tolerancing) the ray on the
     # axis is bent too, so the pupil is found from where the two rays separate; a centred
     # design keeps its axis ray on the axis and is traced with the one ray, as it always was.

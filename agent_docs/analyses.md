@@ -751,6 +751,9 @@ add `airy_radius_name`.
   use `compute_annotations`' exit pupil for it: where no stop is chosen that aims the chief ray
   at the first lens's centre, not along the beam as launched (fold_SMOD45: 0.16 mm against Zemax's
   76.35, which is the beam's own chief ray; the exported ZMX has its stop at the beam's pivot).
+  A scanned field's pupil is the image of the fast scanner at every scan position, as in the overlays and the
+  Seidel sums, wherever the source stands (0.1.6 review; before, a field at rest had the source plane's image).
+  With the scanners stopped it is the source plane's again, as in the exported file's Zemax run.
   The direction cosines stay the rays' own: pairing the sphere phase with the cosines of where each
   ray meets the sphere made the MTF worse (0.095 against 0.012 at 2 deg, fold_one_up).
 - A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay
