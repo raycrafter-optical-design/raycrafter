@@ -101,6 +101,7 @@ from raycrafter.core.zmx_off_axis_mirror import (
 DIRECTIONS_DEG = (0.0, 90.0, 180.0, 270.0)  # the turns that can be written
 ANGLE_TOLERANCE_DEG = 1e-9
 Z_TOLERANCE_MM = 1e-9
+MIN_SOURCE_GAP_MM = 1e-6  # a source plane nearer to the first surface than this is on it
 MIRROR_GLASS_LINE = "  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0"  # as Zemax writes it
 BREAK_COMMENT_LINES = ["  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0", "  MIRR 2 0"]
 SIGN_FLIPPED_TYPES = ("STANDARD", "EVENASPH", "PARAXIAL", "TOROIDAL")
@@ -348,9 +349,11 @@ def _thickness_of(block: list[str]) -> float:
 def _place_surfaces(blocks: list[list[str]], state: OpticalState) -> list[_Surface]:
     """The file's surfaces with their z along the path and the element each belongs to.
 
-    The object comes first and the image last. In between, an optional surface in front of
-    the first element (the stop at the source plane, or the one Optiland adds for a bench with
-    no surfaces), then each element's surfaces.
+    The object comes first and the image last. In between, each element's surfaces and an
+    optional extra one: the stop or the marked surface at the source plane, in front of the
+    first element or behind the surfaces in front of the source plane
+    (``surfaces_before_source_plane``, #553), or the one Optiland adds for a bench with no
+    surfaces.
     """
     plain = without_fold_mirrors(state)
     owners: list[float] = []
@@ -361,10 +364,13 @@ def _place_surfaces(blocks: list[list[str]], state: OpticalState) -> list[_Surfa
     leading = middle - len(owners)
     if leading not in (0, 1):
         raise ValueError("The file's surfaces do not match the bench's; no fold was written.")
-    first_z_mm = state.source_z if leading and owners else plain.first_surface_z()
+    before = surfaces_before_source_plane(state) if leading and owners else 0
+    first_z_mm = state.source_z if leading and owners and not before else plain.first_surface_z()
     if leading and not owners:
         first_z_mm = AXIS_START_Z
-    orders = [-2.0, *([-1.0] * leading), *owners, math.inf]
+    # The extra surface sorts after the element in front of it, before the next one.
+    extra = [owners[before - 1] + 0.5 if before else -1.0] * leading
+    orders = [-2.0, *owners[:before], *extra, *owners[before:], math.inf]
     thicknesses = [_thickness_of(block) for block in blocks]
     z_values = [first_z_mm - thicknesses[0]]  # -inf for an object at infinity
     z_values.append(first_z_mm)
@@ -374,6 +380,20 @@ def _place_surfaces(blocks: list[list[str]], state: OpticalState) -> list[_Surfa
         _Surface(block, z_mm, thickness_mm, order)
         for block, z_mm, thickness_mm, order in zip(blocks, z_values, thicknesses, orders)
     ]
+
+
+def surfaces_before_source_plane(state: OpticalState) -> int:
+    """How many of the written surfaces come before the extra surface at the source plane
+    (``zmx_export.put_stop_at_source_plane``): none where the source plane is at or in front of
+    the first surface; else those of the apertures and obstructions in front of it, which the
+    beams start behind (``OpticalState.is_in_front_of_source``, #553). Fold mirrors have none
+    in the system written."""
+    plain = without_fold_mirrors(state)
+    if state.source_z <= plain.first_surface_z() + MIN_SOURCE_GAP_MM:
+        return 0
+    return sum(
+        element.surface_count for element in plain.elements if plain.is_in_front_of_source(element)
+    )
 
 
 def _assign_gaps(surfaces: list[_Surface], mirrors: list[tuple[int, PlacedMirror]]) -> dict:

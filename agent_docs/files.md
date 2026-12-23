@@ -359,7 +359,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   plane in front of the first surface, or on an aperture in front of the lens with OL's stop
   (`c.optic_builder.unfilled_stop_element`; gap 0, e.g. a cube's entry face, #549), or behind
   apertures/obstructions in front of it (negative gap, #553: after their surfaces,
-  `surfaces_in_front_of_source`, `_with_stop_behind`; not with the SP on the front of OL's stop
+  `zmx_fold_export.surfaces_before_source_plane`, which `_place_surfaces` uses too, `_with_stop_behind`; not with the SP on the front of OL's stop
   lens, nor a diverging beam's point source behind surface 1), the file's
   stop is a new surface at the source plane, in its medium (`source_plane_stop_gap_mm`,
   `put_stop_at_source_plane`). The object's medium is the whole bench's `medium_at_source`

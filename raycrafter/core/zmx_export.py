@@ -109,10 +109,12 @@ from raycrafter.core.zmx_export_fields import (
     write_vignetting_factors,
 )
 from raycrafter.core.zmx_fold_export import (
+    MIN_SOURCE_GAP_MM,
     ascii_comment,
     check_foldable,
     insert_folds,
     medium_lines,
+    surfaces_before_source_plane,
     without_fold_mirrors,
 )
 from raycrafter.core.zmx_import_surfaces import (
@@ -139,7 +141,6 @@ from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
 from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
-MIN_SOURCE_GAP_MM = 1e-6  # a source plane nearer to the first surface than this is on it
 SAME_PIVOT_MM = 1e-6  # two pivots (or a pivot and the source plane) this close are one place
 
 
@@ -232,8 +233,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         assert isinstance(beam, BeamField)  # an object point gets no stop there
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         # Behind any surfaces in front of the source plane, where it is behind the first (#553).
-        in_front = surfaces_in_front_of_source(straight) if gap_mm < 0.0 else 0
-        lines = put_stop_at_source_plane(lines, gap_mm, distance_mm, in_front)
+        before = surfaces_before_source_plane(straight)
+        lines = put_stop_at_source_plane(lines, gap_mm, distance_mm, before)
     source_gap_mm = source_plane_surface_gap_mm(straight)
     if source_gap_mm is not None:
         lines = put_source_plane_surface(lines, source_gap_mm)
@@ -410,14 +411,6 @@ def _stop_fits_behind_front_surfaces(state: OpticalState, gap_mm: float) -> bool
     return not 0.0 < object_to_source_mm <= -gap_mm + MIN_SOURCE_GAP_MM
 
 
-def surfaces_in_front_of_source(state: OpticalState) -> int:
-    """How many surfaces the elements in front of the source plane have (apertures and
-    obstructions the beams start behind, ``OpticalState.is_in_front_of_source``)."""
-    return sum(
-        element.surface_count for element in state.elements if state.is_in_front_of_source(element)
-    )
-
-
 def virtual_stop_pivot_z(state: OpticalState, stop_on_mirror: bool = False) -> float | None:
     """Where (bench z, mm) the file gets a virtual stop, as surface 1, or None (#433).
 
@@ -480,7 +473,7 @@ def put_stop_at_source_plane(
     object_to_source_mm : float
         From the object to the new surface; infinite for a collimated beam.
     surfaces_in_front : int
-        How many surfaces stand in front of the source plane (``surfaces_in_front_of_source``,
+        How many surfaces stand in front of the source plane (``surfaces_before_source_plane``,
         where it is behind the first surface, #553): the new surface goes behind them, and the
         object comes nearer to surface 1 by ``-gap_mm``.
     """

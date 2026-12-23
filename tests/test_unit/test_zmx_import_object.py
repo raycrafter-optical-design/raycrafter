@@ -642,6 +642,91 @@ def test_a_diverging_beams_stop_at_its_source_plane_comes_back_filled(
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < tolerance_mm
 
 
+def entrance_pupil_stop_file(tmp_path: Path, aiming: str, stop_lines: str = "") -> str:
+    """An object 100 mm in front of a stop in air, 20 mm in front of an N-BK7 biconvex singlet
+    (R 50 mm, 5 mm thick) imaging it 100 mm behind; the aperture an entrance pupil diameter of
+    5 mm; object heights 0, 3 and 5 mm. ``stop_lines`` are added to the stop's surface."""
+    raim = {"off": "RAIM 0 0 1 1 0 1 0 0 0", "real": "RAIM 0 2 1 1 0 1 0 0 0"}[aiming]
+    text = f"""VERS 260127 957 1055371 01055371
+MODE SEQ
+UNIT MM X W X CM MR CPMM LU
+ENPD 5
+GCAT SCHOTT
+{raim}
+FTYP 1 0 3 1 0 0 0
+XFLN 0 0 0
+YFLN 0 3 5
+WAVM 1 0.55 1
+PWAV 1
+SURF 0
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 100
+SURF 1
+  STOP
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 20
+{stop_lines}SURF 2
+  TYPE STANDARD
+  CURV 0.02
+  DISZ 5
+  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0
+  FLAP 0 20 0
+SURF 3
+  TYPE STANDARD
+  CURV -0.02
+  DISZ 100
+  FLAP 0 20 0
+SURF 4
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 0
+"""
+    path = tmp_path / f"entrance_pupil_{aiming}.zmx"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+@pytest.mark.parametrize("aiming", ["off", "real"])
+def test_a_stop_in_front_sized_by_an_entrance_pupil_diameter_is_filled(tmp_path, aiming):
+    # #554 review: a Zemax file of the kind Save ZMX writes for a diverging beam's stop at its
+    # source plane, with either aiming. The stop, with nothing in front of it, is its own
+    # entrance pupil, 5 mm across: the points' rays fill it, as Optiland's do.
+    path = entrance_pupil_stop_file(tmp_path, aiming)
+
+    state, notes = load_state(path)
+
+    assert state.fields_fill_stop
+    (stop,) = [element for element in state.elements if element.is_stop]
+    assert isinstance(stop, PlacedAperture) and stop.diameter_mm == pytest.approx(5.0)
+    assert not any("chief rays" in note for note in notes)
+    optiland_chief, optiland_marginal = optiland_image_positions(
+        optiland_of(path), [(0.0, 0.0), (0.0, 0.6), (0.0, 1.0)]
+    )
+    chief, marginal = image_positions(state, 3)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-9
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-6
+
+
+def test_a_clear_aperture_narrower_than_the_entrance_pupil_is_the_stop_filled(tmp_path):
+    # A 3 mm clear aperture on the stop, under a 5 mm entrance pupil diameter: Zemax's rays
+    # beyond 1.5 mm are clipped there, so the light is the 3 mm stop filled. RayCrafter's top
+    # marginal ray is Optiland's ray at 0.6 of the file's pupil, the clear aperture's edge.
+    path = entrance_pupil_stop_file(tmp_path, "off", "  CLAP 0 1.5 0\n")
+
+    state, _ = load_state(path)
+
+    assert state.fields_fill_stop
+    (stop,) = [element for element in state.elements if element.is_stop]
+    assert stop.diameter_mm == pytest.approx(3.0)
+    optic = optiland_of(path)
+    _, marginal = image_positions(state, 3)
+    for (_, height_y), relative_height in zip(marginal, (0.0, 0.6, 1.0), strict=True):
+        optic.trace_generic(0.0, relative_height, 0.0, 0.6, 0.55)
+        assert height_y == pytest.approx(float(np.asarray(optic.surfaces.y)[-1][0]), abs=1e-6)
+
+
 def hexapolar_rays(state, light, rings: int = 6):
     """The rays of a field (hexapolar, ``rings`` rings) traced through the bench to the image."""
     optic = build_optic(state)
