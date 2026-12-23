@@ -9,9 +9,10 @@ import numpy as np
 import pytest
 from optiland.fileio import load_zemax_file
 
-from raycrafter.core import OpticalModel, gaps
+from raycrafter.core import OpticalModel, fold_mirrors, gaps, scanners
 from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
 from raycrafter.core.fields import pivoted
+from raycrafter.core.materials import AIR, WATER
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -19,7 +20,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
-from raycrafter.core.state import BeamField, PlacedAperture
+from raycrafter.core.state import BeamField, MirrorScan, PlacedAperture, PlacedMirror
 from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_export import (
     file_pivot_z_mm,
@@ -339,6 +340,42 @@ def test_a_stop_in_a_medium_in_front_of_the_lens_holds_it(tmp_path):
     assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-9)
 
 
+@pytest.mark.parametrize("mirror_behind_lens_mm", [30.0, 3.0])
+def test_a_marked_source_plane_keeps_the_mirrors_behind_the_lens_in_place(
+    mirror_behind_lens_mm, tmp_path
+):
+    """#555 with a fold behind the lens: the marked source-plane surface, never with #553's
+    stop surface in one file, is placed in front of the stop, and the fold where it was."""
+    model = beams_filling_a_stop_in_front("water")
+    lens = model.state.elements[-1]
+    model.insert_element(fold_mirrors.make_mirror(lens.back_z + mirror_behind_lens_mm))
+    model.set_image_z(model.state.elements[-1].z + 65.0)
+    assert source_plane_stop_gap_mm(model.state) is None  # no stop surface of #553
+    path = tmp_path / "folded.zmx"
+    save_zmx(model.state, str(path))
+    blocks = [
+        [line.strip() for line in block.split("\n")[1:]]
+        for block in path.read_text(encoding="ascii").split("\nSURF ")[1:]
+    ]
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    back = loaded.state
+
+    assert SOURCE_PLANE_MARKER in " ".join(values(blocks[1], "COMM"))
+    assert [number for number, block in enumerate(blocks) if "STOP" in block] == [2]
+
+    def layout(state) -> list[tuple[str, float]]:
+        """Each element, and the image, by its distance from the source plane."""
+        placed = [(type(each).__name__, each.z - state.source_z) for each in state.elements]
+        return [*placed, ("image", state.image_z - state.source_z)]
+
+    expected, got = layout(model.state), layout(back)
+    assert [name for name, _ in got] == [name for name, _ in expected]
+    assert [z for _, z in got] == pytest.approx([z for _, z in expected], abs=1e-9)
+    assert back.source_medium == model.state.source_medium and back.elements[0].is_stop
+    assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-9)
+
+
 def test_a_stop_touching_the_lens_behind_the_source_plane_loads_back(tmp_path):
     """#555: the stop against the lens's front, which a file's stop in front may not touch
     (#547), is RayCrafter's own here: it comes back as the stop (it was left out, 6 um off)."""
@@ -406,17 +443,101 @@ def test_a_source_plane_on_an_aperture_in_front_of_the_lens_gets_the_stop(tmp_pa
     read_back_model.load_zmx(str(path))
     read_back = read_back_model.state
 
-    def image_height_mm(state) -> float:
-        optic = build_optic(state)
-        launched, unaimable = launch_fields_reporting(
-            state, [state.selected_field], optic, np.zeros(1), np.zeros(1)
-        )
-        assert not unaimable
-        return float(trace_rays(optic, join_rays(launched)).y[0])
-
     lens_z = read_back.first_lens_z()
     assert lens_z - read_back.source_z == pytest.approx(10.0)
-    assert image_height_mm(read_back) == pytest.approx(image_height_mm(model.state), abs=1e-6)
+    assert chief_ray_image_height_mm(read_back) == pytest.approx(
+        chief_ray_image_height_mm(model.state), abs=1e-6
+    )
+
+
+def chief_ray_image_height_mm(state) -> float:
+    """Where the selected field's chief ray meets the image (y, mm), as the bench traces it."""
+    optic = build_optic(state)
+    launched, unaimable = launch_fields_reporting(
+        state, [state.selected_field], optic, np.zeros(1), np.zeros(1)
+    )
+    assert not unaimable
+    return float(trace_rays(optic, join_rays(launched)).y[0])
+
+
+@pytest.mark.parametrize("medium", [AIR, WATER])
+def test_a_source_plane_behind_an_aperture_gets_the_stop_behind_it(medium, tmp_path):
+    """#553: the stop stayed on the lens, 5 mm behind the source plane, so the file's beams
+    pivoted there: a 5 degree beam imaged 0.0037 mm off in air, 0.233 mm with water between the
+    aperture and the source plane."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=5.0, wavelength_nm=550.0
+    )
+    model.add_aperture(diameter_mm=8.0)
+    model.add_lens("AC254-100-A")
+    model.set_gap_medium(0, medium)
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    model.state.source_z = model.state.elements[0].z + 5.0  # 5 mm behind the aperture
+    assert source_plane_stop_gap_mm(model.state) == pytest.approx(-5.0)
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+
+    blocks = surface_blocks(model.state, tmp_path)
+    assert "STOP" in blocks[2]  # behind the aperture, surface 1
+    assert values(blocks[1], "DISZ") == ["5.0"] and float(values(blocks[2], "DISZ")[0]) == 5.0
+    read_back_model = OpticalModel()
+    read_back_model.load_zmx(str(path))
+    bench_mm = chief_ray_image_height_mm(model.state)
+    assert chief_ray_image_height_mm(read_back_model.state) == pytest.approx(bench_mm, abs=1e-6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    optic.trace_generic(0.0, 1.0, 0.0, 0.0, 0.55)
+    # Water is written as a model glass from its n_d and V_d, which Optiland's index at 550 nm
+    # follows to about 1e-5: 7e-5 mm at the image, as with the source plane on the aperture.
+    tolerance_mm = 1e-6 if medium == AIR else 2e-4
+    assert float(np.asarray(optic.surfaces.y)[-1][0]) == pytest.approx(bench_mm, abs=tolerance_mm)
+
+
+@pytest.mark.parametrize(
+    ("mirror_behind_lens_mm", "scanning"), [(30.0, False), (3.0, False), (30.0, True)]
+)
+def test_a_stop_behind_an_aperture_keeps_the_mirrors_behind_the_lens_in_place(
+    mirror_behind_lens_mm, scanning, tmp_path
+):
+    """#553 review: the folds took the stop behind the aperture for a surface in front of it,
+    so every surface after it was placed 5 mm short: a fold 30 mm behind the lens came back
+    25 mm behind it, and one 3 mm behind it could not be saved ("inside the glass")."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=5.0, wavelength_nm=550.0
+    )
+    model.add_aperture(diameter_mm=8.0)
+    lens = model.add_lens("AC254-100-A")
+    model.insert_element(fold_mirrors.make_mirror(lens.back_z + mirror_behind_lens_mm))
+    model.set_image_z(model.state.elements[-1].z + 65.0)
+    model.state.source_z = model.state.elements[0].z + 5.0  # 5 mm behind the aperture
+    if scanning:
+        scanners.set_scan(model.state, 2, MirrorScan(6.0, 3, 0.0))
+    assert source_plane_stop_gap_mm(model.state) == pytest.approx(-5.0)
+    path = tmp_path / "folded.zmx"
+    save_zmx(model.state, str(path))
+
+    read_back = OpticalModel()
+    read_back.load_zmx(str(path))
+
+    def layout(state) -> list[tuple[str, float]]:
+        """Each lens and mirror, and the image, by its distance from the source plane."""
+        placed = [
+            (type(element).__name__, element.z - state.source_z)
+            for element in state.elements
+            if not isinstance(element, PlacedAperture)
+        ]
+        return [*placed, ("image", state.image_z - state.source_z)]
+
+    expected, got = layout(model.state), layout(read_back.state)
+    assert [name for name, _ in got] == [name for name, _ in expected]
+    assert [z for _, z in got] == pytest.approx([z for _, z in expected], abs=1e-9)
+    (mirror,) = [each for each in read_back.state.elements if isinstance(each, PlacedMirror)]
+    assert (mirror.scan is not None) == scanning
+    bench_mm = chief_ray_image_height_mm(model.state)
+    assert chief_ray_image_height_mm(read_back.state) == pytest.approx(bench_mm, abs=1e-6)
 
 
 def test_a_catalogue_line_already_written_is_replaced():

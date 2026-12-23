@@ -2,7 +2,7 @@
 
 ## Scope
 `c.zmx_insert` `c.optiland_json`
-`c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
+`c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_import_media`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
@@ -74,7 +74,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `read_number`, `read_text`, ...). `project_file` keeps the header, `DESIGN_KEYS`, save/load, the
   design, detector, scanners, stop/lock/assembly checks and the imported source, and
   re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
-- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses.
+- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes): reading the file, then the bench.
+- `c.zmx_import_grouping` (split from `zmx_import`, #555): `lenses_from_surfaces` groups the
+  surfaces into lenses (catalogue, window, imported, paraxial), curved mirrors, `MediumFace`s and air apertures.
   OL reads the UNFOLDED text (`_read_optic`, a temporary UTF-16 file, the text as
   `c.zmx_optiland_text.for_optiland` makes it; then each surface gets RC's material of its glass
   and the rays are aimed paraxially, RC aiming them itself), so `read_surface_extras` and every
@@ -136,7 +138,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   field starts on the object; NA = sin of OL's on-axis marginal ray (paraxial-aimed, or iterative
   = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311) (air only; a glass on
   surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre (not
-  for a stop in front that the file floats: an aperture the flds fill, #547). Its
+  for a stop in front that the file floats or gives ENPD: an aperture the flds fill, #547, #554). Its
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.
 - `c.zmx_curved_mirror` (#380): a bare MIRROR (no breaks) with CURV != 0, STANDARD, no SCBD,
@@ -144,7 +146,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   unfolded text as the surface the light meets (its GLAS that of the surface in front, turned back after an odd number
   of mirrors; the path behind it unfolded as after a fold) -> `UnfoldedZmx.curved_mirrors`
   (`ZmxCurvedMirror`). `give_power` gives OL's surface `mirror_optiland`'s model right after
-  reading (so every trace of the import is the bench's); `_lenses_from_surfaces` ->
+  reading (so every trace of the import is the bench's); `zmx_import_grouping.lenses_from_surfaces` ->
   `add_curved_mirror` (round `PlacedMirror`, radius = -OL radius, conic, COMM label; size from the
   file's aperture, else `size_curved_mirrors`: max(DIAM, rays x 1.05), note) into
   `SurfaceGrouping.curved_mirrors`. A stop on it makes it the stop (`mark_stop`); the beam is
@@ -276,7 +278,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_cylinders` (#365, #403): export of cylindrical and rectangular lenses (all at 0/90 deg):
   `TOROIDAL`, radii swapped at 90 deg, no coordinate breaks (`take_out_turns` zeroes every lens
   face's `rz`), `write_rectangles` (`SQAP`; `c.optic_apertures.take_off_own_outlines` keeps them from OL's writer, #543); an acylinder at 90 deg, or a shaped lens turned other than 0/90, is refused (`check_writable`:
-  TOROIDAL has no x-z conic or terms). Import: `zmx_import._lenses_from_surfaces` marks the
+  TOROIDAL has no x-z conic or terms). Import: `zmx_import_grouping.lenses_from_surfaces` marks the
   toroids' faces `is_cylinder`, skips the catalogue for that lens, turns it by `cylinder_turn_deg`
   (power in y and x in one lens, or a toroid that is no lens face: `ZmxImportError`); a `SQAP`
   becomes `rectangle_mm` (`zmx_import_lenses.file_rectangle`, #416). Project file: surface key `cylinder`
@@ -293,7 +295,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   aiming): `refine_image_height_angles` solves each angle again (secant, RayCrafter's own chief ray, through
   the stop's centre) until it lands on the height, as Zemax's does (#204); a note gives the new angles. Aiming
   off/paraxial: OL's angle already does, left alone.
-- Media (#189, #181, #200): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
+- Media (#189, #181, #200): in `lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
   glass, water, catalogue glass) is a medium (`medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
   marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
   model glass followed by glass is a lens layer; behind a paraxial surface and surface 0 always): behind a
@@ -324,9 +326,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   FLOA and real aiming (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider
   rim via `set_fill_fraction_to_the_pupil`; a stop size wider than the rim: unfilled). `stop_in_air` / `settle_stop_in_air`: a stop in air
-  behind the first lens (with a finite object and FLOA, also one between the object and the
+  behind the first lens (with a finite object and FLOA or ENPD (#554: Save ZMX's stop at a
+  diverging beam's SP), also one between the object and the
   first lens's front along the axis, clear of it by `gaps.touching_gap_mm`: its own paraxial
-  pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; with OBNA etc. it only clips
+  pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; on a medium face it holds the
+  medium; with OBNA etc. it only clips
   the file's cone: a plain aperture; beams' FLOA stop behind RC's marked source plane, in air or holding
   a medium, the same way, and it may touch the lens, #555) becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and
   the aperture is not FLOA) twice the on-axis marginal ray's height there, as real aiming
@@ -356,7 +360,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, or on an aperture in front of the lens with OL's stop
-  (`c.optic_builder.unfilled_stop_element`; gap 0, e.g. a cube's entry face, #549), the file's
+  (`c.optic_builder.unfilled_stop_element`; gap 0, e.g. a cube's entry face, #549), or behind
+  apertures/obstructions in front of it (negative gap, #553: after their surfaces,
+  `zmx_fold_export.surfaces_before_source_plane`, which `_place_surfaces` uses too, `_with_stop_behind`; not with the SP on the front of OL's stop
+  lens, nor a diverging beam's point source behind surface 1), the file's
   stop is a new surface at the source plane, in its medium (`source_plane_stop_gap_mm`,
   `put_stop_at_source_plane`). The object's medium is the whole bench's `medium_at_source`
   (`_put_object_in`): in `with_round_openings` a cube's entry face on the source plane is an
@@ -398,7 +405,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Two media at one mirror (never on a bench) are refused (`media.mirror_problem`). Read back: `zmx_unfold` keeps
   a curved mirror's surface in the glass in front, a fold takes `medium_after` from in front (`load_zmx`);
   a mirror in a lens's glass (a prism) is refused once lenses are known (`zmx_folds.refuse_folds_in_glass`,
-  `_lenses_from_surfaces`); a galvo in a medium is never read as fields (`galvo_position_problem`). A flat dummy
+  `lenses_from_surfaces`); a galvo in a medium is never read as fields (`galvo_position_problem`). A flat dummy
   surface at the start of the axis goes before a mirror in front of the first surface of an
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from

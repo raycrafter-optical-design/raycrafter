@@ -61,19 +61,22 @@ class PolychromaticMethods:
         """
         return compute_polychromatic_spot(self._evaluated(field_index))
 
-    def polychromatic_mtf(self, field_index: int | None = None) -> PolychromaticMtfResult:
+    def polychromatic_mtf(
+        self, field_index: int | None = None, geometric: bool = False
+    ) -> PolychromaticMtfResult:
         """The MTF for all the wavelengths together, on the current image plane.
 
         The result has ``frequency`` (cycles/mm), ``tangential``, ``sagittal`` and the
         diffraction limit of each, ``limit_tangential`` and ``limit_sagittal``. With nothing
         to give, ``unavailable_reason`` says why (see ``raycrafter.core.polychromatic``).
+        ``geometric`` is as for ``mtf``.
 
         Raises
         ------
         ValueError
             If there is no such field.
         """
-        return compute_polychromatic_mtf(self._evaluated(field_index))
+        return compute_polychromatic_mtf(self._evaluated(field_index), geometric=geometric)
 
     def focal_shift(
         self, field_index: int | None = None, points: int = FOCAL_SHIFT_POINTS

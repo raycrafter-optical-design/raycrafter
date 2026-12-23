@@ -265,7 +265,7 @@ class WindowLayout(_MainWindowPart):
             self.star_test_panel: lambda: self.refresh_star_picture(self.star_test_panel),
             self.eyepiece_view_panel: lambda: self.refresh_star_picture(self.eyepiece_view_panel),
             self.mtf_panel: lambda: self.mtf_panel.show_result(
-                self.model.compute_mtf(), self.field_position()
+                self.model.compute_mtf(self.mtf_panel.geometric_chosen), self.field_position()
             ),
         }
 
@@ -683,6 +683,7 @@ class WindowLayout(_MainWindowPart):
         self.quality_panel.settings_changed.connect(
             lambda: self.update_panel_if_shown(self.quality_panel)
         )
+        self.mtf_panel.settings_changed.connect(lambda: self.update_panel_if_shown(self.mtf_panel))
         self.footprint_diagram_panel.choice_changed.connect(
             lambda: self.update_panel_if_shown(self.footprint_diagram_panel)
         )

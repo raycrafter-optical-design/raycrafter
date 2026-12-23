@@ -24,8 +24,9 @@ blocks nothing. A stop at or in front of the first lens is not filled: the beam 
 as it is, except a floated stop on the first lens's (or curved mirror's) front with real aiming,
 which is filled (``filled_front_stop_radius_mm``: object points #550, beams #556). A stop in front
 of the first lens is not made an element, except for a finite object, between the object and the
-first lens (#547), and for beams behind RayCrafter's own source plane (#555): it is then an
-aperture the fields fill.
+first lens, where the file floats it (#547) or gives an entrance pupil diameter (#554, as Save ZMX
+writes a diverging beam's stop at its source plane), and for beams behind RayCrafter's own source
+plane (#555): it is then an aperture the fields fill.
 
 Apodization: Zemax's Gaussian pupil apodization makes the beams Gaussian, where the edge of
 their profile is the file's pupil (``apply_apodization``). Optiland does not read it.
@@ -217,6 +218,11 @@ def used_source_plane_mark(
     return None
 
 
+def _is_entrance_pupil(optic) -> bool:
+    """True if the file's aperture is an entrance pupil diameter (Zemax's ENPD)."""
+    return optic.aperture is not None and optic.aperture.ap_type == "EPD"
+
+
 def _is_floating_stop(optic) -> bool:
     """True if the file's aperture is the stop's size (Zemax's "float by stop size")."""
     return optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
@@ -356,34 +362,41 @@ def _filled_stop_in_front(
     behind_source_plane: bool = False,
 ) -> AirStop | None:
     """A stop in front of the first lens, as an aperture the fields fill, where the file's
-    aperture is the stop's size (Zemax's "float by stop size", as Save ZMX writes a stop the
-    fields fill); else None. That is a finite object's stop in air between the object and the
-    first lens (#547), or beams' stop behind RayCrafter's own source plane
-    (``behind_source_plane``, ``used_source_plane_mark``, #555), in air or in a medium.
+    aperture is the stop's size; else None. That is a finite object's stop between the object
+    and the first lens (#547, #554), or beams' stop behind RayCrafter's own source plane
+    (``behind_source_plane``, ``used_source_plane_mark``, #555).
 
-    With nothing in front of it that images it, the stop is its own paraxial entrance pupil:
-    Zemax's chief rays pass through its centre and its rays fill it, whatever the aiming. With
-    another kind of aperture (an object-space NA, say) the cone is the file's, and the stop only
-    clips it: it is then an aperture that is not the stop (``apertures_from_air``), as for a
-    stop that is not clear of the first lens's front, along the axis (touching it, or behind it
-    after a negative thickness; behind RayCrafter's source plane it may touch it, as on the
-    bench). A finite object's stop in a medium is left as it was too.
+    The stop's size is Zemax's "float by stop size", as Save ZMX writes a stop the fields fill,
+    or, for a finite object, an entrance pupil diameter, as it writes a diverging beam's stop at
+    its source plane (#554): with nothing in front of the stop that has power, its paraxial
+    entrance pupil is as wide as it is, and Zemax's chief rays pass through its centre and its
+    rays fill it, whatever the aiming. With another kind of aperture (an object-space NA, say)
+    the cone is the file's, and the stop only clips it: it is then an aperture that is not the
+    stop (``apertures_from_air``), as for a stop that is not clear of the first lens's front,
+    along the axis (touching it, or behind it after a negative thickness; behind RayCrafter's
+    source plane it may touch it, as on the bench). A stop on a flat face with a medium behind
+    it (the object in water, say) holds that medium; one the file gives an obscuration is left
+    as it was.
     """
-    if not _is_floating_stop(optic) or not (behind_source_plane or has_finite_object(optic)):
+    if behind_source_plane:
+        if not _is_floating_stop(optic):
+            return None
+    elif not has_finite_object(optic) or not (
+        _is_floating_stop(optic) or _is_entrance_pupil(optic)
+    ):
         return None
     face = next((face for face in grouping.medium_faces if face.surface_number == number), None)
-    if face is not None and not behind_source_plane:
+    if face is not None and face.obscuration is not None:
         return None
     diameter_mm = float(optic.aperture.value)
     own = next(
         (air for air in grouping.air_apertures if air.surface_number == number and air.aperture),
         None,
     )
-    file_aperture = face.aperture if face is not None else None
-    if own is not None:
-        file_aperture = own.aperture
-    if file_aperture is not None:
-        diameter_mm = min(diameter_mm, 2.0 * file_aperture.semi_aperture_mm)
+    if own is not None and own.aperture is not None:
+        diameter_mm = min(diameter_mm, 2.0 * own.aperture.semi_aperture_mm)
+    if face is not None and face.aperture is not None:
+        diameter_mm = min(diameter_mm, 2.0 * face.aperture.semi_aperture_mm)
     if not diameter_mm > 0.0:
         return None
     z = surface_z_values(optic.surfaces.surfaces)[number]
@@ -404,14 +417,11 @@ def _filled_stop_in_front(
         grouping.air_apertures.remove(own)  # it is imported as the stop
     if face is not None:
         grouping.medium_faces.remove(face)  # the stop is the aperture that holds the medium
-    return AirStop(
-        aperture,
-        number,
-        file_number,
-        "the stop's size in the file",
-        file_aperture is not None,
-        face is not None,
-    )
+    from_file = own is not None or (face is not None and face.aperture is not None)
+    source = "the stop's size in the file"
+    if _is_entrance_pupil(optic):
+        source = "the file's entrance pupil diameter, the stop's size with nothing in front of it"
+    return AirStop(aperture, number, file_number, source, from_file, face is not None)
 
 
 def settle_stop_in_air(state: OpticalState, air_stop: AirStop, notes: list[str]) -> None:
@@ -977,9 +987,10 @@ def aiming_notes(
       each beam has the file's entrance pupil diameter and is aimed at the centre of the paraxial
       entrance pupil (``aimed_at_pupil``), as Zemax does with aiming off. Zemax's paraxial
       aiming is approximated by that;
-    - a finite object's stop in front of the first lens along the axis, which the file floats
-      (``_filled_stop_in_front``, #547): filled; it is its own paraxial pupil, so any aiming
-      gives the same rays, and only real aiming is mentioned;
+    - a finite object's stop in front of the first lens along the axis, which the file floats or
+      sizes by an entrance pupil diameter (``_filled_stop_in_front``, #547, #554): filled; it is
+      its own paraxial pupil, so any aiming gives the same rays, and only real aiming is
+      mentioned;
     - beams' stop in front of the first lens behind RayCrafter's marked source plane, which the
       file floats (``used_source_plane_mark``, #555): filled, as the previous case;
     - a stop on the front of the first lens or curved mirror, which the file floats, with real
