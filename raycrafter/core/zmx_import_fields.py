@@ -63,6 +63,7 @@ from raycrafter.core.zmx_import_object import (
 from raycrafter.core.zmx_import_stop import (
     FRACTION_TOLERANCE,
     marginal_ray_radius_at_stop_mm,
+    pupil_radius_words,
     ray_aiming_kind,
 )
 from raycrafter.core.zmx_import_surfaces import (
@@ -585,8 +586,9 @@ def set_fill_fraction_to_the_pupil(
     h is ``pupil_radius_mm`` if given (the stop disc on an off-axis parabola,
     ``zmx_curved_mirror.stop_disc``, or a floated front stop's size,
     ``filled_front_stop_radius_mm``), else the on-axis real marginal ray's height at the stop
-    for the file's aperture (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's
-    real aiming fills; R is
+    for the file's aperture, or a floating stop's semi-diameter whatever its clear aperture
+    (``marginal_ray_radius_at_stop_mm``, #557), which is the radius Zemax's real aiming
+    fills; R is
     the radius of the stop RayCrafter has (a lens face's rim, or an aperture). With h at or
     above R (a pupil bigger than the rim) the fraction stays 1 and ``aiming_notes`` says the
     rim is the smaller. A fraction below the least RayCrafter holds is set to that.
@@ -605,7 +607,7 @@ def set_fill_fraction_to_the_pupil(
     clamped = " (the least it can be; the pupil is smaller)" if fraction == least else ""
     notes.append(
         f"The stop's rim ({rim_radius_mm:.4g} mm radius) is wider than the pupil the file's "
-        f"aperture gives there ({pupil_radius_mm:.4g} mm, the marginal ray's height), so the "
+        f"aperture gives there ({pupil_radius_mm:.4g} mm, {pupil_radius_words(optic)}), so the "
         f"fields fill {fraction:.3f} of the stop{clamped}, as Zemax's aiming fills the pupil (#204)."
     )
 
@@ -718,7 +720,7 @@ def aiming_notes(
         if ratio < 0.95:
             notes.append(
                 f"The stop's rim is {ratio:.2f} times the radius of the pupil the file's aperture "
-                f"gives there (the marginal ray's height, {pupil_radius_mm:.4g} mm), so the beams are "
+                f"gives there ({pupil_radius_words(optic)}, {pupil_radius_mm:.4g} mm), so the beams are "
                 f"{'over' if ratio > 1 else 'under'}filled by that factor (#204)."
             )
     return notes

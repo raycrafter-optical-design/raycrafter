@@ -77,8 +77,11 @@ comparisons); Gaussian only with the mirror (a laser into a stop would stay unif
 ### 261201 Surfaces are spheres, conics or even aspheres, without an r^2 term (#2)
 D: `LensSurface` holds a conic constant and even coefficients; a surface with an r^2 term is
 refused by the catalogue build, ZMX import and project loading. Rob agreed.
-W: OL 0.6.3's paraxial trace ignores the term (fixed upstream, unreleased), so focal lengths and
-pupils would be wrong; no catalogue lens has one.
+W: OL 0.6.3's paraxial trace ignores the term (fixed in 0.7.0), and RayCrafter's own code takes
+1/radius as the vertex curvature, so focal lengths and pupils would be wrong.
+Amended 261223 (#144, Rob): a flat base with an r^2 term (Edmund 68105-68156, 24 parts) is read
+as a parabola, c = 2 a_1 and k = -1, whose sag c h^2 / 2 is exact at every height
+(`prescription.flat_base_as_parabola`); a curved base with one is still refused.
 
 ### 261201 Two Optiland asphere workarounds (#2)
 D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); ZMX export writes

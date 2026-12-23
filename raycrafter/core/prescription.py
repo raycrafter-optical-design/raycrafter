@@ -13,7 +13,9 @@ along z from the vertex at a height h from the axis, is
 
 with c the curvature (1 / radius), k the conic constant and a_i the aspheric coefficients, as
 in Zemax's ``EVENASPH`` surface and Optiland's ``even_asphere``. The coefficient of h^2, a_1,
-must be zero, and there are at most eight (``unsupported_asphere_reason``).
+must be zero, and there are at most eight (``unsupported_asphere_reason``). A flat base with
+an h^2 term, as some vendors' aspheres are written, is read as the same surface with a_1 = 0
+(``flat_base_as_parabola``).
 
 A surface may instead be a cylinder (``LensSurface.is_cylinder``, #365): the same curve in its
 own y-z section, extruded along its own x, so z depends on y alone. With a conic constant or
@@ -333,17 +335,52 @@ def lens_surface_from_geometry(
     # Exact types: subclasses of these (a toroid, an odd asphere) have other shapes.
     if type(geometry) not in (Plane, StandardGeometry, EvenAsphere):
         raise ValueError(f"RayCrafter cannot hold a surface of type {type(geometry).__name__}")
-    coefficients = tuple(getattr(geometry, "coefficients", ()))
+    radius, conic, coefficients = flat_base_as_parabola(
+        float(geometry.radius),
+        float(getattr(geometry, "k", 0.0)),  # a Plane has none
+        tuple(float(value) for value in getattr(geometry, "coefficients", ())),
+    )
     reason = unsupported_asphere_reason(coefficients)
     if reason is not None:
         raise ValueError(reason)
     return LensSurface(
-        radius=float(geometry.radius),
+        radius=radius,
         thickness_after=thickness_after,
         material_after=material_after,
-        conic=float(getattr(geometry, "k", 0.0)),  # a Plane has none
+        conic=conic,
         aspheric_coefficients=coefficients,
     )
+
+
+def flat_base_as_parabola(
+    radius: float, conic: float, coefficients: tuple[float, ...]
+) -> tuple[float, float, tuple[float, ...]]:
+    """The same surface with no h^2 term, if its base is flat; else the shape unchanged.
+
+    Some vendors write an asphere as a flat base (``CURV 0``) whose whole vertex power is in
+    the h^2 term a_1 (Edmund's 68105-68156, #144). On a flat base the conic constant does
+    nothing, and the sag is a_1 h^2 + a_2 h^4 + ... A parabola (k = -1) of curvature c has the
+    sag c h^2 / 2 exactly, at every height, so c = 2 a_1 with k = -1 and the other terms kept
+    is the very same surface, with no h^2 term (which ``unsupported_asphere_reason`` refuses).
+
+    Parameters
+    ----------
+    radius : float
+        The base radius (mm); infinite for a flat base.
+    conic : float
+        The conic constant.
+    coefficients : tuple of float
+        The aspheric coefficients, of h^2, h^4, ...
+
+    Returns
+    -------
+    tuple
+        The radius (mm), conic constant and aspheric coefficients of the surface.
+    """
+    if math.isfinite(radius) or not coefficients or coefficients[0] == 0.0:
+        return radius, conic, coefficients
+    curvature_per_mm = 2.0 * coefficients[0]
+    return 1.0 / curvature_per_mm, -1.0, (0.0,) + coefficients[1:]
 
 
 def unsupported_asphere_reason(coefficients: tuple[float, ...]) -> str | None:
@@ -351,8 +388,8 @@ def unsupported_asphere_reason(coefficients: tuple[float, ...]) -> str | None:
 
     An h^2 term changes a surface's curvature at the vertex. Optiland's paraxial trace takes it
     from 0.7.0, but RayCrafter's own uses of 1 / radius as the vertex curvature do not (see
-    optiland_fix.md), so some first-order results would be wrong. No lens of the packaged
-    catalogues has one.
+    optiland_fix.md), so some first-order results would be wrong. On a flat base the term is
+    rewritten first, exactly (``flat_base_as_parabola``).
     """
     if len(coefficients) > 0 and coefficients[0] != 0.0:
         return "an aspheric surface with an r^2 term"

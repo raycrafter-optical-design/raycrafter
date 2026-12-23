@@ -79,6 +79,116 @@ def test_an_aberration_free_lens_has_the_mtf_of_a_circular_pupil():
         assert getattr(result, name) == pytest.approx(expected, abs=0.005)
 
 
+def defocused_circular_pupil(
+    frequency: np.ndarray, cutoff: float, defocus_waves: float
+) -> np.ndarray:
+    """Hopkins' MTF of a circular pupil with ``defocus_waves`` of defocus (W020) at its rim:
+    the overlap of the pupil (radius 1) with itself shifted by d = 2 frequency / cutoff, in which
+    the defocus phases leave 2 pi W020 x 2 d x; summed along y, analytically."""
+    values = []
+    for shift in 2.0 * np.clip(frequency / cutoff, 0.0, 1.0):
+        x = np.linspace(-(1.0 - shift / 2.0), 1.0 - shift / 2.0, 20001)
+        chord = np.sqrt(np.clip(1.0 - (np.abs(x) + shift / 2.0) ** 2, 0.0, None))
+        values.append(
+            (2.0 / np.pi) * np.trapezoid(chord * np.cos(4.0 * np.pi * defocus_waves * shift * x), x)
+        )
+    return np.abs(np.array(values))
+
+
+def test_far_from_focus_the_frequencies_follow_the_reference_sphere():
+    """#558: a 2 mm beam on an ideal f = 100 mm lens (the stop), the image plane 7 mm beyond the
+    focus. The pupil seen from the image is h / R across (R = 107 mm, the lens to the plane),
+    not h / f as the rays' angles are: the cutoff is 2 h / (lambda R), 31.8 cycles/mm (34.0 on
+    the rays' angles, as before), and the curve is Hopkins' defocused pupil with the defocus
+    measured on that sphere, h^2 (1 / f - 1 / R) / 2 = 0.557 waves. Zemax's Huygens MTF
+    agrees with it to 0.01 (the evaluation's ``mtf_far_from_focus_f50``)."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(207.0)
+
+    result = bench.mtf()
+
+    wavelength_mm = WAVELENGTH_NM * 1e-6
+    cutoff = 2.0 * 1.0 / (107.0 * wavelength_mm)
+    assert result.frequency[-1] == pytest.approx(cutoff, rel=0.002)
+    defocus_waves = 0.5 * (1.0 / 100.0 - 1.0 / 107.0) / wavelength_mm
+    frequency = np.array([2.0, 4.0, 6.0, 10.0, 16.0, 24.0])
+    expected = defocused_circular_pupil(frequency, cutoff, defocus_waves)
+    for name in ("tangential", "sagittal"):
+        assert np.interp(frequency, result.frequency, getattr(result, name)) == pytest.approx(
+            expected, abs=0.005
+        )
+
+
+def object_under_coverslip() -> Bench:
+    """The evaluation's ``immersion_object_under_coverslip``: an object point in water under a
+    coverslip, NA 0.03, through an AC254-050-A, in focus. Its exit pupil is 1.4 mm beyond the
+    focus, the light on the reference sphere about 2.3 Fresnel zones across seen from there."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-050-A", front_z_mm=146.17)
+    bench.set_finite_object()
+    bench.set_source_z(50.0)
+    bench.add_window(front_z_mm=51.0, diameter_mm=22.0, thickness_mm=0.17, material="N-BK7")
+    bench.set_source_medium("WATER")
+    bench.set_field(0, height_y_mm=0.0, numerical_aperture=0.03, wavelength_nm=550.0)
+    bench.autofocus()
+    return bench
+
+
+def test_an_exit_pupil_close_to_the_focus_keeps_the_rays_own_cutoff():
+    """#558: the rays do not give the light on a sphere so near the focus: laid out on it, the
+    cutoff was 119 cycles/mm, beyond 2 NA / lambda (101, Zemax's FFT MTF)."""
+    result = object_under_coverslip().mtf()
+
+    # The light leaves the lens at NA 0.0277 (the rays' own), whatever the sphere.
+    assert result.frequency[-1] == pytest.approx(100.7, rel=0.005)
+
+
+def test_moving_the_image_plane_towards_a_near_exit_pupil_keeps_the_rays_own_cutoff():
+    """#558: the sphere's Fresnel number was first measured from the image plane, theta^2 R /
+    lambda, which grows as the plane nears the exit pupil: 0.75 to 2 mm beyond focus the pupil
+    went on the sphere, with cutoffs of 250 to 520 cycles/mm, and the MTF at 10 cycles/mm rose
+    0.75 mm beyond focus above its value at focus. Measured from the focus it stays put."""
+    bench = object_under_coverslip()
+    focus_z = bench.image_z_mm
+    at_10 = {}
+    for defocus_mm in np.arange(-2.0, 2.01, 0.25):
+        bench.set_image_z(focus_z + defocus_mm)
+        result = bench.mtf()
+        assert result.frequency[-1] <= 100.7 * 1.005
+        at_10[round(float(defocus_mm), 2)] = float(
+            np.interp(10.0, result.frequency, result.tangential)
+        )
+
+    # Within a millimetre either side it falls away from the focus, step by step.
+    behind = [at_10[round(-step * 0.25, 2)] for step in range(5)]
+    beyond = [at_10[round(step * 0.25, 2)] for step in range(5)]
+    assert behind == sorted(behind, reverse=True)
+    assert beyond == sorted(beyond, reverse=True)
+
+
+def test_all_the_wavelengths_of_a_field_lay_their_pupils_out_alike():
+    """#558: the light's Fresnel number on the sphere goes as 1 / lambda, so a field's
+    wavelengths could fall either side of the threshold (here 6.7 at 450 nm, 3.8 at 800 nm), and
+    OTFs on two frequency scales were added. All take the rays' own cosines then."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=1.1, wavelength_nm=587.6)
+    bench.set_image_z(207.0)
+    bench.set_field_wavelengths([450.0, 800.0])
+    state = bench.state()
+
+    waves = mtf_module.trace_mtf_waves(state, state.fields)
+
+    assert [wave.pupil_on_sphere for wave in waves] == [False, False]
+    assert all(wave.edge is not None and not wave.edge.pupil_on_sphere for wave in waves)
+    # The rays' own cutoff at 450 nm: the beam over f, over the wavelength.
+    assert compute_polychromatic_mtf(state).frequency[-1] == pytest.approx(
+        1.1 / 100.0 / 450e-6, rel=0.002
+    )
+
+
 def test_a_gaussian_beam_has_the_limit_of_a_gaussian_pupil_and_the_wider_beam_is_not_cut():
     bench = Bench(empty=True)
     bench.add_paraxial_lens(100.0, front_z_mm=100.0)
@@ -350,9 +460,10 @@ def test_a_defocused_image_plane_keeps_its_mtf_until_it_is_far_from_any_focus():
     result = ideal_lens(200.0, 10.0, 220.0).mtf()  # the focus is 20 mm in front
 
     assert not result.unavailable_reason
-    # 2 NA / wavelength, as for the image in focus.
+    # The beam's width over the distance from the exit pupil (the lens) to the image plane, over
+    # the wavelength: the reference sphere's, not the rays' 2 NA / wavelength (#558).
     wavelength_mm = act508_bench().state().selected_field.wavelength_nm * 1e-6
-    assert result.frequency[-1] == pytest.approx(10.0 / 200.0 / wavelength_mm, rel=0.02)
+    assert result.frequency[-1] == pytest.approx(10.0 / 220.0 / wavelength_mm, rel=0.005)
     assert result.tangential[len(result.tangential) // 4] < 0.2
 
     # With the rays spread over half what they were leaving the lens there is no image: the

@@ -30,7 +30,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import ColourRule, ObjectPoint, PlacedAperture
-from raycrafter.core.stop import set_stop
+from raycrafter.core.stop import set_stop, stop_index, stop_surface_number
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
 
@@ -580,18 +580,99 @@ def test_a_filled_front_stop_smaller_than_its_element_fills_only_the_files_stop(
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-4
 
 
-def test_a_front_stop_whose_clear_aperture_is_not_its_size_is_left_unfilled(tmp_path):
-    # DIAM 5 under a CLAP of 12.7: Optiland fills the clear aperture, Zemax's floating stop is
-    # the semi-diameter. Left as before #550: unfilled, the file's pupil as it is.
-    path = tmp_path / "clear_aperture.zmx"
-    save_zmx(front_stop_bench("lens"), str(path))
-    text = path.read_text()
-    stop_block = text[text.index("SURF 1\n") : text.index("SURF 2\n")]
-    path.write_text(text.replace(stop_block, re.sub(r"  DIAM \S+", "  DIAM 5", stop_block)))
+@pytest.mark.parametrize("front", ["spherical mirror", "lens"])
+def test_object_points_filling_part_of_a_front_stop_come_back_filling_the_same_part(
+    tmp_path, front
+):
+    # #557: Save ZMX writes the part the fields fill as the stop's semi-diameter (DIAM), which
+    # Zemax's floating stop fills, under the rim's clear aperture. It wrote the whole rim.
+    state = front_stop_bench(front)
+    state.stop_fill_fraction = 0.4
+    path = str(tmp_path / "part_of_the_stop.zmx")
+    save_zmx(state, path)
 
-    state, _ = load_state(str(path))
+    back, _ = load_state(path)
 
+    assert back.fields_fill_stop and back.stop_fill_fraction == pytest.approx(0.4, rel=1e-9)
+    for written, read in zip(state.fields, back.fields, strict=True):
+        expected, got = hexapolar_rays(state, written, 12), hexapolar_rays(back, read, 12)
+        assert np.array_equal(np.asarray(got.i) > 0, np.asarray(expected.i) > 0)
+        for axis in "xy":
+            assert np.asarray(getattr(got, axis)) == pytest.approx(
+                np.asarray(getattr(expected, axis)), abs=1e-9
+            )
+
+
+ZEMAX_FILES = Path(__file__).parents[1] / "data" / "zemax"
+
+
+def test_optiland_still_aims_a_floating_stop_at_its_clear_aperture():
+    # optiland_fix.md, "A floating stop's real aiming fills its clear aperture" (#557): when this
+    # fails, Optiland aims at the semi-diameter, as Zemax, and the workaround can go.
+    optic = optiland_of(str(ZEMAX_FILES / "floating_stop_diam5_clap12p7.zmx"))
+    optic.ray_tracer.set_aiming("iterative")
+    optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)
+    assert float(np.asarray(optic.surfaces.y)[1][0]) == pytest.approx(12.7, abs=1e-5)
+
+
+def rays_on_the_stop(state, light, rings: int = 12):
+    """How far from the axis (mm) a field's rays (hexapolar, ``rings`` rings) reach on the stop
+    surface, the blocked ones too, and how many get to the image."""
+    optic = build_optic(state)
+    index = stop_index(state)
+    surface = state.surface_range(index)[0] + stop_surface_number(state.elements[index])
+    pupil_x, pupil_y = pupil_points("hexapolar", rings)
+    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+    x, y = np.asarray(optic.surfaces.x)[surface], np.asarray(optic.surfaces.y)[surface]
+    return float(np.max(np.hypot(x, y))), int(np.sum(np.asarray(rays.i) > 0)), rays
+
+
+def test_a_floating_stop_under_a_wider_clear_aperture_is_filled_to_its_semi_diameter():
+    # #557, evaluation floating_stop_diam5_clap12p7: an LB1676-A whose curved front is the stop,
+    # "float by stop size" with real aiming, DIAM 5 under a CLAP of 12.7. Zemax (OpticStudio
+    # 24.1.3) fills the semi-diameter: its rays reach 5.000 mm on the stop (EPD 10.000 mm) and
+    # none is stopped. The import filled the 12.7 mm clear aperture, as Optiland's real aiming
+    # does: unfilled, rays at 12.700 / 12.673 mm, -1.0712 mm at the image, not -0.1820.
+    state, notes = load_state(str(ZEMAX_FILES / "floating_stop_diam5_clap12p7.zmx"))
+
+    assert state.fields_fill_stop
+    assert state.stop_fill_fraction == pytest.approx(5.0 / 12.7)
+    assert any("the stop's semi-diameter in the file" in note for note in notes)
+    # Zemax's top marginal ray (pupil y = 1) at the image, for the object at 0 and 5 mm.
+    zemax_marginal_y_mm = (-0.18199615358167698, -10.03678740537989)
+    _, marginal = image_positions(state, 2)
+    for light, (_, marginal_y), zemax_y in zip(
+        state.fields, marginal, zemax_marginal_y_mm, strict=True
+    ):
+        reach_mm, through, _ = rays_on_the_stop(state, light)
+        assert reach_mm == pytest.approx(5.0, abs=1e-5)  # Zemax: 5.000 at both fields
+        assert through == 469  # Zemax: none stopped
+        assert marginal_y == pytest.approx(zemax_y, abs=1e-6)
+
+
+def test_a_floating_stop_over_a_smaller_clear_aperture_sends_rays_to_its_semi_diameter():
+    # #557, evaluation floating_stop_diam12p7_clap5: the same file with DIAM 12.7 over a CLAP
+    # of 5. Zemax's rays reach 12.700 mm on the stop (EPD 25.400 mm) and the 5 mm clear aperture
+    # stops 408 of the 469 rays of each field. The import's object points had the cone of
+    # Optiland's real aiming, to the clear aperture: 5.000 mm on the stop, none stopped.
+    state, _ = load_state(str(ZEMAX_FILES / "floating_stop_diam12p7_clap5.zmx"))
+
+    # The stop's rim (the face's 5 mm clear aperture) is narrower than the pupil: not filled,
+    # the points' cone reaches the stop's semi-diameter and the rim blocks the outer rays.
     assert not state.fields_fill_stop
+    on_axis_reach_mm, _, _ = rays_on_the_stop(state, state.fields[0])
+    assert on_axis_reach_mm == pytest.approx(12.7, abs=1e-6)
+    for light in state.fields:
+        reach_mm, through, _ = rays_on_the_stop(state, light)
+        assert reach_mm == pytest.approx(12.7, abs=0.03)  # off axis, 12.727 (Zemax 12.700)
+        assert through == 469 - 408
+    # Zemax's ray at pupil y = 1/3 (4.23 mm on the stop) at the image, for 0 and 5 mm.
+    for light, zemax_y in zip(state.fields, (-0.1436724808723815, -9.99841071865298), strict=True):
+        optic = build_optic(state)
+        rays = trace_rays(
+            optic, launch_rays(state, light, optic, np.zeros(1), np.full(1, 1.0 / 3.0))
+        )
+        assert float(np.asarray(rays.y)[0]) == pytest.approx(zemax_y, abs=2e-3)
 
 
 @pytest.mark.parametrize(

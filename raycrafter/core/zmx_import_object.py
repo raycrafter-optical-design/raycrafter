@@ -15,7 +15,8 @@ aperture type, so that Zemax's meanings of them are not rewritten here:
   n the index of the medium the object is in: so it is right for an object-space NA, an entrance
   pupil diameter, an F/# or a floating stop alike. Optiland traces the object in the glass of
   surface 0 (checked in #189), so the ray's angle is already the angle in the medium. The ray
-  is aimed for real at the stop's edge where the file asks for real ray aiming (#311).
+  is aimed for real at the stop's edge where the file asks for real ray aiming (#311); a
+  floating stop's edge is its semi-diameter, as in Zemax, not its clear aperture (#557).
 - The object is in the medium the file's surface 0 holds (``source_medium``, from
   ``zmx_import``; a glass that cannot be a medium refuses the file there).
 - Each point is at the primary wavelength, and each other wavelength is an on-axis point.
@@ -31,6 +32,8 @@ does not; the importer measures by how much and says so.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
@@ -192,7 +195,8 @@ def _marginal_ray_sine(optic, wavelength_um: float, aiming: str) -> float:
     previous = dict(tracer.ray_aiming_config)
     try:
         tracer.set_aiming(aiming)
-        optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
+        with _aimed_at_floating_stop_semi_diameter(optic):
+            optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
         direction_x = float(np.asarray(optic.surfaces.L)[0][0])
         direction_y = float(np.asarray(optic.surfaces.M)[0][0])
         return float(np.hypot(direction_x, direction_y))
@@ -200,6 +204,41 @@ def _marginal_ray_sine(optic, wavelength_um: float, aiming: str) -> float:
         return float("nan")
     finally:
         tracer.ray_aiming_config = previous
+
+
+# ---------------------------------------------------------------- Optiland workaround (#557)
+# Optiland 0.7.1 aims real rays at a floating stop's clear aperture; Zemax fills its
+# semi-diameter. See optiland_fix.md ("A floating stop's real aiming fills its clear aperture")
+# and evaluation#244 (Zemax's result); the upstream draft is evaluation#259
+# (https://github.com/raycrafter-optical-design/evaluation/issues/259). Remove once Optiland's
+# FloatByStopStrategy uses the semi-diameter. An elliptical or rectangular aperture on the stop
+# is taken off too: what Zemax fills there was not checked.
+
+
+@contextmanager
+def _aimed_at_floating_stop_semi_diameter(optic) -> Iterator[None]:
+    """Optiland's real (iterative) aiming, while this runs, fills a floating stop's
+    semi-diameter, as Zemax does, not its clear aperture (#557).
+
+    With "float by stop size" Zemax fills the stop surface's semi-diameter (DIAM): its rays
+    reach it, and a smaller clear aperture (CLAP) there then blocks the outer ones (evaluation
+    ``floating_stop_diam12p7_clap5``: 408 of 469 rays). Optiland's ``FloatByStopStrategy``
+    takes the radius from the stop's physical aperture where it has one, and only otherwise
+    from the semi-diameter (half its aperture value, ``optic.aperture.value``, which its
+    paraxial pupil uses too). So the stop's physical aperture is taken off for the trace and
+    put back after it: the rays are aimed as Zemax's, and nothing blocks them at the stop,
+    which does not change the ray (the marginal ray's start is all that is read). Any other
+    aperture type is left alone.
+    """
+    stop = optic.surfaces.surfaces[int(optic.surfaces.stop_index)]
+    floating = optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
+    saved = stop.aperture
+    if floating:
+        stop.aperture = None
+    try:
+        yield
+    finally:
+        stop.aperture = saved
 
 
 def _chief_ray_starts(

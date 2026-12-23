@@ -353,8 +353,11 @@ def test_a_floating_stop_on_the_back_of_a_lens_is_marked_and_filled_by_real_aimi
     assert lens.is_stop
     assert [surface.is_own_stop for surface in lens.surfaces] == [False, True]
     assert loaded.state.fields_fill_stop
-    # Beams are aimed through it: only the note on the aiming mentions the stop.
-    assert not any("stop" in note and "ray aiming" not in note for note in loaded.notes)
+    # Zemax's floating stop is the stop surface's semi-diameter, 3 mm, not the 12.7 mm FLAP
+    # (#557): the fields fill that part of the lens's rim, and a note says so.
+    assert loaded.state.stop_fill_fraction == pytest.approx(3.0 / 12.7)
+    stop_notes = [note for note in loaded.notes if "stop" in note and "ray aiming" not in note]
+    assert len(stop_notes) == 1 and "the stop's semi-diameter in the file" in stop_notes[0]
 
 
 def test_a_stop_in_front_of_the_first_lens_is_not_made_an_element(tmp_path):

@@ -471,10 +471,14 @@ def folded_relay(angle_deg: float) -> Bench:
 
 def test_a_fold_relay_at_two_degrees_has_the_wavefront_and_mtf_zemax_gives():
     """#199: the 2 degree field of evaluation's ``fold_one_up`` (a lens rim cuts the pupil, the
-    spot is 50 um across): Zemax's RMS wavefront from its Wavefront Map is 0.347 waves, its FFT
-    MTF 0.0835 / 0.0390 / 0.0145 tangentially and 0.352 / 0.052 / 0.026 sagittally at 10, 20 and
-    40 cycles/mm. With plane waves at the image point (no exit pupil sphere) RayCrafter gave 0.392
-    and the tangential MTF differed by 0.12."""
+    spot is 50 um across): Zemax's RMS wavefront from its Wavefront Map is 0.347 waves. With plane
+    waves at the image point (no exit pupil sphere) RayCrafter gave 0.392.
+
+    The MTF is the transform of Zemax's Huygens PSF of the same relay with two mirrors
+    (``fold_periscope``; with one, Zemax's Huygens PSF takes the sphere's sign the wrong way,
+    #198): 0.122 / 0.023 / 0.025 tangentially and 0.322 / 0.058 / 0.027 sagittally at 10, 20 and
+    40 cycles/mm, the pupil laid out on the reference sphere (#558). Zemax's FFT MTF follows the
+    rays' own angles (0.0835 / 0.0390 / 0.0145 and 0.352 / 0.052 / 0.026), as RayCrafter's did."""
     bench = folded_relay(2.0)
 
     mtf = bench.mtf()
@@ -482,15 +486,16 @@ def test_a_fold_relay_at_two_degrees_has_the_wavefront_and_mtf_zemax_gives():
 
     assert rms_waves == pytest.approx(0.347, abs=0.01)
     for frequency, tangential, sagittal in (
-        (10, 0.0835, 0.352),
-        (20, 0.0390, 0.0523),
-        (40, 0.0145, 0.0261),
+        (10, 0.1223, 0.3217),
+        (20, 0.0234, 0.0582),
+        (40, 0.0249, 0.0274),
     ):
         assert np.interp(frequency, mtf.frequency, mtf.tangential) == pytest.approx(
             tangential, abs=0.004
         )
         assert np.interp(frequency, mtf.frequency, mtf.sagittal) == pytest.approx(
-            sagittal, abs=0.012
+            sagittal,
+            abs=0.015,  # 0.013 at 10 cycles/mm, where the PSF's 0.5 mm window tells
         )
 
 

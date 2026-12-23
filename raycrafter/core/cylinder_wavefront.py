@@ -9,8 +9,9 @@ in y, with the image plane on its line focus, has the whole defocus of the x sec
 over the beam (Zemax's RMS 64.0146 waves on ``cylinder_pcx`` of the evaluation, RayCrafter's
 the same to 1e-4).
 
-**The pupil on the sphere.** Elsewhere the pupil is laid out in the rays' own direction cosines
-(``PupilWave.cosine_l``, ``cosine_m``). Across a section that does not focus on the image plane
+**The pupil on the sphere.** Elsewhere the wavefront's pupil is laid out in the rays' own direction
+cosines (``PupilWave.cosine_l``, ``cosine_m``; the MTF's on the sphere where it can be,
+``PupilWave.mtf_cosines``, #558). Across a section that does not focus on the image plane
 they are no measure of the pupil: behind a lone cylinder every ray has the same cosine along x,
 so the pupil has no width there. With a cylindrical lens the pupil is laid out instead on the
 reference sphere, in the cosines of the lines from each ray's point on it to the sphere's centre

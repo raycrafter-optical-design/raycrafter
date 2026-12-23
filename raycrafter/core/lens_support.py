@@ -75,6 +75,10 @@ def unsupported_feature(zmx_text: str) -> str | None:
     if any(toroid.power_along_x for toroid in toroids.values()):
         return "a cylinder with its power in x"
 
+    reason = _r_squared_term_reason(zmx_text)
+    if reason is not None:
+        return reason
+
     surface_type = "STANDARD"
     surface_number = None
     for line in zmx_text.splitlines():
@@ -88,11 +92,6 @@ def unsupported_feature(zmx_text: str) -> str | None:
             surface_type = words[1]
             if surface_type not in SUPPORTED_SURFACE_TYPES:
                 return f"{surface_type} surface"
-        # PARM 1 of an even asphere is its r^2 coefficient; TYPE comes before it.
-        elif words[:2] == ["PARM", "1"] and surface_type == "EVENASPH":
-            reason = unsupported_asphere_reason((float(words[2]),))
-            if reason is not None:
-                return reason
         elif words[0] == "GLAS" and words[1] == "MIRROR":
             return "mirror"
         elif words[0] == "GLAS" and surface_number != 0:
@@ -102,6 +101,26 @@ def unsupported_feature(zmx_text: str) -> str | None:
                 model_glass_of_line(line)
             except ValueError as problem:
                 return f"model glass: {problem}"
+    return None
+
+
+def _r_squared_term_reason(zmx_text: str) -> str | None:
+    """Why an even asphere's r^2 term in the file cannot be modelled, or None.
+
+    ``PARM 1`` of an ``EVENASPH`` surface is its r^2 coefficient. On a flat base it is
+    rewritten exactly (``prescription.flat_base_as_parabola``); on a curved one it is refused
+    (``prescription.unsupported_asphere_reason``).
+    """
+    for block in re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[1:]:
+        if not re.search(r"(?m)^\s*TYPE\s+EVENASPH\b", block):
+            continue
+        r_squared = re.search(r"(?m)^\s*PARM\s+1\s+(\S+)", block)
+        curvature = re.search(r"(?m)^\s*CURV\s+(\S+)", block)
+        if r_squared is None or float(r_squared.group(1)) == 0.0:
+            continue
+        if curvature is None or float(curvature.group(1)) == 0.0:
+            continue  # a flat base: the same surface as a parabola
+        return unsupported_asphere_reason((float(r_squared.group(1)),))
     return None
 
 

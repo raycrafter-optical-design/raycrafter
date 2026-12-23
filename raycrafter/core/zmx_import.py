@@ -42,7 +42,7 @@ Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, de
 mirrors that are neither simple folds nor scanning mirrors (see ``zmx_unfold``: one first in
 collimated light, whose angles become fields, ``zmx_galvo``; or scanning mirrors part way along
 the path, ``zmx_scanner``, #387), and surfaces other
-than spheres, conics and even aspheres without an r^2 term make the import fail with
+than spheres, conics and even aspheres without an r^2 term (on a curved base) make the import fail with
 ``ZmxImportError``;
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user

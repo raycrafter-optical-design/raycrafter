@@ -209,6 +209,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
     lines = write_obscurations(lines, straight)
     lines = fix_semi_diameters(lines)
+    lines = write_filled_part_of_stop(lines, straight)
     lines = write_lens_toroids(lines, toroids)
     lines = write_rectangles(lines, rectangles)
     lines = write_image_toroid(lines, image_shape(straight))
@@ -734,6 +735,30 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
                 f'  DIAM {radius_mm!r} 1 0 0 1 ""',
                 f'  MEMA {radius_mm!r} 0 0 0 1 ""',
             ]
+        corrected += block
+    return corrected
+
+
+def write_filled_part_of_stop(lines: list[str], state: OpticalState) -> list[str]:
+    """Where the fields fill only part of the stop (``stop_fill_fraction`` below 1), give the
+    stop surface that part as its fixed semi-diameter (``DIAM``); its clear aperture
+    (``CLAP``) stays the stop's rim (#557).
+
+    The file's aperture is "float by stop size", and Zemax fills the stop surface's
+    semi-diameter, whatever its clear aperture (evaluation ``floating_stop_diam5_clap12p7``), so
+    its pupil is then RayCrafter's, and the import reads the fraction back
+    (``zmx_import_stop.marginal_ray_radius_at_stop_mm``). An off-axis parabola's stop disc
+    gets it in ``zmx_fold_export``.
+    """
+    stop = filled_stop(state)
+    if stop is None or stop.fill_fraction >= 1.0:
+        return lines
+    diameter_line = f'  DIAM {stop.filled_radius_mm!r} 1 0 0 1 ""'
+    corrected: list[str] = []
+    for block in _surface_blocks(lines):
+        if block[0].startswith("SURF ") and "  STOP" in block:
+            kept = [line for line in block if not line.startswith("  DIAM ")]
+            block = [*kept, diameter_line]
         corrected += block
     return corrected
 

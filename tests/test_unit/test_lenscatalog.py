@@ -69,7 +69,7 @@ def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):
-    assert len(edmund) == 6277  # 558 of them cylindrical (#365; 5 left out, #475 review)
+    assert len(edmund) == 6301  # 558 cylindrical (#365; 5 left out, #475); 24 r^2 aspheres (#144)
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}

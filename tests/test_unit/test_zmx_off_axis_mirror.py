@@ -555,6 +555,21 @@ def test_a_smaller_oap_stop_disc_is_read_as_part_filled(tmp_path, collimates):
     assert back.fields_fill_stop and back.stop_fill_fraction == pytest.approx(0.8)
 
 
+@pytest.mark.parametrize("collimates", [False, True])
+def test_part_of_an_oap_stop_the_fields_fill_survives_a_round_trip(tmp_path, collimates):
+    """#557: the stop disc is written with the radius the fields fill (Zemax fills the stop's
+    semi-diameter), so a fraction of 0.6 comes back 0.6, not 1."""
+    state = filled_oap_bench(collimates, 90.0)
+    state.stop_fill_fraction = 0.6
+    path = tmp_path / "part_filled.zmx"
+    save_zmx(state, path)
+    (stop,) = [surface for surface in _parsed_zmx(path)[0] if surface["stop"]]
+    radius = off_axis_parabola.stop_radius_mm(state.elements[0])
+    assert stop["diam"] == pytest.approx(0.6 * radius)
+    back = load_zmx(path, CATALOG).state
+    assert back.fields_fill_stop and back.stop_fill_fraction == pytest.approx(0.6)
+
+
 @pytest.mark.parametrize("turn_deg", [0.0, 90.0, 270.0])
 @pytest.mark.parametrize("collimates", [False, True])
 def test_a_drag_keeps_the_pattern_of_a_filled_oap_stop(collimates, turn_deg):

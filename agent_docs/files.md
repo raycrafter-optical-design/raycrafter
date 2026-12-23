@@ -136,7 +136,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   to a virtual object (negative object distance).
 - `c.zmx_import_object`: a real finite object -> `ObjectPoint`s (`object_points_from_optic`,
   `has_finite_object`): SP at the object, gap unlocked; heights = where OL's chief ray of each
-  field starts on the object; NA = sin of OL's on-axis marginal ray (paraxial-aimed, or iterative
+  field starts on the object; NA = sin of OL's on-axis marginal ray (OL workaround #557: iterative aiming at a floating
+  stop's DIAM, not its CLAP, `_aimed_at_floating_stop_semi_diameter`; paraxial-aimed, or iterative
   = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311) (air only; a glass on
   surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre (not
   for a stop in front that the file floats or gives ENPD: an aperture the flds fill, #547, #554). Its
@@ -167,7 +168,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path (a collimating OAP behind an odd
   number of mirrors with the parent's axes turned 180 deg about x, CURV > 0: #367, log); a stop on it
   (`WrittenStop`, `zmx_fold_export._written_stop`) is a flat STOP surface at P in front (DIAM fixed:
-  the disc the flds fill, `c.off_axis_parabola.stop_radius_mm`, else the mirror's), read back onto the
+  the disc the flds fill, `c.off_axis_parabola.stop_radius_mm` times `stop_fill_fraction` (#557), else the mirror's), read back onto the
   mirror (`kept_lines`, keeping the disc's DIAM in `ZmxOffAxisMirror.stop_disc_radius_mm`; a backward
   DISZ to it, a collimating OAP's, is taken by `_off_axis_mirror`; with real aiming the import fills
   the stop, `zmx_curved_mirror.stop_disc`, fraction = DIAM / RC's disc, object pts' NA the cone
@@ -210,7 +211,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Finite/virtual object or a fold: still filled, with a note (`ObjectPoint` cannot aim at a pupil).
   `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is
   (but see `filled_front_stop_radius_mm`, #550, #556, and a stop behind RC's marked source plane, #555).
-  A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height) gets
+  A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height; a floating
+  stop's DIAM, whatever its CLAP, #557: `marginal_ray_radius_at_stop_mm`) gets
   `stop_fill_fraction` = h/R (`set_fill_fraction_to_the_pupil`, min 0.05, a note); h >= R: 1 and the
   rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDXN..VANN per field) are
   read for beams (`file_vignetting_factors` -> `BeamField.vignetting`, by the file field at each
@@ -326,11 +328,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only with
   FLOA and real aiming (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider
-  rim via `set_fill_fraction_to_the_pupil`; a stop size wider than the rim: unfilled). `stop_in_air` / `settle_stop_in_air`: a stop in air
+  rim via `set_fill_fraction_to_the_pupil`; the stop size is its DIAM whatever its CLAP, as Zemax fills
+  (#557, Zemax-checked: the evaluation's probes floating_stop_diam5_clap12p7 and
+  floating_stop_diam12p7_clap5, copied to tests/data/zemax); a DIAM
+  wider than the rim (a smaller CLAP): unfilled, object points' cone reaching the DIAM, the rim blocking the rest). `stop_in_air` / `settle_stop_in_air`: a stop in air
   behind the first lens (with a finite object and FLOA or ENPD (#554: Save ZMX's stop at a
   diverging beam's SP), also one between the object and the
   first lens's front along the axis, clear of it by `gaps.touching_gap_mm`: its own paraxial
-  pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; on a medium face it holds the
+  pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; a floating one with a file aperture is that aperture, filled to its DIAM, #557;
+  on a medium face it holds the
   medium; with OBNA etc. it only clips
   the file's cone: a plain aperture; beams' FLOA stop behind RC's marked source plane, in air or holding
   a medium, the same way, and it may touch the lens, #555) becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and
@@ -355,7 +361,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `build_optic_for_object`; object pts not filling a stop get it on a curved mirror in front of
   every lens, where they are aimed, `_stop_where_points_aim`, #547: an OAP's is the flat stop at
   P) written by OL, then its text corrected for Zemax
-  (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files and, for lenses with none,
+  (`fix_semi_diameters`; `write_filled_part_of_stop`: with `stop_fill_fraction` < 1 the STOP's DIAM is the
+  filled radius under the rim's CLAP, which Zemax fills and the import reads back, #557; `set_glass_catalogues` from the vendors' files and, for lenses with none,
   the catalogue `find_glass` finds each glass in; see `optiland_fix.md`; OL writes a PARAXIAL
   surface's `PARM 2 1` itself from 0.7.0), then `set_gaussian_apodization` (`GFAC 1 1`)
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
@@ -514,7 +521,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2
-  term. ZMX files carry no detector or back aperture.
+  term (on a flat base the term is read exactly as a parabola, `prescription.flat_base_as_parabola`). ZMX files carry no detector or back aperture.
 - Zemax's local z points AGAINST the light after an odd number of mirrors, and its tilts are
   in that frame: the second fold's turn is not the first's. Never "fix" a sign in
   `c.zmx_unfold` without `test_zmx_unfold`'s check against Optiland's own surface positions

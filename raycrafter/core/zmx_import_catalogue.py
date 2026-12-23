@@ -308,12 +308,25 @@ def _curvature_key(radii: list[float]) -> tuple[float, ...]:
 
 
 _CURV_PATTERN = re.compile(r"^\s*CURV\s+(\S+)", re.MULTILINE)
+_EVEN_ASPHERE_PATTERN = re.compile(r"^\s*TYPE\s+EVENASPH\b", re.MULTILINE)
+_R_SQUARED_PATTERN = re.compile(r"^\s*PARM\s+1\s+(\S+)", re.MULTILINE)
 
 
 @lru_cache(maxsize=None)
 def _catalogue_curvature_key(zmx_text: str) -> tuple[float, ...]:
-    """The curvature key of a catalogue ZMX text, from its CURV lines (cached per text)."""
-    curvatures = [float(value) for value in _CURV_PATTERN.findall(zmx_text)]
+    """The curvature key of a catalogue ZMX text, from its CURV lines (cached per text).
+
+    A flat even asphere with an r^2 term is read as the parabola of curvature 2 a_1
+    (``prescription.flat_base_as_parabola``), as the bench reads it.
+    """
+    curvatures = []
+    for block in re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[1:]:
+        found = _CURV_PATTERN.search(block)
+        curvature = float(found.group(1)) if found else 0.0
+        r_squared = _R_SQUARED_PATTERN.search(block)
+        if curvature == 0.0 and r_squared and _EVEN_ASPHERE_PATTERN.search(block):
+            curvature = 2.0 * float(r_squared.group(1))
+        curvatures.append(curvature)
     return _curvature_key([1.0 / curvature for curvature in curvatures if curvature != 0.0])
 
 
