@@ -75,9 +75,7 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
     an obstruction's body and vanes.
     ``focal_length_mm`` is None for an aperture or a mirror."""
     if isinstance(element, PlacedAperture):
-        if element.is_open:
-            return ["open"]
-        return [f"Ø{element.diameter_mm:g} mm"]
+        return [element.size_text]
     if isinstance(element, PlacedObstruction):
         return [obstructions.description(element)]
     if isinstance(element, PlacedCubeSection):

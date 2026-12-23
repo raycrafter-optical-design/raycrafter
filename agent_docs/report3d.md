@@ -65,7 +65,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `MOUNT`, report layer "Mounts"). The report's table gives it one row. See optomech.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
-  #365). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
+  #365), a rectangular aperture is a flat frame (`_rectangular_frame`, #23). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
   stamped with its power's direction, "cyl y" or "cyl x" (`cylinder_stamp`, `cylinder_text`).
   A tilted plate (#425) is turned about its centre in 3D (`_tilted`) and drawn in 2D by
   `c.plate_tilt.plate_section`: far rims faint and dashed (`LensOutline.faint_lines`, also in

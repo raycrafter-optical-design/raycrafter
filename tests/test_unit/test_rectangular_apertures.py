@@ -1,5 +1,5 @@
 """Tests of rectangular apertures (#23): the light through one against closed forms, the rules for
-its size, its place in the analyses, and files."""
+its size, its place in the analyses, how it is drawn, and files."""
 
 import json
 import math
@@ -11,8 +11,11 @@ from scipy.special import erf
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.back_aperture import clear_radius_mm, clear_rectangle_half_sides_mm
+from raycrafter.core.element_drawing import aperture_radius_mm
 from raycrafter.core.field_launch import pupil_points
 from raycrafter.core.project_file import ProjectFileError, load_project
+from raycrafter.core.scene import build_scene
+from raycrafter.core.section_view import X_SECTION, drawn_state
 from raycrafter.core.state import BeamProfile, state_from_dict, state_to_dict
 from raycrafter.core.tolerance_analyses import is_round
 from raycrafter.core.tolerancing import field_grid
@@ -202,6 +205,27 @@ def test_a_design_with_one_is_not_round_for_the_tolerances():
     for bench, expected in ((bench_with((12.0, 6.0)), False), (bench_with(None, 6.0), True)):
         bench.state.fields[0].angle_deg = 2.0  # so that the grid of fields is a symmetric one
         assert is_round(bench.state, field_grid(bench.state)) is expected
+
+
+# ------------------------------------------------------------------ drawing
+
+
+def test_the_3d_view_draws_a_frame_about_the_opening():
+    scene = build_scene(bench_with((12.0, 6.0)).state)
+    (frame,) = [each for each in scene.objects if each.name.startswith("Aperture")]
+    inner, outer = frame.lines
+    assert np.abs(inner[:, :2]).max(axis=0) == pytest.approx([6.0, 3.0])
+    assert (np.abs(outer[:, :2]).max(axis=0) > [6.0, 3.0]).all()
+    # Nothing of the frame covers the opening
+    x, y = np.abs(frame.meshes[0].vertices[:, :2]).T
+    assert ((x >= 6.0 - 1e-9) | (y >= 3.0 - 1e-9)).all()
+
+
+def test_the_side_view_draws_the_height_and_from_above_the_width():
+    state = bench_with((12.0, 6.0)).state
+    assert aperture_radius_mm(state.elements[0], 25.4) == 3.0
+    assert aperture_radius_mm(drawn_state(state, X_SECTION).elements[0], 25.4) == 6.0
+    assert state.elements[0].rectangle_mm == (12.0, 6.0)  # the design itself is not turned
 
 
 # ------------------------------------------------------------------ files
