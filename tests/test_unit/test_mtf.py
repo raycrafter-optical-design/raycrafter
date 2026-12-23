@@ -121,11 +121,10 @@ def test_far_from_focus_the_frequencies_follow_the_reference_sphere():
         )
 
 
-def test_an_exit_pupil_close_to_the_focus_keeps_the_rays_own_cutoff():
-    """#558: the evaluation's ``immersion_object_under_coverslip`` has its exit pupil 1.4 mm
-    behind the image, nearly in focus, the reference sphere under 3 Fresnel zones across. The
-    rays do not give the light on so near a sphere: laid out on it, the cutoff was 119 cycles/mm,
-    beyond 2 NA / lambda (101, Zemax's FFT MTF)."""
+def object_under_coverslip() -> Bench:
+    """The evaluation's ``immersion_object_under_coverslip``: an object point in water under a
+    coverslip, NA 0.03, through an AC254-050-A, in focus. Its exit pupil is 1.4 mm beyond the
+    focus, the light on the reference sphere about 2.3 Fresnel zones across seen from there."""
     bench = Bench(empty=True)
     bench.add_lens("AC254-050-A", front_z_mm=146.17)
     bench.set_finite_object()
@@ -134,11 +133,60 @@ def test_an_exit_pupil_close_to_the_focus_keeps_the_rays_own_cutoff():
     bench.set_source_medium("WATER")
     bench.set_field(0, height_y_mm=0.0, numerical_aperture=0.03, wavelength_nm=550.0)
     bench.autofocus()
+    return bench
 
-    result = bench.mtf()
+
+def test_an_exit_pupil_close_to_the_focus_keeps_the_rays_own_cutoff():
+    """#558: the rays do not give the light on a sphere so near the focus: laid out on it, the
+    cutoff was 119 cycles/mm, beyond 2 NA / lambda (101, Zemax's FFT MTF)."""
+    result = object_under_coverslip().mtf()
 
     # The light leaves the lens at NA 0.0277 (the rays' own), whatever the sphere.
     assert result.frequency[-1] == pytest.approx(100.7, rel=0.005)
+
+
+def test_moving_the_image_plane_towards_a_near_exit_pupil_keeps_the_rays_own_cutoff():
+    """#558: the sphere's Fresnel number was first measured from the image plane, theta^2 R /
+    lambda, which grows as the plane nears the exit pupil: 0.75 to 2 mm beyond focus the pupil
+    went on the sphere, with cutoffs of 250 to 520 cycles/mm, and the MTF at 10 cycles/mm rose
+    0.75 mm beyond focus above its value at focus. Measured from the focus it stays put."""
+    bench = object_under_coverslip()
+    focus_z = bench.image_z_mm
+    at_10 = {}
+    for defocus_mm in np.arange(-2.0, 2.01, 0.25):
+        bench.set_image_z(focus_z + defocus_mm)
+        result = bench.mtf()
+        assert result.frequency[-1] <= 100.7 * 1.005
+        at_10[round(float(defocus_mm), 2)] = float(
+            np.interp(10.0, result.frequency, result.tangential)
+        )
+
+    # Within a millimetre either side it falls away from the focus, step by step.
+    behind = [at_10[round(-step * 0.25, 2)] for step in range(5)]
+    beyond = [at_10[round(step * 0.25, 2)] for step in range(5)]
+    assert behind == sorted(behind, reverse=True)
+    assert beyond == sorted(beyond, reverse=True)
+
+
+def test_all_the_wavelengths_of_a_field_lay_their_pupils_out_alike():
+    """#558: the light's Fresnel number on the sphere goes as 1 / lambda, so a field's
+    wavelengths could fall either side of the threshold (here 6.7 at 450 nm, 3.8 at 800 nm), and
+    OTFs on two frequency scales were added. All take the rays' own cosines then."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=1.1, wavelength_nm=587.6)
+    bench.set_image_z(207.0)
+    bench.set_field_wavelengths([450.0, 800.0])
+    state = bench.state()
+
+    waves = mtf_module.trace_mtf_waves(state, state.fields)
+
+    assert [wave.pupil_on_sphere for wave in waves] == [False, False]
+    assert all(wave.edge is not None and not wave.edge.pupil_on_sphere for wave in waves)
+    # The rays' own cutoff at 450 nm: the beam over f, over the wavelength.
+    assert compute_polychromatic_mtf(state).frequency[-1] == pytest.approx(
+        1.1 / 100.0 / 450e-6, rel=0.002
+    )
 
 
 def test_a_gaussian_beam_has_the_limit_of_a_gaussian_pupil_and_the_wider_beam_is_not_cut():

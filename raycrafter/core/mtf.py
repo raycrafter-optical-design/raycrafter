@@ -153,7 +153,22 @@ def trace_mtf_waves(state: OpticalState, lights: list[AnyField]) -> list[PupilWa
     samples = _samples_for_thin_light(state, traced)
     if samples > MTF_PUPIL_SAMPLES:
         traced = trace_wavefronts(state, lights, samples, vane_shares=True)
-    return with_pupil_edge(state, lights, traced, samples)
+    return with_pupil_edge(state, lights, one_pupil_layout(traced), samples)
+
+
+def one_pupil_layout(waves: list[PupilWave]) -> list[PupilWave]:
+    """``waves`` (one field's, one for each wavelength) with their pupils all laid out the same
+    way (``PupilWave.mtf_cosines``, #558): on the reference sphere only if every wave with light
+    may be (``pupil_on_sphere``), else every one in the rays' own cosines, so that their OTFs,
+    which add as complex numbers, share one frequency scale. The waves are changed and returned."""
+    lit = [wave for wave in waves if not wave.unavailable_reason]
+    if all(wave.pupil_on_sphere for wave in lit):
+        return waves
+    for wave in lit:
+        wave.pupil_on_sphere = False
+        if wave.shaded is not None:
+            wave.shaded.pupil_on_sphere = False
+    return waves
 
 
 def _samples_for_thin_light(state: OpticalState, traced: list[PupilWave]) -> int:
@@ -203,8 +218,10 @@ def with_pupil_edge(
         chiefs=[waves[number].chief for number in chosen],
     )
     for number, edge in zip(chosen, edges):
-        # Kept only with its cosines of the same kind as the grid's (``PupilWave.mtf_cosines``):
-        # both laid on the reference sphere or neither.
+        # Laid out as the grid is (``PupilWave.mtf_cosines``): the rays' own cosines always can
+        # be; the sphere's only if the edge rays meet it too.
+        if not waves[number].pupil_on_sphere:
+            edge.pupil_on_sphere = False
         same_kind = edge.pupil_on_sphere == waves[number].pupil_on_sphere
         if not edge.unavailable_reason and edge.phase_mm.size and same_kind:
             waves[number].edge = edge

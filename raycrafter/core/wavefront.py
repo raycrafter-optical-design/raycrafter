@@ -208,12 +208,15 @@ TOO_ABERRATED_PSF_REASON = (
 # The perfect lens of ``PupilWave.against_plane_wave``; any focal length gives the same numbers.
 PERFECT_LENS_FOCAL_LENGTH_MM = 1000.0
 # The MTF's pupil is laid out on the reference sphere (``PupilWave.mtf_cosines``, #558) only where
-# the sphere is this many Fresnel zones across seen from its centre, theta^2 R / lambda
-# (``_sphere_fresnel_number``): far enough from the focus for the rays to give the light on it.
-# Against the exact scalar field (angular spectrum, 4096^2): 0.0005 at 15.9 (f/50 7 mm beyond
-# focus), 0.007 at 7.4 (``stopped_down_beam_focus`` of the evaluation, 0.12 in the rays' own
-# cosines). At 2.8 (an object under a coverslip whose exit pupil is 1.4 mm behind the image,
-# nearly in focus) the sphere put the cutoff 18 % beyond 2 NA / lambda.
+# the light on the sphere is this many Fresnel zones across seen from its focus
+# (``_sphere_fresnel_number``): far enough from the focus for the rays to give the light there.
+# Against the exact scalar field (angular spectrum, 4096^2): 0.0005 at 17 (f/50 7 mm beyond
+# focus), 0.007 at 8.9 (``stopped_down_beam_focus`` of the evaluation, 0.12 in the rays' own
+# cosines). At 2.3 (an object under a coverslip whose exit pupil is 1.4 mm beyond its focus) the
+# sphere put the cutoff 18 % beyond 2 NA / lambda. One field decides once for all its wavelengths
+# (``mtf.one_pupil_layout``). Either side of the threshold the frequency scales of the two
+# layouts differ by (R - f') / R, about 2 W / N for W waves of defocus at the rim: under 0.1 for
+# a wave of defocus, so the MTF steps by little where a design crosses it.
 SPHERE_PUPIL_FRESNEL_NUMBER = 5.0
 
 
@@ -1301,15 +1304,22 @@ def _directions_from_sphere(
 
 
 def _sphere_fresnel_number(wave: PupilWave, radius_mm: float) -> float:
-    """theta^2 R / lambda: how many Fresnel zones the light spans on the reference sphere of
-    ``radius_mm``, seen from its centre, theta being the half-angle of the wavelets
-    (``PupilWave.wavelet_l``, ``wavelet_m``) and lambda the wavelength in the image's
-    medium; the smaller of the two sections' (as ``cylinder_wavefront.fresnel_number``)."""
+    """How many Fresnel zones the light spans on the reference sphere of ``radius_mm``, seen
+    from the focus of its rays: a theta_ray / lambda, the light's half-width on the sphere
+    a = theta_wavelet R (``PupilWave.wavelet_l``, ``wavelet_m``) and theta_ray the half-angle
+    of the rays' own directions (``cosine_l``, ``cosine_m``), lambda the wavelength in the
+    image's medium; the smaller of the two sections'. The focus is a / theta_ray from the sphere,
+    so this is a^2 / (lambda d) for that distance d: small where the sphere is near the focus,
+    wherever the image plane is (seen from the plane instead, theta_wavelet^2 R / lambda grew
+    without bound as the plane neared the sphere, #558)."""
     wavelength_mm = wave.wavelength_mm / wave.image_index
     return min(
-        (0.5 * float(np.ptp(cosines)) / wave.image_index) ** 2 * abs(radius_mm) / wavelength_mm
-        for cosines in (wave.wavelet_l, wave.wavelet_m)
-    )
+        0.5 * float(np.ptp(wavelets))
+        * 0.5 * float(np.ptp(rays))
+        * abs(radius_mm)
+        / (wave.image_index**2 * wavelength_mm)
+        for wavelets, rays in ((wave.wavelet_l, wave.cosine_l), (wave.wavelet_m, wave.cosine_m))
+    )  # fmt: skip
 
 
 def _on_exit_pupil(point: np.ndarray, direction: np.ndarray, pupil_mm: float) -> np.ndarray:
