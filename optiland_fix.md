@@ -322,14 +322,16 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 ### Paraxial trace ignores an asphere's r^2 term
 - **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
 - **Where:** `raycrafter/core/prescription.py`, `unsupported_asphere_reason`, which refuses a
-  surface with a non-zero r^2 coefficient (no catalogue lens has one).
+  surface with a non-zero r^2 coefficient on a curved base. On a flat base the term is rewritten
+  exactly as a parabola (`flat_base_as_parabola`: Edmund 68105-68156), so no catalogue lens is
+  refused for it.
 - **Problem (0.6.3):** the paraxial trace uses only the base radius, so focal lengths and
   principal planes would ignore the term.
 - **Upstream status:** released in 0.7.0 (PR [#1131](https://github.com/optiland/optiland/pull/1131));
   its Seidel sums count the term too. RayCrafter still refuses it (2026-12-22).
 - **Allow when:** RayCrafter's own uses of 1 / radius as the vertex curvature (sags, gaps, the
   curved-mirror and Seidel rows of its own) take the term too: a RayCrafter change, not yet
-  planned (no catalogue lens has an r^2 term).
+  planned (no catalogue lens has an r^2 term on a curved base).
 
 
 ### Zemax reader turns coordinate breaks in the wrong order (tests of OAP files only)

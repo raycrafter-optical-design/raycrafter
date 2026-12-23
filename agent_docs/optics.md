@@ -465,7 +465,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`
   (not `isinf(radius)`: a flat base may carry aspheric terms) and `reach_mm`, and compare
   shapes with conic and coefficients too. 1/radius is still the vertex curvature, as an h^2
-  term is refused.
+  term is refused (on a flat base it is read as a parabola, c = 2 a_1, k = -1: exact).
 - Every sphere or conic lens surface is a `_ConicNearestVertexPlane` (`c.optic_builder`, #226): a ray
   that left the surface in front of it just beyond it (rims that touch or overlap) meets it a short way
   back, not on the sphere's far side, as in Zemax; OL's own geometry loses it. Do not replace the

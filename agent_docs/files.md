@@ -521,7 +521,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2
-  term. ZMX files carry no detector or back aperture.
+  term (on a flat base the term is read exactly as a parabola, `prescription.flat_base_as_parabola`). ZMX files carry no detector or back aperture.
 - Zemax's local z points AGAINST the light after an odd number of mirrors, and its tilts are
   in that frame: the second fold's turn is not the first's. Never "fix" a sign in
   `c.zmx_unfold` without `test_zmx_unfold`'s check against Optiland's own surface positions
