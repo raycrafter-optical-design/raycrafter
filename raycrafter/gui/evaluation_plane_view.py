@@ -87,7 +87,7 @@ class SideEvaluationPlane:
         )
         self.line.setZValue(30)
         plot.addItem(self.line)
-        self.label = PlaneLabel(plot, "evaluation", palette.EVALUATION_PLANE)
+        self.label = PlaneLabel(plot, "evaluation", palette.EVALUATION_PLANE, self.line)
         self.ghost_curves: list[pg.PlotCurveItem] = []  # one per field
         self.field_paths: list[RayPaths] = []  # of the last trace, for the ghost rays
         self.field_colours: list[str] = []

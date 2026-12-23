@@ -111,6 +111,9 @@ SIDE_PLOT_MIN_HEIGHT_PX = 120  # fit the axes even above a tall editor on a smal
 SIDE_PLOT_TOP_GAP_PX = 22
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
+# The image and source lines are under the rays (0) and mirrors (-0.5), and so are their
+# captions while not hovered, just above them (#537).
+PLANE_LINE_Z_VALUE = -0.8
 
 
 class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
@@ -250,12 +253,13 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             pen=self._image_line_pen(),
             hoverPen=pg.mkPen(palette.IMAGE, width=3),
         )
+        self.image_line.setZValue(PLANE_LINE_Z_VALUE)
         side.addItem(self.image_line)
         self.image_line_curved = False  # its pen shows whether the image is
 
         # The "image" caption is a separate item at a fixed height, moved with the line.
         # (The line's built-in label re-anchors itself on every move, so the text bounced.)
-        self.image_label = PlaneLabel(side, "image", palette.IMAGE)
+        self.image_label = PlaneLabel(side, "image", palette.IMAGE, self.image_line)
         self.place_image_label()
 
         # The source plane: dashed, and captioned at the top as the image plane is.
@@ -265,8 +269,9 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             pen=pg.mkPen(palette.SOURCE, width=2, style=Qt.PenStyle.DashLine),
             hoverPen=pg.mkPen(palette.SOURCE, width=2),
         )
+        self.source_line.setZValue(PLANE_LINE_Z_VALUE)
         side.addItem(self.source_line)
-        self.source_label = PlaneLabel(side, "source", palette.SOURCE)
+        self.source_label = PlaneLabel(side, "source", palette.SOURCE, self.source_line)
         self.evaluation_plane = SideEvaluationPlane(self)  # drawn while separate (#245)
 
         self.timings = TimingReadout(side)  # its font is set in showEvent
@@ -686,6 +691,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         """Clear the hover when the pointer leaves the view (no mouse-move event is sent then)."""
         if watched is self.viewport() and event.type() == QEvent.Type.Leave:
             self.set_hovered_element(None)
+            self.update_plane_labels_hover(None)
             self.detector.set_hovered(False)
             if self.detector.placing:
                 self.detector.ghost.hide()

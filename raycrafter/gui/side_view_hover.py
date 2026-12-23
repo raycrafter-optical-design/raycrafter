@@ -40,7 +40,7 @@ from raycrafter.gui.lens_shapes import (
     mirror_is_at,
     paraxial_grab_margin_mm,
 )
-from raycrafter.gui.tag_labels import TAG_TRIM_PX
+from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel
 
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
@@ -301,11 +301,29 @@ class SideViewHover(_SideViewPart):
         line_scene_x = view_box.mapViewToScene(QPointF(line.value(), 0.0)).x()
         return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
 
+    def plane_labels(self) -> list[PlaneLabel]:
+        """The captions of the planes drawn in the side view (image, source, evaluation)."""
+        return [self.image_label, self.source_label, self.evaluation_plane.label]
+
+    def update_plane_labels_hover(self, scene_position: QPointF | None) -> None:
+        """Bring a plane's caption to the front while the pointer is over the caption or near
+        its line, whether or not the line can be dragged (#537). None: the pointer has left."""
+        view_box = self.getPlotItem().vb
+        for label in self.plane_labels():
+            hovered = False
+            if scene_position is not None and label.isVisible():
+                line_scene_x = view_box.mapViewToScene(QPointF(label.line.value(), 0.0)).x()
+                near_line = abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
+                over_label = label.sceneBoundingRect().contains(scene_position)
+                hovered = near_line or over_label
+            label.set_hovered(hovered)
+
     def on_hover(self, scene_position: QPointF) -> None:
         """Track the lens under the pointer; show a left/right arrow over anything draggable.
 
         While a lens is being placed, move its ghost to the pointer instead.
         """
+        self.update_plane_labels_hover(scene_position)
         if self.placement is not None:
             self.move_ghost(self.placement, scene_position)
             return
