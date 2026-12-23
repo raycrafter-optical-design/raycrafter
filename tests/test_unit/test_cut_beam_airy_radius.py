@@ -19,6 +19,7 @@ from raycrafter.api import Bench
 from raycrafter.core import scanners
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.beam_profile import equivalent_airy_ratio
+from raycrafter.core.spot_pupil import spot_pupil
 
 FOCAL_LENGTH_MM = 100.0
 SCANNER_Z_MM = 800.0
@@ -125,11 +126,67 @@ def test_spider_vanes_along_x_and_y_leave_the_whole_mirrors_airy_radius(exact):
 
     spot = trace_fast(state, exact_lit_pupil=exact).spots[0]
 
-    assert spot.pattern_rays_through < spot.drawn.size + 4  # the vanes stop drawn rays
+    assert spot.pattern_rays_through < int(spot_pupil().drawn.sum())  # the vanes stop drawn rays
     assert 0.61 * spot.wavelength_um / spot.numerical_aperture == pytest.approx(
         expected_um, rel=5e-4
     )
     assert bench.psf(0).airy_radius_um == pytest.approx(expected_um, rel=5e-4)
+
+
+def parabola_cosine(height_mm: float, focal_mm: float = 1000.0) -> float:
+    """The direction cosine across of the ray a parabola of focal length ``focal_mm`` sends from
+    ``height_mm`` off its axis to its focus, along that height's own section (the other zero):
+    the height over the distance to the focus, f + h^2 / 4f."""
+    return height_mm / (focal_mm + height_mm**2 / (4.0 * focal_mm))
+
+
+@pytest.mark.parametrize(
+    ("plates", "lowest_mm", "highest_mm"),
+    [
+        # Two plates over x > 50 mm and y > 50 mm: the light spans -100 to 50 mm either way.
+        (((100.0, 0.0, 100.0, 400.0), (0.0, 100.0, 400.0, 100.0)), -100.0, 50.0),
+        # Four plates leaving a 100 mm square: it spans -50 to 50 mm.
+        (
+            (
+                (100.0, 0.0, 100.0, 400.0),
+                (-100.0, 0.0, 100.0, 400.0),
+                (0.0, 100.0, 400.0, 100.0),
+                (0.0, -100.0, 400.0, 100.0),
+            ),
+            -50.0,
+            50.0,
+        ),
+    ],
+)
+@pytest.mark.parametrize("exact", [True, False])
+def test_plates_that_keep_the_light_off_the_rim_set_the_airy_radius(
+    plates, lowest_mm, highest_mm, exact
+):
+    """Obstructions alone cut the Newtonian's light, but unlike vanes they keep it off the rim:
+    its NA is half the spread of the cosines between its edges, along x (or y) through the
+    middle, where the other cosine is zero. Taking the light to reach the rim, as for vanes,
+    gave 3.36 um for 4.48 and 6.71 (#546 review)."""
+    bench = Bench.from_project(NEWTONIAN)
+    for number, (centre_x_mm, centre_y_mm, width_mm, height_mm) in enumerate(plates):
+        bench.insert_obstruction(
+            120.0 + 10.0 * number,
+            shape="rectangle",
+            width_mm=width_mm,
+            height_mm=height_mm,
+            centre_x_mm=centre_x_mm,
+            centre_y_mm=centre_y_mm,
+            vane_count=0,
+        )
+    state = bench.state()
+    aperture = 0.5 * (parabola_cosine(highest_mm) - parabola_cosine(lowest_mm))
+    expected_um = 0.61 * 1e-3 * state.fields[0].wavelength_nm / aperture
+
+    spot = trace_fast(state, exact_lit_pupil=exact).spots[0]
+
+    assert 0.61 * spot.wavelength_um / spot.numerical_aperture == pytest.approx(
+        expected_um, rel=2e-3
+    )
+    assert bench.psf(0).airy_radius_um == pytest.approx(expected_um, rel=2e-3)
 
 
 def test_a_beam_an_aperture_cuts_off_its_middle_has_the_airy_radius_of_the_light_through():

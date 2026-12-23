@@ -51,6 +51,10 @@ EDGE_ROWS = 9
 # The pattern is drawn in by this share of its size, so that the rounding left in the sides does
 # not put rays of its outer ring just outside the opening.
 FIT_MARGIN = 0.002
+# Where only obstructions cut the light, a side of it that reaches beyond this share of the
+# pupil's radius is taken to reach the rim: a vane stops the rays on it, but leaves the rim lit
+# beside it (``spots._with_obstructed_apertures``, ``PupilWave.numerical_aperture``, #546).
+REACHES_RIM = 0.98
 # A filled stop on an off-axis parabola whose own rim cuts no more than this share of a field's
 # drawn rays needs no fit while dragged (``cut_only_inside_oap_stop``).
 MOST_CUT_BY_OAP_RIM = 0.5

@@ -123,6 +123,7 @@ from raycrafter.core.pupil_density import (
 )
 from raycrafter.core.pupil_fit import (
     LOCATE_HALF_STEP,
+    REACHES_RIM,
     LightBox,
     edge_locator,
     find_light_box,
@@ -565,16 +566,17 @@ class PupilWave:
         ``pupil_fit.FIT_MARGIN``, and with the light's corners between the grid's rays, each
         spread is scaled by the box's width over the rays' spread across the pupil, as a spot's
         is (``spots._apertures_out_to``, #546). Where only obstructions cut the light (no rim
-        stopped a ray, ``rays_stopped``), it still reaches the whole pupil's rim beside their
-        vanes, and the width is the whole pupil's: the box, found with the vanes stopping its
-        probes, fell 0.5 % short (a Newtonian's spider along x and y)."""
+        stopped a ray, ``rays_stopped``), a side of the box beyond ``pupil_fit.REACHES_RIM`` of the
+        pupil's radius is the rim's: vanes stopping its probes put it 0.5 % short (a Newtonian's
+        spider along x and y), though the light reaches the rim beside them."""
         if not self.phase_mm.size:
             return 0.0
         spreads = [float(np.ptp(self.cosine_l)), float(np.ptp(self.cosine_m))]
         if self.light_box is not None:
-            widths = self.light_box.high - self.light_box.low
+            low, high = self.light_box.low.copy(), self.light_box.high.copy()
             if not self.rays_stopped:
-                widths = np.array([2.0, 2.0])  # the unit pupil's
+                low[low <= -REACHES_RIM], high[high >= REACHES_RIM] = -1.0, 1.0
+            widths = high - low
             for axis, points in enumerate((self.pupil_x, self.pupil_y)):
                 points_spread = float(np.ptp(points))
                 if points_spread > 0.0:

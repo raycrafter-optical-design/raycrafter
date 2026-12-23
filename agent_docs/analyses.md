@@ -482,18 +482,25 @@ choose, as Zemax's plot, else -1 to 1) and
   (`spot_from_rays`, `PupilWave.numerical_aperture`); not the largest angle to the mean
   direction (larger for lopsided light: a polygonal scanner face, an opening crossed off-centre;
   the spots' Airy radius was up to 7 % off the PSF's). Rays short of the light's edge are scaled
-  out to it by pupil width (`spots._apertures_out_to`, with `SpotResult.pupil_spread`, the
-  spread of the launch points through): a face-only cut to the face's rim (`_with_face_apertures`),
-  a rim cut to the light box (`FittedTrace.box`; `_fitted_spot`, also when the fit is not kept),
-  an obstruction-only cut (vanes along x, y stop the extreme rays; the light still reaches the
-  rim) to the whole pupil (`_with_whole_pupil_apertures`; drag path: `trace_fast`'s
-  `only_obstructed`), a wave on a box grid to `light_box` (undoing `FIT_MARGIN`), or to the
-  whole pupil where no rim stopped a ray (`rays_stopped` False). A Gaussian light's radius (fill
-  factor) follows the same rule: half the larger spread of `gaussian_radii`, scaled out likewise.
-  Spot and PSF agree to 0.1 % (scanner faces, openings, vanes); both within the light box's
-  placing of a hand-worked edge (0.25 % on a round opening's widest point;
-  `test_cut_beam_airy_radius`). Near-collimated outputs: the NA is the residual aberration's
-  angular spread, so the Airy radius there means little (the PSF refuses, NaN).
+  out to it by pupil width (`spots._apertures_out_to`, with `SpotResult.pupil_extent`, the box
+  of the launch points through): a face-only cut to the face's rim (`_with_face_apertures`), a
+  rim cut to the light box (`FittedTrace.box`; `_fitted_spot`, also when the fit is not kept),
+  an obstruction-only cut side by side (`_with_obstructed_apertures`): a side whose rays through
+  reach the outer ring's next point from the extreme (or `pupil_fit.REACHES_RIM`) goes to the rim
+  (vanes stop the extreme rays but leave the rim lit), any other to the light box (plates keeping
+  the light off the rim). Whether only obstructions cut a spot is `trace_fast`'s
+  `only_obstructed` (its drawn rays all through the rims, seen through obstructions), the same
+  on the drag and settled paths. A wave on a box grid goes to `light_box` (undoing
+  `FIT_MARGIN`), its sides beyond `REACHES_RIM` to the rim where no rim stopped a ray
+  (`rays_stopped` False). A Gaussian light's radius (fill factor) follows the same rule: half the
+  larger spread of `gaussian_radii`, scaled out likewise. Spot and PSF agree to 0.1 % for scanner
+  faces, openings, vanes and plates, both within the light box's placing of a hand-worked edge
+  (0.25 % on a round opening's widest point; `test_cut_beam_airy_radius`). Where a rim cuts an
+  off-axis beam whose cosines are not near proportional to the pupil coordinates, or whose
+  extreme lies at a corner of the light off the box's sides, the spot's box scaling errs by up to
+  1 % (Parabolic scan engine fields 0 and 4: +0.7 % / -0.7 % against the PSF; fold_clipping_mirror
+  0.3 %); the PSF stays within 0.3 % of a dense grid. Near-collimated outputs: the NA is the
+  residual aberration's angular spread, so the Airy radius there means little (the PSF refuses).
 - Airy ring (#477): `airy_ring(state, spot)` -> `AiryRing` (half widths x, y): a circle of
   `airy_radius`, or with a cylinder an ellipse of 0.61 lambda / NA per section
   (`SpotResult.numerical_aperture_x/_y`); None if a section is parallel. Spot plots draw it;
