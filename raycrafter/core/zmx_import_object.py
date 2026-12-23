@@ -22,8 +22,9 @@ aperture type, so that Zemax's meanings of them are not rewritten here:
 
 RayCrafter aims an object point's chief ray at the centre of the first lens, or through the
 stop where the fields fill it (``OpticalState.fields_fill_stop``, set for every stop behind the
-front of the first lens, #204, and for a stop in air between the object and the first lens that
-the file floats, #547). With any other stop in front of the first lens (or one not made an
+front of the first lens, #204, for a stop in air between the object and the first lens that
+the file floats, #547, and for a floated stop on the front of the first lens or curved mirror
+with real aiming, #550). With any other stop in front of the first lens (or one not made an
 element), the chief ray misses the stop's centre, as Zemax's does not; the importer measures by
 how much and says so.
 """

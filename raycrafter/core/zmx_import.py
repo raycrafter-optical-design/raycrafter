@@ -140,7 +140,7 @@ from raycrafter.core.zmx_import_fields import (
     apply_apodization,
     fields_from_optic,
     file_vignetting_factors,
-    fills_front_stop,
+    filled_front_stop_radius_mm,
     launches_at_paraxial_pupil,
     mark_stop,
     ray_aiming_kind,
@@ -310,7 +310,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         reach = None if ray_extent is None else ray_extent.radius
         size_curved_mirrors(grouping.unsized_mirrors, reach, notes)
         fields_fill_stop = mark_stop(optic, grouping, notes, file_numbers)
-        fields_fill_stop |= fills_front_stop(text, optic, grouping)  # a finite object's (#550)
+        front_pupil_mm = filled_front_stop_radius_mm(text, optic, grouping)  # (#550)
+        fields_fill_stop |= front_pupil_mm is not None
         air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
         if air_stop is not None:
             fields_fill_stop = True  # interior, or a finite object's floated front (#547)
@@ -485,7 +486,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         else:
             notes += virtual_stop_not_used(virtual_stop_mm)
     if scan is None:
-        set_fill_fraction_to_the_pupil(optic, state, notes, disc[1] if disc else None)
+        pupil_radius_mm = disc[1] if disc else front_pupil_mm
+        set_fill_fraction_to_the_pupil(optic, state, notes, pupil_radius_mm)
     apply_apodization(text, optic, state, notes, aim_at_pupil)
     if scan is None:
         refine_image_height_angles(optic, state, notes)

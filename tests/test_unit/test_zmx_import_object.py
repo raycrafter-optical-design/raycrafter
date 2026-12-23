@@ -6,6 +6,7 @@ type and aperture type. The round trip of ``examples.basic_microscope`` checks i
 and magnification.
 """
 
+import re
 import warnings
 from dataclasses import replace
 from pathlib import Path
@@ -552,6 +553,42 @@ def test_a_filled_stop_on_a_curved_first_face_comes_back_from_zmx_with_the_same_
     chief, marginal = image_positions(back, len(relative))
     assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-5
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-4
+
+
+@pytest.mark.parametrize("front", ["spherical mirror", "lens"])
+def test_a_filled_front_stop_smaller_than_its_element_fills_only_the_files_stop(tmp_path, front):
+    # #550 review: a file that floats a 5 mm stop on the front of a 25.4 mm lens or mirror. The
+    # fields fill the file's stop, a fraction of the rim, not the rim (0.889 mm off Optiland's
+    # marginal ray behind the lens, 1.81 mm behind the mirror).
+    path = tmp_path / "small_stop.zmx"
+    save_zmx(front_stop_bench(front), str(path))
+    text = path.read_text()
+    stop_block = text[text.index("SURF 1\n") : text.index("SURF 2\n")]
+    small = re.sub(r"  DIAM \S+", "  DIAM 5", re.sub(r"  CLAP .*\n", "", stop_block))
+    path.write_text(text.replace(stop_block, small))
+
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        str(path)
+    )
+
+    assert state.fields_fill_stop and state.stop_fill_fraction < 1.0
+    assert any("fill 0." in note for note in notes)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-5
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-4
+
+
+def test_a_front_stop_whose_clear_aperture_is_not_its_size_is_left_unfilled(tmp_path):
+    # DIAM 5 under a CLAP of 12.7: Optiland fills the clear aperture, Zemax's floating stop is
+    # the semi-diameter. Left as before #550: unfilled, the file's pupil as it is.
+    path = tmp_path / "clear_aperture.zmx"
+    save_zmx(front_stop_bench("lens"), str(path))
+    text = path.read_text()
+    stop_block = text[text.index("SURF 1\n") : text.index("SURF 2\n")]
+    path.write_text(text.replace(stop_block, re.sub(r"  DIAM \S+", "  DIAM 5", stop_block)))
+
+    state, _ = load_state(str(path))
+
+    assert not state.fields_fill_stop
 
 
 def hexapolar_rays(state, light, rings: int = 6):
