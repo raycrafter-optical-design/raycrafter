@@ -348,3 +348,53 @@ def test_a_refused_request_comes_back_over_mcp_with_its_reason():
         anyio.run(server.call_tool, "set_gap_medium", {"element": 0, "medium": "mercury"})
     with pytest.raises(ToolError, match="not a window material"):
         anyio.run(server.call_tool, "add_window", {"material": "unobtainium"})
+
+
+# --------------------------------------------------------------- rectangles (#23)
+
+
+def test_a_rectangular_window_by_script(bench):
+    plate = bench.add_window(width_mm=20.0, height_mm=10.0)
+    assert (plate.shape, plate.width_mm, plate.height_mm) == ("rectangle", 20.0, 10.0)
+    assert plate.is_window and plate.thickness_mm == 2.0
+    assert bench.set_window(plate.id, width_mm=15.0).width_mm == 15.0
+    round_one = bench.set_window(plate.id, diameter_mm=12.0)
+    assert (round_one.shape, round_one.width_mm, round_one.clear_diameter_mm) == (None, None, 12.0)
+    with pytest.raises(ValueError, match="not both"):
+        bench.set_window(plate.id, diameter_mm=12.0, width_mm=5.0, height_mm=5.0)
+
+
+def test_a_rectangular_aperture_by_script(bench):
+    slit = bench.add_aperture(front_z_mm=30.0, width_mm=6.0, height_mm=2.0)
+    assert (slit.kind, slit.shape, slit.width_mm, slit.height_mm) == (
+        "aperture",
+        "rectangle",
+        6.0,
+        2.0,
+    )
+    assert slit.clear_diameter_mm is None and slit.surface_range is not None
+    assert bench.set_aperture(slit.id, height_mm=3.0).height_mm == 3.0
+    with pytest.raises(ValueError, match="cannot be the aperture stop"):
+        bench.set_stop(slit.id)
+    round_one = bench.set_aperture(slit.id, diameter_mm=4.0)
+    assert (round_one.shape, round_one.clear_diameter_mm, round_one.width_mm) == (
+        "round",
+        4.0,
+        None,
+    )
+    opened = bench.set_aperture(slit.id)
+    assert (opened.shape, opened.clear_diameter_mm, opened.surface_range) == (None, None, None)
+    for wrong in ({"width_mm": 5.0}, {"diameter_mm": 4.0, "width_mm": 5.0, "height_mm": 5.0}):
+        with pytest.raises(ValueError):
+            bench.add_aperture(**wrong)
+
+
+def test_an_agent_is_told_the_shape_of_apertures_and_windows(tools):
+    tools.add_aperture(width_mm=6.0, height_mm=2.0)
+    tools.add_aperture()
+    plate = tools.add_window(width_mm=20.0, height_mm=10.0)["elements"][2]
+    slit, iris = tools.get_design()["elements"][:2]
+    assert (slit["rectangle_mm"], slit["diameter_mm"], slit["is_open"]) == ([6.0, 2.0], None, False)
+    assert (iris["rectangle_mm"], iris["diameter_mm"], iris["is_open"]) == (None, None, True)
+    assert plate["rectangle_mm"] == [20.0, 10.0]
+    assert plate["window"]["diameter_mm"] is None

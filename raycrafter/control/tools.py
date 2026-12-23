@@ -52,6 +52,7 @@ from raycrafter.control.user_part_tools import UserPartTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import cage_cubes, gap_optimisation
+from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -133,7 +134,9 @@ def _element_properties(element: AnyElement) -> dict:
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
-            "diameter_mm": element.diameter_mm,  # null while open
+            "diameter_mm": element.diameter_mm,  # null while open, and for a rectangle
+            "rectangle_mm": None if element.rectangle_mm is None else list(element.rectangle_mm),
+            "is_open": element.is_open,
         }
     if isinstance(element, PlacedMirror):
         return {
@@ -249,8 +252,8 @@ class DesignTools(
         are not saved in files, so opening or importing a design gives new ones.
 
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
-        variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
-        and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
+        variable apertures (``type`` "aperture"; ``is_open`` while it blocks nothing, else it has
+        a ``diameter_mm`` or a ``rectangle_mm``, see ``set_aperture``) and flat fold mirrors (``type``
         "fold_mirror"; ``incidence_deg`` 0 is a flat mirror at normal incidence, sending the light
         back; with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
         ``width_mm``, ``length_mm``, ``offset_mm`` (the face's centre off the axis along the tilt,
@@ -283,7 +286,7 @@ class DesignTools(
         ``results``.
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
-        its ``window`` spec (``diameter_mm``, ``thickness_mm``, ``material``,
+        its ``window`` spec (``diameter_mm``, null if it has a ``rectangle_mm``, ``thickness_mm``, ``material``,
         ``material_label``, ``coating``); ``window`` is null for any other element. Each
         element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
@@ -611,32 +614,54 @@ class DesignTools(
         return self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
 
     def add_aperture(
-        self, front_z_mm: float | None = None, diameter_mm: float | None = None
+        self,
+        front_z_mm: float | None = None,
+        diameter_mm: float | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> dict:
         """Put a variable aperture (an iris) on the bench.
 
-        With no ``diameter_mm`` it is open: it follows the rays and blocks none. With one
-        (0 is totally closed) it blocks the rays outside that diameter. With no
+        With no size it is open: it follows the rays and blocks none. With a ``diameter_mm``
+        (0 is totally closed) it blocks the rays outside that diameter; with ``width_mm`` (along
+        x) and ``height_mm`` (along y) instead, those outside that rectangle, centred on the
+        axis. With no
         ``front_z_mm`` it goes just after the last element; otherwise into the free position
         nearest that z. Unlike a lens, it may go into a locked gap or inside an assembly,
         which does not move anything else. The result includes ``new_element_index``. With
         beams, an aperture may stand in front of the source plane; with object points it may
         not.
         """
+        rectangle_mm = None
+        if width_mm is not None or height_mm is not None:
+            rectangle_mm = rectangle_of_sides(width_mm, height_mm, what="aperture")
         if front_z_mm is None:
-            self.model.add_aperture(diameter_mm)
+            self.model.add_aperture(diameter_mm, rectangle_mm)
             return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
-        new_aperture = self.model.make_aperture(front_z_mm, diameter_mm)
+        new_aperture = self.model.make_aperture(front_z_mm, diameter_mm, rectangle_mm)
         return self._place(new_aperture, front_z_mm, "An aperture does not fit anywhere")
 
-    def set_aperture(self, element: int | str, diameter_mm: float | None = None) -> dict:
-        """Set an aperture's diameter in mm (0 is totally closed), or open it (null).
+    def set_aperture(
+        self,
+        element: int | str,
+        diameter_mm: float | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
+    ) -> dict:
+        """Set an aperture's size in mm, or open it (no size given).
 
-        An open aperture follows the rays and blocks none of them; a set one keeps its size
-        and blocks whatever falls outside it.
+        ``diameter_mm`` makes it round (0 is totally closed); ``width_mm`` (along x) and
+        ``height_mm`` (along y) make it a rectangle centred on the axis (one of them is enough if
+        it is one already). An open aperture follows the rays and blocks none of them; a set one
+        keeps its size and blocks whatever falls outside it. The aperture stop has to be round.
         """
         element_index = self._element_index(element)
-        self.model.set_aperture_diameter(element_index, diameter_mm)
+        if width_mm is None and height_mm is None:
+            self.model.set_aperture_diameter(element_index, diameter_mm)
+        elif diameter_mm is not None:
+            raise ValueError("Give an aperture a diameter, or a width and height, not both")
+        else:
+            self.model.set_aperture_rectangle(element_index, width_mm, height_mm)
         return self.get_design()
 
     def move_element(self, element: int | str, front_z_mm: float) -> dict:

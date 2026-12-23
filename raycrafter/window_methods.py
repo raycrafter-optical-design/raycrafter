@@ -3,7 +3,8 @@
 ``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. A window is
 a lens with two flat, parallel faces, so the methods for moving, deleting, gaps, locks and
 assemblies work on it too. Its ``ElementInfo`` has ``is_window`` true, ``clear_diameter_mm``
-and ``thickness_mm`` for its size, and ``window_material`` and ``window_coating``. The rules
+and ``thickness_mm`` for its size (``width_mm`` and ``height_mm`` of a rectangular one), and
+``window_material`` and ``window_coating``. The rules
 and limits are those of ``raycrafter.core.windows``.
 
 >>> from raycrafter import Bench
@@ -32,10 +33,14 @@ def _settings(
     refractive_index: float | None,
     abbe_number: float | None,
     line: str | None,
+    width_mm: float | None,
+    height_mm: float | None,
 ) -> dict:
     """The window settings that were given, in plain Python (None means leave as it is)."""
     numbers = {
         "diameter_mm": diameter_mm,
+        "width_mm": width_mm,
+        "height_mm": height_mm,
         "thickness_mm": thickness_mm,
         "refractive_index": refractive_index,
         "abbe_number": abbe_number,
@@ -72,6 +77,8 @@ class WindowMethods:
         refractive_index: float | None = None,
         abbe_number: float | None = None,
         line: str | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> ElementInfo:
         """Put a flat glass window on the bench and return its snapshot.
 
@@ -98,6 +105,8 @@ class WindowMethods:
             1) and Abbe number (above 0), both at ``line``.
         line : str, optional
             "d" (587.6 nm, the default) or "e" (546.1 nm): where the two numbers are given.
+        width_mm, height_mm : float, optional
+            Of a rectangular plate, along x and y: given instead of ``diameter_mm``.
 
         Raises
         ------
@@ -111,9 +120,20 @@ class WindowMethods:
         >>> window = bench.add_window(diameter_mm=10.0, refractive_index=1.45, abbe_number=60.0)
         >>> window.window_material
         'MODEL nd=1.45 Vd=60'
+        >>> plate = bench.add_window(width_mm=20.0, height_mm=10.0)
+        >>> plate.shape, plate.width_mm, plate.height_mm
+        ('rectangle', 20.0, 10.0)
         """
         settings = _settings(
-            diameter_mm, thickness_mm, material, coating, refractive_index, abbe_number, line
+            diameter_mm,
+            thickness_mm,
+            material,
+            coating,
+            refractive_index,
+            abbe_number,
+            line,
+            width_mm,
+            height_mm,
         )
         if front_z_mm is not None:
             settings["front_z_mm"] = float(front_z_mm)
@@ -130,10 +150,14 @@ class WindowMethods:
         refractive_index: float | None = None,
         abbe_number: float | None = None,
         line: str | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> ElementInfo:
         """Change a window's size, material or coating and return its snapshot.
 
         The settings left out (None) stay as they are; they are described in ``add_window``.
+        ``diameter_mm`` makes the window round, ``width_mm`` and ``height_mm`` rectangular (one of
+        them is enough if it is so already).
         The window keeps its place as a replaced lens does: a locked gap in front keeps its
         front face, else a locked gap behind keeps its back face; otherwise it stays centred
         where it was.
@@ -152,7 +176,15 @@ class WindowMethods:
         6.0
         """
         settings = _settings(
-            diameter_mm, thickness_mm, material, coating, refractive_index, abbe_number, line
+            diameter_mm,
+            thickness_mm,
+            material,
+            coating,
+            refractive_index,
+            abbe_number,
+            line,
+            width_mm,
+            height_mm,
         )
         self._call("set_window", element=plain_reference(element), **settings)
         return self.element(element)
