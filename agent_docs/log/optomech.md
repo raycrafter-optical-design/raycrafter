@@ -28,3 +28,9 @@ no more than the straight line from one port's bore to the other's. A dichroic t
 anti-reflection coating. Rob's decisions.
 W: clipping by the holder's swept edges was not what happens in use, and cost up to 20 traced
 surfaces a cube.
+
+### 261223 Save ZMX writes a cube's openings as round apertures (#471)
+D: each opening goes to the .zmx as the largest circle inside it, with no user-defined aperture (.uda) file, as
+for scanner plates (log/files.md, 261221 #451).
+W: nothing is lost on the axis: in every packaged part and orientation the openings together leave exactly the
+narrowest circle, since the outlines that are not round stand beside round ones.

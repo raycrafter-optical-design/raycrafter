@@ -67,10 +67,11 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
             else "the instruments' recipes (their inputs: they come back as plain elements)"
         )
     if any(isinstance(element, PlacedCubeSection) for element in state.elements):
-        # (#450) A cube's opening is an outline a radius at each angle, which Zemax's
-        # apertures cannot be (``zmx_export.save_zmx``).
+        # (#471) An opening's outline is a radius at each angle; Zemax takes such an aperture
+        # only from a .uda file, which is not written.
         left_out.append(
-            "the cage cubes' bores, which clip the light (only their optics are written)"
+            "the exact outline of the cage cubes' openings (each is written as the largest round "
+            "aperture inside it)"
         )
     if any(
         isinstance(element, PlacedMirror) and element.shape == MirrorShape.POLYGON

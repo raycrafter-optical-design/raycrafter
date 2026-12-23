@@ -26,7 +26,7 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   `bench_rotation`, `usable_entry_faces`, `orientation_problem`, `channel_planes` (binned,
   pruned opening planes), `section_planes`, `section_apertures` -> `CubeOpening` (Optiland
   aperture: a radius at each angle), `section_problem` (file check), `section_clear_diameter_mm`,
-  `without_sections` (for ZMX), `cube_count`, `turned` (a quarter turn about the beam or the
+  `with_round_openings` (for ZMX, #471), `cube_count`, `turned` (a quarter turn about the beam or the
   vertical, on to the next orientation the light can pass), `orientation_of`, `summary` (tag
   and list text), `add_section_surfaces` (a section's Optiland surfaces, for
   `c.optic_builder`).
@@ -109,8 +109,8 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
 - A cube is one part to agents too: `OpticalModel.delete_element` on any of its elements
   removes it whole, `labels.set_label` names the cube (`instruments.rename_single_part`), and
   refusals never suggest Detach.
-- ZMX files leave the sections out (`without_sections`; their outlines are no Zemax aperture);
-  STEP files leave cube bodies out, as planned (mounts come from the vendor's file in CAD;
+- ZMX files hold each opening as the largest round aperture inside it (`with_round_openings`, #471);
+  they come back as plain apertures. STEP files leave cube bodies out, as planned (mounts come from the vendor's file in CAD;
   the CAD decision log). Both say so.
 
 ## Log

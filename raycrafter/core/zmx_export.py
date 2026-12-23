@@ -38,6 +38,9 @@ An obstruction is a flat surface with Zemax's obscuration of its body's shape (`
 a second surface, turned by coordinate breaks about z where they are off Zemax's arm directions
 (``zmx_obstructions``, #374, #393, #418).
 
+A cage cube's openings are round apertures, the largest circle inside each, around its optic
+(``cage_cubes.with_round_openings``, #471).
+
 The front surface of a catalogue lens has its part number as the comment (``name_parts``).
 
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
@@ -140,8 +143,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     file_path : str
         Where to write the file.
     """
-    # A cage cube's openings cannot be Zemax apertures: only its optic is written (#450).
-    state = cage_cubes.without_sections(state)
+    # A cage cube is written as round apertures and its optic (#471).
+    state = cage_cubes.with_round_openings(state)
     check_foldable(state)
     boxes = [lens.name for lens in state.lenses if lens.is_black_box]
     if boxes:

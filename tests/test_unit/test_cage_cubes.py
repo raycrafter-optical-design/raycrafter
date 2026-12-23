@@ -17,10 +17,13 @@ from raycrafter.core.cage_cubes import (
     MIRROR,
     NOTHING,
 )
+from raycrafter.core.field_launch import transmitted
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, load_project, save_project
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import (
+    PlacedAperture,
     PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
@@ -423,15 +426,73 @@ def test_a_file_naming_a_part_this_raycrafter_lacks_is_refused(tmp_path):
         load_project(str(path))
 
 
-def test_a_zmx_file_keeps_the_optic_and_says_the_bores_are_left_out(tmp_path):
-    from raycrafter.core import zmx_export
+@pytest.mark.parametrize("part", part_numbers())
+def test_round_openings_let_through_all_the_light_the_cube_does_on_the_axis(part):
+    """#471: a ZMX file has the largest circle inside each opening. Along the axis the cube's
+    openings together leave no more than the narrowest of those circles, whatever its outlines."""
+    for insert in cage_cubes.INSERTS:
+        for face in cage_cubes.usable_entry_faces(part, insert):
+            state = bench_with_cube(part=part, insert=insert, entry_face=face).state
+            sections = [e for e in state.elements if isinstance(e, PlacedCubeSection)]
+            planes = [
+                radii for section in sections for _z, radii in cage_cubes.section_planes(section)
+            ]
+            common_mm = np.min(planes, axis=0)  # the radius free all the way, at each angle
+            apertures = [
+                element
+                for element in cage_cubes.with_round_openings(state).elements
+                if isinstance(element, PlacedAperture)
+            ]
+            assert len(apertures) == len(planes)
+            narrowest_mm = min(aperture.diameter_mm for aperture in apertures) / 2.0
+            assert common_mm == pytest.approx(narrowest_mm, abs=0.02)
 
-    model = bench_with_cube(part="DFM1/M", insert=DICHROIC_PASSES, entry_face="-z")
+
+@pytest.mark.parametrize(
+    ("insert", "face"), [(DICHROIC_PASSES, "-z"), (MIRROR, "-x"), (NOTHING, "-z")]
+)
+def test_a_zmx_file_clips_the_light_as_the_cube_does(tmp_path, insert, face):
+    """#471: a beam wider than the bore loses the same light in the file read back. The DFM1's
+    bore is 22.92 mm, so of an even 30 mm beam (22.92 / 30)^2 gets through."""
+    model = bench_with_cube(beam_diameter_mm=30.0, part="DFM1/M", insert=insert, entry_face=face)
+    model.add_lens("AC508-100-A")
+    assert any("cage cubes' openings" in note for note in left_out_of_zmx(model.state))
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+
+    read_back = OpticalModel()
+    read_back.load_zmx(str(path))
+
+    def passed(state) -> float:
+        x, y = np.meshgrid(np.linspace(-1.0, 1.0, 201), np.linspace(-1.0, 1.0, 201))
+        inside = np.hypot(x, y) <= 1.0
+        optic = build_optic(state)
+        launched, unaimable = launch_fields_reporting(
+            state, [state.selected_field], optic, x[inside], y[inside]
+        )
+        assert not unaimable
+        return float(np.mean(transmitted(trace_rays(optic, join_rays(launched)))))
+
+    if insert != DICHROIC_PASSES:  # the tilted plate shifts the light, so a little less leaves
+        assert passed(model.state) == pytest.approx((22.92 / 30.0) ** 2, abs=0.005)
+    assert passed(read_back.state) == pytest.approx(passed(model.state), abs=0.001)
+
+
+def test_a_medium_behind_a_cube_still_begins_at_its_back_face_in_a_zmx_file(tmp_path):
+    """It was lost with the cube's sections before #471."""
+    model = bench_with_cube(part="DFM1/M", insert=NOTHING, entry_face="-z")
     model.add_lens("AC254-100-A")
-    assert any("cage cubes' bores" in note for note in left_out_of_zmx(model.state))
-    zmx_export.save_zmx(model.state, str(tmp_path / "cube.zmx"))
-    text = (tmp_path / "cube.zmx").read_text()
-    assert text.count("SURF") < 12  # the window's faces and the lens's, not the openings
+    back_section = model.state.elements[1]
+    model.set_gap_medium(1, "water")
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+    read_back = OpticalModel()
+    read_back.load_zmx(str(path))
+    wet = [element for element in read_back.state.elements if element.medium_after != "air"]
+    assert len(wet) == 1
+    lens = next(e for e in read_back.state.elements if isinstance(e, PlacedLens))
+    before = next(e for e in model.state.elements if isinstance(e, PlacedLens))
+    assert lens.z - wet[0].z == pytest.approx(before.z - back_section.back_z, abs=1e-6)
 
 
 def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():
