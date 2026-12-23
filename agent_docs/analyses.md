@@ -137,8 +137,12 @@ choose, as Zemax's plot, else -1 to 1) and
   equals z = 20's to 0.005, Strehl an independent trace's to 5%, EE limit a stretched Airy's.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
-  `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); the pupil's amplitude is
-  `PupilWave.cosine_amplitude` (energy conserving, #236); `limit_tangential` /
+  `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`): the wavelets' from the reference
+  sphere, as the PSF's (`PupilWave.mtf_cosines`, #558: h / R, R the exit pupil to the IP), where
+  `PupilWave.pupil_on_sphere` (every ray meets a finite sphere at least
+  `c.wavefront.SPHERE_PUPIL_FRESNEL_NUMBER` (5) Fresnel zones across, `_sphere_fresnel_number`), else
+  the rays' own; the pupil's amplitude is `PupilWave.cosine_amplitude` (energy conserving, #236;
+  on the sphere the PSF weight over the wavelets' J, so the MTF is the PSF's transform); `limit_tangential` /
   `limit_sagittal` are the same pupil with no phase. `trace_mtf_waves` (also `c.polychromatic`,
   #480): `MTF_PUPIL_SAMPLES` (129) across, traced again finer where an obstruction leaves the
   light under `FEWEST_SAMPLES_ACROSS_LIGHT` (40) samples wide (`light_width_samples`: 2 area /
@@ -170,7 +174,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.pupil_density` (#236): `cosine_jacobian` J = |d(l, m) / d(px, py)| of a wave's rays by
   finite differences on their grid (holes allowed); `psf_weight_factor` sqrt(J / N^e) (the factor on
   each ray in `PupilWave.intensity`, via `PupilWave.psf_ray_weights`), `cosine_amplitude_factor`
-  (J N^e)^-1/2 (the MTF's pupil, `PupilWave.cosine_amplitude`); `OBLIQUITY_EXPONENT` is e (0).
+  (J N^e)^-1/2 (the MTF's pupil in the rays' own cosines, `PupilWave.cosine_amplitude`; on the
+  sphere, #558, sqrt(J / N^e) / J of the wavelets); `OBLIQUITY_EXPONENT` is e (0).
   `PupilWave.psf_total_over_peak_mm2` is the Parseval integral `c.encircled_energy` divides by.
   `grid_holes` (#374): grid nodes with no light but light on both sides in their row or column (an
   obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
@@ -379,7 +384,7 @@ choose, as Zemax's plot, else -1 to 1) and
   removed by `PupilWave.without_tilt`, every ray counted by its amplitude, #244: a plane in the rays' cosines `cosine_l/m` where there is an image, in the
   normalised pupil coordinates `pupil_x/y` for a collimated output (`tilt_in_pupil`), #243 #219), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
   point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
-  which RMS, tilt and MTF keep, #198), `strehl` (peak search). `compute_psf` -> `PsfResult`
+  which RMS and tilt keep, #198; the MTF lays its pupil on them too, `mtf_cosines`, #558), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47): both and the two result classes
   live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
@@ -802,8 +807,15 @@ add `airy_radius_name`.
   A scanned field's pupil is the image of the fast scanner at every scan position, as in the overlays and the
   Seidel sums, wherever the source stands (0.1.6 review; before, a field at rest had the source plane's image).
   With the scanners stopped it is the source plane's again, as in the exported file's Zemax run.
-  The direction cosines stay the rays' own: pairing the sphere phase with the cosines of where each
-  ray meets the sphere made the MTF worse (0.095 against 0.012 at 2 deg, fold_one_up).
+  The RMS wavefront's cosines stay the rays' own. The PSF (#198) and the MTF (#558) lay the pupil
+  in the wavelets' cosines, h / R: Fresnel's integral from the sphere, exact where the rays give the
+  light on it. Checks: an exact scalar propagation (angular spectrum, 4096^2) 0.0005 (f/50 7 mm
+  beyond focus) and 0.007 (stopped_down_beam_focus, Fresnel number 7.4), the rays' own 0.037 and
+  0.12; Zemax's Huygens MTF (mtf_far_from_focus_f50) 0.0093; the transform of Zemax's Huygens PSF
+  of fold_periscope 2 deg within 0.003 from 10 cycles/mm (rays' own: 0.035). Zemax's FFT MTF
+  follows the rays' own (h / f'): fold_one_up 2 deg is 0.095 from it, against 0.012 before. Below
+  `SPHERE_PUPIL_FRESNEL_NUMBER` (an exit pupil 1.4 mm from the focus, under a coverslip) the
+  sphere put the cutoff 18 % beyond 2 NA / lambda: the rays' own there.
 - A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay
   imaging its stop on the IP) gets no sphere term at all, not the plane across it: that is
   Zemax's OPD to 0.001 waves per ray (relay_custom_spha, twinkle_collection 0-8 deg; rays that

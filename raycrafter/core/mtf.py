@@ -3,10 +3,16 @@
 The MTF comes from the wavefronts RayCrafter traces itself (``wavefront.trace_wavefronts``),
 so it follows the field's offset, a pivot in front of the first lens, fold mirrors, the scan
 mirror, the beam profile and whatever the lens rims and apertures cut. Each wavelength's
-optical transfer function (OTF) is the autocorrelation of its pupil in the rays' direction
-cosines (l, m): at spatial frequency f the pupil is laid over itself, shifted by
-wavelength x f. The pupil's amplitude conserves energy (``pupil_density``, #236): the beam's
-own profile over sqrt(J), J being how far the rays of its even grid spread in (l, m). It is
+optical transfer function (OTF) is the autocorrelation of its pupil in direction cosines
+(l, m): at spatial frequency f the pupil is laid over itself, shifted by wavelength x f. The
+cosines are those of the wavelets from the reference sphere to the image point, as the PSF's
+(``PupilWave.mtf_cosines``): a pupil point at height h is at h / R, R being the sphere's radius
+(exit pupil to image plane), so far from focus the frequencies follow h / R, as Zemax's Huygens
+MTF does, not the rays' angles h / f' (#558). At focus the two agree. Where some ray misses the
+sphere, it is a plane (an exit pupil at infinity) or it is too near the focus for the rays to
+give the light on it, the rays' own cosines are used. The pupil's amplitude conserves energy
+(``pupil_density``, #236): the beam's own profile over sqrt(J), J being how far the rays of its
+even grid spread in (l, m). It is
 even in (l, m) for a system with constant J, and it is not for an ideal lens at high NA. All
 phases refer to one point of the image plane, so OTFs of several wavelengths add as complex
 numbers, with their lateral colour (``polychromatic.compute_polychromatic_mtf``, which shares
@@ -197,9 +203,9 @@ def with_pupil_edge(
         chiefs=[waves[number].chief for number in chosen],
     )
     for number, edge in zip(chosen, edges):
-        # Kept only with its cosines of the same kind as the grid's: both laid on the reference
-        # sphere (a cylindrical lens, ``cylinder_wavefront``) or neither.
-        same_kind = edge.laid_on_sphere == waves[number].laid_on_sphere
+        # Kept only with its cosines of the same kind as the grid's (``PupilWave.mtf_cosines``):
+        # both laid on the reference sphere or neither.
+        same_kind = edge.pupil_on_sphere == waves[number].pupil_on_sphere
         if not edge.unavailable_reason and edge.phase_mm.size and same_kind:
             waves[number].edge = edge
     return waves
@@ -292,9 +298,7 @@ def mtf_of_waves(
 def _cutoff(waves: list[PupilWave]) -> float:
     """The highest cutoff frequency (cycles/mm) of the waves, along either axis."""
     return max(
-        np.ptp(cosines) / wave.wavelength_mm
-        for wave in waves
-        for cosines in (wave.cosine_l, wave.cosine_m)
+        np.ptp(cosines) / wave.wavelength_mm for wave in waves for cosines in wave.mtf_cosines
     )
 
 
@@ -359,7 +363,7 @@ def _is_sampled(wave: PupilWave, on_sphere: bool) -> bool:
     (``_resolved_frequencies``)."""
     if not on_sphere:
         return wave.is_resolved
-    residual = QuadraticPart(wave.cosine_l, wave.cosine_m, wave.phase_mm).residual()
+    residual = QuadraticPart(*wave.mtf_cosines, wave.phase_mm).residual()
     curvature = largest_phase_curvature_waves(residual / wave.wavelength_mm, wave.row, wave.column)
     return curvature <= LARGEST_PHASE_CURVATURE_WAVES
 
@@ -428,10 +432,11 @@ def _resampled_pupil(
     # integral is the open area, not a staircase of whole cells.
     shaded = wave.shaded if wave.shaded is not None else PupilWave(wave.wavelength_nm)
     edge, edge_amplitude, edge_row, edge_column = _edge_samples(wave)
-    cosine_l, cosine_m, phase_mm = (
-        np.concatenate([getattr(wave, name), getattr(shaded, name), getattr(edge, name)])
-        for name in ("cosine_l", "cosine_m", "phase_mm")
+    cosine_l, cosine_m = (
+        np.concatenate(each)
+        for each in zip(wave.mtf_cosines, shaded.mtf_cosines, edge.mtf_cosines, strict=True)
     )
+    phase_mm = np.concatenate([wave.phase_mm, shaded.phase_mm, edge.phase_mm])
     row = np.concatenate([wave.row, shaded.row, edge_row])
     column = np.concatenate([wave.column, shaded.column, edge_column])
     phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
@@ -493,8 +498,8 @@ def _edge_samples(wave: PupilWave) -> tuple[PupilWave, np.ndarray, np.ndarray, n
     if edge is None or not wave.cosine_l.size:
         empty = np.empty(0, dtype=int)
         return PupilWave(wave.wavelength_nm), np.empty(0), empty, empty
-    grid = cKDTree(np.column_stack([wave.cosine_l, wave.cosine_m]))
-    _, nearest = grid.query(np.column_stack([edge.cosine_l, edge.cosine_m]))
+    grid = cKDTree(np.column_stack(wave.mtf_cosines))
+    _, nearest = grid.query(np.column_stack(edge.mtf_cosines))
     factor = np.divide(
         wave.cosine_amplitude,
         wave.amplitude,

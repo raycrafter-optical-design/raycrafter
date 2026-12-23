@@ -71,7 +71,8 @@ def test_a_uniform_disc_of_light_has_the_transfer_of_a_disc(defocus_mm):
 
     result = mtf.compute_mtf(state, geometric=True)
     assert result.geometric and result.notes == [mtf.GEOMETRIC_NOTE]
-    cutoff = 2.0 * math.sin(math.atan(5.0 / 100.0)) / (WAVELENGTH_NM * 1e-6)
+    # The pupil seen from the image plane, 100 + defocus_mm from the lens (#558).
+    cutoff = 2.0 * math.sin(math.atan(5.0 / (100.0 + defocus_mm))) / (WAVELENGTH_NM * 1e-6)
     assert result.limit_tangential == pytest.approx(
         ideal_curve(result.frequency, cutoff), abs=0.005
     )

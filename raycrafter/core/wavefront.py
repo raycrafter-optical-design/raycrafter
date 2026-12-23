@@ -207,6 +207,14 @@ TOO_ABERRATED_PSF_REASON = (
 )
 # The perfect lens of ``PupilWave.against_plane_wave``; any focal length gives the same numbers.
 PERFECT_LENS_FOCAL_LENGTH_MM = 1000.0
+# The MTF's pupil is laid out on the reference sphere (``PupilWave.mtf_cosines``, #558) only where
+# the sphere is this many Fresnel zones across seen from its centre, theta^2 R / lambda
+# (``_sphere_fresnel_number``): far enough from the focus for the rays to give the light on it.
+# Against the exact scalar field (angular spectrum, 4096^2): 0.0005 at 15.9 (f/50 7 mm beyond
+# focus), 0.007 at 7.4 (``stopped_down_beam_focus`` of the evaluation, 0.12 in the rays' own
+# cosines). At 2.8 (an object under a coverslip whose exit pupil is 1.4 mm behind the image,
+# nearly in focus) the sphere put the cutoff 18 % beyond 2 NA / lambda.
+SPHERE_PUPIL_FRESNEL_NUMBER = 5.0
 
 
 @dataclass
@@ -255,6 +263,11 @@ class PupilWave:
     # True if ``cosine_l`` and ``cosine_m`` are the wavelets' and not the rays' own: with a
     # cylindrical lens, the pupil is laid out on the reference sphere (``cylinder_wavefront``).
     laid_on_sphere: bool = False
+    # True if the MTF's pupil is laid out in the wavelets' cosines (``mtf_cosines``, #558): every
+    # ray meets a reference sphere of finite radius, not 0 (``cylinder_wavefront.meets_sphere``),
+    # at least SPHERE_PUPIL_FRESNEL_NUMBER Fresnel zones across; with a cylindrical lens, where
+    # ``laid_on_sphere``.
+    pupil_on_sphere: bool = False
     # True for a design with a cylindrical lens (``cylinder_wavefront``): the MTF's own rules.
     has_cylinder: bool = False
     # With a cylindrical lens, the smaller of the two sections' Fresnel numbers seen from the image
@@ -368,6 +381,30 @@ class PupilWave:
             return self.wavelet_l, self.wavelet_m
         return self.cosine_l, self.cosine_m
 
+    @property
+    def mtf_cosines(self) -> tuple[np.ndarray, np.ndarray]:
+        """The direction cosines (L, M) the MTF's pupil is laid out in: the wavelets' from the
+        reference sphere where every ray meets it and it is far enough from the focus
+        (``pupil_on_sphere``), else the rays' own.
+
+        The sphere is centred on P and its radius R is the distance from the exit pupil to the
+        image plane along the chief ray, so a point of the pupil at height h from the chief ray
+        is at cosine about h / R, and the MTF's frequencies scale as h / R, as Zemax's Huygens
+        MTF does (#558). The rays' own cosines span h / f' instead (f' from the pupil to the
+        focus): the same at focus, where the wavelets and the rays share their directions to
+        within the transverse aberration over R, but 7 % apart on a plane 7 mm beyond an f = 100
+        mm focus. There the plane waves along the rays sum to the field only where the
+        light's Fresnel number on the plane is large; the pupil on the sphere is laid over
+        itself exactly as Fresnel's integral from the sphere to the plane does (Zemax's Huygens
+        MTF agrees to 0.01 at f/50, the exact field to 0.0005; its FFT MTF follows h / f'). With
+        R infinite (an exit pupil at infinity) the sphere is a plane and both are the rays' own.
+        With the sphere only a few Fresnel zones across (``SPHERE_PUPIL_FRESNEL_NUMBER``, an
+        exit pupil close to a focus) the rays do not give the light on it, and their own cosines
+        are used."""
+        if self.pupil_on_sphere and self.wavelet_l.size:
+            return self.wavelet_l, self.wavelet_m
+        return self.cosine_l, self.cosine_m
+
     def _cosine_jacobian(self, wavelets: bool) -> np.ndarray:
         """J = |d(L, M) / d(px, py)| at each ray (``pupil_density``), of the rays' own cosines
         or of the wavelets' (``psf_cosines``)."""
@@ -406,9 +443,14 @@ class PupilWave:
 
     @cached_property
     def cosine_amplitude(self) -> np.ndarray:
-        """The amplitude of the pupil per unit area of the rays' own (L, M): the ray's
-        amplitude times (J N)^-1/2 (``pupil_density``, #236), times the share of its cell
-        that the vanes leave open, for the MTF."""
+        """The amplitude of the pupil per unit area of the MTF's (L, M) (``mtf_cosines``),
+        times the share of its cell that the vanes leave open. In the rays' own cosines it is
+        the ray's amplitude times (J N)^-1/2 (``pupil_density``, #236). In the wavelets' it
+        is the ray's weight in the PSF sum over the wavelets' J (``psf_ray_weights``), so that
+        the MTF is the transform of the PSF; the two J differ by the transverse aberration
+        over the pupil distance."""
+        if self.pupil_on_sphere and self.wavelet_l.size:
+            return self._times_open(self._whole_cell_weights / self._cosine_jacobian(True))
         cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
         return self._times_open(
             self.amplitude * cosine_amplitude_factor(self._cosine_jacobian(False), cosine_n)
@@ -1097,9 +1139,8 @@ def _trace_lights(
         # With a cylindrical lens the pupil is laid out on the reference sphere where every ray
         # meets it (#400); where the sphere is a plane (an exit pupil at infinity) or some miss
         # it, in the rays' own directions, all alike.
-        laid_on_sphere = with_cylinder and meets_sphere(
-            point, positions[1:][through], directions[1:][through], radius_mm
-        )
+        meets = meets_sphere(point, positions[1:][through], directions[1:][through], radius_mm)
+        laid_on_sphere = with_cylinder and meets
         pupil_directions = wave_directions if laid_on_sphere else directions
         wave.cosine_l = index * pupil_directions[1:, 0][through]
         wave.cosine_m = index * pupil_directions[1:, 1][through]
@@ -1108,6 +1149,13 @@ def _trace_lights(
         wave.wavelet_l = index * wave_directions[1:, 0][through]
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
+        # The MTF's pupil on the sphere (#558); with a cylindrical lens, wherever it is laid there.
+        pupil_on_sphere = laid_on_sphere or (
+            meets
+            and not with_cylinder
+            and _sphere_fresnel_number(wave, radius_mm) >= SPHERE_PUPIL_FRESNEL_NUMBER
+        )
+        wave.pupil_on_sphere = pupil_on_sphere
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
         wave.amplitude = np.sqrt(brightness[through])
@@ -1135,6 +1183,9 @@ def _trace_lights(
                 phase_mm=(phase[1:] - reference)[shaded],
                 cosine_l=index * pupil_directions[1:, 0][shaded],
                 cosine_m=index * pupil_directions[1:, 1][shaded],
+                wavelet_l=index * wave_directions[1:, 0][shaded],
+                wavelet_m=index * wave_directions[1:, 1][shaded],
+                pupil_on_sphere=pupil_on_sphere,
                 row=row[shaded],
                 column=column[shaded],
             )
@@ -1247,6 +1298,18 @@ def _directions_from_sphere(
     crossing = positions + (along - np.sign(radius_mm) * root)[:, None] * directions
     toward = np.sign(radius_mm) * (point - crossing) / radius
     return np.where(inside[:, None], toward, directions)
+
+
+def _sphere_fresnel_number(wave: PupilWave, radius_mm: float) -> float:
+    """theta^2 R / lambda: how many Fresnel zones the light spans on the reference sphere of
+    ``radius_mm``, seen from its centre, theta being the half-angle of the wavelets
+    (``PupilWave.wavelet_l``, ``wavelet_m``) and lambda the wavelength in the image's
+    medium; the smaller of the two sections' (as ``cylinder_wavefront.fresnel_number``)."""
+    wavelength_mm = wave.wavelength_mm / wave.image_index
+    return min(
+        (0.5 * float(np.ptp(cosines)) / wave.image_index) ** 2 * abs(radius_mm) / wavelength_mm
+        for cosines in (wave.wavelet_l, wave.wavelet_m)
+    )
 
 
 def _on_exit_pupil(point: np.ndarray, direction: np.ndarray, pupil_mm: float) -> np.ndarray:
