@@ -77,6 +77,7 @@ from optiland.fileio import load_zemax_file
 from optiland.geometries import EvenAsphere, Plane, StandardGeometry
 from optiland.optic import Optic
 
+from raycrafter.core.assemblies import make_assembly
 from raycrafter.core.field_colours import start_automatic_rule
 from raycrafter.core.glass_catalogues import (
     file_catalogues,
@@ -495,6 +496,10 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         fields_fill_stop=fields_fill_stop,
         selected_field_index=selected_field_index,
     )
+    # A catalogue lens and its laser diode's window are one part, as placed from the catalogue.
+    for front, back, part_number in grouping.diode_window_pairs:
+        indices = [i for i, each in enumerate(state.elements) if each is front or each is back]
+        make_assembly(state, indices[0], indices[-1], part_number)
     # A fold mirror sends the light back into the medium in front of it (#201).
     for index, placed in enumerate(state.elements):
         if any(placed is mirror for mirror in mirrors):

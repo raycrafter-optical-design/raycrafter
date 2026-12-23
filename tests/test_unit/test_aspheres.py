@@ -281,9 +281,9 @@ def test_edmunds_flat_based_aspheres_focus_as_their_vendor_says():
     assert spot.rms_radius < 0.1 * airy_radius_mm(spot)
 
     # A ZMX import finds such a lens among the catalogue's by its curvatures, read from its file.
-    # (68105: 68117's file has a curved image surface, which the key counts too.)
     other = bench_with("68105")
-    radii = [surface.radius for surface in other.state.elements[0].surfaces]
+    lens = next(e for e in other.state.elements if e.part_number == "68105")  # not its window
+    radii = [surface.radius for surface in lens.surfaces]
     assert _catalogue_curvature_key(other.catalog["68105"].zmx_text) == _curvature_key(radii)
 
 

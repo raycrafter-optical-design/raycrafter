@@ -305,12 +305,15 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     def make_catalogue_part(
         self, part_number: str, front_z: float = INITIAL_LENS_Z, vendor: str | None = None
-    ) -> PlacedLens | PlacedMirror:
-        """What a catalogue part is on the bench, not yet placed: a lens (``make_lens``) or a
-        mirror (``make_mirror``). The lens browser places both."""
-        if self.catalog.find(part_number, vendor).is_mirror:
-            return self.make_mirror(front_z, part_number, vendor)
-        return self.make_lens(part_number, front_z, vendor)
+    ) -> tuple[list[AnyElement], str | None]:
+        """What a catalogue part is on the bench, not yet placed, and the name of the assembly
+        it makes (None for one element): a mirror (``make_mirror``), or a lens, with the
+        diode window of a collimating asphere (``placement.make_catalogue_elements``). The
+        lens browser places both."""
+        entry = self.catalog.find(part_number, vendor)
+        if entry.is_mirror:
+            return [self.make_mirror(front_z, part_number, vendor)], None
+        return placement.make_catalogue_elements(entry, front_z)
 
     @staticmethod
     def make_paraxial_lens(
@@ -417,10 +420,29 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @_keeps_instruments
     def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
-        """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
-        new_lens = self.make_lens(part_number, vendor=vendor)
-        placement.append_element(self.state, new_lens)
-        return new_lens
+        """Place a catalogue lens just after the last one and return it
+        (``placement.append_element``); with its diode window, if it has one, as an assembly
+        (``placement.place_run``)."""
+        return self.insert_lens(part_number, None, vendor)
+
+    @_edits_fields
+    @_keeps_instruments
+    def insert_lens(
+        self, part_number: str, front_z: float | None, vendor: str | None = None
+    ) -> PlacedLens:
+        """Place a catalogue lens, with its diode window if it has one, its front as near
+        ``front_z`` as fits (None: just after the last element), and return the lens
+        (``placement.make_catalogue_elements``, ``placement.place_run``)."""
+        entry = self.catalog.find(part_number, vendor)
+        if entry.is_mirror:
+            raise ValueError(f"{part_number} is a mirror, not a lens: use add_mirror")
+        new_elements, assembly_name = placement.make_catalogue_elements(entry)
+        lens = next(e for e in new_elements if isinstance(e, PlacedLens) and e.window is None)
+        if len(new_elements) == 1 and front_z is None:
+            placement.append_element(self.state, lens)
+        else:
+            placement.place_run(self.state, new_elements, front_z, assembly_name)
+        return lens
 
     @_keeps_instruments
     def append_element(self, new_element: AnyElement) -> int:

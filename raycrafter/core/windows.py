@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 from raycrafter.core import replacement
 from raycrafter.core.cylinders import rectangle_of_sides
+from raycrafter.core.diode_windows import WINDOW_GLASSES
 from raycrafter.core.materials import WINDOW_MATERIALS, material_label
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedLens, WindowSpec
@@ -147,7 +148,8 @@ def check_spec(
     Raises
     ------
     ValueError
-        If a size is not positive, or the material or coating is not one offered.
+        If a size is not positive, or the material (one offered, a model glass or a diode
+        window's glass) or the coating is not one offered.
     """
     if rectangle_mm is not None and not min(rectangle_mm) > 0.0:
         raise ValueError("A window needs a width and a height greater than 0 mm")
@@ -156,7 +158,13 @@ def check_spec(
     if not spec.thickness_mm > 0.0:
         raise ValueError("A window needs a thickness greater than 0 mm")
     offered = {material.name for material in WINDOW_MATERIALS}
-    if spec.material not in offered and model_glass_numbers(spec.material) is None:
+    # A laser diode's window keeps its maker's glass (BK7, K3, ZnSe; ``diode_windows``, #144),
+    # though only the offered ones are listed to choose from.
+    if (
+        spec.material not in offered
+        and model_glass_numbers(spec.material) is None
+        and spec.material.upper() not in WINDOW_GLASSES
+    ):
         raise ValueError(f"{spec.material} is not a window material RayCrafter offers")
     if spec.coating != UNCOATED and spec.coating not in _COATINGS:
         raise ValueError(f"{spec.coating} is not a window coating RayCrafter offers")

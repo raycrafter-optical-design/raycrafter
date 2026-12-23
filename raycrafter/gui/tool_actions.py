@@ -862,9 +862,11 @@ class ToolActions:
         if entry is None:
             self._replace_placement(None)
         else:
-            # A lens, or a mirror (#481, #534)
-            part = self.window.model.make_catalogue_part(entry.part_number, vendor=entry.vendor)
-            self._replace_placement([part])
+            # A lens, with its diode window if it has one (#144), or a mirror (#481, #534)
+            elements, assembly_name = self.window.model.make_catalogue_part(
+                entry.part_number, vendor=entry.vendor
+            )
+            self._replace_placement(elements, assembly_name)
 
     def on_cube_chosen(self, inputs: dict | None) -> None:
         """A cage cube was chosen or changed in the drawer (#450). With the cube tool, its ghost

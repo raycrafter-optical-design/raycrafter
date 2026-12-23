@@ -162,8 +162,9 @@ def test_the_model_makes_and_adds_a_part_and_names_it():
     mirror = model.add_mirror("MPD129-P01")
     assert model.state.elements == [mirror]
     assert mirror.usual_name == mirror.name == "Thorlabs MPD129-P01"
-    assert model.make_catalogue_part("MPD139-P01").oap_part.part_number == "MPD139-P01"
-    assert model.make_catalogue_part("LA1509-A").part_number == "LA1509-A"  # a lens, as before
+    assert model.make_catalogue_part("MPD139-P01")[0][0].oap_part.part_number == "MPD139-P01"
+    lenses, assembly_name = model.make_catalogue_part("LA1509-A")
+    assert [lens.part_number for lens in lenses] == ["LA1509-A"] and assembly_name is None
     mirror.label = "pickoff"
     assert mirror.name == "pickoff" and mirror.usual_name == "Thorlabs MPD129-P01"
 
