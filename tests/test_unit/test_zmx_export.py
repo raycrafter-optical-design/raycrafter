@@ -540,6 +540,112 @@ def test_a_stop_behind_an_aperture_keeps_the_mirrors_behind_the_lens_in_place(
     assert chief_ray_image_height_mm(read_back.state) == pytest.approx(bench_mm, abs=1e-6)
 
 
+def diverging_beam_behind_an_aperture(
+    vergence_dioptres: float, aperture_mm: float = 8.0, mirror_behind_lens_mm: float | None = None
+) -> OpticalModel:
+    """#561's bench: an aperture, the source plane 5 mm behind it and an AC254-100-A 5 mm
+    behind that, with a 5 degree beam from a point source between the aperture and the source
+    plane (-250 D: 4 mm in front of the source plane); a fold mirror behind the lens if asked."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0],
+        diameter_mm=5.0,
+        angle_deg=5.0,
+        wavelength_nm=550.0,
+        vergence_dioptres=vergence_dioptres,
+    )
+    model.add_aperture(diameter_mm=aperture_mm)
+    lens = model.add_lens("AC254-100-A")
+    if mirror_behind_lens_mm is not None:
+        model.insert_element(fold_mirrors.make_mirror(lens.back_z + mirror_behind_lens_mm))
+        model.set_image_z(model.state.elements[-1].z + 65.0)
+    else:
+        model.set_image_z(lens.back_z + 95.0)
+    model.state.source_z = model.state.elements[0].z + 5.0  # 5 mm behind the aperture
+    return model
+
+
+def bench_image_rays(state, pupil_y) -> tuple[np.ndarray, np.ndarray]:
+    """The selected field's rays at the image (y, mm, and intensity), from pupil points on y,
+    as the bench traces them."""
+    optic = build_optic(state)
+    pupil_y = np.asarray(pupil_y, dtype=float)
+    launched, unaimable = launch_fields_reporting(
+        state, [state.selected_field], optic, np.zeros_like(pupil_y), pupil_y
+    )
+    assert not unaimable
+    rays = trace_rays(optic, join_rays(launched))
+    return np.asarray(rays.y, dtype=float), np.asarray(rays.i, dtype=float)
+
+
+@pytest.mark.parametrize(
+    ("vergence_dioptres", "aperture_mm"), [(-250.0, 8.0), (-250.0, 0.5), (-1000.0, 8.0)]
+)
+def test_a_point_source_behind_an_aperture_in_front_of_the_source_plane_keeps_the_stop_there(
+    vergence_dioptres, aperture_mm, tmp_path
+):
+    """#561: the stop stayed on the lens for a point source behind the aperture, so the file's
+    beams pivoted there: the chief ray landed 3.5 um off at the image, a marginal ray 0.39 mm.
+    The object is now behind surface 1 (a virtual object), and the aperture still cuts the rays
+    the bench cuts (a 0.5 mm aperture stops the chief ray and the upper ones)."""
+    model = diverging_beam_behind_an_aperture(vergence_dioptres, aperture_mm)
+    assert source_plane_stop_gap_mm(model.state) == pytest.approx(-5.0)
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+
+    blocks = surface_blocks(model.state, tmp_path)
+    assert "STOP" in blocks[2]  # behind the aperture, surface 1
+    point_source_to_aperture_mm = 1000.0 / -vergence_dioptres - 5.0
+    assert float(values(blocks[0], "DISZ")[0]) == pytest.approx(point_source_to_aperture_mm)
+    pupil_y = [0.0, 1.0, -1.0, 0.5, -0.5]
+    bench_y_mm, bench_intensity = bench_image_rays(model.state, pupil_y)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    for pupil, expected_y_mm, expected_intensity in zip(
+        pupil_y, bench_y_mm, bench_intensity, strict=True
+    ):
+        optic.trace_generic(0.0, 1.0, 0.0, pupil, 0.55)
+        assert float(np.asarray(optic.surfaces.intensity)[-1][0]) == pytest.approx(
+            expected_intensity, abs=1e-6
+        )
+        if expected_intensity > 0.0:
+            y_mm = float(np.asarray(optic.surfaces.y)[-1][0])
+            assert y_mm == pytest.approx(expected_y_mm, abs=1e-6)
+    read_back = OpticalModel()
+    read_back.load_zmx(str(path))
+    assert read_back.state.selected_field.vergence_dioptres == pytest.approx(vergence_dioptres)
+    read_back_y_mm, _ = bench_image_rays(read_back.state, pupil_y)
+    passed = bench_intensity > 0.0
+    assert read_back_y_mm[passed] == pytest.approx(bench_y_mm[passed], abs=1e-6)
+
+
+def test_a_point_source_behind_an_aperture_keeps_a_fold_behind_the_lens_in_place(tmp_path):
+    """#561 with a fold mirror behind the lens: the object behind surface 1 must not move the
+    folds, which #553's review found placed short with surfaces in front of the source plane."""
+    model = diverging_beam_behind_an_aperture(-250.0, mirror_behind_lens_mm=30.0)
+    path = tmp_path / "folded.zmx"
+    save_zmx(model.state, str(path))
+
+    read_back = OpticalModel()
+    read_back.load_zmx(str(path))
+
+    def layout(state) -> list[tuple[str, float]]:
+        """Each lens and mirror, and the image, by its distance from the source plane."""
+        placed = [
+            (type(element).__name__, element.z - state.source_z)
+            for element in state.elements
+            if not isinstance(element, PlacedAperture)
+        ]
+        return [*placed, ("image", state.image_z - state.source_z)]
+
+    expected, got = layout(model.state), layout(read_back.state)
+    assert [name for name, _ in got] == [name for name, _ in expected]
+    assert [z for _, z in got] == pytest.approx([z for _, z in expected], abs=1e-9)
+    bench_mm = chief_ray_image_height_mm(model.state)
+    assert chief_ray_image_height_mm(read_back.state) == pytest.approx(bench_mm, abs=1e-6)
+
+
 def test_a_catalogue_line_already_written_is_replaced():
     lines = ["MODE SEQ", "GCAT OLD", "SURF 0", "  DISZ INFINITY"]
 
