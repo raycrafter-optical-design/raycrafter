@@ -396,7 +396,7 @@ UNGUARDED_METHODS = {
     **dict.fromkeys(
         [
             "air_gaps", "assembly_indices", "assembly_name", "block_indices", "build_scene",
-            "can_reimport_original_zmx", "current_design", "design_is_edited",
+            "can_reimport_original_zmx", "reimport_would_lose_edits", "current_design", "design_is_edited",
             "designs_as_shown", "evaluated_state", "evaluation_z", "free_front_z",
             "has_unsaved_changes", "highest_source_z", "in_plossl_pair", "is_nearly_afocal",
             "lens_focal_length_mm",
