@@ -1,5 +1,6 @@
 """Pictures through what is not the same all round the axis (#392): a spider's vanes, a body off
-the axis or not round, and a fold mirror that cuts some of the light.
+the axis or not round, and a fold mirror or a rectangular opening (#23) that cuts some of the
+light.
 
 The simulation traces one radius of the scene and turns it, with the light stopped after the
 turn. Here it is checked against rays traced from each place of the scene by itself, through the
@@ -22,7 +23,8 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.spots import transmitted
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedAperture
+from raycrafter.core.windows import make_window
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_fold_mirror_analyses import beam_bench  # noqa: E402
@@ -100,6 +102,31 @@ def far_obstruction() -> OpticalState:
     return state
 
 
+def rectangular(rectangle_mm: tuple[float, float], tilt_deg: float = 0.0) -> OpticalState:
+    """A rectangular window 80 mm in front of the ideal lens, in a 20 mm beam."""
+    state = perfect_lens()
+    state.fields[0].diameter_mm = 20.0
+    window = make_window(diameter_mm=40.0, thickness_mm=3.0, z=-60.0)
+    window.rectangle_mm, window.semi_aperture = rectangle_mm, 0.5 * rectangle_mm[1]
+    window.tilt_x_deg = tilt_deg
+    if tilt_deg:
+        # The plate moves the light aside, which the picture does not count at a round rim. And
+        # the light of each place is weighed by that filling the first lens, which goes wrong
+        # for a tilted one: here that is an untilted window.
+        state.elements[0].semi_aperture = 40.0
+        state.elements.insert(0, make_window(diameter_mm=60.0, z=-75.0))
+    state.elements.insert(-1, window)
+    state.source_z = -100.0
+    return state
+
+
+def slit(rectangle_mm: tuple[float, float]) -> OpticalState:
+    """A rectangular aperture 80 mm in front of the lens."""
+    state = rectangular(rectangle_mm)
+    state.elements[0] = PlacedAperture(z=-80.0, rectangle_mm=rectangle_mm)
+    return state
+
+
 def folded(z: float, **mirror) -> OpticalState:
     return beam_bench([(z, mirror)], BeamField(diameter_mm=20.0))
 
@@ -117,8 +144,22 @@ def folded(z: float, **mirror) -> OpticalState:
             3.0,
         ),
         (lambda: folded(160.0, shape="polygon", outline_mm=HEXAGON), 6.0),
+        (lambda: rectangular((13.0, 24.0)), 8.0),
+        (lambda: rectangular((24.0, 15.0), tilt_deg=45.0), 8.0),
+        (lambda: rectangular((24.0, 15.0), tilt_deg=-45.0), 8.0),
+        (lambda: slit((12.0, 16.0)), 8.0),
     ],
-    ids=["newtonian", "obstruction", "rectangle", "turned ellipse", "polygon"],
+    ids=[
+        "newtonian",
+        "obstruction",
+        "rectangle",
+        "turned ellipse",
+        "polygon",
+        "window",
+        "tilted window",
+        "window tilted back",
+        "aperture",
+    ],
 )
 def test_each_place_of_an_even_picture_has_the_light_that_gets_through_from_there(
     make_state, width_deg
@@ -215,6 +256,36 @@ def test_a_point_out_of_focus_shows_the_shadow_as_the_traced_rays_do(place):
     assert likeness(simulated) > 0.98
     for turned in (simulated[::-1], simulated[:, ::-1], simulated[::-1, ::-1], simulated.T):
         assert likeness(turned) < likeness(simulated) - 0.03
+
+
+@pytest.mark.parametrize("kind", ["aperture", "window"])
+@pytest.mark.parametrize("sides", [(12.0, 6.0), (6.0, 12.0)])
+def test_a_point_out_of_focus_through_a_rectangle_is_that_rectangle(kind, sides):
+    """5 mm behind the focus of an f = 100 mm lens the blur is the opening, 1/20 of its size:
+    an evenly lit rectangle, whose light has an RMS width of its side / sqrt(12) each way."""
+    state = slit(sides) if kind == "aperture" else rectangular(sides)
+    state.image_z += 5.0
+    result = image_simulation.compute_image_simulation(
+        state, point_picture(0.0, 0.0), 1.0, (WAVELENGTH_NM,), 300
+    )
+    assert not result.unavailable_reason
+    light = result.image[:, :, 0]
+    pixel_mm = 2.0 * result.half_width_mm / light.shape[1]
+    rows, columns = np.indices(light.shape)
+    square_mm = 0.012 * 2.0 * result.half_width_mm  # of the picture's own white square
+    for places, side_mm in ((columns, sides[0]), (rows, sides[1])):
+        spread = np.sqrt(np.cov(places.ravel(), aweights=light.ravel()) * pixel_mm**2)
+        expected = np.sqrt(((side_mm / 20.0) ** 2 + square_mm**2) / 12.0)
+        # The edges are blurred by a patch of the beam (``image_shadows``).
+        assert spread == pytest.approx(expected, rel=0.06)
+
+
+def test_rectangles_that_cut_nothing_leave_the_picture_as_it_was():
+    wide = image_simulation.compute_image_simulation(rectangular((30.0, 30.0)), pixels=PIXELS)
+    state = rectangular((30.0, 30.0))
+    state.elements[0].rectangle_mm, state.elements[0].semi_aperture = None, 20.0
+    round_one = image_simulation.compute_image_simulation(state, pixels=PIXELS)
+    np.testing.assert_allclose(wide.image, round_one.image, atol=1e-12)
 
 
 # ------------------------------------------------------------- other ways to the same picture

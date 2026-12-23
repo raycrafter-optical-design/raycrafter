@@ -9,9 +9,10 @@ are not used).
 
 The design is rotationally symmetric, so only points along one radius of the picture are
 traced, at one wavelength for each colour channel; every other point follows by rotation. An
-obstruction with vanes, off the axis or not round is an exception, and so is the tilted outline
-of a fold mirror that cuts some of the light: the rays are traced past them, and what they stop
-is worked out for each ray after the rotation (``image_shadows``, #392).
+obstruction with vanes, off the axis or not round is an exception, and so are the tilted outline
+of a fold mirror and the edges of a rectangular lens, window or aperture (#23) that cut some of
+the light: the rays are traced past them, and what they stop is worked out for each ray after
+the rotation (``image_shadows``, #392).
 Then the light is added up on the image plane:
 
 - The picture is divided into small cells, each with its colour. Each cell sends rays from
@@ -31,7 +32,8 @@ Then the light is added up on the image plane:
   the field's own rays are blocked.
 - Where the field is wider than the aperture already on the axis, it is imaged with the
   aperture filled instead: the aperture's own dimming off the axis is then counted once, not
-  both in that weight and in the rays it blocks.
+  both in that weight and in the rays it blocks. Only a round aperture can be filled so: a
+  rectangle narrower than the field cuts it as it is.
 - A distant scene sends parallel light, whatever the field's vergence, and where the source
   plane is makes no difference: beams pivot at the stop, or at the first surface.
 
@@ -57,7 +59,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -69,6 +71,7 @@ from scipy.ndimage import map_coordinates
 
 from raycrafter.core import obstructions, scanners
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
@@ -83,7 +86,7 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.image_shadows import Shadow, open_share_of_all, shadows_recorded
 from raycrafter.core.light_guide import light_guide_reason
-from raycrafter.core.optic_apertures import obstructions_seen_through
+from raycrafter.core.optic_apertures import obstructions_seen_through, rectangles_seen_through
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -444,9 +447,11 @@ def prepare_image_simulation(
 
     # What is not the same all round the axis is seen past here, and stops its light afterwards.
     mirrors_cut = _mirrors_cut_light(lit, angles_deg, wavelengths[len(wavelengths) // 2])
-    past = "nothing" if obstructions.all_round_about_axis(lit) else "obstructions"
+    past: set[str] = set() if obstructions.all_round_about_axis(lit) else {"obstructions"}
     if mirrors_cut:
-        past = "obstructions and mirrors"
+        past |= {"obstructions", "mirrors"}
+    if _rectangles_cut_light(lit, angles_deg, wavelengths[len(wavelengths) // 2]):
+        past.add("rectangles")
     probe = _trace_radii(lit, optic, angles_deg, wavelengths, pupil_points(PROBE_RAYS), past)
     frame = _frame(probe, radii, half_x, half_y, pixels)
     if isinstance(frame, str):
@@ -574,10 +579,10 @@ def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
 
 def _share_through_on_axis(state: OpticalState) -> float:
     """The share of the selected field's rays, on the axis, that reach the image plane past
-    every rim. An obstruction's shadow is not counted: it says nothing of the field being
-    wider than the aperture (#379)."""
+    every round rim. An obstruction's shadow is not counted: it says nothing of the field being
+    wider than the aperture (#379). Nor is what a rectangle cuts off: no field fills one (#23)."""
     optic = build_optic(state)
-    with obstructions_seen_through(optic):
+    with obstructions_seen_through(optic), rectangles_seen_through(optic):
         traced = _trace_radii(
             state,
             optic,
@@ -590,7 +595,7 @@ def _share_through_on_axis(state: OpticalState) -> float:
 
 def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
     """A copy of the bench whose field fills what limits it on the axis: the chosen stop, or,
-    with none chosen, the lens or aperture that lets the most of the light filling it
+    with none chosen, the round lens or aperture that lets the most of the light filling it
     through (the first of them in the light's path)."""
     if _stop_of(state)[1] is not None:
         return with_stop_filled(state)
@@ -599,6 +604,7 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         never_stop = is_fold_mirror(element) or isinstance(
             element, (PlacedObstruction, PlacedCubeSection)
         )
+        never_stop = never_stop or clear_rectangle_half_sides_mm(element) is not None
         if element.surface_count and not never_stop:
             candidate = copy.deepcopy(_replaced(state, imported_from=None))
             fill_stop_at(candidate, index)  # a scene fills the whole of it
@@ -618,6 +624,19 @@ def _mirrors_cut_light(state: OpticalState, angles_deg: np.ndarray, wavelength_n
     lights = _scene_lights(state, angles_deg, wavelength_nm)
     bare = _without_mirrors(state)
     return bool(np.any(_arrived(state, lights) != _arrived(bare, lights)))
+
+
+def _rectangles_cut_light(
+    state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float
+) -> bool:
+    """True if the edge of a rectangular lens, window or aperture cuts any of the light the
+    picture is made from, found as ``_mirrors_cut_light`` does. Where none does, the picture is
+    traced as that of a round design."""
+    if all(clear_rectangle_half_sides_mm(element) is None for element in state.elements):
+        return False
+    lights = _scene_lights(state, angles_deg, wavelength_nm)
+    uncut = _arrived(state, lights, past_rectangles=True)
+    return bool(np.any(_arrived(state, lights) != uncut))
 
 
 def _without_mirrors(state: OpticalState) -> OpticalState:
@@ -663,12 +682,17 @@ def _scene_lights(
     return lights
 
 
-def _arrived(state: OpticalState, lights: list[AnyField]) -> np.ndarray:
-    """For each light, which of ``PROBE_RAYS`` places in its pupil get through the bench."""
+def _arrived(
+    state: OpticalState, lights: list[AnyField], past_rectangles: bool = False
+) -> np.ndarray:
+    """For each light, which of ``PROBE_RAYS`` places in its pupil get through the bench; with
+    ``past_rectangles``, as if the edges of its rectangles stopped nothing."""
     pupil_x, pupil_y = pupil_points(PROBE_RAYS)
     optic = build_optic(state)
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    arrived = transmitted(trace_rays(optic, join_rays(launched))).reshape(len(lights), -1)
+    with rectangles_seen_through(optic) if past_rectangles else contextlib.nullcontext():
+        rays = trace_rays(optic, join_rays(launched))
+    arrived = transmitted(rays).reshape(len(lights), -1)
     arrived[list(unaimable)] = False
     return arrived
 
@@ -731,11 +755,11 @@ def _trace_radii(
     angles_deg: np.ndarray,
     wavelengths: tuple[float, ...],
     pupil: tuple[np.ndarray, np.ndarray],
-    past: str = "nothing",
+    past: Collection[str] = (),
 ) -> _Traced:
     """Trace the light from every radius (its point on the +y axis) at every wavelength, from
-    these places in the pupil. ``past`` ("nothing", "obstructions" or "obstructions and mirrors")
-    says what stops no ray, and where the rays cross it is kept (``_Traced.shadows``)."""
+    these places in the pupil. ``past`` (see ``shadows_recorded``) names what stops no ray, and
+    where the rays cross it is kept (``_Traced.shadows``)."""
     pupil_x, pupil_y = pupil
     lights = [
         replace(swung_to_angle(state, state.selected_field, angle), wavelength_nm=wavelength)
@@ -743,11 +767,7 @@ def _trace_radii(
         for angle in angles_deg
     ]
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    with (
-        contextlib.nullcontext([])
-        if past == "nothing"
-        else shadows_recorded(state, optic, mirrors=past == "obstructions and mirrors")
-    ) as shadows:
+    with shadows_recorded(state, optic, past) as shadows:
         rays = trace_rays(optic, join_rays(launched))
     shape = (len(wavelengths), angles_deg.size, pupil_x.size)
     arrived = transmitted(rays).reshape(shape)

@@ -1,10 +1,12 @@
-"""What an obstruction or a fold mirror's outline takes out of the light of an image simulation
-that is made from one traced radius (#392).
+"""What an obstruction, a fold mirror's outline or a rectangular opening takes out of the light
+of an image simulation that is made from one traced radius (#392, #23).
 
 ``image_simulation`` traces the scene's light along one radius and turns the results round the
 axis. That holds for every surface that is the same all round the axis. It does not hold for
 the shadow of a Newtonian's spider and offset diagonal, nor for the tilted outline of a fold
-mirror that cuts some of the light. But neither bends a ray (the path is traced unfolded). So
+mirror, or the edges of a rectangular lens, window or aperture, that cut some of the light. But
+none of these edges bends a ray (a mirror's path is traced unfolded, and a rectangular lens's
+faces are the same all round the axis). So
 the rays are traced as if nothing were stopped there, and where each goes is kept
 (``shadows_recorded``). A ray of the picture then has its crossing turned round the axis with it,
 as its landing point is, and is tested against the element as it stands on the bench.
@@ -23,20 +25,25 @@ from __future__ import annotations
 
 import contextlib
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, replace
 
 import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
+from optiland.surfaces import Surface
 
 from raycrafter.core import obstructions
+from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.fold_mirrors import face_axes
 from raycrafter.core.mirror_outline import ConvexOutline
+from raycrafter.core.plate_tilt import own_turn
 from raycrafter.core.state import (
+    AnyElement,
     MirrorShape,
     ObstructionShape,
     OpticalState,
+    PlacedLens,
     PlacedMirror,
     PlacedObstruction,
     is_fold_mirror,
@@ -124,17 +131,10 @@ class MirrorOutline(Shadow):
     def open_share(self, crossing: list[Across], patch_mm: float) -> np.ndarray:
         """As ``Shadow.open_share``: each ray is followed to the tilted face, and its place there
         is seen along the axis, foreshortened, so that a patch is as wide as across the beam."""
-        (x, y), (slope_x, slope_y) = crossing
         mirror = self.mirror
-        across, along, normal = face_axes(mirror).T
-        # (x + slope_x z, y + slope_y z, z) lies on the face, a plane through the origin here.
-        towards = normal[2] + normal[0] * slope_x + normal[1] * slope_y
-        with np.errstate(invalid="ignore", divide="ignore"):
-            z = -(normal[0] * x + normal[1] * y) / towards
-        x, y = x + slope_x * z, y + slope_y * z
-        u = across[0] * x + across[1] * y + across[2] * z
-        v = along[0] * x + along[1] * y + along[2] * z
-        foreshortened = float(normal[2])  # the cosine of the incidence
+        axes = face_axes(mirror)
+        u, v, towards = _place_on_face(crossing, axes)
+        foreshortened = float(axes[2, 2])  # the cosine of the incidence
         if mirror.shape == MirrorShape.POLYGON:
             corners = [
                 (each_u, each_v * foreshortened) for each_u, each_v in mirror.outline_mm or ()
@@ -149,11 +149,103 @@ class MirrorOutline(Shadow):
         return np.where(towards > 0.0, share, 0.0)  # nothing from a ray that meets its back
 
 
+@dataclass
+class RectangleEdges(Shadow):
+    """The light that the edges of a rectangular aperture, lens or window cut off (#23), square to
+    the axis. ``crossing`` is the ray's place on each of its faces in turn, on a curved face the
+    place where it meets it."""
+
+    half_sides_mm: tuple[float, float]  # along x and y, as the lens is turned on the bench
+
+    def open_share(self, crossing: list[Across], patch_mm: float) -> np.ndarray:
+        """As ``Shadow.open_share``. The faces have the same outline one behind the other, so the
+        one that leaves the least of the patch decides."""
+        shares = [_within_rectangle(x, y, *self.half_sides_mm, patch_mm) for x, y in crossing]
+        return np.min(shares, axis=0)
+
+
+@dataclass
+class TiltedPlateEdges(Shadow):
+    """The light that the edges of a tilted rectangular plate (#425) cut off.
+
+    ``crossing`` is that of a mirror, at the plate's front face. How the plate bends the light
+    does not turn round the axis with a ray, so each ray is refracted through it afresh, from
+    face to face, to find its place on each."""
+
+    half_sides_mm: tuple[float, float]  # along the face's own x and y
+    axes: np.ndarray  # the plate's own, as the columns of a 3x3 matrix
+    front_middle_mm: tuple[float, float]  # the middle of the front face, off the axis
+    # Behind each face but the last: the index relative to that in front of the plate, and the
+    # thickness (mm).
+    layers: list[tuple[float, float]]
+
+    def open_share(self, crossing: list[Across], patch_mm: float) -> np.ndarray:
+        """As ``Shadow.open_share``: the face that leaves the least of the patch decides."""
+        (x, y), (slope_x, slope_y) = crossing
+        middle_x, middle_y = self.front_middle_mm
+        u, v, towards = _place_on_face(
+            [(x - middle_x, y - middle_y), (slope_x, slope_y)], self.axes
+        )
+        # The ray's direction along the faces: Snell's law divides it by each layer's index.
+        length = np.sqrt(1.0 + slope_x**2 + slope_y**2)
+        across, along = self.axes[:, 0], self.axes[:, 1]
+        sine_u = (across[0] * slope_x + across[1] * slope_y + across[2]) / length
+        sine_v = (along[0] * slope_x + along[1] * slope_y + along[2]) / length
+        # A side along the tilt is seen foreshortened, so that a patch is as wide as across the
+        # beam. A plate tilts about x or about y, so this is one of its two sides.
+        seen_u, seen_v = float(np.hypot(*across[:2])), float(np.hypot(*along[:2]))
+        half_u, half_v = self.half_sides_mm
+        share = np.ones_like(u)
+        for index, thickness_mm in [*self.layers, (1.0, 0.0)]:
+            here = _within_rectangle(
+                u * seen_u, v * seen_v, half_u * seen_u, half_v * seen_v, patch_mm
+            )
+            share = np.minimum(share, here)
+            cosine = np.sqrt(1.0 - (sine_u**2 + sine_v**2) / index**2)
+            u = u + thickness_mm * sine_u / index / cosine
+            v = v + thickness_mm * sine_v / index / cosine
+        return np.where(towards > 0.0, share, 0.0)  # nothing from a ray that meets its back
+
+
+def _place_on_face(
+    crossing: list[Across], axes: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Where rays that cross the plane across the axis at (x, y), with slopes (dx/dz, dy/dz),
+    meet a tilted flat face through the middle of that plane: their place in the face's own axes
+    (the columns of ``axes``: across, along, normal), and a number above 0 for a ray that meets
+    its front."""
+    (x, y), (slope_x, slope_y) = crossing
+    across, along, normal = axes.T
+    # (x + slope_x z, y + slope_y z, z) lies on the face, a plane through the origin here.
+    towards = normal[2] + normal[0] * slope_x + normal[1] * slope_y
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z = -(normal[0] * x + normal[1] * y) / towards
+    x, y = x + slope_x * z, y + slope_y * z
+    u = across[0] * x + across[1] * y + across[2] * z
+    v = along[0] * x + along[1] * y + along[2] * z
+    return u, v, towards
+
+
+def _crossing_of_face(rays: RealRays, axes: np.ndarray) -> list[Across]:
+    """From rays at a flat face, in the face's own axes (in which Optiland clips): their crossing
+    of the plane across the axis through the middle of the face, along each ray, and their slopes
+    there, in the bench's axes."""
+    place = axes @ np.stack([np.array(getattr(rays, name), dtype=float) for name in "xyz"])
+    heading = axes @ np.stack([np.array(getattr(rays, name), dtype=float) for name in "LMN"])
+    with np.errstate(invalid="ignore", divide="ignore"):
+        slope_x, slope_y = heading[0] / heading[2], heading[1] / heading[2]
+    x, y = place[0] - slope_x * place[2], place[1] - slope_y * place[2]
+    return [(x, y), (slope_x, slope_y)]
+
+
 @contextlib.contextmanager
-def shadows_recorded(state: OpticalState, optic: Optic, mirrors: bool) -> Iterator[list[Shadow]]:
-    """Within this block the obstructions of ``optic`` (built from ``state``) stop no ray, nor,
-    with ``mirrors``, do its flat fold mirrors, and each gives a ``Shadow`` of the rays traced
-    (one trace), in the list given.
+def shadows_recorded(
+    state: OpticalState, optic: Optic, past: Collection[str]
+) -> Iterator[list[Shadow]]:
+    """Within this block some elements of ``optic`` (built from ``state``) stop no ray, and each
+    gives a ``Shadow`` of the rays traced (one trace), in the list given: those named in ``past``,
+    of "obstructions", "mirrors" (its flat fold mirrors) and "rectangles" (the edges of its
+    rectangular lenses, windows and apertures).
 
     Optiland stops a ray by its surface's ``aperture.clip``; that method is replaced on each of
     these apertures for the block, as in ``vane_shares.obstructions_recorded``.
@@ -169,32 +261,78 @@ def shadows_recorded(state: OpticalState, optic: Optic, mirrors: bool) -> Iterat
 
     def of_mirror(mirror: PlacedMirror) -> Callable[[RealRays], None]:
         def clip(rays: RealRays) -> None:
-            # From the face's own axes, in which Optiland clips, to the path's; then along the
-            # ray to the plane across the axis through the middle of the face.
-            axes = face_axes(mirror)
-            place = axes @ np.stack([np.array(getattr(rays, name), dtype=float) for name in "xyz"])
-            heading = axes @ np.stack(
-                [np.array(getattr(rays, name), dtype=float) for name in "LMN"]
-            )
-            with np.errstate(invalid="ignore", divide="ignore"):
-                slope_x, slope_y = heading[0] / heading[2], heading[1] / heading[2]
-            x, y = place[0] - slope_x * place[2], place[1] - slope_y * place[2]
-            shadows.append(MirrorOutline([(x, y), (slope_x, slope_y)], mirror))
+            shadows.append(MirrorOutline(_crossing_of_face(rays, face_axes(mirror)), mirror))
 
         return clip
 
+    def of_rectangle(element: AnyElement) -> Callable[[RealRays], None]:
+        """For every face of a rectangular element square to the axis: the first makes the shadow
+        and the others add their crossings to it."""
+        half_sides_mm = clear_rectangle_half_sides_mm(element)
+        assert half_sides_mm is not None
+        turn = own_turn(element) if isinstance(element, PlacedLens) else np.eye(3)
+        shadow = RectangleEdges([], half_sides_mm)
+
+        def clip(rays: RealRays) -> None:
+            u, v = (np.array(getattr(rays, name), dtype=float) for name in "xy")
+            x, y = turn[0, 0] * u + turn[0, 1] * v, turn[1, 0] * u + turn[1, 1] * v
+            if not shadow.crossing:
+                shadows.append(shadow)
+            shadow.crossing.append((x, y))
+
+        return clip
+
+    def of_tilted_plate(plate: PlacedLens, faces: list[Surface]) -> Callable[[RealRays], None]:
+        """For the front face of a tilted rectangular plate."""
+        assert plate.rectangle_mm is not None
+        half_sides_mm = 0.5 * plate.rectangle_mm[0], 0.5 * plate.rectangle_mm[1]
+        axes = own_turn(plate)
+        system = faces[0].geometry.cs
+        middle_mm = float(system.x), float(system.y)
+        thicknesses = [each.thickness_after for each in plate.surfaces_in_use()[:-1]]
+
+        def clip(rays: RealRays) -> None:
+            x_y, slopes = _crossing_of_face(rays, axes)
+            crossing = [(x_y[0] + middle_mm[0], x_y[1] + middle_mm[1]), slopes]
+            # One index does for all the colours: their paths in a plate differ by microns.
+            in_front = np.mean(faces[0].material_pre.n(rays.w))
+            layers = [
+                (float(np.mean(face.material_post.n(rays.w)) / in_front), thickness_mm)
+                for face, thickness_mm in zip(faces, thicknesses)
+            ]
+            shadows.append(TiltedPlateEdges(crossing, half_sides_mm, axes, middle_mm, layers))
+
+        return clip
+
+    def of_later_face(_rays: RealRays) -> None:
+        """Of a tilted plate: its front face's shadow says what is cut there."""
+
     replaced = []
+
+    def replace_clip(surface: Surface, clip: Callable[[RealRays], None]) -> None:
+        surface.aperture.clip = clip  # on the instance, over the class's method
+        replaced.append(surface.aperture)
+
     for index, element in enumerate(state.elements):
         if not element.surface_count:
             continue
-        aperture = optic.surfaces.surfaces[state.surface_range(index)[0]].aperture
+        first, last = state.surface_range(index)
+        surfaces = optic.surfaces.surfaces[first : last + 1]
         if isinstance(element, PlacedObstruction):
-            aperture.clip = of_obstruction(element)  # on the instance, over the class's method
-        elif mirrors and isinstance(element, PlacedMirror) and is_fold_mirror(element):
-            aperture.clip = of_mirror(element)
-        else:
-            continue
-        replaced.append(aperture)
+            if "obstructions" in past:
+                replace_clip(surfaces[0], of_obstruction(element))
+        elif isinstance(element, PlacedMirror):
+            if "mirrors" in past and is_fold_mirror(element):
+                replace_clip(surfaces[0], of_mirror(element))
+        elif "rectangles" in past:
+            if clear_rectangle_half_sides_mm(element) is None:
+                continue
+            if isinstance(element, PlacedLens) and element.is_tilted:
+                clips = [of_tilted_plate(element, surfaces), *[of_later_face] * len(surfaces[1:])]
+            else:
+                clips = [of_rectangle(element)] * len(surfaces)
+            for surface, clip in zip(surfaces, clips):
+                replace_clip(surface, clip)
     try:
         yield shadows
     finally:
