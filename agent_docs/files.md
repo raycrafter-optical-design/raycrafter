@@ -111,15 +111,16 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   aperture as `semi_aperture_mm`, the lens size is the widest, notes on annular/off-centre/obscured),
   `paraxial_lens_from_file`, `drawn_semi_aperture`. A SQAP on any face makes a rectangular lens
   (`file_rectangle`, #416: the rectangle inside all its faces' ones, centred, read in the lens's
-  own axes; notes on faces with another rectangle, a round aperture or none, and on OBDC; no
-  catalogue or window match, `has_rectangle`). A paraxial lens: the circle inside it.
+  own axes; notes on faces with another rectangle, a round aperture or none, and on OBDC; matched
+  to a catalogue part by its rectangle, #476, or a window if both faces have the same one, #23). A paraxial lens: the circle inside it.
 - `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
   (`object_medium`, then `source_medium_kept`) and a gap's (`medium_if_one`);
   `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
   `uses_named_medium` / `has_coated_window` / `has_coated_lens` (for `left_out_of_zmx`); reading: `medium_for_glass`,
-  `face_semi_diameter_mm`, `window_from_plate`. Its docstring says what a medium becomes.
+  `aperture_for_face` (round or rectangular, #23), `window_from_plate` (round or rectangular; the
+  rectangle must be on both faces). Its docstring says what a medium becomes.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), `with_galvo_beams` (#214: the galvo's beams traced from the mirror at rest,
   in their true directions, and merged in; `RayExtent.radius_by_galvo_tilt`), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
@@ -278,7 +279,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   cylindrical lens surface's `TOROIDAL` lines (`LensToroid`, `write_lens_toroids`, #365), and on
   import every toroidal lens surface made a `STANDARD`/`EVENASPH` of its curve before OL reads
   (`take_out_lens_toroids`, #403; curved in both sections: refused).
-- `c.zmx_cylinders` (#365, #403): export of cylindrical and rectangular lenses (all at 0/90 deg):
+- `c.zmx_cylinders` (#365, #403): export of cylindrical and rectangular lenses, and rectangular windows and apertures (#23) (lenses at 0/90 deg):
   `TOROIDAL`, radii swapped at 90 deg, no coordinate breaks (`take_out_turns` zeroes every lens
   face's `rz`), `write_rectangles` (`SQAP`; `c.optic_apertures.take_off_own_outlines` keeps them from OL's writer, #543); an acylinder at 90 deg, or a shaped lens turned other than 0/90, is refused (`check_writable`:
   TOROIDAL has no x-z conic or terms). Import: `zmx_import_grouping.lenses_from_surfaces` marks the
@@ -348,14 +349,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   An obscuration on a flat surface in air becomes an obstruction (`c.zmx_obstructions`).
   Left out with a note: at/in front of the SP otherwise (incl. a stop in front, which sets the SP),
   elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
-  two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
-  catalogue lens may be thicker than the file's). SQAP -> inscribed circle (in air and on a
-  medium face; on a lens face it is the lens's rectangle, #416), CLAP r_min>0 -> outer circle,
-  both noted. `zmx_import_surfaces.clear_aperture` reads OBDC beside SQAP as the rectangle's decentre. An aperture on the IMG surface: a round centred one is
+  two at one z (the larger by area goes; the note says if the smaller is not inside it, `_lies_inside`), or not fitting beside a lens (`gaps.touching_gap_mm`, a
+  catalogue lens may be thicker than the file's). SQAP -> `PlacedAperture.rectangle_mm` (#23, in air and on a
+  medium face; on a lens face the lens's rectangle, #416; on a stop in air the inscribed circle, noted, as a
+  stop is round), CLAP r_min>0 -> outer circle, noted. `zmx_import_surfaces.clear_aperture` reads OBDC beside SQAP as the rectangle's decentre. An aperture on the IMG surface: a round centred one is
   `OS.image_semi_aperture_mm` (`image_surface_semi_aperture`, #225; no element, the focus plane
   stays), any other (SQAP, ring, off centre, obscuration) is left out with a note. Export writes
   CLAP on the last surface (`write_image_aperture`). `make_room_for_image` (any last aperture, stop incl.) keeps the
-  image `MIN_IMAGE_GAP_MM` behind it. Rectangular openings stay round (#23).
+  image `MIN_IMAGE_GAP_MM` behind it. The IMG surface's own opening is round only.
 - `c.zmx_export`: `save_zmx` refuses a bench with a black box (Zemax would need the vendor's
   file; #266). `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`; object pts not filling a stop get it on a curved mirror in front of

@@ -93,16 +93,39 @@ def test_an_aperture_that_blocks_nothing_is_imported_all_the_same(tmp_path):
     assert raycrafter_fraction_through(loaded.state) == 1.0
 
 
-def test_a_rectangular_aperture_in_air_becomes_the_circle_inside_it(tmp_path):
-    block = "  COMM slit\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  SQAP 3 5 0"
+def test_a_rectangular_aperture_in_air_stays_a_rectangle(tmp_path):
+    """#23: it was the circle inside it."""
+    block = "  COMM slit\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  SQAP 20 15 0"
     loaded, _ = load(tmp_path, [block])
     (slit,) = apertures_of(loaded)
-    assert slit.diameter_mm == pytest.approx(6.0)
-    assert any(
-        'Surface 4 ("slit") has a 6 x 10 mm rectangular aperture in air' in note
-        and "6 mm across (the circle inside it)" in note
-        for note in loaded.notes
-    )
+    assert slit.rectangle_mm == pytest.approx((40.0, 30.0)) and slit.diameter_mm is None
+    assert (
+        'Surface 4 ("slit") has a 40 x 30 mm rectangular aperture in air; it was imported as a '
+        "40 x 30 mm rectangular aperture, and none of the file's rays reach its edge."
+    ) in loaded.notes
+
+
+def test_the_note_on_a_rectangle_says_if_it_blocks_the_files_rays(tmp_path):
+    """The beam is about 1.6 mm across there: a slit 0.6 mm high cuts it, however wide."""
+    block = "  COMM slit\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  SQAP 5 0.3 0"
+    loaded, _ = load(tmp_path, [block])
+    (note,) = [note for note in loaded.notes if "slit" in note]
+    assert note.endswith("and it blocks some of the file's rays, as in Zemax.")
+    assert 0.2 < raycrafter_fraction_through(loaded.state) < 0.8
+
+
+def test_a_rectangular_stop_in_air_is_still_the_circle_inside_it(tmp_path):
+    """A stop is round (#23), so the file's rectangle is simplified, and the user told."""
+    text = Path(write_scanner_zmx(tmp_path, [DUMMY.format(thickness=10)])).read_text()
+    text = text.replace("  STOP\n", "")
+    head, tail = text.split("SURF 4\n")
+    zmx_path = tmp_path / "stop.zmx"
+    zmx_path.write_text(f"{head}SURF 4\n  STOP\n  SQAP 0.5 0.3 0\n{tail}")
+    loaded = load_zmx(str(zmx_path), OpticalModel().catalog)
+    (stop,) = apertures_of(loaded)
+    assert stop.is_stop and stop.rectangle_mm is None
+    assert stop.diameter_mm == pytest.approx(0.6)
+    assert any("the circle inside a 1 x 0.6 mm rectangular aperture" in n for n in loaded.notes)
 
 
 def test_an_annular_aperture_becomes_its_outer_circle_with_a_note(tmp_path):
@@ -199,6 +222,33 @@ def test_two_apertures_at_one_place_keep_only_the_narrower(tmp_path):
         'Surface 4 ("wide")' in note and "narrower one on surface 5" in note
         for note in loaded.notes
     )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "kept_is_second", "says_it_differs"),
+    [
+        ("SQAP 5 5 0", "CLAP 0 4 0", True, False),  # the circle is inside the square
+        ("CLAP 0 5 0", "SQAP 3 4 0", True, False),  # the rectangle's corners touch the circle
+        ("SQAP 1 5 0", "SQAP 6 2 0", False, True),  # crossed slits: neither holds the other
+        ("CLAP 0 5 0", "SQAP 6 1 0", True, True),  # a slit wider than the circle
+    ],
+)
+def test_two_openings_at_one_place_keep_the_smaller_and_say_if_it_is_not_inside_the_other(
+    tmp_path, first, second, kept_is_second, says_it_differs
+):
+    blocks = [
+        f"  TYPE STANDARD\n  CURV 0.0\n  DISZ {thickness}\n  {opening}"
+        for thickness, opening in ((0, first), (10, second))
+    ]
+    loaded, _ = load(tmp_path, blocks)
+    (kept,) = apertures_of(loaded)
+    words = (second if kept_is_second else first).split()
+    if words[0] == "SQAP":
+        assert kept.rectangle_mm == pytest.approx((2 * float(words[1]), 2 * float(words[2])))
+    else:
+        assert kept.diameter_mm == pytest.approx(2 * float(words[2]))
+    (note,) = [note for note in loaded.notes if "at the same place" in note]
+    assert ("lets through rays that Zemax blocks" in note) == says_it_differs
 
 
 def test_a_last_aperture_moves_the_image_plane_behind_it(tmp_path):

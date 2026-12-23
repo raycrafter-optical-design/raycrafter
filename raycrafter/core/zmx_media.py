@@ -45,13 +45,15 @@ marker. What each case becomes is in ``zmx_import``'s loop over the surfaces; in
 - after a flat surface with air or another medium in front and no lens of its own (a chamber's
   wall, a dummy surface in the fluid) it needs an element to hold ``medium_after``: an
   aperture at that plane (``MediumFace``). An open aperture has no surface (``media``), but a
-  set one is a flat surface, so the aperture is given the file's own size there, or else the
-  larger of the drawn semi-diameter and where the file's rays reach (``face_semi_diameter_mm``);
+  set one is a flat surface, so the aperture is given the file's own size there (round or
+  rectangular, #23), or else the larger of the drawn semi-diameter and where the file's rays
+  reach (``aperture_for_face``);
 - after a curved surface with no lens of its own, up to the image, its curve needs a lens: a
   thin one of the same glass, whose flat back face in that medium bends no ray
   (``zmx_import_media.curved_front_thickness_mm``, #200);
 - the object's glass is the source medium of an object point (``object_medium``);
-- a flat plate of a window material, with nothing else in it, becomes a window.
+- a flat plate of a window material, round or rectangular, with nothing else in it, becomes a
+  window.
 
 It has no Qt code.
 """
@@ -75,7 +77,7 @@ from raycrafter.core.media import medium_index
 from raycrafter.core.model_glass import fit_model_glass
 from raycrafter.core.optic_builder import _medium_behind, glass
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.windows import make_window
 from raycrafter.core.zmx_import_lenses import DEFAULT_SEMI_APERTURE_MM, lens_semi_aperture
 from raycrafter.core.zmx_import_surfaces import ClearAperture, MediumFace, SurfaceExtras
@@ -307,27 +309,35 @@ def is_known_medium(glass_name: str) -> bool:
     return medium is not None and medium != AIR and medium in _named_media()
 
 
-def face_semi_diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> tuple[float, str]:
-    """How wide the aperture that holds a medium face is (semi-diameter, mm), and where that
-    comes from, in words.
+def aperture_for_face(
+    face: MediumFace, z_mm: float, ray_reach_mm: float | None
+) -> tuple[PlacedAperture, str]:
+    """The aperture at ``z_mm`` that holds a medium face's medium, and where its size comes
+    from, in words.
 
-    The file's own aperture where it has one; otherwise the larger of the surface's drawn
-    semi-diameter and the farthest the file's rays reach there (``ray_reach_mm``, None if they
-    could not be traced), rounded up so that no ray is blocked that Zemax lets through; with
-    neither, ``DEFAULT_SEMI_APERTURE_MM``. The medium must not be lost, so a face always has a size.
+    It has the file's own opening there, round or rectangular, where the file has one; otherwise
+    the larger of the surface's drawn semi-diameter and the farthest the file's rays reach there
+    (``ray_reach_mm``, None if they could not be traced), rounded up so that no ray is blocked
+    that Zemax lets through; with neither, ``DEFAULT_SEMI_APERTURE_MM``. The medium must not be
+    lost, so a face always has a size.
     """
+
+    def round_aperture(semi_diameter_mm: float) -> PlacedAperture:
+        return PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
+
     if face.aperture is not None:
         source = "the file's aperture there"
-        if face.aperture.square_half_widths_mm is not None:  # apertures are round (#416)
-            source = f"the circle inside the file's {face.aperture.describe()[2:]} there"
         if face.aperture.is_off_centre:
             source += ", centred on the axis, as RayCrafter's apertures are"
-        return face.aperture.semi_aperture_mm, source
+        rectangle_mm = face.aperture.rectangle_mm
+        if rectangle_mm is not None and min(rectangle_mm) > 0.0:  # of no size: closed, below
+            return PlacedAperture(z_mm, medium_after=face.medium, rectangle_mm=rectangle_mm), source
+        return round_aperture(face.aperture.semi_aperture_mm), source
     sizes_mm = [size for size in (face.semi_diameter_mm, ray_reach_mm) if size]
     if not sizes_mm:
-        return DEFAULT_SEMI_APERTURE_MM, "a default size, as the file gives none"
+        return round_aperture(DEFAULT_SEMI_APERTURE_MM), "a default size, as the file gives none"
     semi_diameter_mm = math.ceil((max(sizes_mm) + FACE_SIZE_MARGIN_MM) * 100.0) / 100.0
-    return semi_diameter_mm, (
+    return round_aperture(semi_diameter_mm), (
         "the file sets no aperture there, so this is its semi-diameter or the reach of the "
         "file's rays, whichever is larger, rounded up so that no ray is blocked"
     )
@@ -342,10 +352,13 @@ def window_from_plate(
     """A window, if the surfaces are just a flat plate of a window material; else None.
 
     It must have two flat faces, a thickness, a glass that is one of
-    ``materials.WINDOW_MATERIALS`` or a model glass, and nothing the window would lose: each
-    face's aperture, if the file gives one, must be round, centred, and the same as the other's
-    (a window has one diameter), and the faces must carry nothing RayCrafter cannot import.
-    The window is as wide as an imported lens of those surfaces would be (``lens_semi_aperture``).
+    ``materials.WINDOW_MATERIALS`` or a model glass, and nothing the window would lose: the
+    faces must carry nothing RayCrafter cannot import, and their apertures must be centred and
+    the same, as a window has one size. For a round window a face may have no aperture in the
+    file, and it is then as wide as an imported lens of those surfaces would be
+    (``lens_semi_aperture``). For a rectangular one (#23) both faces must have the rectangle: a
+    plate with it on one face stays a lens, whose notes say what differs
+    (``zmx_import_lenses.file_rectangle``).
     """
     if len(surfaces) != 2 or not all(surface.is_flat for surface in surfaces):
         return None
@@ -354,15 +367,24 @@ def window_from_plate(
     if material is None or not front.thickness_after > 0.0:
         return None
     given = [aperture for aperture in apertures if aperture is not None]
-    if any(
-        aperture.square_half_widths_mm is not None
-        or aperture.inner_radius_mm > 0.0
-        or aperture.is_off_centre
-        for aperture in given
-    ):
+    if any(aperture.inner_radius_mm > 0.0 or aperture.is_off_centre for aperture in given):
         return None
     if any(surface.unsupported_aperture for surface in extras):
         return None
+    rectangles = [aperture.rectangle_mm for aperture in given if aperture.rectangle_mm]
+    if rectangles:
+        if len(rectangles) != len(surfaces) or rectangles[0] != rectangles[1]:
+            return None
+        width_mm, height_mm = rectangles[0]
+        if not min(width_mm, height_mm) > 0.0:
+            return None
+        return make_window(
+            thickness_mm=front.thickness_after,
+            material=material,
+            z=front_z,
+            width_mm=width_mm,
+            height_mm=height_mm,
+        )
     if given and max(a.semi_aperture_mm for a in given) - min(a.semi_aperture_mm for a in given) > (
         0.01
     ):

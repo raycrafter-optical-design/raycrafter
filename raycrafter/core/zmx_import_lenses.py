@@ -133,11 +133,6 @@ def own_rectangle_mm(
     return None if rectangle is None else _turned(rectangle, rotation_deg)
 
 
-def has_rectangle(apertures: list[ClearAperture | None]) -> bool:
-    """True if the file clips one of a lens's faces by a rectangle (SQAP)."""
-    return any(aperture and aperture.square_half_widths_mm for aperture in apertures)
-
-
 def file_rectangle(
     apertures: list[ClearAperture | None],
     lens_name: str,
