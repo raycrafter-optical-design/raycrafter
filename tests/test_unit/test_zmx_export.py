@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from optiland.fileio import load_zemax_file
 
-from raycrafter.core import OpticalModel, fold_mirrors, scanners
+from raycrafter.core import OpticalModel, fold_mirrors, gaps, scanners
 from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
 from raycrafter.core.fields import pivoted
 from raycrafter.core.materials import AIR, WATER
@@ -245,13 +245,180 @@ def test_a_source_plane_in_front_of_a_filled_stop_behind_the_lens_loads_back_the
 
 
 def test_a_filled_stop_on_the_front_of_the_lens_gets_no_source_plane_surface():
-    """The importer's beams then pivot at the source plane, which must be the stop (#548)."""
+    """The importer keeps the source plane at that front, where the beams fill the stop (#556)."""
     model = act508_model()
     model.state.source_z = model.state.first_surface_z() - 40.0
     model.set_stop(0)
     model.set_fields_fill_stop(True)
 
     assert source_plane_surface_gap_mm(model.state) is None
+
+
+def image_rays_y_mm(state) -> np.ndarray:
+    """The image height (mm) of the bottom, chief and top ray of each field, field by field."""
+    optic = build_optic(state)
+    pupil = np.array([-1.0, 0.0, 1.0])
+    heights = [
+        np.asarray(trace_rays(optic, launch_rays(state, light, optic, 0.0 * pupil, pupil)).y)
+        for light in state.fields
+    ]
+    return np.concatenate(heights)
+
+
+def optiland_image_rays_y_mm(path) -> np.ndarray:
+    """As ``image_rays_y_mm``, from Optiland's own reading and trace of the file (real aiming),
+    for fields along y."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    max_field = float(optic.fields.max_field) or 1.0
+    heights = []
+    for field in optic.fields.fields:
+        for pupil_y in (-1.0, 0.0, 1.0):
+            optic.trace_generic(0.0, float(field.y) / max_field, 0.0, pupil_y, wavelength_um)
+            heights.append(float(np.asarray(optic.surfaces.y)[-1][0]))
+    return np.array(heights)
+
+
+def beams_filling_a_stop_in_front(medium: str | None) -> OpticalModel:
+    """Beams at 0 and 2 degrees filling an 8 mm aperture stop 10 mm in front of an AC254-100-A,
+    from a source plane 10 mm in front of the stop, in ``medium`` up to the stop."""
+    model = OpticalModel(empty=True)
+    beam = dataclasses.replace(model.state.fields[0], diameter_mm=5.0, angle_deg=0.0)
+    model.state.fields = [beam, dataclasses.replace(beam, angle_deg=2.0)]
+    model.add_aperture(8.0)
+    model.add_lens("AC254-100-A")
+    model.state.source_z = model.state.elements[0].z - 10.0
+    if medium is not None:
+        model.set_gap_medium(-1, medium)
+    model.set_stop(0)
+    model.set_fields_fill_stop(True)
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    return model
+
+
+@pytest.mark.parametrize("medium", [None, "water", "N-BK7"])
+def test_a_source_plane_in_front_of_a_filled_stop_in_front_of_the_lens_loads_back_there(
+    medium, tmp_path
+):
+    """#555: the import put the source plane at the stop, left the stop out and, with the source
+    in water, put the beams in air: the 2 degree beam imaged 1.15 mm off. The source plane now
+    gets its marked surface here too, and the stop comes back as the aperture the beams fill."""
+    model = beams_filling_a_stop_in_front(medium)
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    back = loaded.state
+
+    assert SOURCE_PLANE_MARKER in path.read_text()
+    assert back.source_medium == model.state.source_medium
+    stop, lens = back.elements
+    assert isinstance(stop, PlacedAperture) and stop.is_stop and back.fields_fill_stop
+    assert stop.diameter_mm == pytest.approx(8.0)
+    assert stop.medium_after == "air"
+    assert stop.z - back.source_z == pytest.approx(10.0)
+    assert lens.z - stop.z == pytest.approx(10.0)
+    assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-9)
+    if medium != "water":  # water is written as a model glass, whose index differs by 1e-5
+        expected = optiland_image_rays_y_mm(path)
+        assert image_rays_y_mm(model.state) == pytest.approx(expected, abs=1e-6)
+
+
+def test_a_stop_in_a_medium_in_front_of_the_lens_holds_it(tmp_path):
+    """#555: water from the source plane to the lens, through the stop: the stop holds it."""
+    model = beams_filling_a_stop_in_front("water")
+    model.set_gap_medium(0, "water")
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    back = loaded.state
+
+    assert back.elements[0].is_stop and back.elements[0].medium_after == model.state.source_medium
+    assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-9)
+
+
+@pytest.mark.parametrize("mirror_behind_lens_mm", [30.0, 3.0])
+def test_a_marked_source_plane_keeps_the_mirrors_behind_the_lens_in_place(
+    mirror_behind_lens_mm, tmp_path
+):
+    """#555 with a fold behind the lens: the marked source-plane surface, never with #553's
+    stop surface in one file, is placed in front of the stop, and the fold where it was."""
+    model = beams_filling_a_stop_in_front("water")
+    lens = model.state.elements[-1]
+    model.insert_element(fold_mirrors.make_mirror(lens.back_z + mirror_behind_lens_mm))
+    model.set_image_z(model.state.elements[-1].z + 65.0)
+    assert source_plane_stop_gap_mm(model.state) is None  # no stop surface of #553
+    path = tmp_path / "folded.zmx"
+    save_zmx(model.state, str(path))
+    blocks = [
+        [line.strip() for line in block.split("\n")[1:]]
+        for block in path.read_text(encoding="ascii").split("\nSURF ")[1:]
+    ]
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    back = loaded.state
+
+    assert SOURCE_PLANE_MARKER in " ".join(values(blocks[1], "COMM"))
+    assert [number for number, block in enumerate(blocks) if "STOP" in block] == [2]
+
+    def layout(state) -> list[tuple[str, float]]:
+        """Each element, and the image, by its distance from the source plane."""
+        placed = [(type(each).__name__, each.z - state.source_z) for each in state.elements]
+        return [*placed, ("image", state.image_z - state.source_z)]
+
+    expected, got = layout(model.state), layout(back)
+    assert [name for name, _ in got] == [name for name, _ in expected]
+    assert [z for _, z in got] == pytest.approx([z for _, z in expected], abs=1e-9)
+    assert back.source_medium == model.state.source_medium and back.elements[0].is_stop
+    assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-9)
+
+
+def test_a_stop_touching_the_lens_behind_the_source_plane_loads_back(tmp_path):
+    """#555: the stop against the lens's front, which a file's stop in front may not touch
+    (#547), is RayCrafter's own here: it comes back as the stop (it was left out, 6 um off)."""
+    model = beams_filling_a_stop_in_front("water")
+    stop, lens = model.state.elements
+    stop.z = lens.z - gaps.touching_gap_mm(stop, lens)
+    model.state.source_z = stop.z - 10.0
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    back = loaded.state
+
+    assert back.elements[0].is_stop and back.fields_fill_stop
+    assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-9)
+
+
+# A converging beam's rays were 36 um off, a collimated one's 2 um (#556).
+@pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0])
+def test_beams_filling_a_stop_on_the_curved_front_of_the_lens_load_back_filling_it(
+    vergence_dioptres, tmp_path
+):
+    """#556: the file floats the stop on the lens's curved front and aims real rays, which Zemax
+    and Optiland aim at the face itself. The import left it unfilled, the rays aimed at the plane
+    of the face's vertex."""
+    model = act508_model()
+    beam = dataclasses.replace(model.state.fields[0], vergence_dioptres=vergence_dioptres)
+    model.state.fields = [beam, dataclasses.replace(beam, angle_deg=3.0)]
+    model.state.source_z = model.state.first_surface_z() - 40.0
+    model.set_stop(0)
+    model.set_fields_fill_stop(True)
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    loaded = OpticalModel(empty=True)
+    notes = loaded.load_zmx(str(path))
+    back = loaded.state
+
+    assert back.fields_fill_stop and back.elements[0].is_stop
+    assert any("real ray aiming is reproduced" in note for note in notes)
+    assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-9)
+    # The fields fill the rim to stop.STOP_FILL_FRACTION (1 - 1e-7): 1.2e-6 mm at the image.
+    expected = optiland_image_rays_y_mm(path)
+    assert image_rays_y_mm(back) == pytest.approx(expected, abs=1e-5)
 
 
 def test_a_finite_object_gets_no_stop_at_the_source_plane():
