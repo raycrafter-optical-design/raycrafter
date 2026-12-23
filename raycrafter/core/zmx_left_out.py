@@ -81,10 +81,6 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         left_out.append(
             "the shape of scanner mirrors' plates (each is written as the rectangle that holds it)"
         )
-    if state.fields_fill_stop and state.stop_fill_fraction < 1.0:
-        left_out.append(
-            "that the fields fill only part of the stop (the file's pupil is the whole stop)"
-        )
     if state.detector is not None:
         left_out.append("the detector")
     if any(element.is_back_aperture for element in state.elements):

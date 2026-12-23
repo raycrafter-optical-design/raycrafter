@@ -77,6 +77,32 @@ entry to "Retired".
   while RayCrafter unfolds files and decides floating apertures itself.
 
 
+### A floating stop's real aiming fills its clear aperture
+- **Tracked in:** RayCrafter [#557](https://github.com/raycrafter-optical-design/raycrafter/issues/557);
+  [evaluation#244](https://github.com/raycrafter-optical-design/evaluation/issues/244) (Zemax's
+  result); the `Upstream` draft is
+  [evaluation#259](https://github.com/raycrafter-optical-design/evaluation/issues/259).
+- **Where:** `raycrafter/core/zmx_import_object.py`, section "Optiland workaround (#557)"
+  (`_aimed_at_floating_stop_semi_diameter`, used by `_marginal_ray_sine`).
+- **Problem (0.7.1, same on `main` a20e313):** with "float by stop size", the real ray aimers
+  (`iterative`, `robust`) aim at the stop's own physical aperture where it has one
+  (`FloatByStopStrategy.calculate_stop_radius` returns its `r_max`), else at half the stop
+  diameter (`aperture.value`), which the paraxial pupil uses. Zemax fills the stop surface's
+  semi-diameter (`DIAM`) whatever its clear aperture (`CLAP`): evaluation
+  `floating_stop_diam5_clap12p7` (rays at 5.000 mm, not 12.7) and `floating_stop_diam12p7_clap5`
+  (12.700 mm, 408 of 469 rays stopped by the 5 mm `CLAP`).
+- **Workaround:** the import reads an object point's NA from Optiland's real-aimed marginal ray;
+  for that one trace the floating stop's physical aperture is taken off, so the aim radius is
+  half the aperture value, and put back after. Elsewhere RayCrafter uses its own aiming and takes
+  the stop's size from `DIAM` (`zmx_import_stop.floating_stop_radius_mm`): no Optiland call to fix.
+- **Upstream status:** not filed; no existing issue (related, closed: optiland#1303, whose fix
+  kept the physical-aperture branch). Draft for Rob in evaluation#259.
+- **Remove when:** a release aims a floating stop at its semi-diameter: then Optiland's own real
+  trace of `tests/data/zemax/floating_stop_diam5_clap12p7.zmx` reaches 5 mm on the stop, and
+  `test_a_floating_stop_over_a_smaller_clear_aperture_sends_rays_to_its_semi_diameter`
+  (`test_zmx_import_object.py`) passes without it.
+
+
 ### The Zemax writer silently loses non-round apertures
 - **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479);
   [evaluation#218](https://github.com/raycrafter-optical-design/evaluation/issues/218) (entry 49
