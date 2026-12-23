@@ -277,7 +277,8 @@ def _written_stop(state: OpticalState, mirror: PlacedMirror) -> WrittenStop:
     surface where the beams pivot in the parent's vertex plane, else a flat disc at P, of the
     radius the fields fill if they fill it (``zmx_off_axis_mirror``)."""
     filled = filled_stop(state)
-    radius_mm = mirror.half_width_mm if filled is None else filled.radius_mm
+    # The part of the disc the fields fill: Zemax fills the stop's semi-diameter (#557).
+    radius_mm = mirror.half_width_mm if filled is None else filled.filled_radius_mm
     return WrittenStop(on_face=stop_on_the_face(state) is mirror, radius_mm=radius_mm)
 
 

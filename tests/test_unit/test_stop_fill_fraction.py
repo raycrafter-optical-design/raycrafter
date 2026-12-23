@@ -114,13 +114,11 @@ def test_the_fraction_is_saved():
         project_from_dict(data)
 
 
-def test_a_partly_filled_stop_is_listed_as_left_out_of_a_zmx_file():
+def test_a_partly_filled_stop_is_not_left_out_of_a_zmx_file():
+    # #557: the file's stop has the filled part as its semi-diameter, which Zemax fills
+    # (``test_zmx_export``: the fraction comes back).
     model = lens_and_iris()
-    assert left_out_of_zmx(model.state) == []
     model.set_stop_fill_fraction(0.5)
-    (item,) = left_out_of_zmx(model.state)
-    assert "part of the stop" in item
-    model.set_fields_fill_stop(False)  # nothing is filled: nothing is lost
     assert left_out_of_zmx(model.state) == []
 
 

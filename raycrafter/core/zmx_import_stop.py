@@ -104,24 +104,20 @@ def filled_front_stop_radius_mm(text: str, optic, grouping: SurfaceGrouping) -> 
     sag of a curved front: the off-axis object points lose light at its rim, and the rays of a
     beam move (2 um at the image for a 3 degree beam on an ACT508-200-A, 36 um converging).
 
-    The pupil is the stop's size in the file (its semi-diameter, DIAM), which may be smaller than
-    the element's rim: ``set_fill_fraction_to_the_pupil`` then fills only that much of it. Left
-    unfilled, as before, which Save ZMX never writes: a pupil wider than the rim, and a stop whose
-    clear aperture (CLAP) is not its semi-diameter (Optiland then fills the clear aperture, while
-    Zemax's floating stop is its semi-diameter).
+    The pupil is the stop's size in the file (its semi-diameter, DIAM), which Zemax fills
+    whatever the stop's clear aperture (CLAP; evaluation ``floating_stop_diam5_clap12p7``, #557).
+    It may be smaller than the element's rim: ``set_fill_fraction_to_the_pupil`` then fills only
+    that much of it. A pupil wider than the rim, which Save ZMX never writes, is left unfilled:
+    the light is then the file's pupil as it is, the object points' cone reaching the stop's
+    semi-diameter (``zmx_import_object``), and the rim, a smaller clear aperture, blocks the
+    outer rays, as in Zemax (``floating_stop_diam12p7_clap5``).
     """
     first = grouping.first_element()
     if first is None or int(optic.surfaces.stop_index) != first[1]:
         return None
     if not _is_floating_stop(optic) or ray_aiming_kind(text) != "real":
         return None
-    pupil_radius_mm = 0.5 * float(optic.aperture.value)
-    clear = optic.surfaces.surfaces[first[1]].aperture
-    clear_radius_mm = getattr(clear, "r_max", None)
-    if clear_radius_mm is not None and not math.isclose(
-        float(clear_radius_mm), pupil_radius_mm, rel_tol=FRACTION_TOLERANCE
-    ):
-        return None
+    pupil_radius_mm = floating_stop_radius_mm(optic)
     fronts: list[tuple[AnyElement, int]] = [
         (lens, numbers[0]) for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers)
     ]
@@ -168,6 +164,25 @@ def _is_floating_stop(optic) -> bool:
     return optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
 
 
+def floating_stop_radius_mm(optic) -> float:
+    """The radius (mm) of the pupil a floating stop sets: the stop surface's semi-diameter
+    (DIAM), half Optiland's aperture value, whatever the clear aperture (CLAP) there (#557).
+
+    Zemax fills that semi-diameter: its rays reach it, and a smaller clear aperture on the
+    stop then blocks the outer ones (evaluation ``floating_stop_diam5_clap12p7`` and
+    ``floating_stop_diam12p7_clap5``, OpticStudio 24.1.3). Optiland's paraxial pupil is the
+    same, but its real aiming fills the clear aperture (see ``zmx_import_object``).
+    """
+    return 0.5 * float(optic.aperture.value)
+
+
+def pupil_radius_words(optic) -> str:
+    """What ``marginal_ray_radius_at_stop_mm`` is for this file, in words for the user."""
+    if _is_floating_stop(optic):
+        return "the stop's semi-diameter in the file"
+    return "the marginal ray's height"
+
+
 def marginal_ray_radius_at_stop_mm(optic) -> float | None:
     """Height (mm) at the file's stop of the on-axis marginal ray, as Optiland traces it from
     the file's aperture (an entrance pupil diameter, an F-number or the like): the radius of
@@ -178,10 +193,12 @@ def marginal_ray_radius_at_stop_mm(optic) -> float | None:
     those files is within 0.1% to 2% of it). With RayCrafter's stop of this size, the fields
     fill the same pupil, and the rays are Optiland's (#204).
 
-    None for a floating stop (its radius is its own size), or where Optiland cannot say.
+    For a floating stop it is the stop's own semi-diameter, which Zemax's aiming fills
+    whatever the clear aperture there (``floating_stop_radius_mm``, #557). None where
+    Optiland cannot say.
     """
     if _is_floating_stop(optic):
-        return None
+        return floating_stop_radius_mm(optic)
     try:
         wavelength_um = float(optic.wavelengths.primary_wavelength.value)
         optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
@@ -306,7 +323,8 @@ def _filled_stop_in_front(
     and the first lens (#547, #554), or beams' stop behind RayCrafter's own source plane
     (``behind_source_plane``, ``used_source_plane_mark``, #555).
 
-    The stop's size is Zemax's "float by stop size", as Save ZMX writes a stop the fields fill,
+    The stop's size is Zemax's "float by stop size", as Save ZMX writes a stop the fields fill
+    (the fields fill its semi-diameter; a clear aperture there is the aperture's size, #557),
     or, for a finite object, an entrance pupil diameter, as it writes a diverging beam's stop at
     its source plane (#554): with nothing in front of the stop that has power, its paraxial
     entrance pupil is as wide as it is, and Zemax's chief rays pass through its centre and its
@@ -333,10 +351,17 @@ def _filled_stop_in_front(
         (air for air in grouping.air_apertures if air.surface_number == number and air.aperture),
         None,
     )
-    if own is not None and own.aperture is not None:
-        diameter_mm = min(diameter_mm, 2.0 * own.aperture.semi_aperture_mm)
-    if face is not None and face.aperture is not None:
-        diameter_mm = min(diameter_mm, 2.0 * face.aperture.semi_aperture_mm)
+    file_diameters_mm = [
+        2.0 * each.aperture.semi_aperture_mm
+        for each in (own, face)
+        if each is not None and each.aperture is not None
+    ]
+    if file_diameters_mm and _is_floating_stop(optic):
+        # The file's aperture there is the stop; the fields fill its semi-diameter, Zemax's
+        # floating stop, which may be less (``set_fill_fraction_to_the_pupil``, #557).
+        diameter_mm = min(file_diameters_mm)
+    elif file_diameters_mm:
+        diameter_mm = min(diameter_mm, *file_diameters_mm)
     if not diameter_mm > 0.0:
         return None
     z = surface_z_values(optic.surfaces.surfaces)[number]

@@ -57,3 +57,10 @@ repo (`designs/from_zemax/thorlabs_oap_MPD129-G01/MPD129-G01-Zemax-ZMX.zmx` and 
 one, UTF-16, as saved): the parent paraboloid decentred by `SCBD`, its aperture by `OBDC`, then a
 -90 degree coordinate break. Zemax's 1-degree RMS spot radii (evaluation#196, same rays: 144.804
 and 287.605 um) are in `test_zmx_off_axis_mirror.py` (#376).
+
+`floating_stop_diam5_clap12p7.zmx` and `floating_stop_diam12p7_clap5.zmx` are the two probes of the
+same names in the `evaluation` repo (`designs/from_zemax/`; #557): RayCrafter's Save ZMX of an
+LB1676-A whose curved front is the stop ("float by stop size", real ray aiming, object points 0 and
+5 mm high 150 mm in front), its stop then edited by hand to DIAM 5 under CLAP 12.7, and DIAM 12.7 over
+CLAP 5. Not Zemax outputs: Zemax's numbers for them (OpticStudio 24.1.3, each design's
+`Zemax_reference_output/own_fields`; Zemax fills the semi-diameter) are in `test_zmx_import_object.py`.

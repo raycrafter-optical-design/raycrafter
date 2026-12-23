@@ -21,6 +21,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import BeamField, MirrorScan, PlacedAperture, PlacedMirror
+from raycrafter.core.stop import stop_radius_mm
 from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_export import (
     file_pivot_z_mm,
@@ -419,6 +420,55 @@ def test_beams_filling_a_stop_on_the_curved_front_of_the_lens_load_back_filling_
     # The fields fill the rim to stop.STOP_FILL_FRACTION (1 - 1e-7): 1.2e-6 mm at the image.
     expected = optiland_image_rays_y_mm(path)
     assert image_rays_y_mm(back) == pytest.approx(expected, abs=1e-5)
+
+
+def beams_filling_part_of_a_stop(where: str) -> OpticalModel:
+    """Beams that fill 0.4 of the stop: the ACT508-200-A's front, an aperture behind it, or an
+    aperture in front of an AC254-100-A."""
+    if where == "aperture in front":
+        model = beams_filling_a_stop_in_front(None)
+    else:
+        model = act508_model()
+        beam = model.state.fields[0]
+        model.state.fields = [beam, dataclasses.replace(beam, angle_deg=2.0)]
+        model.state.source_z = model.state.first_surface_z() - 40.0
+        if where == "aperture behind":
+            model.add_aperture(20.0)
+            model.set_stop(1)
+        else:
+            model.set_stop(0)
+        model.set_fields_fill_stop(True)
+    model.set_stop_fill_fraction(0.4)
+    return model
+
+
+@pytest.mark.parametrize("where", ["lens front", "aperture behind", "aperture in front"])
+def test_beams_filling_part_of_the_stop_load_back_filling_the_same_part(where, tmp_path):
+    """#557: Zemax's floating stop fills the stop surface's semi-diameter (DIAM), whatever its
+    clear aperture (CLAP). The file now has the part the beams fill as the stop's DIAM, its CLAP
+    still the rim. It was the whole rim, and the import filled all of it: 2.5 times the pupil."""
+    model = beams_filling_part_of_a_stop(where)
+    stop_element = next(element for element in model.state.elements if element.is_stop)
+    rim_mm = stop_radius_mm(stop_element)
+    path = tmp_path / "design.zmx"
+    save_zmx(model.state, str(path))
+    blocks = path.read_text(encoding="ascii").split("\nSURF ")[1:]
+    (stop,) = [
+        [line.strip() for line in block.split("\n")[1:]] for block in blocks if "  STOP" in block
+    ]
+    assert float(values(stop, "DIAM")[0]) == pytest.approx(0.4 * rim_mm, rel=1e-12)
+    assert float(values(stop, "CLAP")[1]) == pytest.approx(rim_mm, rel=1e-12)
+    assert "fill only part of the stop" not in " ".join(left_out_of_zmx(model.state))
+
+    loaded = OpticalModel(empty=True)
+    loaded.load_zmx(str(path))
+    back = loaded.state
+
+    assert back.fields_fill_stop
+    assert back.stop_fill_fraction == pytest.approx(0.4, rel=1e-9)
+    back_stop = next(element for element in back.elements if element.is_stop)
+    assert stop_radius_mm(back_stop) == pytest.approx(rim_mm, rel=1e-9)
+    assert image_rays_y_mm(back) == pytest.approx(image_rays_y_mm(model.state), abs=1e-6)
 
 
 def test_a_finite_object_gets_no_stop_at_the_source_plane():
