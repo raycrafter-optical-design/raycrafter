@@ -478,21 +478,42 @@ def test_a_zmx_file_clips_the_light_as_the_cube_does(tmp_path, insert, face):
     assert passed(read_back.state) == pytest.approx(passed(model.state), abs=0.001)
 
 
-def test_a_medium_behind_a_cube_still_begins_at_its_back_face_in_a_zmx_file(tmp_path):
-    """It was lost with the cube's sections before #471."""
-    model = bench_with_cube(part="DFM1/M", insert=NOTHING, entry_face="-z")
-    model.add_lens("AC254-100-A")
-    back_section = model.state.elements[1]
-    model.set_gap_medium(1, "water")
+@pytest.mark.parametrize("insert", [NOTHING, MIRROR, DICHROIC_PASSES])
+def test_water_round_a_cube_ends_at_its_faces_in_a_zmx_file(tmp_path, insert):
+    """#471: inside the cube is air, so the water in front of it ends at its entry face, not at its
+    first opening, and the water behind begins at its exit face. A converging, tilted beam then
+    lands in the same places when the file is read back."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=12.0, angle_deg=4.0
+    )
+    model.add_lens("AC508-100-A")
+    model.set_image_z(300.0)
+    face = "-x" if insert == MIRROR else "-z"
+    model.add_instrument(
+        KIND_NAME,
+        {"part": "DFM1/M", "insert": insert, "entry_face": face},
+        front_z=model.state.elements[0].back_z + 5.0,
+    )
+    model.set_gap_medium(0, "water")
+    model.set_gap_medium(len(model.state.elements) - 1, "water")
     path = tmp_path / "cube.zmx"
     model.save_zmx(str(path))
     read_back = OpticalModel()
     read_back.load_zmx(str(path))
-    wet = [element for element in read_back.state.elements if element.medium_after != "air"]
-    assert len(wet) == 1
-    lens = next(e for e in read_back.state.elements if isinstance(e, PlacedLens))
-    before = next(e for e in model.state.elements if isinstance(e, PlacedLens))
-    assert lens.z - wet[0].z == pytest.approx(before.z - back_section.back_z, abs=1e-6)
+
+    def landing(state) -> np.ndarray:
+        x, y = np.meshgrid(np.linspace(-0.7, 0.7, 7), np.linspace(-0.7, 0.7, 7))
+        optic = build_optic(state)
+        launched, unaimable = launch_fields_reporting(
+            state, [state.selected_field], optic, x.ravel(), y.ravel()
+        )
+        assert not unaimable
+        rays = trace_rays(optic, join_rays(launched))
+        assert transmitted(rays).all()
+        return np.array([rays.x, rays.y])
+
+    assert landing(read_back.state) == pytest.approx(landing(model.state), abs=1e-8)
 
 
 def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():

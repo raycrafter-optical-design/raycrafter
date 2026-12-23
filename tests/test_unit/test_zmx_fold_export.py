@@ -11,6 +11,7 @@ in space by ``fold_path`` (checked against Optiland's positions for the importer
 import itertools
 import re
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -974,3 +975,25 @@ def test_a_mirror_between_two_media_is_refused(tmp_path):
     with pytest.raises(ValueError, match="Mirror 1 stands between two media"):
         exported(state, tmp_path)
     assert not (tmp_path / "folded.zmx").exists()
+
+
+def test_converging_light_that_meets_a_fold_mirror_first_is_read_back(tmp_path):
+    """The object's distance is then negative in the file, which is no step backwards: opening the
+    file failed (review of #471)."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = replace(model.state.fields[0], diameter_mm=10.0, vergence_dioptres=5.0)
+    model.insert_element(model.make_mirror(20.0, turn_deg=0.0, diameter_mm=30.0))
+    model.add_lens("AC508-100-A")
+    model.autofocus()
+    path = tmp_path / "converging.zmx"
+    model.save_zmx(str(path))
+
+    read_back = OpticalModel()
+    read_back.load_zmx(str(path))
+
+    assert read_back.state.fields[0].vergence_dioptres == pytest.approx(5.0)
+    mirror, lens = read_back.state.elements
+    assert lens.z - mirror.z == pytest.approx(model.state.elements[1].z - model.state.elements[0].z)
+    assert read_back.trace_fast().spots[0].rms_radius == pytest.approx(
+        model.trace_fast().spots[0].rms_radius, rel=1e-6
+    )

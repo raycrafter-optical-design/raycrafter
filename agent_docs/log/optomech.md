@@ -32,5 +32,6 @@ surfaces a cube.
 ### 261223 Save ZMX writes a cube's openings as round apertures (#471)
 D: each opening goes to the .zmx as the largest circle inside it, with no user-defined aperture (.uda) file, as
 for scanner plates (log/files.md, 261221 #451).
-W: nothing is lost on the axis: in every packaged part and orientation the openings together leave exactly the
-narrowest circle, since the outlines that are not round stand beside round ones.
+W: light along the axis loses nothing: in every packaged part and orientation the openings together leave exactly
+the narrowest circle, since the outlines that are not round stand beside round ones. A passing dichroic shifts the
+beam sideways: 0.5 % of a beam wider than the bore is then lost in the DFM1L/M, 0.01 % or less in the others.

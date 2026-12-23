@@ -679,7 +679,9 @@ class _Unfolder:
                 raise self._refuse_backward_step()
             self._leave_out_after_backward_step(surface, along_path)
             return
-        if not is_last and along_path < -ZERO_TOLERANCE:
+        # The object's own distance may be negative: converging light, not a step back.
+        is_object = not self.kept
+        if not is_last and not is_object and along_path < -ZERO_TOLERANCE:
             # A step back to an off-axis parabola's breaks (from P to its focus, as a
             # collimating OAP is written) is cancelled by the parabola's own group behind it.
             in_front_of_oap = is_off_axis_group(self.surfaces, self._position(surface) + 1)
