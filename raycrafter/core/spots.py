@@ -34,7 +34,7 @@ from raycrafter.core.beam_profile import (
     root_of_mean_square,
     weighted_mean,
 )
-from raycrafter.core.cylinders import has_cylinders, is_shaped
+from raycrafter.core.cylinders import has_cylinders, has_shaped_openings
 from raycrafter.core.field_launch import (
     transmitted,
 )
@@ -552,7 +552,7 @@ def refit_sparse_spots(
         grids = traced_grids
     complete = grid_trace.complete_grids(state, optic, lights, grids, memory)
     drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
-    shaped = any(is_shaped(lens) for lens in state.lenses)  # cylindrical or rectangular
+    shaped = has_shaped_openings(state)
     obstructed = obstructions.has_obstructions(state)
     refitted = []
     decided: Sequence[bool | None] = (

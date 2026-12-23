@@ -461,14 +461,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     # ---------------------------------------------------------------- apertures
 
-    def make_aperture(self, z: float, diameter_mm: float | None = None) -> PlacedAperture:
+    def make_aperture(
+        self,
+        z: float,
+        diameter_mm: float | None = None,
+        rectangle_mm: tuple[float, float] | None = None,
+    ) -> PlacedAperture:
         """An aperture not yet on the bench (see ``apertures.make_aperture``)."""
-        return apertures.make_aperture(z, diameter_mm)
+        return apertures.make_aperture(z, diameter_mm, rectangle_mm)
 
     @_keeps_instruments
-    def add_aperture(self, diameter_mm: float | None = None) -> PlacedAperture:
+    def add_aperture(
+        self, diameter_mm: float | None = None, rectangle_mm: tuple[float, float] | None = None
+    ) -> PlacedAperture:
         """Put an aperture just behind the last element (see ``placement.append_element``)."""
-        new_aperture = apertures.make_aperture(0.0, diameter_mm)
+        new_aperture = apertures.make_aperture(0.0, diameter_mm, rectangle_mm)
         placement.append_element(self.state, new_aperture)
         return new_aperture
 
@@ -476,6 +483,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
         """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
         apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
+    @_keeps_instruments
+    def set_aperture_rectangle(
+        self, element_index: int, width_mm: float | None = None, height_mm: float | None = None
+    ) -> None:
+        """Make an aperture rectangular (see ``apertures.set_aperture_rectangle``)."""
+        apertures.set_aperture_rectangle(self.state, element_index, width_mm, height_mm)
 
     # ---------------------------------------------------------------- obstructions
 

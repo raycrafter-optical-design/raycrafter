@@ -40,7 +40,7 @@ import math
 from dataclasses import replace
 
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
 
 CYLINDER_REASON = "Not for cylindrical lenses"
 QUARTER_TURN_DEG = 90.0
@@ -71,6 +71,15 @@ def has_cylinders(state: OpticalState) -> bool:
 def is_shaped(lens: PlacedLens) -> bool:
     """True for a lens that is cylindrical or rectangular: one whose turn matters."""
     return lens.is_cylindrical or lens.rectangle_mm is not None
+
+
+def has_shaped_openings(state: OpticalState) -> bool:
+    """True if a lens on the bench is cylindrical or rectangular (``is_shaped``) or an aperture
+    is rectangular (#23): the design is then not the same all round the axis."""
+    return any(is_shaped(lens) for lens in state.lenses) or any(
+        isinstance(element, PlacedAperture) and element.rectangle_mm is not None
+        for element in state.elements
+    )
 
 
 def cylinder_reason(state: OpticalState, kind: str) -> str:
@@ -184,18 +193,22 @@ def side_section(lens: PlacedLens) -> PlacedLens:
 
 def quarter_turned(element: AnyElement) -> AnyElement:
     """A cylindrical or rectangular lens turned by a further quarter turn (0 to 90 degrees and
-    90 to 0, the same as 180), so that its y-z section is its x-z section where it was; any
-    other element as it is (a round lens is the same turned)."""
+    90 to 0, the same as 180), so that its y-z section is its x-z section where it was, and a
+    rectangular aperture with its sides swapped; any other element as it is (a round lens is the
+    same turned)."""
+    if isinstance(element, PlacedAperture) and element.rectangle_mm is not None:
+        width_mm, height_mm = element.rectangle_mm
+        return replace(element, rectangle_mm=(height_mm, width_mm))
     if isinstance(element, PlacedLens) and is_shaped(element):
         return replace(element, rotation_deg=QUARTER_TURN_DEG - element.rotation_deg)
     return element
 
 
 def x_section_state(state: OpticalState) -> OpticalState:
-    """A copy of the design with every cylindrical or rectangular lens turned by a further
-    quarter turn (``quarter_turned``): its y-z section is the design's x-z section. For the
-    paraxial trace, the f-number and the focal points (#404): nothing else of the design (its
-    fields, say) is turned."""
+    """A copy of the design with every cylindrical or rectangular lens, and every rectangular
+    aperture, turned by a further quarter turn (``quarter_turned``): its y-z section is the
+    design's x-z section. For the paraxial trace, the f-number and the focal points (#404):
+    nothing else of the design (its fields, say) is turned."""
     return replace(state, elements=[quarter_turned(element) for element in state.elements])
 
 

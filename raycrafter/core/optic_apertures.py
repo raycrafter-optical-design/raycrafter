@@ -117,7 +117,12 @@ def lens_aperture(lens: PlacedLens, semi_aperture_mm: float) -> BaseAperture:
     rectangle (in the surface's own axes, which are turned with the lens)."""
     if lens.rectangle_mm is None:
         return radial_aperture(semi_aperture_mm)
-    half_width, half_height = (size / 2.0 for size in lens.rectangle_mm)
+    return _centred_rectangle(lens.rectangle_mm)
+
+
+def _centred_rectangle(rectangle_mm: tuple[float, float]) -> _InclusiveRectangle:
+    """A rectangular opening of this width and height, centred on the axis."""
+    half_width, half_height = (size / 2.0 for size in rectangle_mm)
     return _InclusiveRectangle(-half_width, half_width, -half_height, half_height)
 
 
@@ -214,8 +219,10 @@ def obstructions_seen_through(optic: Optic) -> Iterator[None]:
             aperture.seen_through = False
 
 
-def iris_opening(aperture: PlacedAperture) -> RadialAperture:
-    """Optiland's aperture for a set iris."""
+def iris_opening(aperture: PlacedAperture) -> BaseAperture:
+    """Optiland's aperture for a set iris, round or rectangular."""
+    if aperture.rectangle_mm is not None:
+        return _centred_rectangle(aperture.rectangle_mm)
     assert aperture.diameter_mm is not None  # open ones have no surface
     if aperture.diameter_mm == 0.0:
         # r_max=0 alone would let a ray exactly on the axis through; asking for a radius of at

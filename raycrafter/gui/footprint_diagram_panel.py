@@ -47,7 +47,7 @@ from raycrafter.core.phantom_footprint import (
     design_phantom_on_surface,
 )
 from raycrafter.core.phantom_footprint import view_half_width_mm as phantom_view_half_width_mm
-from raycrafter.core.plot_geometry import circle_outline, opening_outline
+from raycrafter.core.plot_geometry import opening_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.analysis_panels import LEGEND_OFFSET_PX, corner_away_from_data
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -254,17 +254,18 @@ class FootprintDiagramPanel(QWidget):
             plot.setTitle(f"{result.surface.label}: no photons (hover for why)", size="10pt")
             self.plot_widget.setToolTip(f"Tissue phantom: {result.unavailable_reason}")
             return
-        half_width = phantom_view_half_width_mm(result.radius_mm, result.x_mm, result.y_mm)
+        half_width = phantom_view_half_width_mm(result.opening_reach_mm, result.x_mm, result.y_mm)
         self.density.show(density_image(result.x_mm, result.y_mm, result.photons, half_width))
         plot.addItem(self.density.item)
         if result.radius_mm is not None:
-            outline = circle_outline(result.radius_mm)
+            outline = opening_outline(result.radius_mm, result.rectangle_half_sides_mm)
             plot.plot(*outline, pen=pg.mkPen(palette.PAPER, width=OUTLINE_UNDERLAY_PX))
             plot.plot(*outline, pen=pg.mkPen(palette.APERTURE, width=2))
-            inside = (
-                f"{share_text(result.fraction_inside)} inside the "
-                f"\u00d8{2 * result.radius_mm:.4g} mm aperture"
-            )
+            size = f"\u00d8{2 * result.radius_mm:.4g}"
+            if result.rectangle_half_sides_mm is not None:
+                half_width_mm, half_height_mm = result.rectangle_half_sides_mm
+                size = f"{2 * half_width_mm:.4g} \u00d7 {2 * half_height_mm:.4g}"
+            inside = f"{share_text(result.fraction_inside)} inside the {size} mm aperture"
         else:
             inside = "no clear aperture"
         self.plot_widget.setToolTip(

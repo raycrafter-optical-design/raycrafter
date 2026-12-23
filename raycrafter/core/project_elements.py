@@ -107,7 +107,10 @@ FIELD_LIMIT_KEYS = {
     "FrontAperture": ["type", "diameter_mm", "distance_mm"],
     "FieldFalloff": ["type", "heights_mm", "shares"],
 }
-APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
+APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm", "rectangle_mm"]
+# Aperture keys added without a new format version (#23): as ``ADDED_GLASS_LENS_KEYS``. The
+# rectangle is [width, height], or null for a round or open aperture.
+ADDED_APERTURE_KEYS: dict[str, object] = {"rectangle_mm": None}
 
 
 # An obstruction (#374). A new type of element, so no added-keys entry: an older RayCrafter
@@ -222,7 +225,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         data: dict = {
             "type": "aperture",
             "front_z_mm": element.z,
-            "diameter_mm": element.diameter_mm,  # null while open
+            "diameter_mm": element.diameter_mm,  # null while open, and for a rectangle
+            "rectangle_mm": None if element.rectangle_mm is None else list(element.rectangle_mm),
         }
     elif isinstance(element, PlacedCubeSection):
         data = {
@@ -394,6 +398,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         data = {**ADDED_GLASS_LENS_KEYS, **data}
     elif element_type == "window":
         data = {**ADDED_WINDOW_KEYS, **data}
+    elif element_type == "aperture":
+        data = {**ADDED_APERTURE_KEYS, **data}
     check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
     element: AnyElement
     if element_type == "aperture":
@@ -421,6 +427,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         )
         element.locked_to_next = read_boolean(data["locked_to_next"], f"{where} locked_to_next")
     element.is_stop = read_boolean(data["is_stop"], f"{where} is_stop")
+    if element.is_stop and isinstance(element, PlacedAperture) and element.rectangle_mm is not None:
+        raise ProjectFileError(f"{where} is a rectangular aperture and the stop; a stop is round.")
     element.is_back_aperture = read_boolean(data["is_back_aperture"], f"{where} is_back_aperture")
     return element
 
@@ -469,8 +477,10 @@ def _scan_from_dict(scan_data: object, where: str) -> MirrorScan:
 def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
     diameter = data["diameter_mm"]
     diameter_mm = None if diameter is None else read_number(diameter, f"{where} diameter_mm")
+    rectangle_mm = _rectangle_from_dict(data, where)
+    front_z_mm = read_number(data["front_z_mm"], f"{where} front_z_mm")
     try:
-        return make_aperture(read_number(data["front_z_mm"], f"{where} front_z_mm"), diameter_mm)
+        return make_aperture(front_z_mm, diameter_mm, rectangle_mm)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 
@@ -685,22 +695,28 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     return lens
 
 
+def _rectangle_from_dict(data: dict, where: str) -> tuple[float, float] | None:
+    """An element's ``rectangle_mm``, [width, height] in a file; None if it is null."""
+    rectangle = data["rectangle_mm"]
+    if rectangle is None:
+        return None
+    sizes = [read_number(size, f"{where} rectangle_mm") for size in read_list(rectangle, where)]
+    if len(sizes) != 2:
+        raise ProjectFileError(f"{where}: its rectangle_mm must be [width, height].")
+    return sizes[0], sizes[1]
+
+
 def _lens_shape_from_dict(data: dict, where: str) -> tuple[float, tuple[float, float] | None]:
     """A glass lens's turn about the axis and its rectangle, if it has one (#365)."""
     rotation_deg = read_number(data["rotation_deg"], f"{where} rotation_deg")
-    rectangle = data["rectangle_mm"]
-    sizes = None
-    if rectangle is not None:
-        sizes = [read_number(size, f"{where} rectangle_mm") for size in read_list(rectangle, where)]
-        if len(sizes) != 2:
-            raise ProjectFileError(f"{where}: its rectangle_mm must be [width, height].")
+    sizes = _rectangle_from_dict(data, where)
     try:
         rotation_deg = cylinders.checked_rotation_deg(rotation_deg)
         if sizes is not None:
             cylinders.check_rectangle(*sizes)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
-    return rotation_deg, None if sizes is None else (sizes[0], sizes[1])
+    return rotation_deg, sizes
 
 
 def _plate_tilt_from_dict(lens: PlacedLens, data: dict, where: str) -> tuple[float, float]:

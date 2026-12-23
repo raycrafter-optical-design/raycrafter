@@ -209,7 +209,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   fields traced (`moved_light`: a beam's offset/angle, an object point's position).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
   toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `_InclusiveRectangle` (#365); `glass` (cached,
-  shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
+  shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris (round or rectangular, #23) is a flat surface,
   an open one has none; an obstruction (#374) is a flat surface whose aperture is
   `ObstructionAperture` (clips what `c.obstructions.blocked` says; none if it blocks nothing);
   the OL stop is the first lens surface (`unfilled_stop_element`), or the element the flds fill
@@ -297,7 +297,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `rz` in radians), 0 or 90 deg only (#403, Rob: `checked_rotation_deg`, any multiple of 90 kept as
   0/90, else `ValueError`; used by `set_lens_rotation` and the project file) and
   `PlacedLens.rectangle_mm` (width, height in its own x, y; `semi_aperture` = half the height).
-  `is_shaped` (cylindrical or rectangular: may be turned), `is_quarter_turned`, `power_axis` ("y"
+  `is_shaped` (cylindrical or rectangular: may be turned), `has_shaped_openings` (one on the bench, or a
+  rectangular aperture: the design is not the same all round the axis), `is_quarter_turned`, `power_axis` ("y"
   at 0, "x" at 90, for a cylinder made with its power in its own y), `power_angle_deg` (90 or 0).
   `side_section` (the y-z section as a lens of revolution: a cylinder's curve or a flat; what the
   SV, the report and the gap media draw). `set_lens_rotation` (OM wrapper; refused for a round

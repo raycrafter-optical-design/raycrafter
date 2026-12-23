@@ -80,7 +80,7 @@ def _joins_gaps(state: OpticalState, element_index: int) -> bool:
         return False
     if isinstance(element, (PlacedObstruction, PlacedMirror)):
         return True
-    return isinstance(element, PlacedAperture) and element.diameter_mm is None
+    return isinstance(element, PlacedAperture) and element.is_open
 
 
 def _on_instrument_edge(state: OpticalState, element_index: int) -> bool:

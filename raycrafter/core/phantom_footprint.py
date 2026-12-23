@@ -36,7 +36,11 @@ import numpy as np
 from optiland.rays import RealRays
 
 from raycrafter.core import detector as detector_module
-from raycrafter.core.back_aperture import clear_radius_mm
+from raycrafter.core.back_aperture import (
+    clear_radius_mm,
+    clear_rectangle_half_sides_mm,
+    inside_opening,
+)
 from raycrafter.core.collection import _going, objective_last_surface
 from raycrafter.core.field_launch import (
     local_z,
@@ -88,6 +92,15 @@ class PhantomOnSurface:
     # Elsewhere the same as ``inside``.
     delivered: np.ndarray = field(default_factory=lambda: np.empty(0, bool))
     unavailable_reason: str = ""
+    # Half the width and height of a rectangular opening, in place of ``radius_mm`` (#23).
+    rectangle_half_sides_mm: tuple[float, float] | None = None
+
+    @property
+    def opening_reach_mm(self) -> float | None:
+        """How far from the axis the clear opening reaches along x or y; None with none."""
+        if self.rectangle_half_sides_mm is not None:
+            return max(self.rectangle_half_sides_mm)
+        return self.radius_mm
 
     def _share(self, count: int) -> float:
         return count / self.photons if self.photons else math.nan
@@ -233,6 +246,10 @@ def phantom_on_surface(
     """
     radius_mm = _surface_radius_mm(state, target)
     result = PhantomOnSurface(target, radius_mm)
+    if target.element_index is not None:
+        result.rectangle_half_sides_mm = clear_rectangle_half_sides_mm(
+            state.elements[target.element_index]
+        )
     reason = phantom_unavailable_reason(state, phantom)
     if reason:
         result.unavailable_reason = reason
@@ -277,8 +294,9 @@ def phantom_on_surface(
         ys.append(y[arrives])
         directions.append(direction_z[arrives])
     result.x_mm, result.y_mm = np.concatenate(xs), np.concatenate(ys)
-    radius = np.hypot(result.x_mm, result.y_mm)
-    result.inside = np.ones(radius.size, bool) if radius_mm is None else radius <= radius_mm
+    result.inside = inside_opening(
+        result.x_mm, result.y_mm, radius_mm, result.rectangle_half_sides_mm
+    )
     result.delivered = result.inside
     if target.element_index is None:
         result.delivered = result.inside & _delivered(

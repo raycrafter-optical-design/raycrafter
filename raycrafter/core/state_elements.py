@@ -58,7 +58,8 @@ class PlacedAperture:
 
     An open aperture follows the rays: it is drawn a little wider than they are where it
     stands, and never blocks any of them (so it is not part of the optical system at all). A
-    set aperture keeps its diameter and blocks whatever falls outside it. It shares the
+    set aperture keeps its size and blocks whatever falls outside it: a circle
+    (``diameter_mm``) or a rectangle (``rectangle_mm``, #23), never both. It shares the
     sequence of elements with the lenses, so it is moved, locked and put in assemblies as
     they are (see ``raycrafter.core.apertures``).
 
@@ -67,7 +68,11 @@ class PlacedAperture:
     z : float
         Its position (mm).
     diameter_mm : float or None
-        The diameter of the opening; None (the default) while open, 0 for totally closed.
+        The diameter of a round opening, 0 for totally closed; None (the default) while open,
+        and for a rectangular one.
+    rectangle_mm : tuple of float or None
+        The width along x and the height along y of a rectangular opening, centred on the
+        axis; None for any other.
     assembly_id : int or None
         As for ``PlacedLens``.
     locked_to_next : bool
@@ -93,11 +98,20 @@ class PlacedAperture:
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
     label: str = ""
+    rectangle_mm: tuple[float, float] | None = None
 
     @property
     def is_open(self) -> bool:
         """True while the aperture follows the rays and blocks none of them."""
-        return self.diameter_mm is None
+        return self.diameter_mm is None and self.rectangle_mm is None
+
+    @property
+    def size_text(self) -> str:
+        """The opening's size in words, e.g. "\u00d86 mm" or "12 \u00d7 6 mm"; "open" while open."""
+        if self.rectangle_mm is not None:
+            width_mm, height_mm = self.rectangle_mm
+            return f"{width_mm:g} \u00d7 {height_mm:g} mm"
+        return "open" if self.diameter_mm is None else f"\u00d8{self.diameter_mm:g} mm"
 
     @property
     def name(self) -> str:
@@ -109,9 +123,7 @@ class PlacedAperture:
     def usual_name(self) -> str:
         """What the aperture is called when the user has not named it: "Aperture" and its
         size."""
-        if self.diameter_mm is None:
-            return "Aperture (open)"
-        return f"Aperture \u00d8{self.diameter_mm:g} mm"
+        return "Aperture (open)" if self.is_open else f"Aperture {self.size_text}"
 
     @property
     def surface_count(self) -> int:

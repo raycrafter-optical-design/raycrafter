@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from raycrafter.core.cylinders import is_shaped
+from raycrafter.core.cylinders import has_shaped_openings
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.instruments import single_part_indices
@@ -399,11 +399,11 @@ def _inside_one_part(state: OpticalState, element_index: int) -> bool:
 def is_round(state: OpticalState, grid: FieldGrid) -> bool:
     """True if the design is the same turned about its axis, so that an error in y does what
     the same error in x does: no fold mirror, no cylindrical or rectangular
-    lens, a round image surface and a field grid made from a beam centred on the axis (or
+    lens or rectangular aperture, a round image surface and a field grid made from a beam centred on the axis (or
     object points)."""
     if not grid.is_symmetric:
         return False
-    if any(is_shaped(lens) for lens in state.lenses):  # a cylinder or rectangle (#402)
+    if has_shaped_openings(state):  # a cylinder (#402) or a rectangle (#23)
         return False
     if any(is_fold_mirror(element) for element in state.elements):
         return False
