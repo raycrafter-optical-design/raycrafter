@@ -4,6 +4,12 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)
+
+- **Optiland 0.7.1** is the version RayCrafter installs and is tested with. Designs with cylindrical lenses or obstructions are saved to ZMX with it ([#543](https://github.com/raycrafter-optical-design/raycrafter/issues/543)).
+- **Behind a tilted plate** the exit pupil is where Zemax has it ([#542](https://github.com/raycrafter-optical-design/raycrafter/issues/542)). The wavefront, Strehl ratio and Zernike terms change where the plate has a different medium on each side, and hardly at all for a plate in air. The exit pupil that the teaching overlays draw is in its place too.
+
+
 ## [0.1.6](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.6) (2026-12-23)
 
 **New**

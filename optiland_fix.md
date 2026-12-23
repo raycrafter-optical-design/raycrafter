@@ -63,6 +63,9 @@ entry to "Retired".
   of 1, 2, 4, 10 um, V_d 0), each pickup is taken out (the file holds the solved values), and
   each fixed semi-diameter is made automatic; then each surface is given RayCrafter's own
   material of its glass, and the rays are aimed paraxially (RayCrafter aims the beams itself).
+- **0.7.1:** a glass Optiland lacks beside the placeholder (1.5, 40) refuses the file. For one
+  RayCrafter lacks too, V_d is written as 40.001 (`_without_placeholder`), so that RayCrafter's own
+  refusal names the glass, and an unknown medium in front of the object still only gets a note.
 - **Upstream status:** the placeholder nd/vd (1.5, 40) taken as data: filed as
   [optiland#1428](https://github.com/optiland/optiland/issues/1428), our fix
   [PR #1429](https://github.com/optiland/optiland/pull/1429), released in 0.7.1. It makes such
