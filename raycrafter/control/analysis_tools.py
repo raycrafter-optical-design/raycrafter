@@ -47,9 +47,14 @@ class AnalysisTools:
 
     model: OpticalModel
 
-    def get_mtf(self) -> dict:
-        """MTF of the selected field against spatial frequency, with the diffraction limits."""
-        result = self.model.compute_mtf()
+    def get_mtf(self, geometric: bool = False) -> dict:
+        """MTF of the selected field against spatial frequency, with the diffraction limits.
+
+        With geometric true, the geometric MTF: from where the rays land, times the diffraction
+        limit (too high for a lens near the diffraction limit). Where the aberrations are too
+        large for a diffraction MTF it is given anyway; geometric then says so, and notes why.
+        """
+        result = self.model.compute_mtf(geometric)
         indices = _thinning_indices(len(result.frequency))
         return {
             "field_index": self.model.state.selected_field_index,
@@ -58,6 +63,7 @@ class AnalysisTools:
             "sagittal": _thinned(result.sagittal, indices),
             "limit_tangential": _thinned(result.limit_tangential, indices),
             "limit_sagittal": _thinned(result.limit_sagittal, indices),
+            "geometric": result.geometric,
             "note": result.unavailable_reason,
             "notes": result.notes,
         }

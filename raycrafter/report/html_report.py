@@ -61,6 +61,7 @@ from raycrafter.core.state import (
     state_from_dict,
 )
 from raycrafter.core.stop import stop_index
+from raycrafter.core.strehl_bound import is_known
 from raycrafter.report import (
     chart_specs,
     figures,
@@ -425,7 +426,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ),
         analysis_card_html(
             "mtf",
-            "MTF",
+            "Geometric MTF" if mtf.geometric else "MTF",
             mtf.unavailable_reason,
             angle_text,
             lambda: (
@@ -530,9 +531,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if core_rms_um is not None:
         readings["rays"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
     # No word of a PSF that does not apply (Rob 261206), nor of one for a light guide (#331).
-    if not psf.unavailable_reason and core_rms_um is None:
+    # Too aberrated for a PSF, the Strehl ratio may still be known to be about 0 (#551).
+    has_strehl = not psf.unavailable_reason or is_known(psf.strehl_bound)
+    if has_strehl and core_rms_um is None:
         readings["wavefront"] = f"RMS wavefront {psf.rms_wavefront_waves:.3f} waves"
-        readings["image"] = f"Strehl {strehl_text(psf.strehl)}"
+        readings["image"] = f"Strehl {strehl_text(psf.strehl, psf.strehl_bound)}"
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)

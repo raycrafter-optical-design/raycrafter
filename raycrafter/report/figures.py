@@ -302,7 +302,8 @@ def draw_through_focus(result: ThroughFocusResult) -> Figure:
 
 def draw_mtf(mtf: MtfResult) -> Figure:
     """Tangential and sagittal MTF with the diffraction limit of the light that gets through:
-    one dashed curve where the two axes agree, else one for each."""
+    one dashed curve where the two axes agree, else one for each. A geometric MTF (#551) says
+    so in its curves' names."""
     figure, axes = new_axes(
         SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "spatial frequency (cycles/mm)", "modulation"
     )
@@ -318,10 +319,17 @@ def draw_mtf(mtf: MtfResult) -> Figure:
         ]
     for values, colour, name in limits:
         axes.plot(mtf.frequency, values, color=colour, linewidth=1.3, linestyle="--", label=name)
+    kind = " (geometric)" if mtf.geometric else ""
     axes.plot(
-        mtf.frequency, mtf.tangential, color=palette.TANGENTIAL, linewidth=2, label="tangential"
+        mtf.frequency,
+        mtf.tangential,
+        color=palette.TANGENTIAL,
+        linewidth=2,
+        label=f"tangential{kind}",
     )
-    axes.plot(mtf.frequency, mtf.sagittal, color=palette.SAGITTAL, linewidth=2, label="sagittal")
+    axes.plot(
+        mtf.frequency, mtf.sagittal, color=palette.SAGITTAL, linewidth=2, label=f"sagittal{kind}"
+    )
     if mtf.frequency[-1] > 0.0:  # 0 for a parallel output beam, which has no cutoff (#57)
         axes.set_xlim(0, mtf.frequency[-1])
     axes.set_ylim(0, 1.02)

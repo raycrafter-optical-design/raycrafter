@@ -14,6 +14,10 @@ the code here). Where no rim cuts the pupil, rays traced on its edge take the pu
 (``with_pupil_edge``, #480). The MTF is the size of the OTF; the diffraction limit is the same pupil
 without any phase.
 
+Where the aberrations are too large for the rays to sample the wavefront, the geometric MTF is
+given in its place (``geometric_mtf``, #551), times the same diffraction limit; it can also be
+asked for anywhere (``compute_mtf(geometric=True)``). ``MtfResult.geometric`` says which it is.
+
 This is not in ``analysis`` because it asks ``availability``, which uses ``analysis``, whether
 there is an image. It has no Qt code.
 """
@@ -28,7 +32,7 @@ import numpy as np
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError, cKDTree
 
-from raycrafter.core import obstructions
+from raycrafter.core import geometric_mtf, obstructions
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
 from raycrafter.core.cylinder_wavefront import (
     LARGEST_PHASE_CURVATURE_WAVES,
@@ -72,6 +76,8 @@ FEWEST_SAMPLES_ACROSS = 32
 # The pupil is resampled this many times more finely than the step between frequencies.
 PUPIL_OVERSAMPLING = 2
 LIMITS_AGREE = 0.005  # the largest difference of two diffraction limits drawn as one
+# What a geometric MTF says of itself (one short line, for the window too; #551).
+GEOMETRIC_NOTE = "Geometric MTF: too high near the diffraction limit"
 
 
 @dataclass
@@ -81,7 +87,8 @@ class MtfResult:
     The limits are those of the same pupil with no aberrations, along the tangential (y) and
     sagittal (x) axes. With no MTF the arrays are empty and ``unavailable_reason`` says why:
     no light gets through, the output is collimated, the image plane is far from any focus,
-    or the aberrations are too large for a diffraction MTF.
+    or the aberrations are too large for a diffraction MTF. ``geometric`` is True where the
+    curves are the geometric MTF (``geometric_mtf``, #551), times the diffraction limit.
     """
 
     frequency: np.ndarray = field(default_factory=lambda: np.empty(0))  # cycles/mm
@@ -91,8 +98,13 @@ class MtfResult:
     limit_sagittal: np.ndarray = field(default_factory=lambda: np.empty(0))
     unavailable_reason: str = ""
     wavelengths_nm: list[float] = field(default_factory=list)  # those included
-    # What the curves leave out, where a cylindrical lens's wavefront is too steep (#400).
+    # What the curves leave out, where a cylindrical lens's wavefront is too steep (#400), and
+    # what a geometric MTF is.
     notes: list[str] = field(default_factory=list)
+    geometric: bool = False
+    # True where the geometric MTF is given because the aberrations are too large for the
+    # diffraction MTF, which was asked for.
+    instead_of_diffraction: bool = False
 
     @property
     def limits_agree(self) -> bool:
@@ -103,9 +115,13 @@ class MtfResult:
         return bool(np.max(np.abs(self.limit_tangential - self.limit_sagittal)) <= LIMITS_AGREE)
 
 
-def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResult:
+def compute_mtf(
+    state: OpticalState, field_index: int | None = None, geometric: bool = False
+) -> MtfResult:
     """The MTF of one field (default: selected) at its own wavelength, on the current image
-    plane, up to the cutoff frequency (see the module docstring).
+    plane, up to the cutoff frequency (see the module docstring). With ``geometric``, the
+    geometric MTF (``geometric_mtf``); without, the diffraction MTF, or the geometric one where
+    the aberrations are too large for it.
 
     Raises
     ------
@@ -119,7 +135,7 @@ def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResul
     (wave,) = trace_mtf_waves(state, [state.fields[field_index]])
     if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
         return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)
-    return mtf_of_waves([wave], obstructions.has_obstructions(state))
+    return mtf_of_waves([wave], obstructions.has_obstructions(state), geometric)
 
 
 def trace_mtf_waves(state: OpticalState, lights: list[AnyField]) -> list[PupilWave]:
@@ -201,16 +217,24 @@ def light_width_samples(row: np.ndarray, column: np.ndarray) -> float:
     return float(8.0 * np.sum(lit) / (np.pi * sides))
 
 
-def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult:
+def mtf_of_waves(
+    traced: list[PupilWave], obstructed: bool = False, geometric: bool = False
+) -> MtfResult:
     """The MTF of the waves of one field, one for each wavelength, together: the size of the
     mean of their OTFs. A wave with no light is left out (the result lists those included);
     with none left the result says why not.
 
     ``obstructed`` says the design has an obstruction (#374): only then are the holes in the
-    light kept out of the resampled pupil (``_resampled_pupil``)."""
+    light kept out of the resampled pupil (``_resampled_pupil``). With ``geometric``, or where
+    the aberrations are too large for a diffraction MTF, it is the geometric MTF
+    (``geometric_mtf``, #551) times the diffraction limit."""
     waves = [wave for wave in traced if not wave.unavailable_reason]
     if not waves:
         return MtfResult(unavailable_reason=traced[0].unavailable_reason)
+    if geometric:
+        if all(wave.is_collimated and not wave.has_image for wave in waves):
+            return MtfResult(unavailable_reason=NO_IMAGE_REASON)
+        return _geometric_result(waves, obstructed)
     if not any(wave.focus_ratio < FOCUS_SHRINK for wave in waves):
         return MtfResult(unavailable_reason=NO_IMAGE_REASON)
     if any(wave.fresnel_number < MIN_FRESNEL_NUMBER for wave in waves):  # a cylinder's
@@ -219,21 +243,16 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
     on_sphere = waves[0].has_cylinder
     steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not _is_sampled(wave, on_sphere)]
     if steep:
-        reason = (
-            f"The aberrations at {', '.join(steep)} are too large for a diffraction MTF: "
-            "see the spot diagram"
-        )
-        return MtfResult(unavailable_reason=reason)
+        result = _geometric_result(waves, obstructed)
+        if not result.unavailable_reason:
+            # In its place: right for so large aberrations, so the caveat is not needed.
+            result.notes[0] = f"Too aberrated for a diffraction MTF ({', '.join(steep)}): geometric"
+            result.instead_of_diffraction = True
+        return result
 
-    cutoffs = [
-        np.ptp(cosines) / wave.wavelength_mm
-        for wave in waves
-        for cosines in (wave.cosine_l, wave.cosine_m)
-    ]
-    frequency = np.linspace(0.0, max(cutoffs), MTF_FREQUENCIES)
-    common_point = waves[0].chief_point_mm
+    frequency = np.linspace(0.0, _cutoff(waves), MTF_FREQUENCIES)
     try:
-        pupils = [_resampled_pupil(wave, common_point, frequency[1], obstructed) for wave in waves]
+        pupils = _resampled_pupils(waves, frequency[1], obstructed)
     except QhullError:  # the light left over fills no area
         return MtfResult(unavailable_reason="Too little light")
 
@@ -267,6 +286,67 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
                 )
         setattr(result, name, modulation)
         setattr(result, f"limit_{name}", np.abs(limit))
+    return result
+
+
+def _cutoff(waves: list[PupilWave]) -> float:
+    """The highest cutoff frequency (cycles/mm) of the waves, along either axis."""
+    return max(
+        np.ptp(cosines) / wave.wavelength_mm
+        for wave in waves
+        for cosines in (wave.cosine_l, wave.cosine_m)
+    )
+
+
+def _resampled_pupils(
+    waves: list[PupilWave], frequency_step: float, obstructed: bool
+) -> list[ResampledPupil]:
+    """Each wave's ``_resampled_pupil``, all with their phases at the first one's chief point."""
+    common_point = waves[0].chief_point_mm
+    return [_resampled_pupil(wave, common_point, frequency_step, obstructed) for wave in waves]
+
+
+def _geometric_result(waves: list[PupilWave], obstructed: bool) -> MtfResult:
+    """The geometric MTF of the waves (``geometric_mtf``, #551) times the diffraction limit of
+    their pupils, as Zemax's "Multiply by diffraction limit" (see that module). The limit is
+    worked out on its own frequencies, up to the cutoff, and read off at the geometric MTF's,
+    which stop sooner for a large spot."""
+    cutoff = _cutoff(waves)
+    limit_frequency = np.linspace(0.0, cutoff, MTF_FREQUENCIES)
+    try:
+        pupils = _resampled_pupils(waves, limit_frequency[1], obstructed)
+    except QhullError:  # the light left over fills no area
+        return MtfResult(unavailable_reason="Too little light")
+    frequency = geometric_mtf.frequencies(waves, cutoff, MTF_FREQUENCIES)
+    result = MtfResult(
+        frequency=frequency,
+        wavelengths_nm=[wave.wavelength_nm for wave in waves],
+        notes=[GEOMETRIC_NOTE],
+        geometric=True,
+    )
+    # Tangential frequencies shift the pupil along m (its rows) and vary along y.
+    for name, pupil_axis, image_axis in (("tangential", 0, 1), ("sagittal", 1, 0)):
+        limit = np.abs(
+            np.mean(
+                [
+                    _transfer(
+                        np.abs(pupil.phasor), pupil.power, pupil_axis, pupil.finer[pupil_axis]
+                    )
+                    for pupil in pupils
+                ],
+                axis=0,
+            )
+        )
+        limit = np.interp(frequency, limit_frequency, limit)
+        modulation = geometric_mtf.transfer(waves, frequency, image_axis) * limit
+        if np.isnan(modulation).any():
+            stop = frequency[np.isnan(modulation)][0]
+            result.notes.append(
+                f"{name.capitalize()} MTF from {stop:.3g} cycles/mm not shown: too few rays "
+                "for so fine a pattern"
+            )
+        setattr(result, name, modulation)
+        setattr(result, f"limit_{name}", limit)
     return result
 
 

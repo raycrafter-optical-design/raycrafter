@@ -239,8 +239,8 @@ def test_an_image_plane_far_from_focus_has_the_wavefront_but_no_psf():
     the wave there has the curvature of a sphere about the focus, the reference sphere that of one
     about the image (radius 250 mm, the lens being the exit pupil). The defocus is a rim of
     (a^2 / 2) (1 / 100 - 1 / 250) mm, and the RMS that of a r^2 term over the pupil. The PSF is
-    refused, because the grid of rays cannot follow so steep a wavefront, and says so; so is the
-    Strehl ratio."""
+    refused, because the grid of rays cannot follow so steep a wavefront, and says so. The
+    Strehl ratio is known only to be about 0 (#551): the spot is 1.5 mm across."""
     bench = Bench(empty=True)
     bench.add_paraxial_lens(100.0, 100.0)
     bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
@@ -258,7 +258,8 @@ def test_an_image_plane_far_from_focus_has_the_wavefront_but_no_psf():
     assert psf.rms_wavefront_waves == pytest.approx(expected, rel=2e-3)
     assert not sweep.unavailable_reason and not sweep.collimated
     assert sweep.rms_waves[0, 0] == pytest.approx(psf.rms_wavefront_waves, rel=1e-6)
-    assert np.isnan(sweep.strehl).all()
+    assert psf.strehl == 0.0 and psf.strehl_bound <= 0.01
+    assert (sweep.strehl == 0.0).all() and (sweep.strehl_bound <= 0.01).all()
     assert any("far from any focus" in note for note in sweep.notes)
 
 

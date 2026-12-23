@@ -101,9 +101,14 @@ class AnalysisMethods:
         state = self._evaluated(field_index)
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
-    def mtf(self, field_index: int | None = None) -> MtfResult:
+    def mtf(self, field_index: int | None = None, geometric: bool = False) -> MtfResult:
         """MTF of one field (default: selected) at its own wavelength, at the evaluation plane
         (the image plane unless it is separate).
+
+        With ``geometric``, the geometric MTF: from where the rays land, times the diffraction
+        limit (#551). It is too high for a lens near the diffraction limit, and right where the
+        aberrations are many waves. Where they are too large for the diffraction MTF, it is
+        given without asking; ``geometric`` in the result then says so and ``notes`` why.
 
         ``frequency`` (cycles/mm), ``tangential``, ``sagittal``, and the diffraction limits of
         the light that gets through along each axis, ``limit_tangential`` and
@@ -120,7 +125,7 @@ class AnalysisMethods:
         >>> round(float(mtf.tangential[0]), 6)  # 1 at zero frequency
         1.0
         """
-        return compute_mtf(self._evaluated(field_index))
+        return compute_mtf(self._evaluated(field_index), geometric=geometric)
 
     def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
         """Transverse ray aberration of one field (default: selected).
