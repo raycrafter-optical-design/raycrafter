@@ -15,6 +15,8 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_spot
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
@@ -142,8 +144,10 @@ def edit_file(zmx_path: str, old: str, new: str) -> None:
     path.write_text(path.read_text().replace(old, new, 1))
 
 
-def test_an_aperture_in_front_of_the_source_plane_is_left_out(tmp_path):
-    # An aperture 10 mm in front of the stop, which is where the source plane goes.
+def test_an_aperture_in_front_of_the_source_plane_is_kept_in_front_of_it(tmp_path):
+    """#552: an aperture 10 mm in front of the stop, where the source plane goes, was left out.
+    The bench clips the beams' rays, carried back, at an aperture in front of the source plane,
+    as Zemax clips them coming from the object."""
     zmx_path = write_scanner_zmx(tmp_path)
     edit_file(
         zmx_path,
@@ -157,21 +161,25 @@ def test_an_aperture_in_front_of_the_source_plane_is_left_out(tmp_path):
         text = text.replace(f"SURF {number}\n  TYPE", f"SURF {number + 1}\n  TYPE")
     Path(zmx_path).write_text(text)
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    assert apertures_of(loaded) == []
+    (early,) = apertures_of(loaded)
     assert loaded.state.source_z == pytest.approx(110.0)
+    assert early.z == pytest.approx(100.0) and early.diameter_mm == pytest.approx(6.0)
+    assert loaded.state.is_in_front_of_source(early)
     assert any(
-        'Surface 1 ("early") has a 6 mm round aperture in air at or in front of the source plane'
-        in note
+        'Surface 1 ("early") has a 6 mm round aperture in air; it was imported' in note
         for note in loaded.notes
     )
 
 
-def test_an_aperture_on_the_stop_in_front_of_the_lens_stays_out_as_the_source_plane(tmp_path):
+def test_an_aperture_on_the_stop_in_front_of_the_lens_is_kept_on_the_source_plane(tmp_path):
+    """#552: the stop's own aperture, on the source plane, was left out; it clips the beams."""
     zmx_path = write_scanner_zmx(tmp_path)
     edit_file(zmx_path, "  STOP\n", "  STOP\n  CLAP 0 3 0\n")
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    assert apertures_of(loaded) == []
-    assert any("at or in front of the source plane" in note for note in loaded.notes)
+    (stop,) = apertures_of(loaded)
+    assert stop.z == pytest.approx(loaded.state.source_z)
+    assert stop.diameter_mm == pytest.approx(6.0)
+    assert not any("at or in front of the source plane" in note for note in loaded.notes)
 
 
 def test_a_dummy_surface_with_an_aperture_next_to_the_lens_is_placed_and_round_trips(tmp_path):
@@ -296,20 +304,53 @@ def test_an_aperture_that_is_not_a_narrower_round_one_does_not_narrow_the_beam(
     tmp_path, aperture_line
 ):
     """Wider than the 4 mm beam, a square one, an annular one (blocking the middle), or one
-    that is off centre: the beam keeps its width and the aperture its old note."""
+    that is off centre: the beam keeps its width, and the aperture is imported in front of the
+    source plane as one behind it would be (#552), or left out with its note (off centre)."""
     loaded = load_zmx(
         early_aperture_file(tmp_path, aperture_line, on_axis=True), OpticalModel().catalog
     )
     assert [light.diameter_mm for light in loaded.state.fields] == [4.0]
-    assert any('Surface 1 ("early")' in note and "left out" in note for note in loaded.notes)
+    assert not any("so the beams were made" in note for note in loaded.notes)
+    early_notes = [note for note in loaded.notes if 'Surface 1 ("early")' in note]
+    if "OBDC" in aperture_line:
+        assert apertures_of(loaded) == [] and "left out" in early_notes[0]
+    else:
+        (early,) = apertures_of(loaded)
+        assert loaded.state.is_in_front_of_source(early) and "imported" in early_notes[0]
 
 
-def test_an_aperture_in_front_of_tilted_beams_does_not_narrow_them(tmp_path):
-    loaded = load_zmx(
-        early_aperture_file(tmp_path, "CLAP 0 1 0", on_axis=False), OpticalModel().catalog
-    )
-    assert {light.diameter_mm for light in loaded.state.fields} == {4.0}
-    assert any('Surface 1 ("early")' in note and "left out" in note for note in loaded.notes)
+def test_an_aperture_in_front_of_tilted_beams_clips_them_as_zemax_does(tmp_path):
+    """#552: the 2 mm aperture 10 mm in front of the source plane clips the 4 mm beams there,
+    more of the tilted ones. It was left out, and every ray reached the image."""
+    zmx_path = early_aperture_file(tmp_path, "CLAP 0 1 0", on_axis=False)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    state = loaded.state
+    assert {light.diameter_mm for light in state.fields} == {4.0}
+    (early,) = apertures_of(loaded)
+    assert state.is_in_front_of_source(early)
+
+    # Physics check: ray by ray, the bench stops the rays Optiland stops tracing the file, and
+    # the others land where Optiland's do (fields at 0, 4 and 8 degrees: 0, 0.5 and 1).
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(zmx_path)
+    pupil_y = np.linspace(-1.0, 1.0, 21)
+    bench_optic = build_optic(state)
+    for light, field_y in zip(state.fields, [0.0, 0.5, 1.0], strict=True):
+        launched, unaimable = launch_fields_reporting(
+            state, [light], bench_optic, np.zeros_like(pupil_y), pupil_y
+        )
+        assert not unaimable
+        rays = trace_rays(bench_optic, join_rays(launched))
+        bench_through = np.asarray(rays.i) > 0.0
+        optic.trace_generic(0.0, field_y, np.zeros_like(pupil_y), pupil_y, 0.55)
+        file_through = np.asarray(optic.surfaces.intensity)[-1] > 0.0
+        assert 0 < bench_through.sum() < len(pupil_y)
+        assert list(bench_through) == list(file_through)
+        file_y_mm = np.asarray(optic.surfaces.y)[-1]
+        assert np.asarray(rays.y)[bench_through] == pytest.approx(
+            file_y_mm[bench_through], abs=1e-6
+        )
 
 
 def load_with_image_aperture(tmp_path, aperture_line: str):

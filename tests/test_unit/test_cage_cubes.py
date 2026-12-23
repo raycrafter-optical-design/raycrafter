@@ -20,6 +20,7 @@ from raycrafter.core.cage_cubes import (
     NOTHING,
 )
 from raycrafter.core.field_launch import transmitted
+from raycrafter.core.materials import AIR
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, load_project, save_project
@@ -34,6 +35,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.windows import DICHROIC_COATING, coating_of
+from raycrafter.core.zmx_import_media import SOURCE_PLANE_NUDGE_MM
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.optomech import EMPTY, FACES, OPTIC, load_part, part_numbers
 
@@ -636,15 +638,47 @@ def test_a_source_plane_on_a_cubes_entry_face_is_written_in_its_medium(tmp_path,
     chief_ray = optic.trace_generic(0.0, 1.0, 0.0, 0.0, beam.wavelength_um)
     assert float(chief_ray.y[0]) == pytest.approx(image_height_mm(model.state), abs=1e-4)
 
-    # RayCrafter reads back the openings behind the face, with the source plane on the face.
+    # #552: RayCrafter reads it back in the medium, the source plane a hair in front of the entry
+    # face, which ends the medium behind it. It was read back in air: 3.46 mm, not 4.62 mm.
     read_back = OpticalModel()
     notes = read_back.load_zmx(str(path))
-    openings = [e for e in read_back.state.elements if isinstance(e, PlacedAperture)]
+    state = read_back.state
+    assert state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note for note in notes)
+    entry_face, *openings = [e for e in state.elements if isinstance(e, PlacedAperture)]
+    assert entry_face.z - state.source_z == pytest.approx(SOURCE_PLANE_NUDGE_MM, abs=1e-9)
+    assert entry_face.medium_after == AIR and not state.is_in_front_of_source(entry_face)
     assert len(openings) == 6
-    assert openings[0].z - read_back.state.source_z == pytest.approx(1.27)
-    # Known problem: an aperture on the source plane is in front of it on the bench, so the
-    # medium cannot end there, and the beams are read back in air, with a note.
-    assert any("put it in air" in note for note in notes)
+    assert image_height_mm(state) == pytest.approx(image_height_mm(model.state), abs=1e-6)
+
+
+@pytest.mark.parametrize("medium", ["water", "N-BK7"])
+def test_a_source_plane_on_a_cubes_entry_face_with_a_filled_stop_loads_back(tmp_path, medium):
+    """#552: with the stop behind the lens, filled by the fields, and the source plane on the
+    cube's entry face, the file marked no source plane (#548 marks one only for a gap): the
+    import put it at the lens, in air, and left the cube's openings out (1.28 mm off in water)."""
+    model = source_in_front_of_a_cube(medium)
+    model.add_aperture(8.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(True)
+    model.set_source_z(10.0)
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+    read_back = OpticalModel()
+    notes = read_back.load_zmx(str(path))
+
+    state = read_back.state
+    assert state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note or "left out" in note for note in notes)
+    assert state.fields_fill_stop
+    assert state.elements[0].z - state.source_z == pytest.approx(SOURCE_PLANE_NUDGE_MM, abs=1e-9)
+    # The entry face, the cube's six other openings, the lens and the stop.
+    assert [type(element).__name__ for element in state.elements] == [
+        *["PlacedAperture"] * 7,
+        "PlacedLens",
+        "PlacedAperture",
+    ]
+    assert image_height_mm(state) == pytest.approx(image_height_mm(model.state), abs=1e-6)
 
 
 def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():

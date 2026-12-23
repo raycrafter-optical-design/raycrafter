@@ -388,3 +388,7 @@ W: replaces the flat back face at the image (#178), with which nothing could foc
 ### 261222 An imported curved mirror is tagged as a catalogue part only if the file names it (#497, #534)
 D: `zmx_import_catalogue.name_catalogue_mirror`: a comment must name the part, and its focal length, conic, angle and size must be the file's.
 W: vendors sell one shape in several coatings, not all in the catalogue, so shape alone would guess.
+
+### 261223 Import: a beam source plane on a face that ends the medium goes 1e-6 mm in front of it (#552)
+D: `zmx_import_media.source_plane_off_medium_change` (Rob's choice, option 1 of #552). With beams, apertures at or in front of the source plane are kept there, as the bench clips the rays carried back (an in-front medium face only if it holds the source medium); Save ZMX marks a source plane on a surface in front of the first lens even at gap 0, with a filled stop.
+W: on the bench an aperture on the source plane is in front of it (`OpticalState.is_in_front_of_source`), so it cannot end the medium; changing that bench rule (option 2) touches the export, the optic builder and the layout. The nudge moves a 2 degree beam by < 1e-7 mm; a cube's round trip matches to 1e-9 mm. Before, such a file came back in air (3.46 mm, not 4.62 mm), and an in-front aperture was dropped, passing rays Zemax stops.

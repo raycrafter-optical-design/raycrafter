@@ -115,6 +115,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   catalogue or window match, `has_rectangle`). A paraxial lens: the circle inside it.
 - `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
   (`object_medium`, then `source_medium_kept`) and a gap's (`medium_if_one`);
+  `source_plane_off_medium_change` (#552: a beam SP on a face that becomes an element and ends
+  the medium goes `SOURCE_PLANE_NUDGE_MM`, 1e-6 mm, in front of it, so the face is behind the SP
+  and holds the medium after it; an aperture on the SP is in front of it on the bench);
   `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
@@ -123,11 +126,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), `with_galvo_beams` (#214: the galvo's beams traced from the mirror at rest,
   in their true directions, and merged in; `RayExtent.radius_by_galvo_tilt`), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
-  (air apertures -> `PlacedAperture`s, or a note why not), `narrow_beams_to_front_aperture`
+  (air apertures -> `PlacedAperture`s, or a note why not; with beams, `keep_in_front`, those at/in
+  front of the SP are kept there, where the bench clips the rays carried back, as Zemax does from
+  the object, #552; not for object points, a galvo or scanners), `narrow_beams_to_front_aperture`
   (#207: a round centred aperture at/in front of the SP, narrower than collimated on-axis
   beams, sets their width), `elements_for_media` (a `MediumFace`
   -> an aperture holding the medium, or an obstruction holding it if the face has an
-  obscuration, #374) and `make_room_for_image`.
+  obscuration, #374; one at/in front of the SP is kept only if it holds `in_front_medium`, the
+  beams' source medium, #552) and `make_room_for_image`. `zmx_import` gives every aperture in
+  front of the SP `medium_after` = the source medium.
 - `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
   1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
 - `c.zmx_import_stop`: the stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`, `ray_aiming_kind`).
@@ -308,7 +315,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   air + note if the glass is no medium or unreadable, or the medium ends before the source plane
   (the stop if in front of the first element, else that element, or the surface marked as the
   source plane in front of them, `used_source_plane_mark`, #548, #555; flat faces in front of it are
-  left out); behind the source plane it may end at a face that became an element, e.g. a cage
+  left out, unless they hold the source medium, #552); behind the source plane it may end at a face that became an element, e.g. a cage
   cube's entry face (#545) or a stop in front of the first lens (#555), which `source_medium_kept` checks once the elements are made, else
   air + note). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
@@ -384,7 +391,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   stop in front of the first lens (#555: else the SP went to the stop, the stop was left out and a source
   medium ending at it lost); the import then makes the stop an aperture the beams fill
   (`used_source_plane_mark`, `_filled_stop_in_front`). Not with the stop on the first lens's front
-  (the SP stays at that front, the beams fill the stop there, #556).
+  (the SP stays at that front, the beams fill the stop there, #556). A source plane on a surface
+  in front of the first lens (gap 0, a cube's entry face) gets the marked surface too (#552).
   Beams that all pivot at one
   `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
   written even at gap 0 (or on an aperture in front of the source plane), and after the folds and

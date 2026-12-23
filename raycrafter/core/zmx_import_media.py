@@ -13,7 +13,7 @@ from raycrafter.core.prescription import LensSurface
 from raycrafter.core.singlet_design import surface_sag_mm
 from raycrafter.core.zmx_import_catalogue import material_name
 from raycrafter.core.zmx_import_object import has_finite_object
-from raycrafter.core.zmx_import_surfaces import SurfaceExtras
+from raycrafter.core.zmx_import_surfaces import SurfaceExtras, SurfaceGrouping
 from raycrafter.core.zmx_media import (
     is_known_medium,
     medium_for_glass,
@@ -21,6 +21,9 @@ from raycrafter.core.zmx_media import (
 from raycrafter.core.zmx_unfold import ZmxImportError
 
 CURVED_FRONT_EDGE_MM = 1.0  # the thinnest part of a lens made for a curved surface into a medium
+# How far in front of a face that ends the source medium the source plane is put, so that the
+# face is an element behind it (#552). It moves a 2 degree beam by under 1e-7 mm.
+SOURCE_PLANE_NUDGE_MM = 1e-6
 
 
 def object_medium(
@@ -150,6 +153,38 @@ def source_medium_kept(
             )
             return AIR
     return source_medium
+
+
+def source_plane_off_medium_change(
+    optic: Optic,
+    grouping: SurfaceGrouping,
+    surface_z: list[float],
+    source_z: float,
+    file_numbers: list[int],
+    notes: list[str],
+) -> float:
+    """Where the source plane goes (bench z, mm): ``source_z``, or ``SOURCE_PLANE_NUDGE_MM`` in
+    front of it if a face there that becomes an element ends the medium (#552).
+
+    Save ZMX writes a source plane on a cage cube's entry face, where the source medium ends,
+    as the file's surface on that face (#549). On the bench, an aperture on the source plane is
+    in front of it (``OpticalState.is_in_front_of_source``) and so cannot end the medium there:
+    the beams would start in air. Moved a hair in front, the face is an element behind the
+    source plane, which holds the medium behind it. Only for beams, whose source plane this is.
+    """
+    faces = [air.surface_number for air in grouping.air_apertures]
+    faces += [face.surface_number for face in grouping.medium_faces if not face.is_dummy]
+    for number in sorted(face for face in faces if face >= 1):
+        on_source_plane = abs(surface_z[number] - source_z) <= 1e-9
+        ends_medium = abs(_index_behind(optic, number) - _index_behind(optic, number - 1)) > 1e-9
+        if on_source_plane and ends_medium:
+            notes.append(
+                f"The source plane is on surface {file_numbers[number]}, where the medium the "
+                f"beams start in ends; it was put {SOURCE_PLANE_NUDGE_MM:g} mm in front of it, so "
+                "that the surface is an element behind the source plane that ends the medium."
+            )
+            return source_z - SOURCE_PLANE_NUDGE_MM
+    return source_z
 
 
 def _index_behind(optic: Optic, number: int) -> float:
