@@ -13,7 +13,7 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_scan_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
@@ -482,11 +482,18 @@ choose, as Zemax's plot, else -1 to 1) and
   (`spot_from_rays`, `PupilWave.numerical_aperture`); not the largest angle to the mean
   direction (larger for lopsided light: a polygonal scanner face, an opening crossed off-centre;
   the spots' Airy radius was up to 7 % off the PSF's). Rays short of the light's edge are scaled
-  out to it by pupil width (`spots._apertures_out_to`): a face-only cut to the face's rim
-  (`_with_face_apertures`), a rim cut to the light box (`FittedTrace.box`; `_fitted_spot`, also
-  when the fit is not kept), a wave on a box grid to `light_box` (undoing `FIT_MARGIN`). Spot and
-  PSF agree to 0.1 %; both within the box's placing of a hand-worked edge (0.25 % on a round
-  opening's widest point; `test_scan_airy_radius`).
+  out to it by pupil width (`spots._apertures_out_to`, with `SpotResult.pupil_spread`, the
+  spread of the launch points through): a face-only cut to the face's rim (`_with_face_apertures`),
+  a rim cut to the light box (`FittedTrace.box`; `_fitted_spot`, also when the fit is not kept),
+  an obstruction-only cut (vanes along x, y stop the extreme rays; the light still reaches the
+  rim) to the whole pupil (`_with_whole_pupil_apertures`; drag path: `trace_fast`'s
+  `only_obstructed`), a wave on a box grid to `light_box` (undoing `FIT_MARGIN`), or to the
+  whole pupil where no rim stopped a ray (`rays_stopped` False). A Gaussian light's radius (fill
+  factor) follows the same rule: half the larger spread of `gaussian_radii`, scaled out likewise.
+  Spot and PSF agree to 0.1 % (scanner faces, openings, vanes); both within the light box's
+  placing of a hand-worked edge (0.25 % on a round opening's widest point;
+  `test_cut_beam_airy_radius`). Near-collimated outputs: the NA is the residual aberration's
+  angular spread, so the Airy radius there means little (the PSF refuses, NaN).
 - Airy ring (#477): `airy_ring(state, spot)` -> `AiryRing` (half widths x, y): a circle of
   `airy_radius`, or with a cylinder an ellipse of 0.61 lambda / NA per section
   (`SpotResult.numerical_aperture_x/_y`); None if a section is parallel. Spot plots draw it;

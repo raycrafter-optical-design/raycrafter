@@ -1,20 +1,24 @@
-"""The Airy radius of a scanned beam that is cut, beside the spots and the PSF's (#546).
+"""The Airy radius of a cut beam, beside the spots and the PSF's (#546).
 
 Both are 0.61 lambda / NA, the NA being n' times half the widest spread of the direction cosines
 of the light that gets through (its larger section). Where a scanner's face or an aperture cut
 the beam, the spots measured it from the largest angle to the mean direction, which is larger
 where the light is lopsided (a polygonal face, an opening off-centre), and from rays short of the
-light's corners: up to 7 % from the PSF's. Each is checked here against the edge of the light
-worked out by hand, through an ideal lens.
+light's corners: up to 7 % from the PSF's. Spider vanes along x and y stop the rays that set the
+spread, though the light reaches the rim beside them. Each is checked here against the edge of the
+light worked out by hand.
 """
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import scanners
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.beam_profile import equivalent_airy_ratio
 
 FOCAL_LENGTH_MM = 100.0
 SCANNER_Z_MM = 800.0
@@ -78,10 +82,54 @@ def test_a_beam_overfilling_the_face_has_the_airy_radius_of_the_face_seen():
 
 
 def test_a_gaussian_beam_cut_by_the_face_has_one_equivalent_airy_radius():
-    """A 5 mm Gaussian beam, whose rays reach 1.5 times its 1/e^2 radius, is cut by the face: the
-    spots' equivalent Airy radius was 3 to 4 % from the PSF's."""
-    spots, psfs = airy_radii_um(scanned_bench(5.0, "gaussian"))
+    """A 5 mm Gaussian beam, whose rays reach 1.5 times its 1/e^2 radius, is cut by the face
+    along its tilt (3.54 mm at rest), not across it (4 mm): the light's widest section is the
+    beam's own 3.75 mm across, 1.5 1/e^2 radii, so its fill factor is 1 / 1.5. The spots'
+    equivalent Airy radius was 3 to 4 % from the PSF's."""
+    bench = scanned_bench(5.0, "gaussian")
+    state = bench.state()
+    rest = next(n for n, light in enumerate(state.fields) if light.scan_angles_deg == (0.0,))
+    light = state.fields[rest]
+    face = scanners.face_seen(state, light)
+    reach_mm = scanners.GAUSSIAN_CUTOFF_RADII * 0.5 * light.diameter_mm
+    assert face.half_along_mm < reach_mm < face.half_across_mm  # cut along, not across
+    aperture = reach_mm / math.hypot(reach_mm, FOCAL_LENGTH_MM)
+    expected_um = (0.61 * 1e-3 * light.wavelength_nm / aperture) * equivalent_airy_ratio(
+        1.0 / scanners.GAUSSIAN_CUTOFF_RADII
+    )
+
+    spots, psfs = airy_radii_um(bench)
+
+    assert spots[rest] == pytest.approx(expected_um, rel=2e-3)
+    assert psfs[rest] == pytest.approx(expected_um, rel=2e-3)
     assert spots == pytest.approx(psfs, rel=3e-3)
+
+
+NEWTONIAN = (
+    Path(__file__).parents[1] / "data/spider_vanes/newtonian_200mm_f5_spider_0deg.raycrafter"
+)
+
+
+@pytest.mark.parametrize("exact", [True, False])
+def test_spider_vanes_along_x_and_y_leave_the_whole_mirrors_airy_radius(exact):
+    """A 200 mm f/5 Newtonian with four 1 mm vanes at 0 degrees, on the axis: the vanes stop the
+    outermost spot rays at 0, 90, 180 and 270 degrees, whose next are 10 degrees round, but the
+    light reaches the rim beside them. Its NA is the parabola's marginal ray's,
+    h / (f + h^2 / 4f), at h = 100 mm, f = 1000 mm. The spots gave 1.5 % less (3.4153 um), the
+    PSF 0.5 % less (its light box), while dragging too."""
+    bench = Bench.from_project(NEWTONIAN)
+    state = bench.state()
+    height_mm, focal_mm = 100.0, 1000.0
+    aperture = height_mm / (focal_mm + height_mm**2 / (4.0 * focal_mm))
+    expected_um = 0.61 * 1e-3 * state.fields[0].wavelength_nm / aperture
+
+    spot = trace_fast(state, exact_lit_pupil=exact).spots[0]
+
+    assert spot.pattern_rays_through < spot.drawn.size + 4  # the vanes stop drawn rays
+    assert 0.61 * spot.wavelength_um / spot.numerical_aperture == pytest.approx(
+        expected_um, rel=5e-4
+    )
+    assert bench.psf(0).airy_radius_um == pytest.approx(expected_um, rel=5e-4)
 
 
 def test_a_beam_an_aperture_cuts_off_its_middle_has_the_airy_radius_of_the_light_through():
