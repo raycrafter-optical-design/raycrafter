@@ -92,7 +92,9 @@ class ShadowRays:
     coordinates, the share of the pupil's area each stands for (adding up to the lit share;
     negative for those that take the vanes' shadows off), and where each meets the image (mm)
     and its slopes (dx/dz, dy/dz) there.
-    ``cut_by_rims`` is True if a rim cuts the light, not only obstructions."""
+    ``cut_by_rims`` is True if a rim cuts the light, not only obstructions. ``light_extent``
+    is the box of the light in the pupil (low x, high x, low y, high y): of the far ends of the
+    lit stretches of the spokes, at its edges (#546); None where not known."""
 
     pupil_x: np.ndarray
     pupil_y: np.ndarray
@@ -102,6 +104,7 @@ class ShadowRays:
     slope_x: np.ndarray
     slope_y: np.ndarray
     cut_by_rims: bool
+    light_extent: tuple[float, float, float, float] | None = None
 
 
 def shadow_rays(
@@ -145,6 +148,9 @@ def shadow_rays(
     if grid.radius < 1.0 and (stretches.end_by == DISC).any():
         return None  # the light goes on beyond the disc that the grid covers
     x, y, share = stretch_points(centre, angles, angle_weights, stretches)
+    end_angle = angles[stretches.spoke]
+    end_x = grid.radius * (centre[0] + stretches.end * np.cos(end_angle))
+    end_y = grid.radius * (centre[1] + stretches.end * np.sin(end_angle))
     vanes = light.vane_points()
     if vanes is None:
         return None
@@ -166,6 +172,12 @@ def shadow_rays(
         slope_y=direction_y / direction_z,
         cut_by_rims=grid.radius < 1.0
         or any(not crossing.is_obstruction for crossing in light.cutting),
+        light_extent=(
+            float(end_x.min()),
+            float(end_x.max()),
+            float(end_y.min()),
+            float(end_y.max()),
+        ),
     )
 
 

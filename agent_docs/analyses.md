@@ -486,13 +486,18 @@ choose, as Zemax's plot, else -1 to 1) and
   of the launch points through): a face-only cut to the face's rim (`_with_face_apertures`), a
   rim cut to the light box (`FittedTrace.box`; `_fitted_spot`, also when the fit is not kept),
   an obstruction-only cut side by side (`_with_obstructed_apertures`): a side whose rays through
-  reach the outer ring's next point from the extreme (or `pupil_fit.REACHES_RIM`) goes to the rim
-  (vanes stop the extreme rays but leave the rim lit), any other to the light box (plates keeping
-  the light off the rim). Whether only obstructions cut a spot is `trace_fast`'s
+  reach `pupil_fit.REACHES_RIM` (cos 10 deg, the outer ring's next point from the extreme) goes
+  to the rim (vanes stop the extreme rays but leave the rim lit), any other (plates keeping the
+  light off the rim) to the edge the shadow rays found (`ShadowRays.light_extent`, the lit
+  stretches' far ends: no trace more) when settled, else the light box (`FoundLight.box`, only
+  where that section could set the NA, `_could_set_aperture`); while dragging nothing is
+  searched: the outermost ray through, up to a ring short (Airy radius up to 2.3 % large on
+  the Newtonian with two plates). Whether only obstructions cut a spot is `trace_fast`'s
   `only_obstructed` (its drawn rays all through the rims, seen through obstructions), the same
-  on the drag and settled paths. A wave on a box grid goes to `light_box` (undoing
-  `FIT_MARGIN`), its sides beyond `REACHES_RIM` to the rim where no rim stopped a ray
-  (`rays_stopped` False). A Gaussian light's radius (fill factor) follows the same rule: half the
+  on the drag and settled paths. Every spot pattern passes `pupil_points` (`trace_fast`, the
+  colour spot, RMS vs field, focal rays, `trace_spot`), so their Airy radii are the spot diagram's.
+  A wave on a box grid goes to `light_box` (undoing `FIT_MARGIN`), its sides beyond
+  `REACHES_RIM` to the rim where no rim stopped a ray (`rays_stopped` False). A Gaussian light's radius (fill factor) follows the same rule: half the
   larger spread of `gaussian_radii`, scaled out likewise. Spot and PSF agree to 0.1 % for scanner
   faces, openings, vanes and plates, both within the light box's placing of a hand-worked edge
   (0.25 % on a round opening's widest point; `test_cut_beam_airy_radius`). Where a rim cuts an

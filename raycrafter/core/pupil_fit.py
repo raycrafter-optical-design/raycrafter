@@ -20,6 +20,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -54,7 +55,8 @@ FIT_MARGIN = 0.002
 # Where only obstructions cut the light, a side of it that reaches beyond this share of the
 # pupil's radius is taken to reach the rim: a vane stops the rays on it, but leaves the rim lit
 # beside it (``spots._with_obstructed_apertures``, ``PupilWave.numerical_aperture``, #546).
-REACHES_RIM = 0.98
+# cos 10 degrees: the next point of a spot pattern's outer ring (6 rings) from the extreme.
+REACHES_RIM = math.cos(math.radians(10.0))
 # A filled stop on an off-axis parabola whose own rim cuts no more than this share of a field's
 # drawn rays needs no fit while dragged (``cut_only_inside_oap_stop``).
 MOST_CUT_BY_OAP_RIM = 0.5

@@ -349,32 +349,44 @@ def _with_obstructed_apertures(
     light: AnyField,
     spot: SpotResult,
     rings: int,
-    found: pupil_fit.FoundLight,
+    light_extent: tuple[float, float, float, float] | None = None,
+    found: pupil_fit.FoundLight | None = None,
 ) -> SpotResult:
     """A spot of the pattern over the whole pupil that only obstructions cut (no rim), with the
     NA (and Gaussian light radius) of the light that gets through (#546).
 
     Each side of each section (low and high x, low and high y) is taken on its own. Where the
     pattern's rays through reach the outer ring's next point round from the pupil's extreme
-    (10 degrees for 6 rings) or ``pupil_fit.REACHES_RIM`` of its radius, the light reaches the rim
-    there, and its edge is the rim's: spider vanes along x and y stop the outermost rays at 0,
-    90, 180 and 270 degrees, which set the spread, but leave the rim lit beside them (the rays
-    through fell 1.5 % short). Elsewhere an obstruction keeps the light off the rim (a plate
-    over part of the pupil), and the edge is the light box's (``found``, searched for only
-    then). Left as it is where its rays' box is not known (``SpotResult.pupil_extent``)."""
+    (``pupil_fit.REACHES_RIM``, 10 degrees for 6 rings), the light reaches the rim there, and
+    its edge is the rim's: spider vanes along x and y stop the outermost rays at 0, 90, 180 and
+    270 degrees, which set the spread, but leave the rim lit beside them (the rays through fell
+    1.5 % short). Elsewhere an obstruction keeps the light off the rim (a plate over part of the
+    pupil), and the edge is where the shadow rays found it (``light_extent``,
+    ``ShadowRays.light_extent``: no trace more). Without that, the light box (``found``) is
+    searched for only where the section could set the NA; with neither (while dragging, no
+    search), the edge is taken at the outermost ray through, up to a ring short (a few % of
+    that section's NA). Left as it is where its rays' box is not known
+    (``SpotResult.pupil_extent``)."""
     if spot.pupil_extent is None:
         return spot
     low_x, high_x, low_y, high_y = spot.pupil_extent
     low, high = np.array([low_x, low_y]), np.array([high_x, high_y])
     step_rad = 2.0 * math.pi / (6 * rings)  # between the outer ring's points
-    reach = min(pupil_fit.REACHES_RIM, math.cos(step_rad) - 1e-9)
+    reach = min(pupil_fit.REACHES_RIM, math.cos(step_rad)) - 1e-9
     low_at_rim, high_at_rim = low <= -reach, high >= reach
     light_low, light_high = low.copy(), high.copy()
-    if not (low_at_rim.all() and high_at_rim.all()):
+    light_low[low_at_rim], light_high[high_at_rim] = -1.0, 1.0
+    short = ~(low_at_rim & high_at_rim)  # the sections with a side off the rim
+    if short.any() and light_extent is not None:
+        known_low = np.array([light_extent[0], light_extent[2]])
+        known_high = np.array([light_extent[1], light_extent[3]])
+        light_low = np.where(low_at_rim, -1.0, np.minimum(known_low, low))
+        light_high = np.where(high_at_rim, 1.0, np.maximum(known_high, high))
+    elif short.any() and found is not None and _could_set_aperture(spot, low, high, short):
         box = found.box()
         if box is not None:
-            light_low, light_high = box.low.copy(), box.high.copy()
-    light_low[low_at_rim], light_high[high_at_rim] = -1.0, 1.0
+            light_low = np.where(low_at_rim, -1.0, np.minimum(box.low, low))
+            light_high = np.where(high_at_rim, 1.0, np.maximum(box.high, high))
     width = light_high - light_low
     return _apertures_out_to(
         spot,
@@ -382,6 +394,18 @@ def _with_obstructed_apertures(
         (float(width[0]), float(width[1])),
         _gaussian_light_radius(state, light, light_low, light_high),
     )
+
+
+def _could_set_aperture(
+    spot: SpotResult, low: np.ndarray, high: np.ndarray, short: np.ndarray
+) -> bool:
+    """Whether a section with a side off the rim (``short``) could be the spot's larger: its NA
+    with that side out at the rim (as far as it could reach) above the other's least (its rays'
+    own spread). Pupil points ``low`` to ``high`` (x, y) are those of its rays through."""
+    least = np.array([spot.numerical_aperture_x, spot.numerical_aperture_y])
+    spread = high - low
+    most = np.where(spread > 0.0, least * 2.0 / np.where(spread > 0.0, spread, 1.0), least)
+    return any(short[axis] and most[axis] > least[1 - axis] for axis in (0, 1))
 
 
 def _gaussian_light_radius(
@@ -562,7 +586,14 @@ def refit_sparse_spots(
             spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
         between_obstructions = None  # its NA where only obstructions cut it
         if obstructed_only:
-            between_obstructions = _with_obstructed_apertures(state, light, spot, rings, found)
+            between_obstructions = _with_obstructed_apertures(
+                state,
+                light,
+                spot,
+                rings,
+                None if shadow is None else shadow.light_extent,
+                found,
+            )
             spot = between_obstructions
         measured = None
         if shadow is not None:
@@ -641,9 +672,8 @@ def quickly_refit_spots(
     ):
         if cut_only_by_first_face(state, light, spot, rings):
             spot = _with_face_apertures(state, light, spot, rings)
-        elif obstructed_only:
-            found = pupil_fit.FoundLight(state, optic, light, memory, aiming.WHILE_DRAGGING)
-            spot = _with_obstructed_apertures(state, light, spot, rings, found)
+        elif obstructed_only:  # no search while dragging: up to a ring short off the rim
+            spot = _with_obstructed_apertures(state, light, spot, rings)
         elif pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, aiming.WHILE_DRAGGING)
         refitted.append(spot)

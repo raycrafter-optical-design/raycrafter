@@ -218,6 +218,7 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
         gaussian_radii=pattern.gaussian_radii(state, beam),
         image_index=index,
         image_shape=image_shape(state),
+        pupil_points=(pattern.x, pattern.y),
     )
     return refit_sparse_spots(state, optic, [beam], [spot])[0]
 

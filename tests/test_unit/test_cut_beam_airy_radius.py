@@ -19,6 +19,7 @@ from raycrafter.api import Bench
 from raycrafter.core import scanners
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.beam_profile import equivalent_airy_ratio
+from raycrafter.core.polychromatic import _design_wavelengths, compute_polychromatic_spot
 from raycrafter.core.spot_pupil import spot_pupil
 
 FOCAL_LENGTH_MM = 100.0
@@ -182,11 +183,42 @@ def test_plates_that_keep_the_light_off_the_rim_set_the_airy_radius(
     expected_um = 0.61 * 1e-3 * state.fields[0].wavelength_nm / aperture
 
     spot = trace_fast(state, exact_lit_pupil=exact).spots[0]
+    spot_um = 0.61 * spot.wavelength_um / spot.numerical_aperture
 
-    assert 0.61 * spot.wavelength_um / spot.numerical_aperture == pytest.approx(
-        expected_um, rel=2e-3
-    )
+    if exact:
+        assert spot_um == pytest.approx(expected_um, rel=2e-3)
+    else:
+        # While dragging nothing is searched: the edge is taken at the outermost ray through,
+        # up to a ring short, so the radius can only come out a little large.
+        assert expected_um * (1.0 - 2e-3) <= spot_um <= expected_um * 1.03
     assert bench.psf(0).airy_radius_um == pytest.approx(expected_um, rel=2e-3)
+
+
+@pytest.mark.parametrize("plates", [(), ((100.0, 0.0, 100.0, 400.0), (0.0, 100.0, 400.0, 100.0))])
+def test_the_colour_spot_has_the_spot_diagrams_airy_radius(plates):
+    """The colour spot traces its own pattern, but its Airy radius is the spot diagram's, by the
+    same rule, on the Newtonian with its vanes and with two plates over it: the mirror's NA is
+    the same at every wavelength. Unscaled to the light's edge, it was 1.5 % larger (#546
+    review)."""
+    bench = Bench.from_project(NEWTONIAN)
+    for number, (centre_x_mm, centre_y_mm, width_mm, height_mm) in enumerate(plates):
+        bench.insert_obstruction(
+            120.0 + 10.0 * number,
+            shape="rectangle",
+            width_mm=width_mm,
+            height_mm=height_mm,
+            centre_x_mm=centre_x_mm,
+            centre_y_mm=centre_y_mm,
+            vane_count=0,
+        )
+    state = bench.state()
+    spot = trace_fast(state).spots[0]
+    wavelengths_um = np.array(_design_wavelengths(state)) * 1e-3
+    expected_um = float(np.mean(0.61 * wavelengths_um / spot.numerical_aperture))
+
+    assert compute_polychromatic_spot(state, 0).airy_radius_um == pytest.approx(
+        expected_um, rel=1e-3
+    )
 
 
 def test_a_beam_an_aperture_cuts_off_its_middle_has_the_airy_radius_of_the_light_through():

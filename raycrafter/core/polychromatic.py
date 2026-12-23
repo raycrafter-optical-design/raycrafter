@@ -311,6 +311,7 @@ def _trace_spots(
             gaussian_radii=pattern.gaussian_radii(state, lights[n]),
             image_index=image_index(state, wavelength),
             image_shape=image_shape(state),
+            pupil_points=(pupil_x, pupil_y),
         )
         for n, wavelength in enumerate(wavelengths)
     ]
