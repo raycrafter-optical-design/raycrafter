@@ -432,6 +432,7 @@ def _trace_spots(
                 gaussian_radii=pattern.gaussian_radii(state, light),
                 image_index=index,
                 image_shape=image_shape(state),
+                pupil_points=(spot_x, spot_y),
             )
         )
         if chief_through[number]:

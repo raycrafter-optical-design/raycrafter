@@ -20,6 +20,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -51,6 +52,11 @@ EDGE_ROWS = 9
 # The pattern is drawn in by this share of its size, so that the rounding left in the sides does
 # not put rays of its outer ring just outside the opening.
 FIT_MARGIN = 0.002
+# Where only obstructions cut the light, a side of it that reaches beyond this share of the
+# pupil's radius is taken to reach the rim: a vane stops the rays on it, but leaves the rim lit
+# beside it (``spots._with_obstructed_apertures``, ``PupilWave.numerical_aperture``, #546).
+# cos 10 degrees: the next point of a spot pattern's outer ring (6 rings) from the extreme.
+REACHES_RIM = math.cos(math.radians(10.0))
 # A filled stop on an off-axis parabola whose own rim cuts no more than this share of a field's
 # drawn rays needs no fit while dragged (``cut_only_inside_oap_stop``).
 MOST_CUT_BY_OAP_RIM = 0.5
@@ -68,6 +74,7 @@ class FittedTrace:
     pupil_x: np.ndarray  # where in the pupil each ray was launched
     pupil_y: np.ndarray
     light_share: float  # of the light launched, that which gets through (about)
+    box: LightBox  # the pattern was squeezed into (the light's extent: ``spots``' NA, #546)
 
 
 @dataclass
@@ -221,7 +228,7 @@ def trace_fitted(
     pupil_x = box.centre[0] + box.half_width[0] * pattern_x
     pupil_y = box.centre[1] + box.half_width[1] * pattern_y
     rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y, chiefs)
-    return FittedTrace(rays, pupil_x, pupil_y, box.light_share)
+    return FittedTrace(rays, pupil_x, pupil_y, box.light_share, box)
 
 
 def get_through(

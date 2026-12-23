@@ -83,8 +83,9 @@ class SpotResult:
     drawn ones: their absolute transverse positions and slopes (dx/dz, dy/dz) at the image
     plane. With them the rays can be propagated to other planes, which is how
     autofocus and the through-focus plot work without re-tracing. ``numerical_aperture`` is
-    n' sin(theta'): the index of the medium the image is in (``image_index``) times the sine
-    of the half-angle of the converging cone (0 for a parallel beam). ``wavelength_um`` is
+    n' sin(theta'), the index of the medium the image is in (``image_index``) times the sine
+    of the half-angle of the converging cone: the larger of its two sections' (0 for a parallel
+    beam), as for a wavefront (``PupilWave.numerical_aperture``). ``wavelength_um`` is
     the wavelength the rays were traced at, in vacuum (as everywhere in RayCrafter).
 
     Each ray counts by the light it stands for (``weight``, see ``SpotPupil.weights``) in the
@@ -125,14 +126,19 @@ class SpotResult:
     # for ``trace_fast``'s spots, None for others (#360).
     drawn_pupil_radius: np.ndarray | None = None
     measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID or FITTED_PATTERN (see above)
-    # The NA of each section: n' times the largest sine across x (y) from the beam's mean
-    # direction. A cylinder's two sections differ (``airy_ring``, #477).
+    # The NA of each section: n' times half the spread of the direction cosines across x (y)
+    # of the light that gets through (#546). A cylinder's two sections differ (``airy_ring``, #477).
     numerical_aperture_x: float = 0.0
     numerical_aperture_y: float = 0.0
     # Of Gaussian light: the beam's 1/e^2 radius over the radius of the light that gets through
     # (``beam_profile.light_fill_factor``, #506), which sets its equivalent Airy radius. None for
     # uniform light.
     light_fill_factor: float | None = None
+    # The box (low x, high x, low y, high y) of the launch points in the pupil of the rays it was
+    # built from that got through (``spot_from_rays``' ``pupil_points``), whose spread
+    # ``_apertures_out_to`` scales its NA by (#546); None where not given. Left as it is when
+    # other rays measure the spot.
+    pupil_extent: tuple[float, float, float, float] | None = None
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -174,6 +180,7 @@ def spot_from_rays(
     image_index: float = 1.0,
     image_shape: ImageShape = FLAT_IMAGE,
     pupil_radius: np.ndarray | None = None,
+    pupil_points: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
@@ -185,7 +192,9 @@ def spot_from_rays(
     index of the medium the image is in (``media.image_index``), which the NA includes, and
     ``image_shape`` the shape of the image surface (``image_surface``). ``pupil_radius``, if
     given, is the normalised pupil radius each of the spot's rays was launched at; the drawn
-    ones' are kept (``SpotResult.drawn_pupil_radius``).
+    ones' are kept (``SpotResult.drawn_pupil_radius``). ``pupil_points``, if given, are
+    the pupil x and y each was launched at, whose box over those through is kept
+    (``SpotResult.pupil_extent``).
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -224,15 +233,30 @@ def spot_from_rays(
     squared = (x - centroid_x) ** 2 + (y - centroid_y) ** 2
     rms_radius = float(root_of_mean_square(weighted_mean(squared, weight)))
 
-    # Numerical aperture: the largest angle of any ray from the mean direction of the beam
-    # (using the mean direction handles tilted beams). A parallel beam gives zero.
-    cone_sine = np.hypot(direction_x - direction_x.mean(), direction_y - direction_y.mean())
+    # Numerical aperture of each section: half the spread of the direction cosines across x (y),
+    # as for a wavefront (``PupilWave.numerical_aperture``), which handles tilted beams. Half the
+    # spread, not the largest angle from the mean direction: that is larger where the light is
+    # lopsided (a scanner's face, a beam cut off-centre), which spot and PSF then disagreed on
+    # (#546). A parallel beam gives zero.
+    aperture_x = image_index * 0.5 * float(np.ptp(direction_x))
+    aperture_y = image_index * 0.5 * float(np.ptp(direction_y))
 
     fill_factor = None
-    if gaussian_radii is not None:  # the light's radius, measured as the NA is
-        radii_x, radii_y = np.asarray(gaussian_radii, dtype=float)[:, arrived_among_them]
-        from_middle = np.hypot(radii_x - radii_x.mean(), radii_y - radii_y.mean())
-        fill_factor = light_fill_factor(float(from_middle.max()))
+    if gaussian_radii is not None:  # the light's radius, measured as the NA is (and the wave's)
+        radii = np.asarray(gaussian_radii, dtype=float)[:, arrived_among_them]
+        fill_factor = light_fill_factor(0.5 * float(np.ptp(radii, axis=1).max()))
+
+    pupil_extent = None
+    if pupil_points is not None:
+        through_x, through_y = (
+            np.asarray(points, dtype=float)[arrived_among_them] for points in pupil_points
+        )
+        pupil_extent = (
+            float(through_x.min()),
+            float(through_x.max()),
+            float(through_y.min()),
+            float(through_y.max()),
+        )
 
     return SpotResult(
         x=x[is_drawn] - centroid_x,
@@ -243,10 +267,11 @@ def spot_from_rays(
         position_y=y,
         slope_x=direction_x / direction_z,
         slope_y=direction_y / direction_z,
-        numerical_aperture=image_index * float(cone_sine.max()),
-        numerical_aperture_x=image_index * float(np.abs(direction_x - direction_x.mean()).max()),
-        numerical_aperture_y=image_index * float(np.abs(direction_y - direction_y.mean()).max()),
+        numerical_aperture=max(aperture_x, aperture_y),
+        numerical_aperture_x=aperture_x,
+        numerical_aperture_y=aperture_y,
         light_fill_factor=fill_factor,
+        pupil_extent=pupil_extent,
         wavelength_um=wavelength_um,
         weight=weight,
         drawn=is_drawn,
@@ -304,30 +329,141 @@ def _with_face_apertures(
     state: OpticalState, light: AnyField, spot: SpotResult, rings: int
 ) -> SpotResult:
     """A spot that is ``cut_only_by_first_face`` with the numerical apertures of the whole
-    face: its outermost rays are up to a ring short of the face's edge, so what they give is scaled by
-    how far the edge is from them. The larger of the two sections is the spot's, as for a
-    wavefront (``PupilWave.numerical_aperture``), not the distance to a corner."""
+    face (``_apertures_out_to`` its edge), and the light fill factor of a Gaussian beam's
+    there."""
     pattern = spot_pupil(rings)
     on_face = scanners.on_first_face(state, light, pattern.x, pattern.y)
     angle = np.linspace(0.0, 2.0 * np.pi, FACE_RIM_POINTS, endpoint=False)
     edge = scanners.pupil_drawn_in_to_face(state, light, np.cos(angle), np.sin(angle))
-    along_x, along_y = (
-        float(np.ptp(rim) / np.ptp(points[on_face]))
-        for rim, points in zip(edge, (pattern.x, pattern.y), strict=True)
-    )
-    aperture_x = along_x * spot.numerical_aperture_x
-    aperture_y = along_y * spot.numerical_aperture_y
     edge_radii = pattern.gaussian_radii(state, light, *edge)
+    return _apertures_out_to(
+        spot,
+        (float(np.ptp(pattern.x[on_face])), float(np.ptp(pattern.y[on_face]))),
+        (float(np.ptp(edge[0])), float(np.ptp(edge[1]))),
+        None if edge_radii is None else 0.5 * float(np.ptp(edge_radii, axis=1).max()),
+    )
+
+
+def _with_obstructed_apertures(
+    state: OpticalState,
+    light: AnyField,
+    spot: SpotResult,
+    rings: int,
+    light_extent: tuple[float, float, float, float] | None = None,
+    found: pupil_fit.FoundLight | None = None,
+) -> SpotResult:
+    """A spot of the pattern over the whole pupil that only obstructions cut (no rim), with the
+    NA (and Gaussian light radius) of the light that gets through (#546).
+
+    Each side of each section (low and high x, low and high y) is taken on its own. Where the
+    pattern's rays through reach the outer ring's next point round from the pupil's extreme
+    (``pupil_fit.REACHES_RIM``, 10 degrees for 6 rings), the light reaches the rim there, and
+    its edge is the rim's: spider vanes along x and y stop the outermost rays at 0, 90, 180 and
+    270 degrees, which set the spread, but leave the rim lit beside them (the rays through fell
+    1.5 % short). Elsewhere an obstruction keeps the light off the rim (a plate over part of the
+    pupil), and the edge is where the shadow rays found it (``light_extent``,
+    ``ShadowRays.light_extent``: no trace more). Without that, the light box (``found``) is
+    searched for only where the section could set the NA; with neither (while dragging, no
+    search), the edge is taken at the outermost ray through, up to a ring short (a few % of
+    that section's NA). Left as it is where its rays' box is not known
+    (``SpotResult.pupil_extent``)."""
+    if spot.pupil_extent is None:
+        return spot
+    low_x, high_x, low_y, high_y = spot.pupil_extent
+    low, high = np.array([low_x, low_y]), np.array([high_x, high_y])
+    step_rad = 2.0 * math.pi / (6 * rings)  # between the outer ring's points
+    reach = min(pupil_fit.REACHES_RIM, math.cos(step_rad)) - 1e-9
+    low_at_rim, high_at_rim = low <= -reach, high >= reach
+    light_low, light_high = low.copy(), high.copy()
+    light_low[low_at_rim], light_high[high_at_rim] = -1.0, 1.0
+    short = ~(low_at_rim & high_at_rim)  # the sections with a side off the rim
+    if short.any() and light_extent is not None:
+        known_low = np.array([light_extent[0], light_extent[2]])
+        known_high = np.array([light_extent[1], light_extent[3]])
+        light_low = np.where(low_at_rim, -1.0, np.minimum(known_low, low))
+        light_high = np.where(high_at_rim, 1.0, np.maximum(known_high, high))
+    elif short.any() and found is not None and _could_set_aperture(spot, low, high, short):
+        box = found.box()
+        if box is not None:
+            light_low = np.where(low_at_rim, -1.0, np.minimum(box.low, low))
+            light_high = np.where(high_at_rim, 1.0, np.maximum(box.high, high))
+    width = light_high - light_low
+    return _apertures_out_to(
+        spot,
+        (float(high[0] - low[0]), float(high[1] - low[1])),
+        (float(width[0]), float(width[1])),
+        _gaussian_light_radius(state, light, light_low, light_high),
+    )
+
+
+def _could_set_aperture(
+    spot: SpotResult, low: np.ndarray, high: np.ndarray, short: np.ndarray
+) -> bool:
+    """Whether a section with a side off the rim (``short``) could be the spot's larger: its NA
+    with that side out at the rim (as far as it could reach) above the other's least (its rays'
+    own spread). Pupil points ``low`` to ``high`` (x, y) are those of its rays through."""
+    least = np.array([spot.numerical_aperture_x, spot.numerical_aperture_y])
+    spread = high - low
+    most = np.where(spread > 0.0, least * 2.0 / np.where(spread > 0.0, spread, 1.0), least)
+    return any(short[axis] and most[axis] > least[1 - axis] for axis in (0, 1))
+
+
+def _gaussian_light_radius(
+    state: OpticalState, light: AnyField, low: np.ndarray, high: np.ndarray
+) -> float | None:
+    """The radius (in 1/e^2 radii) of Gaussian light filling the box from ``low`` to ``high``
+    (pupil x, y), half its larger width: exact where the pupil's axes are the beam's (a scanner
+    turning the light by a multiple of 90 degrees, or none). None for uniform light."""
+    corners = spot_pupil().gaussian_radii(
+        state, light, np.array([low[0], high[0]]), np.array([low[1], high[1]])
+    )
+    return None if corners is None else 0.5 * float(np.abs(np.diff(corners, axis=1)).max())
+
+
+def _apertures_out_to(
+    spot: SpotResult,
+    rays_spread: tuple[float, float] | None,
+    light_width: tuple[float, float],
+    light_radius: float | None,
+) -> SpotResult:
+    """``spot`` with the NA of each section scaled out to the edge of the light (#546), and
+    with Gaussian light the fill factor of light of radius ``light_radius`` (in 1/e^2 radii).
+
+    The spot's rays got through at pupil points whose spread (x, y; ``rays_spread``) is up
+    to a ring of the pattern short of the light's width across the pupil (``light_width``): a
+    face's polygon, an opening's corners or a vane's shadow on the rim lie between the rings, or
+    beyond the ellipse a pattern is fitted into. The spread of their direction cosines is scaled
+    by the light's width over theirs, as the cosines change nearly in proportion across so
+    small a step. A section with no spread of pupil points (or None) is left as it is. The
+    larger section is the spot's NA, as for a wavefront (``PupilWave.numerical_aperture``):
+    not the distance to a corner."""
+    apertures = [spot.numerical_aperture_x, spot.numerical_aperture_y]
+    if rays_spread is not None:
+        for axis, (spread, width) in enumerate(zip(rays_spread, light_width, strict=True)):
+            if spread > 0.0:
+                apertures[axis] *= width / spread
+    aperture_x, aperture_y = apertures
+    fill_factor = spot.light_fill_factor
+    if fill_factor is not None and light_radius is not None:
+        fill_factor = light_fill_factor(light_radius)
     return replace(
         spot,
         numerical_aperture=max(aperture_x, aperture_y),
         numerical_aperture_x=aperture_x,
         numerical_aperture_y=aperture_y,
-        light_fill_factor=(
-            None
-            if edge_radii is None
-            else light_fill_factor(0.5 * float(np.ptp(edge_radii, axis=1).max()))
-        ),
+        light_fill_factor=fill_factor,
+    )
+
+
+def _apertures_of(spot: SpotResult, source: SpotResult) -> SpotResult:
+    """``spot`` with the NAs and the Gaussian light's fill factor of ``source``, a spot of the
+    same light measured by other rays."""
+    return replace(
+        spot,
+        numerical_aperture=source.numerical_aperture,
+        numerical_aperture_x=source.numerical_aperture_x,
+        numerical_aperture_y=source.numerical_aperture_y,
+        light_fill_factor=source.light_fill_factor,
     )
 
 
@@ -360,6 +496,7 @@ def refit_sparse_spots(
     rings: int = SPOT_RINGS,
     grids: Sequence[grid_trace.GridTrace | None] | None = None,
     memory: AimMemory | None = None,
+    only_obstructed: Sequence[bool] | None = None,
 ) -> list[SpotResult]:
     """The spots, drawn and measured again where rims or obstructions cut their light.
 
@@ -383,6 +520,12 @@ def refit_sparse_spots(
     ``grid_trace.GridTrace``, if the caller has traced them already (None for a light
     that needs none); else they are traced here. ``memory`` speeds up aiming their fields at
     the stop (``aim_memory.AimMemory``).
+
+    ``only_obstructed`` says of each light whether only obstructions cut its spot, no rim
+    (``trace_fast`` finds it as for ``quickly_refit_spots``, so that both decide alike);
+    without it, whether its shadow rays find no rim. Such a spot's NA is that of the light
+    through, out to the rim where it reaches it (``_with_obstructed_apertures``, #546),
+    whatever rays measure it.
 
     This traces again, which overwrites what ``optic`` holds of its last trace.
     """
@@ -412,7 +555,12 @@ def refit_sparse_spots(
     shaped = any(is_shaped(lens) for lens in state.lenses)  # cylindrical or rectangular
     obstructed = obstructions.has_obstructions(state)
     refitted = []
-    for light, spot, is_cut, grid in zip(lights, spots, cut, complete, strict=True):
+    decided: Sequence[bool | None] = (
+        [None] * len(spots) if only_obstructed is None else only_obstructed
+    )
+    for light, spot, is_cut, grid, decision in zip(
+        lights, spots, cut, complete, decided, strict=True
+    ):
         found = pupil_fit.FoundLight(state, optic, light, memory)  # searched for once at most
         shadow = None
         if grid is not None:
@@ -424,9 +572,29 @@ def refit_sparse_spots(
         clipped = cut_only_by_first_face(state, light, spot, rings)
         if clipped:
             spot = _with_face_apertures(state, light, spot, rings)
-        fitted = is_cut and not clipped and (shadow is None or shadow.cut_by_rims)
+        obstructed_only = (
+            shadow is not None and not shadow.cut_by_rims if decision is None else decision
+        )
+        obstructed_only = obstructed_only and not clipped
+        fitted = (
+            is_cut
+            and not clipped
+            and not obstructed_only
+            and (shadow is None or shadow.cut_by_rims)
+        )
         if fitted:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
+        between_obstructions = None  # its NA where only obstructions cut it
+        if obstructed_only:
+            between_obstructions = _with_obstructed_apertures(
+                state,
+                light,
+                spot,
+                rings,
+                None if shadow is None else shadow.light_extent,
+                found,
+            )
+            spot = between_obstructions
         measured = None
         if shadow is not None:
             measured = shadow_quadrature.measured_spot(state, light, spot, shadow)
@@ -448,7 +616,10 @@ def refit_sparse_spots(
             # (0.3 s on an Olympus objective, where the fitted pattern takes 1.5 s). With
             # obstructions the pattern stays (vanes narrower than the grid's cells, #413).
             measured = _plain_grid_spot(state, optic, light, spot, found)
-        refitted.append(spot if measured is None else measured)
+        spot = spot if measured is None else measured
+        if between_obstructions is not None:  # whichever rays measured it
+            spot = _apertures_of(spot, between_obstructions)
+        refitted.append(spot)
     return refitted
 
 
@@ -474,6 +645,7 @@ def quickly_refit_spots(
     rings: int,
     keep_pattern: list[bool],
     memory: AimMemory | None = None,
+    only_obstructed: list[bool] | None = None,
 ) -> list[SpotResult]:
     """The spots as ``refit_sparse_spots`` gives them, but quicker and less exactly: for while
     something is dragged (``trace_fast``'s ``exact_lit_pupil``), as before #410 and #412.
@@ -485,15 +657,23 @@ def quickly_refit_spots(
     pupil, and it is measured by the rings of ``spot_pupil``, which may be about 1 % off as
     well (#410). The same goes for one that only a scanner's face with corners cuts (#507),
     out of the ellipse round it. No grid is traced. The rays that will not aim are given up on sooner
-    (``aiming.WHILE_DRAGGING``, #447).
+    (``aiming.WHILE_DRAGGING``, #447). ``only_obstructed`` says of each that only obstructions
+    cut it (no rim): its NA is then that of the light through (``_with_obstructed_apertures``,
+    #546), as ``refit_sparse_spots`` gives it.
 
     ``memory`` speeds up aiming their fields at the stop (``aim_memory.AimMemory``). This
     traces again, which overwrites what ``optic`` holds of its last trace.
     """
+    if only_obstructed is None:
+        only_obstructed = [False] * len(spots)
     refitted = []
-    for light, spot, keep in zip(lights, spots, keep_pattern, strict=True):
+    for light, spot, keep, obstructed_only in zip(
+        lights, spots, keep_pattern, only_obstructed, strict=True
+    ):
         if cut_only_by_first_face(state, light, spot, rings):
             spot = _with_face_apertures(state, light, spot, rings)
+        elif obstructed_only:  # no search while dragging: up to a ring short off the rim
+            spot = _with_obstructed_apertures(state, light, spot, rings)
         elif pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, aiming.WHILE_DRAGGING)
         refitted.append(spot)
@@ -561,7 +741,8 @@ def _fitted_spot(
     found: pupil_fit.FoundLight | None = None,
 ) -> SpotResult:
     """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
-    is better (``fit_is_better``); else the spot as it is. ``memory``: a start for aiming
+    is better (``fit_is_better``); else the spot as it is, but for its NA, which is the fitted
+    rays' either way (``_apertures_out_to`` the light's box). ``memory``: a start for aiming
     the field, and ``effort`` how hard to try for rays that will not aim, or ``found`` its
     light box already searched for (``pupil_fit.trace_fitted``)."""
     pattern = spot_pupil(rings)
@@ -577,9 +758,23 @@ def _fitted_spot(
         image_index=spot.image_index,
         image_shape=spot.image_shape,
         pupil_radius=None if spot.drawn_pupil_radius is None else np.hypot(pattern.x, pattern.y),
+        pupil_points=(fit.pupil_x, fit.pupil_y),
     )
+    # The fitted rays span the light better than the pattern over the whole beam, kept or not:
+    # its NA (and Gaussian light radius) is theirs, out to the light's box (#546).
+    box_width = fit.box.high - fit.box.low
+    reaching = new
+    if new.pupil_extent is not None:
+        low_x, high_x, low_y, high_y = new.pupil_extent
+        reaching = _apertures_out_to(
+            new,
+            (high_x - low_x, high_y - low_y),
+            (float(box_width[0]), float(box_width[1])),
+            _gaussian_light_radius(state, light, fit.box.low, fit.box.high),
+        )
     if not fit_is_better(spot.pattern_rays_through, new.x.size, rings):
-        return spot
+        return _apertures_of(spot, reaching) if new.has_light else spot
+    new = reaching
     whole = pattern.weights(state, light).sum()
     new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
     new.pattern_rays_through = spot.pattern_rays_through

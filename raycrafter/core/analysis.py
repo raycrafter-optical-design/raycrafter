@@ -218,6 +218,7 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
         gaussian_radii=pattern.gaussian_radii(state, beam),
         image_index=index,
         image_shape=image_shape(state),
+        pupil_points=(pattern.x, pattern.y),
     )
     return refit_sparse_spots(state, optic, [beam], [spot])[0]
 
@@ -495,15 +496,14 @@ def trace_fast(
     chief_rays = field_starts + spot_x.size + fan_ray_count // 2
     grid_start = pupil_x.size - grid_x.size
     grid_rays = (field_starts[:, None] + grid_start + np.arange(grid_x.size)[None, :]).ravel()
-    # While dragged, its drawn spot rays instead, to see whether only obstructions cut them.
-    drawn_rays = np.empty(0, dtype=int)
-    if not exact_lit_pupil:
-        drawn_rays = (field_starts[:, None] + np.flatnonzero(pattern.drawn)[None, :]).ravel()
+    # And its drawn spot rays, to see whether only obstructions cut them (both paths alike, #546).
+    drawn_rays = (field_starts[:, None] + np.flatnonzero(pattern.drawn)[None, :]).ravel()
     reference = reference_copy(
         state, joined, np.concatenate([chief_rays, grid_rays, drawn_rays]).astype(int)
     )
     rays = trace_rays(optic, joined)
     keep_pattern = [False] * len(state.fields)
+    only_obstructed = [False] * len(state.fields)  # no rim cuts the drawn rays (#546)
     if not exact_lit_pupil:  # read from this trace, before anything traces again
         drawn = field_starts[:, None] + np.flatnonzero(pattern.drawn)[None, :]
         keep_pattern = pupil_fit.cut_only_inside_oap_stop(state, optic, drawn)
@@ -539,6 +539,7 @@ def trace_fast(
                 image_index=index,
                 image_shape=image_shape(state),
                 pupil_radius=np.hypot(spot_x, spot_y),
+                pupil_points=(spot_x, spot_y),
             )
         )
         if beam_paths is None:
@@ -570,19 +571,22 @@ def trace_fast(
                 strict=True,
             )
         ]
+        drawn_through = reference_through[field_count + grid_rays.size :].reshape(field_count, -1)
+        only_obstructed = [bool(row.all()) for row in drawn_through]
         if exact_lit_pupil:
             grids = grid_trace.grid_traces(reference, crossings, field_count, field_count)
         else:
-            drawn_through = reference_through[field_count:].reshape(field_count, -1)
             keep_pattern = [
-                keep or bool(row.all()) for keep, row in zip(keep_pattern, drawn_through)
+                keep or obstructed for keep, obstructed in zip(keep_pattern, only_obstructed)
             ]
     # Last: it traces again, and the paths and diameters above are read from the trace above.
     if exact_lit_pupil:
-        spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings, grids, memory)
+        spots = refit_sparse_spots(
+            state, optic, state.fields, spots, spot_rings, grids, memory, only_obstructed
+        )
     else:
         spots = quickly_refit_spots(
-            state, optic, state.fields, spots, spot_rings, keep_pattern, memory
+            state, optic, state.fields, spots, spot_rings, keep_pattern, memory, only_obstructed
         )
     return FastTrace(
         spots,
