@@ -10,7 +10,7 @@ A surface with no aperture in the file keeps its catalogue or drawn size, which 
 real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
 surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of
 the same diameter, whether or not it blocks the file's rays (``apertures_from_air``); the
-stop's is made by ``zmx_import_fields.stop_in_air``. Those it cannot import (in front of the
+stop's is made by ``zmx_import_stop.stop_in_air``. Those it cannot import (in front of the
 source plane, obscurations, off-axis ones, ones that do not fit) are left out and reported.
 """
 

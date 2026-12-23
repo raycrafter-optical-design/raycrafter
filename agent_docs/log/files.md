@@ -87,7 +87,7 @@ TOROIDAL lines until OL PR 1181 is released.
 W: OL 0.6.3 writes PARM 1 as a curvature and reads the radius from the wrong PARM.
 
 ### 261202 `c.zmx_import` split by section
-D: fields and stop -> `c.zmx_import_fields`, apertures and rays -> `c.zmx_import_apertures`,
+D: fields -> `c.zmx_import_fields` (the stop later -> `c.zmx_import_stop`), apertures and rays -> `c.zmx_import_apertures`,
 file extras and shared records (`SurfaceExtras`, `ClearAperture`, `AirAperture`,
 `SurfaceGrouping`, `FIRST_SURFACE_Z`) -> `c.zmx_import_surfaces`, so no new module imports
 `c.zmx_import`. No behaviour change. Rob agreed (plan for #22 #148 #65).

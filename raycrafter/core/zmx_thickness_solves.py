@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from raycrafter.core.zmx_import_fields import ray_aiming_kind
+from raycrafter.core.zmx_import_stop import ray_aiming_kind
 
 # A solved thickness this close to the file's is the file's: it is then kept to the last digit.
 SAME_THICKNESS_MM = 1e-6

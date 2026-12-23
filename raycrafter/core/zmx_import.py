@@ -53,8 +53,8 @@ conic, even aspheric or toroidal image surface is imported as it is.
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
-Fields, the stop and the pupil apodization are in ``zmx_import_fields``: the stop is made the
-aperture stop, each field angle and wavelength a RayCrafter field, and a Gaussian apodization
+Fields and the pupil apodization are in ``zmx_import_fields``, the stop in ``zmx_import_stop``: the
+stop is made the aperture stop, each field angle and wavelength a RayCrafter field, and a Gaussian apodization
 a Gaussian beam profile. A real finite object becomes object points
 (``zmx_import_object``). Clear apertures, and what the file's rays do at
 them, are in ``zmx_import_apertures``, which also makes an aperture element of each aperture on
@@ -130,21 +130,23 @@ from raycrafter.core.zmx_import_fields import (
     apply_apodization,
     fields_from_optic,
     file_vignetting_factors,
-    filled_front_stop_radius_mm,
-    launches_at_paraxial_pupil,
-    mark_stop,
-    ray_aiming_kind,
     refine_image_height_angles,
     set_fill_fraction_to_the_pupil,
-    settle_stop_in_air,
-    stop_in_air,
-    used_source_plane_mark,
     vignetting_factor_notes,
 )
 from raycrafter.core.zmx_import_grouping import lenses_from_surfaces
 from raycrafter.core.zmx_import_media import (
     object_medium,
     source_medium_kept,
+)
+from raycrafter.core.zmx_import_stop import (
+    filled_front_stop_radius_mm,
+    launches_at_paraxial_pupil,
+    mark_stop,
+    ray_aiming_kind,
+    settle_stop_in_air,
+    stop_in_air,
+    used_source_plane_mark,
 )
 from raycrafter.core.zmx_import_surfaces import (
     image_surface_aperture,

@@ -39,7 +39,7 @@ def object_medium(
     (#489). The beams start at the source plane, which goes at the stop if it is in front of the
     first lens or curved mirror (``first_element_surface``), and otherwise at that element,
     unless RayCrafter marked a surface in front of them as the source plane
-    (``marked_source_surface``, as ``zmx_import_fields.used_source_plane_mark`` gives it: #548,
+    (``marked_source_surface``, as ``zmx_import_stop.used_source_plane_mark`` gives it: #548,
     #555; ``fields_from_optic``): the medium must reach the source plane, as RayCrafter leaves
     out a flat face in front of it.
     Behind the source plane the medium may end at a flat face that becomes an element, such as
