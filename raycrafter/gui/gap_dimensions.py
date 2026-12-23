@@ -227,13 +227,18 @@ class GapEditor(QDoubleSpinBox):
         self.setValue(gap.width_mm)
         self.initial_value = self.value()  # the gap as shown, rounded to the box's decimals
 
-        height = self.sizeHint().height()
-        left = min(max(centre.x() - EDITOR_WIDTH_PX / 2, 0), parent.width() - EDITOR_WIDTH_PX)
-        top = min(max(centre.y() - height / 2, 0), parent.height() - height)
-        self.setGeometry(int(left), int(top), EDITOR_WIDTH_PX, height)
+        self.move_to(centre)
         self.show()
         self.setFocus()
         self.selectAll()
+
+    def move_to(self, centre: QPointF) -> None:
+        """Put the box over this point of the view, kept inside it."""
+        view = self.parentWidget()
+        height = self.sizeHint().height()
+        left = min(max(centre.x() - EDITOR_WIDTH_PX / 2, 0), view.width() - EDITOR_WIDTH_PX)
+        top = min(max(centre.y() - height / 2, 0), view.height() - height)
+        self.setGeometry(int(left), int(top), EDITOR_WIDTH_PX, height)
 
     def accept_value(self) -> None:
         """Close the box and report its value, unless it is the one it started with."""

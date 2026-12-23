@@ -38,6 +38,7 @@ Each release also has a release message on
 - An agent's edit waits while you drag something or have a menu or dialog open ([#516](https://github.com/raycrafter-optical-design/raycrafter/issues/516), [#531](https://github.com/raycrafter-optical-design/raycrafter/issues/531)). It switches *Lock focus* off, and says so, if it places the image plane ([#515](https://github.com/raycrafter-optical-design/raycrafter/issues/515)).
 - An agent can read the numbers of a saved tolerance report you reopen ([#296](https://github.com/raycrafter-optical-design/raycrafter/issues/296)).
 - An analysis pane that fails no longer holds up the others ([#517](https://github.com/raycrafter-optical-design/raycrafter/issues/517)), and undo survives a drag that a dialog cuts short ([#519](https://github.com/raycrafter-optical-design/raycrafter/issues/519)).
+- A gap you are typing stays open when the window's layout shifts; before, the number was lost.
 
 
 ## [0.1.5](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.5) (2026-12-22)

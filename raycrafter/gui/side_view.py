@@ -561,9 +561,11 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         return EDITABLE if self.why_gap_is_fixed(gap) is None else FIXED
 
     def on_view_resized(self, *_args) -> None:
-        """The dimensions are placed in screen pixels, so a new size moves them."""
-        self.close_gap_editor()
+        """The dimensions are placed in screen pixels, so a new size moves them, and the gap box
+        with its label: a text elsewhere in the window can resize the view while a gap is typed."""
         self.update_gap_dimensions()
+        if self.gap_editor is not None:
+            self.gap_editor.move_to(self._gap_label_centre(self.gap_editor.element_index))
         if self.role_markers is not None:
             self.role_markers.update()  # placed in screen pixels too
 
@@ -594,11 +596,14 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         if reason is not None:
             self.message_requested.emit(reason)
             return
-        scene_centre = self.gap_dimensions.label_scene_centre(gap.element_index)
-        centre = QPointF(self.mapFromScene(scene_centre))
+        centre = self._gap_label_centre(gap.element_index)
         self.gap_editor = GapEditor(gap, centre, parent=self.viewport())
         self.gap_editor.accepted.connect(self.set_gap)
         self.gap_editor.closed.connect(self.on_gap_editor_closed)
+
+    def _gap_label_centre(self, element_index: int) -> QPointF:
+        """Where a gap's label is in the view (pixels), for the gap box laid over it."""
+        return QPointF(self.mapFromScene(self.gap_dimensions.label_scene_centre(element_index)))
 
     def close_gap_editor(self) -> None:
         """Remove the gap box, if open, without applying it."""
