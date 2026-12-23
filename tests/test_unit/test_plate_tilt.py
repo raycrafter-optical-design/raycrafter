@@ -11,11 +11,13 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter.api import Bench
 from raycrafter.core import field_launch
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.focusing import source_image_z
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.overlays import compute_annotations, exit_pupil_distance_mm
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.plate_tilt import (
     MAX_PLATE_TILT_DEG,
@@ -363,3 +365,57 @@ def test_a_misaligned_first_element_is_traced_from_an_object_point(error):
     model = plate_first("glass", 0.0)
     shaken = perturbed(model.state, {0: error})
     assert trace_fast(shaken).summary == model.trace_fast().summary
+
+
+# ---------------------------------------------------------------------------------- pupils (#542)
+
+
+def plate_between_media(tilt_deg: float, axis: str = "x", medium: str = "water") -> Bench:
+    """The evaluation's ``plate_tilt_in_water``: an achromat, ``medium`` up to a window, then air."""
+    tilted = Bench(empty=True)
+    tilted.add_lens("AC254-100-A", front_z_mm=100.0)
+    tilted.set_field(0, diameter_mm=10.0, angle_deg=0.0, wavelength_nm=550.0)
+    tilted.add_window(front_z_mm=150.0, diameter_mm=25.4, thickness_mm=3.0, material="N-BK7")
+    tilted.set_gap_medium(0, medium)
+    tilted.set_plate_tilt(1, tilt_deg, axis=axis)
+    tilted.set_image_z(241.808)
+    return tilted
+
+
+def test_a_wavefront_behind_a_plate_that_turns_the_light_is_zemaxs():
+    """The exit pupil was looked for as if the light on the axis stayed there: 87.7 mm in front of
+    the image, not Zemax's 123.165, and Z4 was off by 0.033 waves (#542)."""
+    tilted = plate_between_media(20.0)
+    assert exit_pupil_distance_mm(tilted.state()) == pytest.approx(123.1648125, abs=1e-3)
+    terms = tilted.zernike().coefficients_waves
+    # Zemax's Zernike Standard terms of plate_tilt_in_water (OpticStudio 24.1.3, 2026-12-23).
+    assert terms[3] == pytest.approx(-0.46966999, abs=1e-5)
+    assert terms[5] == pytest.approx(-2.70247352, abs=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("tilt_deg", "axis", "zemax_mm"), [(30.0, "x", 101.1282929), (45.0, "y", 101.4586287)]
+)
+def test_the_exit_pupil_behind_a_plate_in_air_is_zemaxs(tilt_deg, axis, zemax_mm):
+    """The evaluation's ``plate_tilt_30deg_about_x`` and ``plate_tilt_45deg_about_y``."""
+    tilted = Bench(empty=True)
+    tilted.add_lens("AC254-100-A", front_z_mm=100.0)
+    tilted.add_window(front_z_mm=150.0, diameter_mm=25.4, thickness_mm=2.0, material="N-BK7")
+    tilted.set_field(0, diameter_mm=11.0, angle_deg=0.0, wavelength_nm=550.0)
+    tilted.set_plate_tilt(1, tilt_deg, axis=axis)
+    tilted.set_image_z(204.344 if axis == "x" else 204.437)
+    assert exit_pupil_distance_mm(tilted.state()) == pytest.approx(zemax_mm, abs=1e-4)
+
+
+@pytest.mark.parametrize("medium", ["air", "water"])
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_the_drawn_exit_pupil_is_the_wavefronts_behind_a_tilted_plate(medium, axis):
+    """The teaching overlay's pupil: with the shift of the plate taken for the pupil's place, it was
+    drawn up to kilometres away and as large (#542)."""
+    state = plate_between_media(20.0, axis, medium).state()
+    straight = compute_annotations(plate_between_media(0.0, axis, medium).state())
+    drawn = compute_annotations(state).plane("exit_pupil")
+    distance_mm = exit_pupil_distance_mm(state)
+    assert distance_mm is not None
+    assert state.image_z - drawn.z_mm == pytest.approx(distance_mm, rel=1e-4)
+    assert drawn.radius_mm == pytest.approx(straight.plane("exit_pupil").radius_mm, rel=0.06)

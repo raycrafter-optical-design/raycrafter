@@ -32,7 +32,7 @@ CLAUDE.md (authoritative).
   Merging to `main`, tagging, releasing: Rob's explicit approval.
 
 ## OL
-Pinned exactly: `optiland==0.7.0` (never a range). Every workaround in one marked place + an entry in
+Pinned exactly: `optiland==0.7.1` (never a range). Every workaround in one marked place + an entry in
 `optiland_fix.md`; checked at every release (`releasing.md`).
 
 ## Zemax checks

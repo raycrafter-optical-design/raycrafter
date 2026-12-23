@@ -313,7 +313,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `best_focus_offset` (flat), `best_offset_on_image` (curved IP). Used by `c.focusing`,
   `c.focal_rays`, `c.focus_curves`, `c.key_planes`; its own module so they import no cycle.
 - `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from where a near-axis chief ray and the
-  axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
+  axis ray cross, by their slopes, so a misaligned build (#252) and a tilted plate (#542) keep it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings; left out, with a note, where the light cannot be aimed through the stop, #532; a scanned beam with no stop chosen: the fast scanner stands in, marginal rays = the beam's edges, #502), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
@@ -747,7 +747,9 @@ add `airy_radius_name`.
   phase (infinite radius) is wrong by s^2 / 2 R for a ray s from the chief ray: 0.1 wave and an
   MTF off by 0.1 for a 50 um spot with R = 39 mm. The pupil is the paraxial one, found from the
   chief ray as launched (`exit_pupil_distance_mm`; for a beam, with its offset removed in y and x:
-  a galvo's `offset_x_mm` once gave 0.9 mm for the scan lens's -753 mm, #210). Do not
+  a galvo's `offset_x_mm` once gave 0.9 mm for the scan lens's -753 mm, #210). A tilted plate moves
+  the axis ray off the axis, and turns it with another medium behind: Zemax's pupil is still where the two real
+  rays cross in z (plate_tilt_in_water 123.165 mm, not 127.52 with the plate straight, #542). Do not
   use `compute_annotations`' exit pupil for it: where no stop is chosen that aims the chief ray
   at the first lens's centre, not along the beam as launched (fold_SMOD45: 0.16 mm against Zemax's
   76.35, which is the beam's own chief ray; the exported ZMX has its stop at the beam's pivot).

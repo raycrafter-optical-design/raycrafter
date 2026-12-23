@@ -14,9 +14,10 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.7.0** (`pyproject.toml`). Last checked for a newer release: 2026-12-23
-(0.7.1, released 2026-12-22, is not adopted yet: with it, Save ZMX refuses rectangles and
-obstructions; the move is RayCrafter [#543](https://github.com/raycrafter-optical-design/raycrafter/issues/543)).
+Pinned version: **0.7.1** exactly (`pyproject.toml`). Last checked for a newer release: 2026-12-23
+(0.7.1, released 2026-12-22, is the latest). It retires no entry: entries that say "still 0.7.0"
+hold for 0.7.1 too (the four "still needs" tests and every `upstream/repro_*.py` of the evaluation
+repo were run on it; for the other entries its code was checked).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
 workaround is written; when an upstream fix is released, remove the workaround and move its
@@ -64,8 +65,9 @@ entry to "Retired".
   material of its glass, and the rays are aimed paraxially (RayCrafter aims the beams itself).
 - **Upstream status:** the placeholder nd/vd (1.5, 40) taken as data: filed as
   [optiland#1428](https://github.com/optiland/optiland/issues/1428), our fix
-  [PR #1429](https://github.com/optiland/optiland/pull/1429) (open, 2026-12-22). It makes such
-  glasses refused instead of n = 1.5; it does not give Optiland the missing glasses. Glass data:
+  [PR #1429](https://github.com/optiland/optiland/pull/1429), released in 0.7.1. It makes such
+  glasses refused instead of n = 1.5; it does not give Optiland the missing glasses, so the
+  workaround stays. Glass data:
   not reported (by design: the strict lookup, with `agf_dirs` for Zemax's own files).
 - **Remove when:** the reader takes Zemax's glasses by name (it has their data, or reads a
   file's AGF), after which `with_glass_numbers` can go; the pickup and semi-diameter steps stay
@@ -81,15 +83,21 @@ entry to "Retired".
   `x_max`, and leaves out elliptical, polygon and combined apertures, with no error or warning.
 - **Workaround:** an Optiland JSON file with any aperture but a round one is refused before it
   is written as ZMX.
-- **Upstream status:** rectangular and elliptical are fixed on `master`
-  ([#954](https://github.com/optiland/optiland/pull/954), not released). Polygon and combined
-  apertures are still dropped on `master` 275821c: draft in evaluation#218, not filed.
+- **Upstream status:** rectangular and elliptical are fixed
+  ([#954](https://github.com/optiland/optiland/pull/954), released in 0.7.0). Polygon and combined
+  apertures raise an error from 0.7.1 (ours: #1418, PR #1419).
 - **Remove when:** on upgrading past #954, accept rectangular and elliptical apertures (and check
   the importer reads them back); keep refusing the rest until the writer writes them or says it
   cannot.
 - **0.7.0 (2026-12-22):** #954 is released (the writer has `SQAP` and `ELAP`), but RayCrafter
   still refuses them: accepting them is a RayCrafter change (the import of an `ELAP` aperture and
   of a rectangle on any surface to be checked), not made in the move to 0.7.0.
+- **0.7.1 (2026-12-23):** our [PR #1419](https://github.com/optiland/optiland/pull/1419) is released:
+  the writer raises `NotImplementedError` for an aperture it cannot write. JSON files are still
+  refused here first, with a clearer message. Save ZMX met it too (#543): RayCrafter writes its
+  rectangles and obstructions into the text itself, so `take_off_own_outlines`
+  (`optic_apertures.py`) takes them off the export's system first; it stays while these are
+  RayCrafter's own aperture classes.
 
 ### The paraxial trace of a cylinder (toroid) uses its sphere seed
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
@@ -121,9 +129,9 @@ entry to "Retired".
   LSM54-850-in-system: OPD off by up to 1.25 waves). A datasheet objective is a "paraxial"
   surface to it, but one that uses the index of the medium in front, where the real rays use the
   datasheet's: magnification off by 0.3 to 0.5 % in water.
-- **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.7.0's `trace_generic` with one
-  branch; 0.7.0's propagates through each medium's `paraxial_transfer`, which the copy now does
-  too) and matrices use the interaction model's own 2x2 matrix (`paraxial_matrix`); reversed
+- **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.7.1's `trace_generic` with one
+  branch, without its branch for Abbe lenses, which RayCrafter does not use; Optiland's propagates
+  through each medium's `paraxial_transfer`, which the copy now does too) and matrices use the interaction model's own 2x2 matrix (`paraxial_matrix`); reversed
   traces its inverse. `magnification` allows for a matrix whose determinant is not n / n'.
 - **Upstream status:** not filed yet (drafted for Rob in evaluation#119); same on `main` 2dfdd34.
 - **Remove when:** a release uses interaction models in the paraxial trace:

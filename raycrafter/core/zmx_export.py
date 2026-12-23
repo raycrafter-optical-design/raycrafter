@@ -81,6 +81,7 @@ from raycrafter.core.image_surface import (
 )
 from raycrafter.core.mirror_optiland import OffAxisParabolaGeometry
 from raycrafter.core.model_glass import ZemaxModelGlass
+from raycrafter.core.optic_apertures import take_off_own_outlines
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
     build_optic_for_object,
@@ -167,6 +168,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     # A tilted plate is written untilted, and its breaks put round it last (#425).
     optic = _optic_for_export(untilted_plates(straight), state, stop_on_mirror)
     toroids, rectangles = take_out_turns(optic)
+    take_off_own_outlines(optic)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"
         with warnings.catch_warnings():
