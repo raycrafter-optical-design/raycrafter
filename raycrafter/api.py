@@ -214,9 +214,8 @@ class ElementInfo:
         Of a mirror: the direction the light turns towards, seen along the light in front of
         the mirror: 0 is +x, 90 is +y, 180 is -x, 270 is -y.
     shape : str or None
-        Of a mirror or an obstruction: "round", "ellipse" or "rectangle". Of a set aperture,
-        "round" or "rectangle" (None while it is open), and "rectangle" of a rectangular lens or
-        window (None for a round one).
+        Of a mirror or an obstruction: "round", "ellipse" or "rectangle". "rectangle" of a
+        rectangular aperture, lens or window (#23), and None of any other of these.
     diameter_mm, width_mm, length_mm : float or None
         Of a mirror: the diameter of a round face (of an ellipse, its minor diameter, across
         the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
@@ -552,18 +551,19 @@ class Bench(
         return bench
 
     @classmethod
-    def from_zmx(cls, file_path: str | Path) -> Bench:
+    def from_zmx(cls, file_path: str | Path, configuration: int | None = None) -> Bench:
         """A headless bench holding the design in a Zemax .zmx file.
 
         Lenses that match a catalogue part become that part; others keep their prescription
-        as "Imported lens N". See ``load_zmx`` for the notes on anything simplified.
+        as "Imported lens N". See ``load_zmx`` for the notes on anything simplified, and for
+        ``configuration`` (which of the file's configurations; default the saved one).
 
         Example
         -------
         >>> bench = Bench.from_zmx("my_design.zmx")  # doctest: +SKIP
         """
         bench = cls(empty=True)
-        bench.load_zmx(file_path)
+        bench.load_zmx(file_path, configuration=configuration)
         return bench
 
     @property
@@ -1089,8 +1089,6 @@ class Bench(
             outline = {"shape": "rectangle", "width_mm": width_mm, "height_mm": height_mm}
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm
-            if diameter_mm is not None:
-                outline = {"shape": "round"}
             return ElementInfo(
                 kind="aperture",
                 part_number=None,

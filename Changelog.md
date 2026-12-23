@@ -4,6 +4,12 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+- **Import ZMX** keeps an aperture in front of where the beams start, which clips their rays as in Zemax: a narrow one there could pass rays Zemax stops ([#552](https://github.com/raycrafter-optical-design/raycrafter/issues/552)). A source plane on a face where the medium ends, such as a cage cube's entry face, comes back in that medium; it was read back in air (a 2° beam in water imaged at 3.46 mm, not 4.62 mm). Save ZMX marks such a source plane with a filled stop too.
+- **ZMX import of a file with several configurations** (a zoom lens's positions, say): choose which one to import; scripts and agents pass `configuration` to `load_zmx` ([#524](https://github.com/raycrafter-optical-design/raycrafter/issues/524)).
+
+
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)
 
 - **Optiland 0.7.1** is the version RayCrafter installs and is tested with. Designs with cylindrical lenses or obstructions are saved to ZMX with it ([#543](https://github.com/raycrafter-optical-design/raycrafter/issues/543)).

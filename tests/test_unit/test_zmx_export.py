@@ -709,9 +709,12 @@ def test_a_point_source_behind_an_aperture_in_front_of_the_source_plane_keeps_th
     read_back = OpticalModel()
     read_back.load_zmx(str(path))
     assert read_back.state.selected_field.vergence_dioptres == pytest.approx(vergence_dioptres)
-    read_back_y_mm, _ = bench_image_rays(read_back.state, pupil_y)
+    read_back_y_mm, read_back_intensity = bench_image_rays(read_back.state, pupil_y)
     passed = bench_intensity > 0.0
     assert read_back_y_mm[passed] == pytest.approx(bench_y_mm[passed], abs=1e-6)
+    # #552: the aperture comes back in front of the source plane and stops the same rays (it
+    # was left out, so the chief ray got through a 0.5 mm aperture).
+    assert list(read_back_intensity > 0.0) == list(passed)
 
 
 def test_a_point_source_behind_an_aperture_keeps_a_fold_behind_the_lens_in_place(tmp_path):

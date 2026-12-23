@@ -378,7 +378,7 @@ def test_a_rectangular_aperture_by_script(bench):
         bench.set_stop(slit.id)
     round_one = bench.set_aperture(slit.id, diameter_mm=4.0)
     assert (round_one.shape, round_one.clear_diameter_mm, round_one.width_mm) == (
-        "round",
+        None,
         4.0,
         None,
     )

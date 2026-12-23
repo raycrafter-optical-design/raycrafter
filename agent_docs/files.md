@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves`
 `c.zmx_plate_export`; the Bench file methods are
@@ -13,7 +13,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order`
+`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations`
 `test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
@@ -75,6 +75,18 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   design, detector, scanners, stop/lock/assembly checks and the imported source, and
   re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes): reading the file, then the bench.
+- `c.zmx_configurations` (#524): the multi-configuration editor (`read_configurations` ->
+  `ZmxConfigurations`: count, active, `ConfigurationRow`s; `configuration_rows`, the tuples
+  `zmx_galvo` and `zmx_scanner` read a scan from). `with_configuration` (first thing `load_zmx`
+  does): the active one (default) leaves the text as it is; another gets its THIC CRVT CONN GLSS
+  MIND MABB SDIA PRAM APER XFIE YFIE WAVE values written into the text and `MNUM` naming it;
+  other operands that differ are named in a note. Pickups: PZUP (`zmx_thickness_solves.with_thickness`)
+  and PPAR follow; a curvature, glass or conic picked up from a changed surface keeps the saved value,
+  with a note. `is_scan` (only PRAM tilts): imported whole
+  as a scan, another configuration refused; `can_choose` tells the GUI
+  (`g.zmx_configuration_dialog`) to ask. The choice is `ImportedSource.configuration`
+  (None for the saved one; the project file key is written only when set, for 0.1.7, and is in
+  `ADDED_SOURCE_KEYS`), which `zmx_reimport` passes back.
 - `c.zmx_import_grouping` (split from `zmx_import`, #555): `lenses_from_surfaces` groups the
   surfaces into lenses (catalogue, window, imported, paraxial), curved mirrors, `MediumFace`s and air apertures.
   OL reads the UNFOLDED text (`_read_optic`, a temporary UTF-16 file, the text as
@@ -115,6 +127,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   to a catalogue part by its rectangle, #476, or a window if both faces have the same one, #23). A paraxial lens: the circle inside it.
 - `c.zmx_import_media`: which medium a file's glass becomes on import: the object's
   (`object_medium`, then `source_medium_kept`) and a gap's (`medium_if_one`);
+  `source_plane_off_medium_change` (#552: a beam SP on a face that becomes an element and ends
+  the medium goes `SOURCE_PLANE_NUDGE_MM`, 1e-6 mm, in front of it, so the face is behind the SP
+  and holds the medium after it; an aperture on the SP is in front of it on the bench;
+  `nudge_note` only if that face became an element), `last_medium_change_z`;
   `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
@@ -124,11 +140,16 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), `with_galvo_beams` (#214: the galvo's beams traced from the mirror at rest,
   in their true directions, and merged in; `RayExtent.radius_by_galvo_tilt`), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
-  (air apertures -> `PlacedAperture`s, or a note why not), `narrow_beams_to_front_aperture`
+  (air apertures -> `PlacedAperture`s, or a note why not; with beams, those at/in front of the SP
+  and behind its last change of medium, `keep_in_front_from_z` = `zmx_import_media.last_medium_change_z`,
+  are kept there, where the bench clips the rays carried back, as Zemax does from the object, #552;
+  not for object points, a galvo or scanners), `narrow_beams_to_front_aperture`
   (#207: a round centred aperture at/in front of the SP, narrower than collimated on-axis
   beams, sets their width), `elements_for_media` (a `MediumFace`
   -> an aperture holding the medium, or an obstruction holding it if the face has an
-  obscuration, #374) and `make_room_for_image`.
+  obscuration, #374; one at/in front of the SP is kept only if it holds `in_front_medium`, the
+  beams' source medium, behind `keep_in_front_from_z`, #552) and `make_room_for_image`. `zmx_import` gives every aperture in
+  front of the SP `medium_after` = the source medium.
 - `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
   1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
 - `c.zmx_import_stop`: the stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`, `ray_aiming_kind`).
@@ -309,7 +330,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   air + note if the glass is no medium or unreadable, or the medium ends before the source plane
   (the stop if in front of the first element, else that element, or the surface marked as the
   source plane in front of them, `used_source_plane_mark`, #548, #555; flat faces in front of it are
-  left out); behind the source plane it may end at a face that became an element, e.g. a cage
+  left out, unless they hold the source medium, #552); behind the source plane it may end at a face that became an element, e.g. a cage
   cube's entry face (#545) or a stop in front of the first lens (#555), which `source_medium_kept` checks once the elements are made, else
   air + note). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
@@ -385,7 +406,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   stop in front of the first lens (#555: else the SP went to the stop, the stop was left out and a source
   medium ending at it lost); the import then makes the stop an aperture the beams fill
   (`used_source_plane_mark`, `_filled_stop_in_front`). Not with the stop on the first lens's front
-  (the SP stays at that front, the beams fill the stop there, #556).
+  (the SP stays at that front, the beams fill the stop there, #556). A source plane on a surface
+  in front of the first lens (gap 0, a cube's entry face) gets the marked surface too (#552).
   Beams that all pivot at one
   `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
   written even at gap 0 (or on an aperture in front of the source plane), and after the folds and
@@ -533,8 +555,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - A fold never moves the source plane: beams are defined at the stop or first lens (or RC's
   marked source plane, #548, #555) as ever,
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
-  configurations (MNUM): the saved one is imported, with a note, unless they turn a galvo
-  (`zmx_galvo`) or scanners (`zmx_scanner`).
+  configurations (MNUM): one is imported, the saved one unless another is chosen
+  (`c.zmx_configurations`), with a note, unless they turn a galvo (`zmx_galvo`) or scanners
+  (`zmx_scanner`), which take them all.
 - The image surface is imported with its shape (`_image_shape`): sphere or toroid (#191), conic
   or even asphere (#195; OL writes these, `EVENASPH`, on export), in any medium or glass (#200).
   Odd terms, or a toroid with a conic constant or polynomial terms: made flat with a note.
