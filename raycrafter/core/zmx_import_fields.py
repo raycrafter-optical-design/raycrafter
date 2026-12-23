@@ -21,8 +21,10 @@ an interior stop (``aiming_notes``, #204): with real aiming the fields fill it; 
 or paraxial and an object at infinity each beam is the file's paraxial entrance pupil, aimed
 through its centre (``launches_at_paraxial_pupil``), and a stop in air the file gives no aperture
 blocks nothing. A stop at or in front of the first lens is not filled: the beam is the file's pupil
-as it is. A stop in front of the first lens is not made an element, except for a finite object:
-between the object and the first lens it is an aperture the fields fill (#547).
+as it is, except a finite object's floated stop on the first lens's (or curved mirror's) front with
+real aiming, which is filled (``filled_front_stop_radius_mm``, #550). A stop in front of the first
+lens is not made an element, except for a finite object: between the object and the first lens
+it is an aperture the fields fill (#547).
 
 Apodization: Zemax's Gaussian pupil apodization makes the beams Gaussian, where the edge of
 their profile is the file's pupil (``apply_apodization``). Optiland does not read it.
@@ -123,7 +125,8 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
     surface). It is interior if it is behind the front surface of the first lens. Real aiming
     fills an interior stop; with aiming off or paraxial the beams are aimed at the paraxial
     pupil instead (``launches_at_paraxial_pupil``, #204). At the front surface of the first
-    lens the beam is the file's entrance pupil as it is.
+    lens the beam is the file's entrance pupil as it is (but see
+    ``filled_front_stop_radius_mm``, #550).
 
     A stop on a curved mirror (#380) makes it the stop in the same way. A stop in air is not on
     any lens (see ``stop_in_air``).
@@ -145,6 +148,48 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
             lens.surfaces[stored] = replace(lens.surfaces[stored], is_own_stop=True)
         return first is not None and stop_number > first[1]
     return False
+
+
+def filled_front_stop_radius_mm(text: str, optic, grouping: SurfaceGrouping) -> float | None:
+    """The radius (mm) of the pupil a finite object's fields fill on a stop on the front of the
+    first lens or curved mirror, as Save ZMX writes such a stop the fields fill; None if they do
+    not fill it (#550).
+
+    That is a stop the file floats ("float by stop size") with real ray aiming: Zemax (and
+    Optiland, which reads the aiming) then aims each ray at its place on the stop surface itself,
+    curved or not, as RayCrafter does when the fields fill the stop. Left unfilled, the rays
+    would go to the plane of the surface's vertex instead, which differs from the stop by the
+    sag of a curved front, and the off-axis points lose light at its rim.
+
+    The pupil is the stop's size in the file (its semi-diameter, DIAM), which may be smaller than
+    the element's rim: ``set_fill_fraction_to_the_pupil`` then fills only that much of it. Left
+    unfilled, as before, which Save ZMX never writes: a pupil wider than the rim, and a stop whose
+    clear aperture (CLAP) is not its semi-diameter (Optiland then fills the clear aperture, while
+    Zemax's floating stop is its semi-diameter).
+    """
+    first = grouping.first_element()
+    if first is None or int(optic.surfaces.stop_index) != first[1]:
+        return None
+    if not (has_finite_object(optic) and _is_floating_stop(optic)):
+        return None
+    if ray_aiming_kind(text) != "real":
+        return None
+    pupil_radius_mm = 0.5 * float(optic.aperture.value)
+    clear = optic.surfaces.surfaces[first[1]].aperture
+    clear_radius_mm = getattr(clear, "r_max", None)
+    if clear_radius_mm is not None and not math.isclose(
+        float(clear_radius_mm), pupil_radius_mm, rel_tol=FRACTION_TOLERANCE
+    ):
+        return None
+    fronts: list[tuple[AnyElement, int]] = [
+        (lens, numbers[0]) for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers)
+    ]
+    fronts += list(zip(grouping.curved_mirrors, grouping.curved_mirror_surface_numbers))
+    element = min(fronts, key=lambda pair: pair[1])[0]
+    rim_radius_mm = stop_radius_mm(element)
+    if not 0.0 < pupil_radius_mm <= rim_radius_mm * (1.0 + FRACTION_TOLERANCE):
+        return None
+    return pupil_radius_mm
 
 
 def _is_floating_stop(optic) -> bool:
@@ -817,7 +862,8 @@ def set_fill_fraction_to_the_pupil(
     the pupil: ``stop_fill_fraction`` = h / R (#204).
 
     h is ``pupil_radius_mm`` if given (the stop disc on an off-axis parabola,
-    ``zmx_curved_mirror.stop_disc``), else the on-axis real marginal ray's height at the stop
+    ``zmx_curved_mirror.stop_disc``, or a floated front stop's size,
+    ``filled_front_stop_radius_mm``), else the on-axis real marginal ray's height at the stop
     for the file's aperture (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's
     real aiming fills; R is
     the radius of the stop RayCrafter has (a lens face's rim, or an aperture). With h at or
@@ -859,7 +905,7 @@ def aiming_notes(
 ) -> list[str]:
     """Notes on how the file's ray aiming (RAIM) and pupil size were carried over (#204).
 
-    Four cases, by the file's aiming (``ray_aiming_kind``) and its stop:
+    Five cases, by the file's aiming (``ray_aiming_kind``) and its stop:
 
     - real aiming and an interior stop: each field is launched to fill the stop
       (``OpticalState.fields_fill_stop``), which is Zemax's real aiming;
@@ -870,6 +916,9 @@ def aiming_notes(
     - a finite object's stop in front of the first lens along the axis, which the file floats
       (``_filled_stop_in_front``, #547): filled; it is its own paraxial pupil, so any aiming
       gives the same rays, and only real aiming is mentioned;
+    - a finite object's stop on the front of the first lens or curved mirror, which the file
+      floats, with real aiming (``filled_front_stop_radius_mm``, #550): filled to the file's
+      stop size, as real aiming;
     - any other stop at or in front of the first lens: the light is the file's pupil as it is.
 
     A stop whose file aims off or paraxially but could not be aimed at the pupil (a finite or

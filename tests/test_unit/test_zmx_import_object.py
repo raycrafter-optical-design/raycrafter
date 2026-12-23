@@ -6,6 +6,7 @@ type and aperture type. The round trip of ``examples.basic_microscope`` checks i
 and magnification.
 """
 
+import re
 import warnings
 from dataclasses import replace
 from pathlib import Path
@@ -20,6 +21,7 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_launch import (
     pupil_points,
 )
+from raycrafter.core.fold_mirrors import make_mirror
 from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import model_glass_name
@@ -494,10 +496,105 @@ def test_a_filled_stop_in_front_of_the_first_lens_comes_back_from_zmx_with_the_s
             )
 
 
-def hexapolar_rays(state, light):
-    """The rays of a field (hexapolar, 6 rings) traced through the bench to the image."""
+def front_stop_bench(front: str):
+    """Object points 150 mm in front of a stop the fields fill on the front of the first element,
+    a concave mirror (spherical or parabolic) or a lens, imaged 300 mm behind it."""
+    model = OpticalModel(empty=True)
+    if front == "lens":
+        model.add_lens("LB1676-A")  # biconvex: its front is curved
+        heights_mm, numerical_aperture = (0.0, 5.0), 0.05
+    else:
+        conic = -1.0 if front == "parabolic mirror" else 0.0
+        mirror = make_mirror(100.0, diameter_mm=25.4, radius_mm=-200.0, conic=conic)
+        model.insert_elements([mirror])
+        heights_mm, numerical_aperture = (0.0, 0.5), 0.1
+    state = model.state
+    state.source_gap_locked = False
+    state.source_z = state.elements[0].z - 150.0
+    state.image_z = state.elements[0].z + 300.0
+    state.fields = [
+        ObjectPoint(height_y_mm=height, numerical_aperture=numerical_aperture, wavelength_nm=550.0)
+        for height in heights_mm
+    ]
+    set_stop(state, 0)
+    state.fields_fill_stop = True
+    return state
+
+
+@pytest.mark.parametrize("front", ["spherical mirror", "parabolic mirror", "lens"])
+def test_a_filled_stop_on_a_curved_first_face_comes_back_from_zmx_with_the_same_rays(
+    tmp_path, front
+):
+    # #550: the file's stop on the front of the first element, floated, with real aiming. It
+    # came back unfilled, the rays aimed at the plane of the face's vertex, not at the face: the
+    # off-axis point lost light at the mirror's rim (432 of 469 rays got through, not 469), and
+    # the rays at the image moved by up to 0.08 mm (0.005 mm behind the lens).
+    state = front_stop_bench(front)
+    path = str(tmp_path / "front_face_stop.zmx")
+    save_zmx(state, path)
+
+    back, notes = load_state(path)
+
+    assert back.fields_fill_stop and back.elements[0].is_stop
+    assert any("real ray aiming is reproduced" in note for note in notes)
+    for written, read in zip(state.fields, back.fields, strict=True):
+        expected, got = hexapolar_rays(state, written, 12), hexapolar_rays(back, read, 12)
+        passed = np.asarray(expected.i) > 0
+        assert np.array_equal(np.asarray(got.i) > 0, passed)
+        for axis in "xy":
+            assert np.asarray(getattr(got, axis))[passed] == pytest.approx(
+                np.asarray(getattr(expected, axis))[passed], abs=1e-9
+            )
+    # Optiland reads the file's real aiming and traces the same rays.
+    optic = optiland_of(path)
+    max_field = float(optic.fields.max_field)
+    relative = [(float(f.x) / max_field, float(f.y) / max_field) for f in optic.fields.fields]
+    optiland_chief, optiland_marginal = optiland_image_positions(optic, relative)
+    chief, marginal = image_positions(back, len(relative))
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-5
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-4
+
+
+@pytest.mark.parametrize("front", ["spherical mirror", "lens"])
+def test_a_filled_front_stop_smaller_than_its_element_fills_only_the_files_stop(tmp_path, front):
+    # #550 review: a file that floats a 5 mm stop on the front of a 25.4 mm lens or mirror. The
+    # fields fill the file's stop, a fraction of the rim, not the rim (0.889 mm off Optiland's
+    # marginal ray behind the lens, 1.81 mm behind the mirror).
+    path = tmp_path / "small_stop.zmx"
+    save_zmx(front_stop_bench(front), str(path))
+    text = path.read_text()
+    stop_block = text[text.index("SURF 1\n") : text.index("SURF 2\n")]
+    small = re.sub(r"  DIAM \S+", "  DIAM 5", re.sub(r"  CLAP .*\n", "", stop_block))
+    path.write_text(text.replace(stop_block, small))
+
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        str(path)
+    )
+
+    assert state.fields_fill_stop and state.stop_fill_fraction < 1.0
+    assert any("fill 0." in note for note in notes)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-5
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-4
+
+
+def test_a_front_stop_whose_clear_aperture_is_not_its_size_is_left_unfilled(tmp_path):
+    # DIAM 5 under a CLAP of 12.7: Optiland fills the clear aperture, Zemax's floating stop is
+    # the semi-diameter. Left as before #550: unfilled, the file's pupil as it is.
+    path = tmp_path / "clear_aperture.zmx"
+    save_zmx(front_stop_bench("lens"), str(path))
+    text = path.read_text()
+    stop_block = text[text.index("SURF 1\n") : text.index("SURF 2\n")]
+    path.write_text(text.replace(stop_block, re.sub(r"  DIAM \S+", "  DIAM 5", stop_block)))
+
+    state, _ = load_state(str(path))
+
+    assert not state.fields_fill_stop
+
+
+def hexapolar_rays(state, light, rings: int = 6):
+    """The rays of a field (hexapolar, ``rings`` rings) traced through the bench to the image."""
     optic = build_optic(state)
-    pupil_x, pupil_y = pupil_points("hexapolar", 6)
+    pupil_x, pupil_y = pupil_points("hexapolar", rings)
     return trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
 
 
