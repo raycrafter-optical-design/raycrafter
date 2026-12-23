@@ -53,7 +53,7 @@ def note_rectangular(
     ]
     if rectangular:
         notes.append(
-            f"{lens_name} has {rectangular[0].describe()}; RayCrafter apertures are round, "
+            f"{lens_name} has {rectangular[0].describe()}; a paraxial lens's opening is round, "
             f"so the {2 * rectangular[0].semi_aperture_mm:g} mm circle inside it was used."
         )
 
