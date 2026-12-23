@@ -382,18 +382,20 @@ def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) 
     first_surfaced = next(element for element in state.elements if element.surface_count)
     if abs(gap_mm) <= MIN_SOURCE_GAP_MM and first_surfaced is not unfilled_stop_element(state):
         return 0.0
-    if gap_mm < -MIN_SOURCE_GAP_MM and _stop_fits_behind_front_surfaces(state, gap_mm):
+    if gap_mm < -MIN_SOURCE_GAP_MM and _stop_fits_behind_front_surfaces(state):
         return gap_mm
     return None
 
 
-def _stop_fits_behind_front_surfaces(state: OpticalState, gap_mm: float) -> bool:
-    """True if a source plane behind apertures or obstructions standing in front of it (a
-    negative ``gap_mm``) can get the stop, behind them (#553).
+def _stop_fits_behind_front_surfaces(state: OpticalState) -> bool:
+    """True if a source plane behind apertures or obstructions standing in front of it can get
+    the stop, behind them (#553).
 
     Not where the source plane is on the front of the lens that carries Optiland's stop (the
-    beams pivot there already), nor with nothing behind it, nor for a diverging beam whose point
-    source is not in front of the first surface (the file's object would be behind it).
+    beams pivot there already), nor with nothing behind it. A diverging beam whose point source
+    is behind the first surface gets it too: the file's object is then behind surface 1, a
+    virtual object (a negative thickness), and the lines from it through the stop, carried back
+    to the surfaces in front, are the rays the bench traces through them (#561).
     """
     behind = [
         element
@@ -403,12 +405,7 @@ def _stop_fits_behind_front_surfaces(state: OpticalState, gap_mm: float) -> bool
     if not behind:
         return False
     on_the_stop = abs(behind[0].z - state.source_z) <= MIN_SOURCE_GAP_MM
-    if on_the_stop and behind[0] is unfilled_stop_element(state):
-        return False
-    beam = state.selected_field
-    assert isinstance(beam, BeamField)  # only beams get a stop at the source plane
-    object_to_source_mm = object_distance_mm(beam.vergence_dioptres)
-    return not 0.0 < object_to_source_mm <= -gap_mm + MIN_SOURCE_GAP_MM
+    return not (on_the_stop and behind[0] is unfilled_stop_element(state))
 
 
 def virtual_stop_pivot_z(state: OpticalState, stop_on_mirror: bool = False) -> float | None:
@@ -475,7 +472,8 @@ def put_stop_at_source_plane(
     surfaces_in_front : int
         How many surfaces stand in front of the source plane (``surfaces_before_source_plane``,
         where it is behind the first surface, #553): the new surface goes behind them, and the
-        object comes nearer to surface 1 by ``-gap_mm``.
+        object comes nearer to surface 1 by ``-gap_mm`` (behind it, a virtual object, for a
+        point source between surface 1 and the source plane, #561).
     """
     object_to_first_mm = object_to_source_mm + min(gap_mm, 0.0)
     distance = "INFINITY" if np.isinf(object_to_first_mm) else repr(float(object_to_first_mm))
