@@ -37,10 +37,11 @@ def object_medium(
     An object at infinity in a medium gives beams that start in it: Zemax's field angles are
     angles in object space, in its medium, as a RayCrafter beam's angle is in the source medium
     (#489). The beams start at the source plane, which goes at the stop if it is in front of the
-    first lens or curved mirror (``first_element_surface``), and otherwise at that element, or
-    at a surface in front of it marked as the source plane (``marked_source_surface``, #548)
-    if the stop is behind its front (``fields_from_optic``): the medium must reach the source
-    plane, as RayCrafter leaves out a flat face in front of it.
+    first lens or curved mirror (``first_element_surface``), and otherwise at that element,
+    unless RayCrafter marked a surface in front of them as the source plane
+    (``marked_source_surface``, as ``zmx_import_fields.used_source_plane_mark`` gives it: #548,
+    #555; ``fields_from_optic``): the medium must reach the source plane, as RayCrafter leaves
+    out a flat face in front of it.
     Behind the source plane the medium may end at a flat face that becomes an element, such as
     the entry face of a cage cube (#545); ``source_medium_kept`` checks that, once the elements
     are made. Where the medium does not reach the source plane, or the glass is one RayCrafter
@@ -102,16 +103,11 @@ def _medium_at_infinity(
         )
         return AIR
     # Where fields_from_optic puts the source plane: the stop if it is in front of the first
-    # element, else the element, or a surface in front marked as the source plane if the stop
-    # is behind the element's front.
+    # element, else the element, unless a surface in front of them is marked as the source plane.
     source_surface = first_element_surface if first_element_surface is not None else 1
     source_surface = min(source_surface, int(optic.surfaces.stop_index))
-    if (
-        marked_source_surface is not None
-        and first_element_surface is not None
-        and int(optic.surfaces.stop_index) > first_element_surface
-    ):
-        source_surface = min(source_surface, marked_source_surface)
+    if marked_source_surface is not None:
+        source_surface = marked_source_surface
     for number in range(1, source_surface):
         if abs(_index_behind(optic, number) - object_index) > 1e-9:
             notes.append(

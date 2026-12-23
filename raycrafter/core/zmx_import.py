@@ -148,6 +148,7 @@ from raycrafter.core.zmx_import_fields import (
     set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
     stop_in_air,
+    used_source_plane_mark,
     vignetting_factor_notes,
 )
 from raycrafter.core.zmx_import_lenses import (
@@ -294,8 +295,12 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             lens_toroids,
         )
         first_front = grouping.first_element()
-        # RayCrafter's own source plane, in front of a filled stop behind the first lens (#548).
-        marked_source_surface = marked_source_plane(surface_extras)
+        # RayCrafter's own source plane, in front of a stop the beams fill (#548, #555).
+        marked_source_surface = used_source_plane_mark(
+            optic,
+            marked_source_plane(surface_extras),
+            None if first_front is None else first_front[1],
+        )
         source_medium = object_medium(
             optic,
             surface_extras[0],
@@ -314,11 +319,13 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         reach = None if ray_extent is None else ray_extent.radius
         size_curved_mirrors(grouping.unsized_mirrors, reach, notes)
         fields_fill_stop = mark_stop(optic, grouping, notes, file_numbers)
-        front_pupil_mm = filled_front_stop_radius_mm(text, optic, grouping)  # (#550)
+        front_pupil_mm = filled_front_stop_radius_mm(text, optic, grouping)  # (#550, #556)
         fields_fill_stop |= front_pupil_mm is not None
-        air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
+        air_stop = stop_in_air(
+            optic, grouping, surface_extras, ray_extent, notes, file_numbers, marked_source_surface
+        )
         if air_stop is not None:
-            fields_fill_stop = True  # interior, or a finite object's floated front (#547)
+            fields_fill_stop = True  # interior, or a floated front (#547, #555)
         disc = stop_disc(grouping, curved_mirrors)  # a filled stop on an OAP, as written (#406)
         fields_fill_stop |= disc is not None and ray_aiming_kind(text) == "real"
         # Real aiming fills an interior stop. Aiming off or paraxial aims each beam at the centre
@@ -436,6 +443,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             for _, surface_number in [*air_apertures, *obstructions]
             if surface_number == int(surface_number)
         }
+        if air_stop is not None:
+            surfaces_made_elements.add(air_stop.surface_number)  # a stop in front (#555)
         source_medium = source_medium_kept(
             optic, source_medium, first_lens_surface, surfaces_made_elements, file_numbers, notes
         )

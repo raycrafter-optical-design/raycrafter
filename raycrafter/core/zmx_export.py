@@ -27,10 +27,10 @@ surface 1, and a thickness back from it to the source plane, negative when the p
 it (``virtual_stop_pivot_z``, ``put_stop_at_pivot``), so later surfaces are numbered two higher.
 Zemax's paraxial entrance pupil is then the pivot, as nothing is in front of the stop. Other
 pivots are listed as left out (``file_pivot_z_mm``, ``zmx_left_out``). Beams that fill a stop
-behind the front of the first lens keep it on its surface; a source plane in front of the first
-surface then gets a flat surface 1 of its own, marked as the source plane in its comment, so
-that the importer puts it back there, with what is in front of the first lens
-(``put_source_plane_surface``, #548).
+keep it on its surface; unless the stop is on the front of the first lens, a source plane in
+front of the first surface then gets a flat surface 1 of its own, marked as the source plane in
+its comment, so that the importer puts it back there, with what is in front of the first lens
+(``put_source_plane_surface``, #548; a stop in front of the first lens, #555).
 
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
@@ -457,19 +457,19 @@ def source_plane_surface_gap_mm(state: OpticalState) -> float | None:
     stop get a surface marked as the source plane (``put_source_plane_surface``, #548); None
     if they get none.
 
-    The stop of such beams stays on its surface of the bench. Where it is behind the front of the
-    first lens (or curved mirror), the importer would otherwise put the source plane at that
-    front, and what is in front of it (a cage cube's openings, the medium the beams start in)
-    would be lost. A stop in front of the first lens gets none, as the importer puts the source
-    plane there, nor one on its front face, where the importer's beams are the file's pupil as
-    it is, pivoting at the source plane.
+    The stop of such beams stays on its surface of the bench. The importer would otherwise put
+    the source plane at the front of the first lens (or curved mirror) for a stop behind that
+    front, and at the stop for one in front of it, and what is in front of them would be lost: a
+    cage cube's openings, the medium the beams start in (#548), the stop's aperture itself and
+    the gap to it (#555). A stop on the first lens's front gets none: the importer keeps the
+    source plane at that front, and the beams, in the same medium, fill the stop as before.
     """
     stop = filled_stop(state)
     focusing = state.focusing_elements
     if not isinstance(state.selected_field, BeamField) or stop is None or not focusing:
         return None
     first_index = next(index for index, each in enumerate(state.elements) if each is focusing[0])
-    if stop.surface_index <= state.surface_range(first_index)[0]:
+    if stop.surface_index == state.surface_range(first_index)[0]:
         return None
     gap_mm = state.first_surface_z() - state.source_z
     return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None

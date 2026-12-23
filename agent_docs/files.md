@@ -104,7 +104,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   when a finite object would be in front of the axis start), `surface_z_values`; per surface:
   `surface_shape`, `clear_aperture`, `floating_aperture`, `image_surface_aperture`,
   `take_face_obscuration`; `marked_source_plane` (the surface whose COMM has
-  `SOURCE_PLANE_MARKER`, #548: only RC's own files).
+  `SOURCE_PLANE_MARKER`, #548: only RC's own files; used where `zmx_import_fields.used_source_plane_mark` says).
 - `c.zmx_import_lenses`: `imported_lens` (unmatched glass lens: each surface keeps the file's
   aperture as `semi_aperture_mm`, the lens size is the widest, notes on annular/off-centre/obscured),
   `paraxial_lens_from_file`, `drawn_semi_aperture`. A SQAP on any face makes a rectangular lens
@@ -206,7 +206,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   blocks nothing then and is not made an element. Paraxial aiming is approximated by the same.
   Finite/virtual object or a fold: still filled, with a note (`ObjectPoint` cannot aim at a pupil).
   `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is
-  (but see `filled_front_stop_radius_mm`, #550).
+  (but see `filled_front_stop_radius_mm`, #550, #556, and a stop behind RC's marked source plane, #555).
   A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height) gets
   `stop_fill_fraction` = h/R (`set_fill_fraction_to_the_pupil`, min 0.05, a note); h >= R: 1 and the
   rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDXN..VANN per field) are
@@ -302,9 +302,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   beam angles are in the source medium, as Zemax's are in object space; `_medium_at_infinity`:
   air + note if the glass is no medium or unreadable, or the medium ends before the source plane
   (the stop if in front of the first element, else that element, or the surface marked as the
-  source plane in front of it if the stop is behind its front, #548; flat faces in front of it are
+  source plane in front of them, `used_source_plane_mark`, #548, #555; flat faces in front of it are
   left out); behind the source plane it may end at a face that became an element, e.g. a cage
-  cube's entry face (#545), which `source_medium_kept` checks once the elements are made, else
+  cube's entry face (#545) or a stop in front of the first lens (#555), which `source_medium_kept` checks once the elements are made, else
   air + note). So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
   A catalogue glass is a medium by its name, as a model glass is (#200: `materials.check_medium`).
@@ -320,14 +320,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   mirror in a medium (#201): see `c.zmx_fold_export` below; `left_out_of_zmx` says the
   dispersion is estimated and that coatings (windows', and those given to lenses, #316) are not kept.
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only for a finite
-  object, FLOA and real aiming (`filled_front_stop_radius_mm`, #550: as Save ZMX writes it; aimed at the
+  it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only with
+  FLOA and real aiming (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider
   rim via `set_fill_fraction_to_the_pupil`; a stop size wider than the rim: unfilled). `stop_in_air` / `settle_stop_in_air`: a stop in air
   behind the first lens (with a finite object and FLOA, also one between the object and the
   first lens's front along the axis, clear of it by `gaps.touching_gap_mm`: its own paraxial
   pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; with OBNA etc. it only clips
-  the file's cone: a plain aperture) becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and
+  the file's cone: a plain aperture; beams' FLOA stop behind RC's marked source plane, in air or holding
+  a medium, the same way, and it may touch the lens, #555) becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and
   the aperture is not FLOA) twice the on-axis marginal ray's height there, as real aiming
   fills (`marginal_ray_radius_at_stop_mm`), not its drawn DIAM. Other round air
   apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
@@ -364,8 +365,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   gets a flat surface 1 in the source medium, COMM `SOURCE_PLANE_MARKER` (+ the medium's markers),
   DISZ = gap, the object's finite DISZ less the gap (`source_plane_surface_gap_mm`,
   `put_source_plane_surface`, #548); `fields_from_optic` puts the source plane back on it
-  (else at the first lens: a cube's openings and the source medium in front were lost). Not with
-  the stop in front of or on the first lens's front (the source plane goes there).
+  (else at the first lens: a cube's openings and the source medium in front were lost). Also with the
+  stop in front of the first lens (#555: else the SP went to the stop, the stop was left out and a source
+  medium ending at it lost); the import then makes the stop an aperture the beams fill
+  (`used_source_plane_mark`, `_filled_stop_in_front`). Not with the stop on the first lens's front
+  (the SP stays at that front, the beams fill the stop there, #556).
   Beams that all pivot at one
   `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
   written even at gap 0 (or on an aperture in front of the source plane), and after the folds and
@@ -511,7 +515,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   DIAM, so the mirror is the larger of it and what the file's rays need); with none, it is
   round and sized to the file's rays. Surface numbers shown to the user are the file's.
 - A fold never moves the source plane: beams are defined at the stop or first lens (or RC's
-  marked source plane, #548) as ever,
+  marked source plane, #548, #555) as ever,
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
   configurations (MNUM): the saved one is imported, with a note, unless they turn a galvo
   (`zmx_galvo`) or scanners (`zmx_scanner`).
