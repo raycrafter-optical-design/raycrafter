@@ -477,16 +477,17 @@ def test_the_spot_indicators_and_view_use_the_equivalent_airy_radius():
     state = model.state
     model.set_beam_profile("gaussian")
     model.set_gaussian_fill_factor(0.5)
-    scale = equivalent_airy_ratio(0.5)
+    scale = equivalent_airy_ratio(0.5)  # nothing but its own edge cuts the beam
     spot = analysis.trace_fast(state).spot
     uniform_mm = airy_radius(spot)
 
     # the report header's judging radius and its name
-    radius_mm, name = report_header.airy_scale(spot, False, scale)
+    radius_mm, name = report_header.airy_scale(spot, False)
     assert radius_mm == pytest.approx(uniform_mm * scale)
     assert name == "equivalent Airy radius"
-    assert report_header.airy_scale(spot, False)[1] == "Airy radius"
-    indicator = report_header.spot_indicator(spot, "", True, diffraction_scale=scale)
+    as_uniform = replace(spot, light_fill_factor=None)
+    assert report_header.airy_scale(as_uniform, False)[1] == "Airy radius"
+    indicator = report_header.spot_indicator(spot, "", True)
     assert "× the equivalent Airy radius" in indicator.sentence
     assert "× the Airy radius" not in indicator.sentence
 
@@ -497,7 +498,7 @@ def test_the_spot_indicators_and_view_use_the_equivalent_airy_radius():
     )
 
     # the spot view reaches the larger circle (it is a tiny spot: the circle sets the view)
-    uniform_view = plot_geometry.spot_view_half_width_um([spot], spot)
-    scaled_view = plot_geometry.spot_view_half_width_um([spot], spot, scale)
+    uniform_view = plot_geometry.spot_view_half_width_um([as_uniform], as_uniform)
+    scaled_view = plot_geometry.spot_view_half_width_um([spot], spot)
     assert scaled_view >= uniform_view
     assert scaled_view >= min(uniform_mm * scale * 1000.0 * 1.2, 3 * uniform_view) - 1e-9

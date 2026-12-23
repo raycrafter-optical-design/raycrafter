@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from raycrafter.core.black_box_paraxial import is_black_box
+from raycrafter.core.black_box import is_black_box
 from raycrafter.core.field_launch import (
     pupil_points,
 )

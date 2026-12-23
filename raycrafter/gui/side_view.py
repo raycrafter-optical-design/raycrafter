@@ -38,8 +38,6 @@ can be hovered and dragged a few pixels either side of its line.
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
@@ -59,6 +57,7 @@ from raycrafter.core.gaps import (
     fixed_in_assembly_reason,
 )
 from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -86,6 +85,7 @@ from raycrafter.gui.lens_shapes import (
     Placement,
     hatch_pitch,
 )
+from raycrafter.gui.lost_release import forget_scene_drag, release_line
 from raycrafter.gui.medium_graphics import MediumGraphics
 from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
@@ -303,7 +303,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         """The image line's normal look: dashed green (solid when hovered); thin where the
         image is curved, as the surface is then drawn beside it; solid in the colour of a
         selection while the image is selected."""
-        curved = math.isfinite(self.drawn_state.image_tangential_radius_mm)
+        curved = not image_shape(self.drawn_state).is_flat_in_side_view
         selected = self.image_surface.selected
         return pg.mkPen(
             palette.ACCENT if selected else palette.IMAGE,
@@ -561,9 +561,11 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         return EDITABLE if self.why_gap_is_fixed(gap) is None else FIXED
 
     def on_view_resized(self, *_args) -> None:
-        """The dimensions are placed in screen pixels, so a new size moves them."""
-        self.close_gap_editor()
+        """The dimensions are placed in screen pixels, so a new size moves them, and the gap box
+        with its label: a text elsewhere in the window can resize the view while a gap is typed."""
         self.update_gap_dimensions()
+        if self.gap_editor is not None:
+            self.gap_editor.move_to(self._gap_label_centre(self.gap_editor.element_index))
         if self.role_markers is not None:
             self.role_markers.update()  # placed in screen pixels too
 
@@ -594,11 +596,14 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         if reason is not None:
             self.message_requested.emit(reason)
             return
-        scene_centre = self.gap_dimensions.label_scene_centre(gap.element_index)
-        centre = QPointF(self.mapFromScene(scene_centre))
+        centre = self._gap_label_centre(gap.element_index)
         self.gap_editor = GapEditor(gap, centre, parent=self.viewport())
         self.gap_editor.accepted.connect(self.set_gap)
         self.gap_editor.closed.connect(self.on_gap_editor_closed)
+
+    def _gap_label_centre(self, element_index: int) -> QPointF:
+        """Where a gap's label is in the view (pixels), for the gap box laid over it."""
+        return QPointF(self.mapFromScene(self.gap_dimensions.label_scene_centre(element_index)))
 
     def close_gap_editor(self) -> None:
         """Remove the gap box, if open, without applying it."""
@@ -712,7 +717,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
         fixed = fixed or self.detector.placing  # a click then places, rather than drags
-        curved = math.isfinite(state.image_tangential_radius_mm)
+        curved = not image_shape(state).is_flat_in_side_view
         if (fixed, curved) == (self.image_line_fixed, self.image_line_curved):
             return
         self.image_line_curved = curved
@@ -802,6 +807,16 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             or self.source_line.moving
             or self.evaluation_plane.is_dragging()
         )
+
+    def end_drag(self) -> None:
+        """Let go of whatever is held, as a release of the mouse does."""
+        for graphics in self.element_graphics:
+            graphics.region.moving = False
+        for line in (self.image_line, self.source_line, self.evaluation_plane.line):
+            release_line(line)
+        forget_scene_drag(self.scene())
+        if self.element_drag_active:
+            self.on_element_drag_finished()
 
     def stop_guide(self) -> None:
         """A dragged plane was released: no more snapping."""

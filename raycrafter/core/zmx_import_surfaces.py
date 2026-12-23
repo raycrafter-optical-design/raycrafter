@@ -252,7 +252,8 @@ class MediumFace:
     It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
     where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
     ``AirAperture``; ``aperture`` is the file's aperture on the surface (None if it has none),
-    ``semi_diameter_mm`` its drawn size (DIAM).
+    ``semi_diameter_mm`` its drawn size (DIAM). ``continues`` is True if the medium is in front of
+    it too: with no aperture or obscuration it is then a dummy, which becomes nothing.
     """
 
     surface_number: int
@@ -263,6 +264,13 @@ class MediumFace:
     semi_diameter_mm: float | None = None
     unsupported: str = ""
     obscuration: ZmxObscuration | None = None  # makes it an obstruction (``zmx_obstructions``)
+    continues: bool = False
+
+    @property
+    def is_dummy(self) -> bool:
+        """True if the surface changes nothing: one medium on both sides, and no aperture."""
+        nothing_there = self.aperture is None and self.obscuration is None
+        return self.continues and nothing_there and not self.unsupported
 
 
 @dataclass
@@ -310,7 +318,6 @@ class SurfaceGrouping:
     unsized_mirrors: list[tuple[PlacedMirror, int, int, float | None]] = field(default_factory=list)
     face_obscurations: list[tuple[AirAperture, int]] = field(default_factory=list)
     image_z: float = 0.0
-    image_in_glass: bool = False
 
     def first_element(self) -> tuple[float, int] | None:
         """The z (mm) and surface number of the front of the first lens or curved mirror (the

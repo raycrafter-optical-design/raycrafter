@@ -27,6 +27,7 @@ from raycrafter.core.field_launch import (
     pupil_points,
 )
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.materials import material_in_text
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import (
     AnyField,
@@ -41,7 +42,7 @@ from raycrafter.core.zmx_import_surfaces import (
     ClearAperture,
     SurfaceGrouping,
 )
-from raycrafter.core.zmx_media import face_semi_diameter_mm, medium_name_in_text
+from raycrafter.core.zmx_media import face_semi_diameter_mm
 from raycrafter.core.zmx_obstructions import obstruction_of, takes_vanes, with_vanes
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
@@ -554,7 +555,7 @@ def elements_for_media(
     becomes an obstruction that holds the medium instead (#374, ``zmx_obstructions``), and a
     spider joins the body it was written with, as in air (#436); one
     that cannot be an obstruction becomes the aperture, with a note that its obscuration is
-    left out.
+    left out. A dummy surface inside a medium becomes nothing, as one in air does.
 
     The aperture holds the medium (``PlacedAperture.medium_after``). Its size is the file's
     aperture there, or else is chosen so that it blocks none of the file's rays
@@ -565,11 +566,13 @@ def elements_for_media(
     """
     kept: list[tuple[PlacedAperture | PlacedObstruction, int]] = []
     for face in grouping.medium_faces:
+        if face.is_dummy:
+            continue
         z_mm = surface_z[face.surface_number]
         reach_mm = None if ray_extent is None else float(ray_extent.radius[face.surface_number])
         semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)
         name = f"Surface {face.file_number}" + (f' ("{face.comment}")' if face.comment else "")
-        what = f"is a flat face with {medium_name_in_text(face.medium)} behind it"
+        what = f"is a flat face with {material_in_text(face.medium)} behind it"
         element: PlacedAperture | PlacedObstruction
         made = None
         if face.obscuration is not None and face.obscuration.keyword:

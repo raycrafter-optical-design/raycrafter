@@ -5,7 +5,8 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Move: lenses can be dragged, hovered, right-clicked and selected (the default). While a
   paraxial lens is selected, the context bar shows its focal length and diameter, and changing
   them changes the lens at once. Its aberrations are in the aberrations panel (#323,
-  ``gui.aberration_actions``).
+  ``gui.aberration_actions``). A selected lens whose coating the catalogue does not state shows
+  its coating (#316, ``lens_coating_actions``).
 - Add paraxial lens: a ghost of a paraxial lens (default focal length and diameter) follows
   the pointer and the context bar stays empty; a click places it and goes back to Move with
   the new lens selected, when the bar shows its settings. Another needs the tool chosen again.
@@ -65,7 +66,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR, material_in_text, material_label
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
@@ -82,6 +83,7 @@ from raycrafter.core.state import (
 from raycrafter.core.windows import is_window
 from raycrafter.gui.custom_part_actions import CustomPartActions
 from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR, OBJECTIVE
+from raycrafter.gui.lens_coating_actions import LensCoatingActions
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
@@ -139,6 +141,9 @@ class ToolActions:
         # The Custom button's part tools and their drawer (#368).
         self.custom_parts = CustomPartActions(self)
         self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
+        self.lens_coating: LensCoatingActions = LensCoatingActions(
+            self
+        )  # a selected lens's coating (#316)
 
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
@@ -321,6 +326,7 @@ class ToolActions:
         self.window.instruments.show_cube_in_drawer(element_index)
         if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
             return
+        coating_shown = self.lens_coating.show_for(element)
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
@@ -357,6 +363,8 @@ class ToolActions:
             assert isinstance(element, PlacedLens)  # as is_flat_plate found
             self.bar.plate_tilt_settings.show_plate(element)
             self.bar.show_plate_tilt_page()
+        elif coating_shown:
+            self.bar.show_lens_coating_page()
         else:
             self.show_unselected_page()
 
@@ -708,7 +716,7 @@ class ToolActions:
         self.bar.medium_settings.show_medium(medium)
         self.window.side_view.media.start_picking(medium)
         self.window.statusBar().showMessage(
-            f"Click a gap to fill it with {material_label(medium).lower()}. Esc ends."
+            f"Click a gap to fill it with {material_in_text(medium)}. Esc ends."
         )
 
     def on_medium_changed(self, medium: str) -> None:
@@ -841,7 +849,7 @@ class ToolActions:
         if entry is None:
             self._replace_placement(None)
         else:
-            # A lens, or for an off-axis parabola a mirror (#481)
+            # A lens, or a mirror (#481, #534)
             part = self.window.model.make_catalogue_part(entry.part_number, vendor=entry.vendor)
             self._replace_placement([part])
 

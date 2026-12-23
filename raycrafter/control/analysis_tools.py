@@ -65,7 +65,8 @@ class AnalysisTools:
     def get_ray_fan(self) -> dict:
         """Transverse ray aberration (um) against pupil position, selected field. The pupil
         positions are -1 to 1 unless the field has vignetting factors (a ZMX import), which
-        take its rays from a window of the pupil, as Zemax's plot shows."""
+        take its rays from a window of the pupil, as Zemax's plot shows. Where a scanner's face
+        cuts the beam, 1 is the edge of the face along each fan."""
         result = self.model.compute_ray_fan()
         indices = _thinning_indices(len(result.pupil))
         return {
@@ -213,8 +214,9 @@ class AnalysisTools:
         entrance and exit pupils (z and radius in mm; virtual if the light only seems to pass
         there), the focal (F, F′), principal (P, P′) and nodal (N, N′) points, and the EFL,
         front and back focal distances and working distance. Pupils and cardinal points are
-        paraxial. With no stop chosen the first lens stands in. get_plot("teaching") draws
-        them."""
+        paraxial. With no stop chosen a datasheet objective's back aperture, or else the first
+        lens, stands in; for a scanned beam, the fast scanner, as wide as the beam on it.
+        get_plot("teaching") draws them."""
         result = self.model.compute_annotations()
         return {
             "field_index": result.field_index,

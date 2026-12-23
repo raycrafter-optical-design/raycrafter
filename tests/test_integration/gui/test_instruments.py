@@ -20,9 +20,7 @@ from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
-from .helpers import FakeClick, scene_point_on_axis
-
-NARROW_SCREEN_PX = 1150
+from .helpers import NARROW_SCREEN_PX, WIDEST_MINIMUM_PX, FakeClick, scene_point_on_axis
 
 
 @pytest.fixture
@@ -258,7 +256,7 @@ def test_the_newtonian_page_has_its_inputs_in_a_dialog_and_fits(application, acc
     application.processEvents()
     assert settings.inputs_button.isVisible()
     assert window.design_bar.isVisible()  # the page fits a small laptop's bar
-    assert window.width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     window.close()
 
 
@@ -348,7 +346,7 @@ def test_the_bar_switches_the_newtonian_s_eyepiece_and_view(application, accept_
     application.processEvents()
     bar = settings.eyepiece_bar
     assert bar is not None and bar.isVisible()
-    assert window.design_bar.isVisible() and window.width() <= NARROW_SCREEN_PX
+    assert window.design_bar.isVisible() and window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     assert bar.eyepiece.currentData() == "none" and bar.view.currentData() == "focal_plane"
     texts = [bar.eyepiece.itemText(row) for row in range(bar.eyepiece.count())]
     assert texts[0] == "None (focal plane)" and "25 mm Plössl, 40×" in texts
@@ -447,7 +445,7 @@ def test_the_newtonian_dialog_offers_the_coma_corrector(application, accept_dial
     assert results_text(window).startswith("corrector designed for f/4; mirror f/5, EFL = 990.9 mm")
     application.processEvents()
     assert window.context_bar.pages.isVisible()
-    assert window.width() <= NARROW_SCREEN_PX
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     window.close()
 
 

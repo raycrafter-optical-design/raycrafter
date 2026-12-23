@@ -112,7 +112,7 @@ def test_dragging_the_evaluation_plane_leaves_them_until_it_is_released(window, 
     monkeypatch.setattr(window.star_test_panel, "refresh", lambda model: calls.append(model))
     monkeypatch.setattr(window.side_view.evaluation_plane, "is_dragging", lambda: True)
     monkeypatch.setattr(window, "is_dragging", lambda: True)
-    window.shown_plots_ms = 0.0  # quick enough to follow the drag live
+    window.plot_update_ms.clear()  # quick enough to follow the drag live
     for _ in range(3):
         window.recompute_and_redraw()
     assert calls == []

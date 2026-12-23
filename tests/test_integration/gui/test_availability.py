@@ -58,6 +58,7 @@ def test_the_through_focus_plot_says_why_it_is_empty(application, discard_unsave
     window = MainWindow()
     window.show()
     panel = window.through_focus_panel
+    window.show_tab(panel)  # a hidden plot is not drawn
     window.files.new_from_example("4f scan system")
     window.recompute_and_redraw()  # as during a drag, before the tabs are greyed out
 

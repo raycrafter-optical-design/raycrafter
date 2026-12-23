@@ -33,6 +33,7 @@ from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
     MICROSCOPE_OBJECTIVES,
     SCAN_LENSES,
+    TUBE_LENSES,
     CatalogEntry,
     read_packaged_catalog,
 )
@@ -50,9 +51,11 @@ BUILD_INPUT_PATH = "black_boxes"  # a folder of surrogate files, within the full
 # is. A surrogate file names its source archive, not the part, so the build needs this.
 KNOWN_BLACK_BOXES = {
     "Cousa": ("Pacific Optica", MICROSCOPE_OBJECTIVES, "Microscope objective"),
+    "FTH100-1064": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM04-BB": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM54-850": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
+    "TL200-2P2": ("Thorlabs", TUBE_LENSES, "Tube lens"),
 }
 
 
@@ -110,6 +113,8 @@ BOX_TRANSMISSION = {
 # - LSM04-BB, LSM54-850, SL50-2P2: none. Their stop is the entrance pupil set by an Entrance
 #   Pupil Diameter (4, 6 and 4 mm, so the stop is 2, 3 and 2 mm in semi-diameter) with no
 #   clear aperture on it, and the fit was made at a wider pupil.
+# - FTH100-1064, TL200-2P2: none, likewise. Their stops (6 and 10 mm in semi-diameter) are the
+#   file's beam, with no clear aperture on them.
 BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 
 
@@ -155,15 +160,34 @@ def short_name(part_number: str) -> str:
 def side_names(part_number: str) -> tuple[str, str]:
     """What a black box's input and output sides are called: the side the light comes from when
     the box is used the way it was fitted, and the side it focuses to (#299). An objective:
-    ("back aperture", "sample"); a scan lens: ("scan mirror", "focus"); any other box:
-    ("input", "output")."""
+    ("back aperture", "sample"); a scan lens: ("scan mirror", "focus"); a tube lens:
+    ("objective", "image"); any other box: ("input", "output")."""
     name = short_name(part_number)
     kind = KNOWN_BLACK_BOXES[name][1] if name in KNOWN_BLACK_BOXES else None
     if kind == MICROSCOPE_OBJECTIVES:
         return "back aperture", "sample"
     if kind == SCAN_LENSES:
         return "scan mirror", "focus"
+    if kind == TUBE_LENSES:
+        return "objective", "image"
     return "input", "output"
+
+
+def scan_mirror_distance_mm(part_number: str | None) -> float | None:
+    """How far (mm) in front of a packaged scan lens's body its vendor puts the scan mirror:
+    the box's input plane, where the vendor file has its stop. None for any other box or part.
+
+    Parameters
+    ----------
+    part_number : str or None
+        A lens's ``black_box``, or a part number.
+    """
+    if part_number is None or part_number not in _records():
+        return None
+    name = short_name(part_number)
+    if name not in KNOWN_BLACK_BOXES or KNOWN_BLACK_BOXES[name][1] != SCAN_LENSES:
+        return None
+    return _record(part_number)["lens_front_z_mm"]
 
 
 def is_microscope_objective(part_number: str) -> bool:

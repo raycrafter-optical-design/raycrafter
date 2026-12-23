@@ -25,6 +25,7 @@ from raycrafter.core.zmx_optiland_text import for_optiland
 from raycrafter.gui.lens_browser import provenance_line
 from raycrafter.lenscatalog import (
     edmund_optics,
+    mirrors,
     off_axis_parabolas,
     other,
     thorlabs,
@@ -40,6 +41,7 @@ from raycrafter.lenscatalog.catalog import (
     MICROSCOPE_OBJECTIVES,
     PROVENANCE_MEANINGS,
     SCAN_LENSES,
+    TUBE_LENSES,
     UNCOATED,
     LensCatalog,
     read_packaged_catalog,
@@ -62,12 +64,12 @@ def edmund():
 
 
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
-    assert len(lenses) == 3879  # 713 of them cylindrical (#365)
+    assert len(lenses) == 3897  # with the 18 AYL acylinders (2026-12-22)
     assert not any(part.endswith("-Z") for part in lenses)
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):
-    assert len(edmund) == 6269  # 550 of them cylindrical (#365; 5 left out, #475 review)
+    assert len(edmund) == 6277  # 558 of them cylindrical (#365; 5 left out, #475 review)
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
@@ -78,11 +80,16 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
 
     # 74 from lens-designs.com, 9 patent objectives (#318); 197 of model glasses and 4 whose
     # glasses are judged by their GCAT, not Optiland's reading (#144); 10 patent and 7 generic eyepieces (#386);
-    # a coma corrector (#397)
-    assert len(designs) == 302
+    # a coma corrector (#397); 99 more from lens-designs.com since Optiland 0.7.0 (2026-12-22)
+    assert len(designs) == 401
+    left_out = other.UNREADABLE_GLASS_PARTS | other.MISSING_IMMERSION_PARTS
+    assert not left_out & designs.keys()
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
-    # Scan lenses are so far only black boxes (``whitebox``)
-    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
+    # Scan and tube lenses are so far only black boxes (``whitebox``)
+    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {
+        SCAN_LENSES,
+        TUBE_LENSES,
+    }
     assert {entry.vendor for entry in designs.values()} == {"Other"}
 
 
@@ -90,16 +97,17 @@ def test_designs_have_short_names_and_types():
     designs = other.load_lenses()
     names = [design.list_name for design in designs.values()]
     assert len(set(names)) == len(names)
-    # The model glass designs (#144) lens-vault has not yet named are listed by part number.
-    named = [
-        design.list_name for design in designs.values() if design.short_name != design.part_number
-    ]
-    # with 4 designs offered since #144, 2 left out; 17 eyepieces (#386); a coma corrector (#397)
-    assert len(named) == 110
-    assert max(len(name) for name in named) <= 28  # "Ross-type coma corrector f/4"
-    assert not any(name.startswith(("#", "Note")) for name in named)
-    nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
-    assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
+
+    # Every design has a short name (#359): none is listed by part number or patent number.
+    assert [part for part, design in designs.items() if design.short_name in ("", part)] == []
+    assert not any(name.startswith(("#", "Note", "US ", "US0")) for name in names)
+    assert max(len(name) for name in names) <= 28  # "Ross-type coma corrector f/4"
+
+    # A design whose lens-vault record says no type is listed by its category's usual one.
+    assert all(design.family for design in designs.values())
+    assert designs["Note60-Fig1"].family == "SLR lens"
+    assert designs["US07173776-1"].family == "Fisheye lens"
+    assert designs["US08970966-1"].family == "Camera lens"
 
 
 # The patent objectives (#318): stated focal length and NA, as in lens-vault's records
@@ -365,6 +373,11 @@ def one_lens_per_family(lenses) -> list[str]:
     return sorted(first_of_family.values())
 
 
+# Optiland has no FK51, so its import models the glass from n_d and V_d, which is 6e-4 out in
+# index at this design's 365 nm: its focal length is 0.3 % short.
+OPTILAND_APPROXIMATES_GLASS = {"Imaging_Optics_Figure_7_7"}
+
+
 @pytest.mark.parametrize("vendor", ZMX_VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
 def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
     """Our prescription reading and system building must give the same EFL as Optiland's own
@@ -395,6 +408,8 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
         # data for some glasses (LightPath's moulded ones: no focal length), and its data for
         # some crystals do not reach their design wavelength (ZnSe at 10.6 um), #144.
         imported_efl = float(imported.paraxial.f2())
+        if part_number in OPTILAND_APPROXIMATES_GLASS:
+            continue
         if imported_efl == pytest.approx(catalogue_efl, rel=5e-3):
             assert rebuilt_efl == pytest.approx(imported_efl, rel=5e-4), part_number
 
@@ -431,7 +446,8 @@ def test_the_combined_catalogue_holds_every_vendors_lenses():
 
     lens_count = sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
     # The off-axis parabolas (#481) are listed after the vendors' lenses.
-    assert len(catalog) == lens_count + len(off_axis_parabolas.load_off_axis_parabolas())
+    mirror_count = len(mirrors.load_mirrors()) + len(off_axis_parabolas.load_off_axis_parabolas())
+    assert len(catalog) == lens_count + mirror_count
     assert catalog.find("LA1509", "thorlabs").vendor == "Thorlabs"  # case does not matter
 
 

@@ -104,3 +104,8 @@ D: `test_and_deploy.yml`: on a tag the `test` job is skipped; `main_passed` (gh 
 --commit <sha> --status success) must find a green run, then build and publish. CLAUDE.md "Releases" gives the order.
 W: Rob: the tag run re-tested the commit main was testing (30-50 min each). Pushing the tag only after main is green keeps
 the guarantee that nothing untested reaches PyPI.
+
+### 261223 Optiland pinned to one exact version
+D (Rob): `optiland==0.7.0`, not a range; 0.1.6 ships with the version it was tested on.
+W: 0.1.5 allowed any 0.7.x, and 0.7.1 (released the same day) broke Save ZMX for cylindrical lenses and obstructions
+in new installs. A move to a new version is a tested change of its own (`releasing.md`).

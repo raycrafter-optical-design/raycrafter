@@ -12,13 +12,13 @@ from raycrafter.core.transmission import (
     IMMERSED,
     UNCOATED_SURFACE,
     SurfaceLoss,
+    objective_to_leave_out,
 )
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, UNCOATED
 from raycrafter.report.glass_report import (
     _transmission_table,
     coating_text,
     glass_cards,
-    objective_to_leave_out,
 )
 from tests.act508 import act508_model
 
@@ -61,11 +61,11 @@ def test_the_objective_is_counted_only_when_the_box_is_ticked():
     alone = model.compute_transmission().total
     model.insert_element(model.make_lens("AC254-100-A", model.state.elements[0].back_z + 50.0))
     both = model.compute_transmission().total
-    assert objective_to_leave_out(model) == frozenset()  # nothing says which is the objective
+    assert objective_to_leave_out(model.state) == frozenset()  # nothing says which is the objective
     assert "count-objective" not in glass_cards(model)[0]["body"]
 
     model.set_back_aperture(1)
-    assert objective_to_leave_out(model) == {1}
+    assert objective_to_leave_out(model.state) == {1}
     assert model.compute_transmission({1}).total == pytest.approx(alone)
     spectrum = model.compute_transmission_spectrum({1})
     at_field = spectrum.wavelengths_nm == model.state.selected_field.wavelength_nm
@@ -76,7 +76,7 @@ def test_the_objective_is_counted_only_when_the_box_is_ticked():
     assert 'type="checkbox"' in card["body"] and f"{100 * both:.1f}%" in card["body"]
 
     model.set_back_aperture(0)  # every lens is the objective's: it is counted after all
-    assert objective_to_leave_out(model) == frozenset()
+    assert objective_to_leave_out(model.state) == frozenset()
 
 
 def test_with_an_object_the_objective_is_in_front_of_its_back_aperture():
@@ -84,7 +84,7 @@ def test_with_an_object_the_objective_is_in_front_of_its_back_aperture():
     model.insert_element(model.make_lens("AC254-100-A", model.state.elements[0].back_z + 50.0))
     model.set_finite_object(True)
     model.set_back_aperture(0)
-    assert objective_to_leave_out(model) == {0}
+    assert objective_to_leave_out(model.state) == {0}
 
 
 def test_a_medium_between_the_objective_and_the_sample_goes_with_the_objective():

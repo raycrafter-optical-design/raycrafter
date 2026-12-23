@@ -17,7 +17,7 @@ from raycrafter.core.analysis import trace_spot
 from raycrafter.core.state import BeamField, ColourRule, PlacedMirror
 from raycrafter.core.wavefront import trace_wavefronts
 from raycrafter.core.zmx_galvo import beam_direction
-from raycrafter.core.zmx_import import load_zmx
+from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 from raycrafter.core.zmx_unfold import ZmxGalvo, unfold_zmx_text
 from tests.test_unit.test_zmx_unfold import (
     BK7,
@@ -129,6 +129,17 @@ def test_a_galvo_file_loads_with_the_mirror_at_rest_and_a_beam_pivoting_on_it(tm
     assert not loaded.state.source_gap_locked
     assert not any("turned into y" in note for note in loaded.notes)
     assert any("clips the beams at rest" in note for note in loaded.notes)
+
+
+def test_a_galvo_in_a_medium_is_not_read_as_beams(tmp_path):
+    """The beams would have to pivot on it in the medium (#201): it is a scanner of the bench
+    where its turn is one, else refused."""
+    glass = "GLAS WATER 0 0 1.333 55 0 0 0 0 0 0"
+    for number in (0, 1):  # the object, or the surface in front of the breaks, holds the glass
+        blocks = galvo_blocks(7.0)
+        blocks[number] = "\n".join([blocks[number], f"  {glass}"])
+        with pytest.raises(ZmxImportError, match="turns a mirror part way along the path"):
+            load(tmp_path, galvo_text(blocks))
 
 
 def test_a_galvo_about_the_folds_own_axis_scans_in_x_and_is_not_turned_into_y(tmp_path):

@@ -37,6 +37,7 @@ from raycrafter.core.height_colours import HEIGHT_RAY_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.lost_release import release_line
 from raycrafter.gui.style import add_legend, colour_with_alpha, style_plot
 
 FOCUS_LINE_ALPHA = 180  # of 255: the best foci are dashed, a little see-through
@@ -275,6 +276,10 @@ class FocalRaysPanel(QWidget):
     def is_dragging(self) -> bool:
         """True while the image plane's line is held."""
         return self.image_line.moving
+
+    def end_drag(self) -> None:
+        """Let go of the image plane's line, as a release of the mouse does."""
+        release_line(self.image_line)
 
     def _on_image_line_moved(self) -> None:
         if not self.image_line.moving:

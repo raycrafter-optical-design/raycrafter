@@ -113,12 +113,13 @@ class FoldMirrorMethods:
             True turns a catalogue off-axis parabola round: light from its focus leaves collimated
             along the parent's axis (the second mirror of a pair).
         part_number : str, optional
-            A catalogue off-axis parabola (#481), e.g. "MPD129-P01" (find them with
-            ``search_lenses``, category "Off-axis parabolas"). Its size, focal length and angle
-            are the part's: only ``turn_deg``, ``label`` and ``collimates`` may go with it.
-            The element's ``part_number`` and ``vendor`` then name it. Changing its shape with
-            ``set_mirror`` can change only those three afterwards: an off-axis parabola is never
-            made by hand (Rob, #481).
+            A catalogue mirror: an off-axis parabola (#481), e.g. "MPD129-P01", or a curved
+            mirror used on axis (#534), e.g. "43466" (find them with ``search_lenses``,
+            categories "Off-axis parabolas" and "Mirrors"). Its size, focal length and angle
+            are the part's: only ``turn_deg``, ``label`` and ``collimates`` (of an off-axis
+            parabola) may go with it, and ``set_mirror`` can change only those afterwards. The
+            element's ``part_number`` and ``vendor`` then name it. An off-axis parabola is
+            never made by hand (Rob, #481).
         vendor : str, optional
             Only if two vendors use the part number.
 
@@ -217,8 +218,8 @@ class FoldMirrorMethods:
         The sizes of the shapes not in use are kept. A label of "" removes the name. A
         ``radius_mm`` makes a flat mirror curved (round, at incidence 0); a radius of 0 makes a
         curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given). A catalogue
-        off-axis parabola can change only its ``turn_deg``, ``collimates`` and ``label``; no
-        other mirror can be made one.
+        mirror can change only its ``label`` and, an off-axis parabola, its ``turn_deg`` and
+        ``collimates``; no other mirror can be made an off-axis parabola.
 
         Raises
         ------

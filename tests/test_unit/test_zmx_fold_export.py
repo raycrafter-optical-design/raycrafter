@@ -11,6 +11,7 @@ in space by ``fold_path`` (checked against Optiland's positions for the importer
 import itertools
 import re
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,10 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, fold_mirrors, fold_path
 from raycrafter.core.examples import galilean_telescope
+from raycrafter.core.field_launch import pupil_points
+from raycrafter.core.media import set_gap_medium
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -252,7 +256,8 @@ def test_the_label_is_an_ascii_comment(tmp_path):
     assert ascii_comment("→") == ""
     # No comment line when there is nothing to say.
     unnamed = exported(two_lenses_between(mirror(150.0)), tmp_path, "unnamed.zmx")
-    assert not any(line.strip().startswith("COMM") for line in unnamed.read_text().split("\n"))
+    mirror_block = next(b for b in blocks_of(unnamed) if "GLAS MIRROR" in " ".join(b))
+    assert not any(line.startswith("COMM") for line in mirror_block)
 
 
 # ------------------------------------------------------------------------- what is refused
@@ -835,3 +840,160 @@ def test_real_rays_through_the_folded_file_are_those_of_the_straight_system(tmp_
     # The straight system's z are not changed by the folds, so these are the ones to compare.
 
     assert ray_differences(state, tmp_path) < 1e-9
+
+
+# ------------------------------------------------------------- mirrors in a medium (#201)
+
+
+def in_medium(state: OpticalState, medium: str, gap_index: int) -> OpticalState:
+    """``state`` with a medium in one gap (-1: in front of the first element), which the gaps
+    joined to it by mirrors take too."""
+    set_gap_medium(state, gap_index, medium)
+    return state
+
+
+def rays_at_image(state: OpticalState) -> np.ndarray:
+    """x, y (mm), intensity and optical path (mm, from the chief ray's) of the rays of every
+    field at the image plane; a blocked ray has no intensity."""
+    pupil_x, pupil_y = pupil_points("hexapolar", 4)
+    fields = []
+    for light in state.fields:
+        optic = build_optic(state)
+        rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+        path_mm = np.asarray(rays.opd, float)
+        fields.append([rays.x, rays.y, rays.i, path_mm - path_mm[0]])
+    return np.array(fields, dtype=float)
+
+
+def lens_mirror_lens_aperture() -> OpticalState:
+    """An open aperture behind the mirror: the medium goes on through both."""
+    state = two_lenses_between(mirror(150.0))
+    state.elements.insert(2, PlacedAperture(z=170.0, diameter_mm=12.0))
+    return state
+
+
+MIRRORS_IN_A_MEDIUM = [
+    pytest.param(lambda: two_lenses_between(mirror(150.0, label="steer")), 0, id="one fold"),
+    pytest.param(lambda: two_mirrors((90.0, 0.0), (40.0, 55.0)), 0, id="two folds in a row"),
+    pytest.param(lambda: two_lenses_between(mirror(150.0, diameter_mm=8.0)), 0, id="clipping"),
+    pytest.param(
+        lambda: bench([mirror(60.0, turn_deg=0.0), lens("AC254-100-A", 100.0)]),
+        -1,
+        id="in front of the first lens",
+    ),
+    pytest.param(
+        lambda: bench([mirror(60.0), lens("AC254-100-A", 150.0)], source_z=120.0),
+        -1,
+        id="in front of the source plane",
+    ),
+    pytest.param(
+        lambda: bench([mirror(120.0), lens("AC254-100-A", 150.0)], source_z=100.0),
+        -1,
+        id="behind the source plane",
+    ),
+    pytest.param(
+        lambda: bench([lens("AC254-100-A", 150.0), mirror(200.0, turn_deg=180.0)]),
+        0,
+        id="behind the last lens",
+    ),
+    pytest.param(finite_object_bench, -1, id="finite object"),
+    pytest.param(lens_mirror_lens_aperture, 0, id="an aperture behind the mirror"),
+]
+
+
+@pytest.mark.parametrize("medium", ["WATER", "N-BK7"])
+@pytest.mark.parametrize(("make_state", "gap_index"), MIRRORS_IN_A_MEDIUM)
+def test_a_mirror_in_a_medium_comes_back(tmp_path, make_state, gap_index, medium):
+    state = in_medium(make_state(), medium, gap_index)
+    assert any(
+        element.medium_after == medium
+        for element in state.elements
+        if isinstance(element, PlacedMirror)
+    )
+
+    loaded = load_zmx(str(exported(state, tmp_path)), CATALOG)
+
+    assert_same_folds(state, loaded.state)
+    assert loaded.state.source_medium == state.source_medium
+    assert [element.medium_after for element in loaded.state.elements] == [
+        element.medium_after for element in state.elements
+    ]
+    assert not any("the medium behind it is lost" in note for note in loaded.notes)
+    # The rays land where they did, the same ones blocked, by the same optical paths. (N-BK7
+    # absorbs a little, and in front of the first lens the beams may start elsewhere.)
+    ours, theirs = rays_at_image(state), rays_at_image(loaded.state)
+    np.testing.assert_allclose(theirs[:, [0, 1, 3]], ours[:, [0, 1, 3]], atol=1e-7)
+    np.testing.assert_array_equal(theirs[:, 2] > 0, ours[:, 2] > 0)
+
+
+@pytest.mark.parametrize(("make_state", "gap_index"), MIRRORS_IN_A_MEDIUM)
+def test_rays_through_mirrors_in_a_medium_are_those_of_the_straight_system(
+    tmp_path, make_state, gap_index
+):
+    """Optiland's own reading of the file, which takes the glass behind a mirror from the
+    surface in front, as Zemax does."""
+    state = in_medium(make_state(), "WATER", gap_index)
+    for element in state.elements:
+        if isinstance(element, PlacedMirror):
+            element.diameter_mm = 100.0  # the clipping one would block some of the rays compared
+
+    assert ray_differences(state, tmp_path) < 1e-9
+
+
+def test_the_medium_is_on_the_surface_in_front_of_the_mirrors_only(tmp_path):
+    """A coordinate break has no glass of its own in a file Zemax saves, and stays in that of
+    the surface in front of it; the mirror's glass is MIRROR."""
+    state = in_medium(two_mirrors((90.0, 0.0), (40.0, 55.0)), "WATER", 0)
+    blocks = blocks_of(exported(state, tmp_path))
+    glasses = [[line.split()[1] for line in block if line.startswith("GLAS")] for block in blocks]
+    kinds = [kind_of(block) for block in blocks]
+
+    first_break = kinds.index("COORDBRK")
+    assert glasses[first_break - 1] == ["___BLANK"]
+    assert glasses[first_break : first_break + 6] == [[], ["MIRROR"], [], [], ["MIRROR"], []]
+    assert "RayCrafter medium" in " ".join(blocks[first_break - 1])
+
+
+def test_an_unmarked_medium_round_a_mirror_is_read(tmp_path):
+    """A file made in Zemax has none of RayCrafter's marks: its own water is a medium."""
+    state = in_medium(two_lenses_between(mirror(150.0)), "WATER", 0)
+    path = exported(state, tmp_path)
+    text = re.sub(r"(?m)^  COMM RayCrafter.*\n", "", path.read_text(encoding="ascii"))
+    text = re.sub(r"GLAS ___BLANK 1 0", "GLAS WATER 0 0", text).replace("GCAT ", "GCAT MISC ")
+    path.write_text(text, encoding="ascii")
+
+    loaded = load_zmx(str(path), CATALOG).state
+
+    (fold,) = [element for element in loaded.elements if isinstance(element, PlacedMirror)]
+    assert fold.medium_after == loaded.elements[0].medium_after == "WATER"
+    np.testing.assert_allclose(rays_at_image(loaded), rays_at_image(state), atol=1e-6)
+
+
+def test_a_mirror_between_two_media_is_refused(tmp_path):
+    state = in_medium(two_lenses_between(mirror(150.0)), "WATER", 0)
+    state.elements[1].medium_after = "air"  # by hand: the bench keeps them the same
+    with pytest.raises(ValueError, match="Mirror 1 stands between two media"):
+        exported(state, tmp_path)
+    assert not (tmp_path / "folded.zmx").exists()
+
+
+def test_converging_light_that_meets_a_fold_mirror_first_is_read_back(tmp_path):
+    """The object's distance is then negative in the file, which is no step backwards: opening the
+    file failed (review of #471)."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = replace(model.state.fields[0], diameter_mm=10.0, vergence_dioptres=5.0)
+    model.insert_element(model.make_mirror(20.0, turn_deg=0.0, diameter_mm=30.0))
+    model.add_lens("AC508-100-A")
+    model.autofocus()
+    path = tmp_path / "converging.zmx"
+    model.save_zmx(str(path))
+
+    read_back = OpticalModel()
+    read_back.load_zmx(str(path))
+
+    assert read_back.state.fields[0].vergence_dioptres == pytest.approx(5.0)
+    mirror, lens = read_back.state.elements
+    assert lens.z - mirror.z == pytest.approx(model.state.elements[1].z - model.state.elements[0].z)
+    assert read_back.trace_fast().spots[0].rms_radius == pytest.approx(
+        model.trace_fast().spots[0].rms_radius, rel=1e-6
+    )

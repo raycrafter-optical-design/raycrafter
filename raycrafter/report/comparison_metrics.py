@@ -14,12 +14,13 @@ import html
 import math
 from dataclasses import dataclass
 
-from raycrafter.core import availability, beam_profile
+from raycrafter.core import availability
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
+from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report.html_report import at_image_plane
 from raycrafter.report.report_header import (
     airy_scale,
@@ -31,6 +32,8 @@ from raycrafter.report.report_header import (
 LOWER, HIGHER = "lower", "higher"  # which way is better; None for neither
 LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, #301
 TRANSMISSION = "Glass and coating transmission (central ray)"
+# Not a row: in a design's numbers if its transmission leaves out a microscope objective (#527).
+OBJECTIVE_LEFT_OUT = "Objective not counted in the transmission"
 
 
 @dataclass(frozen=True)
@@ -88,13 +91,10 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         return values
     spots = model.trace_at_evaluation_plane().spots
     cylinders = has_cylinders(state)
-    scale = beam_profile.airy_scale(state)  # the equivalent Airy radius with Gaussian light
-    spot = spots[worst_spot(spots, cylinders, scale)]  # as the header's spot indicator
+    spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
     if spot.has_light and not collimation.is_collimated:
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
-        airy, _name = airy_scale(
-            spot, cylinders, scale
-        )  # a cylinder's: its ring's mean radius (#477)
+        airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:
             values["RMS radius over the Airy radius"] = spot.rms_radius / airy
     # With every field on the axis the sweep goes to a default angle; only the axis counts then.
@@ -102,9 +102,13 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     worst = worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
     if worst is not None and math.isfinite(worst[0]):
         values["Worst Strehl ratio over the field"] = worst[0]
-    transmission = at_image.compute_transmission()
+    # Without a microscope objective's own losses, as the design report has it (#429).
+    objective = objective_to_leave_out(at_image.state)
+    transmission = at_image.compute_transmission(objective)
     if not transmission.unavailable_reason and math.isfinite(float(transmission.total)):
         values[TRANSMISSION] = 100.0 * float(transmission.total)
+        if objective:
+            values[OBJECTIVE_LEFT_OUT] = 1.0
     return values
 
 
@@ -155,6 +159,8 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]]) -> str
                 if index in best
                 else ""
             )
+            if row.name == TRANSMISSION and OBJECTIVE_LEFT_OUT in metrics[index]:
+                delta += " <small>objective not counted</small>"
             cls = ' class="best"' if index in best else ""
             cells.append(f"<td{cls}><b>{html.escape(number)}</b>{mark}{delta}</td>")
         direction = {LOWER: "lower is better", HIGHER: "higher is better"}.get(row.better or "", "")

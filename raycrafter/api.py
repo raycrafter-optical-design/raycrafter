@@ -83,7 +83,7 @@ from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import cage_cubes, gaps
+from raycrafter.core import cage_cubes, gaps, lens_coating
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
@@ -111,6 +111,7 @@ from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
 from raycrafter.instrument_methods import InstrumentMethods
 from raycrafter.label_methods import LabelMethods
+from raycrafter.lens_coating_methods import LensCoatingMethods
 from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
@@ -163,7 +164,7 @@ class ElementInfo:
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
         part is called e.g. ``"Imported lens 1"``. None for an aperture or a mirror, except a
-        catalogue off-axis parabola (#481), whose ``vendor`` and ``part_number`` name it.
+        catalogue mirror (#481, #534), whose ``vendor`` and ``part_number`` name it.
     front_z_mm, back_z_mm : float
         z of the front and back vertices (the same for an aperture or a mirror: for a mirror, where
         the axis meets its face).
@@ -285,6 +286,12 @@ class ElementInfo:
     tilt_x_deg, tilt_y_deg : float
         Of a flat plate tilted by ``Bench.set_plate_tilt`` (#425): its tilt about x or about
         y, about its centre (one of them is 0). 0 for everything else.
+    coating : str or None
+        Of a lens of real glass: how its faces are coated, from the catalogue or as set by
+        ``Bench.set_lens_coating`` (#316); "Unknown" if neither says, when it is taken as
+        uncoated. None for everything else (a window's is ``window_coating``).
+    can_set_coating : bool
+        True if ``Bench.set_lens_coating`` can set it: the catalogue does not state it.
     """
 
     index: int
@@ -340,6 +347,8 @@ class ElementInfo:
     vane_angle_deg: float | None = None
     tilt_x_deg: float = 0.0
     tilt_y_deg: float = 0.0
+    coating: str | None = None
+    can_set_coating: bool = False
 
 
 @dataclass(frozen=True)
@@ -438,6 +447,7 @@ class Bench(
     PolychromaticMethods,
     ImageMethods,
     LabelMethods,
+    LensCoatingMethods,
     WindowMethods,
     MediumMethods,
     ToleranceMethods,
@@ -461,6 +471,7 @@ class Bench(
     fold mirrors, and where a point of the folded path is in space, in
     ``raycrafter.fold_mirror_methods``; the paraxial lens with aberrations, for teaching, in
     ``raycrafter.aberrated_lens_methods``; glass windows in ``raycrafter.window_methods``;
+    the coating of a lens the catalogue does not know in ``raycrafter.lens_coating_methods``;
     immersion media in the gaps in ``raycrafter.medium_methods``; the evaluation plane, where
     the spot, MTF, PSF and the other image-plane analyses are worked out when it is not the
     image plane, in ``raycrafter.plane_methods``.
@@ -612,16 +623,18 @@ class Bench(
             ``"Cylindrical lenses"`` (power in y only, until turned with
             ``set_lens_rotation``; a rectangular one has ``rectangle_mm``), or for complete
             designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
-            ``"Camera lenses"``, or ``"Off-axis parabolas"`` (mirrors, #481: ``focal_length``
-            is the reflected focal length and ``entry.is_mirror`` is true; place one with
-            ``add_mirror(part_number=...)``, not ``add_lens``).
+            ``"Camera lenses"``; or for mirrors ``"Mirrors"`` (concave and convex, used on
+            axis, #534) or ``"Off-axis parabolas"`` (#481: ``focal_length`` is the reflected
+            focal length). A mirror's ``entry.is_mirror`` is true; place one with
+            ``add_mirror(part_number=...)``, not ``add_lens``.
 
         Returns
         -------
         list of CatalogEntry
             Each has ``part_number``, ``focal_length``, ``clear_diameter_mm``, ``category``,
             ``family`` and ``coating``; an off-axis parabola also ``off_axis`` (its parent
-            focal length, angle and sources).
+            focal length, angle and sources), another mirror ``on_axis`` (its radius, conic
+            constant and sources).
 
         Example
         -------
@@ -707,6 +720,18 @@ class Bench(
         """Radius of the image surface in the x-z plane (inf: flat). Change it with
         ``set_image_radius``."""
         return float(self._state().image_sagittal_radius_mm)
+
+    @property
+    def image_conic(self) -> float:
+        """Conic constant of the image surface (0: a sphere). Change it with
+        ``set_image_radius``."""
+        return self._state().image_conic
+
+    @property
+    def image_aspheric_coefficients(self) -> tuple[float, ...]:
+        """Aspheric terms of the image surface, those of r^2, r^4, ... (empty: none). Change
+        them with ``set_image_radius``."""
+        return self._state().image_aspheric_coefficients
 
     @property
     def image_semi_aperture_mm(self) -> float | None:
@@ -1147,6 +1172,8 @@ class Bench(
             provenance=element.provenance or None,
             tilt_x_deg=float(element.tilt_x_deg),
             tilt_y_deg=float(element.tilt_y_deg),
+            coating=lens_coating.coating_text(element, self._catalog),
+            can_set_coating=lens_coating.coating_problem(element, self._catalog) is None,
             **common,
         )
 

@@ -16,6 +16,7 @@ data, is therefore written as a model glass, ``GLAS ___BLANK 1 0 nd Vd dPgF ...`
 wavelengths) is within a few 1e-5 to 1e-4. The file says so (``zmx_left_out``), and the
 surface's comment names the material (``MATERIAL_MARKER``) so that the import reads it back as
 water, not as a model glass that looks like it. A custom medium is already a model glass. A
+catalogue glass keeps its name, and ``zmx_export.glass_catalogues`` lists its catalogue. A
 window is two flat
 surfaces like any lens; its material is one the vendors' Zemax files name too (the catalogues
 that hold it are listed in ``window_catalogues``), or a model glass. The glass written on the
@@ -30,13 +31,13 @@ paraxial lens's, whose gap holds one) gets the comment ``zmx_import_surfaces.MED
 
 Reading (``zmx_import``)
 ------------------------
-A glass in a gap becomes a medium (``medium_for_glass``) if it is one RayCrafter can hold: a
-model glass, which becomes the built-in medium it was written from where its numbers are those
-of one, or Zemax's water. Another glass (a catalogue glass such as N-BK7) cannot be a medium;
-it stays glass, as before. Whether such a glass is a medium (``zmx_import.medium_if_one``): yes
+A glass in a gap becomes a medium (``medium_for_glass``): a model glass, which becomes the
+built-in medium it was written from where its numbers are those of one, Zemax's water, or a
+catalogue glass such as N-BK7, by its name (#200). Whether a glass is a medium or a lens's
+(``zmx_import_media.medium_if_one``): a medium
 where its surface carries the marker; without one, where it is Zemax's water or has the numbers
 of a built-in medium and more glass follows, or where it runs up to the image (the chamber
-file); any other model glass followed by glass is a layer of a lens, as before #189. Behind a
+file); any other glass followed by glass is a layer of a lens, as before #189. Behind a
 paraxial surface (a thin lens: no glass can be inside) and the object's own glass need no
 marker. What each case becomes is in ``zmx_import``'s loop over the surfaces; in short:
 
@@ -46,6 +47,9 @@ marker. What each case becomes is in ``zmx_import``'s loop over the surfaces; in
   aperture at that plane (``MediumFace``). An open aperture has no surface (``media``), but a
   set one is a flat surface, so the aperture is given the file's own size there, or else the
   larger of the drawn semi-diameter and where the file's rays reach (``face_semi_diameter_mm``);
+- after a curved surface with no lens of its own, up to the image, its curve needs a lens: a
+  thin one of the same glass, whose flat back face in that medium bends no ray
+  (``zmx_import_media.curved_front_thickness_mm``, #200);
 - the object's glass is the source medium of an object point (``object_medium``);
 - a flat plate of a window material, with nothing else in it, becomes a window.
 
@@ -65,7 +69,7 @@ from raycrafter.core.materials import (
     IMMERSION_MEDIA,
     WATER,
     WINDOW_MATERIALS,
-    material_label,
+    check_medium,
 )
 from raycrafter.core.media import medium_index
 from raycrafter.core.model_glass import fit_model_glass
@@ -231,6 +235,13 @@ def has_coated_window(state: OpticalState) -> bool:
     )
 
 
+def has_coated_lens(state: OpticalState) -> bool:
+    """True if the user gave some lens a coating (#316), which a ZMX file cannot hold either."""
+    return any(
+        element.coating is not None and element.coating.kind != UNCOATED for element in state.lenses
+    )
+
+
 # ------------------------------------------------------------------------------ reading
 
 
@@ -261,7 +272,7 @@ def medium_for_glass(glass_name: str) -> str | None:
     str or None
         "air"; the built-in medium whose numbers a model glass has (so that what
         ``zmx_export`` writes comes back as it was) or else the model glass itself; water for
-        Zemax's own; None for a catalogue glass, which RayCrafter keeps as glass.
+        Zemax's own; a catalogue glass itself (#200). None for a name RayCrafter has no data for.
     """
     if glass_name == AIR:
         return AIR
@@ -271,7 +282,10 @@ def medium_for_glass(glass_name: str) -> str | None:
         return glass_name
     numbers = model_glass_numbers(glass_name)
     if numbers is None:
-        return None
+        try:
+            return check_medium(glass_name)
+        except ValueError:
+            return None
     index, abbe = numbers
     for name, (known_index, known_abbe) in _built_in_numbers().items():
         if (
@@ -288,13 +302,6 @@ def is_known_medium(glass_name: str) -> bool:
     behind it, is a medium without a marker."""
     medium = medium_for_glass(glass_name)
     return medium is not None and medium != AIR and medium in _named_media()
-
-
-def medium_name_in_text(medium: str) -> str:
-    """A medium's label as it reads inside a sentence: "water", but "Custom (nd 1.45, Vd 60)"
-    keeps its capitals, which name the lines of its numbers."""
-    label = material_label(medium)
-    return label if model_glass_numbers(medium) is not None else label[0].lower() + label[1:]
 
 
 def face_semi_diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> tuple[float, str]:

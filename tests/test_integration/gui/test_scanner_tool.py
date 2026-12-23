@@ -8,6 +8,7 @@ from raycrafter.core.scanners import DEFAULT_SCAN
 from raycrafter.core.state import PlacedMirror, ScanPattern
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.scanner_actions import ScannerActions
+from raycrafter.gui.scanner_fill import PICTURE_MARGIN_PX, PICTURE_SIZE_PX, FillPicture
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -541,7 +542,7 @@ def test_the_beam_fill_box_sets_the_beam_width_and_shows_the_edge(application):
     assert controls.profile.fill is controls.picture.fill  # the profile beside it shows it too
     window.model.set_beam_profile("uniform")
     window.tools.scanner_tool.show_selected()
-    assert controls.power_label.text() == "power 100 %"  # a uniform beam as wide as the face
+    assert controls.power_label.text() == "power 98 %"  # the face's corners are cut off
     window.close()
 
 
@@ -556,3 +557,29 @@ def test_the_beam_fill_group_keeps_its_room_when_hidden(application):
     assert settings.beam_fill.isVisible()
     assert [widget.geometry() for widget in others] == before
     window.close()
+
+
+def test_the_fill_picture_draws_the_face_s_own_outline(application):
+    """A face with corners cut off was drawn as an ellipse (#532): the beam is drawn strongly at
+    a place on the face outside that ellipse, and faintly beyond the corner cut off."""
+    fill = scanners.BeamFill(
+        fraction=3.0,
+        gaussian=False,
+        across_mm=8.0,
+        along_mm=8.0,
+        corners_mm=((4, 4), (-4, 4), (-4, -4), (1, -4), (4, -1)),
+        power_caught=0.5,
+    )
+    picture = FillPicture()
+    picture.show_fill(fill)
+    image = picture.grab().toImage()
+    pixels_per_mm = image.width() / PICTURE_SIZE_PX * (PICTURE_SIZE_PX / 2 - PICTURE_MARGIN_PX) / 4
+
+    def colour_at(across_mm: float, along_mm: float):
+        middle = image.width() / 2
+        x, y = middle + across_mm * pixels_per_mm, middle - along_mm * pixels_per_mm
+        return image.pixelColor(int(x), int(y))
+
+    on_face = colour_at(0.0, 0.0)
+    assert colour_at(3.1, 3.1) == on_face  # in a corner; an ellipse ends at 2.8 mm
+    assert colour_at(3.6, -3.6) != on_face  # beyond the corner cut off

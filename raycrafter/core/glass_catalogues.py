@@ -6,14 +6,16 @@ same, with these data:
 
 - Optiland's database holds the catalogues of most makers (Schott, Ohara, Hoya, Hikari,
   Sumita, CDGM, ...), from refractiveindex.info. Where it has a glass under the name, its data
-  are Zemax's to about 1e-9 (checked for Schott, Hikari and Hoya against Zemax's own
-  catalogue files).
+  are Zemax's to 2e-7 (checked for Schott, Ohara, Hoya, Hikari, Sumita and CDGM against Zemax's
+  own catalogue files, but for the few glasses shipped below, #221).
 - ``material_data/zemax_glass/<CATALOGUE>.json`` holds what Optiland lacks or has different:
   entries of Zemax's catalogue files, copied with their formulas and coefficients by
   ``scripts/make_zemax_glass_data.py``. They are Schott's and Sumita's old names (BK7, SF3,
   K50, LASFN8, ...) and B270, whose data in Optiland is a four-digit table 8e-5 away from
   Zemax's (#216); Hoya's old names (FD10); the formulas of Zemax's MISC, INFRARED and RPO
-  catalogues (SILICA, SAPPHIRE, IG6, ...); and the CORNING, LIGHTPATH, HERAEUS, VITAL and
+  catalogues (SILICA, SAPPHIRE, IG6, ...); newer Ohara, CDGM and Sumita glasses, and six whose data in
+  Optiland are not Zemax's (K-GIR79 by 0.0035, K-SFLDn3, L-LAH85, H-LAK67, H-ZLAF56B, F4GTI,
+  #221); and the CORNING, LIGHTPATH, HERAEUS, VITAL and
   BIREFRINGENT catalogues (C79-80, LightPath's moulding glasses D-ZK3M, ECO550, ..., INFRASIL,
   sapphire as AL2O3), which Optiland lacks by those names (#144). A birefringent crystal is
   traced with its entry's index (AL2O3 ordinary, AL2O3-E extraordinary), as on a Zemax surface

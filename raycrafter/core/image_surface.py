@@ -1,4 +1,5 @@
-"""The shape of the image surface: flat, a bowl (sphere) or a toroid (#191).
+"""The shape of the image surface: flat, a bowl (a sphere, a conic or an asphere) or a toroid
+(#191, #195).
 
 The image has two radii of curvature at its vertex, which is at ``image_z``:
 ``OpticalState.image_tangential_radius_mm`` in the y-z plane (the one the side view shows) and
@@ -8,6 +9,13 @@ The image has two radii of curvature at its vertex, which is at ``image_z``:
 Equal radii make a sphere. Unequal radii make a toroid as Zemax's ``TOROIDAL`` surface defines
 it: the circle of the tangential radius in the y-z plane, turned about an axis parallel to y that
 lies the sagittal radius beyond the vertex. With one radius flat that is a cylinder.
+
+An image with equal radii is round about the axis, and may have a conic constant
+(``OpticalState.image_conic``) and even aspheric terms
+(``OpticalState.image_aspheric_coefficients``), as a lens surface has them: its sag is the formula
+of ``raycrafter.core.prescription``, Zemax's ``EVENASPH``. Unlike a lens surface's, its r^2 term may
+be used, as the image bends no light. A conic constant on a flat radius does nothing; aspheric
+terms on one do. A toroid has neither (``checked_image_shape`` refuses them).
 
 The image may also have a round clear opening (``OpticalState.image_semi_aperture_mm``,
 ``set_image_semi_aperture``), which the share of light that gets through counts and the ray fan
@@ -32,10 +40,16 @@ It has no Qt code.
 from __future__ import annotations
 
 import math
-from typing import NamedTuple
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 
+from raycrafter.core.prescription import (
+    MAX_ASPHERIC_COEFFICIENTS,
+    LensSurface,
+    surface_sag_and_slope,
+)
 from raycrafter.core.state import OpticalState
 
 # A smaller radius than this (either sign) is taken to be a mistake.
@@ -43,25 +57,67 @@ SMALLEST_IMAGE_RADIUS_MM = 1.0
 OPENING_BAR_FRACTION = 0.4  # the bars that mark an opening in the image: this much of its radius
 OPENING_BAR_MIN_MM = 1.0  # ... but at least this long
 DRAWN_HALF_HEIGHT_MM = 12.5  # a curved image is drawn at least this far from the axis
-TOROID_STEPS = 12  # of Newton's method in ``on_shifted_image``; it needs about four
-ON_SURFACE_MM = 1e-9  # how close to a toroid that must bring a ray
+NEWTON_STEPS = 12  # of Newton's method in ``on_shifted_image``; it needs about four
+ON_SURFACE_MM = 1e-9  # how close to a toroid or an asphere that must bring a ray
+DRAWN_HEIGHTS = 201  # at which ``drawn_limit_mm`` looks at the sag
 
 
-class ImageShape(NamedTuple):
-    """The two radii of curvature of an image surface (mm; ``math.inf`` is flat)."""
+@dataclass(frozen=True)
+class ImageShape:
+    """The shape of an image surface (see the module docstring).
 
-    tangential_radius_mm: float = math.inf  # in the y-z plane
-    sagittal_radius_mm: float = math.inf  # in the x-z plane
+    Attributes
+    ----------
+    tangential_radius_mm, sagittal_radius_mm : float
+        The radii of curvature at the vertex in the y-z and x-z planes; ``math.inf`` is flat.
+    conic : float
+        The conic constant: 0 for a sphere, -1 for a paraboloid.
+    aspheric_coefficients : tuple of float
+        a_1, a_2, ... of the terms a_i r^(2i) of the sag, each in mm^(1 - 2i).
+    """
+
+    tangential_radius_mm: float = math.inf
+    sagittal_radius_mm: float = math.inf
+    conic: float = 0.0
+    aspheric_coefficients: tuple[float, ...] = ()
 
     @property
     def is_flat(self) -> bool:
         """True for a flat image."""
-        return math.isinf(self.tangential_radius_mm) and math.isinf(self.sagittal_radius_mm)
+        return self.is_flat_in_side_view and math.isinf(self.sagittal_radius_mm)
+
+    @property
+    def is_flat_in_side_view(self) -> bool:
+        """True if the y-z section, which the side view shows, is a straight line."""
+        return math.isinf(self.tangential_radius_mm) and not self.aspheric_coefficients
+
+    @property
+    def is_round(self) -> bool:
+        """True for a surface that is round about the axis: the same radius in both planes."""
+        return self.tangential_radius_mm == self.sagittal_radius_mm
 
     @property
     def is_spherical(self) -> bool:
-        """True for a bowl or a flat image: the same radius in both planes."""
-        return self.tangential_radius_mm == self.sagittal_radius_mm
+        """True for a plain bowl (a sphere) or a flat image."""
+        return self.is_round and self.conic == 0.0 and not self.aspheric_coefficients
+
+    @property
+    def round_surface(self) -> LensSurface:
+        """A round image as the lens surface of the same shape."""
+        return LensSurface(
+            self.tangential_radius_mm,
+            0.0,
+            "air",
+            conic=self.conic,
+            aspheric_coefficients=self.aspheric_coefficients,
+        )
+
+    @property
+    def reach_mm(self) -> float:
+        """How far from the axis the surface exists, whatever the direction."""
+        if self.is_round:
+            return self.round_surface.reach_mm
+        return min(abs(self.tangential_radius_mm), abs(self.sagittal_radius_mm))
 
 
 FLAT_IMAGE = ImageShape()
@@ -69,7 +125,12 @@ FLAT_IMAGE = ImageShape()
 
 def image_shape(state: OpticalState) -> ImageShape:
     """The shape of the design's image surface."""
-    return ImageShape(state.image_tangential_radius_mm, state.image_sagittal_radius_mm)
+    return ImageShape(
+        state.image_tangential_radius_mm,
+        state.image_sagittal_radius_mm,
+        state.image_conic,
+        state.image_aspheric_coefficients,
+    )
 
 
 def checked_image_radius(radius_mm: float | None) -> float:
@@ -90,8 +151,51 @@ def checked_image_radius(radius_mm: float | None) -> float:
     return float(radius_mm)
 
 
+def checked_image_shape(
+    tangential_radius_mm: float | None,
+    sagittal_radius_mm: float | None,
+    conic: float = 0.0,
+    aspheric_coefficients: Sequence[float] = (),
+) -> ImageShape:
+    """The shape as it is kept: a radius of ``None``, 0 or infinity is flat, a flat radius has no
+    conic constant, and the aspheric terms end at the last one that is not 0.
+
+    Raises
+    ------
+    ValueError
+        If a number is not one, a radius is too small, there are more than eight aspheric
+        terms, or a toroid has a conic constant or aspheric terms.
+    """
+    tangential = checked_image_radius(tangential_radius_mm)
+    sagittal = checked_image_radius(sagittal_radius_mm)
+    if not math.isfinite(conic):
+        raise ValueError(f"The image's conic constant must be a finite number, not {conic!r}")
+    coefficients = tuple(float(value) for value in aspheric_coefficients)
+    if not all(math.isfinite(value) for value in coefficients):
+        raise ValueError("The image's aspheric terms must be finite numbers")
+    if any(coefficients[MAX_ASPHERIC_COEFFICIENTS:]):
+        raise ValueError(
+            f"The image can have {MAX_ASPHERIC_COEFFICIENTS} aspheric terms, "
+            f"r^2 to r^{2 * MAX_ASPHERIC_COEFFICIENTS}, not {len(coefficients)}"
+        )
+    if tangential != sagittal and (conic != 0.0 or any(coefficients)):
+        raise ValueError(
+            "An image with a conic constant or aspheric terms must be round about the axis: "
+            "give it the same tangential and sagittal radius"
+        )
+    # A lens surface drops the zeros and a flat radius's conic constant.
+    surface = LensSurface(
+        tangential, 0.0, "air", conic=float(conic), aspheric_coefficients=coefficients
+    )
+    return ImageShape(tangential, sagittal, surface.conic, surface.aspheric_coefficients)
+
+
 def set_image_radius(
-    state: OpticalState, radius_mm: float | None, sagittal_radius_mm: float | None = None
+    state: OpticalState,
+    radius_mm: float | None,
+    sagittal_radius_mm: float | None = None,
+    conic: float = 0.0,
+    aspheric_coefficients: Sequence[float] = (),
 ) -> None:
     """Curve the image surface, or make it flat.
 
@@ -104,18 +208,30 @@ def set_image_radius(
     sagittal_radius_mm : float or None
         The sagittal (x-z) radius; 0 or infinity is flat. ``None`` (the default) makes it
         the same as ``radius_mm``: a bowl.
+    conic : float
+        The conic constant of a bowl; 0, the default, is a sphere.
+    aspheric_coefficients : sequence of float
+        The even aspheric terms of a bowl, or on a flat radius: those of r^2, r^4, ... r^16
+        (each in mm^(1 - 2i)). None by default.
 
     Raises
     ------
     ValueError
-        If a radius is not a number, or too small; nothing is changed then.
+        If the shape cannot be made (``checked_image_shape``); nothing is changed then.
     """
-    tangential = checked_image_radius(radius_mm)
-    sagittal = (
-        tangential if sagittal_radius_mm is None else checked_image_radius(sagittal_radius_mm)
+    if sagittal_radius_mm is None:
+        sagittal_radius_mm = radius_mm
+    put_image_shape(
+        state, checked_image_shape(radius_mm, sagittal_radius_mm, conic, aspheric_coefficients)
     )
-    state.image_tangential_radius_mm = tangential
-    state.image_sagittal_radius_mm = sagittal
+
+
+def put_image_shape(state: OpticalState, shape: ImageShape) -> None:
+    """Give the design's image surface this shape."""
+    state.image_tangential_radius_mm = shape.tangential_radius_mm
+    state.image_sagittal_radius_mm = shape.sagittal_radius_mm
+    state.image_conic = shape.conic
+    state.image_aspheric_coefficients = shape.aspheric_coefficients
 
 
 def checked_image_semi_aperture(radius_mm: float | None) -> float | None:
@@ -183,6 +299,8 @@ def image_sag_mm(shape: ImageShape, x_mm: np.ndarray, y_mm: np.ndarray) -> np.nd
     x, y = np.broadcast_arrays(np.asarray(x_mm, dtype=float), np.asarray(y_mm, dtype=float))
     if shape.is_spherical:
         return _circle_sag(shape.tangential_radius_mm, x**2 + y**2)
+    if shape.is_round:
+        return surface_sag_and_slope(shape.round_surface, np.hypot(x, y))[0]
 
     in_yz = _circle_sag(shape.tangential_radius_mm, y**2)
     sagittal = shape.sagittal_radius_mm
@@ -198,13 +316,19 @@ def image_sag_mm(shape: ImageShape, x_mm: np.ndarray, y_mm: np.ndarray) -> np.nd
 
 def _sag_gradient(shape: ImageShape, x: np.ndarray, y: np.ndarray) -> tuple:
     """d sag / dx and d sag / dy of the image surface at (x, y)."""
-    tangential, sagittal = shape
+    tangential, sagittal = shape.tangential_radius_mm, shape.sagittal_radius_mm
     with np.errstate(invalid="ignore", divide="ignore"):
         if shape.is_spherical:
             if shape.is_flat:
                 return np.zeros_like(x), np.zeros_like(y)
             height = tangential - image_sag_mm(shape, x, y)
             return x / height, y / height
+        if shape.is_round:
+            height = np.hypot(x, y)
+            slope = surface_sag_and_slope(shape.round_surface, height)[1]
+            outward_x = np.divide(x, height, out=np.zeros_like(height), where=height > 0.0)
+            outward_y = np.divide(y, height, out=np.zeros_like(height), where=height > 0.0)
+            return slope * outward_x, slope * outward_y
 
         in_yz = _circle_sag(tangential, y**2)
         slope_in_yz = 0.0 * y if math.isinf(tangential) else y / (tangential - in_yz)
@@ -244,8 +368,10 @@ def on_shifted_image(
         along = _along_to_sphere(
             shape.tangential_radius_mm, x_mm, y_mm, slope_x, slope_y, sag, offset_mm
         )
+    elif shape.is_round and not shape.aspheric_coefficients:
+        along = _along_to_conic(shape, x_mm, y_mm, slope_x, slope_y, sag, offset_mm)
     else:
-        along = _along_to_toroid(shape, x_mm, y_mm, slope_x, slope_y, sag, offset_mm)
+        along = _along_by_steps(shape, x_mm, y_mm, slope_x, slope_y, sag, offset_mm)
     x, y = x_mm + slope_x * along, y_mm + slope_y * along
     # Along a ray the surface's height changes too, which speeds the point up or slows it.
     gradient_x, gradient_y = _sag_gradient(shape, x, y)
@@ -268,11 +394,35 @@ def _along_to_sphere(radius_mm, x_mm, y_mm, slope_x, slope_y, sag, offset_mm) ->
     return np.where(np.abs(first - offset_mm) < np.abs(second - offset_mm), first, second)
 
 
-def _along_to_toroid(shape, x_mm, y_mm, slope_x, slope_y, sag, offset_mm) -> np.ndarray:
-    """How far along z from its end each ray meets a toroidal image moved ``offset_mm``, by
-    Newton's method; NaN where it does not."""
+def _along_to_conic(shape, x_mm, y_mm, slope_x, slope_y, sag, offset_mm) -> np.ndarray:
+    """How far along z from its end each ray meets a conic image moved ``offset_mm``; NaN where
+    it does not."""
+    # The conic is x^2 + y^2 + (1 + k) z^2 - 2 R z = 0 from its vertex, so the point
+    # (x + slope_x t, y + slope_y t, start + t) on it is a root of a quadratic in t.
+    radius_mm, conic_plus_one = shape.tangential_radius_mm, 1.0 + shape.conic
+    start = sag - offset_mm
+    a = slope_x**2 + slope_y**2 + conic_plus_one
+    half_b = x_mm * slope_x + y_mm * slope_y + conic_plus_one * start - radius_mm
+    c = x_mm**2 + y_mm**2 + conic_plus_one * start**2 - 2.0 * radius_mm * start
+    with np.errstate(invalid="ignore", divide="ignore"):
+        # Written so that a = 0 (a ray along the axis of a paraboloid) leaves one good root.
+        larger = -(half_b + np.where(half_b < 0.0, -1.0, 1.0) * np.sqrt(half_b**2 - a * c))
+        nearest = np.full(np.shape(larger), np.nan)
+        for along in (larger / a, c / larger):
+            # Only the sheet that holds the vertex, on its near side, is the image surface.
+            on_surface = np.isfinite(along) & (
+                1.0 - conic_plus_one * (start + along) / radius_mm >= 0.0
+            )
+            nearer = ~(np.abs(nearest - offset_mm) <= np.abs(along - offset_mm))
+            nearest = np.where(on_surface & nearer, along, nearest)
+    return nearest
+
+
+def _along_by_steps(shape, x_mm, y_mm, slope_x, slope_y, sag, offset_mm) -> np.ndarray:
+    """How far along z from its end each ray meets a toroidal or aspheric image moved
+    ``offset_mm``, by Newton's method; NaN where it does not."""
     along = np.broadcast_arrays(offset_mm + 0.0 * (x_mm + slope_x))[0]
-    for _step in range(TOROID_STEPS):
+    for _step in range(NEWTON_STEPS):
         x, y = x_mm + slope_x * along, y_mm + slope_y * along
         # How far the ray's point lies beyond the moved surface.
         beyond = sag + along - offset_mm - image_sag_mm(shape, x, y)
@@ -316,17 +466,41 @@ def image_aperture_marks(state: OpticalState) -> tuple[np.ndarray, np.ndarray]:
 
 def image_half_height_mm(state: OpticalState) -> float:
     """How far from the axis the side view's curve of the image is drawn: as far as the widest
-    lens, if the tangential circle reaches that far."""
+    lens, if the surface reaches that far."""
     widest = max((lens.semi_aperture for lens in state.lenses), default=DRAWN_HALF_HEIGHT_MM)
-    return min(max(widest, DRAWN_HALF_HEIGHT_MM), abs(state.image_tangential_radius_mm))
+    return _side_view_reach_mm(image_shape(state), max(widest, DRAWN_HALF_HEIGHT_MM))
+
+
+def drawn_limit_mm(shape: ImageShape, wanted_mm: float) -> float:
+    """How far from the axis the surface can be drawn, if ``wanted_mm`` is asked for; a larger
+    answer than that is no limit.
+
+    A sphere or toroid is drawn as far as it exists. So is a conic or asphere, but only while
+    its sag is no more than its height (as every sphere's is): aspheric terms made for a small
+    image grow without bound outside it.
+    """
+    if shape.is_spherical or not shape.is_round:
+        return shape.reach_mm
+    reach_mm = (1.0 - 1e-9) * shape.reach_mm  # rounding must take no point off the surface
+    heights = np.linspace(0.0, min(wanted_mm, reach_mm), DRAWN_HEIGHTS)
+    steep = np.abs(image_sag_mm(shape, 0.0, heights)) > heights
+    return float(heights[max(int(np.argmax(steep)) - 1, 1)]) if steep.any() else reach_mm
+
+
+def _side_view_reach_mm(shape: ImageShape, wanted_mm: float) -> float:
+    """``wanted_mm``, or how far from the axis the y-z section can be drawn if that is less."""
+    if not shape.is_round:  # the circle of the tangential radius
+        return min(wanted_mm, abs(shape.tangential_radius_mm))
+    return min(wanted_mm, drawn_limit_mm(shape, wanted_mm))
 
 
 def image_profile(state: OpticalState, half_height_mm: float, points: int = 81) -> tuple:
     """The image surface in the side view (its tangential section), out to ``half_height_mm``
-    (less if the circle ends sooner): its z and y (mm, on the bench path). A straight line is
-    given by its two ends."""
-    reach = min(half_height_mm, abs(state.image_tangential_radius_mm))
-    if math.isinf(state.image_tangential_radius_mm):
+    (less if the surface ends sooner, ``drawn_limit_mm``): its z and y (mm, on the bench path).
+    A straight line is given by its two ends."""
+    shape = image_shape(state)
+    reach = _side_view_reach_mm(shape, half_height_mm)
+    if shape.is_flat_in_side_view:
         points = 2
     y = np.linspace(-reach, reach, points)
-    return state.image_z + image_sag_mm(image_shape(state), 0.0 * y, y), y
+    return state.image_z + image_sag_mm(shape, 0.0 * y, y), y

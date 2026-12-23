@@ -1,9 +1,19 @@
 """Helpers shared by the GUI tests."""
 
+import sys
+
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter.gui.main_window import MainWindow
+
+# The narrowest laptop screens in use are about this wide, e.g. a 13" MacBook set to larger text.
+NARROW_SCREEN_PX = 1150
+# How wide a window's ``minimumSizeHint`` may be in the tests. Linux draws text wider (the same
+# window needed 1108 px on macOS and 1156 px on Linux, 0.1.5), so macOS leaves room for it:
+# otherwise only GitHub's tests notice.
+LINUX_TEXT_ROOM_PX = 60
+WIDEST_MINIMUM_PX = NARROW_SCREEN_PX - (LINUX_TEXT_ROOM_PX if sys.platform == "darwin" else 0)
 
 
 def element_menu_action(window: MainWindow, element_index: int, text: str):

@@ -11,7 +11,7 @@ from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from raycrafter.gui import analysis_modes, file_actions, recent_files  # noqa: E402
+from raycrafter.gui import analysis_modes, file_actions, main_window, recent_files  # noqa: E402
 from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 
@@ -40,6 +40,16 @@ def release_held_modifiers():
 def errors_fail_tests(monkeypatch):
     """The window's safety net re-raises, so a bug in the update path fails the test (#277)."""
     monkeypatch.setattr(MainWindow, "reraise_errors", True)
+
+
+@pytest.fixture(autouse=True)
+def simulated_drags_are_held(monkeypatch):
+    """Count a mouse button as down: a test simulates a drag by setting what is held, with no
+    real button, and the window would take that for a drag whose release was lost (#519).
+    Returns the real check, for tests of a lost release."""
+    real_check = main_window.mouse_button_is_down
+    monkeypatch.setattr(main_window, "mouse_button_is_down", lambda: True)
+    return real_check
 
 
 @pytest.fixture(autouse=True)

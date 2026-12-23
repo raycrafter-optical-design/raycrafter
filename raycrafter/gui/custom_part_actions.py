@@ -181,8 +181,9 @@ class CustomPartActions:
 
     def parts_changed(self, tool_before: Tool) -> None:
         """An agent changed the saved parts while ``tool_before`` was on: if its drawer lists
-        them, list them again. (Redrawing after the agent's edit ended the ghost, and with it
-        the tool: the tool is chosen again, keeping the part chosen if it is still there.)"""
+        them, list them again, keeping the part chosen if it is still there, and start its
+        ghost afresh. (If the edit also changed the bench, the redraw ended the ghost, and with
+        it the tool, which is then chosen again.)"""
         if tool_before not in PART_TOOLS:
             return
         if self.tools.tool == tool_before:

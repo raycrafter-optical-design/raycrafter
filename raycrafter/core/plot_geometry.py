@@ -17,6 +17,7 @@ from raycrafter.core import obstructions
 from raycrafter.core.analysis import FNumberResult, RayPaths
 from raycrafter.core.beam_profile import (
     airy_name,
+    airy_scale,
     is_gaussian,
 )
 from raycrafter.core.box_shells import box_shell
@@ -160,12 +161,12 @@ def overlay_plane_labels(annotations: Annotations) -> dict[str, str]:
 
     A pupil at the stop (as when nothing stands in front of or behind it) is named with it,
     e.g. "stop · entrance pupil", so that the labels do not print over each other. A stop
-    standing in for none chosen is "stop (first lens)". The diagram's own "stop" tag names a
+    standing in for none chosen is e.g. "stop (first lens)". The diagram's own "stop" tag names a
     chosen stop, so it gets no label of its own unless a pupil shares it.
     """
     planes = {plane.kind: plane for plane in annotations.planes if plane.radius_mm is not None}
     stop = planes.get("stop")
-    stop_name = "stop" if annotations.stop_chosen else "stop (first lens)"
+    stop_name = "stop" if annotations.stop_chosen else f"stop ({annotations.stop_stand_in})"
     labels = {kind: plane.label for kind, plane in planes.items()}
     names_at_stop = [stop_name]
     for kind in ("entrance_pupil", "exit_pupil"):
@@ -213,15 +214,13 @@ def ray_extensions(
     return segments
 
 
-def spot_view_half_width_um(
-    spots: list[SpotResult], selected_spot: SpotResult, airy_scale: float = 1.0
-) -> float:
+def spot_view_half_width_um(spots: list[SpotResult], selected_spot: SpotResult) -> float:
     """Half-width (um) of the square spot plot, in which every field's spot is centred.
 
     The view reaches 20% beyond the spots and is never smaller than MIN_SPOT_HALF_WIDTH_UM.
     It also widens to show the selected field's Airy circle, unless that is far bigger than
     the spots: then the circle is cropped rather than shrinking the spots to a dot.
-    ``airy_scale`` (``beam_profile.airy_scale``) makes it the equivalent Airy circle's.
+    With Gaussian light that is the equivalent Airy circle (``beam_profile.airy_scale``).
     """
     extent_um = largest_magnitude(
         *[coordinate for spot in spots for coordinate in (spot.x, spot.y)]
@@ -231,7 +230,7 @@ def spot_view_half_width_um(
     half_width = max(extent_um * 1.2, MIN_SPOT_HALF_WIDTH_UM)
     airy = airy_radius(selected_spot)
     if airy is not None:
-        airy *= airy_scale
+        airy *= airy_scale(selected_spot.light_fill_factor)
         half_width = max(half_width, min(airy * 1000.0 * 1.2, half_width * 3.0))
     return float(half_width)
 
@@ -841,10 +840,12 @@ def vignetting_text(result: VignettingResult) -> str:
 def vignetting_notes(result: VignettingResult) -> list[str]:
     """What the vignetting plot's numbers assume or lack."""
     notes = []
-    if np.isfinite(result.relative_illumination).any():
+    if result.of_scanned_beam and np.isfinite(result.relative_illumination).any():
+        notes.append("Relative illumination: the beam as it is set, scanned at an even rate")
+    elif np.isfinite(result.relative_illumination).any():
         stop = f"{result.stop_name} as the stop"
         if not result.stop_chosen:
-            stop += " (no stop is chosen, so the first lens stands in)"
+            stop += f" (no stop is chosen, so the {result.stop_stand_in} stands in)"
         notes.append(f"Relative illumination: an evenly bright scene, with {stop}")
     if result.illumination_note:
         notes.append(result.illumination_note)

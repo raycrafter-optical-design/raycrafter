@@ -26,6 +26,8 @@ simulation. The Airy radius is that of an evenly lit pupil. Where the beams are 
 pupil cut from one gives a wider core with fainter rings, so what shows the diffraction size
 shows the *equivalent Airy radius* instead (``airy_scale``, ``airy_name``): the Airy radius
 of an evenly lit pupil whose spot is as wide (FWHM) as that of the Gaussian pupil (#139).
+That pupil is the light that gets through, whatever cuts it (``light_fill_factor``, #506): each
+spot and wavefront knows its own from the rays traced (``gaussian_radii``).
 
 It has no Qt code.
 """
@@ -109,12 +111,24 @@ def is_gaussian(state: OpticalState) -> bool:
     return not state.has_finite_object or state.light_guide is not None
 
 
-def airy_scale(state: OpticalState) -> float:
-    """What the Airy radius of this design is multiplied by to give the radius shown: 1 for
-    uniform light, else ``equivalent_airy_ratio`` of its fill factor."""
-    if not is_gaussian(state):
-        return 1.0
-    return equivalent_airy_ratio(state.gaussian_fill_factor)
+def airy_scale(light_fill_factor: float | None) -> float:
+    """What the Airy radius of some light is multiplied by to give the radius shown: 1 for
+    uniform light (None), else ``equivalent_airy_ratio`` of the fill factor of what gets
+    through (``light_fill_factor``, which spots and wavefronts carry)."""
+    return 1.0 if light_fill_factor is None else equivalent_airy_ratio(light_fill_factor)
+
+
+def light_fill_factor(light_radius: float) -> float | None:
+    """The fill factor of the light that gets through (#506): a Gaussian beam's 1/e^2 radius over
+    the radius of that light, given as ``light_radius`` in 1/e^2 radii (``gaussian_radii``).
+
+    It is the design's fill factor only where nothing but the beam's own edge cuts it: an
+    aperture at 0.4 of the 1/e^2 radius leaves light of fill factor 2.5. An opening off the
+    beam's middle counts by its own radius, as if it were in the middle. That is an estimate:
+    half a 1/e^2 radius off, the image is really 1 to 6 % wider along the offset. None for light
+    with no width.
+    """
+    return 1.0 / light_radius if light_radius > 0.0 else None
 
 
 def airy_note(state: OpticalState) -> str:
@@ -189,20 +203,34 @@ def ray_weights(
     Returns
     -------
     numpy.ndarray
-        One weight per ray: all 1 for uniform light.
+        One weight per ray: all 1 for uniform light; 0 for a ray launched beside a scanner's face
+        with corners (``scanners.on_first_face``).
     """
     pupil_x, pupil_y = np.asarray(pupil_x, dtype=float), np.asarray(pupil_y, dtype=float)
-    if not is_gaussian(state) or (not isinstance(light, BeamField) and state.light_guide is None):
-        return np.ones(pupil_x.size)
-    if not isinstance(light, BeamField):
-        # A light guide's point: the edge is that of its cone, the edge of the pupil.
-        return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
+    brightness = np.ones(pupil_x.size)
+    if has_gaussian_profile(state, light):
+        brightness = np.exp(-2.0 * np.sum(gaussian_radii(state, light, pupil_x, pupil_y) ** 2, 0))
+    # Rays launched beside a scanner's face with corners are no part of the beam (#507).
+    on_face = scanners.on_first_face(state, light, pupil_x, pupil_y)
+    return brightness if on_face is None else np.where(on_face, brightness, 0.0)
+
+
+def has_gaussian_profile(state: OpticalState, light: AnyField) -> bool:
+    """Whether this field, which need not be one of the bench, is Gaussian (``is_gaussian``)."""
+    return is_gaussian(state) and (isinstance(light, BeamField) or state.light_guide is not None)
+
+
+def gaussian_radii(
+    state: OpticalState, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> np.ndarray:
+    """Where pupil points lie in a Gaussian beam: their places from its centre (2 x n), in its
+    1/e^2 radii, so that the brightness is exp(-2 r^2)."""
     # A scanned beam (``scanners.launch_window``): the rays start across the first face or out
     # to 1.5 radii, and the beam's width is the Gaussian's own 1/e^2 diameter, with no edge.
-    if scanners.launch_window(state, light) is not None:
-        across, along = scanners.windowed_pupil(state, light, pupil_x, pupil_y)
-        return gaussian_intensity(across**2 + along**2, 1.0)
-    return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
+    if isinstance(light, BeamField) and scanners.launch_window(state, light) is not None:
+        return np.array(scanners.windowed_pupil(state, light, pupil_x, pupil_y))
+    # Else the pupil's rim is the beam's edge (a light guide's point: that of its cone).
+    return np.array([pupil_x, pupil_y]) / state.gaussian_fill_factor
 
 
 def weighted_mean(values: np.ndarray, weights: np.ndarray) -> float:

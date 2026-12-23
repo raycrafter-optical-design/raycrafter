@@ -25,6 +25,7 @@ from raycrafter.core.field_launch import (
     local_z,
     pupil_points,
 )
+from raycrafter.core.media import set_gap_medium
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -166,6 +167,13 @@ def folds_round_curved_scanner() -> OpticalState:
     )
 
 
+def in_water(state: OpticalState) -> OpticalState:
+    """The bench with water round its mirrors (#201): from the first lens on, or the source."""
+    first_is_lens = isinstance(state.elements[0], PlacedLens)
+    set_gap_medium(state, 0 if first_is_lens else -1, "WATER")
+    return state
+
+
 BENCHES = {
     "behind a lens": behind_a_lens,
     "xy pair": xy_pair,
@@ -173,6 +181,9 @@ BENCHES = {
     "scanner, fold, curved mirror": scanner_fold_curved,
     "fold, curved mirror, scanner": fold_curved_scanner,
     "fold, curved mirror, fold, scanner": folds_round_curved_scanner,
+    "behind a lens, in water": lambda: in_water(behind_a_lens()),
+    "xy pair in water": lambda: in_water(xy_pair()),
+    "fold, curved mirror, scanner in water": lambda: in_water(fold_curved_scanner()),
 }
 
 
@@ -271,7 +282,11 @@ def largest_difference_mm(state: OpticalState, tmp_path: Path) -> float:
 
 @pytest.mark.parametrize("make_state", list(BENCHES.values()), ids=list(BENCHES))
 def test_optilands_reader_traces_every_configuration_as_raycrafter_scans(tmp_path, make_state):
-    assert largest_difference_mm(make_state(), tmp_path) < TOLERANCE_MM
+    state = make_state()
+    in_a_medium = any(element.medium_after != "air" for element in state.elements)
+    # The file's water is a model glass, its index within 1e-6 of the bench's (``zmx_media``).
+    tolerance_mm = 1e-3 if in_a_medium else TOLERANCE_MM
+    assert largest_difference_mm(state, tmp_path) < tolerance_mm
 
 
 def test_the_scan_moves_the_spot_so_the_check_has_teeth(tmp_path):
@@ -356,7 +371,9 @@ def assert_same_scan(original: OpticalState, loaded: OpticalState) -> None:
         type(element) for element in original.elements
     ]
     shift = loaded.elements[0].z - original.elements[0].z
+    assert loaded.source_medium == original.source_medium
     for before, after in zip(original.elements, loaded.elements, strict=True):
+        assert after.medium_after == before.medium_after
         assert after.z - shift == pytest.approx(before.z, abs=1e-9)
         if isinstance(before, PlacedMirror):
             assert (after.incidence_deg, after.turn_deg) == pytest.approx(

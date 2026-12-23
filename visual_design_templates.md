@@ -99,6 +99,8 @@ The rules behind them:
 - Linux draws the serif wider than macOS (DejaVu Serif, where macOS has Baskerville). A box or
   drop-down of fixed width needs about a fifth more than its longest value takes on a Mac, so
   give number boxes room for thousands.
+- The window must fit 1150 px. Tests check its `minimumSizeHint` against `WIDEST_MINIMUM_PX`
+  (`tests/test_integration/gui/helpers.py`), which is 60 px less on macOS, for Linux's text.
 
 
 ## Plot legends

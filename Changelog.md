@@ -4,6 +4,43 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## [0.1.6](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.6) (2026-12-23)
+
+**New**
+
+- **Coatings** for lenses the catalogue does not know, such as imported ones: single-layer MgF2, a vendor's or a fixed reflectance, at normal incidence ([#316](https://github.com/raycrafter-optical-design/raycrafter/issues/316)).
+- **471 Edmund mirrors** ([#534](https://github.com/raycrafter-optical-design/raycrafter/issues/534)): concave spherical, parabolic and convex ones under *Mirrors*, and 132 more 90° off-axis parabolas.
+- **More lenses**: Thorlabs' TL200-2P2 tube lens and FTH100-1064 F-theta scan lens as black boxes, 26 acylindrical lenses, and 99 designs under "Other", which all have short names now ([#359](https://github.com/raycrafter-optical-design/raycrafter/issues/359)).
+- **Conic and aspheric image surfaces** ([#195](https://github.com/raycrafter-optical-design/raycrafter/issues/195)), used by every analysis and kept in ZMX files. Set one in the bar (*Conic*) or with `set_image_radius`.
+- Any catalogue glass can fill a gap ([#200](https://github.com/raycrafter-optical-design/raycrafter/issues/200)). Six glasses take Zemax's data, and newer Ohara, CDGM and Sumita glasses are in ([#221](https://github.com/raycrafter-optical-design/raycrafter/issues/221)).
+
+**Results that change**
+
+- Collimated output: the wavefront is compared with a plane wave at the exit pupil, as in Zemax ([#509](https://github.com/raycrafter-optical-design/raycrafter/issues/509)). The RMS wavefront, Strehl ratio and Zernike terms of an aberrated beam move by a few per cent.
+- Seidel coefficients are for the beams as launched, not always for a stop at the first lens ([#503](https://github.com/raycrafter-optical-design/raycrafter/issues/503)). Coma, astigmatism, distortion and lateral colour can change, and match Zemax.
+- Scanning mirrors: the relative illumination and teaching overlays are those of the laser beam as you set it ([#502](https://github.com/raycrafter-optical-design/raycrafter/issues/502)), an overfilled scanner is lit to its corners ([#507](https://github.com/raycrafter-optical-design/raycrafter/issues/507), [#532](https://github.com/raycrafter-optical-design/raycrafter/issues/532)), and the wavefront no longer depends on how far away a collimated source is.
+- The RMS wavefront no longer drops by about 1% as soon as a rim cuts a sliver of the pupil, in tolerancing too ([#298](https://github.com/raycrafter-optical-design/raycrafter/issues/298), [#530](https://github.com/raycrafter-optical-design/raycrafter/issues/530)).
+- The equivalent Airy radius of a Gaussian beam uses the light that gets through the stop ([#506](https://github.com/raycrafter-optical-design/raycrafter/issues/506)).
+- Datasheet objectives: the magnification is right in every medium, and the back aperture is the stop when none is chosen ([#361](https://github.com/raycrafter-optical-design/raycrafter/issues/361), [#363](https://github.com/raycrafter-optical-design/raycrafter/issues/363)).
+- An ideal lens at the source plane has only the light in front of it in the source's medium ([#521](https://github.com/raycrafter-optical-design/raycrafter/issues/521)).
+
+**ZMX files**
+
+- RayCrafter 0.1.5 can install with Optiland 0.7.1, and then cannot save designs with cylindrical lenses or obstructions. RayCrafter is now pinned to Optiland 0.7.0 exactly.
+- Import solves thicknesses set by the marginal ray's height ([#491](https://github.com/raycrafter-optical-design/raycrafter/issues/491)), and reads more off-axis parabola files ([#497](https://github.com/raycrafter-optical-design/raycrafter/issues/497), [#533](https://github.com/raycrafter-optical-design/raycrafter/issues/533)) and files that name VACUUM ([#528](https://github.com/raycrafter-optical-design/raycrafter/issues/528)).
+- Mirrors and tilted plates in a medium are written and read back ([#201](https://github.com/raycrafter-optical-design/raycrafter/issues/201), [#525](https://github.com/raycrafter-optical-design/raycrafter/issues/525)).
+- Export keeps field signs and coated part numbers ([#508](https://github.com/raycrafter-optical-design/raycrafter/issues/508), [#518](https://github.com/raycrafter-optical-design/raycrafter/issues/518)), and writes a cage cube's openings as round apertures ([#471](https://github.com/raycrafter-optical-design/raycrafter/issues/471)).
+
+**Window and agents**
+
+- A scanner that is not on the scan lens's focal point is pointed out again, with "Put scanner on F" ([#501](https://github.com/raycrafter-optical-design/raycrafter/issues/501)). For black-box scan lenses it belongs on the vendor's *scan plane* ([#529](https://github.com/raycrafter-optical-design/raycrafter/issues/529)).
+- Image simulation works with spider vanes, off-axis obstructions and fold mirrors that cut some of the light ([#392](https://github.com/raycrafter-optical-design/raycrafter/issues/392)).
+- An agent's edit waits while you drag something or have a menu or dialog open ([#516](https://github.com/raycrafter-optical-design/raycrafter/issues/516), [#531](https://github.com/raycrafter-optical-design/raycrafter/issues/531)). It switches *Lock focus* off, and says so, if it places the image plane ([#515](https://github.com/raycrafter-optical-design/raycrafter/issues/515)).
+- An agent can read the numbers of a saved tolerance report you reopen ([#296](https://github.com/raycrafter-optical-design/raycrafter/issues/296)).
+- An analysis pane that fails no longer holds up the others ([#517](https://github.com/raycrafter-optical-design/raycrafter/issues/517)), and undo survives a drag that a dialog cuts short ([#519](https://github.com/raycrafter-optical-design/raycrafter/issues/519)).
+- A gap you are typing stays open when the window's layout shifts; before, the number was lost.
+
+
 ## [0.1.5](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.5) (2026-12-22)
 
 **New on the bench**

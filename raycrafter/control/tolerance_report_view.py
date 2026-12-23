@@ -16,10 +16,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 NO_REPORT_MESSAGE = (
-    "No tolerance report to read: no tolerance analysis has finished in this session (a report "
-    "saved earlier, as Analyse > Saved tolerance reports reopens, cannot be read). In the "
-    "window, run Analyse > Tolerance analysis; or run run_tolerance_analysis or "
-    "start_tolerance_analysis (then the result is yours, not the user's)."
+    "No tolerance report to read: no tolerance analysis has finished in this session, and no "
+    "saved report has been reopened. In the window, the user may reopen one with Analyse > "
+    "Saved tolerance reports, or run Analyse > Tolerance analysis; or run "
+    "run_tolerance_analysis or start_tolerance_analysis (then the result is yours, not the "
+    "user's)."
+)
+NO_NUMBERS_MESSAGE = (
+    "The report the user last reopened, {file}, holds no numbers that can be read: it was "
+    "made by an earlier version of RayCrafter, or has been changed since. Run Analyse > "
+    "Tolerance analysis again for numbers to read."
 )
 
 # What a change in each part of the design (a key of ``state_to_dict``) is called in a
@@ -31,6 +37,8 @@ _CHANGE_WORDS = {
     "image_z": "the image plane's distance",
     "image_tangential_radius_mm": "the image surface",
     "image_sagittal_radius_mm": "the image surface",
+    "image_conic": "the image surface",
+    "image_aspheric_coefficients": "the image surface",
     "image_semi_aperture_mm": "the image surface",
     "source_z": "the source plane",
     "source_medium": "the medium at the source",
@@ -62,7 +70,8 @@ class OpenToleranceReport:
     made_at : str
         When the run started, ISO 8601, local time.
     source : str
-        Where it was made: "window" (Analyse > Tolerance analysis) or "background job <id>".
+        Where it was made: "window" (Analyse > Tolerance analysis), "saved report" (one
+        reopened from its page) or "background job <id>".
     file : str or None
         The HTML page written for the window's run; None for a job.
     title : str
@@ -79,11 +88,15 @@ class OpenToleranceReport:
 
 @dataclass(frozen=True)
 class ReportSnapshot:
-    """What a front end holds: its latest finished report, if any, and a note on a run under way
-    (for instance "37 % done: Monte Carlo builds"), if any."""
+    """What a front end holds: its latest finished or reopened report, if any, and a note on a
+    run under way (for instance "37 % done: Monte Carlo builds"), if any.
+
+    ``unreadable_file``: the page the user reopened since, if it holds no numbers; ``report``
+    is then None."""
 
     report: OpenToleranceReport | None = None
     running: str | None = None
+    unreadable_file: str | None = None
 
 
 # How a ``DesignTools`` finds out what its front end holds.
@@ -138,6 +151,8 @@ def describe_open_report(
     report, running = snapshot.report, snapshot.running
     if report is None:
         message = NO_REPORT_MESSAGE
+        if snapshot.unreadable_file is not None:
+            message = NO_NUMBERS_MESSAGE.format(file=snapshot.unreadable_file)
         if running is not None:
             message = (
                 f"An analysis is running ({running}); its report is not finished: ask again "

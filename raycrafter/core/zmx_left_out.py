@@ -15,16 +15,22 @@ from collections.abc import Sequence
 from raycrafter.core.fields import pivoted
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import (
+    DEFAULT_RAYS_PER_FIELD,
+    AnyElement,
     BeamField,
     ColourRule,
     MirrorShape,
     ObjectPoint,
     OpticalState,
+    PlacedAperture,
     PlacedCubeSection,
     PlacedMirror,
 )
+from raycrafter.core.tolerance_set import ToleranceSet
 from raycrafter.core.zmx_export import file_pivot_z_mm
-from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
+from raycrafter.core.zmx_export_fields import loses_a_side
+from raycrafter.core.zmx_fold_export import ascii_comment
+from raycrafter.core.zmx_media import has_coated_lens, has_coated_window, uses_named_medium
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
@@ -51,6 +57,7 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
     """
     left_out: list[str] = []
     left_out += _fields_left_out(state)
+    left_out += _bench_settings_left_out(state)
     if state.assembly_names or any(element.assembly_id is not None for element in state.elements):
         left_out.append("which lenses form an assembly (they come back as separate lenses)")
     if state.instruments:  # (#398) their elements are written as plain elements
@@ -60,10 +67,11 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
             else "the instruments' recipes (their inputs: they come back as plain elements)"
         )
     if any(isinstance(element, PlacedCubeSection) for element in state.elements):
-        # (#450) A cube's opening is an outline a radius at each angle, which Zemax's
-        # apertures cannot be (``zmx_export.save_zmx``).
+        # (#471) An opening's outline is a radius at each angle; Zemax takes such an aperture
+        # only from a .uda file, which is not written.
         left_out.append(
-            "the cage cubes' bores, which clip the light (only their optics are written)"
+            "the exact outline of the cage cubes' openings (each is written as the largest round "
+            "aperture inside it)"
         )
     if any(
         isinstance(element, PlacedMirror) and element.shape == MirrorShape.POLYGON
@@ -97,6 +105,8 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if has_coated_window(state):
         left_out.append("the coatings of windows")
+    if has_coated_lens(state):
+        left_out.append("the coatings given to lenses")
     if state.tissue_phantom is not None:
         left_out.append(
             "the tissue phantom and its emitter (a sequential file has no scattering volume)"
@@ -110,6 +120,38 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         count = len(named_designs)
         left_out.append(f"the {count} named design{'s' if count != 1 else ''}")
     return left_out
+
+
+def _bench_settings_left_out(state: OpticalState) -> list[str]:
+    """What the design has set about its elements and its analyses that a ZMX file has no place
+    for, or that Save ZMX does not write (#518)."""
+    left_out: list[str] = []
+    if any(_loses_label(element) for element in state.elements):
+        left_out.append("the names given to elements (only mirrors keep theirs, in plain ASCII)")
+    if any(isinstance(element, PlacedAperture) and element.is_open for element in state.elements):
+        left_out.append(
+            "the open apertures (they block no light, so the file has no surface there)"
+        )
+    # The importer locks the source gap for beams and leaves it free for a finite object.
+    source_lock_lost = state.source_gap_locked is state.has_finite_object
+    gaps_locked = state.image_gap_locked or any(
+        element.locked_to_next for element in state.elements
+    )
+    if source_lock_lost or gaps_locked:
+        left_out.append("which gaps are locked")
+    if state.tolerances != ToleranceSet():
+        left_out.append("the tolerances")
+    if state.rays_per_field != DEFAULT_RAYS_PER_FIELD:
+        left_out.append("the number of rays drawn for each field")
+    return left_out
+
+
+def _loses_label(element: AnyElement) -> bool:
+    """True if the user has named an element and the file does not give the name back: only a
+    mirror's is written, as its surface's comment (``zmx_fold_export.ascii_comment``)."""
+    if isinstance(element, PlacedMirror):
+        return ascii_comment(element.label) != element.label
+    return bool(element.label)
 
 
 def _fields_left_out(state: OpticalState) -> list[str]:
@@ -126,6 +168,11 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             "where the beams pivot (as imported, in the paraxial entrance pupil of the file "
             "they came from; the file written aims them through its stop at the source plane "
             "instead)"
+        )
+    if loses_a_side(state):
+        left_out.append(
+            "which side of the axis each field is on (the design is the same on both sides, so "
+            "only the size of each angle or height is written, once)"
         )
     if len(fields) < 2 and not _uses_custom_colours(state):
         return left_out  # one field is held whole, bar its offset and its roundness

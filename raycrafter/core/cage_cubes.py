@@ -56,6 +56,7 @@ from raycrafter.core.state import (
     InstrumentInput,
     MirrorShape,
     OpticalState,
+    PlacedAperture,
     PlacedCubeSection,
     PlacedMirror,
 )
@@ -459,15 +460,54 @@ def _section_apertures(
     )
 
 
-def without_sections(state: OpticalState) -> OpticalState:
-    """A copy of the bench without its cubes' sections (their optics stay), for a file that
-    cannot hold a cube's openings: a ZMX file (#450). The same state if it has none."""
+def with_round_openings(state: OpticalState) -> OpticalState:
+    """A copy of the bench with a round aperture for each opening of its cubes, for a file that
+    holds no other outline: a ZMX file (#471). The same state if it has no cube.
+
+    Each aperture is the largest circle inside the opening. Light along the axis loses nothing:
+    in every packaged part the outlines that are not round stand beside round openings of the same
+    smallest radius. Only light off the axis inside the cube can be stopped at a notch it would
+    have passed: sloping rays, or a beam that a dichroic's tilted plate has shifted sideways
+    (0.5 % of a beam wider than the bore in the DFM1L/M, 0.01 % or less in the others).
+    """
     if not any(isinstance(element, PlacedCubeSection) for element in state.elements):
         return state
-    kept: list[AnyElement] = [
-        element for element in state.elements if not isinstance(element, PlacedCubeSection)
+    elements: list[AnyElement] = []
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedCubeSection):
+            elements += _round_openings(element, state.medium_behind(index - 1))
+        else:
+            elements.append(element)
+    return replace(state, elements=elements)
+
+
+def _round_openings(section: PlacedCubeSection, medium_before: str) -> list[PlacedAperture]:
+    """A section's openings as round apertures on the bench (``with_round_openings``).
+
+    Inside the cube is air, so a medium in front of it (``medium_before``) ends at its front
+    face and one behind it begins at its back face. Each then gets an aperture there too, too
+    wide to stop a ray that the opening next to it passes at up to 45 degrees.
+    """
+    openings = [
+        PlacedAperture(z=section.z + depth_mm, diameter_mm=2.0 * float(radii.min()))
+        for depth_mm, radii in section_planes(section)
     ]
-    return replace(state, elements=kept)
+
+    def face(z_mm: float, opening: PlacedAperture | None, medium_after: str) -> PlacedAperture:
+        if opening is None or opening.diameter_mm is None:  # a stretch with no opening of its own
+            width_mm = load_part(section.part_number).bore_mm + 2.0 * section.thickness
+        else:
+            width_mm = opening.diameter_mm + 2.0 * abs(z_mm - opening.z)
+        return PlacedAperture(z=z_mm, diameter_mm=width_mm, medium_after=medium_after)
+
+    apertures = list(openings)
+    if medium_before != "air":
+        apertures.insert(0, face(section.z, openings[0] if openings else None, "air"))
+    if section.has_exit_surface:
+        apertures.append(
+            face(section.back_z, openings[-1] if openings else None, section.medium_after)
+        )
+    return apertures
 
 
 def cube_count(state: OpticalState) -> int:

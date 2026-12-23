@@ -318,6 +318,11 @@ class AberrationPanel(QFrame):
         """True while the mouse holds one of the sliders."""
         return any(slider.is_dragging() for slider in self.sliders.values())
 
+    def end_drag(self) -> None:
+        """Let go of the slider held, as a release of the mouse does."""
+        for slider in self.sliders.values():
+            slider.end_drag()
+
     def _show_values(self, enabled: bool, aberrations: LensAberrations) -> None:
         """Set the box, full field and sliders without emitting a change, then the rest."""
         for widget in (self.enabled_box, self.full_field):

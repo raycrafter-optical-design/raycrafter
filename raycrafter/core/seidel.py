@@ -21,19 +21,22 @@ is an inverted image of the pupil (a stop behind an intermediate image).
 They come from Optiland's paraxial marginal and chief rays (``optiland.aberrations``), in the
 Optiland system set up with its own object, pupil and field (``optic_builder.build_optic_for_beam``
 or ``build_optic_for_object``): the selected field's beam diameter or NA (or whatever fills a
-filled stop), with the largest field of the design as the full field. Its stop is a filled stop,
-else the front of the first lens: a beam's offset, a pivot in front of the first lens, vignetting
-factors and fold mirrors' clipping play no part. Those change only coma, astigmatism, distortion
-and lateral colour (they move the chief ray), not spherical aberration, Petzval curvature or
-axial colour.
+filled stop), with the largest field of the design as the full field. Optiland's stop is a filled
+stop, else the front of the first lens. The bench's own chief ray may cross the axis elsewhere (a
+beam pivots in the source plane or where its offset puts it, or at a scanning mirror), which is a
+shift of the stop: it changes coma, astigmatism, distortion and lateral colour, not spherical
+aberration, Petzval curvature or axial colour. ``seidel_chief_ray`` finds it and changes the terms
+by the stop-shift formulas (#503), once every surface's row is known and before the terms of the
+lenses with aberrations, which take the shifted chief ray themselves. So the terms are those of a
+stop where the beams cross the axis, as in the file saved for Zemax. Vignetting factors and fold
+mirrors' clipping play no part. A beam that converges or diverges has its width and vergence taken
+at the first lens, wherever the source plane is.
 
 With a scanning mirror behind a lens (#388), the field is the fast scanner's angle, not one in
 front of the lenses: the light arrives at the scanner along the axis, and its chief ray leaves
 the scanner's centre at the largest scan angle. So the surfaces in front of the scanner have
 only the terms with no field (S1 and CL), and those behind it have the terms of a stop at the
-scanner. Every term is a polynomial in the chief ray, so they follow from Optiland's by the
-stop-shift formulas (``_ScanShift``). With a second scanner the sums are for the line the fast
-one scans. A fast scanner in front of the lenses needs none of this: its angle is a field angle.
+scanner. With a second scanner the sums are for the line the fast one scans.
 
 At the evaluation plane (#249), given the design cut off there (``evaluation_plane.evaluated_state``),
 the rows are the surfaces in front of the plane and the sums are over those only: the third-order
@@ -94,7 +97,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from raycrafter.core import scanners
 from raycrafter.core.aberrated_lens import TERM_NAMES as WAVE_TERM_NAMES
 from raycrafter.core.aberrated_lens import paraxial_field_slope, seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
@@ -105,6 +107,7 @@ from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
 from raycrafter.core.plate_tilt import as_centred
+from raycrafter.core.seidel_chief_ray import ChiefRayShift, paraxial_ray
 from raycrafter.core.state import (
     BeamField,
     EvaluatedState,
@@ -124,10 +127,6 @@ STOP_TOLERANCE = 0.05  # a chief ray this far (of the semi-aperture) off axis: n
 TERM_NAMES = ("S1", "S2", "S3", "S4", "S5", "CL", "CT")
 # The columns of the terms whose sign follows the marginal ray's (coma, distortion, lateral colour).
 ODD_IN_MARGINAL_RAY = [1, 4, 6]
-# The columns of the terms that are 0 on the axis: all but spherical aberration and axial colour.
-FIELD_TERMS = [1, 2, 3, 4, 6]
-# A beam narrower than this share of its widest at the scanner is at a focus (``_ScanShift``).
-SMALLEST_BEAM_SHARE = 1e-6
 TERM_TITLES = {
     "S1": "spherical",
     "S2": "coma",
@@ -170,6 +169,8 @@ class SeidelResult:
     lens_notes: dict[int, tuple[str, str]] = field(default_factory=dict)
     # The same in a few words, for the window's aberrations panel (``brief_scale_note``).
     lens_brief_notes: dict[int, str] = field(default_factory=dict)
+    # What of the fields the chief ray leaves out, a line each (``seidel_chief_ray``).
+    field_notes: list[str] = field(default_factory=list)
 
     @property
     def sums(self) -> np.ndarray:
@@ -210,6 +211,7 @@ class SeidelResult:
             "surfaces": per_surface,
             "sums": sums,
             "lens_notes": self.lens_note_lines(),
+            "field_notes": list(self.field_notes),
             "note": self.unavailable_reason,
         }
 
@@ -273,12 +275,11 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     terms = np.column_stack(columns)
     _put_curved_mirror_terms(terms, optic, state)
     _put_ideal_lens_terms(terms, optic, state, result.colour_wavelengths_nm)
-    if scanners.scanner_behind_lens(state):
-        shift = _ScanShift.of(optic, state)
-        if shift is None:
-            result.unavailable_reason = SCANNER_AT_FOCUS_REASON
-            return result
-        shift.apply_to(terms)
+    shift, result.field_notes = ChiefRayShift.of(optic, state)
+    if shift is None:
+        result.unavailable_reason = SCANNER_AT_FOCUS_REASON
+        return result
+    shift.apply_to(terms)
     result.lens_notes, result.lens_brief_notes = _put_aberrated_lens_terms(terms, optic, state)
     # Optiland's marginal ray is positive at the stop. Welford's (and Zemax's) is positive at
     # the entrance pupil: they differ in sign where the stop is an inverted image of it (a stop
@@ -401,7 +402,7 @@ def field_angle_at_element_deg(state: OpticalState, element_index: int) -> float
     """
     optic, _ = _paraxial_system(state)
     surface = state.surface_range(element_index)[0]  # the lens's one surface; the object is 0
-    heights, slopes = _ray(optic.paraxial.marginal_ray())
+    heights, slopes = paraxial_ray(optic.paraxial.marginal_ray())
     chief_heights, chief_slopes = _chief_ray(optic, state)
     field_slope = paraxial_field_slope(
         (heights[surface], slopes[surface - 1]), (chief_heights[surface], chief_slopes[surface - 1])
@@ -409,79 +410,13 @@ def field_angle_at_element_deg(state: OpticalState, element_index: int) -> float
     return float(np.degrees(np.arctan(abs(field_slope))))
 
 
-def _ray(ray) -> tuple[np.ndarray, np.ndarray]:
-    """A paraxial ray of Optiland's as plain arrays: its height at each surface and its slope
-    behind it (the object is surface 0)."""
-    heights, slopes = (np.asarray(each, dtype=float).ravel() for each in ray)
-    return heights, slopes
-
-
 def _chief_ray(optic, state: OpticalState) -> tuple[np.ndarray, np.ndarray]:
-    """The chief ray's heights and slopes (``_ray``): Optiland's, or with the fast scanner
-    behind a lens the scanned beam's (``_ScanShift``)."""
-    shift = _ScanShift.of(optic, state) if scanners.scanner_behind_lens(state) else None
-    return _ray(optic.paraxial.chief_ray()) if shift is None else shift.chief_ray(optic)
-
-
-@dataclass(frozen=True)
-class _ScanShift:
-    """From the terms with Optiland's chief ray to those of the beam a scanner behind a lens
-    turns (module docstring).
-
-    Behind the scanner the scanned beam's chief ray (height, slope) is some
-    ``field_scale * (chief + shift * marginal)``: any paraxial ray is a sum of the marginal and
-    chief rays. It has height 0 and slope tan(largest scan angle) as it leaves the scanner, which
-    gives the two numbers. In front of the scanner it is the axis.
-    """
-
-    scanner_surface: int  # its number in the Optiland system; the object is 0
-    field_scale: float
-    shift: float
-
-    @classmethod
-    def of(cls, optic, state: OpticalState) -> _ScanShift | None:
-        """The shift for the design's fast scanner; None if the beam has no width there (the
-        scanner is at a focus, where turning the beam does not move the image)."""
-        mirror = scanners.fast_mirror(state)
-        surface = state.surface_range(state.elements.index(mirror))[0]
-        heights, slopes = _ray(optic.paraxial.marginal_ray())
-        chief_heights, chief_slopes = _ray(optic.paraxial.chief_ray())
-        height, slope = heights[surface], slopes[surface]
-        if abs(height) < SMALLEST_BEAM_SHARE * np.abs(heights[1:]).max():
-            return None
-        shift = -chief_heights[surface] / height
-        slope_now = chief_slopes[surface] + shift * slope
-        scan_slope = math.tan(math.radians(default_max_angle_deg(state)))
-        return cls(surface, float(scan_slope / slope_now), float(shift))
-
-    def chief_ray(self, optic) -> tuple[np.ndarray, np.ndarray]:
-        """The scanned beam's chief ray, as ``_ray``."""
-        marginal, chief = _ray(optic.paraxial.marginal_ray()), _ray(optic.paraxial.chief_ray())
-        heights, slopes = (
-            self.field_scale * (of_chief + self.shift * of_marginal)
-            for of_chief, of_marginal in zip(chief, marginal, strict=True)
-        )
-        heights[: self.scanner_surface + 1] = 0.0
-        slopes[: self.scanner_surface] = 0.0
-        return heights, slopes
-
-    def apply_to(self, terms: np.ndarray) -> None:
-        """Change the terms (a row per surface from surface 1, ``TERM_NAMES``) to the scanned
-        beam's, by the stop-shift formulas (Welford, "Aberrations of Optical Systems", ch. 8)."""
-        s1, s2, s3, s4, s5, axial, lateral = terms[self.scanner_surface :].T.copy()
-        scale, shift = self.field_scale, self.shift
-        terms[self.scanner_surface :] = np.column_stack(
-            [
-                s1,
-                scale * (s2 + shift * s1),
-                scale**2 * (s3 + 2.0 * shift * s2 + shift**2 * s1),
-                scale**2 * s4,
-                scale**3 * (s5 + shift * (3.0 * s3 + s4) + 3.0 * shift**2 * s2 + shift**3 * s1),
-                axial,
-                scale * (lateral + shift * axial),
-            ]
-        )
-        terms[: self.scanner_surface, FIELD_TERMS] = 0.0
+    """The bench's chief ray, as heights and slopes (``ChiefRayShift``); Optiland's where the
+    fast scanner is at a focus, which has no field."""
+    shift, _notes = ChiefRayShift.of(optic, state)
+    if shift is None:
+        return paraxial_ray(optic.paraxial.chief_ray())
+    return shift.chief_ray(optic)
 
 
 def _marginal_ray_starts_below_axis(optic) -> bool:
@@ -557,8 +492,8 @@ def _curved_mirror_terms(
 def _put_curved_mirror_terms(terms: np.ndarray, optic, state: OpticalState) -> None:
     """Make the row of each curved mirror on the axis its own terms (``_curved_mirror_terms``),
     with no colour: Optiland's row for the unfolded thin element is meaningless."""
-    marginal_heights, marginal_slopes = _ray(optic.paraxial.marginal_ray())
-    chief_heights, chief_slopes = _ray(optic.paraxial.chief_ray())
+    marginal_heights, marginal_slopes = paraxial_ray(optic.paraxial.marginal_ray())
+    chief_heights, chief_slopes = paraxial_ray(optic.paraxial.chief_ray())
     indices = np.abs(np.asarray(optic.surfaces.n(optic.primary_wavelength), dtype=float)).ravel()
     invariant = float(np.asarray(optic.paraxial.invariant()).ravel()[0])
     for element_index, element in enumerate(state.elements):
@@ -612,8 +547,8 @@ def _put_ideal_lens_terms(
     refracting surface (a stray distortion term, and the interface's terms in a medium)."""
     if not any(lens.is_ideal_thin_lens for lens in state.lenses):
         return
-    marginal_heights, marginal_slopes = _ray(optic.paraxial.marginal_ray())
-    chief_heights, chief_slopes = _ray(optic.paraxial.chief_ray())
+    marginal_heights, marginal_slopes = paraxial_ray(optic.paraxial.marginal_ray())
+    chief_heights, chief_slopes = paraxial_ray(optic.paraxial.chief_ray())
     shortest_um, longest_um = (wavelength_nm * 1e-3 for wavelength_nm in colour_wavelengths_nm)
     index_steps = (
         np.abs(np.asarray(optic.surfaces.n(shortest_um), dtype=float)).ravel()
@@ -641,7 +576,7 @@ def _put_aberrated_lens_terms(
     Returns each lens's note on how its terms are read, at length and in a few words
     (``SeidelResult.lens_notes``, ``lens_brief_notes``).
     """
-    marginal_heights, marginal_slopes = _ray(optic.paraxial.marginal_ray())
+    marginal_heights, marginal_slopes = paraxial_ray(optic.paraxial.marginal_ray())
     chief_heights, chief_slopes = _chief_ray(optic, state)
     notes: dict[int, tuple[str, str]] = {}
     brief_notes: dict[int, str] = {}

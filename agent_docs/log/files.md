@@ -64,12 +64,6 @@ Rob agreed. Stores nothing; the file is unchanged.
 W: cheapest answer to #11 #12 #105 #110 #111 #140 #134: no ZMX place for them, so say so. Storing
 them in `NOTE` lines is a later option (#173) and needs a check in OpticStudio.
 
-### 261202 An image inside glass gets a flat back face at the image (#178)
-D: glass that cannot be a medium (catalogue glass, a curved front; media: 261203 #189) up to
-the image surface ends in a flat face there, gap 0, with a note. Rob agreed, "for now".
-W: ray positions on the image are exactly the file's, and it needs no new state. Autofocus,
-PSF, Strehl and wavefront are unavailable while the focus is inside the glass.
-
 ### 261202 Surfaces Zemax ignores are taken out of the text (#182)
 D: a surface whose sixth `HIDE` number is 1 is dropped with its thickness by `c.zmx_unfold`,
 with a note. Confirmed in OpticStudio 2024 (24.1.3): it reports them ignored, and RaCr's rays at
@@ -137,7 +131,7 @@ W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) i
 
 ### 261203 ZMX media and windows (#189, #181)
 D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `object_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
-W: replaces the #178 flat back face where a medium can hold the glass, so autofocus, PSF, Strehl, wavefront and MTF work on the chamber (Zemax: wavefront 0.1462 against ours 0.1461). A model glass followed by glass is a medium or a cemented layer and the file alone cannot say which; our own files say so, Zemax's are read by the safe rule. Catalogue glass cannot be a medium and keeps the flat face. Rob's choice (marker plus safe rule).
+W: the image is in a medium, not behind a flat back face (#178), so autofocus, PSF, Strehl, wavefront and MTF work on the chamber (Zemax: wavefront 0.1462 against ours 0.1461). A model glass followed by glass is a medium or a cemented layer and the file alone cannot say which; our own files say so, Zemax's are read by the safe rule. Catalogue glass is a medium too since #200. Rob's choice (marker plus safe rule).
 
 ### 261203 A galvo in collimated light is imported as fields (#168)
 D: one scanning mirror, first in the path, from a Zemax file: mirror kept at rest, each
@@ -374,3 +368,23 @@ Evaluation's Zemax probes (2026-12-21): the lone collimating OAP, traced right, 
 with the axes reversed it and parabolic_scan_engine trace right. A focusing OAP meets light along its axis once.
 A: a flat surface at P to start the ray there (no help: Zemax still took the far point), P put at -y (a half turn
 about the axis: the same surface), Zemax's off-axis conic freeform (`OFFAXISCF`) as converted, a 1e-3 deg tilt.
+
+### 261222 Optiland 0.7.0 reads the ZMX text RayCrafter prepares (`c.zmx_optiland_text`)
+D: (Rob agreed, 261222) before Optiland's reader sees a ZMX, `for_optiland` writes RC's n_d/V_d on each GLAS line of a glass RC has, removes the pickups and removes fixed semi-diameters (DIAM ... 1); each surface then gets RC's own material of its glass. One OL workaround module (`optiland_fix.md`).
+W: 0.7.0 refuses or makes n = 1.5 of glasses its database lacks or spells differently (K50, BASF2, SILICA, GERMANIUM; evaluation#95); its pickups would point at the wrong surface once `c.zmx_unfold` renumbers them, and the file already holds the solved values; it clips at a fixed semi-diameter wherever the medium changes, where RC decides that itself (#223). Rejected: accepting 0.7.0's reading (wrong glasses, refused vendor files).
+
+### 261222 Save ZMX keeps a field's sign only where the bench is one-sided (#518)
+D: `c.zmx_export_fields.signs_matter` decides, for x and y apart: a tilted plate, fold, scanner, OAP, an obstruction off the axis or an uneven spider keeps the signs of angles and object heights; on any other bench the size only, as before.
+W: a file has one field list for every wavelength, and on a symmetric bench +3 and -3 deg do the same, so writing both adds fields for nothing. On a one-sided bench dropping the sign sent the light the other way.
+
+### 261222 Marginal ray height solves are applied on import (#491)
+D: `c.zmx_thickness_solves` solves `MAZH` thicknesses in the text before anything else reads it (paraxial ray at zone 0, else the real ray, aimed as the file says), in turn until none moves; `PZUP` followers go along. One that cannot be applied keeps the file's thickness, with a note. Other solves (`CHZH`, curvature) are only named in a note.
+W: Zemax solves again when it opens the file, so the stored number can differ from what it uses. US08964096-2 within 1e-6 mm of Zemax, paraxial and real aiming; of ~494 vendor and patent files, 452 give the stored value within 1e-6 mm and all but two within 0.01 mm. No file at hand has the other solves to test with.
+
+### 261222 Any catalogue glass is a medium, by its name (#200)
+D: `materials.check_medium` takes any glass RC has data for, in a gap, up to the image or round the object. Glass up to the image behind a curved surface with no lens of its own: a thin lens of that glass holds the curve, its flat back face in the same glass as the medium. The medium drop-down shows such a glass as one extra row.
+W: replaces the flat back face at the image (#178), with which nothing could focus in the glass. An aperture can hold a flat wall but not a curve; the flat back bends no ray.
+
+### 261222 An imported curved mirror is tagged as a catalogue part only if the file names it (#497, #534)
+D: `zmx_import_catalogue.name_catalogue_mirror`: a comment must name the part, and its focal length, conic, angle and size must be the file's.
+W: vendors sell one shape in several coatings, not all in the catalogue, so shape alone would guess.

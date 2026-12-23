@@ -9,8 +9,10 @@ output, because that is the channel the protocol itself uses.
 
 from __future__ import annotations
 
+import copy
 import functools
 import inspect
+import threading
 from collections.abc import Callable
 from typing import cast
 
@@ -20,7 +22,7 @@ from mcp.server.mcpserver.utilities.types import Image
 
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tolerance_jobs import ToleranceJobs
-from raycrafter.control.tool_names import TOOL_NAMES
+from raycrafter.control.tool_names import OWN_WORKER_TOOL_NAMES, TOOL_NAMES
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
@@ -36,6 +38,9 @@ SERVER_INSTRUCTIONS = (
     "0, and an element's id (text) does not change when its index does. With fold mirrors "
     "the design stays straight: z is always the distance along the light, and "
     "get_position_in_space says where a point is in space. "
+    "The window's Lock focus keeps the image plane in focus after every edit. A tool that "
+    "places the image plane itself (set_image_z, autofocus, set_gap behind the last element, "
+    "optimise_gap to focus) switches it off, and the result's notes say so. "
     "Every result says in connected_to whether it came from the user's open RayCrafter "
     "window (which shows your changes live) or from a headless design with no window."
 )
@@ -63,6 +68,29 @@ def _report_value_errors(tool: Callable) -> Callable:
             raise ToolError(str(error)) from error
 
     return wrapper
+
+
+def _headless_tool(tools: DesignTools, tool_name: str, model_lock: threading.RLock) -> Callable:
+    """A tool on the server's own design, one at a time: the MCP library runs each call on a
+    thread of its own, and two at once could see, or save, half of an edit (#519).
+
+    A tool that may take minutes holds the lock only to copy the design, and runs on the copy.
+    """
+    method = getattr(tools, tool_name)
+
+    @functools.wraps(method)
+    def on_the_design(*args, **kwargs):
+        with model_lock:
+            return method(*args, **kwargs)
+
+    @functools.wraps(method)
+    def on_a_copy(*args, **kwargs):
+        with model_lock:
+            copied = DesignTools(OpticalModel(empty=True))
+            copied.model.state = copy.deepcopy(tools.model.state)
+        return getattr(copied, tool_name)(*args, **kwargs)
+
+    return on_a_copy if tool_name in OWN_WORKER_TOOL_NAMES else on_the_design
 
 
 def _through_window_if_open(
@@ -149,10 +177,14 @@ def _eyepiece_view_tool(get_png: Callable[..., bytes]) -> Callable:
 
 
 def _tolerance_job_tools(
-    tools: DesignTools, link_client: LinkClient, jobs: ToleranceJobs
+    tools: DesignTools,
+    link_client: LinkClient,
+    jobs: ToleranceJobs,
+    model_lock: threading.RLock,
 ) -> list[Callable]:
     """The tools that run a long tolerance analysis as a background job (#256): start, follow,
-    fetch and cancel it. They are the server's own, not ``DesignTools``'."""
+    fetch and cancel it. They are the server's own, not ``DesignTools``'. Only the start needs
+    the design, so the others never wait for ``model_lock``."""
 
     def start_tolerance_analysis(
         monte_carlo: bool = True,
@@ -184,7 +216,8 @@ def _tolerance_job_tools(
             state_data = link_client.call("get_state", {})
             connected_to = "window"
         except LinkUnavailable:
-            state_data = state_to_dict(tools.model.state)
+            with model_lock:
+                state_data = state_to_dict(tools.model.state)
             connected_to = "headless"
         scratch = DesignTools(OpticalModel(empty=True))
         scratch.model.state = state_from_dict(cast(dict, state_data))
@@ -247,9 +280,11 @@ def build_server(
     """
     tools = DesignTools(model if model is not None else OpticalModel())
     link_client = link_client if link_client is not None else LinkClient()
+    model_lock = threading.RLock()  # held while a tool uses the headless design
     server = MCPServer("raycrafter", instructions=SERVER_INSTRUCTIONS)
     for tool_name in TOOL_NAMES:
-        tool = _through_window_if_open(tool_name, getattr(tools, tool_name), link_client)
+        headless_tool = _headless_tool(tools, tool_name, model_lock)
+        tool = _through_window_if_open(tool_name, headless_tool, link_client)
         if tool_name == "get_plot":
             tool = _plot_tool(tool)
         elif tool_name == "get_image_simulation":
@@ -259,7 +294,7 @@ def build_server(
         server.add_tool(_report_value_errors(tool), name=tool_name)
     jobs = ToleranceJobs()
     tools.report_source = jobs.report_snapshot  # with no window: the jobs' latest result (#295)
-    for job_tool in _tolerance_job_tools(tools, link_client, jobs):
+    for job_tool in _tolerance_job_tools(tools, link_client, jobs, model_lock):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.tolerance_jobs = jobs  # type: ignore[attr-defined]  # so that a test can look
     return server

@@ -28,7 +28,8 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   in one line and names that function; the details are documented there, not repeated.
 - **File size.** Aim for files under about 1000 lines. This is a soft limit: if a file has to be
   bigger, say why in its topic's log in `agent_docs/`.
-- **Optiland.** It is pinned to a tested minor version in `pyproject.toml`. Any workaround for an
+- **Optiland.** It is pinned to the exact version we have tested against in `pyproject.toml`
+  (`optiland==x.y.z`, never a range). Any workaround for an
   Optiland bug goes in one clearly marked place, with a comment that links to the upstream issue.
   Delete the workaround once the fix is released. When new versions of Optiland are released:
   test them and upgrade as soon as possible. Every workaround, and every upstream fix we are

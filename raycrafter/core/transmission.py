@@ -20,17 +20,18 @@ Along the central ray of a field (``glass_path``):
   - on a lens's outer face against a medium such as water (#186), Fresnel's, with the
     medium's index: a coating is designed for air, so it is taken to be bare there.
 
-Which coating a lens has comes from the catalogue, by its vendor and part number; a lens
-that is not in it is taken to be uncoated; a window has its own (``windows``). Paraxial
-lenses lose nothing. A black box's surrogate has no loss data: a box with a measured value
-for the whole of it (``whitebox.BOX_TRANSMISSION``, with its source) passes that, and counts as
-a row of its own (``TransmissionResult.black_boxes``); a design with a box without one has no
-transmission (#289). Light reflected more than once
-(ghosts) is counted as lost. Light blocked by rims and apertures is not a loss counted here.
+Which coating a lens has comes from the catalogue, by its vendor and part number. Where that
+does not say, it is the one the user gave the lens (``lens_coating``, #316), whose reflectance
+may be calculated for each face; without one it is taken to be uncoated. A window has its own
+(``windows``). Paraxial lenses lose nothing. A black box's surrogate has no loss data: a box
+with a measured value for the whole of it (``whitebox.BOX_TRANSMISSION``, with its source)
+passes that, and counts as a row of its own (``TransmissionResult.black_boxes``); a design with
+a box without one has no transmission (#289). Light reflected more than once (ghosts) is
+counted as lost. Light blocked by rims and apertures is not a loss counted here.
 
 A microscope objective's own losses can be left out (``leave_out``, ``objective_elements``), as
-the report does unless asked (#429): its coatings are rarely known and cannot be changed, and
-taken as bare glass it would swamp the rest.
+the report does unless asked (#429): its coatings are rarely known, and taken as bare glass it
+would swamp the rest.
 
 It has no Qt code.
 """
@@ -56,6 +57,7 @@ from raycrafter.core.glass_path import (
     refractive_index,
     substitution_notes,
 )
+from raycrafter.core.lens_coating import CalculatedCoating, CoatingSource, coating_source
 from raycrafter.core.materials import material_label
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.windows import WindowCoating, coating_of
@@ -63,7 +65,6 @@ from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
     UNCOATED,
-    CatalogEntry,
     LensCatalog,
 )
 
@@ -238,6 +239,19 @@ def objective_elements(state: OpticalState) -> frozenset[int]:
     return frozenset(objective)
 
 
+def objective_to_leave_out(state: OpticalState) -> frozenset[int]:
+    """The elements of the microscope objective (``objective_elements``), whose losses the report,
+    the comparison and the window's footer leave out; none if there would be nothing else to
+    count."""
+    objective = objective_elements(state)
+    others = [
+        element
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedLens) and not element.is_paraxial and index not in objective
+    ]
+    return objective if others else frozenset()
+
+
 def _path_without(
     path: CentralRayPath, leave_out: Collection[int], state: OpticalState
 ) -> CentralRayPath:
@@ -314,8 +328,8 @@ def compute_transmission(
     notes: list[str] = []
     surfaces = []
     for crossing in path.surfaces:
-        entry = _catalog_entry(state, crossing, catalog)
-        kind, coating, reflectance = _reflection(crossing, entry, wavelength, notes)
+        source = _coating_source(state, crossing, catalog)
+        kind, coating, reflectance = _reflection(crossing, source, wavelength, notes)
         surfaces.append(
             SurfaceLoss(
                 crossing.element_index,
@@ -340,11 +354,6 @@ def compute_transmission(
                     np.prod([p.internal_transmission for p in pieces if p.element_index == index])
                 ),
             )
-        )
-    if any(surface.kind == COATED for surface in surfaces):
-        notes.append(
-            "Coated surfaces are taken to reflect the vendor's published limit on the "
-            "coating's average (an assumption: a real coating varies with wavelength and angle)"
         )
     if path.paraxial_lenses:
         notes.append(f"Paraxial lenses lose nothing: {', '.join(path.paraxial_lenses)}")
@@ -455,8 +464,8 @@ def compute_transmission_spectrum(
     catalog = vendors.load_catalog() if catalog is None else catalog
     surfaces = np.ones_like(wavelengths_nm)
     for crossing in path.surfaces:
-        entry = _catalog_entry(state, crossing, catalog)
-        surfaces *= 1.0 - _reflection(crossing, entry, wavelengths_nm, [])[2]
+        source = _coating_source(state, crossing, catalog)
+        surfaces *= 1.0 - _reflection(crossing, source, wavelengths_nm, [])[2]
     absorbed = np.ones_like(wavelengths_nm)
     for piece in path.pieces + path.media:
         absorbed *= _internal_transmission(piece, wavelengths_nm)
@@ -483,59 +492,65 @@ def fresnel_reflectance(index_before: np.ndarray, index_after: np.ndarray) -> np
     return ((index_before - index_after) / (index_before + index_after)) ** 2
 
 
-def _catalog_entry(
+def _coating_source(
     state: OpticalState, crossing: SurfaceCrossing, catalog: LensCatalog
-) -> CatalogEntry | WindowCoating | None:
-    """Where the coating of the lens a surface belongs to is described: its catalogue entry,
-    or a window's own coating; None if the lens is not in the catalogue."""
+) -> CoatingSource | None:
+    """What says how the lens a surface belongs to is coated: a window's own coating, else the
+    catalogue or the user (``lens_coating.coating_source``); None if nothing does."""
     lens = state.elements[crossing.element_index]
     assert isinstance(lens, PlacedLens)  # apertures have no glass surfaces
     if lens.window is not None:
         coating = coating_of(lens.window)
         return WindowCoating(UNCOATED, UNCOATED, ()) if coating is None else coating
-    # By part number: ``lens_name`` is the user's label where the lens has one (#301).
-    return catalog.get(lens.part_number, lens.vendor)
+    return coating_source(lens, catalog)
 
 
 def _reflection(
     crossing: SurfaceCrossing,
-    entry: CatalogEntry | WindowCoating | None,
+    source: CoatingSource | None,
     wavelengths_nm: np.ndarray,
     notes: list[str],
 ) -> tuple[str, str, np.ndarray]:
     """What kind of surface this is, the lens's coating, and its reflectance at each
     wavelength; says in ``notes`` what had to be assumed (for the first wavelength)."""
-    bare = fresnel_reflectance(
-        refractive_index(crossing.material_before, wavelengths_nm),
-        refractive_index(crossing.material_after, wavelengths_nm),
-    )
-    coating = "" if entry is None else entry.coating
+    index_before = refractive_index(crossing.material_before, wavelengths_nm)
+    index_after = refractive_index(crossing.material_after, wavelengths_nm)
+    bare = fresnel_reflectance(index_before, index_after)
+    coating = "" if source is None else source.coating
     if AIR not in (crossing.material_before, crossing.material_after):
         if not crossing.is_outer:
             return CEMENTED, coating, bare
         # A face against a medium: a coating is designed for air, so it is taken to be bare.
-        if entry is not None and coating not in (UNCOATED, COATING_NOT_STATED):
+        if source is not None and coating not in (UNCOATED, COATING_NOT_STATED):
             notes.append(
                 f"{crossing.lens_name}: a face in a medium is taken to be uncoated, as its "
                 f"coating ({coating}) is designed for air"
             )
         return IMMERSED, coating, bare
-    if entry is None:
+    if source is None:
         notes.append(
             f"{crossing.lens_name} is not in the catalogue: its surfaces are taken to be uncoated"
         )
         return UNCOATED_SURFACE, coating, bare
     if coating == UNCOATED:
         return UNCOATED_SURFACE, coating, bare
-    limits = [entry.coating_reflectance(each) for each in wavelengths_nm]
+    if isinstance(source, CalculatedCoating):
+        notes.append(source.note)
+        return COATED, coating, source.face_reflectance(index_before, index_after, wavelengths_nm)
+    limits = [source.coating_reflectance(each) for each in wavelengths_nm]
     if limits[0] is None:
         if coating == COATING_NOT_STATED:
             why = "its coating is not stated"
-        elif not entry.reflectance_bands:
+        elif not source.reflectance_bands:
             why = f"there is no reflectance value for its coating ({coating})"
         else:
             why = f"{wavelengths_nm[0]:g} nm is outside its coating's range ({coating})"
         notes.append(f"{crossing.lens_name}: {why}, so its surfaces are taken to be uncoated")
+    else:
+        notes.append(
+            "Coated surfaces are taken to reflect the vendor's published limit on the "
+            "coating's average (an assumption: a real coating varies with wavelength and angle)"
+        )
     reflectance = np.array(
         [bare_value if limit is None else limit for limit, bare_value in zip(limits, bare)]
     )

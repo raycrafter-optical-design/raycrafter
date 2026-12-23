@@ -97,8 +97,8 @@ EXPLANATIONS = {
             "aberration, 7 and 8 coma, 5 and 6 astigmatism. The <b>residual</b> is what the 21 "
             "terms leave out.",
             "They are only worked out for a whole round pupil: with vignetting, an aperture "
-            "that cuts the beam or a central obstruction the shapes are no longer independent, "
-            "and the card is left out.",
+            "that cuts the beam, a central obstruction or an overfilled scanner with corners the "
+            "shapes are no longer independent, and the card is left out.",
         ],
     ),
     "opd_fan": (
@@ -188,6 +188,9 @@ EXPLANATIONS = {
             "there, compared with on the axis, with the aperture filled. It falls off even with "
             "nothing cut off: for a thin lens as cos⁴ of the angle. Distortion and the focus "
             "of the image plane change it, and it can rise above 100%.",
+            "With <b>scanning mirrors</b> it is the brightness of a scan at an even rate, with "
+            "the beam as wide as it is set: the power that gets through, over the area the scan "
+            "covers. Where the spot moves more slowly the image is brighter.",
             "Losses in the glass and at surfaces are not included (see Glass and coating "
             "transmission). There is "
             "no relative illumination for a collimated output, which forms no image.",
@@ -204,6 +207,8 @@ EXPLANATIONS = {
             "incidence. A coated surface is taken to reflect the limit its vendor publishes for "
             "the coating, within the coating's range: an <b>assumption</b>, as a real coating "
             "varies with wavelength and angle. Outside the range it is treated as uncoated.",
+            "A lens whose coating is not known (an imported one, say) is taken as uncoated unless "
+            "you give it a coating: select it and choose one at the top of the window.",
             "Light cut off by lens rims and apertures is not counted here.",
             "A microscope <b>objective</b> is not counted unless you tick the box: its coatings are "
             "rarely known, and taken as bare glass it would hide the losses in the rest. The "
@@ -254,8 +259,9 @@ EXPLANATIONS = {
             "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>. "
             "With a Gaussian beam the circle is the <b>equivalent Airy radius</b>: the Airy radius "
             "of an evenly lit pupil whose spot is as wide (FWHM) as the Gaussian pupil's, from "
-            "the fill factor alone (1.10 times the Airy radius at fill factor 1). It is not a "
-            "dark ring, and ignores aberrations, obstructions and scan mirrors.",
+            "how much of the beam gets through (1.10 times the Airy radius if it is cut at its "
+            "1/e² radius, less if something cuts it closer in). It is not a "
+            "dark ring, and ignores aberrations and obstructions.",
             "Each field (beam) is drawn in its own colour, centred on its own spot. The Airy disk and "
             "the RMS radius quoted are those of the selected field.",
         ],
@@ -311,7 +317,8 @@ EXPLANATIONS = {
         [
             "Shows where each ray across the aperture lands relative to the chief ray (the ray through the "
             "centre of the pupil). The horizontal axis is the position of the ray in the pupil, from one edge "
-            "(-1) to the other (+1). The vertical axis is how far from ideal it lands, in micrometres.",
+            "(-1) to the other (+1); for a beam that overfills a scanner these are the edges of its face. "
+            "The vertical axis is how far from ideal it lands, in micrometres.",
             "A perfect system gives a <b>flat line on zero</b>. A cubic S-shape means spherical aberration, a "
             "straight tilted line means the image plane is out of focus, and a curve that is not symmetric "
             "means coma.",
@@ -524,7 +531,8 @@ TEACHING_EXPLANATIONS = {
         [
             "The <b>aperture stop</b> is the opening, a lens rim or an iris, that limits the "
             "cone of light from each object point. Choose it by right-clicking a lens or an "
-            "aperture. With none chosen, the front of the first lens stands in for it.",
+            "aperture. With none chosen, an objective's back aperture, or else the front of the "
+            "first lens, stands in for it.",
         ],
     ),
     "entrance_pupil": (

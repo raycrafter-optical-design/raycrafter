@@ -3,17 +3,17 @@
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
-`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
-`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map` `c.zernike`
+`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
+`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
+`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
@@ -22,7 +22,7 @@ choose, as Zemax's plot, else -1 to 1) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`,
+  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228; over a scanner's face with an outline both fans, and the OPD's, end at its edge, shown as 1: `scanners.fan_across_light`, #532), `compute_f_number`,
   `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
@@ -215,6 +215,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `compute_core_on_detector` (`OM.compute_core_on_detector`): the same points' light at the
   detector, per wavelength (`core_light_by_wavelength`, also the fast path's of the guide's own
   points); the Detector tab then names wavelengths, not flds (`DetectorPanel.show_result(names=)`).
+- `c.design_summary` (#520): `compute_design_summary` and `DesignSummary`: the first-order values, spot sizes and a light guide's core image, the one source of `Bench.summary` and the MCP `get_summary` (scripting.md).
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
@@ -314,7 +315,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from where a near-axis chief ray and the
   axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
-  crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
+  crossings; left out, with a note, where the light cannot be aimed through the stop, #532; a scanned beam with no stop chosen: the fast scanner stands in, marginal rays = the beam's edges, #502), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
@@ -328,7 +329,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `BlackBoxInteraction.input_rays`); a box has no glass, so no pieces or surfaces.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
-  `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
+  `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number; where the catalogue
+  does not state it, the user's (`c.lens_coating.coating_source`, #316, bench.md). Plots:
   `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
   Filled gaps: `TransmissionResult.media` (total includes them); `DispersionResult.media` likewise.
   A black box passes its measured whole-box value (`l.whitebox.BOX_TRANSMISSION`, `BoxTransmission`:
@@ -351,8 +353,8 @@ choose, as Zemax's plot, else -1 to 1) and
   share transmitted (also cut by the image surface's clear opening, `image_surface.
   inside_image_aperture`, named "the image surface's aperture"; #225) and `Blocker`s (the element
   that stops each lost ray), and relative
-  illumination with the aperture filled (`stop.with_stop_filled`; under scanners the aperture is the stop, not the
-  scanner's face): light through per patch of
+  illumination with the aperture filled (`stop.with_stop_filled`; for a scanned beam not filling a stop, the beam as
+  set: power through x `scanners.launched_power_share` per area scanned, `of_scanned_beam`, #502): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
   beams. With the EP in front of the stop the stop is in `stop.stop_holder(state)` (the whole
@@ -394,13 +396,20 @@ choose, as Zemax's plot, else -1 to 1) and
   `compute_psf`, the sweep, `compute_wavefront_map` call it) traces the field again at the polar Gauss-Legendre
   points of `c.pupil_quadrature` (12 rings in r^2 x 36 spokes = 432 rays, one trace for all the sweep's fields, the
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
-  not for a cut pupil (edge rays instead) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
+  not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
+- `c.cut_pupil_quadrature` (#298): `with_cut_quadrature` gives a CUT pupil's wave its own points (`lit_nodes`: 144 spokes
+  from the middle of the light, the edge found along each, 12 Gauss-Legendre points per lit stretch) in the same
+  `PupilWave.quadrature`, so a sliver cut moves the RMS by a sliver. Call it after `with_quadrature`: a cut the grid's rays
+  miss but the quadrature's hit (no `light_box`) gets its points here too (#530). Used by the sweep, the wavefront autofocus and
+  tolerancing (about 13 ms a cut field; `earlier` = waves of the same light with only the IP elsewhere, whose points are kept);
+  `compute_psf` and the map use the edge rays.
 
 - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
   OPD from the chief ray, nothing removed from the map, as Zemax; P-V, RMS about the mean (piston removed),
   RMS without tilt) and
   `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
-  `wavefront.trace_pupil_points`). Collimated output: against a plane wave. OM wrappers (at the
+  `wavefront.trace_pupil_points`). Collimated output: against a plane wave at the exit pupil
+  (`wavefront._on_exit_pupil`, #509; the RMS, Strehl ratio and Zernike terms too). OM wrappers (at the
   EP); GUI `g.wavefront_panels` (`OpdFanPanel`, `WavefrontMapPanel`, #346); report
   `r.aberration_report`.
 
@@ -411,7 +420,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `residual_rms_waves` is what 21 terms miss, and terms 2-21 plus residual add to `rms_waves` (about
   the mean). Refused (`unavailable_reason`) unless the pupil is a whole disc: any ray of the 33-grid cut
   (`some_rays_cut`: vignetting, apertures, obstructions, vanes), a cylinder, `has_no_jumps` false, a
-  light guide, quadrature rays lost. Own polynomials (`zernike_values`), checked against OL's
+  light guide, quadrature rays lost; a beam cut only to the shape of a scanner's face says so (`SCANNER_FACE_REASON`, #532). Own polynomials (`zernike_values`), checked against OL's
   `ZernikeNoll` in `test_zernike`. OM `compute_zernike`; GUI `g.wavefront_panels.ZernikePanel`; report
   `r.aberration_report.zernike_card` (`PLOT_KINDS` "zernike", "zernike_triangle"); `Bench.zernike`,
   MCP `get_zernike`. In `NOT_FOR_LIGHT_GUIDE`, `NOT_FOR_CYLINDERS`, `NOT_FOR_AFOCAL_PHANTOM`.
@@ -427,7 +436,16 @@ choose, as Zemax's plot, else -1 to 1) and
     stop that images the pupil inverted (behind an intermediate image) S2, S5 and CT
     (`ODD_IN_MARGINAL_RAY`) are turned round (`_marginal_ray_starts_below_axis`; Zemax's sums on
     evaluation_plane_stop_behind). An even asphere's r^4 term A4 is in OL's sums from 0.7.0 (#237; RC added it
-    before): 8 A4 dn h^p hbar^q in S1, S2, S3, S5 (p,q = 4,0; 3,1; 2,2; 1,3) (`test_seidel` against Zemax's per-surface table on AL2550G, both ways round). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
+    before): 8 A4 dn h^p hbar^q in S1, S2, S3, S5 (p,q = 4,0; 3,1; 2,2; 1,3) (`test_seidel` against Zemax's per-surface table on AL2550G, both ways round). Stop: OL's is the filled stop else first lens front; the bench's own chief ray (#503) comes from
+    `c.seidel_chief_ray`: `chief_ray_crossing` = where the largest fld's chief ray crosses the axis (beam: SP -
+    offset / tan angle, so SP itself with no offset, `pivot_z_mm` where set; object point: first lens; scanner in
+    front: the mirror; filled stop: OL's), `ChiefRayShift` (first surface, field scale, shift Q) puts it into
+    every row by the stop-shift formulas, after the mirror / ideal rows, before the dialled terms (they take the
+    shifted chief ray) and the sign turn. S1, S4, CL never change. Left out, a line in `SeidelResult.field_notes`:
+    offset across the lean, offset with every fld on the axis, flds of other pivots than the largest's, a pivot
+    at the beam's own focus. Vignetting factors ignored. A beam with vergence has its width and vergence taken at
+    the first lens, not at the SP (`beam_at_first_lens` is not used). `test_seidel_chief_ray`: Welford's thin lens
+    shifted by hand, a real stop at the pivot (1e-9), traced fans and chief ray (2 %), Zemax. Given a design
     cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
     a datasheet objective or black box in front of the EP, or anywhere with no EP (a box has no surfaces; one behind the EP is allowed, #276), afocal output. An ideal lens has its own row (#232, `_put_ideal_lens_terms`, named after it): S1-S5 = 0 (OL traces it as n' tan u' = n tan u - y/f, linear in tangents, so it images every plane perfectly at any conjugate and stop; OL's own row would treat it as a flat refracting surface with a stray S5, 50x too large behind a singlet), colour from the media either side, CL = h (dn' u' - dn u), CT = h (dn' ubar' - dn ubar) (`ideal_lens_colour_terms`; 0 in air); `test_seidel_ideal_lens` against traced fans (W040/W131/W220/W222 within 4 %), the traced chief ray's distortion (1 %) and the focus shift in water. A paraxial lens with aberrations (#323): `_put_aberrated_lens_terms` adds its dialled terms through the paraxial rays (`c.aberrated_lens.seidel_terms_mm`, optics.md) to that row. A curved mirror on the axis is not refused (#381): `_put_curved_mirror_terms` makes its row (named after it) Welford's terms of a reflecting surface (n' = -n, slopes behind it turned over) plus its conic's, from the unfolded paraxial rays, no colour (`_curved_mirror_terms`; unfolding changes no other row); `test_curved_mirror` against the textbook S1 and coma, the stop shift and OL's sums for its folded mirror. An off-axis parabola is refused (`OFF_AXIS_MIRROR_REASON`). Rows: lens surfaces and curved mirrors (flat mirrors and
@@ -454,6 +472,8 @@ choose, as Zemax's plot, else -1 to 1) and
   rings across each field's whole pupil, traced by `slope_fits`, which leaves `optic.surfaces` holding
   those rays), kept per design and field (`REMEMBERED_FITS`, key = repr of the state): a ray's phase does
   not depend on the other rays traced with it, so a fan alone gives the phase it has in the full set (#233).
+  Zemax's rule is known (module docstring) and not copied, on purpose: up to 0.02 waves rms apart off axis,
+  0.22 behind a badly aberrated singlet (#510, #511; log 261222).
 - Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
   from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
   NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
@@ -494,6 +514,13 @@ choose, as Zemax's plot, else -1 to 1) and
   `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a
   scene lights it; an obstruction's shadow is not taken for a field wider than the aperture, #379)
   and `add_light` are shared with the star pictures.
+
+- `c.image_shadows` (#392): what an obstruction that is not round about the axis, or a fold mirror that cuts
+  light, stops in the picture. The radii are traced past them (`shadows_recorded`: `ObstructionShadow`,
+  `MirrorOutline`, where each ray crosses them), the crossing is turned with the ray, and only then tested
+  (`open_share`: the share of the ray's patch of the beam that gets past, so that thin vanes do not ripple an even
+  picture). Any other design keeps the plain trace. Checked against `star_field.trace_stars`, which
+  assumes no symmetry. A new element that only blocks light and is not round needs a `Shadow` of its own.
 
 - `c.star_field` (#379): `compute_star_field` -> `StarFieldResult`: `synthetic_stars` (fixed seed,
   nine placed at the middle, corners and edges) at infinity, each star traced by itself
@@ -570,9 +597,9 @@ so with one that clips nothing every result equals the bench without it
   likewise `OS.first_surface_z_ignoring_mirrors` (overlays, image simulation's pivot). Where the
   image plane may go still counts the mirror (`OS.last_back_z`, `focusing.behind_last_element_z`):
   `focusing.focus_z` refuses a focus in front of a mirror.
-- A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) refuses
-  where a mirror clips any of the light, found with 16 directions round the axis, mirrors in and
-  out (`_mirror_clipping_reason`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number) is found from
+- A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) lays
+  the outline over the rays after the turn (`c.image_shadows`) where a mirror clips any of the light, found with
+  16 directions round the axis, mirrors in and out (`_mirrors_cut_light`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number) is found from
   fans in 36 directions where a mirror clips (the f-number from the circle of the same area); a
   bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
   with the turn (and a pivot at a mirror, #169, counts).
@@ -608,7 +635,7 @@ Rules:
 - Vignetting's relative illumination: the side step tilts the beam across the scan about the
   fast scanner by tan(step) cos(scan) (exact for a beam meeting it along the axis).
 - Refused: image simulation and star pictures (`scanners.IMAGE_SIMULATION_REASON`), distortion of
-  object points. Seidel with the fast scanner behind a lens (`scanner_behind_lens`): `seidel._ScanShift`
+  object points. Seidel with the fast scanner behind a lens (`scanner_behind_lens`): `seidel_chief_ray.ChiefRayShift`
   turns OL's chief ray into the scanned beam's (0 before the scanner; height 0, slope tan(scan angle) as it
   leaves it) by the stop-shift formulas (#388); refused only with the scanner at a focus.
 - `test_scan_analyses` checks each sweep against the equivalent design (beams tilted about the
@@ -627,8 +654,8 @@ strips, Strehl 1 (normalised to the same pupil unaberrated), peak per watt launc
   design has an obstruction (`has_obstructions`): rays lost inside the pupil for another reason
   (TIR, a non-convex cut) are filled in as before. EE limit: the Airy curve of the NA, uniformly
   lit; with an obstruction's hole, the PSF of the pupil as lit (vignetting, apodisation) unaberrated.
-- `c.image_simulation` refuses unless every obstruction is a centred disc with no vanes
-  (`obstructions.image_simulation_reason`); `c.star_field` traces each star and needs no such
+- `c.image_simulation` lays an obstruction over its rays after the turn unless every one is a centred disc with no
+  vanes (`obstructions.all_round_about_axis`, `c.image_shadows`); `c.star_field` traces each star and needs no such
   rule. The PSF tab's grid (65 rays across) and the MTF's (129, finer for a thin ring) weigh thin vanes into their cells
   (`c.vane_shares`, #413); the PSF picture (5 Airy radii) is too narrow for the spikes
   (`wavefront.VANES_PSF_NOTE` points to the Star test); `c.star_test` traces 401. A ray fan along a vane runs just beside it
@@ -646,8 +673,10 @@ Every ray average or share takes `c.beam_profile.ray_weights`; a spot's rays tak
 back aperture result also carries `mirror_share` (power off the scanners against angle),
 drawn with `plot_geometry.power_curves`. The Airy radius is the uniform-pupil one; with
 Gaussian light (`beam_profile.is_gaussian`) what shows it shows the *equivalent Airy radius*,
-`beam_profile.airy_scale(state)` (= `equivalent_airy_ratio(F)`, cached; 1 for uniform light)
-times it, under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
+`beam_profile.airy_scale(F)` (= `equivalent_airy_ratio(F)`, cached; 1 for uniform light, F None)
+times it, F being the fill factor of the light that gets through, not the design's (#506):
+`SpotResult.light_fill_factor` / `PupilWave.light_fill_factor` (`light_fill_factor`: 1 / the light's radius in 1/e^2 radii,
+measured from the traced rays as the NA is; `gaussian_radii`), under its own name (`airy_name(airy_note(state))`; a result's `airy_note` is
 "equivalent" or ""). `spots.airy_ring` / `single_airy_radius` and the results' `airy_radius_um`
 carry the scale (also `c.polychromatic`, `c.wavefront_results`, `c.encircled_energy`); PSF
 windows (`PupilWave.airy_radius_mm`), the RMS-over-Airy indicators (`r.report_header`,
@@ -701,14 +730,14 @@ add `airy_radius_name`.
   not at all, and where the wavefront is steepest that moved the RMS 0.6 to 1.6 % at 65 rays across,
   unsteadily with the grid; refining 65 -> 1025 needed 16x the rays). A new consumer of `rms_waves` or
   the map gets it through `PupilWave.nodes`; it is traced only on request (`edge_rays`), 0.15 to 0.2 s a
-  cut field, so not in sweeps or Monte Carlo. Not applied where the wavefront jumps from ray to ray
+  cut field, so not in sweeps or tolerancing (`with_cut_quadrature` there, #298, #530). Not applied where the wavefront jumps from ray to ray
   (`is_smooth_between_rays`: twinkle_collection), where a linear wavefront between rays is wrong.
 - RMS wavefront over an uncut pupil is integrated at polar Gauss-Legendre points, never summed over the PSF's
   grid (#271): the grid's RMS was 1.0 to 1.5 % short at 33 across, 0.15 % at 129, 0.02 % at 513 (the rim's staircase and
   trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-5 (1e-8 on the default bench) and with Zemax's operand. A new consumer of the
   RMS gets it through `PupilWave.nodes` / `rms_waves` after `with_quadrature` (on a collimated output, after
   `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times). Every wavefront best focus uses the same nodes (#275): `PupilWave.focus_parabola` (variance against the plane's shift, from `nodes`) is the one place; `best_focus_offset_mm`
-  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it, so a cut or jumpy pupil keeps the grid there too. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
+  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it; both add `with_cut_quadrature` for a cut pupil (#298, #530), and a jumpy one keeps the grid in both. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
@@ -722,6 +751,9 @@ add `airy_radius_name`.
   use `compute_annotations`' exit pupil for it: where no stop is chosen that aims the chief ray
   at the first lens's centre, not along the beam as launched (fold_SMOD45: 0.16 mm against Zemax's
   76.35, which is the beam's own chief ray; the exported ZMX has its stop at the beam's pivot).
+  A scanned field's pupil is the image of the fast scanner at every scan position, as in the overlays and the
+  Seidel sums, wherever the source stands (0.1.6 review; before, a field at rest had the source plane's image).
+  With the scanners stopped it is the source plane's again, as in the exported file's Zemax run.
   The direction cosines stay the rays' own: pairing the sphere phase with the cosines of where each
   ray meets the sphere made the MTF worse (0.095 against 0.012 at 2 deg, fold_one_up).
 - A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay

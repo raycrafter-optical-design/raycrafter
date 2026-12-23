@@ -504,7 +504,7 @@ def tissue_top(
         (
             index
             for index, element in enumerate(state.elements)
-            if element.back_z > state.source_z + 1e-9
+            if not state.is_in_front_of_source(element)
         ),
         len(state.elements),
     )

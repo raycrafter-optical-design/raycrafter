@@ -39,7 +39,12 @@ from raycrafter.core.element_drawing import (
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import hole_radius_mm
-from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
+from raycrafter.core.image_surface import (
+    image_aperture_marks,
+    image_half_height_mm,
+    image_profile,
+    image_shape,
+)
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     field_position_text,
@@ -444,7 +449,7 @@ def _draw_planes(drawing: _Drawing, state: OpticalState, half_height: float) -> 
     if separate_z is not None:
         plane("Plane: evaluation", separate_z, palette.EVALUATION_PLANE)
 
-    if math.isinf(state.image_tangential_radius_mm):
+    if image_shape(state).is_flat_in_side_view:
         image = plane("Plane: image", state.image_z, palette.IMAGE)
     else:  # a curved image: its surface
         image = drawing.layer("Plane: image")

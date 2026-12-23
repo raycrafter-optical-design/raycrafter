@@ -56,13 +56,12 @@ def read_optional_text(value: object, where: str) -> str | None:
 
 
 def read_medium(value: object, where: str) -> str:
-    """A medium's name, one RayCrafter offers (``materials.check_medium``)."""
+    """A medium's name, one RayCrafter has data for (``materials.check_medium``)."""
     name = read_text(value, where)
     try:
-        check_medium(name)
+        return check_medium(name)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
-    return name
 
 
 def read_list(value: object, where: str) -> list:

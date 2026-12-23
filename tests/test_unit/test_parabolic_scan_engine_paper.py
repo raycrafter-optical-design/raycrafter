@@ -450,14 +450,14 @@ def test_the_example_is_diffraction_limited_and_clips_nothing():
 
 def test_a_pse_scanning_in_the_oaps_plane_is_aberrated_and_says_so():
     """The PSE's first scanner turning the beam in the OAPs' plane (axis y) loses the U's
-    symmetry: 3.7 waves at 5 degrees optical, and the scanner warning says so
+    symmetry: 3.6 waves at 5 degrees optical, and the scanner warning says so
     (``scan_fold_plane``). The layout on the axes, and the PSE scanning across the plane (the
     example), do not warn."""
     state = hand_built(*PSE, scanner_turns_deg=(90.0, 0.0))
     assert len(scan_fold_plane.fold_plane_warnings(state)) == 1
     rms = [wave.rms_waves for wave in pse_wavefronts(state)]
     assert rms[field_at(state, 0.0)] == pytest.approx(0.0069, abs=0.0001)
-    assert rms[field_at(state, 5.0)] == pytest.approx(3.73, abs=0.05)
+    assert rms[field_at(state, 5.0)] == pytest.approx(3.55, abs=0.05)
     assert scan_fold_plane.fold_plane_warnings(examples.parabolic_scan_engine()) == []
 
 

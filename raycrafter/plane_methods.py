@@ -22,6 +22,7 @@ An objective is put with its rear focal plane on a tube lens's front focal point
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from raycrafter.core.key_planes import KeyPlane
@@ -70,13 +71,28 @@ class PlaneMethods:
         ]
 
     def set_image_radius(
-        self, radius_mm: float | None, sagittal_radius_mm: float | None = None
+        self,
+        radius_mm: float | None,
+        sagittal_radius_mm: float | None = None,
+        conic: float = 0.0,
+        aspheric_coefficients: Sequence[float] = (),
     ) -> None:
         """Curve the image surface, or make it flat (``None`` or 0).
 
         With one radius (mm) it is a bowl (a sphere). ``sagittal_radius_mm`` gives the x-z
         plane its own radius (0: flat there), and ``radius_mm`` is then the tangential (y-z)
         one: a toroid. Positive puts a centre beyond the image, negative towards the lenses.
+
+        A surface with one radius may have a ``conic`` constant (-1: a paraboloid) and
+        ``aspheric_coefficients``, those of r^2, r^4, ... r^16 as in Zemax's EVENASPH, which may
+        also stand on a flat radius. Each call sets the whole shape: without them it is a
+        sphere.
+
+        Raises
+        ------
+        ValueError
+            If a radius is under 1 mm, there are more than eight terms, or a toroid is given
+            a conic constant or aspheric terms; nothing is changed then.
 
         Example
         -------
@@ -87,6 +103,9 @@ class PlaneMethods:
         >>> bench.set_image_radius(-120.0, sagittal_radius_mm=0)
         >>> bench.image_tangential_radius_mm, bench.image_sagittal_radius_mm
         (-120.0, inf)
+        >>> bench.set_image_radius(-120.0, conic=-1.0, aspheric_coefficients=[0.0, 2e-7])
+        >>> bench.image_conic, bench.image_aspheric_coefficients
+        (-1.0, (0.0, 2e-07))
         >>> bench.set_image_radius(None)
         >>> bench.image_tangential_radius_mm
         inf
@@ -96,7 +115,13 @@ class PlaneMethods:
             return 0.0 if radius is None or radius == float("inf") else float(radius)
 
         sagittal = None if sagittal_radius_mm is None else sent(sagittal_radius_mm)
-        self._call("set_image_radius", radius_mm=sent(radius_mm), sagittal_radius_mm=sagittal)
+        self._call(
+            "set_image_radius",
+            radius_mm=sent(radius_mm),
+            sagittal_radius_mm=sagittal,
+            conic=float(conic),
+            aspheric_coefficients=[float(value) for value in aspheric_coefficients],
+        )
 
     def set_image_semi_aperture(self, radius_mm: float | None) -> None:
         """Give the image surface a round clear opening of this radius (mm), centred on the

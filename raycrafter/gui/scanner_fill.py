@@ -17,10 +17,11 @@ import math
 
 import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from raycrafter import palette
+from raycrafter.core.scanner_face import SeenOutline
 from raycrafter.core.scanners import BeamFill
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, group, number_box, page_row
 
@@ -50,7 +51,8 @@ def power_text(fill: BeamFill | None) -> str:
 class FillPicture(QWidget):
     """The face as the beam sees it, with the beam on it, drawn small: the beam's brightness
     worked out at each pixel (a Gaussian's smooth fall from its centre, or a uniform disc),
-    faint where it falls beyond the face."""
+    faint where it falls beyond the face. The picture is what the beam sees as it comes, with
+    the side the mirror turns it to at the top."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -77,21 +79,34 @@ class FillPicture(QWidget):
         pixels_per_mm = (self.width() / 2.0 - PICTURE_MARGIN_PX) / (largest_mm / 2.0)
         face = QRectF(0.0, 0.0, fill.across_mm * pixels_per_mm, fill.along_mm * pixels_per_mm)
         face.moveCenter(centre)
+        # A face with corners need not be centred on the beam.
+        corners_px = [
+            (across * pixels_per_mm, -along * pixels_per_mm) for across, along in fill.corners_mm
+        ]
         painter.drawImage(
-            QRectF(self.rect()), self._beam_image(fill, beam_mm * pixels_per_mm / 2.0, face)
+            QRectF(self.rect()),
+            self._beam_image(fill, beam_mm * pixels_per_mm / 2.0, face, corners_px),
         )
         face_path = QPainterPath()
-        if fill.rectangular:
-            face_path.addRect(face)
+        if corners_px:
+            face_path.addPolygon(QPolygonF([centre + QPointF(x, y) for x, y in corners_px]))
+            face_path.closeSubpath()
         else:
             face_path.addEllipse(face)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(QColor(palette.TEXT), 1.2))
         painter.drawPath(face_path)
 
-    def _beam_image(self, fill: BeamFill, radius_px: float, face: QRectF) -> QImage:
+    def _beam_image(
+        self,
+        fill: BeamFill,
+        radius_px: float,
+        face: QRectF,
+        corners_px: list[tuple[float, float]],
+    ) -> QImage:
         """The beam in the ray colour, its opacity the beam's brightness at each pixel (at the
-        screen's own resolution), times ``SPILL_ALPHA`` beyond the face."""
+        screen's own resolution), times ``SPILL_ALPHA`` beyond the face: the polygon with
+        ``corners_px`` (from the picture's middle), or with none the ellipse in ``face``."""
         ratio = self.devicePixelRatioF()
         size = round(self.width() * ratio)
         # Pixel centres, in the widget's own (logical) pixels.
@@ -102,11 +117,13 @@ class FillPicture(QWidget):
             brightness = np.exp(-2.0 * radius_squared / max(radius_px, 1e-9) ** 2)
         else:  # a uniform disc, its edge softened over a pixel
             brightness = np.clip(radius_px - np.sqrt(radius_squared) + 0.5, 0.0, 1.0)
-        across = (x_px - face.center().x()) / (face.width() / 2.0)
-        along = (y_px - face.center().y()) / (face.height() / 2.0)
-        if fill.rectangular:
-            on_face = (np.abs(across) <= 1.0) & (np.abs(along) <= 1.0)
+        if corners_px:
+            outline = SeenOutline.from_corners(np.array(corners_px))
+            on_face = outline.contains((x_px - centre).ravel(), (y_px - centre).ravel())
+            on_face = on_face.reshape(x_px.shape)
         else:
+            across = (x_px - face.center().x()) / (face.width() / 2.0)
+            along = (y_px - face.center().y()) / (face.height() / 2.0)
             on_face = across**2 + along**2 <= 1.0
         return ray_image(brightness * np.where(on_face, 1.0, SPILL_ALPHA))
 
@@ -142,7 +159,8 @@ class ProfilePicture(QWidget):
         base = self.height() - PROFILE_BASE_PX
         height = base - PICTURE_MARGIN_PX
         radius_px = beam_mm * pixels_per_mm / 2.0
-        half_face = fill.across_mm * pixels_per_mm / 2.0
+        # Where the face ends either side of the beam's middle.
+        face_left, face_right = (middle + edge * pixels_per_mm for edge in fill.edges_across_mm)
 
         def brightness(x: float) -> float:
             if fill.gaussian:
@@ -167,11 +185,11 @@ class ProfilePicture(QWidget):
         painter.drawPath(profile(middle - reach_px, middle + reach_px))
         painter.setBrush(ray)
         painter.drawPath(
-            profile(middle - min(half_face, reach_px), middle + min(half_face, reach_px))
+            profile(max(face_left, middle - reach_px), min(face_right, middle + reach_px))
         )
         painter.setPen(QPen(QColor(palette.TEXT), 1.2))
-        painter.drawLine(QPointF(middle - half_face, base), QPointF(middle + half_face, base))
-        for edge in (middle - half_face, middle + half_face):  # the face's edges
+        painter.drawLine(QPointF(face_left, base), QPointF(face_right, base))
+        for edge in (face_left, face_right):  # the face's edges
             painter.drawLine(
                 QPointF(edge, base - PROFILE_TICK_PX), QPointF(edge, base + PROFILE_TICK_PX)
             )

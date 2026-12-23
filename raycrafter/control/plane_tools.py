@@ -49,7 +49,8 @@ class PlaneTools:
         To put an element on a plane use ``move_element_to``. ``anchors`` gives, for each
         element, the points of it that can go on a plane, as ``offset_mm`` behind its front
         vertex: for an offset o, ``front_z_mm = plane z_mm - o`` (e.g. an objective's rear
-        focal plane on a tube lens's focal point).
+        focal plane on a tube lens's focal point). A black-box scan lens also has "its scan
+        plane", where its vendor puts the scan mirror: put that, not "its F", on a scanner.
         """
         state = self.model.state
         planes = [*key_planes.all_focal_planes(state), *key_planes.foci(state)]
@@ -76,18 +77,29 @@ class PlaneTools:
             ],
         }
 
-    def set_image_radius(self, radius_mm: float, sagittal_radius_mm: float | None = None) -> dict:
+    def set_image_radius(
+        self,
+        radius_mm: float,
+        sagittal_radius_mm: float | None = None,
+        conic: float = 0.0,
+        aspheric_coefficients: list[float] | None = None,
+    ) -> dict:
         """Curve the image surface at the image plane (radii in mm), or make it flat with 0.
 
         With ``radius_mm`` alone the surface is a bowl (a sphere). ``sagittal_radius_mm``
         gives the x-z plane its own radius (0: flat there), and ``radius_mm`` is then the
         tangential (y-z) one: a toroid, as Zemax's TOROIDAL surface. Positive puts a centre
         of curvature beyond the image (towards +z along the light), negative towards the
-        lenses. Spots, wavefronts and the like are taken on the surface, and autofocus and
+        lenses. A surface with one radius may have a ``conic`` constant (-1: a paraboloid) and
+        ``aspheric_coefficients``, those of r^2, r^4, ... r^16 as in Zemax's EVENASPH (these
+        also with ``radius_mm`` 0); each call sets them anew, so without them the surface is
+        a sphere. Spots, wavefronts and the like are taken on the surface, and autofocus and
         the through-focus plot move it with its shape.
         """
         sagittal = None if sagittal_radius_mm is None else float(sagittal_radius_mm)
-        self.model.set_image_radius(float(radius_mm), sagittal)
+        self.model.set_image_radius(
+            float(radius_mm), sagittal, float(conic), aspheric_coefficients or ()
+        )
         return self.get_design()
 
     def set_image_semi_aperture(self, radius_mm: float) -> dict:

@@ -16,17 +16,17 @@ The rules (Rob, 2026-12-15):
   the bench back if it fails. A gap inside it is refused before that, with the same pointer
   (``gaps.fixed_in_assembly_reason``, #398).
 - **Moving the whole instrument is allowed**, as is anything that changes no element of it:
-  naming it or its elements, making one of them the stop or the back aperture, the gaps and
-  media either side of it.
+  naming it or its elements, giving its lenses a coating (#316), making one of them the stop
+  or the back aperture, the gaps and media either side of it.
 - **Detach** (``detach``) forgets the recipe and leaves a plain assembly, which can then be
   edited as any other and never rebuilds.
 - **Rebuilding keeps its place.** Its front stays where it is; everything behind it (the
   elements, the image plane, the evaluation plane) moves by the change in its length, so the
   gaps behind it are kept. An evaluation plane inside the instrument keeps its place as a
   fraction of the instrument's length (the Fourier plane of a relay stays its Fourier plane).
-  Each new element takes the id, name and stop or back-aperture mark
-  of the old one at the same position (so selections and per-element tolerances survive), and
-  the last keeps the lock and medium of the gap behind the instrument.
+  Each new element takes the id, name, the coating the user gave it and the stop or
+  back-aperture mark of the old one at the same position (so selections and per-element
+  tolerances survive), and the last keeps the lock and medium of the gap behind the instrument.
 - **A kind may bring a stop and an image** (``InstrumentKind.stop_index``,
   ``focus_behind_mm``): placed on a bench with no stop, that element becomes the stop and the
   fields fill it; placed last, the image plane goes to the instrument's focus. A rebuild of
@@ -61,6 +61,7 @@ from raycrafter.core import (
     cage_cubes,
     gaps,
     hubble,
+    lens_coating,
     newtonian,
     placement,
     refractor,
@@ -70,7 +71,7 @@ from raycrafter.core import (
     telescope_fields,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
@@ -93,8 +94,9 @@ KINDS: dict[str, InstrumentKind] = {
 }
 
 # Element attributes that an edit may change without changing the instrument: where it is
-# (the whole instrument moves), names, roles, and which assembly id it has (checked apart).
-_FREE_ATTRIBUTES = {"z", "label", "is_stop", "is_back_aperture", "assembly_id"}
+# (the whole instrument moves), names, the coatings given to lenses, roles, and which assembly id
+# it has (checked apart).
+_FREE_ATTRIBUTES = {"z", "label", "coating", "is_stop", "is_back_aperture", "assembly_id"}
 # Those of the last element that belong to the gap behind the instrument, not to it.
 _GAP_BEHIND_ATTRIBUTES = {"locked_to_next", "medium_after"}
 Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding after the instrument is moved
@@ -237,6 +239,8 @@ def add_instrument(
     checked = kind.checked_inputs(inputs or {})
     new_elements = built_elements(kind, checked, 0.0)
     if front_z is None:
+        # "Behind the last element": not in front of it because that gap is locked (#521)
+        placement.refuse_if_image_gap_locked(state, "add an element behind the last one")
         wanted_z = (
             state.last_back_z() + placement.LENS_GAP_MM
             if state.elements
@@ -347,7 +351,7 @@ def _check_mirrors_in_air(
     edges = (new_elements[0], new_elements[-1])
     if medium != AIR and any(isinstance(element, PlacedMirror) for element in edges):
         raise ValueError(
-            f"The {kind.title} cannot stand in {material_label(medium).lower()}: it is built in "
+            f"The {kind.title} cannot stand in {material_in_text(medium)}: it is built in "
             "air, and its mirror would be between two media. Put it in an air gap."
         )
 
@@ -458,9 +462,9 @@ def _take_over(
     old_elements: list[AnyElement], new_elements: list[AnyElement], assembly_id: int
 ) -> None:
     """Give the new elements of an instrument what the old ones had that is not the builder's:
-    each the id, name and roles of the old one at its position (a role only where the element
-    is of the same type), all the assembly and its locked inner gaps, and the last the lock and
-    medium of the gap behind the instrument."""
+    each the id, name, coating and roles of the old one at its position (a role only where the
+    element is of the same type), all the assembly and its locked inner gaps, and the last the
+    lock and medium of the gap behind the instrument."""
     for position, element in enumerate(new_elements):
         element.assembly_id = assembly_id
         element.locked_to_next = True
@@ -468,6 +472,7 @@ def _take_over(
             old = old_elements[position]
             element.element_id = old.element_id
             element.label = old.label
+            lens_coating.keep_coating(old, element)
             if type(old) is type(element):
                 element.is_stop = old.is_stop
                 element.is_back_aperture = old.is_back_aperture

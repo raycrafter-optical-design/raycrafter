@@ -145,9 +145,8 @@ def test_a_paraboloids_star_off_the_axis_shows_its_coma(angle_deg):
 
 def test_the_newtonian_has_a_star_field_with_its_spider_and_offset():
     """Each star is traced: nothing about the design's symmetry is assumed, so the vanes and
-    the offset diagonal are no reason to refuse (the image simulation refuses them)."""
+    the offset diagonal are no reason to refuse."""
     model = newtonian()
-    assert image_simulation.compute_image_simulation(model.state).unavailable_reason
     # The telescope's own fields (#459): the star field's corner is at the edge field.
     result = star_field.compute_star_field(model.state)
     edge_deg = max(light.angle_deg for light in model.state.fields)

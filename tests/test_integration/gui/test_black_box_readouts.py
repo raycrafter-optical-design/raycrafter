@@ -56,3 +56,29 @@ def test_the_glass_readout_gives_the_gdd_of_a_black_box_and_says_why_there_is_no
     assert dialog.table.item(0, 1).text() == "-" and dialog.table.item(0, 2).text() != "-"
     assert dialog.output_label.text().endswith("fs²)")  # the output pulse is worked out
     window.close()
+
+
+def test_the_glass_readout_leaves_the_objective_out_and_says_so(application):
+    """#527: the footer counted the objective, which the design report leaves out."""
+    from raycrafter.gui.main_window import MainWindow
+
+    model = act508_model()
+    model.insert_element(model.make_lens("AC254-100-A", model.state.elements[0].back_z + 50.0))
+    window = MainWindow(model)
+    window.show()
+    readout = window.glass_readout
+    window.update_slow_plots()
+    assert "not counted" not in readout.text()  # nothing says which lens is the objective
+
+    window.model.set_back_aperture(1)
+    window.update_slow_plots()
+    without_objective = 100.0 * window.model.compute_transmission({1}).total
+    assert f"{without_objective:.1f}% (objective not counted)" in readout.text()
+
+    readout.click()
+    table = readout.dialog.table
+    rows = [[table.item(row, column).text() for column in range(3)] for row in range(3)]
+    assert rows[0][1] == rows[2][1] == f"{without_objective:.1f}%"
+    assert rows[1][0] == "AC254-100-A" and rows[1][1] == "not counted"
+    assert rows[1][2] not in ("", "0")  # its glass still stretches a pulse
+    window.close()

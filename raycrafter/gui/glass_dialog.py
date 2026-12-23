@@ -20,9 +20,12 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.core.transmission import TransmissionResult
+from raycrafter.report.glass_report import coating_text
 
 DEFAULT_PULSE_FS = 100.0
-HEADINGS = ("Lens", "Transmission", "GDD (fs²)")
+NOT_COUNTED = "not counted"  # the transmission of a microscope objective (#527)
+HEADINGS = ("Lens", "Transmission", "GDD (fs²)", "Coating")
+COATING_COLUMN = 3  # words, and only for a lens whose transmission is given
 
 
 class GlassDialog(QDialog):
@@ -37,14 +40,20 @@ class GlassDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Transmission and pulse dispersion")
-        self.resize(460, 420)
+        self.resize(720, 420)
         self._dispersion: DispersionResult | None = None
 
         self.heading = QLabel()
         self.heading.setWordWrap(True)
         self.table = QTableWidget(0, len(HEADINGS))
         self.table.setHorizontalHeaderLabels(HEADINGS)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        for column in range(len(HEADINGS)):  # the words share what the numbers leave
+            in_words = column in (0, COATING_COLUMN)
+            modes = QHeaderView.ResizeMode
+            header.setSectionResizeMode(
+                column, modes.Stretch if in_words else modes.ResizeToContents
+            )
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
@@ -82,7 +91,9 @@ class GlassDialog(QDialog):
         if transmission.unavailable_reason and not dispersion.unavailable_reason:
             # A black box (#289): the GDD of each lens and medium, and why there is no transmission.
             heading = f"{heading}\n{transmission.unavailable_reason}"
-            rows = [(lens.lens_name, "-", f"{lens.gdd_fs2:,.0f}") for lens in dispersion.lenses]
+            rows: list[tuple[str, ...]] = [
+                (lens.lens_name, "-", f"{lens.gdd_fs2:,.0f}") for lens in dispersion.lenses
+            ]
             rows += [
                 (medium.lens_name, "-", f"{medium.gdd_fs2:,.0f}") for medium in dispersion.media
             ]
@@ -92,11 +103,15 @@ class GlassDialog(QDialog):
                 heading = "No lens of real glass on the bench"
             if transmission.unavailable_reason:
                 heading = transmission.unavailable_reason
+            surfaces = transmission.surfaces
             rows = [
                 (
                     lens.lens_name,
                     percent_text(lens.total),
                     f"{gdd_by_lens.get(lens.element_index, 0):,.0f}",
+                    coating_text(
+                        [each for each in surfaces if each.element_index == lens.element_index]
+                    ),
                 )
                 for lens in transmission.lenses
             ]
@@ -118,6 +133,7 @@ class GlassDialog(QDialog):
                 )
                 for medium in transmission.media
             ]
+            rows += _rows_not_counted(transmission, dispersion)
             total_transmission = percent_text(transmission.total)
         self.heading.setText(heading)
         if rows:
@@ -126,9 +142,9 @@ class GlassDialog(QDialog):
             rows.append((total_name, total_transmission, f"{dispersion.gdd_fs2:,.0f}"))
         self.table.setRowCount(len(rows))
         for row, values in enumerate(rows):
-            for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                if column:
+            for column in range(len(HEADINGS)):
+                item = QTableWidgetItem(values[column] if column < len(values) else "")
+                if column not in (0, COATING_COLUMN):
                     item.setTextAlignment(
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                     )
@@ -144,3 +160,24 @@ class GlassDialog(QDialog):
             return
         duration_fs = result.pulse_duration_fs(self.pulse_box.value())
         self.output_label.setText(f"{duration_fs:,.0f} fs   (GDD {gdd_text(result.gdd_fs2)})")
+
+
+def _rows_not_counted(
+    transmission: TransmissionResult, dispersion: DispersionResult
+) -> list[tuple[str, str, str]]:
+    """The rows of a microscope objective's lenses, and the media between them: left out of the
+    transmission (#527), but not of the GDD."""
+    if transmission.unavailable_reason:
+        return []
+    lenses = {lens.element_index for lens in transmission.lenses}
+    lenses |= {box.element_index for box in transmission.black_boxes}
+    gaps = {each.element_index for each in transmission.media}
+    return [
+        (lens.lens_name, NOT_COUNTED, f"{lens.gdd_fs2:,.0f}")
+        for lens in dispersion.lenses
+        if lens.element_index not in lenses
+    ] + [
+        (medium.lens_name, NOT_COUNTED, f"{medium.gdd_fs2:,.0f}")
+        for medium in dispersion.media
+        if medium.element_index not in gaps
+    ]

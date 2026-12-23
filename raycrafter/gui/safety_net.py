@@ -2,8 +2,8 @@
 
 A bench the optics cannot trace (a bug, or a state no rule refuses yet) used to make the
 update slot raise inside Qt's event loop: the drawing froze and nothing said why (#268, #270).
-``MainWindow.recompute_and_redraw`` and ``update_slow_plots`` now run through ``run_guarded``,
-and ``raycrafter.gui.app.main`` installs ``install_excepthook`` for any other slot.
+``MainWindow.recompute_and_redraw`` now runs through ``run_guarded``, and
+``raycrafter.gui.app.main`` installs ``install_excepthook`` for any other slot.
 
 On an error: the traceback goes to the log (``raycrafter.gui``, so to the terminal), the last
 drawing stays, and the status bar says what failed. For the update path that is "this design
@@ -11,16 +11,23 @@ cannot be traced or drawn", with the way back (Edit > Undo); for any other slot 
 a button) it only says that something went wrong, as the design may be fine. The window stays
 usable: the next change tries again.
 
+The slow path is many parts (the readouts, the plot in front of each pane), so each part runs
+through ``run_part_guarded``: one that fails leaves the others to update (#517). However many
+parts of one update fail, there is one message in the status bar (``collected_failures``), and
+each different error is logged once. It speaks of the design only if the design's own redraw
+failed.
+
 Tests must still fail on a bug, so ``MainWindow.reraise_errors`` (False in the app) makes
-``run_guarded`` log and show the message but then re-raise; the GUI tests' ``conftest`` sets it.
-The excepthook is installed only by ``main``, never by the tests.
+these log and show the message but then re-raise (the first error, once every part has
+run); the GUI tests' ``conftest`` sets it. The excepthook is installed only by ``main``, never by the tests.
 """
 
 from __future__ import annotations
 
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from types import TracebackType
 from typing import TYPE_CHECKING
 
@@ -36,6 +43,12 @@ def error_summary(error: BaseException) -> str:
     """The error's type and the first line of its message, e.g. "ValueError: no rays"."""
     detail = str(error).splitlines()[0] if str(error) else ""
     return f"{type(error).__name__}: {detail}" if detail else type(error).__name__
+
+
+def reason_in_words(error: BaseException) -> str:
+    """The first line of the error's message, for the place where the result would be; its
+    type if it has no message."""
+    return str(error).splitlines()[0] if str(error) else type(error).__name__
 
 
 def failure_message(error: BaseException) -> str:
@@ -57,14 +70,70 @@ def report_failure(window: MainWindow, error: BaseException, message: str) -> No
     window.statusBar().showMessage(message, ERROR_MESSAGE_MS)
 
 
+def part_failure_message(error: BaseException) -> str:
+    """The status-bar text when part of the slow path fails on a design that was drawn: only
+    that part is out of date."""
+    return (
+        f"Some results could not be worked out ({error_summary(error)}). "
+        "The details are in the log."
+    )
+
+
+@contextmanager
+def collected_failures(window: MainWindow) -> Iterator[None]:
+    """Report the parts that fail inside this block (``run_part_guarded``) together, at its end.
+
+    Inside another such block it does nothing: the outer one reports. Re-raises the first error
+    when ``window.reraise_errors`` is set (the tests).
+    """
+    if window.part_failures is not None:
+        yield
+        return
+    failures: list[Exception] = []
+    window.part_failures = failures
+    try:
+        yield
+    finally:
+        window.part_failures = None
+        different = {error_summary(error): error for error in failures}
+        message = failure_message if window.redraw_failed else part_failure_message
+        for error in different.values():
+            report_failure(window, error, message(failures[0]))
+    if failures and window.reraise_errors:
+        raise failures[0]
+
+
+def run_part_guarded(window: MainWindow, update: Callable[[], object]) -> Exception | None:
+    """Run one part of an update; if it raises, report it (see ``collected_failures``).
+
+    Returns
+    -------
+    Exception or None
+        What went wrong, so that the caller can say so where the result would be.
+    """
+    with collected_failures(window):
+        try:
+            update()
+        except Exception as error:
+            assert window.part_failures is not None  # set by collected_failures
+            window.part_failures.append(error)
+            return error
+    return None
+
+
 def run_guarded(window: MainWindow, update: Callable[[], None]) -> None:
-    """Run ``update``; if it raises, report it and keep the last drawing.
+    """Run the redraw of the design; if it raises, report it and keep the last drawing.
 
     Re-raises when ``window.reraise_errors`` is set (the tests).
     """
+    window.redraw_failed = True  # until it has succeeded
     try:
-        update()
+        with collected_failures(window):
+            update()
+            window.redraw_failed = False
     except Exception as error:
+        if not window.redraw_failed:  # a part failed, which is already reported
+            raise
         report_failure(window, error, failure_message(error))
         if window.reraise_errors:
             raise

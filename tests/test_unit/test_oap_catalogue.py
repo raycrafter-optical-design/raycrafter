@@ -45,7 +45,8 @@ def mirror_tool_mirror(entry: CatalogEntry) -> PlacedMirror:
 
 
 def test_the_catalogue_holds_the_thorlabs_and_edmund_parts():
-    assert len(THORLABS) == 14 and len(EDMUND) == 17
+    # Edmund's: the 17 of #481 and the 132 of #534
+    assert len(THORLABS) == 14 and len(EDMUND) == 149
     assert {entry.category for entry in ENTRIES} == {OFF_AXIS_PARABOLAS}
     assert all(entry.is_mirror and entry.zmx_text == "" for entry in ENTRIES)
     assert all(entry.off_axis.off_axis_deg == 90.0 for entry in ENTRIES)  # 90 degree parts only
@@ -71,12 +72,18 @@ def test_thorlabs_sizes_are_the_ones_the_vendor_states(entry):
 
 
 @pytest.mark.parametrize("entry", EDMUND, ids=lambda entry: entry.part_number)
-def test_edmund_stated_size_is_the_parent_focal_length(entry):
-    """Edmund's note reads "diameter X f": in its files the 90 degree parabola's decentre (its
-    RFL) is twice the second number, so that is the parent's focal length."""
+def test_edmund_parts_have_twice_their_parent_s_focal_length(entry):
+    """In Edmund's files the 90 degree parabola's decentre (its RFL) is twice the parent's focal
+    length, whichever of the two the description states (the builds check it)."""
     assert entry.description.startswith(f"Ø{entry.clear_diameter_mm:g} mm 90° OAP")
     assert entry.off_axis.parent_focal_length_mm * 2.0 == pytest.approx(entry.focal_length)
-    assert entry.coating in ("Protected aluminium", "Bare gold")
+    assert entry.coating in (
+        "Protected aluminium",
+        "UV enhanced aluminium",
+        "Bare gold",
+        "Protected gold",
+        "Gold",
+    )
 
 
 def test_the_packaged_file_matches_the_names_of_the_vendors_stock_numbers():
@@ -88,7 +95,7 @@ def test_the_catalogue_lists_them_beside_the_lenses():
     catalog = vendors.load_catalog()
     assert catalog.find("MPD129-P01", "Thorlabs").is_mirror
     assert not catalog["LA1509-A"].is_mirror
-    assert [entry for entry in catalog.values() if entry.is_mirror] == list(ENTRIES)
+    assert [entry for entry in catalog.values() if entry.off_axis is not None] == list(ENTRIES)
     # A mirror suits every wavelength: it is perfectly reflecting.
     assert catalog["MPD129-P01"].suits_wavelengths([405.0, 1064.0])
 
@@ -98,7 +105,7 @@ def test_the_lens_browser_logic_groups_them_by_diameter_and_filters_them():
     assert len(shown) == len(ENTRIES)
     tree = group_for_tree(shown)
     assert list(tree) == [OFF_AXIS_PARABOLAS]
-    assert list(tree[OFF_AXIS_PARABOLAS]) == [12.7, 25.4, 50.8, 76.2, 101.6]
+    assert list(tree[OFF_AXIS_PARABOLAS]) == [6.35, 12.7, 25.4, 50.8, 76.2, 101.6]
     assert LensFilter(search_text="oap", vendor="Thorlabs").apply(shown) == THORLABS
     assert LensFilter(search_text="oap", lenses_only=True).apply(shown) == []
 
@@ -108,7 +115,8 @@ def test_search_lenses_finds_them_as_mirrors():
         "mpd1", min_focal_length_mm=50, max_focal_length_mm=80, category="off-axis parabolas"
     )
     assert [entry.part_number for entry in found] == ["MPD129-P01", "MPD139-P01"]
-    assert search_catalog(vendors.load_catalog().values(), "gold")[0].part_number == "36592"
+    gold = search_catalog(vendors.load_catalog().values(), "bare gold", 177.0, 178.0)
+    assert gold[0].part_number == "36592"
     summary = DesignTools(OpticalModel(empty=True)).search_lenses("MPD129")["lenses"][0]
     assert summary["mirror"] is True
     assert summary["reflected_focal_length_mm"] == pytest.approx(50.8)
@@ -172,11 +180,11 @@ def test_unknown_parts_and_the_wrong_kind_are_refused_clearly():
     model = OpticalModel(empty=True)
     with pytest.raises(ValueError, match="Unknown part number 'NOPE'"):
         model.add_mirror("NOPE")
-    with pytest.raises(ValueError, match="is a lens, not an off-axis parabola"):
+    with pytest.raises(ValueError, match="is a lens, not a mirror"):
         model.add_mirror("LA1509-A")
-    with pytest.raises(ValueError, match="off-axis parabola, a mirror: use add_mirror"):
+    with pytest.raises(ValueError, match="is a mirror, not a lens: use add_mirror"):
         model.add_lens("MPD129-P01")
-    with pytest.raises(ValueError, match="off-axis parabola, a mirror: use add_mirror"):
+    with pytest.raises(ValueError, match="is a mirror, not a lens: use add_mirror"):
         model.make_lens("MPD129-P01")
 
 
@@ -296,6 +304,55 @@ def test_a_user_part_keeps_the_part(tmp_path):
     (loaded,), problems = user_parts.load_parts(tmp_path)
     assert problems == []
     assert loaded.elements[0].oap_part == OapPart("Thorlabs", "MPD129-P01")
+
+
+def _vendor_file(part_number: str, comment_surface: int, tmp_path: Path) -> Path:
+    """Thorlabs' MPD129-G01 file (gold) as the file of another part of that shape, named in the
+    comment of the surface in front (1: Thorlabs' way) or of the mirror (2: Edmund's way)."""
+    text = (DATA / "thorlabs_MPD129-G01.zmx").read_bytes().decode("utf-16")
+    assert text.count("  COMM MPD129-G01") == 1
+    lines = [line for line in text.splitlines() if line != "  COMM MPD129-G01"]
+    lines.insert(lines.index(f"SURF {comment_surface}") + 1, f"  COMM {part_number}")
+    path = tmp_path / f"{part_number}.zmx"
+    path.write_text("\n".join(lines), encoding="utf-16")
+    return path
+
+
+@pytest.mark.parametrize(
+    "vendor, part_number, comment_surface",
+    [("Thorlabs", "MPD129-P01", 1), ("Edmund Optics", "36587", 2)],
+)
+def test_a_vendors_own_file_is_imported_as_its_part(vendor, part_number, comment_surface, tmp_path):
+    """#497: both parts have a parent focal length of 25.4 mm and a 25.4 mm face."""
+    path = _vendor_file(part_number, comment_surface, tmp_path)
+    (mirror,) = load_zmx(path, vendors.load_catalog()).state.elements
+    assert mirror.oap_part == OapPart(vendor, part_number) and mirror.label == ""
+    assert mirror.name == f"{vendor} {part_number}"
+
+
+@pytest.mark.parametrize("named", ["MPD129-G01", "MPD139-P01", "LA1131-B"])
+def test_a_file_that_names_no_part_of_that_shape_gives_an_untagged_mirror(named, tmp_path):
+    """Not catalogued (the gold version), of another focal length, and a lens."""
+    path = _vendor_file(named, 2, tmp_path)
+    (mirror,) = load_zmx(path, vendors.load_catalog()).state.elements
+    assert mirror.oap_part is None and mirror.label == named
+
+
+@pytest.mark.parametrize("label", ["", "collimator", "relay - first"])
+@pytest.mark.parametrize("part_number", ["MPD129-P01", "36599"])
+def test_a_zmx_round_trip_keeps_the_part_and_its_label(part_number, label, tmp_path):
+    model = OpticalModel(empty=True)
+    model.state.elements.append(
+        oap_parts.make_catalogue_mirror(
+            off_axis_parabolas.find(part_number), 50.0, turn_deg=90.0, label=label
+        )
+    )
+    model.state.image_z = 50.0 + model.state.elements[0].focal_length_mm
+    path = tmp_path / "oap.zmx"
+    model.save_zmx(path)
+    (mirror,) = load_zmx(path, model.catalog).state.elements
+    assert mirror.oap_part == model.state.elements[0].oap_part
+    assert mirror.label == label
 
 
 def test_an_off_axis_parabola_in_water_focuses_one_rfl_away_as_traced():

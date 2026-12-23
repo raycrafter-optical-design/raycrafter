@@ -2,14 +2,16 @@
 
 ## Scope
 `l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection` `l.scanners`
-`l.off_axis_parabolas`
+`l.off_axis_parabolas` `l.mirrors`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
-`whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
-`scripts/make_oap_catalogue.py`,
+`whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
+`scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
 `c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
+`test_mirror_catalogue` (#534: counts per family, f = R / 2 and its sign against Edmund's stated f, every
+parabola on axis and off traced to a point, placing, refusals, project, user-part and ZMX round trips)
 `test_scanner_catalogue` (#451: loads, pairs, angle conversions against datasheet
 figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_cylinder_catalogue` (#365: the vendors' cylinders read with
 their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
@@ -19,7 +21,7 @@ wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
 best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
-gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places one). A test checks the catalogue is in the wheel (dev.md).
+gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places an OAP and an on-axis mirror). A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
@@ -58,9 +60,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   "coma corrector" input offers them all (#411, bench.md), so a new one appears there by itself.
   `generic_eyepieces()` (cached): the seven generic eyepiece forms as `GenericEyepiece` (entry, `half_field_deg`,
   `eye_relief_mm`), which `c.eyepieces` scales (#419).
-- `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
+- `l.whitebox` (`scan_mirror_distance_mm`: a scan lens box's scan mirror, in front of its body = its
+  input plane, where the vendor file has its stop, #529; `short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
-  ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
+  ("Thorlabs LSM54-850"), category `SCAN_LENSES`, `TUBE_LENSES` (TL200-2P2), or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
   Cousa" (405-1300 nm in two fitted bands that meet at 780 nm, #299; EFL 20.01 mm at 920 nm).
   Rob agreed to ship the surrogates (fitted from vendors' black-box files; the evaluation repo
   keeps them out of git).
@@ -104,11 +107,12 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `make_singlet_part`). `cylinder` makes the faces cylinders (power in its own y, #365) and
   `width_mm` a rectangle (`rectangle_mm`); curved mirrors: `c.mirror_design`.
   GUI: `g.singlet_form` (in the custom parts drawer, Custom button > Add custom lens). Bench/MCP: `make_singlet_part`.
-- `c.oap_parts` (#481): `make_catalogue_mirror(entry, z, **settings)`, a catalogue OAP as a `PlacedMirror`
-  tagged with `OapPart(vendor, part_number)`; `part_of`. An OAP on the bench is only a catalogue part
+- `c.oap_parts` (#481, #534): `make_catalogue_mirror(entry, z, **settings)`, a catalogue mirror (OAP, or
+  curved and on axis) as a `PlacedMirror` tagged with `OapPart(vendor, part_number)` (the names, and the file's key
+  `oap_part`, are from when only OAPs had a part); `part_of`. An on-axis part's shape and size are fixed too. An OAP on the bench is only a catalogue part
   or one read from a file or an old project (Rob 261221: real systems; hand-made OAPs removed): its
   geometry is fixed, `fold_mirrors.set_mirror` refuses to change its radius, conic, angle, shape,
-  size or offset, or to make another mirror one (`_refuse_off_axis_change`); only its turn,
+  size or offset, or to make another mirror one (`_refuse_shape_change`); only its turn,
   `collimates`, label and place change. `make_mirror` / `off_axis_settings` stay as internal builders
   (the catalogue, tests).
 - `c.mirror_design` (#368): a curved mirror from f (+ concave, - convex; an OAP's RFL) and
@@ -132,6 +136,18 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   small reader of CURV, CLAP, OBDC: `zmx_import` refuses EO 36599, whose break is 0.1 mm off; checks
   the vendor's stated size and stops if it differs). Edmund's stated size ("25.4 X 50.8") is the
   parent f: the file's decentre (the RFL) is twice it. EO 36591 has only a ZDA: entered by hand.
+  132 more of Edmund's (#534) come from `edmund_mirrors.json.gz` (next entry); no part is in both files.
+- `l.mirrors` (#534): Edmund's curved mirrors used on axis, 339: concave spherical 187, parabolic 80, convex 72.
+  `CatalogEntry` with `on_axis` (`OnAxisMirrorData`: radius + concave, conic, sources) set, `zmx_text` empty, category
+  `MIRRORS`, `family` Edmund's; one entry per coating variant, `coating` a name from the vendor's description
+  ("Not stated" where it says none). `load_mirrors()`; `find_mirror` (these and the OAPs: what project files
+  look up). `mechanical_diameter_mm` is only listed; the mirror placed has the clear diameter.
+  `scripts/make_mirror_catalogue.py FOLDER` (the folder of full catalogues) writes both lists of the file
+  from the prescriptions, never the descriptions' sizes or an OAP file's image plane; stops if f is not the stated
+  one, keeps a part `make_oap_catalogue.py` has and prints where the two differ (none is in both now). Left out:
+  mirrors with a hole (`CLAP` with an inner radius: all 14 elliptical, 4 parabolic), OAPs not at 90 deg (130).
+  Not recognised on import: Edmund's own files of convex mirrors (their image is at the virtual focus, behind the
+  mirror) and of the OAPs with a decentred break are refused by `c.zmx_unfold`; RaCr's own exports come back.
 - `l.scanners` (#451): `load_scanners()` -> `ScannerEntry` (maker, part, `kind` galvo|resonant,
   `mirrors` in beam order, `pivot_spacing_mm` / `face_spacing_mm` of a pair, `max_beam_diameter_mm` (the maker's rated beam, information only: the bench uses `c.scanner_parts.passing_beam_mm`; None for CRS; `beam_rating` keeps `value_mm`, `status`, `text`), `datasheet_angle`,
   `sources` (vendor-folder file names only; no web links, Rob 261221: they go stale), `notes`); `ScannerMirror` (`outline`: `MirrorOutline` polygon in the face's u/v axes
@@ -218,7 +234,9 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
   their spots, on axis and off, with and without the asphere. `l.other` leaves out
   `WRONG_CONIC_PARTS`, found that way, `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs
   that pass only since #216 (#319), `UNDERWATER_PARTS` (an underwater camera lens: object in
-  water its record does not state) and `IMPLAUSIBLE_MODEL_GLASS_PARTS` (dPgF 0.748, 0.06).
+  water its record does not state), `IMPLAUSIBLE_MODEL_GLASS_PARTS` (dPgF 0.748, 0.06),
+  `MISSING_IMMERSION_PARTS` (an immersion objective whose file ends in air) and
+  `UNREADABLE_GLASS_PARTS` (VC78_MOLD's absorption table is out of order, #535).
 - An immersion design's object medium (`SURF 0`) is not part of the lens on the bench: the
   user fills the gap on its front; `c.immersion` warns until then (bench.md). A
   design whose file has a medium there that its record does not state (`stated_immersion`)
@@ -242,8 +260,8 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
   lens-designs.com patents) is named by its numbers (`MODEL nd=.. Vd=.. [dPgF=..]`, optics.md)
   exactly as the ZMX import names it, so tracing, project files, ZMX export (Zemax's own
   `___BLANK` line, not a #241 fit), transmission (absorbs nothing, noted) all follow.
-- Designs lens-vault has not named (its `short_name` is the part number; most of the model
-  glass designs, #144) are listed by part number (#359). An exported design whose file names a
+- Every design under "Other" has a short name, from lens-vault (tested, #359): a lens-designs.com
+  design that newly passes needs a name there before repackaging. An exported design whose file names a
   dated glass catalogue (`OHARA-2018-10-19`) cannot be imported again (#358).
 - Design categories have no diameter level in the tree (`group_for_tree` keys them None).
   Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.

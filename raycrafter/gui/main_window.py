@@ -96,22 +96,18 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import claude_connect, codex_connect, palette
 from raycrafter.core.analysis import DetectorLight, FastTrace
-from raycrafter.core.beam_profile import airy_note, airy_scale
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.focusing import behind_last_element_z, image_z_within_limits
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
-from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import (
-    core_image_from_spots,
     core_light_by_wavelength,
     guide_point_shares,
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_position_text
-from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
@@ -125,14 +121,16 @@ from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.context_bar import put_in_title_bar
 from raycrafter.gui.element_commands import ElementCommands
 from raycrafter.gui.exact_spots import ExactSpots
+from raycrafter.gui.failure_cover import FailureCovers
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.instrument_actions import InstrumentActions
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.report_actions import ReportActions
-from raycrafter.gui.safety_net import run_guarded
+from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
@@ -147,8 +145,6 @@ SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last chang
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
 LIVE_PLOTS_BUDGET_MS = 40.0
-# After the title of a light guide's core image while it is of its centre and rim only (#330)
-QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
 STATUS_MESSAGE_MS = 5000
 
 
@@ -203,6 +199,15 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # "Lock focus" was switched off for a named design, and is to come back.
         self.lock_focus_released = False
         self.lifted_to_top = False  # see showEvent
+        # What went wrong while redrawing (``safety_net``): whether the last redraw of the design
+        # failed, and the errors of the parts of the update under way (None between updates).
+        self.redraw_failed = False
+        self.part_failures: list[Exception] | None = None
+        self.failure_covers = FailureCovers()  # why, over the plots that failed
+        # The last redraw's traces: the whole design's, and the one at the evaluation plane.
+        self.drawn_traces: tuple[FastTrace, FastTrace] | None = None
+        self.undrawn_plots: set[QWidget] = set()  # hidden since the last redraw's traces
+        self.plot_update_ms: dict[QWidget, float] = {}  # how long each took the last time
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
@@ -236,8 +241,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.slow_timer.timeout.connect(self.update_slow_plots)
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
         self.exact_spots = ExactSpots(self.model.evaluated_state, self.show_exact_spots)
-        self.drawn_traces: tuple[FastTrace, FastTrace] | None = None  # the last redraw's
-        self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
+        self.exact_spots.is_paused = self.is_dragging
 
         if focus_on_start:
             with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
@@ -303,12 +307,16 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         """Run the model's undo or redo and show the result, unless something is being held."""
         if self.is_dragging():
             return
-        if self.update_timer.isActive():  # a change not yet drawn must be recorded first
-            self.update_timer.stop()
-            self.recompute_and_redraw()
+        self.finish_pending_redraw()  # a change not yet drawn must be recorded first
         if step():
             self.aberrations.follow_replaced_elements()
             self.show_replaced_design()
+
+    def finish_pending_redraw(self) -> None:
+        """Do the redraw that is due, if one is, now: what comes next is another undo step."""
+        if self.update_timer.isActive():
+            self.update_timer.stop()
+            self.recompute_and_redraw()
 
     def record_undo_step(self) -> None:
         """Called by each redraw made with nothing held, so a whole drag is one step.
@@ -458,6 +466,13 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.side_view.set_image_line_locked(False)
         self.lock_focus_button.setEnabled(not image_gap_locked)
 
+    def apply_focus_locks(self) -> None:
+        """Put the image plane where a locked gap to it, or else "Lock focus", wants it."""
+        self.apply_image_gap_lock()
+        if self.lock_focus_button.isChecked():
+            with exact_light_cuts():  # it moves the image plane: measured exactly
+                self.refocus_if_focus_in_view()
+
     def refocus_if_focus_in_view(self) -> None:
         """With "Lock focus" on, move the image plane to focus if that is visible.
 
@@ -524,10 +539,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.show_present_tabs()
         start = time.perf_counter()
         try:
-            self.apply_image_gap_lock()
-            if self.lock_focus_button.isChecked():
-                with exact_light_cuts():  # it moves the image plane: measured exactly
-                    self.refocus_if_focus_in_view()
+            self.apply_focus_locks()
         finally:
             # After any refocus, which is part of the same step; recorded even if the refocus
             # failed, so that Edit > Undo goes back one step, not two (#277).
@@ -551,7 +563,6 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             if self.model.evaluation_z() is None
             else self.model.trace_at_evaluation_plane(exact_lit_pupil=exact)
         )
-        through_focus = self.model.compute_through_focus(evaluated_trace)
         # Its spots, as exact as ``analysis.trace_spot`` traces them, spare the slow path
         # tracing the selected one again (``update_tab_availability``).
         self.settled_trace = (
@@ -574,6 +585,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.view_buttons.refresh()
         if self.is_dragging():
             self.clear_focus_guides()  # out of date until the slow path draws them again
+            self.phantom_results.hold_back()  # until the slow path has the design as it is left
         if self.context_bar.field_settings is not None:
             self.context_bar.field_settings.refresh(
                 fast_trace.stop_values[state.selected_field_index]
@@ -590,24 +602,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.docked.refresh_bench()
-        if state.light_guide is None:
-            self.spot_panel.show_result(
-                evaluated_trace,
-                field_colours(state),
-                airy_note(state),
-                by_height,
-                airy_ring(state, evaluated_trace.spot),
-                airy_scale(state),
-            )
-        else:  # the image of its core: of its centre and rim now, of all of it once settled
-            self.spot_panel.show_core_image(
-                core_image_from_spots(
-                    evaluated_trace.spots, len(POINT_HEIGHTS), guide_point_shares(state.fields)
-                ),
-                wavelength_colours(state),
-                QUICK_CORE_IMAGE_NOTE,
-            )
-        self.through_focus_panel.show_result(through_focus)
+        self.draw_live_plots()
         self.evaluation_bar.show_model(self.model)
         for pane in self.panes.panes:
             pane.heading.refresh()
@@ -629,7 +624,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         ]
         if not live_plots:
             for panel in live_panels:
-                self.plot_updates[panel]()
+                self.update_panel(panel)
         if self.is_in_front(self.detector_panel):
             self.show_detector_light(fast_trace.detector_light)
         if self.side_view.detector.selected:
@@ -669,16 +664,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         exact_fast = exact_evaluated if evaluated_trace is fast_trace else fast_trace
         self.drawn_traces = (exact_fast, exact_evaluated)
         self.settled_trace = (evaluated, exact_evaluated)
-        state = self.model.state
-        self.spot_panel.show_result(
-            exact_evaluated,
-            field_colours(state),
-            airy_note(state),
-            self.aberrations.colour_by_height(),
-            airy_ring(state, exact_evaluated.spot),
-            airy_scale(state),
-        )
-        self.through_focus_panel.show_result(self.model.compute_through_focus(exact_evaluated))
+        self.draw_live_plots()
         self.status_label.show_trace(
             self.model,
             exact_fast,
@@ -744,14 +730,27 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
         a slider of the field editor, the context bar or the aberrations panel, or the image
-        plane in the Focus rays plot."""
-        return (
-            self.side_view.is_dragging()
-            or self.field_editor.is_dragging()
-            or self.context_bar.is_dragging()
-            or self.aberrations.panel.is_dragging()
-            or self.focal_rays_panel.is_dragging()
+        plane in the Focus rays plot.
+
+        The release can be lost (e.g. a dialog opened while the button was down), and the drag
+        would then last for ever, with Undo and agents' edits held up. So a drag with no mouse
+        button down is ended here, as the release would have ended it (#519).
+        """
+        holders = (
+            self.side_view,
+            self.field_editor,
+            self.context_bar,
+            self.aberrations.panel,
+            self.focal_rays_panel,
         )
+        if not any(holder.is_dragging() for holder in holders):
+            return False
+        if mouse_button_is_down():
+            return True
+        for holder in holders:
+            if holder.is_dragging():
+                holder.end_drag()
+        return False
 
     def on_focal_image_dragged(self, wanted_z: float) -> None:
         """The image plane was dragged in the Focus rays plot: move it there, keeping it
@@ -768,38 +767,49 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.scattered_light.set_faded(faded)
 
     def update_slow_plots(self) -> None:
-        """Recompute the slower plots (run once changes have settled) and un-fade them.
+        """Recompute the slower plots and readouts (run once changes have settled) and un-fade
+        them. Quick for lightly cut spots, as ``recompute_and_redraw`` is.
 
-        Guarded like ``recompute_and_redraw`` (#277), and quick for lightly cut spots as it is.
+        Each part is guarded on its own, so that one that fails does not keep the others from
+        updating (#517).
         """
-        with quick_light_cuts():
-            run_guarded(self, self._update_slow_plots)
-
-    def _update_slow_plots(self) -> None:
         if self.is_dragging():
             return  # they are recomputed when the drag ends
-        self.side_view.set_rays_settled(True)
-        self.update_focus_guides()
+        parts: list[Callable[[], object]] = [
+            lambda: self.side_view.set_rays_settled(True),
+            self.update_focus_guides,
+        ]
         if not self.update_timer.isActive():  # else a redraw is due, and this runs again after
-            self.status_label.show_settled(self.model)
-            self.focus_notice.refresh(self.status_label.output_is_collimated)
-            self.source_focus_offer.refresh()
-        self.reports.design_settled()
+            parts += [self._show_settled_readouts, self.source_focus_offer.refresh]
+        parts.append(self.reports.design_settled)
         if self.image_window is not None:
-            self.image_window.design_changed()
-        self.docked.refresh_3d()
-        self.design_bar.refresh()  # whether the bench is now an edited design
-        self.side_view.set_glass_hatching(self.glass_readout.refresh())
-        self.collection_readout.refresh()
-        self.phantom_readout.refresh()
-        self.phantom_results.refresh()  # the phantom's light, in a thread
-        self.field_editor.follow_phantom()
-        self.scattered_light.refresh()
+            parts.append(self.image_window.design_changed)
+        parts += [
+            self.docked.refresh_3d,
+            self.design_bar.refresh,  # whether the bench is now an edited design
+            lambda: self.side_view.set_glass_hatching(self.glass_readout.refresh()),
+            self.collection_readout.refresh,
+            self.phantom_readout.refresh,
+            self.phantom_results.refresh,  # the phantom's light, in a thread
+            self.field_editor.follow_phantom,
+            self.scattered_light.refresh,
+        ]
         if self.aberrations.is_open():
-            self.aberrations.refresh()  # the beams and the field's wavelength may have changed
-        self.instruments.refresh_results()  # the warnings of the instruments on the bench
-        self.update_tab_availability()  # before the tabs: it may change which is in front
-        self.update_shown_plots()
+            # The beams and the field's wavelength may have changed.
+            parts.append(self.aberrations.refresh)
+        parts += [
+            self.instruments.refresh_results,  # the warnings of the instruments on the bench
+            self.update_tab_availability,  # before the tabs: it may change which is in front
+            self.update_shown_plots,
+        ]
+        with quick_light_cuts(), collected_failures(self):
+            for part in parts:
+                run_part_guarded(self, part)
+
+    def _show_settled_readouts(self) -> None:
+        """The status bar's slower readouts, and the notice that goes by one of them."""
+        self.status_label.show_settled(self.model)
+        self.focus_notice.refresh(self.status_label.output_is_collimated)
 
     def select_field(self, field_index: int) -> None:
         """Make a field the selected one, as the field panel does."""

@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from pathlib import Path
@@ -78,6 +78,7 @@ from raycrafter.core import (
     instruments,
     key_planes,
     labels,
+    lens_coating,
     light_guide,
     media,
     moving,
@@ -117,6 +118,7 @@ from raycrafter.core.state import (
     Detector,
     Instrument,
     LensAberrations,
+    LensCoating,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -298,14 +300,14 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         """
         entry = self.catalog.find(part_number, vendor)
         if entry.is_mirror:
-            raise ValueError(f"{part_number} is an off-axis parabola, a mirror: use add_mirror")
+            raise ValueError(f"{part_number} is a mirror, not a lens: use add_mirror")
         return placement.make_lens(entry, front_z)
 
     def make_catalogue_part(
         self, part_number: str, front_z: float = INITIAL_LENS_Z, vendor: str | None = None
     ) -> PlacedLens | PlacedMirror:
-        """What a catalogue part is on the bench, not yet placed: a lens (``make_lens``) or, for
-        an off-axis parabola, a mirror (``make_mirror``). The lens browser places both."""
+        """What a catalogue part is on the bench, not yet placed: a lens (``make_lens``) or a
+        mirror (``make_mirror``). The lens browser places both."""
         if self.catalog.find(part_number, vendor).is_mirror:
             return self.make_mirror(front_z, part_number, vendor)
         return self.make_lens(part_number, front_z, vendor)
@@ -359,6 +361,15 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:
         """Give a paraxial lens aberrations, or none (``placement.set_lens_aberrations``)."""
         placement.set_lens_aberrations(self.state, element_index, aberrations)
+
+    @_keeps_instruments
+    def set_lens_coating(
+        self, element_index: int, coating: LensCoating | None, whole_assembly: bool = False
+    ) -> None:
+        """Say how a lens, or each of its assembly, is coated (``lens_coating.set_lens_coating``)."""
+        lens_coating.set_lens_coating(
+            self.state, element_index, coating, self.catalog, whole_assembly
+        )
 
     @staticmethod
     def make_window(
@@ -490,7 +501,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         self, z: float, part_number: str | None = None, vendor: str | None = None, **settings: Any
     ) -> PlacedMirror:
         """A mirror not yet on the bench (see ``fold_mirrors.make_mirror``); with a
-        ``part_number``, the catalogue off-axis parabola (``oap_parts.make_catalogue_mirror``)."""
+        ``part_number``, the catalogue mirror (``oap_parts.make_catalogue_mirror``)."""
         if part_number is None:
             return fold_mirrors.make_mirror(z, **settings)
         return oap_parts.make_catalogue_mirror(
@@ -498,10 +509,10 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         )
 
     def _catalogue_mirror(self, part_number: str, vendor: str | None) -> CatalogEntry:
-        """The catalogue's off-axis parabola of this number; ValueError if it is a lens or none."""
+        """The catalogue's mirror of this number; ValueError if it is a lens or none."""
         entry = self.catalog.find(part_number, vendor)
         if not entry.is_mirror:
-            raise ValueError(f"{part_number} is a lens, not an off-axis parabola: use add_lens")
+            raise ValueError(f"{part_number} is a lens, not a mirror: use add_lens")
         return entry
 
     @_edits_fields
@@ -509,7 +520,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def add_mirror(
         self, part_number: str | None = None, vendor: str | None = None, **settings: Any
     ) -> PlacedMirror:
-        """Put a mirror (or a catalogue off-axis parabola) just behind the last element (see
+        """Put a mirror (or a catalogue one) just behind the last element (see
         ``placement.append_element``)."""
         new_mirror = self.make_mirror(0.0, part_number, vendor, **settings)
         placement.append_element(self.state, new_mirror)
@@ -658,15 +669,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         placement.set_source_z(self.state, source_z)
 
     def put_source_on_focus(self) -> None:
-        """Put the source plane on the first lens's front focal point
+        """Put the source plane or front scanner on the first lens's front focal point
         (``focal_links.put_source_on_focus``)."""
         focal_links.put_source_on_focus(self.state)
 
     def set_image_radius(
-        self, radius_mm: float | None, sagittal_radius_mm: float | None = None
+        self,
+        radius_mm: float | None,
+        sagittal_radius_mm: float | None = None,
+        conic: float = 0.0,
+        aspheric_coefficients: Sequence[float] = (),
     ) -> None:
         """Curve the image surface, or make it flat (see ``image_surface.set_image_radius``)."""
-        image_surface.set_image_radius(self.state, radius_mm, sagittal_radius_mm)
+        image_surface.set_image_radius(
+            self.state, radius_mm, sagittal_radius_mm, conic, aspheric_coefficients
+        )
 
     def set_image_semi_aperture(self, radius_mm: float | None) -> None:
         """Give the image surface a round clear opening, or none (see

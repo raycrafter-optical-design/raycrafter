@@ -3,11 +3,13 @@ putting it back."""
 
 import pytest
 
-from raycrafter.core import OpticalModel
+from raycrafter.api import Bench
+from raycrafter.core import OpticalModel, focusing, key_planes
 from raycrafter.core.focal_links import (
     APERTURE,
     IMAGE,
     REAR,
+    SCANNER,
     SOURCE,
     FocusWatch,
     focal_links,
@@ -18,6 +20,8 @@ from raycrafter.core.focal_links import (
     source_noun,
 )
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.history import UndoHistory
+from raycrafter.lenscatalog import whitebox
 
 SCAN_Z, SCAN_F, TUBE_F = 100.0, 75.0, 300.0
 TUBE_Z = SCAN_Z + SCAN_F + TUBE_F
@@ -293,3 +297,317 @@ def test_the_design_moves_along_for_an_aperture_whose_focus_is_before_the_axis(l
     assert aperture.z == pytest.approx(1.0)
     assert model.state.image_z - lens.z == pytest.approx(lens_to_image)
     assert model.state.source_z == pytest.approx(lens.z)
+
+
+# ------------------------------------------------- a scanner in front of the scan lens (#501)
+
+
+def scanner_bench(scanner_z: float, part: str | None = None) -> Bench:
+    """A scanner (a plain mirror, or the catalogue ``part``) at ``scanner_z``, an ideal scan
+    lens of 75 mm at 100 mm (so F is at 25 mm) and a tube lens whose F is on its F'."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(SCAN_F, SCAN_Z, diameter_mm=40.0)
+    bench.add_paraxial_lens(TUBE_F, TUBE_Z, diameter_mm=60.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(0.0)
+    if part is None:
+        mirror = bench.add_mirror(scanner_z)
+        bench.set_mirror_scan(mirror.index, max_angle_deg=5.0, angle_count=3)
+    else:
+        bench.add_scanner(part, z_mm=scanner_z)
+    return bench
+
+
+def scanner_note(bench: Bench):
+    """The gap note about the scanner, and the gap it is on (None, None with none)."""
+    state = bench.state()
+    for link in focal_links(state):
+        if link.plane == SCANNER:
+            return gap_notes(state, point_out_near=False).get(link.gap_index), link.gap_index
+    return None, None
+
+
+@pytest.mark.parametrize("scanner_z, text", [(3.0, "22.0 off F"), (40.0, "15.0 off F")])
+def test_a_front_scanner_off_F_is_pointed_out_however_far_and_put_on_it(scanner_z, text):
+    bench = scanner_bench(scanner_z)
+    note, gap_index = scanner_note(bench)
+    assert (note.text, note.is_warning, gap_index) == (text, True, 0)
+    assert note.explanation.startswith("Scanner is ")
+    assert SOURCE_GAP_INDEX not in gap_notes(bench.state(), point_out_near=True)
+    assert source_noun(bench.state()) == "scanner"
+    assert put_source_on_focus_text(bench.state()) == "Put scanner on F of Paraxial f=+75 mm"
+
+    lens_zs = [element.front_z_mm for element in bench.elements[1:]]
+    bench.put_source_on_focus()
+
+    assert bench.elements[0].front_z_mm == pytest.approx(SCAN_Z - SCAN_F)
+    assert [element.front_z_mm for element in bench.elements[1:]] == lens_zs
+    assert bench.source_z_mm == 0.0
+    note, _gap = scanner_note(bench)
+    assert (note.text, note.is_warning) == ("= F", False)
+    assert bench.autofocus() == pytest.approx(TUBE_Z + TUBE_F, abs=0.05)
+
+
+def test_a_scanner_between_lenses_is_not_this_case():
+    bench = scanner_bench(250.0)
+    assert [link.plane for link in focal_links(bench.state())] == [SOURCE, "image"]
+
+
+def test_a_fold_mirror_between_scanner_and_scan_lens_is_looked_through():
+    bench = scanner_bench(40.0)
+    bench.add_mirror(70.0)
+    note, gap_index = scanner_note(bench)
+    assert (note.text, gap_index) == ("15.0 off F", 0)
+    bench.put_source_on_focus()
+    assert bench.elements[0].front_z_mm == pytest.approx(25.0)
+    assert bench.elements[1].front_z_mm == pytest.approx(70.0)
+
+
+def test_a_pair_counts_by_its_midpoint_or_either_mirror_and_moves_together():
+    bench = scanner_bench(10.0, part="GVS002")
+    first, second = (element.front_z_mm for element in bench.elements[:2])
+    spacing = second - first
+    note, gap_index = scanner_note(bench)
+    assert gap_index == 1  # the gap behind the second mirror
+    assert note.text == f"{SCAN_Z - SCAN_F - (first + spacing / 2):.1f} off F"
+
+    bench.put_source_on_focus()
+
+    first, second = (element.front_z_mm for element in bench.elements[:2])
+    assert 0.5 * (first + second) == pytest.approx(SCAN_Z - SCAN_F)
+    assert second - first == pytest.approx(spacing)
+    assert scanner_note(bench)[0].text == "= F"
+    for mirror_z in (first, second):  # a lens snapped to either mirror is on F too
+        state = bench.state()
+        for element in state.elements[2:]:
+            element.z += mirror_z - (SCAN_Z - SCAN_F)
+        assert gap_notes(state, False)[1].text == "= F"
+
+
+def test_a_scanner_locked_to_its_scan_lens_is_refused():
+    bench = scanner_bench(40.0)
+    bench.lock_gap(0)
+    before = bench.state()
+
+    with pytest.raises(ValueError, match="locked gap joins the scanner"):
+        bench.put_source_on_focus()
+
+    assert bench.state().elements == before.elements
+
+
+def test_a_scanner_that_cannot_reach_F_is_refused():
+    bench = scanner_bench(40.0)
+    bench.set_source_z(30.0)  # F, at 25 mm, is in front of the source plane
+
+    with pytest.raises(ValueError, match="source plane"):
+        bench.put_source_on_focus()
+
+    assert bench.elements[0].front_z_mm == 40.0
+
+
+def test_a_new_scan_lens_is_noticed_and_move_back_moves_the_scanner():
+    bench = scanner_bench(25.0)
+    model = bench._tools.model  # FocusWatch follows one state object
+    watch = FocusWatch()
+    watch.update(model.state, include_image=False)
+
+    model.replace_lens(1, model.make_paraxial_lens(60.0))
+    links = watch.update(model.state, include_image=False)
+
+    assert [link.plane for link in links] == [SCANNER]
+    model.put_back_on_focus([links[0].key])
+    front_focus_z = key_planes.focal_planes(model.state, (1,))[0].z_mm
+    assert model.state.elements[0].z == pytest.approx(front_focus_z)
+
+
+def test_a_front_scanner_on_F_leaves_autofocus_nothing_to_explain():
+    bench = scanner_bench(25.0)
+    assert not isinstance(
+        focusing.no_source_image_error(bench.state()), focusing.SourceOffFocusError
+    )
+
+
+# ------------------------------------------- the scan plane of a black-box scan lens (#529)
+
+# Each scan lens box: the vendor's scan mirror distance (mm) and a wavelength (nm) it covers.
+SCAN_LENS_BOXES = {
+    "Thorlabs LSM04-BB": (14.4, 1064.0),
+    "Thorlabs LSM54-850": (17.8, 850.0),
+    "Thorlabs SL50-2P2": (37.837, 920.0),
+    "Thorlabs FTH100-1064": (39.0, 1064.0),
+}
+BOX_Z = 200.0
+
+
+def box_bench(part: str, scanner_z: float) -> Bench:
+    """A plain scanning mirror at ``scanner_z`` in front of a scan lens box at BOX_Z."""
+    bench = Bench(empty=True)
+    bench.set_field(0, wavelength_nm=SCAN_LENS_BOXES[part][1])
+    bench.add_lens(part, front_z_mm=BOX_Z)
+    bench.lock_source_gap(False)
+    bench.set_source_z(0.0)
+    mirror = bench.add_mirror(scanner_z)
+    bench.set_mirror_scan(mirror.index, max_angle_deg=5.0, angle_count=3)
+    return bench
+
+
+def front_focus_z(bench: Bench) -> float:
+    return key_planes.focal_planes(bench.state(), (1,))[0].z_mm
+
+
+@pytest.mark.parametrize("part", SCAN_LENS_BOXES)
+def test_a_scanner_where_the_vendor_puts_it_is_on_and_one_on_F_is_not(part):
+    distance_mm = SCAN_LENS_BOXES[part][0]
+    assert whitebox.scan_mirror_distance_mm(part) == pytest.approx(distance_mm)
+    bench = box_bench(part, BOX_Z - distance_mm)
+    note, _gap = scanner_note(bench)
+    assert (note.text, note.is_warning) == ("= scan plane", False)
+    assert "vendor's scan mirror position" in note.explanation
+    assert put_source_on_focus_text(bench.state()) is None
+
+    focus_z = front_focus_z(bench)
+    offset_mm = abs(focus_z - (BOX_Z - distance_mm))
+    assert offset_mm > 0.4  # the vendor's plane is not F
+    bench = box_bench(part, focus_z)
+    note, _gap = scanner_note(bench)
+    shown = f"{offset_mm:.1f}" if offset_mm >= 1.0 else f"{offset_mm:.2f}"
+    assert (note.text, note.is_warning) == (f"{shown} off scan plane", True)
+    assert "front focal point" not in note.explanation
+    assert put_source_on_focus_text(bench.state()) == f"Put scanner on the scan plane of {part}"
+
+    bench.put_source_on_focus()
+
+    assert bench.elements[0].front_z_mm == pytest.approx(BOX_Z - distance_mm, abs=1e-6)
+
+
+def test_a_scan_lens_turned_round_and_a_glass_one_still_go_by_F():
+    part = "Thorlabs SL50-2P2"
+    bench = box_bench(part, BOX_Z - SCAN_LENS_BOXES[part][0])
+    bench.flip_lens(1)
+    (link,) = [each for each in focal_links(bench.state()) if each.plane == SCANNER]
+    assert not link.is_scan_plane
+    assert link.focus_z_mm == pytest.approx(front_focus_z(bench))
+    (link,) = [each for each in focal_links(scanner_bench(3.0).state()) if each.plane == SCANNER]
+    assert (link.is_scan_plane, link.short_name) == (False, "F")
+
+
+def test_only_scan_lens_boxes_have_a_scan_mirror_distance():
+    for part in (None, "Thorlabs TL200-2P2", "Pacific Optica Cousa", "AC254-100-A"):
+        assert whitebox.scan_mirror_distance_mm(part) is None
+
+
+def test_a_scan_lens_box_in_an_assembly_with_another_lens_goes_by_F():
+    part = "Thorlabs LSM54-850"
+    bench = box_bench(part, 50.0)
+    bench.add_paraxial_lens(200.0, front_z_mm=300.0, diameter_mm=40.0)
+    bench.make_assembly(1, 2, name="Pair")
+    (link,) = [each for each in focal_links(bench.state()) if each.plane == SCANNER]
+    assert (link.is_scan_plane, link.owner) == (False, "Pair")
+
+
+def test_a_pair_on_a_scan_lens_box_counts_by_its_midpoint_or_either_mirror():
+    part = "Thorlabs LSM54-850"
+    distance_mm = SCAN_LENS_BOXES[part][0]
+    bench = Bench(empty=True)
+    bench.set_field(0, wavelength_nm=850.0)
+    bench.add_lens(part, front_z_mm=BOX_Z)
+    bench.lock_source_gap(False)
+    bench.set_source_z(0.0)
+    bench.add_scanner("GVS002", z_mm=50.0)
+
+    bench.put_source_on_focus()
+
+    first, second = (element.front_z_mm for element in bench.elements[:2])
+    assert 0.5 * (first + second) == pytest.approx(BOX_Z - distance_mm, abs=1e-6)
+    assert scanner_note(bench)[0].text == "= scan plane"
+    for mirror_z in (first, second):  # the lens placed by either mirror
+        state = bench.state()
+        state.elements[2].z = mirror_z + distance_mm
+        assert gap_notes(state, False)[1].text == "= scan plane"
+
+
+def test_undo_takes_the_scanner_back_off_the_scan_plane():
+    model = OpticalModel(empty=True)
+    model.state.fields[0].wavelength_nm = 850.0
+    model.insert_element(model.make_lens("Thorlabs LSM54-850", front_z=BOX_Z))
+    model.insert_element(model.make_mirror(100.0))
+    model.set_mirror_scan(0, max_angle_deg=5.0, angle_count=3)
+    history = UndoHistory(model.state)
+
+    model.put_source_on_focus()
+    history.record(model.state)
+    assert model.state.elements[0].z == pytest.approx(BOX_Z - 17.8)
+
+    assert history.undo().elements[0].z == 100.0
+
+
+def test_a_new_glass_scan_lens_is_said_to_have_been_on_F_not_the_scan_plane():
+    part = "Thorlabs LSM54-850"
+    bench = box_bench(part, BOX_Z - SCAN_LENS_BOXES[part][0])
+    model = bench._tools.model
+    watch = FocusWatch()
+    watch.update(model.state, include_image=False)
+
+    model.replace_lens(1, model.make_paraxial_lens(60.0))
+    (link,) = watch.update(model.state, include_image=False)
+
+    assert (watch.was_on(link), link.target_name) == ("the scan plane", "F")
+
+
+def test_a_scanner_off_the_scan_plane_is_named_so_when_autofocus_refuses():
+    part = "Thorlabs SL50-2P2"
+    bench = box_bench(part, 0.0)
+    bench.add_paraxial_lens(200.0, front_z_mm=BOX_Z + 300.0, diameter_mm=60.0)
+
+    error = focusing.no_source_image_error(bench.state())
+
+    assert isinstance(error, focusing.SourceOffFocusError)
+    assert "scan plane (the vendor's scan mirror position)" in str(error)
+    assert "(F)" not in str(error)
+
+
+def snapped(bench: Bench, element_index: int, near_z: float):
+    """What the element dragged to ``near_z`` snaps to: its z, anchor and plane."""
+    state = bench.state()
+    found = key_planes.snap(
+        near_z,
+        key_planes.anchors(state, element_index),
+        key_planes.targets(state, key_planes.moving_with(state, element_index)),
+        tolerance_mm=5.0,
+    )
+    assert found is not None
+    z_mm, anchor, plane = found
+    return z_mm, anchor.name, plane.kind
+
+
+def test_a_dragged_scanner_snaps_to_the_scan_plane_not_to_F():
+    part = "Thorlabs LSM54-850"
+    bench = box_bench(part, 100.0)
+    scan_z = BOX_Z - SCAN_LENS_BOXES[part][0]
+
+    z_mm, anchor, kind = snapped(bench, 0, front_focus_z(bench))
+
+    assert (z_mm, anchor, kind) == (pytest.approx(scan_z), "itself", key_planes.SCAN_PLANE)
+
+
+def test_a_dragged_scan_lens_puts_its_scan_plane_on_the_scanner():
+    part = "Thorlabs LSM54-850"
+    bench = box_bench(part, 100.0)
+    distance_mm = SCAN_LENS_BOXES[part][0]
+    focal_distance_mm = BOX_Z - front_focus_z(bench)
+
+    z_mm, anchor, kind = snapped(bench, 1, 100.0 + focal_distance_mm)
+
+    assert (anchor, kind) == ("its scan plane", key_planes.SCANNER)
+    assert z_mm == pytest.approx(100.0 + distance_mm)
+
+
+def test_an_aperture_still_snaps_to_F_of_a_scan_lens():
+    part = "Thorlabs LSM54-850"
+    bench = box_bench(part, 50.0)
+    bench.add_aperture(front_z_mm=120.0, diameter_mm=10.0)
+    focus_z = key_planes.focal_planes(bench.state(), (2,))[0].z_mm
+
+    z_mm, _anchor, kind = snapped(bench, 1, focus_z + 1.0)  # the aperture
+
+    assert (z_mm, kind) == (pytest.approx(focus_z), key_planes.FRONT_FOCAL)

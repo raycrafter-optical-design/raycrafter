@@ -13,14 +13,18 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter.core.field_colours import wavelength_colours
+from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focus_guides import focus_guides, folded_polylines, straight_polylines
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.instruments import has_telescope
 from raycrafter.core.light_cut_policy import quick_light_cuts
+from raycrafter.core.light_guide import POINT_HEIGHTS
+from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
 from raycrafter.core.plot_geometry import distortion_current_value
 from raycrafter.core.section_view import Y_SECTION
+from raycrafter.core.spots import airy_ring
 from raycrafter.gui.analysis_modes import (
     TELESCOPE_TABS,
     Mode,
@@ -31,7 +35,11 @@ from raycrafter.gui.analysis_panels import (
 from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.eyepiece_view_panel import EyepieceViewPanel
 from raycrafter.gui.focus_guide_lines import remember_guides_shown
+from raycrafter.gui.safety_net import collected_failures, run_part_guarded
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
+
+# After the title of a light guide's core image while it is of its centre and rim only (#330)
+QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
 
 # The attributes and methods this mixin uses are MainWindow's: to the type checker its base is
 # ``Any``, so that it takes them on trust.
@@ -43,12 +51,53 @@ class AnalysisTabControl(_MainWindowPart):
 
     def update_shown_plots(self) -> None:
         """Recompute the slower plots in view (the others wait until selected) and un-fade
-        them. How long they took is kept in ``shown_plots_ms``."""
-        start = time.perf_counter()
-        for pane in self.panes.panes:
-            self.update_pane(pane)
+        them."""
+        with collected_failures(self):  # one report, however many panes fail
+            for pane in self.panes.panes:
+                self.update_pane(pane)
         self.set_slow_plots_faded(False)
-        self.shown_plots_ms = (time.perf_counter() - start) * 1000
+
+    @property
+    def shown_plots_ms(self) -> float:
+        """How long the slower plots in view took to update, each the last time it was."""
+        shown = [panel for panel in self.panes.front_panels() if self.is_in_front(panel)]
+        return sum(self.plot_update_ms.get(panel, 0.0) for panel in shown)
+
+    def draw_live_plots(self) -> None:
+        """Draw the spot and through-focus from the last redraw's trace. One not in view waits
+        until it is (``update_pane``), as they are redrawn on every tick of a drag (#519)."""
+        for panel, draw in self.live_plot_draws.items():
+            if self.is_in_front(panel):
+                draw()
+                self.undrawn_plots.discard(panel)
+            else:
+                self.undrawn_plots.add(panel)
+
+    def draw_spot(self) -> None:
+        """Draw the spots of the last redraw's trace at the evaluation plane."""
+        state = self.model.state
+        _whole_design, evaluated_trace = self.drawn_traces
+        if state.light_guide is None:
+            self.spot_panel.show_result(
+                evaluated_trace,
+                field_colours(state),
+                airy_note(state),
+                self.aberrations.colour_by_height(),
+                airy_ring(state, evaluated_trace.spot),
+            )
+        else:  # the image of its core: of its centre and rim now, of all of it once settled
+            self.spot_panel.show_core_image(
+                core_image_from_spots(
+                    evaluated_trace.spots, len(POINT_HEIGHTS), guide_point_shares(state.fields)
+                ),
+                wavelength_colours(state),
+                QUICK_CORE_IMAGE_NOTE,
+            )
+
+    def draw_through_focus(self) -> None:
+        """Draw the through-focus curve of the last redraw's trace at the evaluation plane."""
+        _whole_design, evaluated_trace = self.drawn_traces
+        self.through_focus_panel.show_result(self.model.compute_through_focus(evaluated_trace))
 
     def show_present_tabs(self) -> None:
         """Show the star pictures' tabs only with a telescope on the bench, the Detector tab
@@ -235,10 +284,15 @@ class AnalysisTabControl(_MainWindowPart):
         """
         panel = pane.currentWidget()
         if panel is not None and self.is_in_front(panel):
-            update = self.plot_updates.get(panel)
-            if update is not None:
+            # Not if a redraw is due (it draws this) or failed: the last trace may then be of
+            # another design.
+            redrawn = not self.update_timer.isActive() and not self.redraw_failed
+            if panel in self.undrawn_plots and redrawn:
+                self.undrawn_plots.discard(panel)
                 with quick_light_cuts():  # as the redraws (``recompute_and_redraw``)
-                    update()
+                    run_part_guarded(self, self.live_plot_draws[panel])
+            if panel in self.plot_updates:
+                self.update_panel(panel)
         if isinstance(pane, AnalysisPane):
             pane.heading.refresh()
 
@@ -254,8 +308,16 @@ class AnalysisTabControl(_MainWindowPart):
     def update_panel_if_shown(self, panel: QWidget) -> None:
         """Bring one plot up to date if it is in front (its settings changed)."""
         if self.is_in_front(panel):
-            with quick_light_cuts():  # as at every settle (light_cut_policy)
-                self.plot_updates[panel]()
+            self.update_panel(panel)
+
+    def update_panel(self, panel: QWidget) -> None:
+        """Recompute one plot; if that fails, it says why in place of its curves, and nothing
+        else is held up (#517)."""
+        start = time.perf_counter()
+        with quick_light_cuts():  # as the redraws (``recompute_and_redraw``)
+            error = run_part_guarded(self, self.plot_updates[panel])
+        self.plot_update_ms[panel] = (time.perf_counter() - start) * 1000
+        self.failure_covers.show_outcome(panel, error)
 
     def update_field_curvature(self) -> None:
         """Compute and draw the field curvature, marking the selected field's angle."""

@@ -202,6 +202,7 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
             weights=weights[number],
             drawn=pattern.drawn,
+            gaussian_radii=None,  # no Airy radius is asked of these spots
             image_index=image_index(state, selected.wavelength_nm),
         )
         for number in range(angles.size)

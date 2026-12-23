@@ -159,11 +159,11 @@ def draw_opd_fan(result: OpdFanResult) -> Figure:
 
     colours = palette.curve_colours(result.wavelengths_nm)
     for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
-        for axes, values in (
-            (tangential_axes, result.tangential_waves[row]),
-            (sagittal_axes, result.sagittal_waves[row]),
+        for axes, pupil, values in (
+            (tangential_axes, result.pupil, result.tangential_waves[row]),
+            (sagittal_axes, result.sagittal_pupil, result.sagittal_waves[row]),
         ):
-            axes.plot(result.pupil, values, color=colour, linewidth=1.8, label=f"{wavelength:g} nm")
+            axes.plot(pupil, values, color=colour, linewidth=1.8, label=f"{wavelength:g} nm")
     every = np.concatenate([result.tangential_waves.ravel(), result.sagittal_waves.ravel()])
     every = every[np.isfinite(every)]
     largest = float(np.abs(every).max(initial=0.0))

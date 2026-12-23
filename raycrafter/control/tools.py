@@ -15,6 +15,7 @@ Conventions: element and field indices start at 0 and follow the order along the
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import asdict
 
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
@@ -29,6 +30,7 @@ from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
 from raycrafter.control.label_tools import LabelTools
+from raycrafter.control.lens_coating_tools import LensCoatingTools, coating_properties
 from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import (
     MirrorTools,
@@ -49,16 +51,12 @@ from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.user_part_tools import UserPartTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import availability, cage_cubes
-from raycrafter.core.beam_profile import airy_name, airy_note
-from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core import cage_cubes, gap_optimisation
+from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
-from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
     AnyElement,
     MirrorScan,
@@ -154,7 +152,7 @@ def _element_properties(element: AnyElement) -> dict:
             "off_axis_deg": element.off_axis_deg,  # an off-axis parabola, #376
             "parent_focal_length_mm": json_number(element.parent_focal_length_mm),
             "collimates": element.collimates,
-            # The catalogue off-axis parabola it is (#481); null for a mirror made by hand
+            # The catalogue mirror it is (#481, #534); null for a mirror made by hand
             "part_number": None if element.oap_part is None else element.oap_part.part_number,
             "vendor": None if element.oap_part is None else element.oap_part.vendor,
             # The corners (u, v) of a polygon face, a scanner's plate (#451); null otherwise
@@ -198,6 +196,7 @@ class DesignTools(
     PlaneTools,
     StopTools,
     LabelTools,
+    LensCoatingTools,
     InstrumentTools,
     MediumTools,
     SweepTools,
@@ -224,6 +223,9 @@ class DesignTools(
 
     def __init__(self, model: OpticalModel) -> None:
         self.model = model
+        # Called once a tool has placed the image plane itself, for a front end that would
+        # otherwise move it: the window's "Lock focus" (#515, ``gui.agent_link``).
+        self.image_plane_placed: Callable[[], None] = lambda: None
 
     # ------------------------------------------------------------------ reading
 
@@ -288,6 +290,11 @@ class DesignTools(
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
 
+        ``coating`` is how a lens of real glass is coated, from the catalogue or as set by
+        ``set_lens_coating`` ("Unknown" if neither says: it is then taken as uncoated), and
+        ``can_set_coating`` whether that tool can set it; ``coating`` is null for any other
+        element, and for a window, whose own is in ``window``.
+
         A paraxial lens with aberrations (``add_aberrated_lens``, #323) gives them as
         ``aberrations`` (``full_field_deg``, ``terms_um``, ``terms_waves`` at ``wavelength_nm``,
         the selected field's, ``petzval_waves`` and the lens's own ``seidel_sums_mm``); null for
@@ -326,6 +333,7 @@ class DesignTools(
                 "name": element.name,
                 "label": element.label,
                 **_element_properties(element),
+                **coating_properties(element, self.model.catalog),
                 "aberrations": aberration_properties(element, wavelength_nm),
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count
@@ -372,6 +380,8 @@ class DesignTools(
                 key: None if math.isinf(getattr(state, key)) else getattr(state, key)
                 for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm")
             },
+            "image_conic": state.image_conic,
+            "image_aspheric_coefficients": list(state.image_aspheric_coefficients),
             "image_semi_aperture_mm": state.image_semi_aperture_mm,
             "evaluation_plane": evaluation_plane_properties(self.model),
             "detector": detector_properties(state.detector),
@@ -408,10 +418,11 @@ class DesignTools(
         """Catalogue lenses matching all the given filters, nearest to the focal range first.
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
-        vendor and description. The catalogue's off-axis parabolas (category "Off-axis
-        parabolas", e.g. query "OAP") are mirrors: their ``focal_length_mm`` is the reflected
-        focal length, and each result has ``mirror`` true; place one with ``add_mirror`` or
-        ``insert_mirror`` (``part_number``), not ``add_lens``.
+        vendor and description. The catalogue also has mirrors, each with ``mirror`` true:
+        concave and convex ones used on axis (category "Mirrors"), and off-axis parabolas
+        (category "Off-axis parabolas", e.g. query "OAP"), whose ``focal_length_mm`` is the
+        reflected focal length. Place one with ``add_mirror`` or ``insert_mirror``
+        (``part_number``), not ``add_lens``.
         Focal lengths are signed: a diverging lens has a negative one. A design whose source
         states its object side also has ``numerical_aperture``, ``working_distance_mm``,
         ``immersion`` and the first sentence of its ``notes`` (``get_lens`` has them all).
@@ -453,6 +464,10 @@ class DesignTools(
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
 
+        Each spot's rays_transmitted is how many rays of its pattern get through, of the
+        rays_launched that are part of the beam (all of the pattern, but for rays that pass
+        beside a scanner's face the beam overfills).
+
         With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
         centroid of the image of its whole core.
 
@@ -460,8 +475,9 @@ class DesignTools(
         design of revolution, whose airy_radius_um they are; with a cylindrical lens the ring is
         an ellipse and airy_radius_um is null (#477). With Gaussian light (``set_beam_profile``)
         these are the *equivalent* Airy radius: the Airy radius of an evenly lit pupil whose
-        spot is as wide (FWHM) as that of the Gaussian pupil, so larger (1.10 times at the
-        default fill factor 1); airy_radius_name says which it is, "Airy radius" or
+        spot is as wide (FWHM) as that of the Gaussian pupil, so larger (1.10 times
+        for a beam cut at its 1/e^2 radius, less where an aperture cuts it closer in);
+        airy_radius_name says which it is, "Airy radius" or
         "Equivalent Airy radius".
 
         With a cylindrical lens (#365) the focal lengths, magnification and f-number are
@@ -470,78 +486,63 @@ class DesignTools(
         x-z (``x``) sections, and whether the focal lengths differ.
         """
         state = self.model.state
-        fast_trace = self.model.trace_fast()
-        summary, f_number = availability.first_order(
-            state, fast_trace.summary, self.model.compute_collimation()
+        summary = compute_design_summary(
+            state,
+            self.model.trace_fast(),
+            None if self.model.evaluation_z() is None else self.model.trace_at_evaluation_plane(),
         )
-        evaluated_trace = (
-            fast_trace
-            if self.model.evaluation_z() is None
-            else self.model.trace_at_evaluation_plane()
-        )
-        spot_results = []
-        # A light guide's points are no fields of their own: its core image stands in (#331).
-        spots = evaluated_trace.spots if state.light_guide is None else []
-        for index, spot in enumerate(spots):
-            ring = airy_ring(state, spot)  # an ellipse with a cylinder (#477)
-            image_x, image_y = evaluated_trace.chief_ray_image_points[index]
-            spot_results.append(
-                {
-                    "field_index": index,
-                    "rms_radius_um": json_number(spot.rms_radius * 1000.0),
-                    "airy_radius_um": (
-                        None
-                        if ring is None or not ring.is_circle
-                        else json_number(ring.x_mm * 1000.0)
-                    ),
-                    "airy_half_widths_um": (
-                        None
-                        if ring is None
-                        else [json_number(ring.x_mm * 1000.0), json_number(ring.y_mm * 1000.0)]
-                    ),
-                    "rays_transmitted": spot.pattern_rays_through,
-                    "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
-                }
+        spot_results = [
+            {
+                "field_index": index,
+                "rms_radius_um": json_number(rms),
+                "airy_radius_um": None if airy is None else json_number(airy),
+                "airy_half_widths_um": None
+                if half_widths is None
+                else [json_number(half_width) for half_width in half_widths],
+                "rays_transmitted": rays,
+                "rays_launched": launched,
+                "chief_ray_image_mm": [json_number(x), json_number(y)],
+            }
+            for index, (rms, airy, half_widths, rays, launched, (x, y)) in enumerate(
+                zip(
+                    summary.rms_spot_radius_um,
+                    summary.airy_radius_um,
+                    summary.airy_half_widths_um,
+                    summary.rays_transmitted,
+                    summary.rays_launched,
+                    summary.chief_ray_image_mm,
+                    strict=True,
+                )
             )
-        return {
-            "effective_focal_length_mm": None
-            if summary is None
-            else json_number(summary.effective_focal_length),
-            "back_focal_length_mm": None
-            if summary is None
-            else json_number(summary.back_focal_length),
-            "magnification": None
-            if summary is None or summary.magnification is None
-            else json_number(summary.magnification),
-            "f_number": None if f_number is None else json_number(f_number.f_number),
-            "transmitted_beam_diameter_mm": None
-            if f_number is None
-            else json_number(f_number.transmitted_beam_diameter),
-            "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
-            "image_z_mm": json_number(state.image_z),
-            "evaluation_plane_z_mm": self.model.evaluation_z(),
-            "airy_radius_name": airy_name(airy_note(state)),
-            "spots": spot_results,
-            **self._core_image_summary(),
-            **self._section_summary(),
-            "warnings": black_box_warnings(self.model.evaluated_state())
-            + immersion_warnings(state)
-            + scanner_warnings(state),
-        }
+        ]
 
-    def _core_image_summary(self) -> dict:
-        """For ``get_summary`` of a design with a light guide: the image of its whole core, in
-        place of its points' spots, which have no Airy radius of their own (#331)."""
-        if self.model.state.light_guide is None:
-            return {}
-        image = self.model.compute_core_image()
+        def number(value: float | None) -> float | None:
+            return None if value is None else json_number(value)
+
+        core_image = {}
+        if summary.core_image_centroid_mm is not None:
+            core_image = {
+                "core_image": {
+                    "rms_radius_um": number(summary.core_image_rms_radius_um),
+                    "centroid_mm": [json_number(each) for each in summary.core_image_centroid_mm],
+                },
+                "note": "A light guide: its core is imaged as a whole, so there are no spots of "
+                "single points (core_image).",
+            }
         return {
-            "core_image": {
-                "rms_radius_um": json_number(image.rms_radius_um),
-                "centroid_mm": [json_number(image.centroid_x_mm), json_number(image.centroid_y_mm)],
-            },
-            "note": "A light guide: its core is imaged as a whole, so there are no spots of "
-            "single points (core_image).",
+            "effective_focal_length_mm": number(summary.effective_focal_length_mm),
+            "back_focal_length_mm": number(summary.back_focal_length_mm),
+            "magnification": number(summary.magnification),
+            "f_number": number(summary.f_number),
+            "transmitted_beam_diameter_mm": number(summary.transmitted_beam_diameter_mm),
+            "beam_is_clipped": summary.beam_is_clipped,
+            "image_z_mm": json_number(summary.image_z_mm),
+            "evaluation_plane_z_mm": summary.evaluation_plane_z_mm,
+            "airy_radius_name": summary.airy_radius_name,
+            "spots": spot_results,
+            **core_image,
+            **self._section_summary(),
+            "warnings": summary.warnings,
         }
 
     def get_plot(self, kind: str) -> bytes:
@@ -663,6 +664,8 @@ class DesignTools(
         """
         element_index = self._element_index(element)
         self.model.set_gap(element_index, gap_mm)
+        if element_index == len(self.model.state.elements) - 1:
+            self.image_plane_placed()
         return self.get_design()
 
     def lock_gap(self, element: int | str, locked: bool = True) -> dict:
@@ -810,13 +813,17 @@ class DesignTools(
         return self.get_design()
 
     def put_source_on_focus(self) -> dict:
-        """Put the source plane (or the object plane) on
-        the front focal point (F) of the first lens or assembly: each beam then leaves it
-        collimated, as the start of a 4f scan relay needs, and autofocus can put the image
-        plane where the beams cross. Only the source plane moves.
+        """Put the source plane (or the object plane) on the front focal point (F) of the first
+        lens or assembly: each beam then leaves it collimated, as the start of a 4f scan relay
+        needs, and autofocus can put the image plane where the beams cross.
 
-        Refused, changing nothing, while the gap from the source plane is locked or if F is in
-        front of the start of the axis.
+        With a scanning mirror in front of every lens, it is that scanner which moves (a
+        close-coupled pair by its midpoint, both mirrors together); otherwise only the source
+        plane does. Before a black-box scan lens (by itself, not turned round) the scanner goes
+        to the vendor's scan mirror position, the scan plane, which is not quite F.
+
+        Refused, changing nothing, while a locked gap holds what would move to the lens, or if
+        it cannot get to F (the start of the axis, or something in the way).
         """
         self.model.put_source_on_focus()
         return self.get_design()
@@ -827,6 +834,7 @@ class DesignTools(
         Refused if the gap to the image plane is locked.
         """
         self.model.set_image_z(image_z_mm)
+        self.image_plane_placed()
         return self.get_design()
 
     def autofocus(self, criterion: str = "spot") -> dict:
@@ -844,6 +852,7 @@ class DesignTools(
         if not self.model.state.focusing_elements:
             raise ValueError("There are no lenses to focus")
         self.model.autofocus(criterion=criterion)
+        self.image_plane_placed()
         return self.get_design()
 
     def optimise_gap(
@@ -890,6 +899,8 @@ class DesignTools(
         if apply:
             flip = bool(flip_if_better) and result.flip_element_index is not None
             self.model.apply_gap_optimisation(result, lock=bool(lock), flip=flip)
+            if goal == gap_optimisation.FOCUS:  # for the image plane where it is
+                self.image_plane_placed()
         optimisation = {
             name: json_number(value) if isinstance(value, float) else value
             for name, value in asdict(result).items()
@@ -931,7 +942,9 @@ class DesignTools(
         objectives, black boxes) says it. A rectangular lens has ``rectangle_mm`` (width,
         height), and a cylindrical one ``cylindrical`` (#365). An off-axis parabola (#481), a
         mirror, has ``mirror`` true, its ``reflected_focal_length_mm`` (the ``focal_length_mm``),
-        ``parent_focal_length_mm``, ``off_axis_deg`` and ``sources``; place it with ``add_mirror``.
+        ``parent_focal_length_mm``, ``off_axis_deg`` and ``sources``; a curved mirror used on
+        axis (#534) has ``mirror`` true, ``radius_mm`` (+ concave), ``conic`` and ``sources``.
+        Place either with ``add_mirror``.
         """
         summary: dict = {
             "part_number": entry.part_number,
@@ -967,6 +980,13 @@ class DesignTools(
                 parent_focal_length_mm=json_number(entry.off_axis.parent_focal_length_mm),
                 off_axis_deg=entry.off_axis.off_axis_deg,
                 sources=list(entry.off_axis.sources),
+            )
+        if entry.on_axis is not None:
+            summary.update(
+                mirror=True,
+                radius_mm=json_number(entry.on_axis.radius_mm),
+                conic=entry.on_axis.conic,
+                sources=list(entry.on_axis.sources),
             )
         return summary
 

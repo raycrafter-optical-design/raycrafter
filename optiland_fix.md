@@ -14,8 +14,9 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.7.0** (`pyproject.toml`). Last checked for a newer release: 2026-12-22
-(0.7.0, released 2026-12-20, is the latest).
+Pinned version: **0.7.0** (`pyproject.toml`). Last checked for a newer release: 2026-12-23
+(0.7.1, released 2026-12-22, is not adopted yet: with it, Save ZMX refuses rectangles and
+obstructions; the move is RayCrafter [#543](https://github.com/raycrafter-optical-design/raycrafter/issues/543)).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
 workaround is written; when an upstream fix is released, remove the workaround and move its
@@ -61,7 +62,11 @@ entry to "Retired".
   of 1, 2, 4, 10 um, V_d 0), each pickup is taken out (the file holds the solved values), and
   each fixed semi-diameter is made automatic; then each surface is given RayCrafter's own
   material of its glass, and the rays are aimed paraxially (RayCrafter aims the beams itself).
-- **Upstream status:** #95 drafted in evaluation (not filed). Glass data: not reported.
+- **Upstream status:** the placeholder nd/vd (1.5, 40) taken as data: filed as
+  [optiland#1428](https://github.com/optiland/optiland/issues/1428), our fix
+  [PR #1429](https://github.com/optiland/optiland/pull/1429) (open, 2026-12-22). It makes such
+  glasses refused instead of n = 1.5; it does not give Optiland the missing glasses. Glass data:
+  not reported (by design: the strict lookup, with `agf_dirs` for Zemax's own files).
 - **Remove when:** the reader takes Zemax's glasses by name (it has their data, or reads a
   file's AGF), after which `with_glass_numbers` can go; the pickup and semi-diameter steps stay
   while RayCrafter unfolds files and decides floating apertures itself.
@@ -103,19 +108,23 @@ entry to "Retired".
 - **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
   (`test_cylinders.py` checks each section's paraxial focus against real rays at 0 and 90 deg).
 
-### The paraxial trace ignores a surface's interaction model (black boxes)
+### The paraxial trace ignores a surface's interaction model (black boxes, objectives)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
-  RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
-- **Where:** `raycrafter/core/black_box_paraxial.py` (the whole module), installed on a system
-  only if it holds a black box (`use_black_box_paraxial`).
+  RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266),
+  [#363](https://github.com/raycrafter-optical-design/raycrafter/issues/363).
+- **Where:** `raycrafter/core/interaction_paraxial.py` (the whole module), installed on a system
+  only if it holds a black box or a datasheet objective (`use_interaction_paraxial`).
 - **Problem (0.6.3, still 0.7.0):** `ParaxialRayTracer.trace_generic` and `Paraxial._interaction_matrix`
   use radius and indices (or an Optiland "paraxial" surface's f), never the surface's
   interaction model, so a black box has no power in focal lengths, focal points, pupils,
   f-number, Seidel sums or the wavefront's reference sphere (the evaluation's
-  LSM54-850-in-system: OPD off by up to 1.25 waves).
+  LSM54-850-in-system: OPD off by up to 1.25 waves). A datasheet objective is a "paraxial"
+  surface to it, but one that uses the index of the medium in front, where the real rays use the
+  datasheet's: magnification off by 0.3 to 0.5 % in water.
 - **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.7.0's `trace_generic` with one
   branch; 0.7.0's propagates through each medium's `paraxial_transfer`, which the copy now does
-  too) and matrices use the box's own 2x2 matrix; reversed traces its inverse.
+  too) and matrices use the interaction model's own 2x2 matrix (`paraxial_matrix`); reversed
+  traces its inverse. `magnification` allows for a matrix whose determinant is not n / n'.
 - **Upstream status:** not filed yet (drafted for Rob in evaluation#119); same on `main` 2dfdd34.
 - **Remove when:** a release uses interaction models in the paraxial trace:
   `test_optiland_still_needs_the_workaround` (`test_black_box.py`) then fails.
@@ -145,7 +154,7 @@ entry to "Retired".
 - **Problem (0.6.3, still 0.7.0):** the path added at an ideal lens is right only for the light from or to the
   on-axis point one focal length away: evaluation issue 3. RayCrafter adds the path that follows
   from the bending (the line integral of the change in direction cosines; Zemax's OPD mode 1,
-  matched to 0.02 waves on its per-ray OPD of telescopes, #217; with a polynomial of converged degree, #233: on an F/0.6 lens behind an aberrated singlet 0.0001 waves on axis, 0.03 and 0.24 at 5 and 10 deg, where the line it integrates along matters; Zemax's own lens-plane numbers (run 5) confirm the bending and the gradient but not its path, #233) in place of Optiland's.
+  matched to 0.02 waves on its per-ray OPD of telescopes, #217; with a polynomial of converged degree, #233: on an F/0.6 lens behind an aberrated singlet 0.0001 waves on axis, 0.03 and 0.24 at 5 and 10 deg, where the line it integrates along matters; Zemax's own lens-plane numbers (run 5) confirm the bending and the gradient; Zemax's own rule is known and not copied, #510) in place of Optiland's.
 - **In a medium (#188):** Optiland bends rays at an ideal lens with the media's indices, but
   still adds the path for air, f - sqrt(h^2 + f^2), so its wavefront is wrong even on the axis
   (an ideal f = 100 mm lens focusing into water: MTF 0.002 at half the cutoff, against 0.39 from
@@ -192,14 +201,16 @@ entry to "Retired".
 - **Problem (0.6.3):** `Material(name)` searches the glass database and reads the glass's YAML
   file every time, about 4 ms for each glass surface. We load each glass once and pass the
   object to `surfaces.add`. A shared material's index cache then grows with every new set of
-  wavelengths, and there is no public way to empty it, so we clear the private `_n_cache` and
-  `_k_cache`.
+  wavelengths, and there is no public way to empty it, so we replace the private `_n_cache` and
+  `_k_cache` by empty ones (not clear them: another thread may be tracing with the material, #519).
 - **0.7.0:** the lookup is cached (`Material("N-BK7")` again: 0.2 ms), but RayCrafter makes its
   catalogue glasses itself (`glass_catalogues`) and still shares each one between systems; the
-  index caches are still unbounded and private (same names, checked 2026-12-22).
+  index caches are still unbounded and private (same names, checked 2026-12-22). A subclass
+  without a `_cache_state` of its own, as our catalogue glasses are, is no longer cached at all
+  (a trace is as quick); model glasses and media are.
 - **Upstream status:** lookup fixed in 0.7.0 ([#1250](https://github.com/optiland/optiland/issues/1250)).
 - **Remove when:** a release bounds a material's index cache or offers a public way to empty
-  it; then the clearing in `glass` can go.
+  it; then the emptying in `glass` can go.
 
 
 ### No public way to ask what data a glass has
@@ -377,9 +388,9 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 - **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
   fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
   [#939](https://github.com/optiland/optiland/pull/939) and
-  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
-  13-14 October, after 0.6.3).
-- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
+  [#951](https://github.com/optiland/optiland/pull/951), released in 0.7.0.
+- **Cage cubes on 0.7.0** (#478, measured 2026-12-22 on a busy machine, so compare the shares): an
+  empty C4W adds 0.49 of a bare ACT508-200-A trace (1.13 of 2.30 ms), against 0.61 on 0.6.3.
 
 ### A name in several catalogues gets a different glass on different machines
 - **Retired 2026-12-22**, Optiland 0.7.0: the search sorts stably. Nothing to delete: RayCrafter no longer calls Optiland's search (#216), and takes the first catalogue in the file's GCAT order that has the exact name.

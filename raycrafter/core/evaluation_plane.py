@@ -182,6 +182,8 @@ def cut_off(whole: OpticalState, z_mm: float) -> EvaluatedState:
         image_z=z_mm,
         image_tangential_radius_mm=math.inf,
         image_sagittal_radius_mm=math.inf,
+        image_conic=0.0,
+        image_aspheric_coefficients=(),
         image_semi_aperture_mm=None,
         image_gap_locked=False,
         detector=None,

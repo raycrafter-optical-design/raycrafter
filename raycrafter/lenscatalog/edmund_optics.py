@@ -46,8 +46,8 @@ VENDOR_CODE = "EO"  # the short name shown on the bench, e.g. "EO, Ø75, f=120"
 PER_SURFACE_APERTURES = False  # singlets and doublets: one clear aperture each
 BUILD_INPUT_PATH = "edmund_optics/edmund_optics_zmx.json"  # within the full catalogues
 
-# The Edmund categories RayCrafter lists. The rest (mirrors, ..., and the parts lens-vault
-# could not classify, "Other") are left out.
+# The Edmund categories RayCrafter lists. The rest (such as the parts lens-vault
+# could not classify, "Other") are left out; its mirrors are read by ``lenscatalog.mirrors``.
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Spherical singlets": SPHERICAL_LENSES,
     "Achromats": ACHROMATS,

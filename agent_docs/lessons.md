@@ -26,7 +26,7 @@
   Style `assets/lesson.css`.
 - `raycrafter.lessons.session`: `LessonSession`: `show_step` (sets the user's bench, named
   designs, project path, saved marker and undo history aside; the steps become named designs),
-  `end` (puts them back).
+  `end` (puts them back; not if an agent has just opened another design, `bring_back_design`).
 - `raycrafter.lessons.server`: `LessonServer` on 127.0.0.1 with a token (and `Origin` check):
   lesson list, player page, progress, long-poll "listen" (`page_is_open`), POST step/N (load),
   open/N (load unless already there), show-app/N, end; `LessonCallbacks` to the window.

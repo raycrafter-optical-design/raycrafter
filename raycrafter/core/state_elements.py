@@ -1,6 +1,6 @@
 """The elements of the bench state other than lenses: apertures, mirrors (fold, curved, off-axis
 and scanning), obstructions and the sections of cage cubes, with the ids every element is named
-by, and the detector on the image plane. Re-exported by ``raycrafter.core.state``.
+by, the detector on the image plane, and the coating a lens may be given. Re-exported by ``raycrafter.core.state``.
 """
 
 from __future__ import annotations
@@ -30,6 +30,26 @@ def plain_reference(element: ElementRef) -> ElementRef:
     """An element reference ready to send to another process: an id as it is, and an index
     (which may be a NumPy integer) as an ``int``."""
     return element if isinstance(element, str) else int(element)
+
+
+@dataclass(frozen=True)
+class LensCoating:
+    """The coating the user gave a lens, on all its faces against air (#316;
+    ``raycrafter.core.lens_coating`` has the choices and the physics).
+
+    Attributes
+    ----------
+    kind : str
+        "Uncoated", a key of ``windows.WINDOW_COATINGS``, "MgF2" or "Fixed reflectance".
+    design_wavelength_nm : float or None
+        Of "MgF2" only: the wavelength at which the film is a quarter wave thick.
+    reflectance_percent : float or None
+        Of "Fixed reflectance" only: the share of the light each face reflects, in percent.
+    """
+
+    kind: str
+    design_wavelength_nm: float | None = None
+    reflectance_percent: float | None = None
 
 
 @dataclass
@@ -140,7 +160,8 @@ class ScannerPart:
 
 @dataclass(frozen=True)
 class OapPart:
-    """Which catalogue off-axis parabola a mirror is (#481).
+    """Which catalogue part a mirror is: an off-axis parabola (OAP, #481), which were the first
+    to have one and gave this its name, or a curved mirror used on axis (#534).
 
     Attributes
     ----------
@@ -276,8 +297,8 @@ class PlacedMirror:
         from, so it collimates light from there (the second mirror of a pair); False (the
         default) if it focuses a collimated beam. Always False for other mirrors.
     oap_part : OapPart or None
-        The catalogue off-axis parabola this mirror is (#481), or None for a mirror made by
-        hand. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses).
+        The catalogue mirror this one is, off axis (#481) or on (#534), or None for a mirror
+        made by hand. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses).
     """
 
     z: float

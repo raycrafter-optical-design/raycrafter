@@ -233,7 +233,7 @@ def curved_mirror_turn_reason(mirror: PlacedMirror, alone: bool = True) -> str:
     is a mirror of negative radius (``PlacedMirror``: positive is concave)."""
     what = mirror.name if alone else "An assembly that holds a curved mirror"
     reason = f"{what} cannot be turned round: a curved mirror is coated on one side only"
-    if mirror.is_off_axis:
+    if mirror.is_off_axis or mirror.oap_part is not None:  # its shape is fixed
         return f"{reason}."
     return f"{reason}. For a convex mirror give it a negative radius (positive is concave)."
 

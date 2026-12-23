@@ -113,7 +113,7 @@ def _seidel_body(result: SeidelResult) -> str:
         f'aria-controls="seidel-full">Full report</button>{units}'
         f'<div class="seidel-sums">{_in_units(sums_mm, sums_waves)}</div>'
         f'<div class="seidel-full" id="seidel-full" hidden>{_in_units(full_mm, full_waves)}</div>'
-        f"{_lens_notes_html(result)}</div>"
+        f"{_notes_html(result)}</div>"
     )
 
 
@@ -125,10 +125,12 @@ def _in_units(in_mm: str, in_waves: str) -> str:
     )
 
 
-def _lens_notes_html(result: SeidelResult) -> str:
-    """A line for each paraxial lens with aberrations whose set terms the card reads scaled
-    (the beam does not fill it, or the largest field is not its full field); nothing if none."""
-    lines = "".join(
+def _notes_html(result: SeidelResult) -> str:
+    """A line for what the chief ray leaves out of the fields (``SeidelResult.field_notes``), and
+    for each paraxial lens with aberrations whose set terms the card reads scaled (the beam does
+    not fill it, or the largest field is not its full field); nothing if none."""
+    lines = "".join(f"<li>{html.escape(note)}</li>" for note in result.field_notes)
+    lines += "".join(
         f"<li><b>{html.escape(name)}</b>: {html.escape(note)}</li>"
         for name, note in result.lens_notes.values()
     )

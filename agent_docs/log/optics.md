@@ -149,6 +149,9 @@ to 1e-14 (#220).
 ### 261203 Glasses are Zemax's, by exact name (#216, #213)
 D: a glass name means the glass of that exact name in Zemax's catalogues (GCAT order); no nearest-name guess; unknown names refuse the import, naming the glass and surface. Data = Zemax's AGF formula and coefficients (shipped where Optiland lacks or differs). Rob's issue text.
 W: Optiland's database matched Zemax to 1e-9 for most glasses, so only B270, K50, BASF2, LASFN8 were off in the evaluation designs; BK7 old names and SF3 were silently other glasses. Rejected: per-design numbers; shipping every catalogue (versions of a maker's catalogue differ, so only names Optiland lacks, and B270 where Zemax's index is known).
+N: (261222, #221) Zemax's own indices of the 52 glasses in the evaluation runs equal RaCr's to 2e-16. Every glass taken
+from Optiland was compared with Zemax's AGF files: six differed (K-GIR79 by 0.0035) and are now shipped. Not
+compared: LZOS (Zemax names them LZ_*, another formula) and NSG (no AGF).
 
 ### 261203 A finite object's rays go to the entrance pupil, as Zemax's do (#220)
 D: `launch_from_point`: pupil point (px, py) is the ray from the object point to (px R, py R) on the first lens's front plane, R = d tan(asin(NA/n)). Before: direction cosines (NA px, NA py) about the chief ray (even in sin(theta), a round cone). NA still means sin(theta) of the on-axis marginal ray (n times it), as in Zemax's Object Space NA. Rob's choice (1) of #220.
@@ -296,7 +299,7 @@ W: pre-release review: each case saved a design that would not reopen, or fillin
 D: `objective` is a `PlacedLens` with an `AplanaticObjective` payload; OL gets a sphere surface (radius -n f) with our interaction model. Sine mapping, plane-wave path (Debye), 2 f NA back aperture at f behind the principal plane.
 X: ideal thin lens with tan mapping (wrong off axis); a real lens prescription (no data; datasheet-only).
 W: infinite conjugate only, no flip, never the stop, no ZMX (a paraxial lens would change the rays), Seidel refused; the front aperture of a field limit is calibrated to a measured fall-off, not independent; refractive only (no dispersion, loss, apodisation, polarisation); a warning when the gap in front is not the immersion medium.
-W (review of #355, known limits): elements can still be placed inside the drawn objective body (placement treats it as a flat disc at its principal plane); `set_objective` does not move the source plane; with an image index n' != 1 and the default pupil distance the NA cone slides across the back aperture; a bench of only an objective has no stop for the stop-filling analyses (they need another lens).
+W (review of #355, known limits): elements can still be placed inside the drawn objective body (placement treats it as a flat disc at its principal plane); `set_objective` does not move the source plane; with an image index n' != 1 and the default pupil distance the NA cone slides across the back aperture. Its back aperture is the stop of the stop-filling analyses: bench log, 261222 (#361).
 
 ### 261213 A catalogue lens's model glass is read from its file text (#144)
 D: `prescription_from_zmx_text` names each `GLAS ___BLANK` by its numbers (OL's nameless `AbbeMaterial`
@@ -439,7 +442,8 @@ Rejected: a global switch; capping the exact pass too.
 ### 261221 A laser on a scanner is cut by the face (as #79's scan mirror did)
 D: (Rob, 261221) `scanners.face_window`: with a scanner, a beam's rays are launched across the first scanner's face as the beam
 sees it (across: half width; along: half length x cos(incidence + a/2), as #79), not across the typed width with the face
-blocking the rest. For a Gaussian beam the typed width is its 1/e^2 diameter, rays go out to the face or to 1.5 radii (1.1 % as
+blocking the rest. A face with corners is launched over an ellipse that holds its lit part; the trace clips it, and rays
+beside it weigh 0 (#507; rejected: mapping the pupil onto the outline, as the wavefront grids assume an even pupil). For a Gaussian beam the typed width is its 1/e^2 diameter, rays go out to the face or to 1.5 radii (1.1 % as
 bright), and the weights are exp(-2 r^2) in those radii: the design's fill factor F and edge do not apply. The scanner page's
 "Fill" is that width over the scanner's width (100 % puts the edge at 13.5 %; Rob wants 10-15 %).
 W: 0.1.0's scan mirror showed same-height rays of beams at different angles crossing at different z (622-669 mm on the Plossl +
@@ -465,6 +469,5 @@ tests are gone: a scanning mirror on the bench (#375, #451) does what it did, fr
 on, and its beams stay as ordinary beams. `update_scan_mirror_files.py` (a one-off, not in the repo) turned the examples into a scanner at z = 1 mm.
 W: checked on three designs (scanner_off_focus, thor_cousa_scan, Scan_engine_with_nikon16x) with a front scanner of the same face and
 beam: spots, power shares, telecentricity, distortion and field curvature equal; an underfilled laser's power share is 0.95-0.98 (the
-Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: the "scanner off F" label and "Put scanner on F" (#279; bench
-scanners get the plain autofocus refusal); relative illumination with the mirror's face as the aperture (#134: now the system's stop,
-e.g. 0.96 -> 0.77 at 5 deg on thor_cousa_scan); teaching overlays drawn from the mirror (#134); the underfilled-laser mode (#208).
+Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: relative illumination with the mirror's face as the aperture and teaching overlays drawn from
+the mirror (#134; both now have a rule for scans: analyses log, 261222 #502); the underfilled-laser mode (#208).

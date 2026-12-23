@@ -6,7 +6,7 @@ piece of glass's GDD; both give their totals against wavelength. A design with n
 glass has none.
 
 A microscope objective's own losses are left out of the transmission unless the reader ticks a box on
-the card (#429): its coatings are rarely known and cannot be changed (``objective_to_leave_out``).
+the card (#429): its coatings are rarely known (``objective_to_leave_out``).
 """
 
 from __future__ import annotations
@@ -16,13 +16,12 @@ import html
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
-from raycrafter.core.state import PlacedLens
 from raycrafter.core.transmission import (
     COATED,
     UNCOATED_SURFACE,
     SurfaceLoss,
     TransmissionResult,
-    objective_elements,
+    objective_to_leave_out,
 )
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, UNCOATED
 from raycrafter.report import chart_specs, figures, glass_figures
@@ -49,18 +48,6 @@ def glass_chips(
     return chips
 
 
-def objective_to_leave_out(model: OpticalModel) -> frozenset[int]:
-    """The elements of the microscope objective (``transmission.objective_elements``), whose losses
-    the report leaves out by default; none if there would be nothing else to count."""
-    objective = objective_elements(model.state)
-    others = [
-        element
-        for index, element in enumerate(model.state.elements)
-        if isinstance(element, PlacedLens) and not element.is_paraxial and index not in objective
-    ]
-    return objective if others else frozenset()
-
-
 def glass_cards(model: OpticalModel) -> list[dict]:
     """The two cards, as keyword arguments of ``report_cards.card_html``. A card whose numbers
     were not calculated is left out, and so is its spectrum (Rob 261206): none for a design
@@ -68,7 +55,7 @@ def glass_cards(model: OpticalModel) -> list[dict]:
     whose GDD still comes from its surrogate (#289)."""
     if all(lens.is_paraxial for lens in model.state.lenses):
         return []
-    objective = objective_to_leave_out(model)
+    objective = objective_to_leave_out(model.state)
     result = model.compute_transmission(objective)
     dispersion = model.compute_dispersion()
     cards = []

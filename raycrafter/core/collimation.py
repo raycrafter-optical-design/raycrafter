@@ -29,6 +29,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.pupil_fit import trace_fitted
@@ -109,6 +110,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     if isinstance(light, BeamField):
         # Read before the trace moves the rays on; they start at the start of the axis.
         launched = np.asarray(rays.i, dtype=float) > 0
+        launched &= ray_weights(state, light, spot_x, spot_y) > 0.0  # not beside a scanner (#507)
         to_source_mm = state.beam_reference_z() - AXIS_START_Z
         direction = _directions(rays)[launched]
         crossing = np.column_stack([rays.x, rays.y])[launched]

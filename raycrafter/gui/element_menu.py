@@ -128,6 +128,9 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             lambda: window.aberrations.open_for_element(element_index)
         )
 
+    if in_assembly:
+        window.tools.lens_coating.add_menu_entry(menu, element_index)
+
     is_objective = isinstance(element, PlacedLens) and element.is_objective
     if isinstance(element, PlacedLens) and not is_objective:  # no catalogue lens takes its place
         menu.addSeparator()

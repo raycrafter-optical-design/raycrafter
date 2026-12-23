@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -143,7 +143,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
 - `scanner_fill`: `ScannerFillControls` ("Fill [ 100 % ] (pictures) power 93 %" on the scanner page: the beam's width over the first
-  scanner's, in per cent; `FillPicture` draws the face as the beam sees it with the beam on it (brightness per pixel,
+  scanner's, in per cent; `FillPicture` draws the face as the beam sees it (its true outline, `BeamFill.corners_mm`, #532) with the beam on it (brightness per pixel,
   `ray_image`), `ProfilePicture` beside it the beam's profile across the face (Rob 261221: both, A then B); the group keeps its room when
   hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Numbers: `c.scanners.beam_fill`.
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
@@ -181,7 +181,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
   light turns, free angle, or a curved mirror's R (+ concave) and K, or a catalogue off-axis parabola's (#481: no
   OAP face is offered; its part number shows in `outline_label`, in the drop-down's slot, its RFL and theta as
-  labels, the diameter box disabled not hidden, and the turn and a "Flip orientation" button, which swaps the side of the true focus (`collimates`, #495), stay editable); the slot keeps its width, so
+  labels, the diameter box disabled not hidden, and the turn and a "Flip orientation" button, which swaps the side of the true focus (`collimates`, #495), stay editable; an on-axis catalogue mirror, #534: its part number there too, diameter, R and K disabled); the slot keeps its width, so
   the face changes nothing else's place), then, for a flat mirror, the "Scan +-" check box (makes it
   scan, #375) with the range, and the number of "Angles" (`scan_settings.QuickScanBoxes(with_scans_box=True)`;
   the boxes are greyed out while it stands still). The page is at the 1150 px limit (`test_window`'s narrow-bar
@@ -233,6 +233,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the lens-turn page (`rectangle_tilt_settings`, room kept while hidden). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
   (a run of steps is one undo step; a refusal goes to the status bar). Side view: `lens_shapes`
   draws `LensOutline.faint_lines` dashed (`FAINT_LINE_ALPHA`).
+- `lens_coating_settings` (#316): `LensCoatingSettings` ("coating =" drop-down; the MgF2 design wavelength
+  or fixed reflectance box in one place whose room is kept). Three of them
+  (`ContextBar.all_lens_coating_settings`): on its own page (`show_lens_coating_page`), the plate-tilt page and
+  the lens-turn page; shown only where `c.lens_coating.coating_problem` is None. `lens_coating_actions`:
+  `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
+  `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
+  whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
 - `objective_settings`: the settings of a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
@@ -247,7 +254,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Aberrations panel, no Replace/Plossl/user-part/Aperture stop/Flip in its menu.
 - `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
   Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not
-  offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->
+  offered (`FILLING_MEDIA`), nor the catalogue glasses: a gap that holds one shows it in an added row
+  (`MaterialChoice._add_guest`, #200). Delete empties a selected gap (`MW.delete_under_pointer` ->
   `ToolActions.remove_selected_medium`), as other things are removed.
 - `medium_graphics`: `MediumGraphics` (`SV.media`): each filled gap washed in its colour
   (`c.element_drawing.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
@@ -256,6 +264,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
+- `lost_release` (#519): `mouse_button_is_down`, `release_line`, `forget_scene_drag`. `MW.is_dragging` ends a drag with
+  no mouse button down (a dialog or menu that opens mid-drag keeps the release from the widget) by `end_drag` of
+  what holds it, which reports the drag finished as a release does. GUI tests simulate drags without a button:
+  conftest's `simulated_drags_are_held` counts one as down.
 - `mirror_graphics`: each scanning mirror's face faint at the ends of
   its scan (`MirrorGraphics`; `mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
   draws the same as the mirror's `thin_lines` ("swing", faint).
@@ -270,7 +282,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
   draggable image line is thin then; selected with Move by clicking the line, curve or caption)
   and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
-  "Sagittal R" and "Bowl" (keeps them equal; ticked on selection if they are). 0 = "flat";
+  "Sagittal R", "Bowl" (keeps them equal; ticked on selection if they are) and "Conic" (greyed unless
+  a bowl, #195). 0 = "flat"; "+ aspheric" names terms from a file or script (no editor; a new radius keeps
+  them and the conic, flat or a toroid drops them);
   `ImageRadiusSpinBox.stepBy` steps the curvature, stopping at flat. Also "Clear radius"
   (`ImageApertureSpinBox`, 0 = "none"; `set_aperture`, #225) and the bars at its edge on the SV
   (`SideImageSurface.opening`). The field editor shows a beam's vignetting factors read only
@@ -281,7 +295,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the image plane (`request_phantom` from `MW.update_detector_tab`, slow path; `MW.show_detector_light` then draws nothing),
   share of emitted delivered in the title.
 - `phantom_density`: `PhantomJob` (one `c.phantom_footprint` run at a time on a `threading.Thread` on a deep copy of OS;
-  `finished` only for the latest request, a newer one waits, an older result is dropped; `busy`), `DensityLayer`
+  `finished` only for the latest request, a newer one waits, an older result is dropped; `busy`; a waiting one is dropped while `is_paused` = `MW.is_dragging`: the slow path asks again), `DensityLayer`
   (log scale over `DECADES` below the densest bin, inferno reversed, empty bins transparent; `shown`).
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
@@ -302,7 +316,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
-  GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
+  GDD of the selected fld; a microscope objective not counted in the transmission, and labelled so, as in the report (#527); slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
   one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip just the phantom's name; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
@@ -325,27 +339,27 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `exact_spots`: `ExactSpots` (`MW.exact_spots`): after a settled redraw that kept a cut spot's
   pattern (`c.light_cut_policy`), `STILL_MS` (5 s) of no change starts `trace_fast` on a copy of
   `evaluated_state` in a thread (exact); `MW.show_exact_spots` redraws spot, through-focus and
-  readouts (and `settled_trace`) if the design is unchanged. `changed` (each redraw) drops it.
+  readouts (and `settled_trace`) if the design is unchanged. `changed` (each redraw) drops it; it does not start while `is_paused` (`MW.is_dragging`).
   The sweeps (RMS against field, footprint) stay quick in the window (also when a plot's setting
   changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
   moves the image plane. No pass with a light guide (its readouts are the slow path's).
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
-  analyses); results tagged by `generation`, stale ones dropped. Headline "Image plane: 1.54 ± 0.02% of emitted" in the
+  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 1.54 ± 0.02% of emitted" in the
   `CollectionReadout` (`show_phantom`; its `refresh` leaves it alone while there is a phantom), "Phantom light
   computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
   OBA, image plane/detector, greyed while stale.
 - `scattered_light`: `ScatteredLight` (MW `scattered_light`, demo 261209): with a phantom, `c.scattered_paths` worked out in a
-  `threading.Thread` on a deepcopy of the OS once changes settle (`refresh` in `_update_slow_plots`, keyed by
-  `repr(state_to_dict)`; one run at a time, a result for an older generation dropped and the latest started), drawn in SV as
+  `threading.Thread` on a deepcopy of the OS once changes settle (`refresh` in `update_slow_plots`, keyed by
+  `repr(state_to_dict)`; one run at a time, a result for an older generation dropped and the latest started, not during a drag: `is_paused`), drawn in SV as
   a rose `FillBetweenItem` (`palette.SCATTERED_LIGHT`, z -20, under lenses and rays) plus 100 faint sample photons; faded
   while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. Angle histograms (`c.scattered_paths`) not shown in the window
   (Rob 261209: for the web report).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it, a flat button that opens
   `light_delivered_dialog` (`LightDeliveredDialog`, #429: all losses against rays only, where rays are lost, each lens's
   coating and loss; with a phantom the share at each place) (#301, `c.collection`; object points
-  only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
+  only; slow path, `MW.update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
@@ -358,7 +372,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   design's reports, newest first (`saved_reports`, `fill_saved_reports_menu` on the menu's
   `aboutToShow`), greyed out while there are none. The last finished run's numbers are kept
   (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
-  scripting.md); `AgentLink` wires it.
+  scripting.md); `AgentLink` wires it. A report reopened from the submenu (`reopen`) takes its
+  place, read from the page (`r.tolerance_data`, #296); one without numbers is `unreadable_report`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -463,7 +478,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
   (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs;
   `parts_changed`: after an agent's part tool (`g.agent_link` `USER_PART_TOOL_NAMES`) the drawer
-  is read again (its tool chosen again: the redraw ended the ghost).
+  is read again (its ghost started afresh; its tool chosen again if the redraw ended it).
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
@@ -494,16 +509,23 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
-- `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged
+- `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
+  `run_part_guarded` wraps each readout and plot of the slow path (and the live plots of the fast one), so one
+  that fails holds up no other (#517). `collected_failures` makes one status message of all that fail in an update
+  ("Some results could not be worked out"; the design's message if its redraw failed), each different error logged once.
+  `failure_cover`: `FailureCovers` (`MW.failure_covers`), the reason over a plot whose update failed.
   `install_excepthook` (only in `g.app.main`) logs any other slot's error and says only that
   something went wrong (the design may be fine). The undo step is recorded even if the refocus fails.
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
   point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57). `SourceFocusOffer`
   (`MW.source_focus_offer`): the bar after `MW.run_autofocus` is refused with a
-  `SourceOffFocusError`: the reason and "Put scanner on F of ..", kept until the SP is on F or
-  Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
-  object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
+  `SourceOffFocusError`: the reason and "Put source plane (or scanner) on F of ..", kept until it
+  is on F or Dismiss (#279). The same action is in the source gap's menu with an object plane, and
+  in the menu of the gap labelled for a front scanner (#501) (`MW.build_gap_menu`,
+  `MW.put_source_on_focus`). That label's off-F warning is `c.focal_links.gap_notes`. Before a
+  black-box scan lens all of these say "scan plane", not F (#529); `g.plane_guide` marks the scan
+  plane only while a scanner moves.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
   `FieldCurvatureTab` and `DistortionTab` (the "Field curv." and "Distortion" tabs, one pane
   choosing between them: `FieldCurvaturePanel` with "Zero on axial focus" (#443, redraws only,
@@ -534,7 +556,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   both greyed with scanners. "Fill [n] % of the stop"
   (`fill_fraction_row`, `fill_fraction_box`, #204) shows while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live above the tree in the left CatalogueDrawer:
-  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects (an off-axis parabola, #481, is a row of its own category "Off-axis parabolas"; `ToolActions.on_catalogue_lens_chosen` places it as a mirror through `OM.make_catalogue_part`; replacing a lens hides them, `LensFilter.lenses_only`). Placement clears the choice but keeps the drawer open. A complete
+  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects (a mirror is a row too, in the categories "Mirrors", #534, and "Off-axis parabolas", #481; `ToolActions.on_catalogue_lens_chosen` places it as a mirror through `OM.make_catalogue_part`; replacing a lens hides mirrors, `LensFilter.lenses_only`). Placement clears the choice but keeps the drawer open. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what
   its source states (`stated_values_line`: NA, WD; `immersion_line`), its `provenance_line` (catalog.md) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
@@ -576,7 +598,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   and a selection mark. The lower left Delete action names its target.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
-  `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
+  `ct.tool_process` (scripting.md). Requests run in the order they came; an editing one waits while a menu,
+  drop-down list or modal dialog is open (`menu_or_dialog_is_open`, #516: a menu holds element indices) or something is dragged (`MW.is_dragging`, #531), so give a new
+  dialog that acts on an element `exec`, or look the element up again when it closes.
+  "Lock focus" (#515): `_show_edit` switches it off after a tool that placed the IP itself, refocuses before the reply goes out
+  after any other edit, and treats new/load as File > Open (`FileActions.show_replaced_design`), `choose_design` as the
+  design bar (`DesignBar.show_chosen_design`). New/load during a lesson ends it, with a note (#531; `LessonActions.end_lesson(bring_back_design=False)`;
+  refused if the user's own design, set aside, is unsaved, without `discard_unsaved`); a loaded file joins Open Recent (`FileActions.remember`).
+  No agent call may open a dialog. An edit that leaves the OS as it was but for the selected field (saves, `select_field`) redraws
+  without `show_new_design`, so a gap being typed or a ghost stays (#519); one that raises part way is drawn as far as it went. `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs. It also serves Open in RayCrafter (#292): `open_from_browser`, and
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
@@ -634,12 +664,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 1. Any change -> `MW.request_update(undo_merge_key=None)`: a 0 ms single-shot timer, so a burst
    of drag events = one recompute.
 2. Fast path, `MW.recompute_and_redraw`: IP lock, refocus if "Lock focus", record undo (only if
-   not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
-   through-focus plot, teaching overlays if any are on (10-20 ms), readouts. Times shown in
+   not dragging), `OM.trace_fast` (all flds in one trace), SV redraw, spot and
+   through-focus plots if in front (`MW.draw_live_plots`; a hidden one is in `MW.undrawn_plots` and drawn by `MW.update_pane` once shown, #519), teaching overlays if any are on (10-20 ms), readouts. Times shown in
    the SV corner. With a separate EP (#245) the spot and through-focus come from a second trace,
    `OM.trace_at_evaluation_plane` (the SV keeps the whole design's), and while the EP itself is
    dragged the plots in view are recomputed too (`MW.update_shown_plots`, not faded), if
-   they took no more than `LIVE_PLOTS_BUDGET_MS` last time (`MW.shown_plots_ms`); slower ones fade as
+   they took no more than `LIVE_PLOTS_BUDGET_MS` last time (`MW.shown_plots_ms`: the sum of `MW.plot_update_ms` of the panels in front); slower ones fade as
    in other drags. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
@@ -655,8 +685,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
    field about 200 ms on the telescope examples.
 
-5. Safety net (#277): both paths run through `g.safety_net.run_guarded`. A new slot that computes
-   should be called from them, or accept that only `install_excepthook` catches it. A specific
+5. Safety net (#277, #517): the fast path runs through `g.safety_net.run_guarded`, each part of the slow path
+   (a line in `update_slow_plots`' list) and each plot (`MW.update_panel`) through `run_part_guarded`. A new slot
+   that computes should be called from them, or accept that only `install_excepthook` catches it. A specific
    refusal (`ValueError` with a reason) must still be caught where the edit is made; the net is
    the fallback for what no rule refuses yet.
 
@@ -690,7 +721,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: above 15 in total,
   aliased until `SideView.set_rays_settled(True)` (slow path); see `g.ray_curves` for the rule.
 - SV refits its axes only when nothing is held, so they never move under the mouse.
-- A new draggable control: give it `is_dragging` and `drag_finished`, add it to
+- A new draggable control: give it `is_dragging`, `end_drag` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
 - Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.

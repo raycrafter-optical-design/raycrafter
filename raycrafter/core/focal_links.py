@@ -7,6 +7,11 @@ they are an assembly. Two things help the user see this (#57):
 
 - ``gap_notes`` says, for the label of the gap between such a plane and its lens, that the
   plane is on the focal point, or that it is close to it but not on it.
+  A scanning mirror in front of every lens takes the source plane's part: it belongs on F of
+  the first lens (the scan lens), and its gap label says so however far off it is (#501).
+  A black-box scan lens's vendor states where the scan mirror goes, which is not quite F: for
+  such a lens by itself, the way round it was fitted, the scanner belongs on that *scan plane*
+  instead, at every wavelength (``key_planes.scan_plane_z_mm``, #529).
 - ``FocusWatch`` notices when an edit that changes a lens (replacing or flipping it, making a
   Plossl pair) takes a plane off a focal point it was on; ``put_back_on_focus`` moves it back.
 
@@ -21,14 +26,15 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterable
-from dataclasses import astuple, dataclass, replace
+from dataclasses import astuple, dataclass, fields, replace
 
-from raycrafter.core import key_planes, placement
+from raycrafter.core import key_planes, placement, scanners
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
     block_indices,
+    fixed_in_assembly_reason,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -41,6 +47,7 @@ from raycrafter.core.state import (
 SOURCE = "source"
 IMAGE = "image"
 APERTURE = "aperture"
+SCANNER = "scanner"  # the first scanning mirror, when it stands in front of every lens
 FRONT = "F"
 REAR = "F′"
 
@@ -70,7 +77,7 @@ def on_focus_tolerance_mm(focal_distance_mm: float) -> float:
 class FocalLink:
     """A plane beside a lens, and how far it is from that lens's focal point on its side."""
 
-    plane: str  # SOURCE, IMAGE or APERTURE
+    plane: str  # SOURCE, SCANNER, IMAGE or APERTURE
     side: str  # FRONT or REAR
     owner: str  # the lens or assembly whose focal point it is
     plane_name: str  # e.g. "Source plane"
@@ -78,8 +85,11 @@ class FocalLink:
     focus_z_mm: float
     focal_distance_mm: float  # from the glass to the focal point
     gap_index: int | None  # the gap between the two, if they are side by side
-    element_index: int | None = None  # the aperture's
+    element_index: int | None = None  # the aperture's, or the first scanning mirror's
     aperture_number: int | None = None  # which aperture, counted along the axis
+    # The scanner's target is the scan lens's scan plane, not F (``focus_z_mm`` is that
+    # plane and ``focal_distance_mm`` its distance from the glass).
+    is_scan_plane: bool = False
 
     @property
     def key(self) -> LinkKey:
@@ -102,12 +112,22 @@ class FocalLink:
         return not self.is_on and abs(self.offset_mm) <= NEAR_SHARE * self.focal_distance_mm
 
     @property
+    def short_name(self) -> str:
+        """What the plane belongs on, for a label: "F", "F′" or "scan plane"."""
+        return "scan plane" if self.is_scan_plane else self.side
+
+    @property
+    def target_name(self) -> str:
+        """What the plane belongs on, in a sentence: "F", "F′" or "the scan plane"."""
+        return "the scan plane" if self.is_scan_plane else self.side
+
+    @property
     def where_text(self) -> str:
         """E.g. "9.17 mm in front of F of Plossl pair" or "on F of Plossl pair"."""
         if self.is_on:
-            return f"on {self.side} of {self.owner}"
+            return f"on {self.target_name} of {self.owner}"
         direction = "behind" if self.offset_mm > 0 else "in front of"
-        return f"{abs(self.offset_mm):.2f} mm {direction} {self.side} of {self.owner}"
+        return f"{abs(self.offset_mm):.2f} mm {direction} {self.target_name} of {self.owner}"
 
 
 @dataclass(frozen=True)
@@ -122,6 +142,9 @@ class GapNote:
 def focal_links(state: OpticalState) -> list[FocalLink]:
     """The source plane, apertures and image plane, each against the focal point beside it.
 
+    With a scanning mirror in front of every lens there is no SOURCE link: there is a SCANNER
+    link instead (see ``_scanner_reference``).
+
     A focal point that is not on the far side of the glass from the lens (as a diverging
     lens's) is left out, as nothing can usefully be put there.
     """
@@ -131,24 +154,35 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
     links: list[FocalLink] = []
 
     def add(unit: tuple[int, ...], side: str, plane: str, name: str, z: float, **where) -> None:
-        distances = _focal_distances(state, unit)
-        if distances is None:
-            return
         first, last = state.elements[unit[0]], state.elements[unit[-1]]
-        if side == FRONT:
-            distance, focus_z = distances[0], first.z - distances[0]
+        if plane == SCANNER:
+            target = _scanner_target(state, unit)
+            if target is None:
+                return
+            focus_z, distance, where["is_scan_plane"] = target
         else:
-            distance, focus_z = distances[1], last.back_z + distances[1]
-        if distance <= 0.0:
-            return
+            distances = _focal_distances(state, unit)
+            if distances is None:
+                return
+            if side == FRONT:
+                distance, focus_z = distances[0], first.z - distances[0]
+            else:
+                distance, focus_z = distances[1], last.back_z + distances[1]
+            if distance <= 0.0:
+                return
         owner = first.name
         if len(unit) > 1:
             assert first.assembly_id is not None  # several lenses act as one only in an assembly
             owner = state.assembly_names[first.assembly_id]
         links.append(FocalLink(plane, side, owner, name, z, focus_z, distance, **where))
 
-    source_name = "Object plane" if state.has_finite_object else "Source plane"
-    add(units[0], FRONT, SOURCE, source_name, state.source_z, gap_index=SOURCE_GAP_INDEX)
+    scanner = _front_scanner(state)
+    if scanner is None:
+        source_name = "Object plane" if state.has_finite_object else "Source plane"
+        add(units[0], FRONT, SOURCE, source_name, state.source_z, gap_index=SOURCE_GAP_INDEX)
+    else:
+        z, gap_index = _scanner_reference(state, scanner, units[0])
+        add(units[0], FRONT, SCANNER, "Scanner", z, gap_index=gap_index, element_index=scanner)
 
     apertures = [
         index
@@ -180,6 +214,53 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
     return links
 
 
+def _front_scanner(state: OpticalState) -> int | None:
+    """The index of the first scanning mirror if it stands in front of every lens (and curved
+    mirror), so that the first lens is its scan lens; else None."""
+    if not state.focusing_elements:
+        return None
+    mirrors = scanners.scanning_mirrors(state)
+    if not mirrors:
+        return None
+    index = state.elements.index(mirrors[0])
+    return index if index < state.elements.index(state.focusing_elements[0]) else None
+
+
+def _scanner_target(state: OpticalState, unit: tuple[int, ...]) -> tuple[float, float, bool] | None:
+    """Where a front scanner belongs before the lenses ``unit``: its z (mm), how far that is in
+    front of the glass (mm), and whether it is a scan plane rather than F. None if neither."""
+    front_z = state.elements[unit[0]].z
+    scan_z = key_planes.scan_plane_z_mm(state, unit)
+    if scan_z is not None:
+        return scan_z, front_z - scan_z, True
+    distances = _focal_distances(state, unit)
+    if distances is None or distances[0] <= 0.0:
+        return None
+    return front_z - distances[0], distances[0], False
+
+
+def _scanner_reference(state: OpticalState, index: int, unit: tuple[int, ...]) -> tuple[float, int]:
+    """Where (z in mm) the scanner at ``index`` is compared with its target before the lenses
+    ``unit`` (``_scanner_target``), and the gap (the one behind the scanner) that says so.
+
+    A mirror's place is where the axis meets its face, as for snapping
+    (``key_planes.scanner_planes``). A close-coupled pair is compared by its midpoint; it
+    counts as on the target also with either mirror on it, as a lens may be snapped to any of
+    the three.
+    """
+    z, gap_index = state.elements[index].z, index
+    for plane in key_planes.scanner_planes(state):
+        if len(plane.element_indices) == 2 and index in plane.element_indices:
+            pair_z = [plane.z_mm, *(state.elements[each].z for each in plane.element_indices)]
+            z, gap_index = plane.z_mm, max(plane.element_indices)
+            target = _scanner_target(state, unit)
+            if target is not None:
+                focus_z, distance_mm, _is_scan_plane = target
+                tolerance = on_focus_tolerance_mm(distance_mm)
+                z = next((each for each in pair_z if abs(each - focus_z) <= tolerance), z)
+    return z, gap_index
+
+
 def _past_mirrors(state: OpticalState, index: int, step: int) -> int | None:
     """The index of the first element from ``index`` on, going ``step`` (1 or -1) at a time,
     that is not a fold mirror or an obstruction (they bend nothing); None if the bench ends
@@ -206,30 +287,43 @@ def gap_notes(state: OpticalState, point_out_near: bool) -> dict[int, GapNote]:
     """The notes for the gap labels, by the gap's index (``gaps.SOURCE_GAP_INDEX`` for the
     source gap): where a plane is on a focal point and, if ``point_out_near`` (see
     ``planes_matter``), where one is close to it.
+
+    A scanner in front of the lenses is pointed out however far off F (or the scan plane) it
+    is, whatever ``point_out_near`` says (Rob, #279).
     """
     notes = {}
     for link in focal_links(state):
         if link.gap_index is None:
             continue
         sentence = f"{link.plane_name} is {link.where_text}."
+        if link.is_scan_plane:
+            sentence += " The scan plane is the vendor's scan mirror position."
         if link.is_on:
-            notes[link.gap_index] = GapNote(f"= {link.side}", False, sentence)
+            notes[link.gap_index] = GapNote(f"= {link.short_name}", False, sentence)
             continue
-        if point_out_near and link.is_near:
+        is_scanner = link.plane == SCANNER
+        if is_scanner and not link.is_scan_plane:
+            sentence += " A scanner normally sits on the front focal point (F) of the scan lens."
+        if is_scanner or (point_out_near and link.is_near):
             offset = abs(link.offset_mm)
             shown = f"{offset:.1f}" if offset >= 1.0 else f"{offset:.2f}"
-            notes[link.gap_index] = GapNote(f"{shown} off {link.side}", True, sentence)
+            notes[link.gap_index] = GapNote(f"{shown} off {link.short_name}", True, sentence)
     return notes
 
 
 def source_link(state: OpticalState) -> FocalLink | None:
-    """The source plane against the front focal point of the first lens or assembly; None if
-    there is no lens, or it has no front focal point in front of its glass (a diverging one)."""
-    return next((link for link in focal_links(state) if link.plane == SOURCE), None)
+    """What the light starts from against the front focal point of the first lens or assembly:
+    the source (or object) plane, or the scanner in front of the lenses (against a scan lens's
+    scan plane where it has one). None if there is no lens, or nothing to compare with (a
+    diverging one has no front focal point in front of its glass)."""
+    return next((link for link in focal_links(state) if link.plane in (SOURCE, SCANNER)), None)
 
 
 def source_noun(state: OpticalState) -> str:
-    """What the source plane is called in a sentence: "object plane" or "source plane"."""
+    """What ``source_link`` is about, in a sentence: "scanner", "object plane" or "source
+    plane"."""
+    if _front_scanner(state) is not None:
+        return "scanner"
     return "object plane" if state.has_finite_object else "source plane"
 
 
@@ -239,17 +333,19 @@ def put_source_on_focus_text(state: OpticalState) -> str | None:
     link = source_link(state)
     if link is None or link.is_on:
         return None
-    return f"Put {source_noun(state)} on {FRONT} of {link.owner}"
+    return f"Put {source_noun(state)} on {link.target_name} of {link.owner}"
 
 
 def put_source_on_focus(state: OpticalState) -> None:
-    """Move the source plane (or the object plane) onto the front focal point of
-    the first lens or assembly (F, in front of its glass), so that each beam leaves it
-    collimated: the start of a 4f relay (#279).
+    """Move the source plane (or the object plane), or the scanner in front of the lenses, onto
+    the front focal point of the first lens or assembly (F, in front of its glass), so that
+    each beam leaves it collimated: the start of a 4f relay (#279). A scanner goes to a
+    black-box scan lens's scan plane instead, the vendor's place for it (#529).
 
     Only the source plane moves, and the gap from it is kept as it ends up. A locked source
     gap holds the plane to the lens, so it is refused, as is a focal point in front of the
-    start of the axis (or, for an object plane, in front of what stands there).
+    start of the axis (or, for an object plane, in front of what stands there). A scanner
+    moves as when dragged, with what locked gaps join to it (a pair's other mirror, #501).
 
     Raises
     ------
@@ -262,6 +358,9 @@ def put_source_on_focus(state: OpticalState) -> None:
     if link is None:
         raise ValueError(f"The first lens has no front focal point to put the {noun} on")
     if link.is_on:
+        return
+    if link.plane == SCANNER:
+        _move_scanner_onto(state, link, may_shift_design=False)
         return
     if state.source_gap_locked:
         raise ValueError(
@@ -290,8 +389,8 @@ class FocusWatch:
     def __init__(self) -> None:
         self._state: OpticalState | None = None
         self._lenses: tuple = ()
-        self._on: set[LinkKey] = set()
-        self._reported: set[LinkKey] = set()
+        self._on: dict[LinkKey, str] = {}  # what each was on (``FocalLink.target_name``)
+        self._reported: dict[LinkKey, str] = {}
         self._apertures = 0  # on the bench
 
     def update(self, state: OpticalState, include_image: bool) -> list[FocalLink]:
@@ -302,29 +401,37 @@ class FocusWatch:
         apertures = sum(isinstance(element, PlacedAperture) for element in state.elements)
         if apertures != self._apertures:  # their numbers may now mean other apertures
             self._apertures = apertures
-            self._on = {key for key in self._on if key[0] != APERTURE}
-            self._reported = {key for key in self._reported if key[0] != APERTURE}
+            self._on = {key: was for key, was in self._on.items() if key[0] != APERTURE}
+            self._reported = {key: was for key, was in self._reported.items() if key[0] != APERTURE}
         if state is not self._state:
-            self._reported = set()
+            self._reported = {}
         elif lenses != self._lenses and len(lenses) == len(self._lenses):
             self._reported |= self._on
 
         self._reported = {
-            key
-            for key in self._reported
+            key: was
+            for key, was in self._reported.items()
             if key in links and not links[key].is_on and (include_image or key[0] != IMAGE)
         }
         self._state, self._lenses = state, lenses
-        self._on = {key for key, link in links.items() if link.is_on}
+        self._on = {key: link.target_name for key, link in links.items() if link.is_on}
         return [link for key, link in links.items() if key in self._reported]
+
+    def was_on(self, link: FocalLink) -> str:
+        """What a reported link's plane was on: "F", "F′" or "the scan plane" (a new lens may
+        have changed which it belongs on)."""
+        return self._reported[link.key]
 
     def dismiss(self) -> None:
         """Stop reporting what is reported now."""
-        self._reported = set()
+        self._reported = {}
 
 
 def put_back_on_focus(state: OpticalState, keys: Iterable[LinkKey]) -> None:
     """Move each plane of ``keys`` (``FocalLink.key``) onto its focal point.
+
+    A scanner moves as ``put_source_on_focus`` moves it, except that the whole design moves
+    along where F is too near the start of the axis.
 
     The source plane moves, even in a locked gap, which keeps its new length; if the focal
     point is in front of the start of the axis, the lenses and what follows them move along
@@ -348,7 +455,7 @@ def put_back_on_focus(state: OpticalState, keys: Iterable[LinkKey]) -> None:
 def _move_all(state: OpticalState, wanted: set[LinkKey]) -> None:
     """Move the planes of ``wanted`` onto their focal points, one after another."""
     # In this order: moving the source or an aperture may move what the later ones refer to.
-    for plane in (SOURCE, APERTURE, IMAGE):
+    for plane in (SOURCE, SCANNER, APERTURE, IMAGE):
         for key in [each for each in wanted if each[0] == plane]:
             link = next((each for each in focal_links(state) if each.key == key), None)
             if link is None:
@@ -362,6 +469,8 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
     if link.plane == APERTURE:
         assert link.element_index is not None
         _move_aperture_onto(state, link.element_index, link)
+    elif link.plane == SCANNER:
+        _move_scanner_onto(state, link, may_shift_design=True)
     elif link.plane == IMAGE:
         if link.focus_z_mm < state.last_back_z() + MIN_IMAGE_GAP_MM:
             raise ValueError(f"{link.side} of {link.owner} is not behind the last element")
@@ -373,6 +482,73 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
         problem = placement.source_plane_problem(state)
         if problem:
             raise ValueError(problem)
+
+
+def _move_scanner_onto(state: OpticalState, link: FocalLink, may_shift_design: bool) -> None:
+    """Move the scanner of ``link`` to its focal point, as dragging it would.
+
+    Raises
+    ------
+    ValueError
+        If the scanner is locked to the lens, F is off the front of the bench (unless
+        ``may_shift_design``, which moves the whole design along) or something is in the way.
+        Nothing is changed then.
+    """
+    index = link.element_index
+    assert index is not None
+    elements = state.elements
+    lens_index = elements.index(state.focusing_elements[0])
+    block = block_indices(state, index)
+    if lens_index in block:
+        _refuse_held_scanner(state, index, lens_index, link)
+    shift_mm = link.focus_z_mm - link.plane_z_mm
+    shortfall_mm = max(0.0, placement.FIRST_ELEMENT_MIN_Z - (elements[block[0]].z + shift_mm))
+    if shortfall_mm > 0.0 and not may_shift_design:
+        raise ValueError(
+            f"{_capitalised(link.target_name)} of {link.owner} is too near the start of the "
+            "axis for the scanner: move the lenses back first"
+        )
+    trial = copy.deepcopy(replace(state, imported_from=None))  # the record is large
+    if shortfall_mm > 0.0:
+        _shift_design(trial, shortfall_mm)
+    if block[0] == 0 and trial.elements[0].z + shift_mm < trial.source_z - placement.Z_TOLERANCE_MM:
+        raise ValueError(
+            f"{_capitalised(link.target_name)} of {link.owner} is in front of the source "
+            "plane for the scanner: move the source plane back first"
+        )
+    mirrors = [mirror.element_id for mirror in scanners.scanning_mirrors(trial)]
+    key_planes.move_to(trial, index, trial.elements[index].z + shift_mm)
+    if [
+        mirror.element_id for mirror in scanners.scanning_mirrors(trial)
+    ] != mirrors or _front_scanner(trial) is None:
+        raise ValueError(
+            f"Something stands between the scanner and {link.target_name} of {link.owner}"
+        )
+    for state_field in fields(OpticalState):
+        if state_field.name != "imported_from":
+            setattr(state, state_field.name, getattr(trial, state_field.name))
+
+
+def _refuse_held_scanner(state: OpticalState, index: int, lens_index: int, link: FocalLink) -> None:
+    """Say why a scanner joined to its lens by locked gaps cannot move on its own.
+
+    Raises
+    ------
+    ValueError
+        Always.
+    """
+    assembly_id = state.elements[index].assembly_id
+    if assembly_id is not None and assembly_id == state.elements[lens_index].assembly_id:
+        raise ValueError(fixed_in_assembly_reason(state, index))
+    raise ValueError(
+        f"A locked gap joins the scanner to {link.owner}, so it cannot be moved to "
+        f"{link.target_name} on its own: unlock the gap first"
+    )
+
+
+def _capitalised(words: str) -> str:
+    """``words`` to start a sentence with: "the scan plane" -> "The scan plane", "F′" as it is."""
+    return words[:1].upper() + words[1:]
 
 
 def _move_aperture_onto(state: OpticalState, index: int, link: FocalLink) -> None:

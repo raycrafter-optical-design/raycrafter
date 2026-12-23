@@ -4,10 +4,11 @@ A drop-down of the flat shapes and the curved faces (a sphere, paraboloid or oth
 #373: round, for now; an off-axis parabola, #376), the boxes of the shape's sizes, and then
 either a flat fold mirror's angle of incidence and the direction it turns the light, or a
 curved mirror's radius and conic constant, or an off-axis parabola's reflected focal length
-(RFL), off-axis angle, direction and way round. The three sets share one slot (a stack as wide
-as the widest), so changing the face moves nothing else. A flat mirror has a "Scan ±" box
-(#375) that makes it scan, with the range and the number of angles beside it (``scan_settings``). The limits are
-those of ``raycrafter.core.fold_mirrors``.
+(RFL), off-axis angle, direction and way round. A catalogue mirror shows its part number in
+place of the drop-down, and its size and curvature greyed out (#481, #534). The three sets
+share one slot (a stack as wide as the widest), so changing the face moves nothing else. A flat
+mirror has a "Scan ±" box (#375) that makes it scan, with the range and the number of angles
+beside it (``scan_settings``). The limits are those of ``raycrafter.core.fold_mirrors``.
 """
 
 from __future__ import annotations
@@ -122,7 +123,7 @@ class MirrorSettings(QWidget):
         self.outline_label = QLabel()
         self.outline_label.setFixedSize(SHAPE_BOX_WIDTH_PX, BOX_HEIGHT_PX)
         self.outline_label.setAlignment(RIGHT_ALIGNED)
-        self.outline_label.setToolTip("Outline of the face (fixed)")  # or a catalogue OAP's name
+        self.outline_label.setToolTip("Outline of the face (fixed)")  # or a catalogue part's name
         self.shape_slot = QStackedWidget()
         self.shape_slot.setFixedSize(SHAPE_BOX_WIDTH_PX, BOX_HEIGHT_PX)
         self.shape_slot.addWidget(self.shape_box)
@@ -268,14 +269,16 @@ class MirrorSettings(QWidget):
         """Show a mirror's settings, without emitting ``settings_changed``."""
         self.quick_scan.show_scan(mirror.scan)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
-        is_fixed = mirror.shape in READ_ONLY_SHAPES or mirror.is_off_axis
+        # A catalogue part's shape and size are fixed, and so are any off-axis parabola's.
+        has_fixed_size = mirror.is_off_axis or mirror.oap_part is not None
+        is_fixed = mirror.shape in READ_ONLY_SHAPES or has_fixed_size
         self.shape_slot.setCurrentWidget(self.outline_label if is_fixed else self.shape_box)
-        if mirror.is_off_axis:
-            part = mirror.oap_part
-            self.outline_label.setText("Off-axis parabola" if part is None else part.part_number)
-            self.outline_label.setToolTip(
-                "Off-axis parabola" if part is None else mirror.usual_name
-            )
+        if mirror.oap_part is not None:
+            self.outline_label.setText(mirror.oap_part.part_number)
+            self.outline_label.setToolTip(mirror.usual_name)
+        elif mirror.is_off_axis:
+            self.outline_label.setText("Off-axis parabola")
+            self.outline_label.setToolTip("Off-axis parabola")
         elif is_fixed:
             self.outline_label.setText(mirror_size_text(mirror))
             self.outline_label.setToolTip("Outline of the face (fixed)")
@@ -289,8 +292,8 @@ class MirrorSettings(QWidget):
                 self.size_labels[key].setText(text)
                 self.size_boxes[key].setToolTip(tooltip)
                 self._set_value(self.size_boxes[key], getattr(mirror, key))
-                # Enabled, not hidden, so that nothing moves: an off-axis parabola's is fixed.
-                self.size_boxes[key].setEnabled(not mirror.is_off_axis)
+                # Disabled, not hidden, so that nothing moves.
+                self.size_boxes[key].setEnabled(not has_fixed_size)
         if mirror.is_off_axis:
             self.face_settings.setCurrentIndex(OFF_AXIS_PAGE)
             self.reflected_label.setText(f"{mirror.focal_length_mm:.4g} mm")
@@ -298,6 +301,8 @@ class MirrorSettings(QWidget):
             self._collimates = mirror.collimates
         else:
             self.face_settings.setCurrentIndex(CURVED_PAGE if mirror.is_curved else FOLD_PAGE)
+        for box in (self.radius_box, self.conic_box):
+            box.setEnabled(not has_fixed_size)
         if mirror.radius_mm is not None:
             self._set_value(self.radius_box, mirror.radius_mm)
             self._set_value(self.conic_box, mirror.conic)

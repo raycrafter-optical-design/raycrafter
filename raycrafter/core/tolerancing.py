@@ -23,8 +23,8 @@ from the slow one's. One scanner scans a line, so its grid is the five points al
 (``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
 "Strehl ratio against field angle" gives it, so the numbers agree. Its rays are a square grid
 over the pupil, so each stands for the same area (an equal-weight ring pattern over-weights the
-rim; the RMS and the refocus are integrated over quadrature points instead, #275). The build's
-score is the worst Strehl ratio over the fields and wavelengths.
+rim; the RMS and the refocus are integrated over quadrature points instead, #275, #530). The
+build's score is the worst Strehl ratio over the fields and wavelengths.
 
 **Where it is judged.** At the image plane, or, where the design has a separate evaluation
 plane (#245), at that plane, as the window's image-plane analyses are (``evaluated_state``: each
@@ -37,21 +37,28 @@ unless a stop behind it sets the pupil).
 **Compensators.** The image plane (or the evaluation plane) is always refocused, to one plane for every field and
 wavelength: the one that maximises the worst Strehl ratio. It is found from each field's
 wavefront error as a function of the plane's position, which is exact for a plane moved along
-the axis (``PupilWave.focus_parabola``, over the same pupil points as the RMS wavefront, which
-for an uncut pupil are the quadrature's, #275): an error e and the defocus term f give
-var(t) = var(e + t f), a parabola for each field. So the search is centred on each build's
-own focus, however far a focal-length error has moved it. The plane is then traced again where
-it was put, and moved again while that step is more than ``REFOCUS_TOLERANCE_MM`` (a build near
-focus needs one move; one far from focus, where a step overshoots, several). After
+the axis (``PupilWave.focus_parabola``, over the same pupil points as the RMS wavefront: the
+quadrature's, #275): an error e and the defocus term f give var(t) = var(e + t f), a parabola for
+each field. Both terms come from one trace, so they are always over the same points. So the
+search is centred on each build's own focus, however far a focal-length error has moved it. The
+plane is then traced again where it was put, and moved again while that step is more than
+``REFOCUS_TOLERANCE_MM`` (a build near focus needs one move; one far from focus, where a step
+overshoots, several). After
 ``REFOCUS_MOST_STEPS`` the build is marked ``refocus_converged`` False and the analysis says so
 in its notes, not leaving a wrong number silent (#281).
+
+A pupil cut by a rim is integrated over points that end at the edge of the light
+(``cut_pupil_quadrature``). A decentred beam or lens moves that edge, so it is found anew in every
+build (#530). The design and its builds are then integrated alike, and an error that makes a rim
+cut a sliver changes the RMS by a sliver; the grid of rays was 1 % short.
 
 Gaps chosen as compensators (shimmed at assembly) are set before that, each to the length that
 makes the mean wavefront variance over the fields smallest, with the image plane at the best
 common focus for that mean. The mean is a smooth function of the gap, nearly a parabola, so a
-few parabolic steps find it (``_set_gap``). A gap is kept at least ``MIN_COMPENSATOR_GAP_MM``
-wider than where its facing surfaces would touch, and within ``GAP_SEARCH_SPAN_MM`` of its
-nominal length.
+few parabolic steps find it (``_set_gap``). That search sums over a coarser grid of rays for every
+field, cut or not, which is close enough to find a minimum. A gap is kept at least
+``MIN_COMPENSATOR_GAP_MM`` wider than where its facing surfaces would touch, and within
+``GAP_SEARCH_SPAN_MM`` of its nominal length.
 
 **Other effects** measured on each build, at the first criterion wavelength: the focal
 surface (each field's best focus, at where its chief ray lands; its tilt as a plane fitted to
@@ -71,6 +78,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import gaps, scanners
+from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
@@ -383,9 +391,7 @@ def evaluate_build(
                 gap_changes[number] += change
     build = perturbed(state, errors)
     unfocused_z_mm = _plane_z_mm(build)  # where the build's plane is before it is refocused
-    waves = trace_wavefronts(
-        evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
-    )
+    waves = _judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES)
     converged = False
     for _step in range(REFOCUS_MOST_STEPS + 1):
         shift_mm = _best_common_focus(waves)
@@ -398,13 +404,25 @@ def evaluate_build(
         if abs(_plane_z_mm(moved) - _plane_z_mm(build)) < REFOCUS_TOLERANCE_MM:
             break  # the plane cannot go where the step asks (an evaluation plane at its limit)
         build = moved
-        waves = trace_wavefronts(
-            evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
-        )
+        waves = _judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
     result = _measured(evaluated_state(build), grid, waves, gap_changes)
     result.refocus_converged = converged
     result.refocus_mm = _plane_z_mm(build) - unfocused_z_mm
     return result
+
+
+def _judged_waves(
+    build: OpticalState,
+    lights: list[AnyField],
+    samples_across: int,
+    earlier: list[PupilWave] | None = None,
+) -> list[PupilWave]:
+    """The fields' waves, with the points their RMS wavefront and best focus are integrated over:
+    those of an uncut pupil, or for a pupil that a rim cuts, points that follow the edge of the
+    light in this build (#530; some 10 ms for each field cut, nothing for the others).
+    ``earlier``: the waves of this build before its plane was moved, whose points are kept."""
+    waves = trace_wavefronts(build, lights, samples_across, quadrature=True)
+    return with_cut_quadrature(build, lights, waves, earlier)
 
 
 def _plane_z_mm(build: OpticalState) -> float:
@@ -528,8 +546,11 @@ def _measured(
         if not wave.unavailable_reason and not wave.is_resolved
     ]
     if too_steep:
-        finer = trace_wavefronts(
-            build, [grid.lights[n] for n in too_steep], FINE_PUPIL_SAMPLES, quadrature=True
+        finer = _judged_waves(
+            build,
+            [grid.lights[n] for n in too_steep],
+            FINE_PUPIL_SAMPLES,
+            [waves[n] for n in too_steep],
         )
         for number, wave in zip(too_steep, finer, strict=True):
             waves[number] = wave

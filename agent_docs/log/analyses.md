@@ -125,7 +125,8 @@ D: with Gaussian light the Airy radius shown (readouts, spot circle, through-foc
 report, agent results) is 0.61 lambda / NA times the FWHM of the Gaussian pupil's diffraction
 spot over that of an evenly lit pupil, `beam_profile.equivalent_airy_ratio(F)` (1.02 at F = 2,
 1.10 at 1, 1.23 at 0.7, 1.50 at 0.5; 1 for uniform, which keeps "Airy radius"). It is named
-"Equivalent Airy radius" and ignores aberrations, obstructions and scan mirrors. Rob chose it.
+"Equivalent Airy radius" and ignores aberrations and obstructions. F is that of the light that gets
+through (261222 #506). Rob chose it.
 W: it equals Airy for even light and works for underfilled beams. Not chosen: the FWHM itself
 (a diameter, 0.84 of the Airy radius even for uniform light, so it would replace the Airy
 readout everywhere); the 1/e^2 radius (a uniform pupil's is 0.67 of its Airy radius, so the
@@ -276,7 +277,7 @@ ideal-lens design, analyze + compare SMOD4.5, scan_and_tube_lens, scoreboard): e
 scoreboard unchanged; the probe's compare takes 17 s, was 108 s.
 N: the off-axis difference (0.029 / 0.243 waves, an x^2 and x^2 y term in lens coordinates about the chief ray,
 cubic in the field, zero on the tangential fan) is Zemax's integration path through a non-conservative field, not a
-RaCr error: nothing in 261204's list reproduces it, and RaCr's straight line from the lens's axis point is as
+RaCr error: nothing in 261204's list reproduces it (the rule: 261222 #510), and RaCr's straight line from the lens's axis point is as
 defensible a choice. The probe's all-rays and sagittal rows stay partial/fail on the evaluation side.
 
 ### 261204 Ideal lens behind an aberrated beam: converged fit, origin at the lens axis (#233)
@@ -299,7 +300,7 @@ along it (Chebyshev in the line parameter) 0.07 / 0.28; the least-squares potent
 vertex -> (0, a y) -> ray at best 0.025 / 0.19 (a = -0.1 to -0.2); the reference sphere: Zemax's exit pupil distance is
 RayCrafter's (30.68549 mm), and its radius would have to be 31.8 / 34.2 mm to cancel the difference at 5 / 10 deg
 (and still leaves 0.025 / 0.20). What is left is an x^2 y term in the pupil (it vanishes on the tangential fan, as it must by symmetry), so
-it is Zemax's path, not documented, and not found.
+it is Zemax's path, not documented (found since: 261222 #510).
 W: the vertex as origin only where the beam covers it: for a beam 10 mm off the axis (Galilean telescope after the
 first lens, radius 2.9 mm) a line from the vertex runs through slopes no ray gives, and its per-ray phase is
 0.06 (clamped to the beam's edge) to 0.11 (the vertex itself) waves off Zemax, against 0.023 from the middle.
@@ -388,6 +389,7 @@ N: Zemax makes the PSF refusal moot there (no Huygens PSF asked); `compare_raycr
 the PSF's refusal as the wavefront's (evaluation change proposed in #218).
 
 ### 261204 What Zemax's Paraxial surface adds, from its own lens-plane numbers (#233)
+(The rule was found later: 261222 #510.)
 D: no code change to `c.ideal_lens_path`: the 0.03 / 0.24 waves (5 / 10 deg) stay. Zemax run 5
 (`rays_at_paraxial_surface_3.csv`: 4921 rays a field, intercepts, directions and OPTH before and after
 the lens; mode 0 too) was analysed; test with a fan of its numbers added (`test_ideal_lens_path`).
@@ -522,7 +524,7 @@ W: `with_stop_filled` already fills the stop in the whole design and cuts it, so
 N: no Zemax number: the fix only names the stop and lets the relative illumination run; between ideal lenses it equals the whole design's (`test_vignetting`).
 
 ### 261206 RMS wavefront of an uncut pupil from polar Gauss-Legendre points (#271)
-D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and cut or non-smooth pupils. Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
+D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and non-smooth pupils (cut ones: 261222 #298). Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
 W: the grid RMS was 1.0 to 1.5 % short at 33 across (15 rows partial, evaluation #141 B). 48 x 160 points agree with 12 x 36 to 1e-8 on the default bench, to 1e-5 on aspheres up to 72 waves and US designs; 6 x 16 would do, 12 x 36 is the margin and adds 1 to 10 % to the sweep. Rejected: raising the grid (129 across costs 13 s in the sweep and is still 0.15 % short), edge rays on every field (only fix the rim).
 N: `wavefront.py` was about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Done (move only): `compute_psf`, `compute_wavefront_vs_field` and their two result classes are in `wavefront_results.py` (264 lines); `wavefront.py` is 1205 lines (1362 before; back over the limit with #395, #413 and #424's obstructions weighed into the grid), most of it the `PupilWave` class and the trace, which share its fields and are not split without moving the class.
 
@@ -673,3 +675,24 @@ squares of terms 2-21 and the residual add exactly to the RMS.
 ### 261222 No image simulation with scanning mirrors (#388)
 D: refused for good, not a known problem (Rob, 261222): `scanners.IMAGE_SIMULATION_REASON`.
 W: scanning mirrors move one beam from point to point, so no scene is imaged at once.
+
+### 261222 The equivalent Airy radius uses the light that gets through (#506)
+D: each spot and wavefront carries its own `light_fill_factor` (1/e^2 radius over the radius of the light, from the traced rays); `beam_profile.airy_scale` uses it, not the design's fill factor.
+W: the design's F describes the beam's own edge, not an aperture's or a scanner's: a beam cut at 0.4 of its 1/e^2 radius showed x1.10 where x1.014 is right. An opening off the beam's middle counts by its own radius (an estimate).
+
+### 261222 RMS of a cut pupil from spokes that end at the edge of the light (#298)
+D: `c.cut_pupil_quadrature` (144 spokes, 12 Gauss points per lit stretch) for the sweep over field angle and the wavefront autofocus. The PSF and the map keep the edge rays (#261); tolerancing uses the points too (#530, its log).
+W: the grid is ~1 % short, so a sliver cut moved the RMS by 1 %. Cousa at 0.15 deg: 0.05788 waves (0.05737 before, Zemax 0.057897). ~13 ms a cut field, a tenth of the edge rays' cost. Thin vanes are only partly resolved (up to 0.36 % off).
+
+### 261222 Image simulation: vanes and mirror outlines are applied after the turn (#392)
+D: still one traced radius (261129 #125): the rays go past obstructions that are not round about the axis, and past fold mirrors that clip, and `c.image_shadows` tests each ray's crossing, turned with it, by the share of its patch of the beam that gets past.
+W: neither bends a ray, so only the shadow breaks the symmetry. Within 0.03 of a full trace (`star_field`) at nine places. Rejected for their cost: tracing the scene in two dimensions, a PSF per place. Geometric: no diffraction spikes.
+
+### 261222 With scanners, relative illumination and overlays use the beam as set (#502)
+D: for a scanned beam (not filling a stop) the relative illumination is the power that gets through, what misses the first face counted as lost, over the area the scan covers, at an even rate. With no stop chosen the teaching overlays take the fast scanner as the stop, as wide as the beam on it (1/e^2 for a Gaussian). A chosen stop is used as before. Rob agreed.
+W: a laser is one beam of set width, not a scene filling an aperture: filling the first lens gave 0.84 at 5 deg on thor_cousa_scan, where nothing is cut and the scan covers the image evenly (0.99 now; the turning mirror catches a little less). Rejected: filling the scanner's face (#134), right only for a beam that fills it.
+
+### 261222 Ideal lens: Zemax's phase rule found, and not copied (#510, #511)
+D: `c.ideal_lens_path` keeps its straight line. Zemax adds the integral of ((n' L' - n L) . e) d|r - r_chief| along the pupil line from the chief ray to the ray (real rays between), e the fixed unit vector on the lens from the chief ray to the ray. The Zernike and per-ray rows of ideal-lens designs stay as explained differences. Rob agreed.
+W: the rule matches Zemax's per-ray OPD to 0.0002 waves rms or better (RaCr's own line: fold_SMOD45 10 deg 0.0185, Galilean 1.5 deg 0.0220, Keplerian 1.5 deg 0.0190, probe 5 / 10 deg 0.026 / 0.221), but it drops each step's part sideways to e. A wave's slope must agree with its rays; the misfit (waves per pupil radius, RaCr / Zemax): 0.021 / 0.084, 0.089 / 0.126, 0.219 / 0.238, probe 3.75 / 3.74 and 8.86 / 8.76.
+N: #511's first suspect, exit-pupil coordinates, is wrong: Zemax's rays fitted on entrance-pupil coordinates give its Zernike terms.

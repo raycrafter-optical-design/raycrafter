@@ -13,7 +13,8 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import obstructions, scanners, wavefront
-from raycrafter.core.beam_profile import airy_note, airy_scale
+from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -125,7 +126,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
             number,
             light.wavelength_nm,
             rms_wavefront_waves=wave.rms_waves,
-            airy_radius_um=wave.airy_radius_mm * 1000.0 * airy_scale(state),
+            airy_radius_um=wave.shown_airy_radius_mm * 1000.0,
             airy_note=airy_note(state),
             fraction_through=wave.fraction_through,
             unavailable_reason=(
@@ -141,7 +142,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
         number,
         light.wavelength_nm,
         rms_wavefront_waves=wave.rms_waves,
-        airy_radius_um=wave.airy_radius_mm * 1000.0 * airy_scale(state),
+        airy_radius_um=wave.shown_airy_radius_mm * 1000.0,
         airy_note=airy_note(state),
         fraction_through=wave.fraction_through,
     )
@@ -247,15 +248,17 @@ def compute_wavefront_vs_field(
         finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
         for number, wave in zip(too_steep, finer):
             waves[number] = _against_plane_wave(wave) if collimated else wave
-    # The RMS wavefront of an uncut pupil is integrated over its own points, not the grid's.
+    # The RMS wavefront is integrated over its own points, not the grid's: a cut pupil's follow
+    # the edge of the light, so that a sliver cut changes the RMS by a sliver (#298).
     waves = wavefront.with_quadrature(state, swept, waves)
+    waves = with_cut_quadrature(state, swept, waves)
     unresolved = unfocused = False
     for number, wave in enumerate(waves):
         if wave.unavailable_reason:
             continue
         place = np.unravel_index(number, shape)
         result.rms_waves[place] = wave.rms_waves
-        result.vignetted[place] = wave.some_rays_cut
+        result.vignetted[place] = wave.light_is_cut
         if wave.fresnel_number < MIN_FRESNEL_NUMBER:  # a cylinder's (#400)
             unfocused = True
         elif wave.is_resolved:

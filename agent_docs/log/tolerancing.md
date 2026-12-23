@@ -47,3 +47,11 @@ N: holder-spec builds are not counted in the note.
 ### 261220 A cylindrical lens's turn tolerance is 0.5 deg by default (#402)
 D: `c.tolerance_set.DEFAULT_TURN_DEG` = 0.5 deg (30'): how far a cylindrical or rectangular lens may be turned about the axis from its place, for every vendor (none states it); a lens's own figure replaces it; a round lens has none.
 W: the axis is set by eye or against the flat of its holder, to about half a degree. Proposed by me, agreed by Rob (2026-12-20).
+
+### 261222 A tolerance report page carries its numbers and design (#296)
+D: `r.tolerance_data` puts them in the page as JSON, so a report reopened from the menu, or after a restart, can be read by `get_open_tolerance_report`. An older page opens but holds no numbers, and the reply says so.
+W: one file, so the numbers cannot be parted from the page; ~63 kB more on 180 kB at 200 builds.
+
+### 261222 A cut pupil's accurate points in the design and every build (#530)
+D: `evaluate_build` integrates the RMS and the refocus of a field that a rim cuts over `c.cut_pupil_quadrature`'s points (#298), for the nominal design and every build alike. The Strehl ratio and the shim's gap search stay on the grid. Rob decided (2026-12-22), accepting about 13 ms per cut field per build.
+W: on the grid the RMS fell by 1 % as soon as a rim cut a sliver, so an error that starts a cut looked like an improvement. The edge of the light moves with the build's errors, so it is found anew in each build; once only, as the refocus moves just the plane (12 ms a cut field; 19 ms if found at each step). Rejected: only the nominal design (then every build that cuts seems 1 % better than it).

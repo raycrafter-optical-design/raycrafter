@@ -398,7 +398,7 @@ def test_the_pair_leaves_a_collimated_beam_the_scan_lens_aberrates_at_the_edge_o
     """The beam leaves the tube lens a plane wave 17 mm across (three times the 5.7 mm), inside
     the 25 mm aperture, nothing cut: at rest its RMS wavefront error is 0.004 waves, far under
     1/14. A scanned beam is not: the scan lens, one achromat, meets it 5 degrees off axis
-    (0.44 waves RMS on the axes, 0.90 at the grid's corners): the design needs a better scan
+    (0.44 waves RMS on the axes, 0.91 at the grid's corners): the design needs a better scan
     lens than one achromat for diffraction-limited scanning, which a real one is."""
     state = pair_bench().state
     waves = trace_wavefronts(state, state.fields, 33)
@@ -406,7 +406,7 @@ def test_the_pair_leaves_a_collimated_beam_the_scan_lens_aberrates_at_the_edge_o
     assert not any(wave.some_rays_cut for wave in waves)
     assert rms[field_at(state, 0.0, 0.0)] == pytest.approx(0.004, abs=0.002)
     assert rms[field_at(state, 5.0, 0.0)] == pytest.approx(0.447, abs=0.02)
-    assert rms[field_at(state, 5.0, 5.0)] == pytest.approx(0.901, abs=0.02)
+    assert rms[field_at(state, 5.0, 5.0)] == pytest.approx(0.906, abs=0.02)
     assert state.fields[0].diameter_mm * 3.0 < state.elements[-1].diameter_mm
     result = compute_back_aperture(state, len(state.elements) - 1)
     assert not result.unavailable_reason

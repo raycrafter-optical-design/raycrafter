@@ -181,7 +181,7 @@ class FileActions:
         if not self.ready_to_replace("starting a new design"):
             return
         self.model.new_design()
-        self._show_replaced_design()
+        self.show_replaced_design()
 
     def new_from_example(self, name: str) -> None:
         """Help > Examples (or File > New from Example) > ``name``: start again from that
@@ -189,7 +189,7 @@ class FileActions:
         if not self.ready_to_replace("starting a new design"):
             return
         self.model.new_design_from_example(name)
-        self._show_replaced_design()
+        self.show_replaced_design()
 
     def new_design_with(self, build: Callable[[], object]) -> bool:
         """Start a new design and let ``build`` put what it is made of on the empty bench, as
@@ -206,7 +206,7 @@ class FileActions:
         self.model.new_design()
         build()
         self.model.clear_undo_history()
-        self._show_replaced_design(counts_as_saved=False)
+        self.show_replaced_design(counts_as_saved=False)
         return True
 
     def open_project(self) -> None:
@@ -255,8 +255,8 @@ class FileActions:
                 self.window, "Open failed", f"Could not open {file_path}:\n{error}"
             )
             return
-        self._show_replaced_design()
-        self._remember(file_path)
+        self.show_replaced_design()
+        self.remember(file_path)
         self._show_status(
             " ".join([f"Opened {file_path}.", *notes]) if notes else f"Opened {file_path}"
         )
@@ -289,7 +289,7 @@ class FileActions:
             except ProjectFileError as error:
                 raise ValueError(f"RayCrafter could not open {name}: {error}") from error
         self.model.project_path = None
-        self._show_replaced_design()
+        self.show_replaced_design()
         self._show_status(f"Opened {name} from the evaluation site")
         return f"Opened {name} in RayCrafter. You can close this tab."
 
@@ -366,7 +366,7 @@ class FileActions:
             )
             return False
         self.update_title()
-        self._remember(file_path)
+        self.remember(file_path)
         self._show_status(f"Saved {file_path}")
         return True
 
@@ -391,8 +391,8 @@ class FileActions:
                 self.window, "Import failed", f"Could not import {file_path}:\n{error}"
             )
             return
-        self._show_replaced_design()
-        self._remember(file_path)
+        self.show_replaced_design()
+        self.remember(file_path)
         if notes:
             QMessageBox.information(
                 self.window,
@@ -452,7 +452,7 @@ class FileActions:
                 self.window, "Re-import failed", f"Could not re-import {file_name}:\n{error}"
             )
             return
-        # Not _show_replaced_design, which treats the result as a fresh, saved design: this is
+        # Not show_replaced_design, which treats the result as a fresh, saved design: this is
         # an edit of the bench, already recorded by the model as an undo step.
         self.window.show_new_design()
         self.update_title()
@@ -590,14 +590,16 @@ class FileActions:
         if self.reimport_zmx_action is not None:
             self.reimport_zmx_action.setEnabled(self.model.can_reimport_original_zmx())
 
-    def _show_replaced_design(self, counts_as_saved: bool = True) -> None:
+    def show_replaced_design(self, counts_as_saved: bool = True) -> None:
+        """Redraw for a design that has just taken the place of the one on the bench, as New,
+        Open and Import do (see ``MainWindow.show_replaced_design``)."""
         self.window.lock_focus_released = False  # that was for the design before
         self.window.aberrations.forget_lens()  # its lens was in the design before
         self.window.docked.frame_next_scene()  # the camera was placed for the design before
         self.window.show_replaced_design(counts_as_saved=counts_as_saved)
         self.update_title()
 
-    def _remember(self, file_path: str | Path) -> None:
+    def remember(self, file_path: str | Path) -> None:
         """Put a file just used at the top of Open Recent."""
         recent_files.add_recent_file(file_path)
         # Not only when File opens: an empty submenu is greyed out until it is refilled.

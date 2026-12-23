@@ -141,6 +141,10 @@ class ScaledSlider(QWidget):
         """True while the mouse holds the slider's handle."""
         return self.slider.isSliderDown()
 
+    def end_drag(self) -> None:
+        """Let go of the handle, as a release of the mouse does."""
+        self.slider.setSliderDown(False)  # reports sliderReleased if it was held
+
     def setToolTip(self, text: str) -> None:  # noqa: N802 (Qt's name)
         """The same tooltip on the slider and the box."""
         self.slider.setToolTip(text)

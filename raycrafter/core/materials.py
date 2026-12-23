@@ -11,7 +11,9 @@ formula at 20 °C (Optiland's pick, a table, gives an Abbe number of 73 instead 
 Optiland has no index data for immersion oils: Cargille's are shipped as formula files
 (``material_data``), and a generic oil is a model glass with the numbers of ISO 8036.
 
-The media that may fill a gap (#186) are ``IMMERSION_MEDIA``; air is the default.
+The media that may fill a gap (#186) are offered as ``IMMERSION_MEDIA``; air is the default. A
+gap may also hold any glass of the catalogues (``glass_catalogues``), by its name, or a window
+material (#200): glass that runs up to the image, or an object in glass (``check_medium``).
 
 A custom material, given by its index and Abbe number, is a model glass
 (``prescription.model_glass_name``). It has no Qt code.
@@ -22,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.prescription import (
     D_LINE,
     E_LINE,
@@ -156,6 +159,16 @@ def material_label(name: str) -> str:
     return name
 
 
+def material_in_text(name: str) -> str:
+    """A material's label as it reads inside a sentence: "water", but the name of a glass
+    ("N-BK7") and "Custom (nd 1.45, Vd 60)", whose capitals name its lines, stay as they are."""
+    label = material_label(name)
+    is_own_label = any(name == medium.name for medium in IMMERSION_MEDIA)
+    if not is_own_label or model_glass_numbers(name) is not None:
+        return label
+    return label[0].lower() + label[1:]
+
+
 def material_note(name: str) -> str:
     """Anything the user should know about a material's data; empty if nothing."""
     for material in _NAMED_MATERIALS:
@@ -218,16 +231,25 @@ def resolve_material(
     return model_glass_name(refractive_index, abbe_number, D_LINE if line is None else line)
 
 
-def check_medium(name: str) -> None:
-    """Refuse a medium that is not offered: one of ``IMMERSION_MEDIA`` or a custom one.
+def check_medium(name: str) -> str:
+    """The name a gap holds this medium by; refuse one RayCrafter has no data for.
+
+    A medium is one of ``IMMERSION_MEDIA``, a window material, a custom one (a model glass) or
+    any glass of the catalogues, whose name is returned as its catalogue spells it ("n-bk7" is
+    N-BK7), so that one glass is one medium.
 
     Raises
     ------
     ValueError
-        If the name is neither.
+        If the name is none of these.
     """
-    if (
-        name not in {medium.name for medium in IMMERSION_MEDIA}
-        and model_glass_numbers(name) is None
-    ):
-        raise ValueError(f"{name} is not a medium RayCrafter offers")
+    if any(name == material.name for material in _NAMED_MATERIALS):
+        return name
+    if model_glass_numbers(name) is not None:
+        return name
+    glass = find_glass(name)
+    if glass is None:
+        raise ValueError(
+            f"{name} is not a medium RayCrafter offers, nor a glass of the catalogues it has"
+        )
+    return glass.name

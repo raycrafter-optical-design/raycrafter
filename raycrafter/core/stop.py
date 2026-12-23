@@ -11,6 +11,9 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
 - A curved mirror that is the stop limits the light at its rim; an off-axis parabola's stop is
   a disc across the path where the axis meets the face (``off_axis_parabola.stop_radius_mm``,
   as a Zemax file holds it, #406), which the face's rim trims.
+- A datasheet objective is never chosen as the stop: its stop is its own back aperture. Where an
+  analysis needs a filled stop and none is chosen, that back aperture is the one filled
+  (``stop_stand_in``, #361): the plane ``back_aperture_behind_mm`` behind its principal plane.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
 stop, or ``stop_fill_fraction`` of its radius (``stop_aiming`` aims them): a beam keeps its
@@ -44,7 +47,6 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
-    is_focusing,
 )
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
@@ -95,8 +97,19 @@ def stop_surface_number(element: AnyElement) -> int:
     return next((number for number, surface in enumerate(surfaces) if surface.is_own_stop), 0)
 
 
+def back_aperture_behind_mm(element: AnyElement) -> float:
+    """How far (mm) the plane of a datasheet objective's back aperture, which is its stop, is
+    behind its surface (the principal plane); 0 for any other element."""
+    if isinstance(element, PlacedLens) and element.objective is not None:
+        return element.objective.pupil_plane_distance_mm
+    return 0.0
+
+
 def stop_z_mm(element: AnyElement) -> float:
-    """Where along the axis (mm) the stop is when this element is: its surface's vertex."""
+    """Where along the axis (mm) the stop is when this element is: its surface's vertex, or an
+    objective's back aperture."""
+    if isinstance(element, PlacedLens) and element.is_objective:
+        return element.z + back_aperture_behind_mm(element)
     number = stop_surface_number(element)
     if number == 0:
         return element.z
@@ -136,6 +149,13 @@ def stop_radius_mm(element: AnyElement) -> float:
         if element.is_off_axis:
             return off_axis_parabola.stop_radius_mm(element)  # a disc across the path (#406)
         return element.half_width_mm
+    if isinstance(element, PlacedLens) and element.objective is not None:
+        # The part of its back aperture that light within its NA fills on the axis.
+        objective = element.objective
+        return min(
+            0.5 * objective.back_aperture_diameter_mm,
+            objective.focal_length_mm * objective.numerical_aperture,
+        )
     # Never the stop (``set_stop``).
     assert not isinstance(element, (PlacedObstruction, PlacedCubeSection))
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
@@ -245,10 +265,42 @@ def set_stop_fill_fraction(state: OpticalState, fraction: float) -> None:
     state.stop_fill_fraction = float(fraction)
 
 
+def stop_stand_in(state: OpticalState) -> int:
+    """The index of the element that stands in for the stop with none chosen: a datasheet
+    objective (its back aperture is its stop, wherever it is on the bench, #361), else the
+    first lens or curved mirror. The bench must have one."""
+    stand_in = next(
+        (lens for lens in state.lenses if lens.is_objective), state.focusing_elements[0]
+    )
+    return next(index for index, element in enumerate(state.elements) if element is stand_in)
+
+
+def stand_in_text(state: OpticalState) -> str:
+    """What ``stop_stand_in`` is, in words for the user after "the"."""
+    element = state.elements[stop_stand_in(state)]
+    if isinstance(element, PlacedLens) and element.is_objective:
+        return "objective's back aperture"
+    return "first lens"
+
+
+def fill_stop_at(scratch: OpticalState, element_index: int) -> None:
+    """Make an element the stop of a scratch copy of a bench, and have the fields fill the whole
+    of it. Unlike a user (``set_stop``), an analysis may take an objective, whose back
+    aperture is then filled."""
+    element = scratch.elements[element_index]
+    if isinstance(element, PlacedLens) and element.is_objective:
+        for other in scratch.elements:
+            other.is_stop = other is element
+    else:
+        set_stop(scratch, element_index)
+    scratch.fields_fill_stop = True
+    scratch.stop_fill_fraction = 1.0
+
+
 def with_stop_filled(state: OpticalState) -> OpticalState:
-    """A copy of the bench whose fields fill the stop: the one chosen, else the first lens
-    (at its own stop, or its front), which stands in with none chosen. The bench must have a
-    lens.
+    """A copy of the bench whose fields fill the stop: the one chosen, else what stands in for
+    it (``stop_stand_in``): an objective's back aperture, or the first lens (at its own stop,
+    or its front). The bench must have a lens.
 
     For the analyses that need the whole of the aperture lit, whatever the fields describe
     (the teaching overlays, relative illumination).
@@ -262,20 +314,8 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
     stopped = copy.deepcopy(replace(state, imported_from=None, light_guide=None))
     index = stop_index(stopped)
     if index is None:
-        index = next(n for n, element in enumerate(stopped.elements) if element.surface_count)
-        if not is_focusing(stopped.elements[index]):  # an aperture or fold mirror in front
-            index = stopped.elements.index(stopped.focusing_elements[0])
-        chosen = stopped.elements[index]
-        if (
-            isinstance(chosen, PlacedLens) and chosen.is_objective
-        ):  # an objective's stop is its own back aperture
-            others = [lens for lens in stopped.lenses if not lens.is_objective]
-            if not others:
-                raise ValueError("Only an objective is on the bench: choose a stop elsewhere")
-            index = stopped.elements.index(others[0])
-        set_stop(stopped, index)
-    stopped.fields_fill_stop = True
-    stopped.stop_fill_fraction = 1.0  # the whole of it lit, whatever the fields describe
+        index = stop_stand_in(stopped)
+    fill_stop_at(stopped, index)  # the whole of it lit, whatever the fields describe
     return stopped
 
 

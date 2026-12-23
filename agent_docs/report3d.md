@@ -84,7 +84,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `c.off_axis_parabola` and walls along the parent axis, its back behind `face_depth_range_mm`; face, wall and back meshed
   apart so the rims stay sharp, as a lens's, #385; side and folded views draw its unfolded rim,
   `rim_points`); STEP writes the same solids (cad.md, #385). The axis bends at each mirror's axis point.
-  A curved image (#191) is a cap of its sphere in 3D and a solid curve with a faint vertex line
+  A curved image (#191, #195) is a cap of its surface in 3D and a solid curve with a faint vertex line
   in the ray diagram (`image_profile`, `image_half_height_mm`). The detector follows the
   surface in 3D (`scene.detector_object`), the ray diagram and the SV.
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
@@ -185,8 +185,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass;
-  the objective left out by default, with it behind a checkbox (`objective_to_leave_out`, #429; CSS only), also in
-  the header;
+  the objective left out by default, with it behind a checkbox (`c.transmission.objective_to_leave_out`, #429; CSS only), also in
+  the header, and in the comparison table and the window's footer (#527);
   card titled "Glass and coating transmission", its table one row per lens: coating
   (`coating_text`), reflected, absorbed, passes; the header's indicator and tile "Glass and coatings", #301).
 - `r.collection_report` (#301): `collection_tile` (the header's "Light delivered" tile, beside the glass one, via
@@ -204,7 +204,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   5-21 or `ZERNIKE_FADE_WAVES`) and `r.aberration_report` (`wavefront_detail_cards`:
   two rows of two after the PSF cards; `zernike_card` (#504): triangle then bars, full width, left out
   when refused; `seidel_card`: full width, after the colour
-  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage; a mm | waves switch sets the whole card, chart and table, sums and full report (`.seidel-view`, `draw_seidel_waves`); a line under the card per aberrated lens read scaled, `_lens_notes_html`), #229, #323. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
+  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage; a mm | waves switch sets the whole card, chart and table, sums and full report (`.seidel-view`, `draw_seidel_waves`); a line under the card per aberrated lens read scaled and per `field_notes` entry, `_notes_html`), #229, #323. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
   `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
   plots, tables) and the note at the top of the page that links to it (`top_note_html`).
@@ -238,6 +238,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (set in `c`, analyses.md), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
   chip and tile are the core image's, and the header's indicators of one fld are grey
   (`HeaderFacts.light_guide`, `report_header.for_light_guide`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
+- `r.tolerance_data` (#296): `data_script` puts a tolerance page's numbers and design in it as JSON;
+  `read_data` reads them back (None for a page without, or damaged). `FORMAT` goes up if the
+  layout changes incompatibly.
 - `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
   from a `ToleranceResult`, and the state for the drawing): ranked errors, holder spec table
   (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,

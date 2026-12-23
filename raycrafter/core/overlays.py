@@ -16,11 +16,13 @@ Everything is for the selected field:
   distances (from the outermost lens vertices to F and F′) and the working distance (from
   the last element to the image plane).
 
-The stop is the element chosen as the stop; with none chosen, the front of the first lens,
-which is what limits the light then (and the result says so). The rays are real traces,
-aimed through the stop as when the fields fill it. The pupils and cardinal points are
-paraxial (near the axis), so the drawn rays need not pass exactly through them: they are
-found by tracing rays very close to the axis and the centre of the stop, and seeing where
+The stop is the element chosen as the stop; with none chosen, a datasheet objective's back
+aperture, or else the front of the first lens, stands in (and the result says so). For a scanned
+beam with no stop chosen the fast scanner does, and the marginal rays are the edges of the beam as
+it is set, not of an aperture filled with light (``_add_scanned_beam``, #502). The rays
+are real traces, aimed through the stop as when the fields fill it. The pupils and cardinal
+points are paraxial (near the axis), so the drawn rays need not pass exactly through them: they
+are found by tracing rays very close to the axis and the centre of the stop, and seeing where
 they cross the axis. Each item names its explanation (``raycrafter.report.explanations``).
 
 It has no Qt code.
@@ -32,6 +34,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import _ray_paths, transmitted
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import pivoted
@@ -52,8 +55,12 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import (
     STOP_FILL_FRACTION,
+    back_aperture_behind_mm,
+    stand_in_text,
+    stop_holder,
     stop_index,
     stop_radius_mm,
+    stop_stand_in,
     stop_surface_number,
     stop_z_mm,
     with_stop_filled,
@@ -125,7 +132,9 @@ class Annotations:
     points: list[OverlayPoint] = field(default_factory=list)
     lengths: list[OverlayLength] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-    stop_chosen: bool = False  # False: the first lens stands in as the stop
+    stop_chosen: bool = False  # False: ``stop_stand_in`` stands in as the stop
+    # Or "objective's back aperture" (``stop.stand_in_text``), or "fast scanner".
+    stop_stand_in: str = "first lens"
     field_index: int = 0
     unavailable_reason: str = ""  # with a reason there are no overlays (a light guide's)
 
@@ -163,15 +172,24 @@ def compute_annotations(state: OpticalState) -> Annotations:
     if not state.focusing_elements:
         result.notes.append("No lens on the bench")
         return result
+    if stop_index(stop_holder(state)) is None and scanners.is_scanned(state, state.selected_field):
+        _add_scanned_beam(state, result)
+        _add_cardinal_points(state, result)
+        return result
     try:
         stopped = with_stop_filled(state)
-    except ValueError as error:  # nothing can be its stop, e.g. only an objective on the bench
+    except ValueError as error:  # nothing on the bench can be its stop
         result.unavailable_reason = str(error)
         return result
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
-        where = "front" if stop_surface_number(state.focusing_elements[0]) == 0 else "own stop"
-        result.notes.append(f"No stop chosen: the {where} of the first lens stands in for it")
+        result.stop_stand_in = stand_in_text(state)
+        stand_in = state.elements[stop_stand_in(state)]
+        where = result.stop_stand_in
+        if back_aperture_behind_mm(stand_in) == 0.0:
+            front = stop_surface_number(stand_in) == 0
+            where = f"{'front' if front else 'own stop'} of the {where}"
+        result.notes.append(f"No stop chosen: the {where} stands in for it")
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
     return result
@@ -185,18 +203,22 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     The chief ray of the selected field put just off the axis, as the field launches it (so
     through the middle of its beam, or of the stop where the rays are aimed at it), crosses
     the axis there: it is the pupil of the light as it is traced (Zemax's pupil, for a beam
-    that pivots in front of the first lens). The ray is followed from where it meets the image
-    plane, so nothing depends on how the rays are drawn in front of it
-    (``compute_annotations`` reads two points of the drawn path, and aims at the first lens
-    where no stop is chosen).
+    that pivots in front of the first lens). A scanned beam is put off the axis by the fast
+    scanner, whatever its scan position, so the pupil is the scanner's image and does not depend on
+    where a collimated source stands. The ray is followed from where it meets the image plane, so
+    nothing depends on how the rays are drawn in front of it (``compute_annotations`` reads two
+    points of the drawn path, and aims at the first lens where no stop is chosen).
     """
     if not state.focusing_elements:
         return None
     optic = build_optic(state)
-    on_axis = _on_axis(state.selected_field)
+    on_axis = _on_axis(_at_rest(state.selected_field))
     if isinstance(on_axis, BeamField):  # an offset beam does not cross the axis at the pupil
         on_axis = replace(on_axis, offset_mm=0.0, offset_x_mm=0.0)
-    light = _slightly_off_axis(on_axis, state)
+    if scanners.is_scanned(state, on_axis):
+        light = scanners.with_swept_angle(state, on_axis, PARAXIAL_ANGLE_DEG)
+    else:
+        light = _slightly_off_axis(on_axis, state)
     # In a build with a lens decentred or tilted (``perturbation``, tolerancing) the ray on the
     # axis is bent too, so the pupil is found from where the two rays separate; a centred
     # design keeps its axis ray on the axis and is traced with the one ray, as it always was.
@@ -235,6 +257,13 @@ def _on_axis(light: AnyField) -> AnyField:
     return replace(light, angle_deg=0.0, angle_x_deg=0.0, vignetting=VignettingFactors())
 
 
+def _at_rest(light: AnyField) -> AnyField:
+    """The same field with the scanners at rest (#375)."""
+    if not light.scan_angles_deg:
+        return light
+    return replace(light, scan_angles_deg=(0.0,) * len(light.scan_angles_deg))
+
+
 def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
     """The field put just off the axis, for a paraxial chief ray."""
     if isinstance(light, ObjectPoint):
@@ -259,7 +288,8 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     """
     optic = build_optic(state)
     selected = state.selected_field
-    lights = [selected, _on_axis(selected), _slightly_off_axis(selected, state)]
+    at_rest = _on_axis(_at_rest(selected))
+    lights = [selected, at_rest, _slightly_off_axis(at_rest, state)]
     pupil_x = np.zeros(4)
     pupil_y = np.array([0.0, -1.0, 1.0, PARAXIAL_FRACTION])
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
@@ -281,7 +311,12 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     stop_element = state.elements[index]
     stop_radius = stop_radius_mm(stop_element)
     stop_z = stop_z_mm(stop_element)
-    result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, False, PUPILS))
+    # An objective's back aperture is behind its surface: with another element nearer than that,
+    # the light only seems to have passed it.
+    stop_virtual = any(stop_element.z < element.z < stop_z for element in state.elements)
+    result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, stop_virtual, PUPILS))
+    if {1, 2} & set(unaimable):
+        return  # the lights that find the pupils do not go through the stop, whose images they are
     # Pupils are real or virtual as seen from the first and last lens or aperture: a fold
     # mirror in front or behind bends nothing and changes none of them.
     first_z = state.first_surface_z_ignoring_mirrors()
@@ -316,6 +351,95 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
                 z = np.array([edge_z, pupil_z])
                 ray.virtual_z.append(z)
                 ray.virtual_y.append(np.array([_height_at(line, each) for each in z]))
+
+
+def _add_scanned_beam(state: OpticalState, result: Annotations) -> None:
+    """The rays, stop and pupils of a scanned beam with no stop chosen (#502): the beam pivots at
+    the fast scanner, which so stands in for the stop, lit as wide as the beam there.
+
+    The chief ray is the middle of the selected beam, and the marginal rays the edges of the same
+    beam with the scanners at rest (a Gaussian beam's 1/e^2 radius, or the edge of the first
+    face if that is nearer). The exit pupil is where a beam turned a little by the fast
+    scanner crosses the axis behind the lenses.
+    """
+    fast_mirror = scanners.fast_mirror(state)
+    index = next(n for n, element in enumerate(state.elements) if element is fast_mirror)
+    result.stop_stand_in = "fast scanner"
+    result.notes.append("No stop chosen: the fast scanner stands in for it")
+    selected = state.selected_field
+    at_rest = _at_rest(selected)
+    turned = scanners.with_swept_angle(state, at_rest, PARAXIAL_ANGLE_DEG)
+
+    # How far out in the pupil, up and down, the edge of the beam is: rays may reach further
+    # into a Gaussian beam than its 1/e^2 radius (``scanners.launch_window``).
+    up, across = np.array([-1.0, 1.0]), np.zeros(2)
+    reach = np.hypot(*scanners.windowed_pupil(state, at_rest, across, up))
+    edges = up * np.minimum(1.0, 1.0 / reach) * STOP_FILL_FRACTION
+    edge_x, edge_y = scanners.pupil_drawn_in_to_face(state, at_rest, across, edges)
+    pupil_x = np.concatenate([[0.0], edge_x, [0.0]])
+    pupil_y = np.concatenate([[0.0], edge_y, [PARAXIAL_FRACTION * edge_y[1]]])
+
+    optic = build_optic(state)
+    launched, _unaimable = launch_fields_reporting(
+        state, [selected, at_rest, turned], optic, pupil_x, pupil_y
+    )
+    rays = trace_reference_rays(optic, join_rays(launched))
+    paths = _ray_paths(state, optic, slice(None))
+    chief, marginal_low, marginal_high = 0, 5, 6  # the first beam's 1st ray; the second's 2nd, 3rd
+    axis, paraxial_marginal, paraxial_chief = 4, 7, 8  # the second's 1st and 4th; the third's 1st
+    for kind, number in (("chief", chief), ("marginal", marginal_low), ("marginal", marginal_high)):
+        result.rays.append(OverlayRay(kind, paths.z[:, number], paths.y[:, number]))
+    if not transmitted(rays)[chief]:
+        result.notes.append("The chief ray is blocked")
+
+    # Half the beam's height at the scanner, which it meets as light along the axis does.
+    surface = state.surface_range(index)[0]
+    heights = np.asarray(optic.surfaces.y, dtype=float)[surface]
+    radius_mm = 0.5 * abs(heights[marginal_high] - heights[marginal_low])
+    if not np.isfinite(radius_mm):
+        result.notes.append("No stop or pupils: the edges of the beam miss the fast scanner")
+        return
+    scanner_z = state.elements[index].z
+    result.planes.append(OverlayPlane("stop", "stop", scanner_z, radius_mm, False, PUPILS))
+    if index < state.elements.index(state.focusing_elements[0]):  # seen through no lens
+        result.planes.append(
+            OverlayPlane("entrance_pupil", "entrance pupil", scanner_z, radius_mm, False, PUPILS)
+        )
+    else:
+        result.notes.append("No entrance pupil is drawn: there is a lens in front of the scanner")
+
+    # The scan may lean any way across the axis, and the lenses behind are round about it, so
+    # the turned beam is followed in its own direction and the marginal ray in y.
+    leaving = -1  # the last surface, the image plane
+    across_x, across_y = scanners.sweep_direction(state, at_rest)
+    position, slope = _along_scan(rays, (across_x, across_y))
+    slope_apart = slope[paraxial_chief] - slope[axis]
+    if not transmitted(rays)[[axis, paraxial_marginal, paraxial_chief]].all():
+        result.notes.append("No exit pupil: the rays near the axis are blocked")
+        return
+    from_image_mm = (
+        -(position[paraxial_chief] - position[axis]) / slope_apart if slope_apart else np.inf
+    )
+    if abs(from_image_mm) > LARGEST_PUPIL_DISTANCE_MM:
+        result.notes.append("The exit pupil is at infinity (telecentric)")
+        return
+    pupil_z = float(paths.z[leaving, axis] + from_image_mm)
+    marginal_line = _line(paths, paraxial_marginal, (-2, -1))
+    if marginal_line is None:
+        return
+    radius = abs(_height_at(marginal_line, pupil_z)) / PARAXIAL_FRACTION
+    virtual = pupil_z < state.last_back_z_ignoring_mirrors()
+    result.planes.append(OverlayPlane("exit_pupil", "exit pupil", pupil_z, radius, virtual, PUPILS))
+
+
+def _along_scan(rays, direction: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """Each ray's place (mm) and slope at the image plane along a direction (x, y) across the
+    axis."""
+    x, y, along_x, along_y, along_z = (
+        np.asarray(getattr(rays, name), dtype=float) for name in ("x", "y", "L", "M", "N")
+    )
+    place = direction[0] * x + direction[1] * y
+    return place, (direction[0] * along_x + direction[1] * along_y) / along_z
 
 
 def _line(paths, number: int, rows: tuple[int, int]):

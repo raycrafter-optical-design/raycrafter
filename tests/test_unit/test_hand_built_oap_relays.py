@@ -242,9 +242,10 @@ def test_the_catalogue_example_is_the_hand_built_pse_with_real_galvos_and_a_scan
     front, rear = key_planes.focal_planes(state, (len(state.elements) - 1,))
     assert front.z_mm == pytest.approx(mirrors[-1].z)
     assert state.image_z == pytest.approx(rear.z_mm, abs=0.1)  # traced focus, near F′
-    rms, _cut = wavefronts(state)
+    # The lens focuses the light, so the reference is the sphere about the image, not a plane.
+    rms = [wave.rms_waves for wave in trace_wavefronts(state, state.fields, WAVEFRONT_SAMPLES)]
     assert rms[12] < 0.01  # on axis
-    assert max(rms) == pytest.approx(0.906, abs=0.01)  # the scan's corners, the lens's field
+    assert max(rms) == pytest.approx(0.869, abs=0.01)  # the scan's corners, the lens's field
 
     # The relay alone, to just behind the second galvo, is as the hand-built one.
     relay = copy.deepcopy(state)

@@ -74,6 +74,16 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core.mirror_outline import signed_area_mm2
+from raycrafter.core.scanner_face import (
+    EDGE_TOLERANCE_MM,
+    SeenEllipse,
+    SeenOutline,
+    corners_seen_mm,
+    ellipse_seen,
+    launch_ellipse,
+    power_on_face,
+    power_on_outline,
+)
 from raycrafter.core.state import (
     AnyField,
     BeamField,
@@ -111,11 +121,21 @@ def scanning_mirrors(state: OpticalState) -> list[PlacedMirror]:
 # A Gaussian laser has no edge: rays are launched out to this many of its 1/e^2 radii (where it
 # is exp(-4.5) = 1.1% as bright) unless the scanner's face cuts it first.
 GAUSSIAN_CUTOFF_RADII = 1.5
+# Rays drawn in to a face's edge (``pupil_drawn_in_to_face``) stop this far inside it, so that
+# rounding in the trace does not lose them (mm).
+EDGE_INSET_MM = 1e-6
+
+
+def _beam_reach(state: OpticalState) -> float:
+    """How far a scanned beam's rays go where nothing cuts it, in its radii: its edge, or
+    ``GAUSSIAN_CUTOFF_RADII`` of a Gaussian beam's 1/e^2 radius."""
+    return GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
 
 
 def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | None:
     """How far a beam's rays reach on the first scanner's face, as the beam sees it: the
-    (across, along) fractions of the beam's radius; None where the scanner does not shape the beam.
+    (across, along) half axes of the ellipse they are launched over, in the beam's radii; None
+    where the scanner does not shape the beam.
 
     A laser wider than the face (it overfills the scanner, as a Gaussian one is meant to) is
     cut by the face as the beam sees it: ``half_width_mm`` across the tilt, and along the tilt
@@ -123,13 +143,20 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     half its optical angle (a positive angle makes the face seen narrower). The beam that leaves is that, so its
     rays are launched across it instead of across the laser's whole width, most of which the face would block.
 
+    Over a round or elliptical face they are launched across the face itself. Over one with
+    corners they are launched across an ellipse that holds the corners
+    (``scanner_face.launch_ellipse``, #507), and over an elliptical one that is wider than the
+    beam one way and narrower the other across the whole beam (#532). The face clips the rest in
+    the trace; those rays are no part of the beam that leaves, so they carry no light
+    (``on_first_face``, ``beam_profile.ray_weights``).
+
     The beam's width is that of the whole beam when it is uniform, and its 1/e^2 diameter when
     it is Gaussian (``beam_profile``): the rays then reach out to the face or to
     ``GAUSSIAN_CUTOFF_RADII`` radii, whichever is nearer, and a face wider than the beam leaves
     it whole.
 
     There is no window (None) where the laser's width at the scanner is not its description: for
-    a beam with vergence or an offset, or one met by a lens before the scanner, and for a light
+    a beam with vergence, an angle or an offset, or one met by a lens before the scanner, and for a light
     with no scan angles. Only the first scanner on the path is taken, the one the laser meets.
     Such a beam is still launched as it is typed (``launch_window``), and the faces clip it in
     the trace (#494).
@@ -138,25 +165,34 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     if face is None or not isinstance(light, BeamField):  # face_seen has made sure it is a beam
         return None
     radius_mm = 0.5 * light.diameter_mm
-    limit = GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
+    limit = _beam_reach(state)
+    if face.outline is not None:
+        if face.outline.holds_disc(limit * radius_mm):
+            return limit, limit
+        across_mm, along_mm = launch_ellipse(face.outline, limit * radius_mm)
+        return across_mm / radius_mm, along_mm / radius_mm
     return min(limit, face.half_across_mm / radius_mm), min(limit, face.half_along_mm / radius_mm)
 
 
 @dataclass(frozen=True)
 class FaceSeen:
     """The first scanner's face as a beam sees it (``face_seen``): its half widths across the
-    tilt and along it (mm), and whether it is a rectangle (else an ellipse)."""
+    tilt and along it (mm), whether it is a rectangle, and its outline where rays launched over an
+    ellipse cannot fill it and no more: a face with corners (a rectangle or a polygon), or an
+    ellipse whose edge crosses the beam's (None: any other ellipse)."""
 
     half_across_mm: float
     half_along_mm: float
     rectangular: bool
+    outline: SeenOutline | SeenEllipse | None = None
 
 
 def face_seen(state: OpticalState, light: AnyField) -> FaceSeen | None:
     """The first scanner's face as this beam sees it at its scan angle: across the tilt its
     half width, along the tilt its half length times the cosine of the angle of incidence, which
-    the scan turns by half its optical angle. None where the scanner does not shape the beam
-    (``face_window``), and while the fields fill the stop."""
+    the scan turns by half its optical angle. Its outline is seen where the turn about
+    its pivot has moved it (``scanner_face.corners_seen_mm``). None where the scanner does not
+    shape the beam (``face_window``), and while the fields fill the stop."""
     mirrors = scanning_mirrors(state)
     if not isinstance(light, BeamField) or not mirrors or not light.scan_angles_deg:
         return None
@@ -164,27 +200,66 @@ def face_seen(state: OpticalState, light: AnyField) -> FaceSeen | None:
         return None
     first = mirrors[0]
     lens_before = any(lens.z < first.z for lens in state.focusing_elements)
-    off_centre = light.offset_mm != 0.0 or light.offset_x_mm != 0.0
+    # An offset or a tilt (from a file or a script; the window refuses them) takes the beam off
+    # the middle of the face.
+    off_centre = any((light.offset_mm, light.offset_x_mm, light.angle_deg, light.angle_x_deg))
     if lens_before or off_centre or light.vergence_dioptres != 0.0 or light.diameter_mm <= 0.0:
         return None
-    incidence = math.radians(first.incidence_deg + 0.5 * light.scan_angles_deg[0])
+    turned_deg = 0.5 * light.scan_angles_deg[0]
+    incidence = math.radians(first.incidence_deg + turned_deg)
+    half_across_mm = first.half_width_mm
+    half_along_mm = first.half_length_mm * max(math.cos(incidence), 0.0)
+    outline: SeenOutline | SeenEllipse | None = None
+    corners_mm = _face_corners_mm(first)
+    pivot_depth_mm = first.scan.pivot_depth_mm if first.scan is not None else 0.0
+    if corners_mm is not None and half_along_mm > 0.0:
+        outline = SeenOutline.from_corners(
+            corners_seen_mm(corners_mm, first.incidence_deg, turned_deg, pivot_depth_mm)
+        )
+    elif half_along_mm > 0.0:
+        beam_mm = _beam_reach(state) * 0.5 * light.diameter_mm
+        narrower, wider = sorted((half_across_mm, half_along_mm))
+        if narrower + EDGE_TOLERANCE_MM < beam_mm < wider - EDGE_TOLERANCE_MM:
+            outline = ellipse_seen(
+                half_across_mm,
+                first.half_length_mm,
+                first.incidence_deg,
+                turned_deg,
+                pivot_depth_mm,
+            )
+    if outline is not None and not outline.holds_centre:
+        return None  # the beam's middle misses it: launched as it is typed
     return FaceSeen(
-        half_across_mm=first.half_width_mm,
-        half_along_mm=first.half_length_mm * max(math.cos(incidence), 0.0),
+        half_across_mm=half_across_mm,
+        half_along_mm=half_along_mm,
         rectangular=first.shape == MirrorShape.RECTANGLE,
+        outline=outline,
     )
+
+
+def _face_corners_mm(mirror: PlacedMirror) -> np.ndarray | None:
+    """The corners of a mirror's face in its own axes (u, v), or None for an ellipse."""
+    if mirror.shape == MirrorShape.POLYGON and mirror.outline_mm is not None:
+        return np.asarray(mirror.outline_mm, dtype=float)
+    if mirror.shape != MirrorShape.RECTANGLE:
+        return None
+    signs = np.array([[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]])
+    return signs * (mirror.half_width_mm, mirror.half_length_mm)
 
 
 def face_power_share(state: OpticalState, light: AnyField) -> float | None:
     """The share (0 to 1) of a beam's power that falls on the first scanner's face as the beam
-    sees it at its scan angle (``face_seen``, ``power_on_face``): what the face passes on, before
-    any loss further along. None where the scanner does not shape the beam."""
+    sees it at its scan angle (``face_seen``, ``scanner_face.power_on_face``): what the face
+    passes on, before any loss further along. None where the scanner does not shape the beam."""
     face = face_seen(state, light)
     if face is None or not isinstance(light, BeamField):  # face_seen has made sure it is a beam
         return None
+    gaussian = state.beam_profile == BeamProfile.GAUSSIAN
+    if face.outline is not None:
+        return power_on_outline(face.outline, 0.5 * light.diameter_mm, gaussian)
     return power_on_face(
         0.5 * light.diameter_mm,
-        state.beam_profile == BeamProfile.GAUSSIAN,
+        gaussian,
         face.half_across_mm,
         face.half_along_mm,
         face.rectangular,
@@ -211,13 +286,14 @@ def launch_window(state: OpticalState, light: AnyField) -> tuple[float, float] |
         return None
     if not scanning_mirrors(state):
         return None
-    limit = GAUSSIAN_CUTOFF_RADII if state.beam_profile == BeamProfile.GAUSSIAN else 1.0
+    limit = _beam_reach(state)
     return limit, limit
 
 
 def launched_power_share(state: OpticalState, light: AnyField) -> float | None:
-    """The share of a scanned beam's power that its launched rays carry, before any face:
-    what the first face passes where the rays are launched across it (``face_power_share``),
+    """The share of a scanned beam's power that its launched rays carry, before any later face:
+    what the first face passes where the rays are launched across it (``face_power_share``; the
+    rays that miss its corners carry nothing, ``on_first_face``),
     else what lies within ``launch_window`` (1 - exp(-2 x 1.5^2) of a Gaussian, all of a
     uniform beam). None where the scanners do not set the launch."""
     face_share = face_power_share(state, light)
@@ -240,16 +316,103 @@ def windowed_pupil(
     window = launch_window(state, light)
     if window is None:
         return pupil_x, pupil_y
-    across, along = window
+    across_plane, in_plane = _across_and_along(state, pupil_x, pupil_y)
+    return _from_across_and_along(state, window[0] * across_plane, window[1] * in_plane)
+
+
+def _across_and_along(
+    state: OpticalState, x: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Points (x, y) on the bench as (across, along) the first scanner's tilt."""
     turn = math.radians(scanning_mirrors(state)[0].turn_deg)
     along_x, along_y = math.cos(turn), math.sin(turn)
-    in_plane = pupil_x * along_x + pupil_y * along_y
-    across_plane = -pupil_x * along_y + pupil_y * along_x
-    in_plane, across_plane = along * in_plane, across * across_plane
-    return (
-        in_plane * along_x - across_plane * along_y,
-        in_plane * along_y + across_plane * along_x,
-    )
+    return -x * along_y + y * along_x, x * along_x + y * along_y
+
+
+def _from_across_and_along(
+    state: OpticalState, across: np.ndarray, along: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The inverse of ``_across_and_along``."""
+    turn = math.radians(scanning_mirrors(state)[0].turn_deg)
+    along_x, along_y = math.cos(turn), math.sin(turn)
+    return along * along_x - across * along_y, along * along_y + across * along_x
+
+
+def _cutting_outline(state: OpticalState, light: AnyField) -> SeenOutline | SeenEllipse | None:
+    """The outline (``FaceSeen.outline``) of a first face that cuts this beam; None where it cuts
+    nothing of it, is an ellipse the rays are launched over, or does not shape the beam."""
+    if not isinstance(light, BeamField) or face_window(state, light) is None:
+        return None
+    face = face_seen(state, light)
+    if face is None or face.outline is None:
+        return None
+    reach_mm = _beam_reach(state) * 0.5 * light.diameter_mm
+    return None if face.outline.holds_disc(reach_mm) else face.outline
+
+
+def is_cut_to_outline(state: OpticalState, light: AnyField) -> bool:
+    """Whether a first scanner's face cuts this beam to an outline of its own
+    (``on_first_face``)."""
+    return _cutting_outline(state, light) is not None
+
+
+def on_first_face(
+    state: OpticalState, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> np.ndarray | None:
+    """Whether the ray launched at each pupil point meets the first scanner's face, where that
+    cuts the beam to an outline of its own (#507, ``FaceSeen.outline``): the others are launched
+    beside it, only because rays are launched over an ellipse, and are no part of the beam that
+    leaves the scanner. None where every ray launched is part of the beam."""
+    outline = _cutting_outline(state, light)
+    if outline is None or not isinstance(light, BeamField):
+        return None
+    x, y = windowed_pupil(state, light, pupil_x, pupil_y)
+    across, along = _across_and_along(state, x, y)
+    radius_mm = 0.5 * light.diameter_mm
+    return outline.contains(radius_mm * across, radius_mm * along)
+
+
+def pupil_drawn_in_to_face(
+    state: OpticalState, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pupil points moved towards the middle of the pupil so that its rim lands on the edge of
+    the light: the edge of a first face that cuts the beam to its own outline. For rays that
+    stand for the beam's width (a fan that is drawn, marginal rays), of which none should be
+    launched beside the face. Unchanged where every ray launched is part of the beam."""
+    outline = _cutting_outline(state, light)
+    if outline is None or not isinstance(light, BeamField):
+        return pupil_x, pupil_y
+    x, y = windowed_pupil(state, light, pupil_x, pupil_y)
+    across, along = _across_and_along(state, x, y)
+    radius_mm = 0.5 * light.diameter_mm
+    from_middle = np.hypot(pupil_x, pupil_y)
+    # How far each point's direction goes to the pupil's rim, and to the face's edge (mm).
+    distance_mm = radius_mm * np.hypot(across, along)
+    moved = from_middle > 0.0
+    scale = np.ones_like(from_middle)
+    unit = radius_mm / distance_mm[moved]
+    to_edge_mm = outline.reach_mm(across[moved] * unit, along[moved] * unit)
+    to_rim_mm = distance_mm[moved] / from_middle[moved]
+    scale[moved] = np.minimum(1.0, (to_edge_mm - EDGE_INSET_MM) / to_rim_mm)
+    return pupil_x * scale, pupil_y * scale
+
+
+def fan_across_light(
+    state: OpticalState, light: AnyField, places: np.ndarray, axis: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """A fan of rays along the pupil's x or y ``axis`` that covers the light there is, where a
+    first face cuts the beam to its own outline (#532): the pupil coordinate to launch each ray
+    at, and the one to show, which is 1 where the light ends (on its longer side, if the beam's
+    centre is off the face's), as over a round face. ``places`` are the fan's own, -1 to 1,
+    returned as they are where every ray launched is part of the beam."""
+    zeros = np.zeros_like(places)
+    if axis == "x":
+        launched = pupil_drawn_in_to_face(state, light, places, zeros)[0]
+    else:
+        launched = pupil_drawn_in_to_face(state, light, zeros, places)[1]
+    if np.array_equal(launched, places):
+        return places, places
+    return launched, launched / np.abs(launched).max()
 
 
 @dataclass(frozen=True)
@@ -265,18 +428,30 @@ class BeamFill:
         Whether the beam is Gaussian (else it is uniform, with the width as its edge).
     across_mm, along_mm : float
         The face as the beam sees it at rest: across the tilt, and along it.
-    rectangular : bool
-        Whether the face is a rectangle (else an ellipse).
+    corners_mm : tuple of (float, float)
+        The corners of a rectangular or polygonal face so seen, (across, along) from the beam's
+        centre, in order; empty for an ellipse.
     power_caught : float
-        The share of the beam's power that falls on the face (0 to 1; ``power_on_face``).
+        The share of the beam's power that falls on the face (0 to 1; ``face_power_share``).
     """
 
     fraction: float
     gaussian: bool
     across_mm: float
     along_mm: float
-    rectangular: bool
+    corners_mm: tuple[tuple[float, float], ...]
     power_caught: float
+
+    @property
+    def edges_across_mm(self) -> tuple[float, float]:
+        """Where the face ends on the line across the tilt through the beam's centre: across, on
+        the negative side and on the positive one."""
+        if not self.corners_mm:
+            return -0.5 * self.across_mm, 0.5 * self.across_mm
+        reach = SeenOutline.from_corners(np.array(self.corners_mm)).reach_mm(
+            np.array([-1.0, 1.0]), np.zeros(2)
+        )
+        return -float(reach[0]), float(reach[1])
 
 
 def beam_fill(state: OpticalState) -> BeamFill | None:
@@ -291,49 +466,15 @@ def beam_fill(state: OpticalState) -> BeamFill | None:
     if face is None or power is None:
         return None
     across_mm = 2.0 * face.half_across_mm
+    corners = face.outline.corners_mm if isinstance(face.outline, SeenOutline) else ()
     return BeamFill(
         fraction=light.diameter_mm / across_mm,
         gaussian=state.beam_profile == BeamProfile.GAUSSIAN,
         across_mm=across_mm,
         along_mm=2.0 * face.half_along_mm,
-        rectangular=face.rectangular,
+        corners_mm=tuple((float(across), float(along)) for across, along in corners),
         power_caught=power,
     )
-
-
-FACE_DIRECTIONS = 720  # directions round the beam's centre in ``power_on_face``
-
-
-def power_on_face(
-    beam_radius_mm: float,
-    gaussian: bool,
-    half_across_mm: float,
-    half_along_mm: float,
-    rectangular: bool,
-) -> float:
-    """The share of a round beam's power that falls on a face centred on it (0 to 1).
-
-    The beam's radius is its 1/e^2 radius w for a Gaussian beam, else the edge of a uniform
-    one. The face is an ellipse or a rectangle with these half-widths. In each direction theta
-    from the centre the face reaches a radius r(theta), and the power out to r in a thin wedge is
-    1 - exp(-2 r^2 / w^2) of the wedge's share for a Gaussian beam (min(r, R)^2 / R^2 for a
-    uniform one), so the share on the face is the mean of that over the directions. For a round
-    face and a Gaussian beam it is 1 - exp(-2 / fill^2): 86.5 % at a fill of 1.
-    """
-    if beam_radius_mm <= 0.0:
-        return 1.0
-    theta = (np.arange(FACE_DIRECTIONS) + 0.5) * 2.0 * math.pi / FACE_DIRECTIONS
-    cosine, sine = np.abs(np.cos(theta)), np.abs(np.sin(theta))
-    if rectangular:  # out to whichever side the direction meets first
-        with np.errstate(divide="ignore"):
-            reach_mm = np.minimum(half_across_mm / cosine, half_along_mm / sine)
-    else:
-        reach_mm = (half_across_mm * half_along_mm) / np.hypot(
-            half_along_mm * cosine, half_across_mm * sine
-        )
-    if gaussian:
-        return float(np.mean(1.0 - np.exp(-2.0 * reach_mm**2 / beam_radius_mm**2)))
-    return float(np.mean(np.minimum(reach_mm, beam_radius_mm) ** 2) / beam_radius_mm**2)
 
 
 def beam_width_for_fill(state: OpticalState, fraction: float) -> float:

@@ -166,6 +166,59 @@ def test_selecting_the_image_ticks_bowl_only_for_equal_radii(window, application
     assert control.bowl.isChecked()
 
 
+# ------------------------------------------------------------------ a conic or aspheric image (#195)
+
+
+def test_the_conic_box_shapes_a_bowl_and_is_greyed_for_any_other_image(window):
+    control = window.context_bar.image_radius
+    state = window.model.state
+    window.recompute_and_redraw()
+    assert not control.conic_box.isEnabled()
+
+    control.tangential_box.setValue(-90.0)
+    window.recompute_and_redraw()
+    assert control.conic_box.isEnabled()
+    control.conic_box.setValue(-1.0)
+    window.recompute_and_redraw()
+    assert state.image_conic == -1.0
+
+    control.tangential_box.setValue(-70.0)  # still a bowl: the constant stays
+    window.recompute_and_redraw()
+    assert state.image_tangential_radius_mm == state.image_sagittal_radius_mm == -70.0
+    assert state.image_conic == -1.0 and control.conic_box.value() == -1.0
+
+    control.bowl.setChecked(False)
+    control.sagittal_box.setValue(-40.0)  # a toroid has none
+    window.recompute_and_redraw()
+    assert state.image_sagittal_radius_mm == -40.0
+    assert state.image_conic == 0.0 == control.conic_box.value()
+    assert not control.conic_box.isEnabled()
+
+
+def test_aspheric_terms_are_named_kept_by_a_bowl_and_dropped_by_a_flat_image(window, application):
+    control = window.context_bar.image_radius
+    curve = window.side_view.image_surface.curve
+    click(window, application, window.model.state.image_z, 0.0)
+    others = [control.tangential_box, control.bowl, control.conic_box, control.aperture_box]
+    before = [each.mapTo(window, each.rect().topLeft()) for each in others]
+    assert not control.aspheric_label.isVisible() and not curve.isVisible()
+
+    window.model.set_image_radius(0.0, aspheric_coefficients=[0.0, -1e-5])  # flat but for them
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert control.aspheric_label.isVisible() and curve.isVisible()
+    assert window.side_view.image_line.pen.width() == 1
+    assert [each.mapTo(window, each.rect().topLeft()) for each in others] == before
+
+    control.tangential_box.setValue(-90.0)
+    window.recompute_and_redraw()
+    assert window.model.state.image_aspheric_coefficients == (0.0, -1e-5)
+    control.tangential_box.setValue(0.0)
+    window.recompute_and_redraw()
+    assert window.model.state.image_aspheric_coefficients == ()
+    assert not control.aspheric_label.isVisible() and not curve.isVisible()
+
+
 # ------------------------------------------------------------------ the image's clear radius (#225)
 
 

@@ -8,7 +8,14 @@ from raycrafter.core import OpticalModel
 from raycrafter.report import comparison_charts, comparison_metrics
 from raycrafter.report.charts import DASHED, Chart, Series
 from raycrafter.report.comparison import ComparedDesign, build_comparison_html
-from raycrafter.report.comparison_metrics import HIGHER, LOWER, MetricRow, best_columns, delta_text
+from raycrafter.report.comparison_metrics import (
+    HIGHER,
+    LOWER,
+    TRANSMISSION,
+    MetricRow,
+    best_columns,
+    delta_text,
+)
 
 SPOT = MetricRow("spot", "µm", LOWER, 2)
 STREHL = MetricRow("strehl", "", HIGHER, 3)
@@ -113,3 +120,17 @@ def test_the_page_has_a_summary_overlays_and_the_side_by_side_table(focused_mode
     assert page.count('<div class="chart"><script') == 2  # through-focus, RMS against field
     assert 'id="print-button"' in page and "position: sticky" in page
     assert "overflow: auto" not in page  # the table scrolls with the page, not in a box of its own
+
+
+def test_the_objective_is_left_out_of_the_transmission_as_in_the_design_report(focused_model):
+    """#527: one design had one transmission in its report and another in the comparison."""
+    model = focused_model
+    model.insert_element(model.make_lens("AC254-100-A", model.state.elements[0].back_z + 50.0))
+    counted = comparison_metrics.design_metrics(model.state)
+    model.set_back_aperture(1)
+    values = comparison_metrics.design_metrics(model.state)
+
+    assert values[TRANSMISSION] == pytest.approx(100.0 * model.compute_transmission({1}).total)
+    assert values[TRANSMISSION] > counted[TRANSMISSION]
+    table = comparison_metrics.summary_table_html(["marked", "not marked"], [values, counted])
+    assert table.count("objective not counted") == 1  # only at the design it is true of

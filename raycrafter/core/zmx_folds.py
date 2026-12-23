@@ -15,7 +15,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.fold_mirrors import check_mirror, face_axes
+from raycrafter.core.materials import AIR
 from raycrafter.core.state import AnyElement, MirrorShape, PlacedMirror
+from raycrafter.core.zmx_import_surfaces import SurfaceGrouping
 from raycrafter.core.zmx_unfold import ZmxFold, ZmxImportError
 
 RAY_CLEARANCE = 1.05  # a mirror sized from the file's rays is this much larger than they reach
@@ -53,6 +55,27 @@ def mirror_faces(folds: Sequence[ZmxFold], surface_z: Sequence[float]) -> list[M
         provisional = PlacedMirror(z=z, incidence_deg=fold.incidence_deg, turn_deg=fold.turn_deg)
         faces.append(MirrorFace(fold, z, face_axes(provisional)))
     return faces
+
+
+def refuse_folds_in_glass(faces: Sequence[MirrorFace], grouping: SurfaceGrouping) -> None:
+    """Refuse a file with a fold mirror inside a lens (a prism): RayCrafter's mirrors stand in
+    air or in a medium that fills a gap (#201).
+
+    The glass in front of a fold is a lens's if the surfaces in front of and behind the fold are
+    both the lens's. A lens made for a curved surface with glass up to the image counts the
+    image as its back (``zmx_import_media.curved_front_thickness_mm``): behind it is the medium.
+    """
+    for face in faces:
+        fold = face.fold
+        for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
+            if fold.previous_surface not in numbers or fold.next_surface not in numbers:
+                continue
+            if lens.medium_after != AIR and face.z >= lens.back_z:
+                continue
+            raise ZmxImportError(
+                f"The mirror at surface {fold.mirror_surface_number} is inside glass "
+                f"({fold.glass_in_front}); RayCrafter's mirrors are in air or in a medium."
+            )
 
 
 def radius_on_face(

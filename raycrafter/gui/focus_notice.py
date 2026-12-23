@@ -1,7 +1,8 @@
 """The bars above the side view about planes and focal points (``raycrafter.core.focal_links``):
 ``FocusNotice`` says an edit moved a plane off a focal point (#57) and offers to move it back;
-``SourceFocusOffer`` says why autofocus refused when the source plane is off the first lens's
-front focal point, and offers to put it there (#279)."""
+``SourceFocusOffer`` says why autofocus refused when the source plane, or the scanner in front
+of the lenses, is off the first lens's front focal point (for a scanner, a black-box scan lens's
+scan plane), and offers to put it there (#279)."""
 
 from __future__ import annotations
 
@@ -11,11 +12,15 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 from raycrafter import palette
 from raycrafter.core.focal_links import (
+    APERTURE,
     IMAGE,
+    SCANNER,
+    SOURCE,
     FocalLink,
     FocusWatch,
     planes_matter,
     put_source_on_focus_text,
+    source_link,
 )
 
 if TYPE_CHECKING:
@@ -78,11 +83,14 @@ class FocusNotice(QFrame):
     def _show(self, links: list[FocalLink]) -> None:
         self.links = links
         lines = [
-            f"{link.plane_name} was on {link.side}; it is now {link.where_text}." for link in links
+            f"{link.plane_name} was on {self.watch.was_on(link)}; it is now {link.where_text}."
+            for link in links
         ]
         self.label.setText("\n".join(lines))
         tip = "Move each plane named here onto that focal point"
-        if any(link.plane != IMAGE for link in links):
+        if any(link.is_scan_plane for link in links):
+            tip = "Move each plane named here back into place"
+        if any(link.plane in (SOURCE, APERTURE) for link in links):
             tip += ", even in a locked gap"
         self.move_button.setToolTip(tip)
         self.setVisible(bool(links))
@@ -122,8 +130,9 @@ class FocusNotice(QFrame):
 
 
 class SourceFocusOffer(QFrame):
-    """Hidden until autofocus refuses because the source plane is off the front focal point
-    of the first lens; then the reason and a button that puts it there, and "Dismiss".
+    """Hidden until autofocus refuses because the source plane, or the scanner in front of the
+    lenses, is off the front focal point of the first lens; then the reason and a button that
+    puts it there, and "Dismiss".
 
     It stays while that is still so, and goes when the plane is on the focal point (or the
     focal point is gone), or on Dismiss.
@@ -161,7 +170,10 @@ class SourceFocusOffer(QFrame):
             return False
         self.label.setText(reason)
         self.put_button.setText(text)
-        self.put_button.setToolTip("Move only the source plane, in front of the first lens")
+        link = source_link(self.window.model.state)
+        assert link is not None  # there is a text for the button
+        moved = "the scanner" if link.plane == SCANNER else "the source plane"
+        self.put_button.setToolTip(f"Move {moved} to {link.target_name}")
         self.show()
         return True
 
@@ -171,11 +183,13 @@ class SourceFocusOffer(QFrame):
             self.hide()
 
     def put_on_focus(self) -> None:
-        """Put the source plane on the focal point, or say in the status bar why it cannot go."""
+        """Put the source plane or scanner on the focal point, or say in the status bar why it
+        cannot go."""
         try:
             self.window.model.put_source_on_focus()
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
         self.hide()
+        self.window.side_view.rebuild_element_graphics()  # a scanner may have passed a mirror
         self.window.request_update()

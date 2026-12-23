@@ -4,9 +4,9 @@ Zemax has no off-axis parabola as such: a file holds the parent paraboloid (a ``
 mirror surface with conic -1) in axes moved to its vertex by coordinate breaks, so that the
 path's axis meets it off its own axis. Thorlabs' files (evaluation#196) do it with the
 mirror's own decentre (``SCBD``, applied before the surface and kept for the surfaces behind
-it), a clear aperture decentred back to where the light meets the face (``CLAP`` with
-``OBDC``), and a coordinate break behind the mirror that turns the axes onto the reflected
-light::
+it; Edmund's have a second one, applied after the surface, that takes it back), a clear aperture
+decentred back to where the light meets the face (``CLAP`` with ``OBDC``), and a coordinate
+break behind the mirror that turns the axes onto the reflected light::
 
     (surface)  thickness to the parent's vertex plane
     MIRROR     STANDARD, CURV -1 / (2 f_p), CONI -1, SCBD decentre (towards the parent's
@@ -67,11 +67,19 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import off_axis_parabola
-from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
+from raycrafter.core.state import BeamField, MirrorShape, OpticalState, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_errors import ZmxImportError
 
+# Between the label and the part number in the comment of a catalogue part (#497)
+LABEL_AND_PART = " - "
 TOLERANCE = 1e-6  # directions (radians) and distances (mm) this close count as the same
+# The axes behind the mirror may be this far off the reflected light: Edmund 36599's file is
+# drawn for 190.6 mm but decentred by 190.5 mm, which puts them 5e-5 mm off (#533).
+OFF_PATH_TOLERANCE_MM = 1e-3
+
+# A decentre in x and y (mm), then a tilt about x, y and z (degrees)
+_OwnBreak = tuple[tuple[float, float], tuple[float, float, float]]
 
 
 # ------------------------------------------------------------------------------ rotations
@@ -145,10 +153,12 @@ def off_axis_blocks(
     stop: WrittenStop | None,
     comment: str,
     mirror_glass_line: str,
+    medium: tuple[list[str], list[str]],
 ) -> WrittenMirror:
     """The surfaces that write an off-axis parabola (module docstring), ``after_mm`` the path
-    distance from it to the next surface, ``mirrors_passed`` the mirrors in front of it, and
-    ``stop`` how the file's stop is written on it (None if it is not the stop)."""
+    distance from it to the next surface, ``mirrors_passed`` the mirrors in front of it,
+    ``stop`` how the file's stop is written on it (None if it is not the stop) and ``medium`` the
+    lines that carry the medium it is in on behind a surface (``zmx_fold_export.medium_lines``)."""
     sign = -1.0 if mirrors_passed % 2 == 1 else 1.0  # Zemax's z along the path, or against it
     frame = off_axis_parabola.parent_frame(mirror)
     vertex = frame.vertex
@@ -192,8 +202,11 @@ def off_axis_blocks(
         # Its semi-diameter is fixed: a file whose aperture floats by the stop takes the
         # pupil's size from it. It has no aperture of its own (it blocks nothing).
         radius = _number(stop.radius_mm)
-        flat = ["SURF 0", "  COMM stop", "  TYPE STANDARD", "  CURV 0.0", "  STOP", "  MIRR 2 0"]
-        blocks.insert(0, [*flat, f"  DISZ {_number(in_front_mm)}", f'  DIAM {radius} 1 0 0 1 ""'])
+        marks, glass = medium
+        named = f"  COMM stop - {marks[0].split(maxsplit=1)[1]}" if marks else "  COMM stop"
+        flat = ["SURF 0", named, "  TYPE STANDARD", "  CURV 0.0", "  STOP", "  MIRR 2 0"]
+        flat += [f"  DISZ {_number(in_front_mm)}", *glass, f'  DIAM {radius} 1 0 0 1 ""']
+        blocks.insert(0, flat)
         in_front_mm = 0.0
     return WrittenMirror(blocks, in_front_mm)
 
@@ -310,6 +323,9 @@ class ZmxOffAxisMirror:
     stop_disc_radius_mm : float or None
         The semi-diameter (mm) of a flat stop disc right where the light meets the mirror, as
         ``off_axis_blocks`` writes a filled stop (``kept_lines``); None otherwise.
+    comments : tuple of str
+        The comments of the mirror surface and of the surface in front of the group, one of
+        which names the part in a vendor's file (Edmund's the first, Thorlabs' the second).
     """
 
     file_surface_number: int
@@ -320,6 +336,7 @@ class ZmxOffAxisMirror:
     has_aperture: bool
     aperture_note: str
     stop_disc_radius_mm: float | None = None
+    comments: tuple[str, ...] = ()
 
 
 class _Axes:
@@ -395,19 +412,10 @@ def read_off_axis_mirror(
             f"The stop is on the off-axis parabola at surface {number}, behind a tilt; "
             "RayCrafter cannot place its pupil."
         )
-    scbd = surface.words("SCBD")
-    if scbd is not None:
-        # SCBD w 0 0 dx dy tx ty tz, w 1 for a decentre and tilt in front of the surface
-        # (``zmx_plate``); the axes stay so behind it, as Thorlabs' files have it.
-        values = [_number_word(word) for word in scbd[1:9]] + [0.0] * 8
-        if int(values[0]) != 1:
-            raise ZmxImportError(
-                f"The off-axis parabola at surface {number} has a surface tilt (SCBD) that "
-                "RayCrafter does not read; it reads a decentre in front of the surface."
-            )
-        surface_tilts = (values[5], values[6], values[7])
-        axes.apply_break((values[3], values[4]), surface_tilts)
-        tilted_in_front = tilted_in_front or any(abs(tilt) > 0.0 for tilt in surface_tilts)
+    before, behind = _own_breaks(surface)
+    if before is not None:
+        axes.apply_break(*before)
+        tilted_in_front = tilted_in_front or any(abs(tilt) > 0.0 for tilt in before[1])
     curvature = surface.number_after("CURV")
     focal_mm = 1.0 / (2.0 * abs(curvature))
     vertex, axis_rotation = axes.origin.copy(), axes.rotation.copy()
@@ -434,7 +442,10 @@ def read_off_axis_mirror(
     off_axis_deg = 2.0 * math.degrees(math.acos(max(-1.0, min(1.0, -float(normal[2])))))
     turn_deg = math.degrees(math.atan2(normal[1], normal[0])) % 360.0
 
-    # Behind the mirror: Zemax's axes stay, and the break after it turns them.
+    # Behind the mirror: Zemax's axes stay (or are taken back by the mirror's own second SCBD),
+    # and the break after it turns them.
+    if behind is not None:
+        axes.apply_break(*behind)
     axes.move(surface.thickness_mm)
     last = surfaces[position + 1]
     _refuse_order(last, parm)
@@ -448,20 +459,23 @@ def read_off_axis_mirror(
         )
     from_hit = axes.origin - hit
     beyond_mm = float(from_hit @ reflected)
-    if np.linalg.norm(from_hit - beyond_mm * reflected) > TOLERANCE:
+    if np.linalg.norm(from_hit - beyond_mm * reflected) > OFF_PATH_TOLERANCE_MM:
         raise ZmxImportError(
             f"The coordinate break behind the off-axis parabola at surface {number} (surface "
             f"{last.number}) is off the reflected light's axis."
         )
     after_mm = beyond_mm - sign * last.thickness_mm  # Zemax's z points back behind it
 
+    # As ``fold_mirrors`` makes one: round, its incidence exactly half its off-axis angle (#518).
+    off_axis_deg = _clean(off_axis_deg)
     mirror = PlacedMirror(
         z=0.0,
         incidence_deg=0.5 * off_axis_deg,
         turn_deg=_clean(turn_deg) % 360.0,
+        shape=MirrorShape.ROUND,
         radius_mm=2.0 * focal_mm,
         conic=-1.0,
-        off_axis_deg=_clean(off_axis_deg),
+        off_axis_deg=off_axis_deg,
         collimates=collimates,
         label=surface.comment,
     )
@@ -475,8 +489,30 @@ def read_off_axis_mirror(
         pupil_offset_mm=pupil,
         has_aperture=has_aperture,
         aperture_note=aperture_note,
+        comments=(surface.comment, surfaces[index - 1].comment if index > 0 else ""),
     )
     return reading, position + 2
+
+
+def _own_breaks(surface: Any) -> tuple[_OwnBreak | None, _OwnBreak | None]:
+    """The mirror surface's own decentre and tilt in front of it and behind it (each None if the
+    file gives none), from its lines ``SCBD w 0 0 dx dy tx ty tz``, w 1 for in front and 2 for
+    behind (``zmx_plate``)."""
+    breaks: dict[int, _OwnBreak] = {}
+    for line in surface.lines[1:]:
+        words = line.split()
+        if not words or words[0] != "SCBD":
+            continue
+        values = [_number_word(word) for word in words[1:9]] + [0.0] * 8
+        where = int(values[0])
+        if where not in (1, 2) or (where == 2 and any(values[1:3])):
+            raise ZmxImportError(
+                f"The off-axis parabola at surface {surface.number} has a surface tilt (SCBD) "
+                "that RayCrafter does not read; it reads a decentre in front of the surface and "
+                "one behind it."
+            )
+        breaks[where] = ((values[3], values[4]), (values[5], values[6], values[7]))
+    return breaks.get(1), breaks.get(2)
 
 
 def _number_word(word: str) -> float:
@@ -487,11 +523,11 @@ def _number_word(word: str) -> float:
 
 
 def kept_lines(mirror: Any, in_front: Any, reading: ZmxOffAxisMirror) -> list[str]:
-    """The lines of the flat surface in air that stands for the mirror in the straight text
-    (its comment, and the stop if it is one), ``in_front`` the surface kept in front of it with
-    its thickness already up to the mirror.
+    """The lines of the flat surface that stands for the mirror in the straight text (its
+    comment, the stop if it is one, and the glass it is in), ``in_front`` the surface kept in
+    front of it with its thickness already up to the mirror.
 
-    A flat stop in air with no aperture right where the light meets the mirror (as
+    A flat stop with no aperture right where the light meets the mirror (as
     ``off_axis_blocks`` writes a stop on it) moves onto the mirror, with its semi-diameter (a
     file whose aperture floats by the stop needs it); the mirror's pupil is then there, and the
     disc's semi-diameter is kept in ``reading.stop_disc_radius_mm``.
@@ -507,16 +543,16 @@ def kept_lines(mirror: Any, in_front: Any, reading: ZmxOffAxisMirror) -> list[st
             reading.stop_disc_radius_mm = float(moved[0].split()[1])
     comment = [f"  COMM {mirror.comment}"] if mirror.comment else []
     stop = ["  STOP", *moved] if is_stop else []
-    return [f"SURF {mirror.number}", *comment, "  TYPE STANDARD", "  CURV 0.0", *stop]
+    glass = [line for line in in_front.lines if line.split()[:1] == ["GLAS"]]
+    return [f"SURF {mirror.number}", *comment, "  TYPE STANDARD", "  CURV 0.0", *stop, *glass]
 
 
 def _is_bare_stop(surface: Any) -> bool:
-    """True for a flat stop surface in air with no aperture of its own."""
+    """True for a flat stop surface with no aperture of its own."""
     return (
         surface.words("STOP") is not None
         and surface.kind == "STANDARD"
         and surface.number_after("CURV") == 0.0
-        and surface.glass is None
         and not any(surface.words(key) for key in ("CLAP", "FLAP", "SQAP", "ELAP", "OBSC"))
     )
 

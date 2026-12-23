@@ -21,7 +21,7 @@ from matplotlib.figure import Figure
 from raycrafter import palette
 from raycrafter.core import analysis
 from raycrafter.core.analysis import DetectorLight, FastTrace, RayFanResult
-from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
@@ -203,7 +203,7 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             linestyle="--",
         )
         note_airy(axes, airy_note(state))
-    half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot, airy_scale(state))
+    half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
     return figure

@@ -8,12 +8,13 @@ from ``raycrafter.core.project_file`` (#389).
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 from raycrafter.core import (
     cage_cubes,
     cylinders,
     fold_mirrors,
+    lens_coating,
     obstructions,
     plate_tilt,
     scanners,
@@ -42,6 +43,7 @@ from raycrafter.core.project_values import (
 from raycrafter.core.state import (
     AnyElement,
     LensAberrations,
+    LensCoating,
     MirrorScan,
     OapPart,
     PlacedAperture,
@@ -51,7 +53,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
     ScannerPart,
 )
-from raycrafter.lenscatalog import off_axis_parabolas, whitebox
+from raycrafter.lenscatalog import mirrors, whitebox
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
@@ -66,17 +68,21 @@ GLASS_LENS_KEYS = [
     "rectangle_mm",
     "tilt_x_deg",
     "tilt_y_deg",
+    "coating",
 ]
+# Of the coating the user gave a lens (#316); the lens's "coating" is null if they gave none.
+LENS_COATING_KEYS = ["kind", "design_wavelength_nm", "reflectance_percent"]
 
 
-# Glass lens keys added without a new format version (#365, cylinders; #425, tilted plates; as
-# ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a round lens as made. Never
+# Glass lens keys added without a new format version (#365, cylinders; #425, tilted plates; #316,
+# coatings; as ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a round lens as made. Never
 # change a value here. "rectangle_mm" is [width, height] or null.
 ADDED_GLASS_LENS_KEYS: dict[str, object] = {
     "rotation_deg": 0.0,
     "rectangle_mm": None,
     "tilt_x_deg": 0.0,
     "tilt_y_deg": 0.0,
+    "coating": None,
 }
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 
@@ -182,7 +188,7 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "off_axis_deg": 0.0,  # an off-axis parabola (#376)
     "collimates": False,  # (#376)
     "outline_mm": None,  # the corners of a polygon face: null, or a list of [u, v] (#451)
-    "oap_part": None,  # the catalogue off-axis parabola: null, or {vendor, part_number} (#481)
+    "oap_part": None,  # the catalogue mirror: null, or {vendor, part_number} (#481, #534)
 }
 OAP_PART_KEYS = ["vendor", "part_number"]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
@@ -351,6 +357,7 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
     data["rectangle_mm"] = None if lens.rectangle_mm is None else list(lens.rectangle_mm)
     data["tilt_x_deg"] = lens.tilt_x_deg
     data["tilt_y_deg"] = lens.tilt_y_deg
+    data["coating"] = None if lens.coating is None else asdict(lens.coating)
     return data
 
 
@@ -623,10 +630,10 @@ def _oap_part_from_dict(part_data: object, where: str) -> OapPart | None:
         read_text(part_data["part_number"], f"{where} oap_part part_number"),
     )
     try:
-        off_axis_parabolas.find(part.part_number, part.vendor)
+        mirrors.find_mirror(part.part_number, part.vendor)
     except KeyError as error:
         raise ValueError(
-            f"the off-axis parabola {part.vendor} {part.part_number} is not in the catalogue"
+            f"the mirror {part.vendor} {part.part_number} is not in the catalogue"
         ) from error
     return part
 
@@ -668,6 +675,7 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
         lens.rotation_deg, lens.rectangle_mm = _lens_shape_from_dict(data, where)
         lens.tilt_x_deg, lens.tilt_y_deg = _plate_tilt_from_dict(lens, data, where)
+        lens.coating = _lens_coating_from_dict(data["coating"], where)
     # Not stored, as it follows from the prescription. Building the lens to find it also finds
     # a glass that no catalogue has (a ValueError, which a reader of files does not expect).
     try:
@@ -704,6 +712,25 @@ def _plate_tilt_from_dict(lens: PlacedLens, data: dict, where: str) -> tuple[flo
     if problem:
         raise ProjectFileError(f"{where}: {problem}.")
     return tilt_x_deg, tilt_y_deg
+
+
+def _lens_coating_from_dict(data: object, where: str) -> LensCoating | None:
+    """The coating the user gave a glass lens (#316); None if they gave none."""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"The coating of {where} is not a JSON object.")
+    check_keys(data, LENS_COATING_KEYS, f"the coating of {where}")
+    numbers = {
+        key: None if data[key] is None else read_number(data[key], f"{where} coating {key}")
+        for key in LENS_COATING_KEYS[1:]
+    }
+    coating = LensCoating(read_text(data["kind"], f"{where} coating kind"), **numbers)
+    try:
+        lens_coating.check_coating(coating)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    return coating
 
 
 def _aberrations_from_dict(data: object, where: str) -> LensAberrations:

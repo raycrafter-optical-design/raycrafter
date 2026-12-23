@@ -58,12 +58,12 @@ from raycrafter.core.black_box import (
     BlackBoxSurface,
     check_black_box_wavelengths,
 )
-from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.cylinder_optiland import give_cylinder_face
 from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.interaction_paraxial import use_interaction_paraxial
 from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
@@ -100,8 +100,8 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop, stop_surface_number
 from raycrafter.lenscatalog import whitebox
 
-# How closely a ray is placed on a toroidal image; Optiland's own default is 1e-6 mm.
-TOROID_TOLERANCE_MM = 1e-10
+# How closely a ray is placed on a toroid, or on an aspheric image; Optiland's default is 1e-6 mm.
+ITERATED_TOLERANCE_MM = 1e-10
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
@@ -116,10 +116,15 @@ def glass(name: str) -> BaseMaterial:
     material = _load_glass(name)
     # A material also remembers its index for every set of wavelengths it has been asked for.
     # Now that it outlives its system, that would grow for as long as wavelengths are being
-    # changed, so it is emptied now and then. Optiland has no public method for this.
+    # changed, so it is emptied now and then. Optiland has no public method for this. It gets
+    # new dictionaries, rather than having its own cleared: another thread may be tracing with
+    # this material, and Optiland puts an index in the dictionary and then reads it back from
+    # there (``BaseMaterial._cached_evaluation``), a KeyError if it was cleared in between. That
+    # thread goes on with the dictionary it has (#519). In Optiland 0.7.0 this concerns model
+    # glasses and media: it remembers no index of our catalogue glasses, a class of our own.
     if len(material._n_cache) > MAX_REMEMBERED_INDICES:
-        material._n_cache.clear()
-        material._k_cache.clear()
+        material._n_cache = {}
+        material._k_cache = {}
     return material
 
 
@@ -289,6 +294,7 @@ def build_optic_for_object(
     state: OpticalState,
     point: ObjectPoint,
     field_heights_mm: list[float] | None = None,
+    field_heights_x_mm: list[float] | None = None,
 ) -> Optic:
     """The Optiland system with its object at the source plane, set up for one object point.
 
@@ -303,7 +309,9 @@ def build_optic_for_object(
     point : ObjectPoint
         Sets the NA and the wavelength.
     field_heights_mm : list of float, optional
-        Object heights. By default there is one field, at the point's distance from the axis.
+        Object heights in y. By default there is one field, at the point's distance from the axis.
+    field_heights_x_mm : list of float, optional
+        The fields' heights in x, one for each of ``field_heights_mm``; by default all 0.
 
     Returns
     -------
@@ -320,8 +328,9 @@ def build_optic_for_object(
     _add_element_and_image_surfaces(optic, state, point.wavelength_um)
     _set_pupil(optic, state, "objectNA", point.numerical_aperture)
     optic.fields.set_type("object_height")
-    for height_mm in field_heights_mm:
-        optic.fields.add(y=height_mm)
+    heights_x_mm = field_heights_x_mm or [0.0] * len(field_heights_mm)
+    for height_mm, height_x_mm in zip(field_heights_mm, heights_x_mm, strict=True):
+        optic.fields.add(x=height_x_mm, y=height_mm)
     optic.wavelengths.add(point.wavelength_um, is_primary=True)
     return optic
 
@@ -540,8 +549,9 @@ def _add_element_and_image_surfaces(
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
-    # Optiland's paraxial calculations do not see a black box (``black_box_paraxial``).
-    use_black_box_paraxial(optic)
+    # Optiland's paraxial calculations do not use a black box's or an objective's own
+    # interaction model (``interaction_paraxial``).
+    use_interaction_paraxial(optic)
     # A paraxial lens with aberrations takes its field from the light arriving (#323), found by
     # a paraxial trace of the centred system, before any lens is misaligned.
     set_arriving_vergences(optic, state)
@@ -605,21 +615,26 @@ def _add_black_box(
 
 
 def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:
-    """Add the image surface, in ``medium``: flat or a sphere as a standard surface, and with
-    unequal radii as a toroid (``image_surface``). It has no aperture: the image's clear opening
-    (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as Zemax's spot
-    operands; the ray fan and the analyses of the light that gets through apply it
+    """Add the image surface, in ``medium``: with equal radii as a lens surface of its shape is
+    added, and with unequal radii as a toroid (``image_surface``). It has no aperture: the
+    image's clear opening (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as
+    Zemax's spot operands; the ray fan and the analyses of the light that gets through apply it
     (``image_surface.inside_image_aperture``)."""
     shape = image_shape(state)
-    if shape.is_spherical:
-        optic.surfaces.add(index=index, radius=shape.tangential_radius_mm, **_material(medium))
+    if shape.is_round:
+        settings = _shape_settings(shape.round_surface)
+        if shape.aspheric_coefficients:
+            settings["tol"] = ITERATED_TOLERANCE_MM
+        optic.surfaces.add(index=index, **settings, **_material(medium))
+        if shape.aspheric_coefficients:
+            _quieten_asphere(optic, index)
         return
     optic.surfaces.add(
         index=index,
         surface_type="toroidal",
         radius_x=shape.sagittal_radius_mm,  # Optiland's "radius of rotation"
         radius_y=shape.tangential_radius_mm,
-        tol=TOROID_TOLERANCE_MM,
+        tol=ITERATED_TOLERANCE_MM,
         **_material(medium),
     )
 
@@ -660,7 +675,7 @@ def _medium_behind(state: OpticalState, element: AnyElement) -> str:
     """The medium the light goes on in behind an element: its gap's. An element in front of
     the source plane (an aperture, with beams) only clips the rays, which start at the source
     plane, so for them it is the medium there."""
-    if element.back_z <= state.source_z:
+    if state.is_in_front_of_source(element):
         return state.medium_at_source()
     return element.medium_after
 
@@ -676,7 +691,7 @@ def _shape_settings(surface: LensSurface) -> dict[str, object]:
             "radius_y": surface.radius,
             "conic": surface.conic,
             "toroidal_coeffs_poly_y": list(surface.aspheric_coefficients),
-            "tol": TOROID_TOLERANCE_MM,
+            "tol": ITERATED_TOLERANCE_MM,
         }
     settings: dict[str, object] = {"radius": surface.radius}
     if surface.conic != 0.0:

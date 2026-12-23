@@ -122,7 +122,8 @@ class WavefrontMethods:
 
     def seidel(self, field_index: int | None = None) -> SeidelResult:
         """The Seidel (third-order) coefficients of every lens surface and their sums, for one
-        field's pupil and wavelength (default: selected) and the design's largest field.
+        field's pupil and wavelength (default: selected) and the design's largest field, with the
+        stop where that field's beam crosses the axis (or the stop the fields fill).
 
         The result has ``surface_labels``, ``terms`` (one row per surface; columns S1 spherical,
         S2 coma, S3 astigmatism, S4 field curvature, S5 distortion, CL axial colour and CT
@@ -137,7 +138,8 @@ class WavefrontMethods:
         has a row of zeros, but for colour in a medium (#232). A paraxial lens with aberrations
         (``add_aberrated_lens``) has its terms as the design's pupil and field read them;
         ``lens_notes`` says when that is not the set value (the beam does not fill the lens, or
-        the largest field is not its full field).
+        the largest field is not its full field), and ``field_notes`` what of a beam's offset is
+        left out.
 
         Raises
         ------

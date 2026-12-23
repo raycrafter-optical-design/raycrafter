@@ -354,7 +354,6 @@ class SpotPanel(pg.PlotWidget):
         airy_note: str = "",
         by_height: bool = False,
         airy: AiryRing | None = None,
-        airy_scale: float = 1.0,
     ) -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
@@ -372,8 +371,6 @@ class SpotPanel(pg.PlotWidget):
         airy : AiryRing or None, optional
             The selected field's first dark ring (``core.spots.airy_ring``): a circle, or an
             ellipse with a cylindrical lens; None draws none.
-        airy_scale : float, optional
-            ``core.beam_profile.airy_scale``: the view reaches the circle of that size.
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
@@ -395,7 +392,7 @@ class SpotPanel(pg.PlotWidget):
                 airy.x_mm * 1000.0 * np.cos(angles), airy.y_mm * 1000.0 * np.sin(angles)
             )
 
-        half_width = spot_view_half_width_um(fast_trace.spots, spot, airy_scale)
+        half_width = spot_view_half_width_um(fast_trace.spots, spot)
         plot = self.getPlotItem()
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
         show_airy_note(self.airy_note, airy_note if airy is not None else "", half_width)

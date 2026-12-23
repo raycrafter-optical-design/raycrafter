@@ -96,8 +96,16 @@ UNDERWATER_PARTS = frozenset({"JP1989-031113_Example05P"})
 # not be checked, so they are left out (Rob, 2026-12-13, #144).
 IMPLAUSIBLE_MODEL_GLASS_PARTS = frozenset({"US08773783-1", "US08773783-3"})
 
+# An immersion objective whose file has no immersion medium: its light leaves into air at f/0.6,
+# with a spot of 39 um RMS on the axis.
+MISSING_IMMERSION_PARTS = frozenset({"US07889433-2"})
+
+# Its glass VC78_MOLD has an absorption table that RayCrafter cannot read: in Zemax's RPO.AGF the
+# wavelengths run to 2.0 um and then start again at 0.6 um (#535). No other design uses it.
+UNREADABLE_GLASS_PARTS = frozenset({"US05724195-1"})
+
 # Designs that pass the checks only since the glass work of 2026-12-03 (#216, #213), not yet
-# reviewed or given short names (#319). Left out so that the designs shipped stay as they were.
+# reviewed (#319). Left out so that the designs shipped stay as they were.
 NOT_YET_REVIEWED_PARTS = frozenset(
     {
         "Imaging_Optics_Figure_7_59a",
@@ -296,6 +304,10 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
         return "an underwater lens: its object is in water"
     if part_number in IMPLAUSIBLE_MODEL_GLASS_PARTS:
         return "model glass with an implausible dPgF"
+    if part_number in MISSING_IMMERSION_PARTS:
+        return "an immersion objective whose file has no immersion medium"
+    if part_number in UNREADABLE_GLASS_PARTS:
+        return "a glass whose absorption table cannot be read"
     return None
 
 

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from raycrafter.core import scanners
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
@@ -65,7 +66,8 @@ class OpdFanResult:
 
     field_index: int
     wavelengths_nm: list[float] = field(default_factory=list)
-    pupil: np.ndarray = field(default_factory=lambda: np.empty(0))  # -1 to 1 along each fan
+    pupil: np.ndarray = field(default_factory=lambda: np.empty(0))  # -1 to 1 along the y fan ...
+    sagittal_pupil: np.ndarray = field(default_factory=lambda: np.empty(0))  # ... and the x fan
     # One row per wavelength, NaN where a ray is blocked.
     tangential_waves: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
     sagittal_waves: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
@@ -115,19 +117,22 @@ def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
 
 def compute_opd_fan(state: OpticalState) -> OpdFanResult:
     """The optical path difference of the selected field along y and along x through the
-    centre of the pupil, at each wavelength of the design's fields."""
+    centre of the pupil, at each wavelength of the design's fields. Both fans cover the light there
+    is where a scanner's face cuts the beam to its own outline (``scanners.fan_across_light``)."""
     selected = state.selected_field
     wavelengths = sorted({light.wavelength_nm for light in state.fields})
     result = OpdFanResult(state.selected_field_index, wavelengths)
     result.unavailable_reason = light_guide_reason(state, "opd_fan")
     if result.unavailable_reason:
         return result
-    result.pupil = np.linspace(-1.0, 1.0, FAN_RAYS)
+    places = np.linspace(-1.0, 1.0, FAN_RAYS)
+    launched_y, result.pupil = scanners.fan_across_light(state, selected, places, "y")
+    launched_x, result.sagittal_pupil = scanners.fan_across_light(state, selected, places, "x")
     zeros = np.zeros(FAN_RAYS)
     # One trace: every wavelength, the y fan then the x fan.
     lights = [replace(selected, wavelength_nm=wavelength) for wavelength in wavelengths]
-    pupil_x = np.concatenate([zeros, result.pupil])
-    pupil_y = np.concatenate([result.pupil, zeros])
+    pupil_x = np.concatenate([zeros, launched_x])
+    pupil_y = np.concatenate([launched_y, zeros])
     waves = trace_pupil_points(state, lights, pupil_x, pupil_y)
 
     shape = (len(wavelengths), FAN_RAYS)

@@ -64,7 +64,7 @@ class LensFilter:
         Show only lenses whose coating suits all these wavelengths (see
         ``CatalogEntry.suits_wavelengths``); None shows every coating.
     lenses_only : bool
-        Leave out the off-axis parabolas, which are mirrors (#481): for choosing a lens to
+        Leave out the mirrors, off-axis parabolas among them (#481): for choosing a lens to
         replace another.
     """
 
@@ -192,7 +192,8 @@ def search_catalog(
             continue
         matches.append(entry)
 
-    matches.sort(key=lambda entry: (abs(entry.focal_length), entry.part_number))
+    # Lenses before mirrors of the same focal length: most searches are for a lens.
+    matches.sort(key=lambda entry: (abs(entry.focal_length), entry.is_mirror, entry.part_number))
     return matches
 
 

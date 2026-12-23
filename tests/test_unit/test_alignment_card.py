@@ -258,22 +258,26 @@ def test_a_gaussian_beam_through_its_focus_follows_the_gaussian_beam_law():
         assert width == pytest.approx(factor * at_focus, rel=0.01)
 
 
-def test_a_beam_starting_in_water_focuses_to_a_waist_for_its_wavelength_there():
-    """The same beam and lens with the source in water: the beam's angular spread there is
-    lambda / (4 pi n sigma), so its waist at the focus is n times smaller (its rays and the
-    focus otherwise the same, the lens being paraxial and the beam collimated)."""
-    from raycrafter.core.media import medium_index
-
+@pytest.mark.parametrize("lens", ["ideal", "LA1951-A"])
+def test_a_beam_starting_in_water_focuses_to_the_same_waist_in_air(lens):
+    """The same beam and lens with the source in water. The beam's angular spread there is
+    lambda / (4 pi n sigma), n times smaller, and going into air at the lens (the flat face of
+    the real one) makes it n times larger again, so the waist in air is the same. An ideal
+    lens in water has to do as the real one does (#521)."""
     bench = Bench(empty=True)
-    bench.add_paraxial_lens(100.0, 100.0)
-    bench.set_field(0, diameter_mm=BEAM_MM)
-    bench.set_image_z(200.0)
+    if lens == "ideal":
+        bench.add_paraxial_lens(100.0, 100.0)
+        bench.set_field(0, diameter_mm=BEAM_MM)
+        bench.set_image_z(200.0)
+    else:
+        bench.add_lens(lens)
+        bench.flip_lens(0)
+        bench.set_field(0, diameter_mm=1.0)
+        bench.autofocus()
     in_air = compute_alignment_card(bench._state(None)).diameter_x_mm
     state = bench._state(None)
     state.source_medium = "water"
-    in_water = compute_alignment_card(state).diameter_x_mm
-    index = medium_index("water", DEFAULT_WAVELENGTH_NM)
-    assert in_water == pytest.approx(in_air / index, rel=1e-3)
+    assert compute_alignment_card(state).diameter_x_mm == pytest.approx(in_air, rel=1e-3)
 
 
 @pytest.mark.parametrize("past_focus_mm", [0.0, 1.5])

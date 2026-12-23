@@ -140,8 +140,17 @@ def test_report_scripts_and_agents():
     assert np.isfinite(Bench().teaching_overlays().point("focal_rear").z_mm)
 
 
-def test_a_bench_with_only_an_objective_says_why_it_has_no_overlays():
+def test_a_bench_with_only_an_objective_has_overlays():
+    """Its back aperture stands in for the stop (#361). Parallel light into the sample side comes
+    to a point there and cannot fill it, which the notes say."""
     model = OpticalModel(empty=True)
     model.append_element(model.make_objective(AplanaticObjective(20.0, 0.3, 1.0, None), 0.0))
+    objective_z = model.state.elements[0].z
     result = model.compute_annotations()
-    assert "Only an objective is on the bench" in result.unavailable_reason
+    assert result.unavailable_reason == ""
+    assert result.stop_stand_in == "objective's back aperture"
+    assert result.plane("stop").radius_mm == pytest.approx(20.0 * 0.3)
+    assert result.point("focal_front").z_mm == pytest.approx(objective_z - 20.0)
+    assert result.point("focal_rear").z_mm == pytest.approx(objective_z + 20.0)
+    assert any("cannot be aimed through the stop" in note for note in result.notes)
+    assert not any(plane.kind.endswith("pupil") for plane in result.planes)  # they mean nothing

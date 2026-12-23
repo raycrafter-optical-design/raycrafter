@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.plate_tilt_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
@@ -55,6 +55,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.plate_tilt_tools` (#425): `DesignTools` mixin: `set_plate_tilt(element, tilt_deg, axis)`;
   `tilt_properties` in `get_design`'s lenses (`can_tilt`, `tilt_x_deg`, `tilt_y_deg`). Bench side:
   `raycrafter.plate_tilt_methods` (`set_plate_tilt`); `ElementInfo.tilt_x_deg/tilt_y_deg`.
+- `ct.lens_coating_tools` (#316): `DesignTools` mixin: `set_lens_coating(element, coating,
+  design_wavelength_nm, reflectance_percent, whole_assembly)`; `coating_properties` in `get_design`'s elements
+  (`coating`, `can_set_coating`). Bench side: `raycrafter.lens_coating_methods`; `ElementInfo.coating` /
+  `can_set_coating`.
 - `ct.instrument_tools` (#377): `DesignTools` mixin: `list_instrument_kinds` (read-only), `add_instrument(kind,
   inputs, front_z_mm)` (reply has `instrument`, its id), `set_instrument_inputs(element, inputs)`,
   `detach_instrument`, `remove_instrument`; inputs are a dict by name, as each kind has its own.
@@ -85,7 +89,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
   `raycrafter.medium_methods` (also `source_medium`, `image_medium`, `medium_label`;
   `ElementInfo.medium_after`). `raycrafter.material_info`: `MaterialInfo` for the lists.
-  A material or medium is a name, a label, or a custom model glass from `refractive_index` +
+  A material or medium is a name (a medium: any catalogue glass's too, #200), a label, or a custom model glass from `refractive_index` +
   `abbe_number` (+ `line` d or e): `c.materials.resolve_material` does that, `c.windows.named_coating`
   the coating; the tools only pass the arguments.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
@@ -98,7 +102,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (an off-axis parabola, #376: `off_axis_deg`, `collimates`; f is the RFL, `get_design` adds `parent_focal_length_mm`;
   made only by `add_mirror` / `insert_mirror` with `part_number` (and `vendor`) for a catalogue OAP, #481 (no `off_axis_deg` or
   `reflected_focal_length_mm` parameters; `set_mirror` changes only its `turn_deg`, `collimates`, `label`): `get_design` and `ElementInfo` give
-  its `part_number` and `vendor`, `search_lenses` finds the parts with `mirror` true, `add_lens` refuses them); `get_design`
+  its `part_number` and `vendor`, `search_lenses` finds the parts with `mirror` true, `add_lens` refuses them; on-axis catalogue mirrors, #534, the
+  same way, with `radius_mm` and `conic` in `search_lenses`, and only `label` to change); `get_design`
   also gives a flat mirror's `offset_mm` (#369; set only by an instrument, not by `set_mirror`). Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `set_mirror_scan`, `set_scan_pattern`, `position_in_space`).
@@ -119,19 +124,22 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   it too (`DesignSummary.evaluation_plane_z_mm` says so, None while coupled; `get_summary` likewise), its
   first-order values and f-number stay on `_state`; teaching overlays, collimation, glass,
   back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
-- `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP onto
-  the first lens's F (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
+- `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP, or
+  the scanner in front of every lens (#501), onto the first lens's F
+  (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
   `c.focusing.SourceOffFocusError` (still a `ValueError`; over the link it arrives as one).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
-  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat), `set_image_semi_aperture`
+  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat; optional `conic`,
+  `aspheric_coefficients` for a bowl, #195, as `image_conic` / `image_aspheric_coefficients`), `set_image_semi_aperture`
   (0 = none; `get_design` has `image_semi_aperture_mm`; `Bench.set_image_semi_aperture`). A beam's
   vignetting factors are in `get_design`'s fields and `get_ray_fan` has `sagittal_pupil_position`.
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`. With a light guide every getter of an analysis
   of one fld gives empty lists and `note` = `LIGHT_GUIDE_REASON`, and `Bench`'s methods results
   with that `unavailable_reason`: the rule is in `c` (#331, analyses.md). `get_summary` then
-  gives `core_image` and no `spots`.
+  gives `core_image` and no `spots`; `Bench.summary` empty per-field lists and
+  `core_image_rms_radius_um` / `core_image_centroid_mm` (both from `c.design_summary`, #520).
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).
@@ -178,7 +186,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   holds, and compares that report's design with `state_to_dict(model.state)` now: stale if a key in `_CHANGE_WORDS`
   differs (the tolerance set too; not the selected field, rays, labels, colours, element ids: the tolerance set's own entries
   are compared by element position, so reopening the design is no change). Window: `g.tolerance_actions`
-  keeps the last finished run's numbers (kept while a newer run is under way, and after one is cancelled or fails; a run
+  keeps the last finished run's numbers, or those of the saved report reopened since (read
+  from its page, `r.tolerance_data`, #296; `ReportSnapshot.unreadable_file` for one without) (kept while a newer run is under way, and after one is cancelled or fails; a run
   under way adds `running`), wired in `g.agent_link.AgentLink`. No window: `m.server.build_server` points `report_source` at
   `ToleranceJobs.report_snapshot` (newest done job, whose design is the one before its per-run settings; its per-build
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
@@ -192,7 +201,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
   `_state()`; the setter's warnings are `UserWarning`s).
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`, `get_seidel` (#323:
-  `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `note`
+  `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `field_notes`, `note`
   = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes), `get_zernike`
   (#504: `ZernikeResult.to_dict()`, `note` = why none). Bench side:
   `raycrafter.wavefront_methods` (`psf`, `wavefront_vs_field`, `seidel` -> `SeidelResult`, `zernike` ->
@@ -200,7 +209,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:
   `footprint_diagram`, `footprint_surfaces`.
-- `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
+- `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`). With no window, a lock
+  (`_headless_tool`) lets one call at a time use the design, as the SDK runs calls on threads of their own; the tools in
+  `OWN_WORKER_TOOL_NAMES` hold it only to copy the design, the tolerance jobs' status, result and cancel never (#519).
 - `ct.tool_process`: `ToolProcess` (+ `design_snapshot`): the analyses in
   `ct.tool_names.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
   a worker process, so the window does not freeze (#127).
@@ -243,6 +254,9 @@ needs something on the bench must be set up in them.
   resolves it with `DesignTools._element_index`; `Bench` sends it with `plain_reference` and
   returns the snapshot with `Bench.element`. Results report indices (`new_element_index`, ...);
   `get_design` gives each element's `id`. -1 still means the source gap in `optimise_gap`.
+- A tool that places the IP itself (`set_image_z`, `autofocus`, `set_gap` behind the last element, `optimise_gap` to
+  focus) calls `self.image_plane_placed()` after the edit: the window then switches "Lock focus" off and adds to the
+  reply's `notes` (#515, `g.agent_link`). A reply that is a whole design (`get_design()` plus keys) is brought up to date with the refocus there.
 - No undo for agents/scripts (Rob's choice). File access unrestricted.
 - A background tool runs in another process on a copy: it may read only the bench and the named
   designs (`design_snapshot`), and must change nothing. Editing tools (`optimise_gap`,

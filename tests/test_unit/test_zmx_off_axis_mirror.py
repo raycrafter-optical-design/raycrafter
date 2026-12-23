@@ -24,14 +24,22 @@ from raycrafter.core.field_launch import (
     transmitted,
 )
 from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.media import set_gap_medium
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
 from raycrafter.core.spots import PATTERN
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMirror
+from raycrafter.core.state import (
+    BeamField,
+    MirrorShape,
+    ObjectPoint,
+    OpticalState,
+    PlacedMirror,
+)
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
@@ -110,6 +118,66 @@ def test_a_break_behind_that_misses_the_reflected_light_is_refused(tmp_path):
         load_zmx(path, CATALOG)
 
 
+def _oap_file(tmp_path: Path, mirror_lines: str, to_mirror_mm: float, break_lines: str) -> Path:
+    """A 90 degree off-axis parabola of a 101.6 or 95.3 mm parent as its vendor writes it: a
+    dummy surface, the mirror surface with its own decentre, a coordinate break, the image."""
+    path = tmp_path / "vendor.zmx"
+    path.write_text(
+        "MODE SEQ\nUNIT MM X W X CM MR CPMM\nENPD 25.4\nGCAT SCHOTT\nRAIM 0 0 1 1 0 0 0 0 0 1\n"
+        "FTYP 0 0 1 1 0 0 0 1\nXFLN 0\nYFLN 0\nFWGN 1\nWAVM 1 0.55 1\nPWAV 1\n"
+        "SURF 0\n  TYPE STANDARD\n  CURV 0.0\n  DISZ INFINITY\n"
+        f"SURF 1\n  TYPE STANDARD\n  CURV 0.0\n  DISZ {to_mirror_mm}\n"
+        f"SURF 2\n  STOP\n  TYPE STANDARD\n{mirror_lines}  GLAS MIRROR 0 0\n  CONI -1\n"
+        f"SURF 3\n  TYPE COORDBRK\n{break_lines}  DISZ 0\n"
+        "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0\n"
+    )
+    return path
+
+
+def test_a_dummy_surface_behind_the_point_the_light_meets_is_left_out(tmp_path):
+    """#533: Thorlabs' MPD189-P01 has its first surface 76.2 mm in front of the parent's vertex,
+    but the light meets the mirror 101.6 mm in front of it."""
+    path = _oap_file(
+        tmp_path,
+        "  COMM MPD189-P01\n  CURV -4.921259842519684971E-03\n  SCBD 1 0 0 0 -203.2 0 0 0\n"
+        "  DISZ -101.6\n  CLAP 0 12.7 0\n  OBDC 0 203.2\n",
+        76.2,
+        "  PARM 3 -90\n",
+    )
+    imported = load_zmx(path, CATALOG)
+    (mirror,) = imported.state.elements
+    assert mirror.oap_part is not None and mirror.oap_part.part_number == "MPD189-P01"
+    assert mirror.focal_length_mm == pytest.approx(203.2)
+    assert imported.state.image_z - mirror.z == pytest.approx(203.2)
+    assert bench_spot_um(imported.state, 0.0) < 1e-6
+    assert any("25.4 mm out of order" in note for note in imported.notes)
+
+
+def test_an_edmund_file_that_takes_its_decentre_back(tmp_path):
+    """#533: Edmund's files take the mirror's decentre back behind it (a second SCBD), and
+    36599's is decentred by 190.5 mm for a mirror drawn for 190.6 mm. Its image is then 0.1 mm
+    beyond the focus: Zemax's largest ray height there, its DIAM, is 0.0144109 mm."""
+    path = _oap_file(
+        tmp_path,
+        "  COMM 36599\n  CURV -5.246589716684160222E-03\n  SCBD 1 0 0 0 -190.5 0 0 0\n"
+        "  SCBD 2 0 0 0 190.5 0 0 0\n  DISZ -95.299999999999926\n  CLAP 0 25.4 0\n"
+        "  OBDC 0 190.5\n",
+        150.0,
+        "  PARM 2 -190.6\n  PARM 3 -89.969931368040946\n",
+    )
+    path.write_text(path.read_text().replace("ENPD 25.4", "ENPD 50.8"))
+    state = load_zmx(path, CATALOG).state
+    (mirror,) = state.elements
+    assert mirror.oap_part is not None and mirror.oap_part.part_number == "36599"
+    assert state.image_z - mirror.z == pytest.approx(190.6, abs=1e-3)
+    optic = build_optic(state)
+    angles = np.linspace(0.0, 2.0 * np.pi, 361)
+    rim = launch_rays(state, state.fields[0], optic, np.cos(angles), np.sin(angles))
+    rays = trace_rays(optic, rim)
+    largest_mm = np.max(np.hypot(np.asarray(rays.x), np.asarray(rays.y)))
+    assert largest_mm == pytest.approx(0.014410906, rel=0.01)
+
+
 # ------------------------------------------------------------------------- export
 
 
@@ -129,9 +197,11 @@ def oap_bench(*mirrors: PlacedMirror, image_z: float) -> OpticalState:
     return state
 
 
+@pytest.mark.parametrize("medium", ["air", "WATER"])
 @pytest.mark.parametrize("turn_deg", [0.0, 90.0, 180.0, 270.0])
-def test_optiland_traces_the_written_file_as_the_bench(tmp_path, turn_deg):
+def test_optiland_traces_the_written_file_as_the_bench(tmp_path, turn_deg, medium):
     state = oap_bench(oap(50.8, 90.0, turn_deg, z=50.8), image_z=101.6)
+    set_gap_medium(state, -1, medium)
     path = tmp_path / "oap.zmx"
     save_zmx(state, path)
     with warnings.catch_warnings():
@@ -157,12 +227,14 @@ def test_optiland_traces_the_written_file_as_the_bench(tmp_path, turn_deg):
         [(50.8, 90.0, 90.0, False), (50.8, 90.0, 90.0, True), (60.0, 30.0, 180.0, False)],
     ],
 )
-def test_round_trip(tmp_path, mirrors):
+@pytest.mark.parametrize("medium", ["air", "WATER"])
+def test_round_trip(tmp_path, mirrors, medium):
     placed, z = [], 50.8
     for reflected_mm, theta_deg, turn_deg, collimates in mirrors:
         placed.append(oap(reflected_mm, theta_deg, turn_deg, z, collimates))
         z += reflected_mm + 40.0
     state = oap_bench(*placed, image_z=z)
+    set_gap_medium(state, -1, medium)
     path = tmp_path / "oaps.zmx"
     save_zmx(state, path)
     back = load_zmx(path, CATALOG).state
@@ -176,6 +248,8 @@ def test_round_trip(tmp_path, mirrors):
         )
         assert read.radius_mm == pytest.approx(written.radius_mm)
         assert read.diameter_mm == pytest.approx(written.diameter_mm)
+        assert read.medium_after == written.medium_after == medium
+    assert back.source_medium == medium
     assert back.image_z - shift == pytest.approx(state.image_z)
     assert bench_spot_um(back, 0.5) == pytest.approx(bench_spot_um(state, 0.5), rel=1e-9)
 
@@ -201,6 +275,18 @@ def test_a_collimating_oap_behind_an_odd_number_of_mirrors_has_its_axis_reversed
         (1.0 if reversed_axis else -1.0) / 50.8  # 1 / (2 f_parent), f_parent = 25.4 mm
     )
     assert "COMM at the face" not in text
+
+
+@pytest.mark.parametrize("part", ["MPD129-G01", "MPD269-G01"])
+def test_an_imported_oap_is_the_same_after_a_project_file(tmp_path, part):
+    """#518: it was read as an ellipse at 45.00000000000001 degrees, and a project file, which
+    makes it anew, gave another mirror."""
+    state = load_zmx(DATA / f"thorlabs_{part}.zmx", CATALOG).state
+    (mirror,) = state.elements
+    assert mirror.shape == MirrorShape.ROUND
+    assert mirror.incidence_deg == 0.5 * mirror.off_axis_deg == 45.0
+    save_project(state, tmp_path / "oap.raycrafter")
+    assert load_project(tmp_path / "oap.raycrafter").elements == [mirror]
 
 
 def test_a_turn_that_is_not_a_right_angle_is_refused(tmp_path):
@@ -336,6 +422,24 @@ def filled_oap_bench(collimates: bool, turn_deg: float = 270.0) -> OpticalState:
     model.set_stop(0)
     state.fields_fill_stop = True
     return state
+
+
+@pytest.mark.parametrize("collimates", [False, True])
+def test_a_filled_oap_stop_in_water_comes_back(tmp_path, collimates):
+    """The flat stop written in front of the mirror carries the water on to it, and becomes
+    nothing of its own on the bench (#201)."""
+    state = filled_oap_bench(collimates)
+    set_gap_medium(state, -1, "WATER")
+    path = tmp_path / "wet.zmx"
+    save_zmx(state, path)
+    back = load_zmx(path, CATALOG).state
+    (mirror,) = back.elements
+    assert mirror.is_off_axis and mirror.is_stop and back.fields_fill_stop
+    assert (back.source_medium, mirror.medium_after) == ("WATER", "WATER")
+    for before, after in zip(state.fields, back.fields):
+        ours, theirs = traced(state, before), traced(back, after)
+        np.testing.assert_array_equal(np.asarray(theirs.i) > 0, np.asarray(ours.i) > 0)
+        np.testing.assert_allclose(np.asarray(theirs.y), np.asarray(ours.y), atol=1e-9)
 
 
 def traced(state: OpticalState, light, optic=None, rings: int = RINGS):

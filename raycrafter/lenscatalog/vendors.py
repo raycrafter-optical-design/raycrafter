@@ -1,5 +1,5 @@
 """The vendors whose lenses RayCrafter ships, and the combined catalogue (which also lists the
-catalogue off-axis parabolas, ``off_axis_parabolas``, after the lenses).
+catalogue mirrors, ``mirrors`` and ``off_axis_parabolas``, after the lenses).
 
 Each vendor has a module in this package with ``VENDOR_NAME``, ``CATALOG_FILE_NAME`` (its
 packaged data), ``BUILD_INPUT_PATH`` (where ``scripts/make_catalogs.py`` finds its full
@@ -15,7 +15,14 @@ from __future__ import annotations
 
 import functools
 
-from raycrafter.lenscatalog import edmund_optics, off_axis_parabolas, other, thorlabs, whitebox
+from raycrafter.lenscatalog import (
+    edmund_optics,
+    mirrors,
+    off_axis_parabolas,
+    other,
+    thorlabs,
+    whitebox,
+)
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 VENDORS = (thorlabs, edmund_optics, other, whitebox)  # the order lenses are listed and matched in
@@ -35,7 +42,7 @@ def vendor_code(vendor_name: str | None) -> str | None:
 
 @functools.cache
 def load_catalog() -> LensCatalog:
-    """Every packaged lens of every vendor, read the first time it is asked for.
+    """Every packaged lens and mirror of every vendor, read the first time it is asked for.
 
     Every caller shares the one catalogue, so its entries must not be changed.
 
@@ -46,4 +53,6 @@ def load_catalog() -> LensCatalog:
     200.0
     """
     lenses = [entry for vendor in VENDORS for entry in vendor.load_lenses().values()]
-    return LensCatalog([*lenses, *off_axis_parabolas.load_off_axis_parabolas()])
+    return LensCatalog(
+        [*lenses, *mirrors.load_mirrors(), *off_axis_parabolas.load_off_axis_parabolas()]
+    )
