@@ -711,6 +711,37 @@ def test_beams_from_infinity_in_a_medium_that_ends_before_the_lens_start_in_air(
     assert any("which ends at surface 1, in front of the first element" in n for n in loaded.notes)
 
 
+@pytest.mark.parametrize("has_aperture", [True, False])
+def test_beams_from_infinity_keep_a_medium_that_ends_at_an_element_behind_the_source_plane(
+    tmp_path, has_aperture
+):
+    """#545: with the stop (the source plane) in the medium, the medium may end at a flat face
+    behind it if the face becomes an element, an aperture in air; with no aperture the face would
+    be left out and the medium run on to the lens, so the beams start in air, with a note."""
+    stop_in_medium = (  # marked as a medium, as RayCrafter writes it (else a window of the glass)
+        "  COMM RayCrafter medium\n  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n"
+        "  GLAS ___BLANK 1 0 1.4 60\n"
+    )
+    wall_out = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n" + ("  FLAP 0 12 0\n" * has_aperture)
+    lens_front = LENS_FRONT.replace("  STOP\n", "")
+    path = _object_in(
+        tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0", stop_in_medium, wall_out, lens_front,
+        LENS_BACK_AIR,
+    )  # fmt: skip
+
+    loaded = load(path)
+
+    if has_aperture:
+        assert loaded.state.source_medium != AIR
+        assert isinstance(loaded.state.elements[0], PlacedAperture)
+        assert loaded.state.elements[0].medium_after == AIR
+        assert not any("put it in air" in note for note in loaded.notes)
+    else:
+        assert loaded.state.source_medium == AIR
+        assert any("has no element to end it" in note for note in loaded.notes)
+        assert not any("the object is in" in note for note in loaded.notes)
+
+
 @pytest.mark.parametrize(
     "object_glass", ["S-BSL7 0 0 1.5 64 0 0 0 0 0 0", "___BLANK 1 0 1.4 0 0 0 0 0 0 0"]
 )
