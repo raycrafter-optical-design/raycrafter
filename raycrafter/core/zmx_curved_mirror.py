@@ -278,6 +278,8 @@ def pivot_at_zemax_pupil(
         reading = readings.get(number)
         if not mirror.is_stop or reading is None or reading.pupil_offset_mm is None:
             continue
+        if not any(isinstance(light, BeamField) for light in fields):
+            return fields  # object points are aimed at the mirror, as written (#547)
         pupil_z = mirror.z + reading.pupil_offset_mm
         notes.append(
             f"The stop is on the off-axis parabola at surface {reading.file_surface_number}. "

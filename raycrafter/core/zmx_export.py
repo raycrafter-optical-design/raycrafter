@@ -87,7 +87,7 @@ from raycrafter.core.optic_builder import (
     build_optic_for_object,
     object_distance_mm,
 )
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_errors import read_zmx_text
@@ -263,6 +263,7 @@ def _optic_for_export(
             field_heights_mm=[height_y for height_y, _ in heights_mm],
             field_heights_x_mm=[height_x for _, height_x in heights_mm],
         )
+        _stop_where_points_aim(optic, state)
     else:
         angles = exported_tilts(whole_bench)
         if source_plane_stop_gap_mm(state, stop_on_mirror) is None:
@@ -281,6 +282,27 @@ def _optic_for_export(
             optic.wavelengths.add(wavelength_nm / 1000.0)
     _plain_off_axis_mirrors(optic)
     return optic
+
+
+def _stop_where_points_aim(optic: Optic, state: OpticalState) -> None:
+    """Put the stop on the first curved mirror, where it is in front of every lens and the
+    fields fill no stop (#547).
+
+    RayCrafter aims an object point's rays at the front of the first lens or curved mirror
+    (``OpticalState.first_lens_z``); a stop there, with nothing in front that images it, is
+    Zemax's paraxial entrance pupil, which it aims at with ray aiming off. ``optic_builder``
+    puts the stop on the first lens, behind the mirror. An off-axis parabola's stop is then
+    written as a flat surface where the path meets its face (``zmx_fold_export``).
+    """
+    focusing = state.focusing_elements
+    if filled_stop(state) is not None or not focusing or not isinstance(focusing[0], PlacedMirror):
+        return
+    surface_number = 1  # Optiland's surface 0 is the object
+    for element in state.elements:
+        if element is focusing[0]:
+            optic.surfaces.stop_index = surface_number
+            return
+        surface_number += element.surface_count
 
 
 def _plain_off_axis_mirrors(optic: Optic) -> None:

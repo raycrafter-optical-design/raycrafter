@@ -21,7 +21,8 @@ an interior stop (``aiming_notes``, #204): with real aiming the fields fill it; 
 or paraxial and an object at infinity each beam is the file's paraxial entrance pupil, aimed
 through its centre (``launches_at_paraxial_pupil``), and a stop in air the file gives no aperture
 blocks nothing. A stop at or in front of the first lens is not filled: the beam is the file's pupil
-as it is. A stop in front of the first lens is not made an element.
+as it is. A stop in front of the first lens is not made an element, except for a finite object:
+between the object and the first lens it is an aperture the fields fill (#547).
 
 Apodization: Zemax's Gaussian pupil apodization makes the beams Gaussian, where the edge of
 their profile is the file's pupil (``apply_apodization``). Optiland does not read it.
@@ -194,10 +195,14 @@ def stop_in_air(
     notes: list[str],
     file_numbers: list[int],
 ) -> AirStop | None:
-    """The file's stop as an aperture, if it is in air behind the front of the first lens.
+    """The file's stop as an aperture, if it is in air behind the front of the first lens, or
+    anywhere behind a finite object.
 
-    In front of the first lens a stop is instead where the source plane goes (see
-    ``fields_from_optic``). The aperture's diameter is that of a round aperture the file
+    In front of the first lens a beam's stop is instead where the source plane goes (see
+    ``fields_from_optic``). A finite object's source plane is the object, so a stop between it
+    and the first lens is an aperture too, which the fields fill: with nothing in front of it,
+    Zemax's chief rays pass through its centre and its rays fill it, whatever the aiming (#547).
+    The aperture's diameter is that of a round aperture the file
     puts there; else, for a floating stop, its size, which the fields then fill; else the
     pupil that real ray aiming fills there, twice the height of the on-axis marginal ray for the
     file's aperture (``marginal_ray_radius_at_stop_mm``), not the drawn semi-diameter, which is often wider;
@@ -210,7 +215,7 @@ def stop_in_air(
     on_a_lens = any(number in numbers for numbers in grouping.lens_surface_numbers)
     on_a_lens = on_a_lens or number in grouping.curved_mirror_surface_numbers
     first = grouping.first_element()
-    if on_a_lens or first is None or number <= first[1]:
+    if on_a_lens or first is None or (number <= first[1] and not has_finite_object(optic)):
         return None
     file_number = file_numbers[number]
     own = next(
@@ -793,6 +798,17 @@ def set_fill_fraction_to_the_pupil(
     )
 
 
+def _nothing_focuses_in_front_of_stop(state: OpticalState, index: int | None) -> bool:
+    """True if the stop (element ``index``) is in front of every lens and curved mirror: it is
+    then its own paraxial entrance pupil, and filling it is what any of Zemax's aiming does."""
+    focusing = [
+        number
+        for number, element in enumerate(state.elements)
+        if any(element is each for each in state.focusing_elements)
+    ]
+    return index is not None and all(number > index for number in focusing)
+
+
 def aiming_notes(
     text: str,
     optic,
@@ -813,7 +829,8 @@ def aiming_notes(
     - a stop at or in front of the first lens: the beam is the file's pupil as it is.
 
     A stop whose file aims off or paraxially but could not be aimed at the pupil (a finite or
-    virtual object, or a folded file) is filled and says so.
+    virtual object, or a folded file) is filled and says so, unless no lens or curved mirror is
+    in front of it (a finite object's, #547): it is then its own paraxial pupil.
 
     Parameters
     ----------
@@ -871,7 +888,7 @@ def aiming_notes(
         notes.append(
             "The file's real ray aiming is reproduced: each field is launched to fill the stop."
         )
-    else:
+    elif not _nothing_focuses_in_front_of_stop(state, index):  # else exactly Zemax's (#547)
         what = "no ray aiming" if kind in ("off", None) else "paraxial ray aiming"
         notes.append(
             f"The file has {what}, but its object is not at infinity or its file is folded, which "

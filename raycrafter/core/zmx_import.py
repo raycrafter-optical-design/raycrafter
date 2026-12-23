@@ -310,7 +310,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields_fill_stop = mark_stop(optic, grouping, notes, file_numbers)
         air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
         if air_stop is not None:
-            fields_fill_stop = True  # an interior stop
+            fields_fill_stop = True  # an interior stop, or any stop of a finite object (#547)
         disc = stop_disc(grouping, curved_mirrors)  # a filled stop on an OAP, as written (#406)
         fields_fill_stop |= disc is not None and ray_aiming_kind(text) == "real"
         # Real aiming fills an interior stop. Aiming off or paraxial aims each beam at the centre

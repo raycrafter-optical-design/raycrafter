@@ -27,7 +27,8 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
-from raycrafter.core.state import ColourRule, ObjectPoint
+from raycrafter.core.state import ColourRule, ObjectPoint, PlacedAperture
+from raycrafter.core.stop import set_stop
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
 
@@ -288,8 +289,13 @@ def test_the_object_distance_is_measured_to_the_first_surface_not_the_first_lens
     zmx_path.write_text(LEADING_AIR_ZMX, encoding="utf-8")
     state, notes = load_state(str(zmx_path))
 
-    # The lens is 150 mm from the object; the stop, which is the entrance pupil, 100 mm.
-    assert state.elements[0].z - state.source_z == pytest.approx(150.0)
+    # The lens is 150 mm from the object; the stop, which is the entrance pupil, 100 mm. The
+    # stop is an aperture the fields fill, as wide as the file's entrance pupil (#547).
+    stop, lens = state.elements
+    assert lens.z - state.source_z == pytest.approx(150.0)
+    assert stop.z - state.source_z == pytest.approx(100.0)
+    assert stop.is_stop and state.fields_fill_stop
+    assert stop.diameter_mm == pytest.approx(5.0)
     assert state.fields[0].numerical_aperture == pytest.approx(2.5 / np.hypot(100.0, 2.5))
     assert not any("chief rays" in note for note in notes)  # on axis: nothing to miss
 
@@ -347,12 +353,11 @@ def test_a_stop_behind_the_lens_is_filled_with_an_object_na_too_and_the_chief_ra
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 0.05
 
 
-def test_a_stop_in_front_of_the_first_lens_is_not_filled_and_the_chief_ray_miss_is_reported(
-    tmp_path,
-):
-    # The one case the importer still measures (it was also the case for a stop behind the lens
-    # before #204): the stop 50 mm in front of the lens, so Zemax's chief rays cross the lens off
-    # its centre, where RayCrafter aims them.
+def test_a_stop_in_front_of_the_first_lens_is_filled_and_its_rays_are_optilands(tmp_path):
+    # The stop 50 mm in front of the lens, with nothing in front of it: it is its own paraxial
+    # pupil, so Zemax's chief rays pass its centre and its rays fill it, whatever the aiming.
+    # Until #547 it was imported as an aperture that was not the stop, with the chief rays aimed
+    # at the lens's centre instead, 2.5 mm from where they cross it in the file.
     path = Path(write_singlet(tmp_path, "OBNA 0.05 0 0", stop_surface=""))
     text = path.read_text().replace(
         "DISZ 150.0\nSURF 1\n",
@@ -368,12 +373,61 @@ def test_a_stop_in_front_of_the_first_lens_is_not_filled_and_the_chief_ray_miss_
         "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
     )
     path.write_text(text)
-    state, notes = load_state(str(path))
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        str(path)
+    )
 
-    assert not state.fields_fill_stop
-    (note,) = [note for note in notes if "chief rays" in note]
-    assert "centre of the first lens (surface 2)" in note and "up to 2.5 mm" in note
-    assert "stop is elsewhere (surface 1)" in note and "in front of it" in note
+    assert state.fields_fill_stop
+    stop = state.elements[0]
+    assert isinstance(stop, PlacedAperture) and stop.is_stop
+    # The pupil the file's NA gives there: the on-axis marginal ray 100 mm from the object.
+    assert stop.diameter_mm == pytest.approx(2.0 * 100.0 * np.tan(np.arcsin(0.05)), rel=1e-6)
+    assert not any("chief rays" in note for note in notes)
+    assert not any("ray aiming" in note for note in notes)  # the file has none, and needs none
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-6
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1e-6
+
+
+def test_a_filled_stop_in_front_of_the_first_lens_comes_back_from_zmx_with_the_same_rays(tmp_path):
+    # #547: an ACT508-200-A imaging points 300 mm away through a filled stop 260 mm in front
+    # of it. The stop came back as an aperture that was not the stop, the chief rays aimed at
+    # the lens's centre, off the stop's: the stop blocked much of the off-axis points' light.
+    state = OpticalModel().state  # one ACT508-200-A
+    (lens,) = state.elements
+    lens.z = 300.0
+    state.source_z, state.source_gap_locked = 0.0, False
+    state.image_z = lens.back_z + 590.0
+    state.elements.insert(0, PlacedAperture(z=40.0, diameter_mm=8.0))
+    state.fields = [
+        ObjectPoint(height_y_mm=height, numerical_aperture=0.05, wavelength_nm=550.0)
+        for height in (0.0, 5.0, 10.0)
+    ]
+    set_stop(state, 0)
+    state.fields_fill_stop = True
+    path = str(tmp_path / "front_stop.zmx")
+    save_zmx(state, path)
+
+    back, notes = load_state(path)
+
+    assert back.fields_fill_stop and back.elements[0].is_stop
+    assert not any("chief rays" in note for note in notes)
+    shift = back.elements[0].z - state.elements[0].z
+    assert back.image_z - shift == pytest.approx(state.image_z)
+    for written, read in zip(state.fields, back.fields, strict=True):
+        expected, got = hexapolar_rays(state, written), hexapolar_rays(back, read)
+        passed = np.asarray(expected.i) > 0
+        assert np.array_equal(np.asarray(got.i) > 0, passed)
+        for axis in "xy":
+            assert np.asarray(getattr(got, axis))[passed] == pytest.approx(
+                np.asarray(getattr(expected, axis))[passed], abs=1e-9
+            )
+
+
+def hexapolar_rays(state, light):
+    """The rays of a field (hexapolar, 6 rings) traced through the bench to the image."""
+    optic = build_optic(state)
+    pupil_x, pupil_y = pupil_points("hexapolar", 6)
+    return trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
 
 
 def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:
