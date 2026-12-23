@@ -473,6 +473,27 @@ UNCHANGING_CALLS = [
 ]
 
 
+def test_resizing_the_view_moves_the_gap_box_and_keeps_what_is_typed(
+    application, window_and_client
+):
+    """Showing an agent's call in the window can resize the view a little (it did on Linux): that
+    closed the box and lost the number being typed."""
+    window, _client = window_and_client
+    click_gap_label(window, 0)
+    editor = window.side_view.gap_editor
+    editor.selectAll()
+    QTest.keyClicks(editor, "42")
+    before = editor.geometry()
+    window.resize(window.width() + 300, window.height() + 60)
+    run_events_for(application, 0.1)
+    assert window.side_view.gap_editor is editor and editor.text().startswith("42")
+    label = window.side_view.gap_dimensions.label_scene_centre(0)
+    centre = window.side_view.mapFromScene(label)
+    assert editor.geometry() != before
+    assert abs(editor.geometry().center().x() - centre.x()) <= 2
+    window.side_view.close_gap_editor()
+
+
 @pytest.mark.parametrize(("tool_name", "arguments"), UNCHANGING_CALLS)
 def test_a_call_that_changes_nothing_on_the_bench_leaves_what_the_user_is_doing(
     application, window_and_client, tmp_path, tool_name, arguments
