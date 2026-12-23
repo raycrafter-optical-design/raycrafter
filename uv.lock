@@ -2122,7 +2122,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=2.3,<2.4" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "numpy" },
-    { name = "optiland", specifier = ">=0.7.0,<0.8" },
+    { name = "optiland", specifier = "==0.7.0" },
     { name = "pillow" },
     { name = "playwright", marker = "extra == 'dev'" },
     { name = "pre-commit", marker = "extra == 'dev'" },

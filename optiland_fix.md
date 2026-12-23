@@ -14,8 +14,9 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.7.0** (`pyproject.toml`). Last checked for a newer release: 2026-12-22
-(0.7.0, released 2026-12-20, is the latest).
+Pinned version: **0.7.0** (`pyproject.toml`). Last checked for a newer release: 2026-12-23
+(0.7.1, released 2026-12-22, is not adopted yet: with it, Save ZMX refuses rectangles and
+obstructions; the move is RayCrafter [#543](https://github.com/raycrafter-optical-design/raycrafter/issues/543)).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
 workaround is written; when an upstream fix is released, remove the workaround and move its

@@ -36,6 +36,8 @@ Each release also has a release message on
 - Export keeps field signs and coated part numbers; vendors' off-axis parabola files come in as their catalogue parts ([#497](https://github.com/raycrafter-optical-design/raycrafter/issues/497), [#508](https://github.com/raycrafter-optical-design/raycrafter/issues/508), [#518](https://github.com/raycrafter-optical-design/raycrafter/issues/518)).
 - A conic or even aspheric image surface is kept on import and export, not made flat ([#195](https://github.com/raycrafter-optical-design/raycrafter/issues/195)); every analysis uses it. Set it in the bar (*Conic*) or with `set_image_radius(..., conic=, aspheric_coefficients=)`.
 - Export writes a cage cube's openings as round apertures, so Zemax clips the light as the cube does ([#471](https://github.com/raycrafter-optical-design/raycrafter/issues/471)).
+- Optiland is pinned to 0.7.0 exactly. RayCrafter 0.1.5 could install with Optiland 0.7.1, and then could not save a ZMX file of a design with a cylindrical lens or an obstruction.
+- Files whose converging light meets a fold mirror first open again.
 - Files that name VACUUM are read again ([#528](https://github.com/raycrafter-optical-design/raycrafter/issues/528)).
 
 **Window and agents**
