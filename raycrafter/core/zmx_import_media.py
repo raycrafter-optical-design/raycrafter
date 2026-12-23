@@ -22,7 +22,9 @@ from raycrafter.core.zmx_unfold import ZmxImportError
 
 CURVED_FRONT_EDGE_MM = 1.0  # the thinnest part of a lens made for a curved surface into a medium
 # How far in front of a face that ends the source medium the source plane is put, so that the
-# face is an element behind it (#552). It moves a 2 degree beam by under 1e-7 mm.
+# face is an element behind it (#552). It moves a 2 degree beam by under 1e-7 mm. It is about
+# Save ZMX's MIN_SOURCE_GAP_MM: saved again, the gap is written as 1e-6 mm or as 0 by rounding,
+# and either comes back the same.
 SOURCE_PLANE_NUDGE_MM = 1e-6
 
 
@@ -160,17 +162,17 @@ def source_plane_off_medium_change(
     grouping: SurfaceGrouping,
     surface_z: list[float],
     source_z: float,
-    file_numbers: list[int],
-    notes: list[str],
-) -> float:
-    """Where the source plane goes (bench z, mm): ``source_z``, or ``SOURCE_PLANE_NUDGE_MM`` in
-    front of it if a face there that becomes an element ends the medium (#552).
+) -> tuple[float, int | None]:
+    """Where the source plane goes (bench z, mm), and the face it was moved off (its number in
+    what Optiland read; None if not moved): ``source_z``, or ``SOURCE_PLANE_NUDGE_MM`` in front of
+    it if a face there that may become an element ends the medium (#552).
 
     Save ZMX writes a source plane on a cage cube's entry face, where the source medium ends,
     as the file's surface on that face (#549). On the bench, an aperture on the source plane is
     in front of it (``OpticalState.is_in_front_of_source``) and so cannot end the medium there:
     the beams would start in air. Moved a hair in front, the face is an element behind the
     source plane, which holds the medium behind it. Only for beams, whose source plane this is.
+    ``zmx_import`` tells the user (``nudge_note``) if the face did become an element.
     """
     faces = [air.surface_number for air in grouping.air_apertures]
     faces += [face.surface_number for face in grouping.medium_faces if not face.is_dummy]
@@ -178,13 +180,31 @@ def source_plane_off_medium_change(
         on_source_plane = abs(surface_z[number] - source_z) <= 1e-9
         ends_medium = abs(_index_behind(optic, number) - _index_behind(optic, number - 1)) > 1e-9
         if on_source_plane and ends_medium:
-            notes.append(
-                f"The source plane is on surface {file_numbers[number]}, where the medium the "
-                f"beams start in ends; it was put {SOURCE_PLANE_NUDGE_MM:g} mm in front of it, so "
-                "that the surface is an element behind the source plane that ends the medium."
-            )
-            return source_z - SOURCE_PLANE_NUDGE_MM
-    return source_z
+            return source_z - SOURCE_PLANE_NUDGE_MM, number
+    return source_z, None
+
+
+def nudge_note(file_number: int) -> str:
+    """The note for a source plane moved off a face that ends the medium (#552)."""
+    return (
+        f"The source plane is on surface {file_number}, where the medium the beams start in "
+        f"ends; it was put {SOURCE_PLANE_NUDGE_MM:g} mm in front of it, so that the surface is an "
+        "element behind the source plane that ends the medium."
+    )
+
+
+def last_medium_change_z(optic: Optic, surface_z: list[float], source_z: float) -> float:
+    """The z (mm) of the last surface at or in front of the source plane where the refractive
+    index changes; -inf if none. An aperture in front of it is beyond a medium the bench does not
+    hold in front of the source plane, so the rays carried back would miss it where Zemax's
+    meet it (#552)."""
+    changes = [
+        surface_z[number]
+        for number in range(1, len(surface_z) - 1)
+        if surface_z[number] <= source_z + 1e-9
+        and abs(_index_behind(optic, number) - _index_behind(optic, number - 1)) > 1e-9
+    ]
+    return max(changes, default=-np.inf)
 
 
 def _index_behind(optic: Optic, number: int) -> float:

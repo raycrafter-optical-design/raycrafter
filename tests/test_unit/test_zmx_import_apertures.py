@@ -353,6 +353,34 @@ def test_an_aperture_in_front_of_tilted_beams_clips_them_as_zemax_does(tmp_path)
         )
 
 
+def test_an_aperture_beyond_a_medium_left_out_in_front_of_the_source_plane_is_left_out(
+    tmp_path,
+):
+    """#552 review: an aperture in air, then 30 mm of water that the bench cannot hold in front of
+    the source plane, then the stop. Kept, the aperture would clip the rays carried back through
+    air, not water: 18 of 41 rays through at 4 degrees, not Zemax's 23."""
+    zmx_path = write_scanner_zmx(tmp_path)
+    text = Path(zmx_path).read_text()
+    for number in range(3, 0, -1):
+        text = text.replace(f"SURF {number}\n", f"SURF {number + 3}\n")
+    text = text.replace(
+        "SURF 4\n  COMM scan mirror",
+        "SURF 1\n  COMM early\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 5\n  CLAP 0 2.5 0\n"
+        "SURF 2\n  COMM RayCrafter medium\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 30\n"
+        "  GLAS WATER 0 0 1.333 55 0 0 0 0 0 0\n"
+        "SURF 3\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 5\n  CLAP 0 20 0\n"
+        "SURF 4\n  COMM scan mirror",
+    )
+    Path(zmx_path).write_text(text)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+
+    assert not any(element.z < loaded.state.source_z - 6.0 for element in apertures_of(loaded))
+    assert any(
+        'Surface 1 ("early")' in note and "at or in front of the source plane" in note
+        for note in loaded.notes
+    )
+
+
 def load_with_image_aperture(tmp_path, aperture_line: str):
     """Import SCANNER_ZMX with this line (e.g. 'CLAP 0 0.3 0') added to its image surface."""
     zmx_path = Path(write_scanner_zmx(tmp_path))

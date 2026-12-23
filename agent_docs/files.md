@@ -117,7 +117,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`object_medium`, then `source_medium_kept`) and a gap's (`medium_if_one`);
   `source_plane_off_medium_change` (#552: a beam SP on a face that becomes an element and ends
   the medium goes `SOURCE_PLANE_NUDGE_MM`, 1e-6 mm, in front of it, so the face is behind the SP
-  and holds the medium after it; an aperture on the SP is in front of it on the bench);
+  and holds the medium after it; an aperture on the SP is in front of it on the bench;
+  `nudge_note` only if that face became an element), `last_medium_change_z`;
   `curved_front_thickness_mm` (below, #200).
 - `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
@@ -126,14 +127,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), `with_galvo_beams` (#214: the galvo's beams traced from the mirror at rest,
   in their true directions, and merged in; `RayExtent.radius_by_galvo_tilt`), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
-  (air apertures -> `PlacedAperture`s, or a note why not; with beams, `keep_in_front`, those at/in
-  front of the SP are kept there, where the bench clips the rays carried back, as Zemax does from
-  the object, #552; not for object points, a galvo or scanners), `narrow_beams_to_front_aperture`
+  (air apertures -> `PlacedAperture`s, or a note why not; with beams, those at/in front of the SP
+  and behind its last change of medium, `keep_in_front_from_z` = `zmx_import_media.last_medium_change_z`,
+  are kept there, where the bench clips the rays carried back, as Zemax does from the object, #552;
+  not for object points, a galvo or scanners), `narrow_beams_to_front_aperture`
   (#207: a round centred aperture at/in front of the SP, narrower than collimated on-axis
   beams, sets their width), `elements_for_media` (a `MediumFace`
   -> an aperture holding the medium, or an obstruction holding it if the face has an
   obscuration, #374; one at/in front of the SP is kept only if it holds `in_front_medium`, the
-  beams' source medium, #552) and `make_room_for_image`. `zmx_import` gives every aperture in
+  beams' source medium, behind `keep_in_front_from_z`, #552) and `make_room_for_image`. `zmx_import` gives every aperture in
   front of the SP `medium_after` = the source medium.
 - `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
   1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
