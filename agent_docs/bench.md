@@ -113,7 +113,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   with no vanes keeps the rotational symmetry image simulation assumes: else `c.image_shadows`).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
-  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set; rectangular (#23, `width_mm` and
+  `height_mm` instead of a diameter) with `rectangle_mm`. Never turned about the axis: `set_lens_rotation` refuses it
+  (swap the sides). `c.cylinders.rectangle_of_sides`: the sides asked for, a missing one kept.
 - `c.lens_coating` (#316): the coating the user gives a real-glass lens the catalogue does not know:
   `PlacedLens.coating` (`LensCoating` in `c.state_elements`: kind, design wavelength, reflectance; None =
   unknown, taken as bare). `make_coating` (names from scripts), `check_coating`, `set_lens_coating`

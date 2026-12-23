@@ -149,9 +149,15 @@ WINDOW_KEYS = [
     "coating",
     "tilt_x_deg",
     "tilt_y_deg",
+    "rectangle_mm",
 ]
-# Window keys added without a new format version (#425): as ``ADDED_GLASS_LENS_KEYS``.
-ADDED_WINDOW_KEYS: dict[str, object] = {"tilt_x_deg": 0.0, "tilt_y_deg": 0.0}
+# Window keys added without a new format version (#425, #23): as ``ADDED_GLASS_LENS_KEYS``. A
+# rectangular window's "diameter_mm" is null.
+ADDED_WINDOW_KEYS: dict[str, object] = {
+    "tilt_x_deg": 0.0,
+    "tilt_y_deg": 0.0,
+    "rectangle_mm": None,
+}
 
 
 BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
@@ -298,12 +304,13 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         data = {
             "type": "window",
             "front_z_mm": element.z,
-            "diameter_mm": 2.0 * element.semi_aperture,
+            "diameter_mm": None if element.rectangle_mm else 2.0 * element.semi_aperture,
             "thickness_mm": element.window.thickness_mm,
             "material": element.window.material,
             "coating": element.window.coating,
             "tilt_x_deg": element.tilt_x_deg,
             "tilt_y_deg": element.tilt_y_deg,
+            "rectangle_mm": None if element.rectangle_mm is None else list(element.rectangle_mm),
         }
     else:
         data = _lens_to_dict(element)
@@ -523,9 +530,15 @@ def _cube_section_from_dict(data: dict, where: str) -> PlacedCubeSection:
 
 
 def _window_from_dict(data: dict, where: str) -> PlacedLens:
+    width_mm, height_mm = _rectangle_from_dict(data, where) or (None, None)
+    diameter_mm = None
+    if width_mm is None or data["diameter_mm"] is not None:
+        diameter_mm = read_number(data["diameter_mm"], f"{where} diameter_mm")
     try:
         window = windows.make_window(
-            diameter_mm=read_number(data["diameter_mm"], f"{where} diameter_mm"),
+            diameter_mm=diameter_mm,
+            width_mm=width_mm,
+            height_mm=height_mm,
             thickness_mm=read_number(data["thickness_mm"], f"{where} thickness_mm"),
             material=read_text(data["material"], f"{where} material"),
             coating=read_text(data["coating"], f"{where} coating"),

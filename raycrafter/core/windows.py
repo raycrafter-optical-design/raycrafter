@@ -1,9 +1,13 @@
-"""Windows: flat, parallel glass plates of a chosen diameter, thickness, material and coating (#185).
+"""Windows: flat, parallel glass plates of a chosen size, thickness, material and coating (#185).
 
 A window is a ``PlacedLens`` whose two surfaces are flat, made here from a ``WindowSpec``
 (kept on the lens, so it can be shown and edited as a window). Everything that works for a
 lens therefore works for a window: moving, gaps and locks, drawing, the trace, transmission
 and the project file.
+
+It is round, or rectangular (#23): then ``PlacedLens.rectangle_mm`` holds its width along x and
+height along y, as for a rectangular lens, and ``semi_aperture`` is half the height. It is not
+turned about the axis: the other way round, its width and height are swapped.
 
 Its material is one of ``materials.WINDOW_MATERIALS`` or a custom model glass. Its coating is
 none, or one of the anti-reflection coatings Thorlabs and Edmund Optics put on their
@@ -23,6 +27,7 @@ import math
 from dataclasses import dataclass
 
 from raycrafter.core import replacement
+from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.materials import WINDOW_MATERIALS, material_label
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedLens, WindowSpec
@@ -123,15 +128,20 @@ def window_surfaces(spec: WindowSpec) -> list[LensSurface]:
     ]
 
 
-def window_name(spec: WindowSpec, diameter_mm: float) -> str:
-    """What a window is called on the bench, e.g. "Window N-BK7 Ø25.4 × 2 mm"."""
-    return (
-        f"{WINDOW_NAME_PREFIX} {material_label(spec.material)} "
-        f"Ø{diameter_mm:g} × {spec.thickness_mm:g} mm"
-    )
+def window_name(
+    spec: WindowSpec, diameter_mm: float, rectangle_mm: tuple[float, float] | None = None
+) -> str:
+    """What a window is called on the bench, e.g. "Window N-BK7 Ø25.4 × 2 mm", or, rectangular,
+    "Window N-BK7 25.4 × 10 × 2 mm" (width, height, thickness)."""
+    size = f"Ø{diameter_mm:g}"
+    if rectangle_mm is not None:
+        size = f"{rectangle_mm[0]:g} × {rectangle_mm[1]:g}"
+    return f"{WINDOW_NAME_PREFIX} {material_label(spec.material)} {size} × {spec.thickness_mm:g} mm"
 
 
-def check_spec(spec: WindowSpec, diameter_mm: float) -> None:
+def check_spec(
+    spec: WindowSpec, diameter_mm: float, rectangle_mm: tuple[float, float] | None = None
+) -> None:
     """Refuse a window that cannot be made.
 
     Raises
@@ -139,6 +149,8 @@ def check_spec(spec: WindowSpec, diameter_mm: float) -> None:
     ValueError
         If a size is not positive, or the material or coating is not one offered.
     """
+    if rectangle_mm is not None and not min(rectangle_mm) > 0.0:
+        raise ValueError("A window needs a width and a height greater than 0 mm")
     if not diameter_mm > 0.0:
         raise ValueError("A window needs a diameter greater than 0 mm")
     if not spec.thickness_mm > 0.0:
@@ -151,27 +163,41 @@ def check_spec(spec: WindowSpec, diameter_mm: float) -> None:
 
 
 def make_window(
-    diameter_mm: float = DEFAULT_DIAMETER_MM,
+    diameter_mm: float | None = None,
     thickness_mm: float = DEFAULT_THICKNESS_MM,
     material: str = DEFAULT_MATERIAL,
     coating: str = UNCOATED,
     z: float = 0.0,
+    width_mm: float | None = None,
+    height_mm: float | None = None,
 ) -> PlacedLens:
-    """A window with its front face at ``z``, not yet on the bench.
+    """A window with its front face at ``z``, not yet on the bench: round, of
+    ``DEFAULT_DIAMETER_MM`` unless a diameter is given, or, with a width along x and a height
+    along y, rectangular.
 
     Raises
     ------
     ValueError
-        As ``check_spec``.
+        As ``check_spec``, if one side of a rectangle is missing, or if it is given as well as a
+        diameter.
     """
     spec = WindowSpec(material=material, thickness_mm=thickness_mm, coating=coating)
-    check_spec(spec, diameter_mm)
+    rectangle_mm = None
+    if width_mm is not None or height_mm is not None:
+        if diameter_mm is not None:
+            raise ValueError("Give a window a diameter, or a width and height, not both")
+        rectangle_mm = rectangle_of_sides(width_mm, height_mm)
+        diameter_mm = rectangle_mm[1]  # what ``semi_aperture`` is of a rectangular lens
+    elif diameter_mm is None:
+        diameter_mm = DEFAULT_DIAMETER_MM
+    check_spec(spec, diameter_mm, rectangle_mm)
     return PlacedLens(
-        part_number=window_name(spec, diameter_mm),
+        part_number=window_name(spec, diameter_mm, rectangle_mm),
         surfaces=window_surfaces(spec),
         semi_aperture=diameter_mm / 2.0,
         z=z,
         window=spec,
+        rectangle_mm=rectangle_mm,
     )
 
 
@@ -187,26 +213,38 @@ def set_window(
     thickness_mm: float | None = None,
     material: str | None = None,
     coating: str | None = None,
+    width_mm: float | None = None,
+    height_mm: float | None = None,
 ) -> None:
     """Give a window on the bench a new size, material or coating, placed as the module
-    docstring says. A setting left out (None) stays as it is.
+    docstring says. A setting left out (None) stays as it is. A diameter makes it round; a width
+    and height make it rectangular (one of them will do if it is so already).
 
     Raises
     ------
     ValueError
-        If the element is not a window, the new one cannot be made (``check_spec``) or would
+        If the element is not a window, the new one cannot be made (``make_window``) or would
         overlap a neighbour. Nothing is changed then.
     """
     window = state.elements[element_index]
     if not is_window(window):
         raise ValueError(f"{window.name} is not a window")
     assert isinstance(window, PlacedLens) and window.window is not None  # as is_window found
+    if width_mm is None and height_mm is None and diameter_mm is None:  # its size is kept
+        if window.rectangle_mm is None:
+            diameter_mm = 2.0 * window.semi_aperture
+        else:
+            width_mm, height_mm = window.rectangle_mm
+    elif diameter_mm is None:
+        width_mm, height_mm = rectangle_of_sides(width_mm, height_mm, window.rectangle_mm)
     new_window = make_window(
-        2.0 * window.semi_aperture if diameter_mm is None else diameter_mm,
+        diameter_mm,
         window.window.thickness_mm if thickness_mm is None else thickness_mm,
         window.window.material if material is None else material,
         window.window.coating if coating is None else coating,
         window.z,
+        width_mm,
+        height_mm,
     )
     # It keeps its tilt (#425); the overlap check then counts the new size's tilted rim.
     new_window.tilt_x_deg, new_window.tilt_y_deg = window.tilt_x_deg, window.tilt_y_deg

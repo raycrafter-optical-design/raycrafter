@@ -373,14 +373,18 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @staticmethod
     def make_window(
-        diameter_mm: float = windows.DEFAULT_DIAMETER_MM,
+        diameter_mm: float | None = None,
         thickness_mm: float = windows.DEFAULT_THICKNESS_MM,
         material: str = windows.DEFAULT_MATERIAL,
         coating: str = UNCOATED,
         z: float = INITIAL_LENS_Z,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> PlacedLens:
         """A flat glass window at ``z``, not yet on the bench (``windows.make_window``)."""
-        return windows.make_window(diameter_mm, thickness_mm, material, coating, z)
+        return windows.make_window(
+            diameter_mm, thickness_mm, material, coating, z, width_mm, height_mm
+        )
 
     @_keeps_instruments
     def set_window(
@@ -390,10 +394,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         thickness_mm: float | None = None,
         material: str | None = None,
         coating: str | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> None:
         """Change a window's size, material or coating; None keeps a setting
         (``windows.set_window``)."""
-        windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
+        windows.set_window(
+            self.state,
+            element_index,
+            diameter_mm,
+            thickness_mm,
+            material,
+            coating,
+            width_mm,
+            height_mm,
+        )
 
     @_keeps_instruments
     def set_gap_medium(self, gap_index: int, medium: str) -> None:

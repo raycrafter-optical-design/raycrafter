@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 
 from raycrafter.core import media
+from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.state import OpticalState, PlacedAperture
 
 OPEN_MARGIN = 1.1  # an open aperture is this much wider than the rays
@@ -112,17 +113,13 @@ def set_aperture_rectangle(
         ``check_rectangle``. Nothing is changed then.
     """
     element = _aperture_at(state, element_index)
-    kept_width_mm, kept_height_mm = element.rectangle_mm or (None, None)
-    width_mm = kept_width_mm if width_mm is None else width_mm
-    height_mm = kept_height_mm if height_mm is None else height_mm
-    if width_mm is None or height_mm is None:
-        raise ValueError("A rectangular aperture needs both a width and a height")
-    check_rectangle(width_mm, height_mm)
+    rectangle_mm = rectangle_of_sides(width_mm, height_mm, element.rectangle_mm, "aperture")
+    check_rectangle(*rectangle_mm)
     if element.is_stop:
         raise ValueError(
             "This aperture is the stop, so it must be round: choose another stop first"
         )
-    element.rectangle_mm = (float(width_mm), float(height_mm))
+    element.rectangle_mm = rectangle_mm
     element.diameter_mm = None
 
 

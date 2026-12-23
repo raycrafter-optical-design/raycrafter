@@ -140,13 +140,16 @@ def set_lens_rotation(state: OpticalState, index: int, rotation_deg: float) -> N
         If there is no element ``index``.
     ValueError
         If the element is not a lens that is cylindrical or rectangular (a round lens of
-        revolution looks the same however it is turned), or the angle is not 0 or 90 degrees,
+        revolution looks the same however it is turned), it is a window (whose width and height
+        are set instead, ``windows.set_window``), or the angle is not 0 or 90 degrees,
         or a tilted rectangular plate, turned, would reach a neighbour (#438; nothing
         changes).
     """
     element = state.elements[index]
     if not isinstance(element, PlacedLens) or not is_shaped(element):
         raise ValueError("Only a cylindrical or rectangular lens can be turned about the axis")
+    if element.window is not None:
+        raise ValueError("A rectangular window is not turned: swap its width and height instead")
     turn_deg = checked_rotation_deg(rotation_deg)
     before = copy.copy(element)
     element.rotation_deg = turn_deg
@@ -213,7 +216,23 @@ def x_section_state(state: OpticalState) -> OpticalState:
 
 
 def check_rectangle(width_mm: float, height_mm: float) -> None:
-    """ValueError unless both sides of a rectangular lens are finite and above 0 mm."""
+    """ValueError unless both sides of a rectangular lens or window are finite and above 0 mm."""
     for name, size in (("width", width_mm), ("height", height_mm)):
         if not (math.isfinite(size) and size > 0.0):
             raise ValueError(f"A rectangular lens's {name} must be above 0 mm, not {size!r}")
+
+
+def rectangle_of_sides(
+    width_mm: float | None,
+    height_mm: float | None,
+    kept_mm: tuple[float, float] | None = None,
+    what: str = "window",
+) -> tuple[float, float]:
+    """The rectangle (width, height) a user asks for; a side left out (None) is that of
+    ``kept_mm``, what the element ("window" or "aperture") has now. ValueError if it has none."""
+    kept_width_mm, kept_height_mm = kept_mm or (None, None)
+    width_mm = kept_width_mm if width_mm is None else width_mm
+    height_mm = kept_height_mm if height_mm is None else height_mm
+    if width_mm is None or height_mm is None:
+        raise ValueError(f"A rectangular {what} needs both a width and a height")
+    return float(width_mm), float(height_mm)
