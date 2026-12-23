@@ -80,7 +80,8 @@ entry to "Retired".
 ### A floating stop's real aiming fills its clear aperture
 - **Tracked in:** RayCrafter [#557](https://github.com/raycrafter-optical-design/raycrafter/issues/557);
   [evaluation#244](https://github.com/raycrafter-optical-design/evaluation/issues/244) (Zemax's
-  result; the `Upstream` draft is still to be filed there).
+  result); the `Upstream` draft is
+  [evaluation#259](https://github.com/raycrafter-optical-design/evaluation/issues/259).
 - **Where:** `raycrafter/core/zmx_import_object.py`, section "Optiland workaround (#557)"
   (`_aimed_at_floating_stop_semi_diameter`, used by `_marginal_ray_sine`).
 - **Problem (0.7.1, same on `main` a20e313):** with "float by stop size", the real ray aimers
@@ -95,7 +96,7 @@ entry to "Retired".
   half the aperture value, and put back after. Elsewhere RayCrafter uses its own aiming and takes
   the stop's size from `DIAM` (`zmx_import_stop.floating_stop_radius_mm`): no Optiland call to fix.
 - **Upstream status:** not filed; no existing issue (related, closed: optiland#1303, whose fix
-  kept the physical-aperture branch). Draft text prepared for Rob.
+  kept the physical-aperture branch). Draft for Rob in evaluation#259.
 - **Remove when:** a release aims a floating stop at its semi-diameter: then Optiland's own real
   trace of `tests/data/zemax/floating_stop_diam5_clap12p7.zmx` reaches 5 mm on the stop, and
   `test_a_floating_stop_over_a_smaller_clear_aperture_sends_rays_to_its_semi_diameter`

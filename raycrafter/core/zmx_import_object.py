@@ -209,7 +209,10 @@ def _marginal_ray_sine(optic, wavelength_um: float, aiming: str) -> float:
 # ---------------------------------------------------------------- Optiland workaround (#557)
 # Optiland 0.7.1 aims real rays at a floating stop's clear aperture; Zemax fills its
 # semi-diameter. See optiland_fix.md ("A floating stop's real aiming fills its clear aperture")
-# and evaluation#244. Remove once Optiland's FloatByStopStrategy uses the semi-diameter.
+# and evaluation#244 (Zemax's result); the upstream draft is evaluation#259
+# (https://github.com/raycrafter-optical-design/evaluation/issues/259). Remove once Optiland's
+# FloatByStopStrategy uses the semi-diameter. An elliptical or rectangular aperture on the stop
+# is taken off too: what Zemax fills there was not checked.
 
 
 @contextmanager
