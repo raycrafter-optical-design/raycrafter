@@ -136,7 +136,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   field starts on the object; NA = sin of OL's on-axis marginal ray (paraxial-aimed, or iterative
   = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311) (air only; a glass on
   surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre (not
-  for a stop in front that the file floats: an aperture the flds fill, #547). Its
+  for a stop in front that the file floats or gives ENPD: an aperture the flds fill, #547, #554). Its
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.
 - `c.zmx_curved_mirror` (#380): a bare MIRROR (no breaks) with CURV != 0, STANDARD, no SCBD,
@@ -324,9 +324,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   object, FLOA and real aiming (`filled_front_stop_radius_mm`, #550: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider
   rim via `set_fill_fraction_to_the_pupil`; a stop size wider than the rim: unfilled). `stop_in_air` / `settle_stop_in_air`: a stop in air
-  behind the first lens (with a finite object and FLOA, also one between the object and the
+  behind the first lens (with a finite object and FLOA or ENPD (#554: Save ZMX's stop at a
+  diverging beam's SP), also one between the object and the
   first lens's front along the axis, clear of it by `gaps.touching_gap_mm`: its own paraxial
-  pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; with OBNA etc. it only clips
+  pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; on a medium face it holds the
+  medium; with OBNA etc. it only clips
   the file's cone: a plain aperture) becomes a stop aperture (real aiming: the flds fill it), sized (when the file gives none and
   the aperture is not FLOA) twice the on-axis marginal ray's height there, as real aiming
   fills (`marginal_ray_radius_at_stop_mm`), not its drawn DIAM. Other round air
@@ -355,7 +357,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, or on an aperture in front of the lens with OL's stop
-  (`c.optic_builder.unfilled_stop_element`; gap 0, e.g. a cube's entry face, #549), the file's
+  (`c.optic_builder.unfilled_stop_element`; gap 0, e.g. a cube's entry face, #549), or behind
+  apertures/obstructions in front of it (negative gap, #553: after their surfaces,
+  `zmx_fold_export.surfaces_before_source_plane`, which `_place_surfaces` uses too, `_with_stop_behind`; not with the SP on the front of OL's stop
+  lens, nor a diverging beam's point source behind surface 1), the file's
   stop is a new surface at the source plane, in its medium (`source_plane_stop_gap_mm`,
   `put_stop_at_source_plane`). The object's medium is the whole bench's `medium_at_source`
   (`_put_object_in`): in `with_round_openings` a cube's entry face on the source plane is an
