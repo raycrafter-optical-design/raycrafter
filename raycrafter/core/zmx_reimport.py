@@ -9,9 +9,10 @@ with the result as an undoable edit of the bench (the project file and named des
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import DEFAULT_RAYS_PER_FIELD, OpticalState
 from raycrafter.core.zmx_import import ZmxImport, load_zmx
 from raycrafter.lenscatalog.catalog import LensCatalog
 
@@ -26,6 +27,28 @@ def why_cannot_reimport(state: OpticalState) -> str | None:
     if source.file_format != "zmx":
         return f"The original file is not a Zemax file (it is a {source.file_format} file)."
     return None
+
+
+def reimport_would_lose_edits(state: OpticalState) -> bool:
+    """Whether re-importing would lose anything the user has set since the import (#544).
+
+    Unlike ``OpticalState.modified_since_import``, which counts only what changes the path of
+    the light, this counts everything a re-import replaces: coatings, names, the detector, the
+    tolerances, the tissue phantom and so on. Only which field is selected and how many rays
+    are drawn are left out. False for a design that was not imported.
+    """
+    if state.imported_from is None:
+        return False
+
+    def kept_settings(design: OpticalState) -> OpticalState:
+        return replace(
+            design,
+            imported_from=None,
+            selected_field_index=0,
+            rays_per_field=DEFAULT_RAYS_PER_FIELD,
+        )
+
+    return kept_settings(state) != kept_settings(state.imported_from.imported_design)
 
 
 def reimport_original_zmx(
@@ -44,6 +67,8 @@ def reimport_original_zmx(
         The lenses the importer matches the file's lenses against.
     discard_changes : bool
         Allow this when the design has been edited since it was imported: those edits are lost.
+        Any edit counts, even one that changes no optics, such as a coating
+        (``reimport_would_lose_edits``).
 
     Returns
     -------
@@ -63,7 +88,7 @@ def reimport_original_zmx(
     if reason is not None:
         raise ValueError(reason)
     assert state.imported_from is not None  # checked by why_cannot_reimport
-    if state.modified_since_import() and not discard_changes:
+    if reimport_would_lose_edits(state) and not discard_changes:
         raise ValueError(
             "The design has been changed since it was imported from "
             f"{state.imported_from.file_name}; re-importing would lose those changes. "

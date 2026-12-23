@@ -436,7 +436,7 @@ class FileActions:
         if not self.window.lessons.leave_lesson("re-importing the original ZMX"):
             return
         file_name = self.model.state.imported_from.file_name
-        if self.model.state.modified_since_import():
+        if self.model.reimport_would_lose_edits():
             answer = QMessageBox.question(
                 self.window,
                 "Re-import Original ZMX",

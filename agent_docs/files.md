@@ -427,11 +427,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
-  `modified_since_import` without `discard_changes`. `why_cannot_reimport`.
+  `reimport_would_lose_edits` without `discard_changes`. `why_cannot_reimport`.
+  `reimport_would_lose_edits` (#544) counts every edit a re-import replaces (coatings, names,
+  detector, tolerances...), unlike `OS.modified_since_import` (optics only, for the title);
+  only the selected fld and ray count are left out. `OM.reimport_would_lose_edits` wraps it.
   `OM.reimport_original_zmx` replaces ONLY the bench, as an undo step: project file, named
   designs and `chosen_design` stay, the design is unsaved if it differs from what was saved
   (unlike `OM.load_zmx`). Front ends: `Bench.reimport_original_zmx`, tool of the same name,
-  File > Re-import Original ZMX (`g.file_actions.reimport_zmx`; asks only if modified; redraws
+  File > Re-import Original ZMX (`g.file_actions.reimport_zmx`; asks only if edits would be lost; redraws
   with `show_new_design`, not as a fresh design). Not done: showing what the importer now does
   differently from `imported_design`.
 - `tests/data/zemax`: files Zemax saved; `test_zemax_values` compares RayCrafter's rays with

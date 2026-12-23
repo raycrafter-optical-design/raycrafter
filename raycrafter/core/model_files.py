@@ -380,6 +380,10 @@ class ModelFiles:
         """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
         return zmx_reimport.why_cannot_reimport(self.state) is None
 
+    def reimport_would_lose_edits(self) -> bool:
+        """Whether re-importing would lose any edit, optical or not (``zmx_reimport``)."""
+        return zmx_reimport.reimport_would_lose_edits(self.state)
+
     def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
         """Replace only the bench with a fresh import of its embedded ZMX file; undoable.
 
