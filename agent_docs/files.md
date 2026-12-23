@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves`
 `c.zmx_plate_export`; the Bench file methods are
@@ -13,7 +13,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order`
+`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations`
 `test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
@@ -75,6 +75,18 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   design, detector, scanners, stop/lock/assembly checks and the imported source, and
   re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes): reading the file, then the bench.
+- `c.zmx_configurations` (#524): the multi-configuration editor (`read_configurations` ->
+  `ZmxConfigurations`: count, active, `ConfigurationRow`s; `configuration_rows`, the tuples
+  `zmx_galvo` and `zmx_scanner` read a scan from). `with_configuration` (first thing `load_zmx`
+  does): the active one (default) leaves the text as it is; another gets its THIC CRVT CONN GLSS
+  MIND MABB SDIA PRAM APER XFIE YFIE WAVE values written into the text and `MNUM` naming it;
+  other operands that differ are named in a note. Pickups: PZUP (`zmx_thickness_solves.with_thickness`)
+  and PPAR follow; a curvature, glass or conic picked up from a changed surface keeps the saved value,
+  with a note. `is_scan` (only PRAM tilts): imported whole
+  as a scan, another configuration refused; `can_choose` tells the GUI
+  (`g.zmx_configuration_dialog`) to ask. The choice is `ImportedSource.configuration`
+  (None for the saved one; the project file key is written only when set, for 0.1.7, and is in
+  `ADDED_SOURCE_KEYS`), which `zmx_reimport` passes back.
 - `c.zmx_import_grouping` (split from `zmx_import`, #555): `lenses_from_surfaces` groups the
   surfaces into lenses (catalogue, window, imported, paraxial), curved mirrors, `MediumFace`s and air apertures.
   OL reads the UNFOLDED text (`_read_optic`, a temporary UTF-16 file, the text as
@@ -542,8 +554,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - A fold never moves the source plane: beams are defined at the stop or first lens (or RC's
   marked source plane, #548, #555) as ever,
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
-  configurations (MNUM): the saved one is imported, with a note, unless they turn a galvo
-  (`zmx_galvo`) or scanners (`zmx_scanner`).
+  configurations (MNUM): one is imported, the saved one unless another is chosen
+  (`c.zmx_configurations`), with a note, unless they turn a galvo (`zmx_galvo`) or scanners
+  (`zmx_scanner`), which take them all.
 - The image surface is imported with its shape (`_image_shape`): sphere or toroid (#191), conic
   or even asphere (#195; OL writes these, `EVENASPH`, on export), in any medium or glass (#200).
   Odd terms, or a toroid with a conic constant or polynomial terms: made flat with a note.

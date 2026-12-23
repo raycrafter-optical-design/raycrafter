@@ -65,6 +65,7 @@ from raycrafter.core.state import (
     ScanPattern,
     is_fold_mirror,
 )
+from raycrafter.core.zmx_configurations import configuration_rows, read_configurations
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_fold_export import _coordinate_break, ascii_comment
 
@@ -474,11 +475,8 @@ def apply_scanners(
 def _scan_angles(text: str, found: list[ZmxScanner]) -> tuple[list[list[float]], int]:
     """Each configuration's optical angle of every scanner, and the active configuration's
     index (from 0)."""
-    # Here, not at the top: zmx_galvo imports zmx_unfold, which imports this module.
-    from raycrafter.core.zmx_galvo import configuration_rows
-
     count, rows = configuration_rows(text)
-    active = _active_configuration(text, count)
+    active = read_configurations(text).active - 1
     saved = [scanner.tilt_deg for scanner in found]
     turned = [scanner for scanner in found if scanner.tilt_deg != 0.0]
     if count <= 1 and turned:
@@ -523,15 +521,6 @@ def _scan_angles(text: str, found: list[ZmxScanner]) -> tuple[list[list[float]],
         for row in tilts
     ]
     return angles, active
-
-
-def _active_configuration(text: str, count: int) -> int:
-    """The index (from 0) of the configuration the file's surfaces are saved in."""
-    for line in text.splitlines():
-        words = line.split()
-        if words[:1] == ["MNUM"] and len(words) > 2 and words[2].isdigit():
-            return min(max(int(words[2]), 1), max(count, 1)) - 1
-    return 0
 
 
 def _mirror_scan(angles: list[float], scanner: ZmxScanner) -> MirrorScan:
