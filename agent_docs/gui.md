@@ -263,7 +263,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Move a click in a filled gap selects it (`medium_selected`). Right-clicking a gap anywhere
   opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
-  image) that stop at the plot edge (`PlaneLabel`). A caption rests faint just above its line, under
+  image) that stop at the plot edge (`PlaneLabel`). A caption rests with a see-through box just above its line, under
   the rays; `SV.update_plane_labels_hover` brings it forward while its line or itself is hovered (#537).
 - `lost_release` (#519): `mouse_button_is_down`, `release_line`, `forget_scene_drag`. `MW.is_dragging` ends a drag with
   no mouse button down (a dialog or menu that opens mid-drag keeps the release from the widget) by `end_drag` of
