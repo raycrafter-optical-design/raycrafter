@@ -271,7 +271,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`take_out_lens_toroids`, #403; curved in both sections: refused).
 - `c.zmx_cylinders` (#365, #403): export of cylindrical and rectangular lenses (all at 0/90 deg):
   `TOROIDAL`, radii swapped at 90 deg, no coordinate breaks (`take_out_turns` zeroes every lens
-  face's `rz`), `write_rectangles` (`SQAP`); an acylinder at 90 deg, or a shaped lens turned other than 0/90, is refused (`check_writable`:
+  face's `rz`), `write_rectangles` (`SQAP`; `c.optic_apertures.take_off_own_outlines` keeps them from OL's writer, #543); an acylinder at 90 deg, or a shaped lens turned other than 0/90, is refused (`check_writable`:
   TOROIDAL has no x-z conic or terms). Import: `zmx_import._lenses_from_surfaces` marks the
   toroids' faces `is_cylinder`, skips the catalogue for that lens, turns it by `cylinder_turn_deg`
   (power in y and x in one lens, or a toroid that is no lens face: `ZmxImportError`); a `SQAP`

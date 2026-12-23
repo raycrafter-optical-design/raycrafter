@@ -40,6 +40,7 @@ from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import pivoted
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
+from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
@@ -202,12 +203,13 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
 
     The chief ray of the selected field put just off the axis, as the field launches it (so
     through the middle of its beam, or of the stop where the rays are aimed at it), crosses
-    the axis there: it is the pupil of the light as it is traced (Zemax's pupil, for a beam
-    that pivots in front of the first lens). A scanned beam is put off the axis by the fast
-    scanner, whatever its scan position, so the pupil is the scanner's image and does not depend on
-    where a collimated source stands. The ray is followed from where it meets the image plane, so
-    nothing depends on how the rays are drawn in front of it (``compute_annotations`` reads two
-    points of the drawn path, and aims at the first lens where no stop is chosen).
+    the axis there, or the ray on the axis where a tilted plate moves that one: it is the pupil
+    of the light as it is traced (Zemax's pupil, for a beam that pivots in front of the first
+    lens). A scanned beam is put off the axis by the fast scanner, whatever its scan position, so
+    the pupil is the scanner's image and does not depend on where a collimated source stands. The
+    ray is followed from where it meets the image plane, so nothing depends on how the rays are
+    drawn in front of it (``compute_annotations`` reads two points of the drawn path, and aims at
+    the first lens where no stop is chosen).
     """
     if not state.focusing_elements:
         return None
@@ -220,10 +222,11 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     else:
         light = _slightly_off_axis(on_axis, state)
     # In a build with a lens decentred or tilted (``perturbation``, tolerancing) the ray on the
-    # axis is bent too, so the pupil is found from where the two rays separate; a centred
+    # axis is bent too, and a tilted plate shifts it, or turns it where the media in front and
+    # behind differ (#542). The pupil is then where the two rays cross, as Zemax has it; a centred
     # design keeps its axis ray on the axis and is traced with the one ray, as it always was.
-    misaligned = bool(getattr(state, "misalignments", None))
-    lights = [on_axis, light] if misaligned else [light]
+    axis_ray_moves = bool(getattr(state, "misalignments", None)) or bool(tilted_plates(state))
+    lights = [on_axis, light] if axis_ray_moves else [light]
     launched, unaimable = launch_fields_reporting(state, lights, optic, np.zeros(1), np.zeros(1))
     if unaimable:
         return None
@@ -236,18 +239,25 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     heading = np.array(
         [[float(getattr(rays, name)[n]) for name in "LMN"] for n in range(len(lights))]
     )
-    if not misaligned:  # the axis ray: on the axis, along it
+    if axis_ray_moves:
+        # On a curved image surface the two rays land at different z: carried to the image plane.
+        image_vertex_z = float(np.ravel(optic.surfaces.surfaces[-1].geometry.cs.z)[0])
+        beyond_plane_mm = np.array([[float(rays.z[n]) - image_vertex_z] for n in range(2)])
+        position = position - beyond_plane_mm * heading[:, :2] / heading[:, 2:]
+    else:  # the axis ray: on the axis, along it
         position = np.vstack([np.zeros(2), position])
         heading = np.vstack([[0.0, 0.0, 1.0], heading])
     turned = heading[1, :2] - heading[0, :2]
     axis_across = int(np.argmax(np.abs(turned)))  # the sideways direction it moves most in
     if abs(turned[axis_across]) < MIN_PUPIL_SLOPE:
         return None
-    # From where the two rays cross to the image.
-    along_ray_mm = (position[1, axis_across] - position[0, axis_across]) / turned[axis_across]
-    if abs(along_ray_mm) > LARGEST_PUPIL_DISTANCE_MM:
+    # From where the two rays cross to the image, along z: by their slopes, not their direction
+    # cosines, which differ once the axis ray is turned.
+    slope = heading[:, axis_across] / heading[:, 2]
+    along_z_mm = (position[1, axis_across] - position[0, axis_across]) / (slope[1] - slope[0])
+    if abs(along_z_mm) > LARGEST_PUPIL_DISTANCE_MM:
         return None
-    return float(along_ray_mm * heading[1, 2])
+    return float(along_z_mm)
 
 
 def _on_axis(light: AnyField) -> AnyField:
@@ -300,7 +310,8 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
         result.notes.append("The light cannot be aimed through the stop; it is drawn as typed")
 
     chief, marginal_low, marginal_high = 0, 5, 6  # light 0's first ray; light 1's 2nd, 3rd
-    paraxial_marginal, paraxial_chief = 7, 8  # light 1's 4th ray; light 2's first
+    # light 1's 1st and 4th rays; light 2's first
+    axis, paraxial_marginal, paraxial_chief = 4, 7, 8
     for kind, number in (("chief", chief), ("marginal", marginal_low), ("marginal", marginal_high)):
         result.rays.append(OverlayRay(kind, paths.z[:, number], paths.y[:, number]))
     if not through[chief]:
@@ -326,8 +337,8 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
         ("back", "exit pupil", "exit_pupil"),
     ):
         rows = (0, 1) if side == "front" else (-2, -1)  # the straight part in front or behind
-        chief_line = _line(paths, paraxial_chief, rows)
-        marginal_line = _line(paths, paraxial_marginal, rows)
+        chief_line = _line_from_axis_ray(paths, paraxial_chief, axis, rows)
+        marginal_line = _line_from_axis_ray(paths, paraxial_marginal, axis, rows)
         if chief_line is None or marginal_line is None:
             result.notes.append(f"No {label}: the rays near the axis are blocked")
             continue
@@ -424,7 +435,7 @@ def _add_scanned_beam(state: OpticalState, result: Annotations) -> None:
         result.notes.append("The exit pupil is at infinity (telecentric)")
         return
     pupil_z = float(paths.z[leaving, axis] + from_image_mm)
-    marginal_line = _line(paths, paraxial_marginal, (-2, -1))
+    marginal_line = _line_from_axis_ray(paths, paraxial_marginal, axis, (-2, -1))
     if marginal_line is None:
         return
     radius = abs(_height_at(marginal_line, pupil_z)) / PARAXIAL_FRACTION
@@ -450,6 +461,16 @@ def _line(paths, number: int, rows: tuple[int, int]):
     if not (np.isfinite(z).all() and np.isfinite(y).all()) or z[0] == z[1]:
         return None
     return (float(z[0]), float(z[1])), (float(y[0]), float(y[1]))
+
+
+def _line_from_axis_ray(paths, number: int, axis: int, rows: tuple[int, int]):
+    """``_line`` with its heights measured from the ray on the axis (number ``axis``), which a
+    tilted plate moves off it (#542); None if either ray is not there."""
+    line, axis_line = _line(paths, number, rows), _line(paths, axis, rows)
+    if line is None or axis_line is None:
+        return None
+    (z0, z1), (y0, y1) = line
+    return (z0, z1), (y0 - _height_at(axis_line, z0), y1 - _height_at(axis_line, z1))
 
 
 def _height_at(line, z_mm: float) -> float:

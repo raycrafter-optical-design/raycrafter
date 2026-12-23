@@ -177,6 +177,19 @@ class ObstructionAperture(BaseAperture):
         raise NotImplementedError("An obstruction is not scaled")
 
 
+def take_off_own_outlines(optic: Optic) -> None:
+    """Take the rectangles and obstructions off a system about to be written to a ZMX file.
+
+    RayCrafter writes these into the file itself (``zmx_cylinders.write_rectangles``,
+    ``zmx_obstructions.write_obscurations``), and Optiland's writer refuses an aperture type it
+    does not know (from 0.7.1; before, it left it out). Any other unknown type is still refused,
+    so that no clipping is lost without an error.
+    """
+    for surface in optic.surfaces.surfaces:
+        if isinstance(surface.aperture, (_InclusiveRectangle, ObstructionAperture)):
+            surface.aperture = None
+
+
 @contextlib.contextmanager
 def obstructions_seen_through(optic: Optic) -> Iterator[None]:
     """Within this block, the system's obstructions block nothing (#374).

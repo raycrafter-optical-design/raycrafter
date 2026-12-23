@@ -1,5 +1,5 @@
 """A ZMX text as RayCrafter gives it to Optiland's reader, and RayCrafter's glasses in what it
-reads (Optiland 0.7.0).
+reads (Optiland 0.7.1).
 
 RayCrafter reads a ZMX file with Optiland (the ZMX import, and the lenses of the catalogue),
 but takes from the file text itself what Optiland reads in another way than RayCrafter needs.
@@ -10,10 +10,11 @@ but takes from the file text itself what Optiland reads in another way than RayC
   exact name in the catalogues the file lists (``GCAT``), as Zemax does, but its database lacks
   many of Zemax's glasses (SILICA in Zemax's MISC, LightPath's BD2, GERMANIUM in INFRARED,
   Schott's old K50 and BASF2). With no n_d and V_d on the ``GLAS`` line, as the vendors' files
-  often have, it refuses the file; with OpticStudio's placeholder there (1.5, 40) it makes a
-  model glass of n_d 1.5, and where several catalogues have the name it takes the one closest
-  to the placeholder (evaluation#95). So each ``GLAS`` line that names a glass RayCrafter has
-  is given that glass's n_d and V_d. The ZMX import, which traces Optiland's system (pupils,
+  often have, or with OpticStudio's placeholder there (1.5, 40; from 0.7.1, evaluation#95), it
+  refuses the file. So each ``GLAS`` line that names a glass RayCrafter has
+  is given that glass's n_d and V_d; a placeholder beside a glass RayCrafter lacks too is made to
+  look like a glass's own numbers, so that RayCrafter says which glass it is, or leaves it out if
+  it is only the object's medium. The ZMX import, which traces Optiland's system (pupils,
   how far the rays reach), then gives each surface RayCrafter's own material of its glass, the
   bench's (``raycrafter_glasses``).
 - **Pickups** (``without_pickups``). Optiland now applies Zemax's pickups (a curvature,
@@ -59,6 +60,9 @@ INFRARED_WAVELENGTHS_UM = np.array([1.0, 2.0, 4.0, 10.0])
 # indices are relative to air (n_d 0.99973): it is written as this instead (#528).
 VACUUM_LEAST_INDEX = 0.999
 INDEX_WRITTEN_FOR_VACUUM = 1.000001
+# OpticStudio's stand-in for the n_d and V_d of a catalogue glass, and a V_d just off it.
+PLACEHOLDER_ND_VD = (1.5, 40.0)
+ABBE_NUMBER_NOT_A_PLACEHOLDER = 40.001
 WATER_NAMES = ("WATER", "H2O")  # as zmx_media.ZEMAX_WATER_NAMES (which imports the bench)
 NOT_A_CATALOGUE_GLASS = ("MIRROR", "___BLANK", "MODEL")
 _GLAS_LINE = re.compile(r"^(\s*)GLAS\s+(.*?)(\r?)$")
@@ -98,10 +102,12 @@ def without_fixed_semi_diameters(zmx_text: str) -> str:
 def with_glass_numbers(zmx_text: str) -> str:
     """The text with each ``GLAS`` line that names a glass RayCrafter has given its n_d and V_d.
 
-    The glass is found as ``file_glass`` finds it. A mirror, a glass RayCrafter does not have,
-    and a model glass (``___BLANK``, or the model flag set) are left as they are, but a model
-    glass line with an index and no Abbe number, which Optiland would refuse, is given V_d 0
-    (undispersed): RayCrafter reads such a line itself (``immersion.object_medium``).
+    The glass is found as ``file_glass`` finds it. A glass RayCrafter does not have keeps its
+    numbers, but for OpticStudio's placeholder, with which Optiland would refuse the file before
+    RayCrafter can (``_without_placeholder``). A mirror and a model glass (``___BLANK``, or the
+    model flag set) are left as they are, but a model glass line with an index and no Abbe number,
+    which Optiland would refuse, is given V_d 0 (undispersed): RayCrafter reads such a line itself
+    (``immersion.object_medium``).
     """
     catalogues = _catalogues(zmx_text)
     lines = zmx_text.split("\n")
@@ -115,13 +121,25 @@ def with_glass_numbers(zmx_text: str) -> str:
         words = _catalogue_glass_words(line)
         if words is None:
             continue
-        numbers = glass_numbers(words[0], catalogues)
+        numbers = glass_numbers(words[0], catalogues) or _without_placeholder(words)
         if numbers is None:
             continue
         words += ["0"] * (3 - len(words))  # name, solve, pickup surface
         words[3:5] = [repr(value) for value in numbers]
         lines[number] = f"{match.group(1)}GLAS {' '.join(words)}{match.group(3)}"
     return "\n".join(lines)
+
+
+def _without_placeholder(glass_words: list[str]) -> tuple[float, float] | None:
+    """The n_d and V_d to write for a glass RayCrafter does not have, where its line (the words
+    after ``GLAS``) has OpticStudio's placeholder; None to leave the line as it is."""
+    try:
+        numbers = tuple(float(word.replace(",", ".")) for word in (glass_words[3], glass_words[4]))
+    except (IndexError, ValueError):
+        return None
+    if numbers != PLACEHOLDER_ND_VD:
+        return None
+    return PLACEHOLDER_ND_VD[0], ABBE_NUMBER_NOT_A_PLACEHOLDER
 
 
 def raycrafter_glasses(zmx_text: str) -> dict[int, BaseMaterial]:

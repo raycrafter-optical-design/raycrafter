@@ -219,7 +219,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `c.zmx_export`, and `c.seidel`).
 - `c.optic_apertures`: the OL apertures `c.optic_builder` gives the surfaces: inclusive rims
   (`RIM_TOLERANCE_MM`), `lens_aperture`, `iris_opening`, `face_outline` (fold mirror),
-  `ObstructionAperture`; `obstructions_seen_through(optic)` lets reference rays pass obstructions.
+  `ObstructionAperture`, `take_off_own_outlines` (before OL's ZMX writer, #543); `obstructions_seen_through(optic)` lets reference rays pass obstructions.
 - `c.ray_launch`: the entry points (`launch_fields`, `launch_rays`, `unaimable_fields`); rays are
   joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
 - `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
@@ -441,7 +441,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   interaction models (evaluation#119). `use_interaction_paraxial(optic)` gives a system with a
   surface whose model has a `paraxial_matrix(wavelength_um)` (a black box, a datasheet objective)
   `InteractionParaxial` (that 2x2 matrix; reversed `[[d, b], [c, a]]` / det; `magnification`
-  corrected for det); others keep OL's. `trace_generic` is a copy of OL 0.7.0's plus one branch.
+  corrected for det); others keep OL's. `trace_generic` is a copy of OL 0.7.1's plus one branch (no Abbe lens branch).
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the

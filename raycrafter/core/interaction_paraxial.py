@@ -16,8 +16,9 @@ model. That is wrong for two of ours, whose models therefore give their own 2x2 
 
 ``use_interaction_paraxial`` gives a system that holds such a surface its own ``Paraxial``, which
 does what Optiland does everywhere but there. Other systems keep Optiland's own.
-``trace_generic`` here is a copy of Optiland 0.7.0's with one branch added; keep it in step
-with the pinned version. See ``optiland_fix.md``.
+``trace_generic`` here is a copy of Optiland 0.7.1's with one branch added (and without its
+branch for Abbe lenses, which RayCrafter does not use); keep it in step with the pinned version.
+See ``optiland_fix.md``.
 
 Remove when: a release makes the paraxial trace use a surface's interaction model
 (``interact_paraxial_rays``); ``test_black_box.py`` checks that it still does not.
@@ -69,7 +70,7 @@ class InteractionParaxialRayTracer(ParaxialRayTracer):
         skip: int = 0,
         path: Any = None,
     ) -> tuple[Any, Any]:
-        """Optiland 0.7.0's ``ParaxialRayTracer.trace_generic``, with a branch for own matrices."""
+        """Optiland 0.7.1's ``ParaxialRayTracer.trace_generic``, with a branch for own matrices."""
         y_ = self._process_input(y)
         u_ = self._process_input(u)
         z_ = self._process_input(z)

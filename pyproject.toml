@@ -11,7 +11,7 @@ dynamic = ["version"]
 # Optiland is pinned to the exact version we have tested against: its API is still changing
 # and we may carry local workarounds for it (see optiland_fix.md).
 dependencies = [
-  "optiland==0.7.0",
+  "optiland==0.7.1",
   "numpy",
   "scipy",
   "matplotlib",
