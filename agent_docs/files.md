@@ -204,7 +204,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   z_EP = surface 1's z + `EPL`; round in the source plane. A stop in air the file gives no aperture
   blocks nothing then and is not made an element. Paraxial aiming is approximated by the same.
   Finite/virtual object or a fold: still filled, with a note (`ObjectPoint` cannot aim at a pupil).
-  `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is.
+  `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is
+  (but see `fills_front_stop`, #550).
   A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height) gets
   `stop_fill_fraction` = h/R (`set_fill_fraction_to_the_pupil`, min 0.05, a note); h >= R: 1 and the
   rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDXN..VANN per field) are
@@ -317,7 +318,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   mirror in a medium (#201): see `c.zmx_fold_export` below; `left_out_of_zmx` says the
   dispersion is estimated and that coatings (windows', and those given to lenses, #316) are not kept.
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it if the file's aiming is real (see RAIM) unless it is the first lens's front. `stop_in_air` / `settle_stop_in_air`: a stop in air
+  it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only for a finite
+  object, FLOA and real aiming (`fills_front_stop`, #550: as Save ZMX writes it; aimed at the curved face,
+  not its vertex plane, as Optiland does). `stop_in_air` / `settle_stop_in_air`: a stop in air
   behind the first lens (with a finite object and FLOA, also one between the object and the
   first lens's front along the axis, clear of it by `gaps.touching_gap_mm`: its own paraxial
   pupil, filled whatever the aiming, `_filled_stop_in_front`, #547; with OBNA etc. it only clips

@@ -21,8 +21,10 @@ an interior stop (``aiming_notes``, #204): with real aiming the fields fill it; 
 or paraxial and an object at infinity each beam is the file's paraxial entrance pupil, aimed
 through its centre (``launches_at_paraxial_pupil``), and a stop in air the file gives no aperture
 blocks nothing. A stop at or in front of the first lens is not filled: the beam is the file's pupil
-as it is. A stop in front of the first lens is not made an element, except for a finite object:
-between the object and the first lens it is an aperture the fields fill (#547).
+as it is, except a finite object's floated stop on the first lens's (or curved mirror's) front with
+real aiming, which is filled (``fills_front_stop``, #550). A stop in front of the first
+lens is not made an element, except for a finite object: between the object and the first lens
+it is an aperture the fields fill (#547).
 
 Apodization: Zemax's Gaussian pupil apodization makes the beams Gaussian, where the edge of
 their profile is the file's pupil (``apply_apodization``). Optiland does not read it.
@@ -123,7 +125,7 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
     surface). It is interior if it is behind the front surface of the first lens. Real aiming
     fills an interior stop; with aiming off or paraxial the beams are aimed at the paraxial
     pupil instead (``launches_at_paraxial_pupil``, #204). At the front surface of the first
-    lens the beam is the file's entrance pupil as it is.
+    lens the beam is the file's entrance pupil as it is (but see ``fills_front_stop``, #550).
 
     A stop on a curved mirror (#380) makes it the stop in the same way. A stop in air is not on
     any lens (see ``stop_in_air``).
@@ -145,6 +147,22 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
             lens.surfaces[stored] = replace(lens.surfaces[stored], is_own_stop=True)
         return first is not None and stop_number > first[1]
     return False
+
+
+def fills_front_stop(text: str, optic, grouping: SurfaceGrouping) -> bool:
+    """True if a finite object's fields fill a stop on the front of the first lens or curved
+    mirror, as Save ZMX writes such a stop the fields fill (#550).
+
+    That is a stop the file floats ("float by stop size") with real ray aiming: Zemax (and
+    Optiland, which reads the aiming) then aims each ray at its place on the stop surface itself,
+    curved or not, as RayCrafter does when the fields fill the stop. Left unfilled, the rays
+    would go to the plane of the surface's vertex instead, which differs from the stop by the
+    sag of a curved front, and the off-axis points lose light at its rim.
+    """
+    first = grouping.first_element()
+    if first is None or int(optic.surfaces.stop_index) != first[1]:
+        return False
+    return has_finite_object(optic) and _is_floating_stop(optic) and ray_aiming_kind(text) == "real"
 
 
 def _is_floating_stop(optic) -> bool:
@@ -870,6 +888,8 @@ def aiming_notes(
     - a finite object's stop in front of the first lens along the axis, which the file floats
       (``_filled_stop_in_front``, #547): filled; it is its own paraxial pupil, so any aiming
       gives the same rays, and only real aiming is mentioned;
+    - a finite object's stop on the front of the first lens or curved mirror, which the file
+      floats, with real aiming (``fills_front_stop``, #550): filled, as real aiming;
     - any other stop at or in front of the first lens: the light is the file's pupil as it is.
 
     A stop whose file aims off or paraxially but could not be aimed at the pupil (a finite or
