@@ -134,7 +134,7 @@ def _without_placeholder(glass_words: list[str]) -> tuple[float, float] | None:
     """The n_d and V_d to write for a glass RayCrafter does not have, where its line (the words
     after ``GLAS``) has OpticStudio's placeholder; None to leave the line as it is."""
     try:
-        numbers = float(glass_words[3]), float(glass_words[4])
+        numbers = tuple(float(word.replace(",", ".")) for word in (glass_words[3], glass_words[4]))
     except (IndexError, ValueError):
         return None
     if numbers != PLACEHOLDER_ND_VD:

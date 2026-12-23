@@ -407,6 +407,33 @@ def test_the_exit_pupil_behind_a_plate_in_air_is_zemaxs(tilt_deg, axis, zemax_mm
     assert exit_pupil_distance_mm(tilted.state()) == pytest.approx(zemax_mm, abs=1e-4)
 
 
+@pytest.mark.parametrize("image_radius_mm", [-50.0, -25.0, 20.0])
+def test_a_curved_image_does_not_move_the_exit_pupil_behind_a_tilted_plate(image_radius_mm):
+    """The two rays that find it land at different z there."""
+    tilted = plate_between_media(20.0)
+    tilted.set_image_radius(image_radius_mm)
+    assert exit_pupil_distance_mm(tilted.state()) == pytest.approx(123.1648125, abs=1e-3)
+
+
+@pytest.mark.parametrize(("tilt_deg", "axis"), [(45.0, "x"), (10.0, "x"), (10.0, "y")])
+def test_a_tilted_plate_in_front_of_the_lens_does_not_hide_a_defocus(tilt_deg, axis):
+    """A plate in a collimated beam only shifts it. The pupil was taken 8 mm behind the image, which
+    made this design, 5.96 waves (Z4) out of focus, look diffraction-limited."""
+
+    def defocus_waves(tilt: float) -> float:
+        design = Bench(empty=True)
+        design.add_window(front_z_mm=60.0, diameter_mm=25.4, thickness_mm=3.0, material="N-BK7")
+        design.add_lens("AC254-100-A", front_z_mm=100.0)
+        design.set_field(0, diameter_mm=10.0, angle_deg=0.0, wavelength_nm=550.0)
+        if tilt:
+            design.set_plate_tilt(0, tilt, axis=axis)
+        design.set_image_z(195.0)
+        return float(design.zernike().coefficients_waves[3])
+
+    assert defocus_waves(0.0) == pytest.approx(-5.956, abs=0.01)
+    assert defocus_waves(tilt_deg) == pytest.approx(defocus_waves(0.0), abs=0.01)
+
+
 @pytest.mark.parametrize("medium", ["air", "water"])
 @pytest.mark.parametrize("axis", ["x", "y"])
 def test_the_drawn_exit_pupil_is_the_wavefronts_behind_a_tilted_plate(medium, axis):

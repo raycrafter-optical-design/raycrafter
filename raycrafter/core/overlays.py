@@ -203,12 +203,13 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
 
     The chief ray of the selected field put just off the axis, as the field launches it (so
     through the middle of its beam, or of the stop where the rays are aimed at it), crosses
-    the axis there: it is the pupil of the light as it is traced (Zemax's pupil, for a beam
-    that pivots in front of the first lens). A scanned beam is put off the axis by the fast
-    scanner, whatever its scan position, so the pupil is the scanner's image and does not depend on
-    where a collimated source stands. The ray is followed from where it meets the image plane, so
-    nothing depends on how the rays are drawn in front of it (``compute_annotations`` reads two
-    points of the drawn path, and aims at the first lens where no stop is chosen).
+    the axis there, or the ray on the axis where a tilted plate moves that one: it is the pupil
+    of the light as it is traced (Zemax's pupil, for a beam that pivots in front of the first
+    lens). A scanned beam is put off the axis by the fast scanner, whatever its scan position, so
+    the pupil is the scanner's image and does not depend on where a collimated source stands. The
+    ray is followed from where it meets the image plane, so nothing depends on how the rays are
+    drawn in front of it (``compute_annotations`` reads two points of the drawn path, and aims at
+    the first lens where no stop is chosen).
     """
     if not state.focusing_elements:
         return None
@@ -238,7 +239,12 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     heading = np.array(
         [[float(getattr(rays, name)[n]) for name in "LMN"] for n in range(len(lights))]
     )
-    if not axis_ray_moves:  # the axis ray: on the axis, along it
+    if axis_ray_moves:
+        # On a curved image surface the two rays land at different z: carried to the image plane.
+        image_vertex_z = float(np.ravel(optic.surfaces.surfaces[-1].geometry.cs.z)[0])
+        beyond_plane_mm = np.array([[float(rays.z[n]) - image_vertex_z] for n in range(2)])
+        position = position - beyond_plane_mm * heading[:, :2] / heading[:, 2:]
+    else:  # the axis ray: on the axis, along it
         position = np.vstack([np.zeros(2), position])
         heading = np.vstack([[0.0, 0.0, 1.0], heading])
     turned = heading[1, :2] - heading[0, :2]
