@@ -43,11 +43,12 @@ from raycrafter.core.image_surface import (
     ImageShape,
     on_shifted_image,
 )
+from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
-from raycrafter.core.spot_pupil import SPOT_RINGS, spot_pupil
+from raycrafter.core.spot_pupil import SPOT_RINGS, quadrature_pupil, spot_pupil
 from raycrafter.core.state import (
     AnyField,
     OpticalState,
@@ -68,9 +69,14 @@ PATTERN = "pattern"
 LIT_PUPIL = shadow_quadrature.LIT_PUPIL
 FITTED_PATTERN = "fitted pattern"
 PLAIN_GRID = "plain grid"
+POLAR_GRID = "polar grid"
 # Rays across the box of the light (``_plain_grid_spot``) where the shadow rays cannot measure a
 # spot, and how much wider than the box the grid is laid (a share of its size on each side).
 PLAIN_GRID_SAMPLES, PLAIN_GRID_MARGIN = 65, 0.02
+# Rings (Gauss-Legendre in r^2) and spokes of the polar rule over the whole pupil
+# (``_polar_grid_spot``) that measures a spot a rim cuts only a sliver of (#568): 1728 rays, as
+# converged as 48 x 144 to 1e-5 of the RMS radius on the design that showed it.
+POLAR_GRID_RINGS, POLAR_GRID_SPOKES = 24, 72
 
 
 @dataclass
@@ -94,7 +100,8 @@ class SpotResult:
     #412); the weights of those that take spider vanes' shadows off are negative (#414).
     ``measured_by`` says which rays: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
     (``shadow_quadrature``'s), ``PLAIN_GRID`` (a grid over the light, where those cannot be laid
-    out or their weights are not those of light: wide vanes) or ``FITTED_PATTERN``
+    out or their weights are not those of light: wide vanes), ``POLAR_GRID`` (a fine polar rule
+    over the whole pupil, where a rim cuts only a sliver of it, #568) or ``FITTED_PATTERN``
     (``pupil_fit``'s, where the plain grid finds no light either).
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
@@ -125,7 +132,7 @@ class SpotResult:
     # refitted spot, before the pattern was fitted to the light), which tells its ring; known
     # for ``trace_fast``'s spots, None for others (#360).
     drawn_pupil_radius: np.ndarray | None = None
-    measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID or FITTED_PATTERN (see above)
+    measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID, POLAR_GRID or FITTED_PATTERN (above)
     # The NA of each section: n' times half the spread of the direction cosines across x (y)
     # of the light that gets through (#546). A cylinder's two sections differ (``airy_ring``, #477).
     numerical_aperture_x: float = 0.0
@@ -554,6 +561,7 @@ def refit_sparse_spots(
     drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
     shaped = has_shaped_openings(state)
     obstructed = obstructions.has_obstructions(state)
+    quadrature_size = quadrature_pupil().size
     refitted = []
     decided: Sequence[bool | None] = (
         [None] * len(spots) if only_obstructed is None else only_obstructed
@@ -562,6 +570,9 @@ def refit_sparse_spots(
         lights, spots, cut, complete, decided, strict=True
     ):
         found = pupil_fit.FoundLight(state, optic, light, memory)  # searched for once at most
+        # A rim that stops a drawn ray but none of the quadrature's: it cuts a sliver of the
+        # pupil, thinner than the lit-pupil grid can see (#568).
+        sliver = is_cut and not obstructed and int((~spot.drawn).sum()) == quadrature_size
         shadow = None
         if grid is not None:
             shadow = shadow_quadrature.shadow_rays(
@@ -615,7 +626,12 @@ def refit_sparse_spots(
             # (``exact_lit_pupil``): a grid's trace more per such spot per settled change
             # (0.3 s on an Olympus objective, where the fitted pattern takes 1.5 s). With
             # obstructions the pattern stays (vanes narrower than the grid's cells, #413).
-            measured = _plain_grid_spot(state, optic, light, spot, found)
+            # A sliver is cut off the edge of the pupil: its polar rule sums that to 0.01 %,
+            # where the grid's staircase reads the RMS 0.4 % low (#568).
+            if sliver:
+                measured = _polar_grid_spot(state, optic, light, spot, found)
+            if measured is None:
+                measured = _plain_grid_spot(state, optic, light, spot, found)
         spot = spot if measured is None else measured
         if between_obstructions is not None:  # whichever rays measured it
             spot = _apertures_of(spot, between_obstructions)
@@ -711,23 +727,58 @@ def _plain_grid_spot(
     )
     inside = np.hypot(pupil_x, pupil_y) <= 1.0
     pupil_x, pupil_y = pupil_x[inside], pupil_y[inside]
+    share = np.full(pupil_x.size, float(np.prod(step)) / np.pi)
+    measured = _measured_by_traced(state, optic, light, spot, pupil_x, pupil_y, share, found)
+    return None if measured is None else replace(measured, measured_by=PLAIN_GRID)
+
+
+def _polar_grid_spot(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    spot: SpotResult,
+    found: pupil_fit.FoundLight,
+) -> SpotResult | None:
+    """``spot`` with its measuring rays those of a polar Gauss-Legendre rule over the whole
+    pupil (``pupil_quadrature.polar_nodes``, ``POLAR_GRID_RINGS`` by ``POLAR_GRID_SPOKES``), each
+    that gets through counting for its share: for a spot whose beam a rim cuts only a sliver of,
+    off the edge of the pupil (#568). The rule has no staircase round the pupil's edge, where a
+    plain grid loses 0.16 % of the area, and its outermost rays lie within 0.0012 of the rim.
+    None if no light is found. ``found``: as for ``_plain_grid_spot``."""
+    pupil_x, pupil_y, share = polar_nodes(POLAR_GRID_RINGS, POLAR_GRID_SPOKES)
+    measured = _measured_by_traced(state, optic, light, spot, pupil_x, pupil_y, share, found)
+    return None if measured is None else replace(measured, measured_by=POLAR_GRID)
+
+
+def _measured_by_traced(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    spot: SpotResult,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    share: np.ndarray,
+    found: pupil_fit.FoundLight,
+) -> SpotResult | None:
+    """``spot`` measured by rays traced from these pupil points, each that gets through standing
+    for its ``share`` of the pupil's area (``shadow_quadrature.measured_spot``); None if none
+    does, or their moments are not those of light."""
     rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y, found.chiefs))
     through = transmitted(rays)
     if not through.any():
         return None
     direction_z = np.asarray(rays.N, dtype=float)[through]
-    grid = shadow_quadrature.ShadowRays(
+    traced = shadow_quadrature.ShadowRays(
         pupil_x=pupil_x[through],
         pupil_y=pupil_y[through],
-        share=np.full(int(through.sum()), float(np.prod(step)) / np.pi),
+        share=share[through],
         position_x=np.asarray(rays.x, dtype=float)[through],
         position_y=np.asarray(rays.y, dtype=float)[through],
         slope_x=np.asarray(rays.L, dtype=float)[through] / direction_z,
         slope_y=np.asarray(rays.M, dtype=float)[through] / direction_z,
         cut_by_rims=True,
     )
-    measured = shadow_quadrature.measured_spot(state, light, spot, grid)
-    return None if measured is None else replace(measured, measured_by=PLAIN_GRID)
+    return shadow_quadrature.measured_spot(state, light, spot, traced)
 
 
 def _fitted_spot(

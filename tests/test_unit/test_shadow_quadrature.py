@@ -45,11 +45,20 @@ from raycrafter.core.field_launch import (
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens, make_paraxial_lens
+from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
-from raycrafter.core.spots import FITTED_PATTERN, LIT_PUPIL, PATTERN, PLAIN_GRID, rms_through_focus
+from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spots import (
+    FITTED_PATTERN,
+    LIT_PUPIL,
+    PATTERN,
+    PLAIN_GRID,
+    POLAR_GRID,
+    rms_through_focus,
+)
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog import vendors
 from tests.vane_references import vaned_bench
@@ -365,6 +374,12 @@ def test_a_plain_grid_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypatc
     spots = bench.spots()
     assert spots[0].measured_by == PATTERN
     monkeypatch.setattr(shadow_quadrature, "shadow_rays", lambda *arguments: None)
+    # Its rim cuts only a sliver of the pupil (7e-5 of it, no quadrature ray stopped): a polar
+    # rule measures it (#568), as the lit pupil's rays do.
+    polar = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
+    assert polar[1].measured_by == POLAR_GRID
+    assert polar[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=3e-4)
+    monkeypatch.setattr(spot_module, "_polar_grid_spot", lambda *arguments: None)
     gridded = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
     assert gridded[1].measured_by == PLAIN_GRID
     assert gridded[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)
@@ -516,3 +531,70 @@ def test_a_wide_bar_is_measured_by_a_plain_grid(cap_mm, angle_deg):
     reference_mm = dense_rms_mm(bench._tools.model.state, rings=500)
     assert spot.rms_radius == pytest.approx(reference_mm, rel=0.005)
     assert np.isfinite(rms_through_focus(spot, np.linspace(-2.0, 2.0, 5))).all()
+
+
+# ------------------------------------------------------------ a sliver of the pupil (#568)
+
+
+def lens_under_a_slot(depth: float) -> OpticalState:
+    """A 100 mm singlet (spherical aberration) under a 10 mm beam, with a slot in front of it:
+    wide, but 10 (1 - ``depth``) mm high, so that it cuts a sliver of ``depth`` of the beam's
+    radius off the top and the bottom. The drawn rays at the top and the bottom of the pupil
+    are stopped; the lit pupil's grid (``grid_trace``) has none out there."""
+    lens = make_lens(vendors.load_catalog()["LA1509-A"], 40.0)
+    beam = BeamField(diameter_mm=10.0, wavelength_nm=550.0)
+    state = OpticalState(elements=[lens], image_z=lens.back_z + 99.0, fields=[beam])
+    state.elements.insert(0, make_aperture(20.0, rectangle_mm=(20.0, 10.0 * (1.0 - depth))))
+    return state
+
+
+def converged_rms_mm(state: OpticalState) -> tuple[float, float]:
+    """The RMS spot radius (mm) of the first field, and the share of the pupil that is lit, by a
+    polar Gauss-Legendre rule of 96 x 288 rays with every rim applied (converged: 24 x 72 and
+    48 x 144 agree with it to 1e-5 of the RMS radius on this design)."""
+    optic = build_optic(state)
+    light = state.fields[0]
+    pupil_x, pupil_y, share = polar_nodes(96, 288)
+    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+    through = transmitted(rays)
+    weight = (share * ray_weights(state, light, pupil_x, pupil_y))[through]
+    x, y = np.asarray(rays.x)[through], np.asarray(rays.y)[through]
+    centre_x, centre_y = np.average(x, weights=weight), np.average(y, weights=weight)
+    squared = (x - centre_x) ** 2 + (y - centre_y) ** 2
+    return float(np.sqrt(np.average(squared, weights=weight))), float(weight.sum())
+
+
+@pytest.mark.parametrize("depth", [1e-6, 1e-3])
+def test_a_sliver_cut_off_the_pupil_is_measured_to_a_converged_sum(depth):
+    """A rim cutting only a sliver of the pupil stops its drawn ray at the rim, but the lit
+    pupil's grid has no ray out there and sees no cut: its check against the drawn rays fails
+    (``Light.agrees_with_drawn``). The spot was then measured by the plain grid, whose staircase
+    loses 0.16 % of the pupil's area and read the RMS 0.1 % low here, 0.36 % on the evaluation's
+    US08964096-2 at 10.35 deg. Now a polar rule over the whole pupil measures it, to 0.01 %."""
+    state = lens_under_a_slot(depth)
+    (spot,) = trace_fast(state).spots
+    assert spot.pattern_rays_through < int(spot_pupil(6).drawn.sum())  # it stops a drawn ray
+    assert spot.measured_by == POLAR_GRID
+    reference_mm, lit_share = converged_rms_mm(state)
+    assert spot.rms_radius == pytest.approx(reference_mm, rel=1e-4)
+    assert spot.weight.sum() == pytest.approx(lit_share, abs=3e-4)
+
+
+def test_a_cut_deeper_than_a_sliver_is_still_laid_out_over_the_lit_pupil():
+    """A cut that the lit pupil's grid does see (1 % of the radius) is not the sliver's case:
+    its rays measure it, as they did."""
+    state = lens_under_a_slot(1e-2)
+    (spot,) = trace_fast(state).spots
+    assert spot.measured_by == LIT_PUPIL
+    assert spot.rms_radius == pytest.approx(converged_rms_mm(state)[0], rel=1e-4)
+
+
+def test_a_sliver_and_an_obstruction_leave_the_plain_grid_to_measure(monkeypatch):
+    """With an obstruction in the beam the quadrature's rays may miss a vane that is narrower
+    than they are apart, so the polar rule is not tried."""
+    called = []
+    monkeypatch.setattr(spot_module, "_polar_grid_spot", lambda *arguments: called.append(1))
+    state = lens_under_a_slot(1e-6)
+    state.elements.insert(0, obstructions.make_obstruction(10.0, diameter_mm=1.0, vane_count=0))
+    trace_fast(state)
+    assert not called
