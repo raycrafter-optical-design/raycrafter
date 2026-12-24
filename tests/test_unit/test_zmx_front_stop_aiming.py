@@ -195,3 +195,35 @@ def test_an_off_axis_parabolas_real_aiming_is_still_not_reproduced(tmp_path, ent
     assert state.stop_fill_fraction == 1.0
     assert any("parent paraboloid's vertex" in note for note in notes)
     assert not any("real ray aiming is reproduced" in note for note in notes)
+
+
+def test_a_flat_based_asphere_front_stop_is_curved_and_filled(tmp_path):
+    # A plane with aspheric terms (a Schmidt corrector's face, say) has a sag, so the vertex
+    # plane is not the stop: it is filled like a curved front.
+    path = write_front_stop_file(tmp_path)
+    text = Path(path).read_text(encoding="utf-8")
+    text = text.replace(
+        "  TYPE STANDARD\n  CURV 0.18929", "  TYPE EVENASPH\n  CURV 0.0\n  PARM 2 0.01"
+    )
+    Path(path).write_text(text, encoding="utf-8")
+    state, notes = load_state(path)
+
+    assert state.fields_fill_stop
+    assert not any("makes no difference" in note for note in notes)
+    (bottom_mm, top_mm), _ = rim_rays_on_the_stop(state, 2)
+    assert bottom_mm == pytest.approx(-PUPIL_RADIUS_MM, abs=1e-6)
+    assert top_mm == pytest.approx(PUPIL_RADIUS_MM, abs=1e-6)
+
+
+@pytest.mark.parametrize("entrance_pupil_mm", [3.2, 0.1])
+def test_a_curved_front_stop_is_not_filled_to_a_pupil_the_rim_cannot_hold(
+    tmp_path, entrance_pupil_mm
+):
+    # A pupil wider than the rim (3.2 mm against 3 mm) cannot be filled; one under the least
+    # fraction RayCrafter fills (0.1 mm, 0.033 of the rim) would be widened to that. Both keep
+    # the file's pupil, and the note says the aiming is not reproduced.
+    state, notes = load_state(write_front_stop_file(tmp_path, f"ENPD {entrance_pupil_mm}"))
+
+    assert not state.fields_fill_stop
+    assert state.fields[0].diameter_mm == pytest.approx(entrance_pupil_mm)
+    assert any("vertex" in note and "sag" in note for note in notes)

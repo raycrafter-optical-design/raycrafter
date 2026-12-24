@@ -352,7 +352,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   FLOA, or (#572, evaluation #235: US02158507-1) a curved front, an ENPD or F/# and an object at infinity, filled to the
   real on-axis marginal height (`marginal_ray_radius_at_stop_mm`, not the paraxial one); never an off-axis
   mirror (#463: `_real_aiming_fills_curved_front`, explicit, its real height 12.716 mm only just passes its 12.7 mm
-  rim), a flat front (the vertex plane is the stop) or a finite object (undecided, no Zemax run);
+  rim), a flat front (the vertex plane is the stop; a flat-based asphere is curved), a pupil under
+  `STOP_FILL_RANGE`'s least fraction (it would be widened) or a finite object (undecided, no Zemax run);
   not filled and curved: `aiming_notes` says the beams go over the vertex plane
   (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider

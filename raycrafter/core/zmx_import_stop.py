@@ -28,7 +28,7 @@ import numpy as np
 from raycrafter.core import gaps
 from raycrafter.core.materials import AIR
 from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
-from raycrafter.core.stop import stop_radius_mm, stop_surface_number
+from raycrafter.core.stop import STOP_FILL_RANGE, stop_radius_mm, stop_surface_number
 from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_object import has_finite_object
 from raycrafter.core.zmx_import_surfaces import SurfaceExtras, SurfaceGrouping, surface_z_values
@@ -104,7 +104,9 @@ def filled_front_stop_radius_mm(text: str, optic, grouping: SurfaceGrouping) -> 
     - on a curved front, with an entrance pupil diameter or an F/# and the object at infinity
       (#572): the pupil is the real on-axis marginal ray's height there
       (``marginal_ray_radius_at_stop_mm``), as Zemax's real aiming fills it. A flat front is left
-      as it is: the vertex plane is the stop, so the rays are the same. A finite object (an
+      as it is: the vertex plane is the stop, so the rays are the same. So is a pupil under the
+      least part of the rim RayCrafter fills (``STOP_FILL_RANGE``), which would be widened to
+      that, where the file's own pupil is exact and its sag tiny. A finite object (an
       entrance pupil diameter or an object-space NA on a curved front) is left as it is, a later
       decision: no file has been checked against Zemax, and the cone meets the surface above the
       vertex plane. An off-axis mirror is never filled by this rule (#463, below).
@@ -144,6 +146,9 @@ def filled_front_stop_radius_mm(text: str, optic, grouping: SurfaceGrouping) -> 
         pupil_radius_mm = floating_stop_radius_mm(optic)
     elif _real_aiming_fills_curved_front(optic, element):
         pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
+        least_radius_mm = STOP_FILL_RANGE[0] * stop_radius_mm(element)
+        if pupil_radius_mm is not None and pupil_radius_mm < least_radius_mm:
+            return None  # filled, it would be widened to the least fraction
     else:
         return None
     rim_radius_mm = stop_radius_mm(element)
@@ -168,15 +173,14 @@ def _real_aiming_fills_curved_front(optic, element: AnyElement) -> bool:
 
 
 def stop_surface_is_curved(element: AnyElement) -> bool:
-    """True if the surface that is the stop when ``element`` is, at its front, has a finite radius
-    of curvature: a curved mirror or a lens's curved face. An aperture, a paraxial lens and a
-    flat face are not."""
+    """True if the surface that is the stop when ``element`` is, at its front, is not a plane: a
+    curved mirror or a lens face with a sag (a finite radius, or aspheric terms on a flat base,
+    as a Schmidt corrector). An aperture, a paraxial lens and a flat face are not."""
     if isinstance(element, PlacedLens):
         if element.is_paraxial:
             return False
-        radius_mm: float | None = element.surfaces_in_use()[stop_surface_number(element)].radius
-    else:
-        radius_mm = getattr(element, "radius_mm", None)
+        return not element.surfaces_in_use()[stop_surface_number(element)].is_flat
+    radius_mm = getattr(element, "radius_mm", None)
     return radius_mm is not None and math.isfinite(radius_mm)
 
 
