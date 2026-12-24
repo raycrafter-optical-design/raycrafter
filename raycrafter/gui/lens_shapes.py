@@ -66,6 +66,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.gui.ghost_shadow import GhostShadow
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
@@ -833,6 +834,8 @@ class Placement:
         instrument (#398).
     fits : bool
         True if the lenses fit at the ghost's current position.
+    shadow : GhostShadow or None
+        The shadow under the ghosts, which makes them look lifted off the bench.
     """
 
     elements: list[AnyElement]
@@ -840,6 +843,7 @@ class Placement:
     assembly_name: str | None = None
     instrument: Instrument | None = None
     fits: bool = False
+    shadow: GhostShadow | None = None
 
     @property
     def name(self) -> str:
@@ -865,11 +869,15 @@ class Placement:
         colour = ghost_colour(self)
         for element, ghost in zip(self.elements, self.ghosts):
             ghost.draw(element, colour, dashed=True)
+        if self.shadow is not None:
+            self.shadow.follow(self.ghosts)
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide the ghosts."""
         for ghost in self.ghosts:
             ghost.set_visible(visible)
+        if self.shadow is not None:
+            self.shadow.set_visible(visible)
 
     def is_visible(self) -> bool:
         """True if the ghosts are drawn."""
@@ -879,6 +887,8 @@ class Placement:
         """Take the ghosts off the plot."""
         for ghost in self.ghosts:
             ghost.remove()
+        if self.shadow is not None:
+            self.shadow.remove()
 
 
 def ghost_colour(placement: Placement) -> str:

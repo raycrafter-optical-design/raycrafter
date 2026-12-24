@@ -72,7 +72,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `side_view_hover`: `SideViewHover`, SV's mixin: what is under the pointer (`element_index_at`,
   `on_hover`), element colours, name tags, `option_key_held`.
 - `side_view_placement`: `SideViewPlacement`, SV's mixin: the ghost of a new element
-  (`start_placement`, `move_ghost`, `on_scene_clicked`).
+  (`start_placement`, `move_ghost`, `on_scene_clicked`). `ghost_shadow`: `GhostShadow`, the ghost's soft shadow (its silhouette blurred in screen pixels, offset down-right, none inside the ghost itself), so it looks lifted off the bench until placed; about 0.3 ms a move.
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`; a click the model refuses with
   `ValueError` shows the reason and keeps the ghost); clicks and hover

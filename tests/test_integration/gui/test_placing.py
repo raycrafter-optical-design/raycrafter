@@ -297,3 +297,36 @@ def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application)
     rays = trace_rays(optic, launch_rays(state, state.fields[0], optic, np.zeros(1), np.zeros(1)))
     assert np.all(np.isfinite(np.asarray(rays.x)))
     window.close()
+
+
+@pytest.mark.parametrize("make", ["lens", "aperture"])
+def test_a_ghost_casts_a_shadow_down_and_right_until_it_is_placed(application, make):
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    element = (
+        window.model.make_lens("LA1050") if make == "lens" else window.model.make_aperture(0.0, 5.0)
+    )
+    side_view.start_placement([element])
+    side_view.move_ghost(side_view.placement, scene_point_on_axis(side_view, 140.0))
+    side_view.viewport().repaint()  # paints the shadow
+    shadow = side_view.placement.shadow.item
+    assert shadow.isVisible() and not shadow.boundingRect().isEmpty()
+    assert shadow.zValue() < side_view.placement.ghosts[0].outline.zValue()
+    # Offset right (+z) and down the screen (-y).
+    assert shadow.pos().x() > 0 and shadow.pos().y() < 0
+    if make == "lens":
+        # None of it shows through the ghost's see-through glass.
+        element = side_view.placement.elements[0]
+        inside = side_view.mapFromScene(
+            scene_point_on_axis(side_view, (element.z + element.back_z) / 2)
+        ) + QPoint(0, -10)
+        with_shadow = side_view.viewport().grab().toImage().pixelColor(inside)
+        shadow.setVisible(False)
+        side_view.viewport().repaint()
+        without_shadow = side_view.viewport().grab().toImage().pixelColor(inside)
+        assert with_shadow == without_shadow
+    side_view.cancel_placement()
+    assert shadow.scene() is None  # gone with the ghost
+    window.close()
