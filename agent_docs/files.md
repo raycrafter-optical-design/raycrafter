@@ -132,7 +132,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   and holds the medium after it; an aperture on the SP is in front of it on the bench;
   `nudge_note` only if that face became an element), `last_medium_change_z`;
   `curved_front_thickness_mm` (below, #200).
-- `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
+- `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses`, `model_glass_for` / `model_glass_miss` (media of our own
   data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
   `uses_named_medium` / `has_coated_window` / `has_coated_lens` (for `left_out_of_zmx`); reading: `medium_for_glass`,
   `aperture_for_face` (round or rectangular, #23), `window_from_plate` (round or rectangular; the
@@ -312,8 +312,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers, dPgF
   included (optics.md 261202, 261204); export writes it back (`write_model_glasses`). Built-in
   media and window materials (water, diamond, oils, Borofloat) are written as a model glass
-  fitted to their index at the design's wavelengths (`zmx_media.model_glass_for`, #241), and the
-  surface's COMM names the material (`MATERIAL_MARKER`) so import reads it back by name
+  fitted to their index at the design's wavelengths (`zmx_media.model_glass_for`, #241; within 1e-6 of
+  the index at up to three wavelengths: a first fit, refitted with more weight on them only if it
+  misses, #569, files log 261224), and the surface's COMM names the material (`MATERIAL_MARKER`) so import reads it back by name
   (`SurfaceExtras.named_material`); files with no marker match nd and Vd as before.
 - Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays,
   which go through the paraxial pupil's centre). Real image heights with the fields filling a stop (real

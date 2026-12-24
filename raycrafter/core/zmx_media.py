@@ -62,7 +62,9 @@ from __future__ import annotations
 
 import functools
 import math
+import warnings
 
+import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.materials import (
@@ -74,7 +76,7 @@ from raycrafter.core.materials import (
     check_medium,
 )
 from raycrafter.core.media import medium_index
-from raycrafter.core.model_glass import fit_model_glass
+from raycrafter.core.model_glass import fit_model_glass, model_glass_index
 from raycrafter.core.optic_builder import _medium_behind, glass
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
@@ -89,6 +91,18 @@ SAME_ABBE_TOLERANCE = 1e-4  # (files of before #241, which carry no material mar
 FIT_WEIGHT = (
     100.0  # how much more the design's wavelengths count in a model glass fit than the F to C grid
 )
+INDEX_PROMISE = (
+    1e-6  # a model glass is this close to the material's index at up to three wavelengths
+)
+EXACT_WAVELENGTHS = 3  # (it has three numbers)
+# Weights tried, in turn, where the first fit misses the promise (#569). Large enough to be exact at
+# three wavelengths for any glass; the first that is a glass, keeps the promise and keeps the bound
+# below is used.
+REFIT_WEIGHTS = (1e3, 3e3, 1e4, 3e4, 1e5, 1e6, 1e7, 1e8)
+# The bound: a refit may be no further from the material across F to C than this, or than the first
+# fit was (a far infrared design's first fit is already further). Without it an exact solve for
+# 8 to 12 um is a glass of nd 2.9 and Vd 3 that is nothing like diamond in the visible.
+REFIT_F_TO_C_MISS = 2e-3
 FACE_SIZE_MARGIN_MM = 1e-4  # a medium face sized to the file's rays is this much wider than them
 ZEMAX_WATER_NAMES = ("WATER", "H2O")  # names of water in Zemax's catalogues
 
@@ -190,22 +204,80 @@ def named_materials(optic: Optic) -> dict[int, str]:
     }
 
 
-def model_glass_for(material: str, wavelengths_um: list[float]) -> tuple[float, float, float]:
-    """The (nd, Vd, dPgF) of the model glass whose index is nearest ``material``'s (a name
-    ``optic_builder.glass`` loads) at the wavelengths (um): exact at up to three, and across
-    F to C (``fit_model_glass``). Where the fit is no glass (a negative Vd, from a design only in
-    the far infrared), the d-line numbers with no dPgF.
-    """
-    numbers = fit_model_glass(
+def _is_a_glass(numbers: tuple[float, float, float]) -> bool:
+    """True if (nd, Vd, dPgF) is a model glass Zemax takes: finite, nd above 1, Vd above 0."""
+    index_d, abbe_d, _ = numbers
+    return all(math.isfinite(x) for x in numbers) and index_d > 1.0 and abbe_d > 0.0
+
+
+def _fit_at(material: str, wavelengths_um: list[float], weight: float):
+    return fit_model_glass(
         lambda wavelength: glass(material).n(wavelength),
         wavelengths_um,
         (F_LINE_NM / 1000.0, C_LINE_NM / 1000.0),
-        FIT_WEIGHT,
+        weight,
     )
-    index_d, abbe_d, _ = numbers
-    if not (index_d > 1.0 and abbe_d > 0.0):
-        return (*d_line_numbers(material), 0.0)
-    return float(index_d), float(abbe_d), float(numbers[2])
+
+
+def model_glass_miss(
+    material: str, numbers: tuple[float, float, float], wavelengths_um: list[float]
+) -> float:
+    """The largest |Zemax's index of the model glass ``numbers`` minus ``material``'s| over the
+    wavelengths (um)."""
+    wavelengths = np.asarray(sorted(set(wavelengths_um)), dtype=float)
+    ours = np.ravel(np.asarray(glass(material).n(wavelengths), dtype=float))
+    return float(np.max(np.abs(model_glass_index(*numbers, wavelengths) - ours)))
+
+
+def _f_to_c_miss(material: str, numbers: tuple[float, float, float]) -> float:
+    """``model_glass_miss`` over F to C (31 wavelengths)."""
+    return model_glass_miss(
+        material, numbers, list(np.linspace(F_LINE_NM / 1000.0, C_LINE_NM / 1000.0, 31))
+    )
+
+
+def model_glass_for(material: str, wavelengths_um: list[float]) -> tuple[float, float, float]:
+    """The (nd, Vd, dPgF) of the model glass whose index is nearest ``material``'s (a name
+    ``optic_builder.glass`` loads) at the wavelengths (um).
+
+    The first fit weights the wavelengths ``FIT_WEIGHT`` times a point of the F to C grid
+    (``fit_model_glass``): close across F to C, and usually exact enough at the wavelengths.
+    Where it misses ``INDEX_PROMISE`` at one of them (water at 0.91 to 0.93 um by 7e-6, #569), the
+    wavelengths are weighted more, step by step (``REFIT_WEIGHTS``), and the first fit that keeps
+    the promise at every wavelength and is a model glass (nd above 1, Vd above 0) is used: an exact
+    solve at three wavelengths can have a negative Vd. It must also stay within
+    ``REFIT_F_TO_C_MISS`` of the material across F to C (or no further than the first fit was).
+    A fit that needed no refit is returned unchanged. Where none qualifies (more than three
+    wavelengths, or ones the glass cannot follow), the first fit stands, and for up to three
+    wavelengths a ``UserWarning`` says by how much it misses. Where the first fit is no glass (a
+    negative Vd, from a design only in the far infrared), it is the d-line numbers with no dPgF.
+    """
+    numbers = _fit_at(material, wavelengths_um, FIT_WEIGHT)
+    if _is_a_glass(numbers):
+        numbers = (float(numbers[0]), float(numbers[1]), float(numbers[2]))
+    else:
+        numbers = (*d_line_numbers(material), 0.0)
+    miss = model_glass_miss(material, numbers, wavelengths_um)
+    if miss <= INDEX_PROMISE:
+        return numbers
+    allowed_f_to_c = max(REFIT_F_TO_C_MISS, _f_to_c_miss(material, numbers))
+    for weight in REFIT_WEIGHTS:
+        refit = _fit_at(material, wavelengths_um, weight)
+        if _is_a_glass(refit):
+            refit = (float(refit[0]), float(refit[1]), float(refit[2]))
+            if (
+                model_glass_miss(material, refit, wavelengths_um) <= INDEX_PROMISE
+                and _f_to_c_miss(material, refit) <= allowed_f_to_c
+            ):
+                return refit
+    if len(set(wavelengths_um)) <= EXACT_WAVELENGTHS:
+        warnings.warn(
+            f"The model glass written for {material} misses its index by {miss:.1e} at "
+            f"{sorted(set(wavelengths_um))} um (promised {INDEX_PROMISE:g}): no model glass "
+            "follows it closer there.",
+            stacklevel=2,
+        )
+    return numbers
 
 
 def window_catalogues(state: OpticalState) -> list[str]:
