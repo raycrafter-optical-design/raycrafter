@@ -369,6 +369,10 @@ with the axes reversed it and parabolic_scan_engine trace right. A focusing OAP 
 A: a flat surface at P to start the ray there (no help: Zemax still took the far point), P put at -y (a half turn
 about the axis: the same surface), Zemax's off-axis conic freeform (`OFFAXISCF`) as converted, a 1e-3 deg tilt.
 
+### 261221 Import: an object at infinity in a medium keeps it; its beams' angles are in that medium (#489)
+D: (Rob agreed, 261224) the glass of surface 0 becomes the source medium for an object at infinity too, as for a finite object (`zmx_import_media._medium_at_infinity`). It falls back to air, with a note, when the glass is no medium RC can hold or cannot be read, or when the medium ends before the source plane.
+W: Zemax gives field angles in object space, i.e. in the object's medium, and RC defines a beam's angle in a medium the same way. Before, the import always put the object in air, so Save ZMX then Load ZMX refracted the beams differently (a 2 degree chief ray at 7.73 mm, not 10.31 mm). Zemax confirmed it (`immersion_collimated_from_water`, run of 261221). The air fallback stays because flat faces in front of the first element are left out on import, so a medium that ends there has nowhere to be held.
+
 ### 261222 Optiland 0.7.0 reads the ZMX text RayCrafter prepares (`c.zmx_optiland_text`)
 D: (Rob agreed, 261222) before Optiland's reader sees a ZMX, `for_optiland` writes RC's n_d/V_d on each GLAS line of a glass RC has, removes the pickups and removes fixed semi-diameters (DIAM ... 1); each surface then gets RC's own material of its glass. One OL workaround module (`optiland_fix.md`).
 W: 0.7.0 refuses or makes n = 1.5 of glasses its database lacks or spells differently (K50, BASF2, SILICA, GERMANIUM; evaluation#95); its pickups would point at the wrong surface once `c.zmx_unfold` renumbers them, and the file already holds the solved values; it clips at a fixed semi-diameter wherever the medium changes, where RC decides that itself (#223). Rejected: accepting 0.7.0's reading (wrong glasses, refused vendor files).
