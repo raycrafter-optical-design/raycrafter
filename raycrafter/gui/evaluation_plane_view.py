@@ -26,14 +26,14 @@ from typing import TYPE_CHECKING
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor
-from PyQt6.QtWidgets import QCheckBox, QLabel, QPushButton, QWidget
+from PyQt6.QtWidgets import QLabel, QPushButton, QWidget
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.evaluation_plane import allowed_evaluation_z
 from raycrafter.core.plot_geometry import ray_extensions
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, group, number_box, page_row
-from raycrafter.gui.style import join_with_gaps
+from raycrafter.gui.style import check_box, join_with_gaps
 from raycrafter.gui.tag_labels import PlaneLabel
 from raycrafter.gui.tool_icons import nearest_focus_icon
 
@@ -210,7 +210,7 @@ class EvaluationPlaneBar(QWidget):
     def __init__(self) -> None:
         super().__init__()
         layout = page_row(self)
-        self.separate_box = QCheckBox("Evaluation plane")
+        self.separate_box = check_box("Evaluation plane")
         self.separate_box.setMinimumHeight(BOX_HEIGHT_PX)  # match the adjacent controls' hit area
         self.separate_box.setToolTip(SEPARATE_TIP)
         layout.addWidget(self.separate_box)

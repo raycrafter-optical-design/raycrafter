@@ -479,7 +479,7 @@ def test_the_page_has_no_pivot_depth_or_fast_axis_for_a_catalogue_part(applicati
     window.close()
 
 
-def test_turned_is_not_shown_for_a_pair_and_nothing_moves(application):
+def test_orientation_is_not_shown_for_a_pair_and_leaves_no_gap(application):
     window = window_with_the_scanner_tool(application, "GVS002")
     settings = window.context_bar.scanner_settings
     application.processEvents()
@@ -488,12 +488,12 @@ def test_turned_is_not_shown_for_a_pair_and_nothing_moves(application):
     application.processEvents()
     assert not settings.rotation_group.isVisible()  # the whole pair selected
 
-    # The name's box is as wide as the name, so what is kept is the room after it: the hidden
-    # "Orientation" keeps its place.
-    def after_the_name():
-        return settings.quick_scan.geometry().translated(-settings.part_label.geometry().right(), 0)
+    # The scan's boxes follow the pair's name directly: a pair is never turned, so no room is
+    # kept for "Orientation".
+    def gap_after_the_name_px():
+        return settings.quick_scan.geometry().left() - settings.part_label.geometry().right() - 1
 
-    pair_geometry = after_the_name()
+    assert gap_after_the_name_px() == settings.layout().spacing()
     window.tool_palette.tool_actions[Tool.ADD_SCANNER].trigger()
     pick_part(window, "QS7X-AG")
     click_at(window, 400.0)
@@ -501,7 +501,7 @@ def test_turned_is_not_shown_for_a_pair_and_nothing_moves(application):
     window.recompute_and_redraw()
     application.processEvents()
     assert settings.rotation_group.isVisible()  # a single scanner
-    assert after_the_name() == pair_geometry
+    assert gap_after_the_name_px() > settings.rotation_group.width()
     window.close()
 
 

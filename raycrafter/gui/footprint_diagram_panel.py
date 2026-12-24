@@ -23,7 +23,7 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core import scanners
@@ -61,7 +61,13 @@ from raycrafter.gui.phantom_density import (
     run_on_copy,
     share_text,
 )
-from raycrafter.gui.style import LEGEND_MARGINS_PX, add_legend, colour_with_alpha, style_plot
+from raycrafter.gui.style import (
+    LEGEND_MARGINS_PX,
+    add_legend,
+    check_box,
+    colour_with_alpha,
+    style_plot,
+)
 
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
 FIELD_SYMBOLS = ("o", "s", "t", "d", "t1", "star", "x")
@@ -95,7 +101,7 @@ class FootprintDiagramPanel(QWidget):
             "The surface to look at: any element, each surface of a lens, or the image plane"
         )
         self.surface_box.activated.connect(self._on_surface_chosen)
-        self.fill_beams_box = QCheckBox("Fill beams")
+        self.fill_beams_box = check_box("Fill beams")
         self.fill_beams_box.setToolTip(
             "Off: only the rays round the edge of each beam, an outline per field, as Zemax's "
             "Footprint Diagram. On: also the rays over the beam's area"

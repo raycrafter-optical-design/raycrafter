@@ -27,9 +27,9 @@ def scanner_bench(beam_mm: float = FACE_MM, profile: str = "gaussian") -> Optica
     mirror = model.add_mirror(turn_deg=90.0)
     mirror.z = MIRROR_Z
     mirror.diameter_mm = FACE_MM
-    model.set_beam_profile(profile)
     model.state.fields[0].diameter_mm = beam_mm
     model.set_mirror_scan(0, max_angle_deg=SCAN_DEG, angle_count=3, pivot_depth_mm=0.0)
+    model.set_beam_profile(profile)  # after the scan, which makes it Gaussian
     model.state.elements.extend(
         [
             placement.make_paraxial_lens(50.0, z=MIRROR_Z + 50.0, diameter_mm=60.0),

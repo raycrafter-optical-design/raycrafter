@@ -34,6 +34,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.state import (
     BeamField,
+    BeamProfile,
     MirrorScan,
     OpticalState,
     PlacedLens,
@@ -411,6 +412,18 @@ def test_each_scan_pattern_comes_back(tmp_path, pattern):
     scanners.set_scan(state, 0, MirrorScan(8.0, 5, 0.0))
     scanners.set_scan(state, 1, MirrorScan(4.0, 5, 2.0))  # 5 x 5: the patterns differ
     assert_same_scan(state, round_trip(state, tmp_path).state)
+
+
+@pytest.mark.parametrize("profile", ["gaussian", "uniform"])
+def test_the_beam_comes_back_as_wide_and_with_its_profile(tmp_path, profile):
+    """A scanned Gaussian beam is written with a pupil 1.5 times its 1/e^2 width, and came back
+    that much wider."""
+    state = behind_a_lens()
+    state.beam_profile = BeamProfile(profile)
+    loaded = round_trip(state, tmp_path).state
+    assert loaded.beam_profile == profile
+    assert loaded.gaussian_fill_factor == 1.0
+    assert [light.diameter_mm for light in loaded.fields] == pytest.approx([4.0] * 10)
 
 
 def test_a_scanner_first_in_collimated_light_comes_back_as_a_scanner(tmp_path):

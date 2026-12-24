@@ -73,6 +73,8 @@ D: design setting, uniform by default. Edge: beam width or filled stop; the 1/e^
 PSF, Strehl, wavefront error and both MTFs use it.
 W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
 comparisons); Gaussian only with the mirror (a laser into a stop would stay uniform).
+Amended 261224 (Rob): the first scanner on the bench makes the beams Gaussian (`scanners.start_scanning`), as scanners scan a
+laser; the user may set uniform again. A part's rated beam (`passing_beam_mm`) is still traced with a sharp-edged beam.
 
 ### 261201 Surfaces are spheres, conics or even aspheres, without an r^2 term (#2)
 D: `LensSurface` holds a conic constant and even coefficients; a surface with an r^2 term is

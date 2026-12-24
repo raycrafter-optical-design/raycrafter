@@ -20,7 +20,6 @@ from __future__ import annotations
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QResizeEvent
 from PyQt6.QtWidgets import (
-    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -43,6 +42,7 @@ from raycrafter.core.aberrated_lens import (
 from raycrafter.core.state import DEFAULT_WAVELENGTH_NM, LensAberrations
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, GROUP_GAP_PX, SLIM_PROPERTY, number_box
 from raycrafter.gui.scaled_slider import CentredSlider
+from raycrafter.gui.style import check_box
 from raycrafter.gui.tool_icons import close_icon
 
 SLIDER_MAXIMUM_WAVES = 5.0  # each slider's ends; the box takes more
@@ -146,7 +146,7 @@ class AberrationPanel(QFrame):
 
     def _build_header(self) -> QHBoxLayout:
         """The tick box, the full field and the wavelength of the waves, and the close button."""
-        self.enabled_box = QCheckBox("Seidel aberrations")
+        self.enabled_box = check_box("Seidel aberrations")
         self.enabled_box.setObjectName("aberrationTitle")
         self.enabled_box.setToolTip(ENABLED_TOOLTIP)
         self.full_field_label = QLabel("Full field")
@@ -213,7 +213,7 @@ class AberrationPanel(QFrame):
         self.petzval_label.setMinimumWidth(typical_px + BOX_ARROWS_PX)
         for widget in (self.petzval_name, self.petzval_label):
             widget.setToolTip(PETZVAL_TOOLTIP)
-        self.colour_by_height_box = QCheckBox("Colour by height")
+        self.colour_by_height_box = check_box("Colour by height")
         self.colour_by_height_box.setToolTip(COLOUR_BY_HEIGHT_TOOLTIP)
         self.colour_by_height_box.setEnabled(False)
         self.colour_by_height_box.toggled.connect(self.colour_by_height_toggled.emit)

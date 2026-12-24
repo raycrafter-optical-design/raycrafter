@@ -489,8 +489,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   **One wavelength, cheapest pattern, rated beam** (Rob 261220): with scanners the fields have one
   wavelength (`scanners.keep_first_wavelength`, run by `sync_fields`: a new scanner keeps the first;
   `fields.set_wavelengths` refuses several, `scanners.check_one_wavelength`; `switch_light_to_beams` ends with
-  one); when the bench goes from no scanners to some, `scanners.start_scanning_cheaply` (placement and
-  `set_scan`) sets `ScanPattern.LINES_AND_CORNERS`, also `OpticalState`'s default and a file's missing key;
+  one); when the bench goes from no scanners to some, `scanners.start_scanning` (placement and
+  `set_scan`) makes the beams Gaussian (Rob 261224; the shipped examples set uniform again) and sets `ScanPattern.LINES_AND_CORNERS`, also `OpticalState`'s default and a file's missing key;
   `scanner_parts.rated_beam_mm(state)` is the smallest `passing_beam_mm` of the catalogue scanners the beam meets
   before any power (also what `fit_beams_to_scanners` uses); the window caps the width there. `passing_beam_mm(part,
   mirror_index, max_angles_deg)` (Rob 261221: realistic for the scan set, no margin): the part alone on a probe bench,

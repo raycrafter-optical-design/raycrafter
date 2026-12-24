@@ -131,6 +131,7 @@ def pair_bench(focus_on: str = "the midpoint of") -> OpticalModel:
     an aperture 25 mm across on the tube lens's back focal plane, marked as the back aperture."""
     model = OpticalModel(empty=True)
     model.insert_scanner(PAIR, FIRST_Z_MM)
+    model.set_beam_profile("uniform")  # placing a scanner made it Gaussian
     model.set_scan_pattern("grid")
     put_lens(model, SCAN_LENS, focus_on, 1.5)
     put_lens(model, TUBE_LENS, f"F′ of {SCAN_LENS}", -1.0, flipped=True)
@@ -149,6 +150,7 @@ def relay_bench() -> OpticalModel:
     point, each dropped a little off and snapped; the beam 3.5 mm, as the example's."""
     model = OpticalModel(empty=True)
     model.insert_scanner(RELAY_SCANNERS[0], FIRST_Z_MM, rotation_deg=0.0)
+    model.set_beam_profile("uniform")  # placing a scanner made it Gaussian
     put_lens(model, RELAY_LENSES[0], f"the {RELAY_SCANNERS[0]}", 1.2)
     put_lens(model, RELAY_LENSES[1], f"F′ of {RELAY_LENSES[0]}", -0.7, flipped=True)
     second = scanner_parts.make_scanner(
@@ -258,6 +260,7 @@ def lone_galvo_bench(pair_model: OpticalModel) -> OpticalModel:
     midpoint_z = 0.5 * (pair_state.elements[0].z + pair_state.elements[1].z)
     lone = OpticalModel(empty=True)
     lone.insert_scanner("QS7X-AG", midpoint_z, rotation_deg=0.0)
+    lone.set_beam_profile("uniform")
     lone.set_all_fields("diameter_mm", pair_state.fields[0].diameter_mm)
     for element in pair_state.elements[2:]:
         lone.insert_element(copy.deepcopy(element))
@@ -367,6 +370,7 @@ def test_with_the_focal_point_on_the_second_mirror_the_walk_is_d_tan_a_m():
 
     ideal = OpticalModel(empty=True)
     ideal.insert_scanner(PAIR, FIRST_Z_MM)
+    ideal.set_beam_profile("uniform")
     ideal.set_scan_pattern("grid")
     aperture_index = ideal_scan_and_tube_lens(ideal.state, scan_mm, tube_mm)
     ideal.state.selected_field_index = field_at(ideal.state, 5.0, 0.0)
@@ -433,6 +437,7 @@ def ideal_relay(first_mm: float, second_mm: float) -> OpticalState:
         model.set_mirror_scan(
             index, True, max_angle_deg=SCAN_DEG, angle_count=3, pivot_depth_mm=0.0
         )
+    model.set_beam_profile("uniform")  # placing a scanner made it Gaussian
     model.set_scan_pattern("grid")
     return model.state
 

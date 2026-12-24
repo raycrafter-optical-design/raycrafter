@@ -148,10 +148,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   scanner's, in per cent; `FillPicture` draws the face as the beam sees it (its true outline, `BeamFill.corners_mm`, #532) with the beam on it (brightness per pixel,
   `ray_image`), `ProfilePicture` beside it the beam's profile across the face (Rob 261221: both, A then B); the group keeps its room when
   hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Numbers: `c.scanners.beam_fill`.
+- Check boxes: always `style.check_box(text)`, not `QCheckBox(text)` (macOS cut the last letter; a test checks).
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
   "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the
   drawer; no "Scanner" title), an "Orientation" drop-down (Rob 261221; was "Light to") (`rotation_group`: +x/+y/-x/-y = rotation 0/90/180/270,
-  `scanner_parts.ROTATIONS_DEG`, named by `element_drawing.mirror_turn_text`; hidden, its room kept, for a whole
+  `scanner_parts.ROTATIONS_DEG`, named by `element_drawing.mirror_turn_text`; hidden, no room kept (Rob 261224: it left a wide gap), for a whole
   close-coupled pair: `ScannerActions.is_pair_mirror` / `next_is_pair`), the quick scan boxes
   (`scan_settings.QuickScanBoxes`: "Scan +-" and "Angles", off while placing) and, with 2+ scanners, the
   pattern drop-down (`scan_settings.PatternBox`, room kept). No pivot depth (a catalogue part's is the part's), no

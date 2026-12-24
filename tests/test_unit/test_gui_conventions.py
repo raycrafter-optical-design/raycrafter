@@ -26,3 +26,13 @@ def test_every_legend_is_made_with_a_tight_border():
         if path.name != "style.py" and ".addLegend(" in path.read_text()
     ]
     assert offenders == []
+
+
+def test_check_boxes_are_made_by_the_helper_that_leaves_room_for_their_text():
+    """On macOS a plain ``QCheckBox`` in a layout loses its last letter (``style.check_box``)."""
+    plain = [
+        path.name
+        for path in sorted(GUI.rglob("*.py"))
+        if path.name != "style.py" and "QCheckBox(" in path.read_text(encoding="utf-8")
+    ]
+    assert not plain, f"Use style.check_box rather than QCheckBox in: {', '.join(plain)}"

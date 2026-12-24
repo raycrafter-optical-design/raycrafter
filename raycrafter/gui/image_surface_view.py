@@ -19,7 +19,6 @@ from PyQt6.QtCore import QPointF, Qt, pyqtSignal
 from PyQt6.QtGui import QValidator
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
-    QCheckBox,
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
@@ -38,6 +37,7 @@ from raycrafter.core.image_surface import (
     image_shape,
 )
 from raycrafter.gui.bar_controls import group, number_box, page_row
+from raycrafter.gui.style import check_box
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -170,7 +170,7 @@ class ImageRadiusControl(QWidget):
         layout = page_row(self)
         self.tangential_box = self._add_box(layout, "Tangential R", TANGENTIAL_TIP)
         self.sagittal_box = self._add_box(layout, "Sagittal R", SAGITTAL_TIP)
-        self.bowl = QCheckBox("Bowl")
+        self.bowl = check_box("Bowl")
         self.bowl.setToolTip(BOWL_TIP)
         self.bowl.setChecked(True)
         layout.addWidget(self.bowl)

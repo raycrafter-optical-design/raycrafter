@@ -138,6 +138,7 @@ def hand_built(
             **({} if galvos else {"pivot_depth_mm": 0.0}),
         )
     model.set_scan_pattern("grid")
+    model.set_beam_profile("uniform")  # placing a scanner made it Gaussian
     # A galvo's placing fits the beam to what it passes (7.6 mm here): the paper's is 5 mm.
     model.set_all_fields("diameter_mm", 5.0)
     model.set_all_fields("wavelength_nm", 790.0)

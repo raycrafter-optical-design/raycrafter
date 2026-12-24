@@ -570,7 +570,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     _refuse_scanner_if_not_allowed(state, [new_element])
     had_scanners = scanners.has_scanners(state)
     _append_element(state, new_element)
-    scanners.start_scanning_cheaply(state, had_scanners)
+    scanners.start_scanning(state, had_scanners)
     scanners.sync_fields(state)
     _fit_beams_to_scanners(state, [new_element])
 
@@ -610,7 +610,7 @@ def _refuse_scanner_if_not_allowed(state: OpticalState, new_elements: list[AnyEl
     if any(isinstance(element, PlacedMirror) and element.scan for element in new_elements):
         scanners.check_design_may_scan(state)
         with_new = replace(state, elements=[*state.elements, *new_elements])
-        scanners.start_scanning_cheaply(with_new, scanners.has_scanners(state))
+        scanners.start_scanning(with_new, scanners.has_scanners(state))
         scanners.check_field_count(with_new)
 
 
@@ -790,7 +790,7 @@ def insert_elements(
     _refuse_scanner_if_not_allowed(state, new_elements)
     had_scanners = scanners.has_scanners(state)
     new_indices = _insert_elements(state, new_elements, max_image_z, assembly_name)
-    scanners.start_scanning_cheaply(state, had_scanners)
+    scanners.start_scanning(state, had_scanners)
     scanners.sync_fields(state)
     _fit_beams_to_scanners(state, new_elements)
     return new_indices

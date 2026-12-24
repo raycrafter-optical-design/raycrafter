@@ -50,6 +50,7 @@ from raycrafter.core.spots import AiryRing
 from raycrafter.gui.style import (
     PLOT_MIN_SIZE_PX,
     add_legend,
+    check_box,
     label_axes_inside,
     plot_choices,
     style_plot,
@@ -902,7 +903,7 @@ class FieldCurvatureTab(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.field_curvature = FieldCurvaturePanel()
-        self.zero_checkbox = QCheckBox("Zero on axial focus")
+        self.zero_checkbox = check_box("Zero on axial focus")
         self.zero_checkbox.setToolTip("Curvature from its on-axis focus, not the image plane")
         self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
         _plot_with_choice(self, self.zero_checkbox, self.field_curvature)
@@ -918,7 +919,7 @@ class DistortionTab(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.distortion = DistortionCurvePanel()
-        self.centroid_checkbox = QCheckBox("Spot centroid")
+        self.centroid_checkbox = check_box("Spot centroid")
         self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
         self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
         _plot_with_choice(self, self.centroid_checkbox, self.distortion)

@@ -41,6 +41,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     BeamField,
+    BeamProfile,
     ColourRule,
     ObjectPoint,
     OpticalState,
@@ -423,7 +424,9 @@ def _parabolic_scan_engine(galvos: bool) -> OpticalState:
     for index in (0, 3):
         scanners.change_scan(state, index, True, scan)
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
-    # Placing a galvo made the beam as wide as it is rated for; the paper's is 5 mm.
+    # Placing a scanner made the beam Gaussian, and a galvo as wide as it is rated for; the
+    # paper's is 5 mm, and evenly lit.
+    state.beam_profile = BeamProfile.UNIFORM
     all_fields.set_all_fields(state, "diameter_mm", PSE_BEAM_DIAMETER_MM)
     state.source_z = first_scanner_z - 40.0
     if galvos:
@@ -507,6 +510,7 @@ def galvo_pair_scan_tube_catalogue() -> OpticalState:
     """
     state = OpticalState(fields=[BeamField()], colour_rule=ColourRule.ANGLE)
     scanner_parts.insert_scanner(state, scanner_catalogue.find_scanner(PAIR_PART), FIRST_LENS_Z_MM)
+    state.beam_profile = BeamProfile.UNIFORM  # placing a scanner made it Gaussian
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
     _put_lens_on_plane(state, PAIR_SCAN_LENS, "its F", "the midpoint of")
     # The tube lens takes the light from the focus and sends it out collimated: curved face to
@@ -546,7 +550,8 @@ def relay_4f_galvos_catalogue() -> OpticalState:
             state, index, True, {"max_angle_deg": RELAY_SCAN_DEG, "angle_count": 3}
         )
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
-    # Placing a scanner made the beam as wide as it is rated for.
+    # Placing a scanner made the beam Gaussian and as wide as it is rated for.
+    state.beam_profile = BeamProfile.UNIFORM
     all_fields.set_all_fields(state, "diameter_mm", RELAY_BEAM_MM)
     aperture = apertures.make_aperture(
         last_mirror.z + RELAY_BACK_APERTURE_GAP_MM, RELAY_BACK_APERTURE_MM

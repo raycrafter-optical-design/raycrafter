@@ -69,11 +69,9 @@ class ScannerSettings(QWidget):
         self.rotation_box.activated.connect(
             lambda _row: self.rotation_changed.emit(float(self.rotation_box.currentData()))
         )
-        # Hidden for a close-coupled pair, which keeps its room
+        # Hidden for a close-coupled pair, which is never turned: no room is kept for it, as
+        # that would leave a wide gap after the pair's name.
         self.rotation_group = group("Orientation", self.rotation_box)
-        policy = self.rotation_group.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self.rotation_group.setSizePolicy(policy)
         layout.addWidget(self.rotation_group)
 
         self.quick_scan = QuickScanBoxes()

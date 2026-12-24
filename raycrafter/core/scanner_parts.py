@@ -82,6 +82,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     BeamField,
+    BeamProfile,
     MirrorScan,
     MirrorShape,
     OpticalState,
@@ -595,6 +596,9 @@ def passing_beam_mm(
     for index, angle_deg in zip(range(len(probe.elements)), max_angles_deg, strict=True):
         scanners.change_scan(probe, index, True, {"max_angle_deg": angle_deg, "angle_count": 3})
     probe.scan_pattern = ScanPattern.GRID
+    # Placing the scanner made the beam Gaussian, whose rays go out beyond its width: the rating
+    # is for a beam with a sharp edge.
+    probe.beam_profile = BeamProfile.UNIFORM
     scanners.sync_fields(probe)
 
     def cut_by_first_face(light: AnyField) -> bool:

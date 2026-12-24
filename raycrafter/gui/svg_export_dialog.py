@@ -36,7 +36,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.state import state_to_dict
-from raycrafter.gui.style import section_label
+from raycrafter.gui.style import check_box, section_label
 from raycrafter.report.figures import PlotChoices
 from raycrafter.report.svg_figures import (
     BENCH_KIND,
@@ -163,7 +163,7 @@ class SvgExportDialog(QDialog):
                 list_layout.addSpacing(4)
                 list_layout.addWidget(separator)
                 list_layout.addSpacing(4)
-            box = QCheckBox(KIND_LABELS[kind])
+            box = check_box(KIND_LABELS[kind])
             box.setChecked(kind == BENCH_KIND and kind not in self.unavailable)
             if kind in self.unavailable:
                 box.setEnabled(False)

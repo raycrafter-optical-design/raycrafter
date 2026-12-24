@@ -5,7 +5,7 @@ The rule is ``OpticalState.colour_rule``:
 - wavelength (the default): each field is the colour of its wavelength;
 - angle: fields at different beam angles (or, for object points, positions) take different
   colours from ``palette.FIELD_COLOURS``, and equal ones share a colour; with scanners, the
-  fast scanner's angle counts too (``_ruled_values``);
+  angle of the one that spreads the beams in the side view counts too (``_ruled_values``);
 - offset: the same by beam offset; not for object points, which have none;
 - custom ("My choice" in the window): each field's own ``colour``, or its wavelength's.
 
@@ -170,11 +170,12 @@ def set_field_colour(state: OpticalState, field_index: int, colour: str | None) 
 def _ruled_values(state: OpticalState, rule: ColourRule) -> list[tuple[float, ...]]:
     """The value of each field that the "angle" or "offset" rule colours it by.
 
-    With scanners on the bench, "angle" adds the fast scanner's angle (``scanners.fast_number``):
-    the view shows one axis, and the colours follow it. A second scanner's angle is left out, so
-    fields that differ only in it share a colour, which carries the colours along the other axis.
+    With scanners on the bench, "angle" adds the angle of the one that spreads the beams in the
+    side view (``scanners.drawn_number``), so that beams seen apart there differ in colour. That
+    need not be the fast scanner: a close-coupled pair's fast mirror scans across the view. Other
+    scanners' angles are left out: fields that differ only in them share a colour.
     """
-    fast = scanners.fast_number(state) if scanners.has_scanners(state) else None
+    drawn = scanners.drawn_number(state) if scanners.has_scanners(state) else None
     values = []
     for light in state.fields:
         value: tuple[float, ...]
@@ -184,8 +185,8 @@ def _ruled_values(state: OpticalState, rule: ColourRule) -> list[tuple[float, ..
             value = (light.offset_mm, light.offset_x_mm)
         else:
             value = (light.angle_deg, light.angle_x_deg)
-        if fast is not None and rule == ColourRule.ANGLE and light.scan_angles_deg:
-            value += (light.scan_angles_deg[fast],)
+        if drawn is not None and rule == ColourRule.ANGLE and light.scan_angles_deg:
+            value += (light.scan_angles_deg[drawn],)
         values.append(tuple(round(each, EQUAL_VALUE_DECIMALS) for each in value))
     return values
 

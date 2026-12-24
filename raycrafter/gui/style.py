@@ -23,7 +23,15 @@ from PyQt6.QtGui import (
     QPixmap,
     QPolygonF,
 )
-from PyQt6.QtWidgets import QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QWidget,
+)
 from pyqtgraph.graphicsItems.ScatterPlotItem import drawSymbol
 
 from raycrafter import palette
@@ -460,6 +468,18 @@ def plot_choices(group: QButtonGroup, choices: tuple[str, ...]) -> QWidget:
         row.addWidget(button)
     group.button(0).setChecked(True)
     return controls
+
+
+def check_box(text: str) -> QCheckBox:
+    """A check box with room for all of its text. Make every check box with this.
+
+    On macOS a layout makes a check box 2 px narrower than it asks for (the style's "layout
+    item rectangle", meant for the native box, not our drawn one), which cut its last letter.
+    The attribute, which does nothing elsewhere, turns that off.
+    """
+    box = QCheckBox(text)
+    box.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
+    return box
 
 
 def section_label(text: str, size_px: int = 17) -> QLabel:

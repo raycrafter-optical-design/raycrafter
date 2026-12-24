@@ -56,9 +56,9 @@ def rectangle_bench(
     mirror.z = MIRROR_Z
     mirror.shape = MirrorShape.RECTANGLE
     mirror.width_mm, mirror.length_mm = 2.0 * HALF_WIDTH_MM, 2.0 * HALF_LENGTH_MM
-    model.set_beam_profile(profile)
     model.state.fields[0].diameter_mm = beam_mm
     model.set_mirror_scan(0, max_angle_deg=scan_deg, angle_count=3, pivot_depth_mm=pivot_depth_mm)
+    model.set_beam_profile(profile)  # after the scan, which makes it Gaussian
     add_lens_behind(model)
     return model
 
@@ -66,8 +66,8 @@ def rectangle_bench(
 def part_bench(part_number: str, beam_mm: float, profile: str = "uniform") -> OpticalModel:
     """A beam on a catalogue scanner, with a lens behind it."""
     model = OpticalModel(empty=True)
-    model.set_beam_profile(profile)
     model.add_scanner(part_number)
+    model.set_beam_profile(profile)  # after the scanner, which makes it Gaussian
     for light in model.state.fields:
         light.diameter_mm = beam_mm
     add_lens_behind(model)

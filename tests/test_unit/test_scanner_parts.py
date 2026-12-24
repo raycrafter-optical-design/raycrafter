@@ -34,6 +34,7 @@ from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.state import (
     BeamField,
+    BeamProfile,
     LightGuide,
     OpticalState,
     PlacedMirror,
@@ -742,6 +743,7 @@ def test_a_beam_that_fills_the_fast_mirror_is_clipped_by_the_slow_one_of_the_gvs
     it loses about 40 percent. A beam of 3.3 mm passes every one of the 25 scan combinations of the
     five angles each way."""
     state = scanner_bench("GVS002")
+    state.beam_profile = BeamProfile.UNIFORM  # rays to the beam's edge, not beyond it
     fill = inscribed_diameter_mm(state.elements[0].outline_mm)
     assert fill == pytest.approx(6.8, abs=0.01)
     assert surviving_fraction(state, fill * 0.999, 0.0, 0.0) == pytest.approx(0.95, abs=0.02)
@@ -861,6 +863,26 @@ def test_a_beam_wider_than_the_part_passes_is_a_warning(diameter_mm, warns):
         ]
     else:
         assert warnings == []
+
+
+def test_the_first_scanner_makes_the_beams_gaussian_and_the_user_may_change_that():
+    """What scanners scan is a laser beam. The part is still filled to its rated width."""
+    model = OpticalModel(empty=True)
+    assert model.state.beam_profile == "uniform"
+    model.add_scanner("Saturn 5B-5mm")
+    assert model.state.beam_profile == "gaussian"
+    assert model.state.fields[0].diameter_mm == pytest.approx(4.9)
+    model.set_beam_profile("uniform")
+    model.add_scanner("QG4X-AG")
+    assert model.state.beam_profile == "uniform"  # only the first scanner sets it
+
+
+def test_a_plain_mirror_made_to_scan_makes_the_beams_gaussian():
+    model = OpticalModel(empty=True)
+    model.add_mirror()
+    assert model.state.beam_profile == "uniform"
+    model.set_mirror_scan(0)
+    assert model.state.beam_profile == "gaussian"
 
 
 def test_the_widest_beam_follows_the_scan_range():
