@@ -257,8 +257,8 @@ def test_a_drag_event_for_a_deleted_lens_is_ignored(application):
 def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application):
     """#268: a Whitebox (black box) part showed its ghost but a click placed nothing.
 
-    The part is known only from 750 to 1070 nm and the default beam is 555 nm: the refusal
-    is shown, not lost; with a beam it covers the part is placed, and traces.
+    The part is known only from 750 to 1070 nm and the default beam is 555 nm: the list shows
+    it faded, and it cannot be chosen; with a beam it covers the part is placed, and traces.
     """
     window = MainWindow(act508_model())
     window.show()
@@ -266,16 +266,13 @@ def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application)
     side_view, browser = window.side_view, window.lens_browser
     part_number = "Thorlabs LSM54-850"
     window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
-    controls = browser.filter_controls  # "Suits the beams" would hide the part at 555 nm
-    controls.coating_combo.setCurrentIndex(controls.coating_combo.findText("All coatings"))
     browser.search_box.setText(part_number)
 
-    assert browser.select_part_number(part_number)  # beam at 555 nm: no data
+    assert not browser.select_part_number(part_number)  # beam at 555 nm: no data
     assert side_view.placement is None
-    assert "a beam is at 555 nm" in window.statusBar().currentMessage()
 
     window.model.set_field_value(0, "wavelength_nm", 850.0)
-    browser.tree.setCurrentItem(None)  # choose the part afresh
+    window.update_slow_plots()  # as once the change has settled: the list follows it
     assert browser.select_part_number(part_number)
     assert side_view.placement.elements[0].is_black_box
 

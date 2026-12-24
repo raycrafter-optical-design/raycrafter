@@ -23,6 +23,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import (
     CATEGORY_ORDER,
     DESIGN_CATEGORIES,
@@ -66,6 +67,9 @@ class LensFilter:
     lenses_only : bool
         Leave out the mirrors, off-axis parabolas among them (#481): for choosing a lens to
         replace another.
+    keep_black_boxes : bool
+        Keep the black boxes that ``wavelengths_nm`` would leave out: the lens browser shows
+        them all, with those that cannot be used faded (``is_usable``).
     """
 
     coating: str | None = None
@@ -77,6 +81,7 @@ class LensFilter:
     wavelengths_nm: tuple[float, ...] | None = None
     vendor: str | None = None
     lenses_only: bool = False
+    keep_black_boxes: bool = False
 
     def matches(
         self, entry: CatalogEntry, check_focal_length: bool = True, check_diameter: bool = True
@@ -93,7 +98,12 @@ class LensFilter:
             return False
         if self.coating is not None and entry.coating != self.coating:
             return False
-        if self.wavelengths_nm is not None and not entry.suits_wavelengths(self.wavelengths_nm):
+        kept_anyway = self.keep_black_boxes and entry.vendor == whitebox.VENDOR_NAME
+        if (
+            self.wavelengths_nm is not None
+            and not kept_anyway
+            and not entry.suits_wavelengths(self.wavelengths_nm)
+        ):
             return False
         if entry.is_negative and self.hide_negative:
             return False
@@ -108,6 +118,12 @@ class LensFilter:
     def apply(self, entries: Iterable[CatalogEntry]) -> list[CatalogEntry]:
         """The entries that should be shown, in their original order."""
         return [entry for entry in entries if self.matches(entry)]
+
+
+def is_usable(entry: CatalogEntry, wavelengths_nm: Iterable[float]) -> bool:
+    """False for a black box that has no data at one of these wavelengths (nm), which the bench
+    would refuse. Any other lens can be used at any wavelength, whatever its coating."""
+    return entry.vendor != whitebox.VENDOR_NAME or entry.suits_wavelengths(wavelengths_nm)
 
 
 def matches_search(entry: CatalogEntry, search_text: str) -> bool:

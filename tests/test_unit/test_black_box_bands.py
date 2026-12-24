@@ -309,3 +309,15 @@ def test_the_gaps_of_a_packaged_record_are_those_between_bands_that_do_not_meet(
     record["surrogate"]["interpolation"]["bands"][1]["um"][0] = 0.70  # the bands meet
     assert whitebox._gaps_nm(record) == ()
     assert whitebox._gaps_nm({"surrogate": {}}) == ()  # one band
+
+
+def test_a_box_known_at_a_few_wavelengths_suits_those_only():
+    """The FTH100-1064 was offered at 1063 nm, which the bench then refused."""
+    entry = whitebox.load_lenses()["Thorlabs FTH100-1064"]
+    for wavelength_nm in (1062.0, 1064.0, 1066.0):
+        assert entry.suits_wavelengths([wavelength_nm])
+        whitebox.surrogate(entry.part_number).at(wavelength_nm / 1000.0)
+    for wavelength_nm in (1060.0, 1063.0, 1065.0):
+        assert not entry.suits_wavelengths([wavelength_nm])
+    assert whitebox.wavelengths_text(entry) == "1062, 1064, 1066 nm"
+    assert whitebox.wavelengths_text(whitebox.load_lenses()["Thorlabs SL50-2P2"]) == "680-1600 nm"

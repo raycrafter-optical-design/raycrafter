@@ -7,8 +7,9 @@ The tree is category -> diameter -> lenses, positive lenses before negative ones
 shortest focal length first. A category of complete designs (objectives, eyepieces, camera
 lenses) has no diameter level. A group gets its lens rows only when it is first opened:
 building thousands of rows on every filter change would be too slow. By default only lenses
-whose coating suits the wavelengths of the beams are shown. The filtering itself is done by
-``raycrafter.lenscatalog.selection``; this module only displays it.
+whose coating suits the wavelengths of the beams are shown. Black boxes are few, so all of them
+are shown, and those with no data at the beams' wavelengths are faded and cannot be chosen. The
+filtering itself is done by ``raycrafter.lenscatalog.selection``; this module only displays it.
 
 Choosing a lens emits ``lens_selected``, and the tool makes its ghost follow the pointer.
 The browser is also used to replace a lens on the bench (``start_replacement``): it then
@@ -44,6 +45,7 @@ from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.side_readouts import analysis_top
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import ITALIC_F
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
     LensFilter,
@@ -53,6 +55,7 @@ from raycrafter.lenscatalog.selection import (
     diameter_span_mm,
     focal_length_span_mm,
     group_for_tree,
+    is_usable,
     size_key,
     size_label,
 )
@@ -343,7 +346,7 @@ class LensBrowser(QWidget):
         # groups that have no lens rows yet (see _fill_group).
         self.group_rows: dict[str, QTreeWidgetItem] = {}
         self.unfilled_groups: dict[str, list[CatalogEntry]] = {}
-        self.lens_filter = LensFilter()
+        self.lens_filter = LensFilter(keep_black_boxes=True)
         self.design_wavelengths_nm: tuple[float, ...] = ()  # the beams' (set_design_wavelengths)
         self.focal_length_range = ChosenRange()
         self.diameter_range = ChosenRange()
@@ -439,8 +442,12 @@ class LensBrowser(QWidget):
     # ------------------------------------------------------------------ setting up a use
 
     def set_design_wavelengths(self, wavelengths_nm: list[float]) -> None:
-        """Tell the browser the wavelengths of the beams, for its "suits the beams" filter."""
-        self.design_wavelengths_nm = tuple(sorted(set(wavelengths_nm)))
+        """Tell the browser the wavelengths of the beams, for its "suits the beams" filter and
+        for which black boxes can be chosen."""
+        wavelengths = tuple(sorted(set(wavelengths_nm)))
+        if wavelengths == self.design_wavelengths_nm:
+            return
+        self.design_wavelengths_nm = wavelengths
         listed = ", ".join(f"{wavelength:g}" for wavelength in self.design_wavelengths_nm)
         coatings = self.filter_controls.coating_combo
         suits_row = coatings.findData(SUITS_BEAMS)
@@ -531,7 +538,10 @@ class LensBrowser(QWidget):
         return selected[0].data(LENS_COLUMN, LENS_ROLE)
 
     def select_lens(self, entry: CatalogEntry) -> bool:
-        """Select (and scroll to) a lens's row, opening its groups. False if it is not shown."""
+        """Select (and scroll to) a lens's row, opening its groups. False if it is not shown, or
+        is faded (``is_usable``)."""
+        if not is_usable(entry, self.design_wavelengths_nm):
+            return False
         key = _group_key(entry)
         group = self.group_rows.get(key)
         if group is None:
@@ -712,11 +722,14 @@ class LensBrowser(QWidget):
         for entry in self.unfilled_groups.pop(group.data(0, GROUP_KEY_ROLE), []):
             self._add_lens_item(group, entry)
 
-    @staticmethod
-    def _add_lens_item(parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
+    def _add_lens_item(self, parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
         """One lens row: part number, focal length, vendor and product family. A complete
-        design has a short name for its part number, which its tooltip gives."""
+        design has a short name for its part number, which its tooltip gives. A black box that
+        cannot be used with the beams is faded, and its last column says what it needs."""
         family = TYPE_NAMES.get(entry.family, entry.family)
+        usable = is_usable(entry, self.design_wavelengths_nm)
+        if not usable:
+            family = f"needs {whitebox.wavelengths_text(entry)}"
         texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, family]
         item = QTreeWidgetItem(parent, texts)
         item.setTextAlignment(
@@ -740,6 +753,10 @@ class LensBrowser(QWidget):
         tooltip = "\n".join(line for line in lines if line)
         for column in range(len(texts)):
             item.setToolTip(column, tooltip)
+            if not usable:
+                item.setForeground(column, QColor(palette.TEXT_DISABLED))
+        if not usable:
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
 
     def _group_items(self) -> list[QTreeWidgetItem]:
         """The category and diameter rows, in the order they are shown."""

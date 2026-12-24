@@ -246,9 +246,7 @@ class ToolActions:
         elif tool == Tool.ADD_DETECTOR:
             self.start_detector_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
-            window.lens_browser.set_design_wavelengths(
-                [beam.wavelength_nm for beam in window.model.state.fields]
-            )
+            self.tell_browser_the_wavelengths()
             self.on_catalogue_lens_chosen(window.lens_browser.selected_lens())
         elif tool == Tool.ADD_CAGE_CUBE:
             self.on_cube_chosen(window.optomech_browser.inputs())
@@ -854,6 +852,13 @@ class ToolActions:
             self.bar.show_image_page()
         elif self.bar.is_showing_image_page():  # else another selection has its page up
             self.show_unselected_page()
+
+    def tell_browser_the_wavelengths(self) -> None:
+        """The beams' wavelengths decide which lenses the browser lists, and which black boxes
+        in it can be chosen."""
+        self.window.lens_browser.set_design_wavelengths(
+            [beam.wavelength_nm for beam in self.window.model.state.fields]
+        )
 
     def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:
         """A part was chosen in the browser: its ghost follows the pointer (None: no ghost)."""

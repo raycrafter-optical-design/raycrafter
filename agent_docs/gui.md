@@ -565,7 +565,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`fill_fraction_row`, `fill_fraction_box`, #204) shows while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live above the tree in the left CatalogueDrawer:
   |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects (a mirror is a row too, in the categories "Mirrors", #534, and "Off-axis parabolas", #481; `ToolActions.on_catalogue_lens_chosen` places it as a mirror through `OM.make_catalogue_part`; replacing a lens hides mirrors, `LensFilter.lenses_only`). Placement clears the choice but keeps the drawer open. A complete
-  design's row shows its `short_name` and type; its part number is in the tooltip, with what
+  design's row shows its `short_name` and type; every black box is listed (`LensFilter.keep_black_boxes`), faded and not
+  selectable where the beams' wavelengths do not suit it (`selection.is_usable`), its type column saying what it needs; the open list follows the beams (`ToolActions.tell_browser_the_wavelengths`); its part number is in the tooltip, with what
   its source states (`stated_values_line`: NA, WD; `immersion_line`), its `provenance_line` (catalog.md) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's

@@ -29,6 +29,11 @@ W: the toolbar is for placing parts.
 D: Rob chose a schematic brass housing, hatched glass, emitter matching the bench ray colour and a separate property block.
 W: match the toolbar drawings and keep numerical labels legible against the tissue stippling.
 
+### 261224 The lens list shows every black box, faded where the beams cannot use it
+D: a black box with no data at the beams' wavelengths stays in the list, faded and not selectable, with the wavelengths it
+needs. Other lenses are still left out by coating. Rob's request.
+W: they are few and precious; left out, a user would not know they exist.
+
 ### 261224 A black box is engraved with a small ray trace
 D: under its name each packaged black box carries an infinity sign and three parallel rays, a lens line, and the rays meeting on
 the side it focuses to (`c.element_drawing.engraved_trace`); it turns with the lens. Window and report.

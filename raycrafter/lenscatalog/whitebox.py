@@ -274,7 +274,16 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
 def _gaps_nm(lens_record: dict) -> tuple[tuple[float, float], ...]:
     """The gaps (nm) between the wavelength bands a surrogate was fitted in, which it refuses
     (``core.black_box.Band``; format version 2, #299); none for a file of one band, or of bands
-    that meet (Cousa's, at 780 nm)."""
+    that meet (Cousa's, at 780 nm). A file of too few wavelengths to interpolate between (the
+    FTH100-1064's three) works only at those, so there is a gap between each and the next."""
+    # Imported here, as in ``surrogate``
+    from raycrafter.core.black_box import INTERPOLATION_FEWEST
+
+    known_nm = sorted(
+        1000.0 * each["um"] for each in lens_record["surrogate"].get("wavelengths", [])
+    )
+    if len(known_nm) < INTERPOLATION_FEWEST:
+        return tuple(zip(known_nm, known_nm[1:]))
     bands = lens_record["surrogate"].get("interpolation", {}).get("bands") or []
     edges = sorted((1000.0 * band["um"][0], 1000.0 * band["um"][1]) for band in bands)
     slack_nm = 1e-3  # as ``core.black_box.WAVELENGTH_TOLERANCE_UM``
@@ -283,6 +292,18 @@ def _gaps_nm(lens_record: dict) -> tuple[tuple[float, float], ...]:
         for lower, upper in zip(edges, edges[1:])
         if upper[0] - lower[1] > slack_nm
     )
+
+
+def wavelengths_text(entry: CatalogEntry) -> str:
+    """The wavelengths a black box works at, as a user reads them: "680-1600 nm", or for one
+    known at a few only "1062, 1064, 1066 nm"."""
+    if entry.coating_range_nm is None:
+        return ""
+    low_nm, high_nm = entry.coating_range_nm
+    edges = [low_nm, *(edge for gap in entry.gaps_nm for edge in gap), high_nm]
+    spans = [(edges[i], edges[i + 1]) for i in range(0, len(edges), 2)]
+    listed = [f"{low:g}" if high - low < 1e-3 else f"{low:g}-{high:g}" for low, high in spans]
+    return f"{', '.join(listed)} nm"
 
 
 def load_lenses() -> dict[str, CatalogEntry]:

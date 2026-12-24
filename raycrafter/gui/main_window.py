@@ -797,6 +797,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         if self.aberrations.is_open():
             # The beams and the field's wavelength may have changed.
             parts.append(self.aberrations.refresh)
+        if self.lens_browser.isVisible():  # a changed wavelength changes what can be chosen
+            parts.append(self.tools.tell_browser_the_wavelengths)
         parts += [
             self.instruments.refresh_results,  # the warnings of the instruments on the bench
             self.update_tab_availability,  # before the tabs: it may change which is in front
