@@ -35,6 +35,7 @@ import math
 
 import numpy as np
 
+from raycrafter.core.tangent_plane import on_plane_mm
 from raycrafter.core.wavefront import PupilWave
 
 # The share of a perfect image's light within one Airy radius of its peak (an evenly lit circular
@@ -57,7 +58,9 @@ def strehl_upper_bound(wave: PupilWave) -> float:
     radius_mm = wave.shown_airy_radius_mm
     if not light.size or light.sum() <= 0.0 or not radius_mm > 0.0:
         return math.nan
-    squares = np.floor(wave.image_mm / radius_mm).astype(np.int64)
+    # Where the rays land, on a curved image along its tangent plane, as the PSF is (#570).
+    landed_mm = on_plane_mm(wave.image_mm, wave.tangent, wave.chief_point_mm)
+    squares = np.floor(landed_mm / radius_mm).astype(np.int64)
     squares -= squares.min(axis=0) - 1  # a free row and column on every side
     width = int(squares[:, 0].max()) + 2
     keys, place = np.unique(squares[:, 1] * width + squares[:, 0], return_inverse=True)

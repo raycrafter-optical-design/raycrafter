@@ -111,6 +111,7 @@ from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
+from raycrafter.core.image_surface import image_normal, image_shape
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
@@ -138,6 +139,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.rim_quadrature import lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.tangent_plane import TangentPlane
 from raycrafter.core.vane_shares import (
     has_obstruction_surfaces,
     lit_share,
@@ -288,6 +290,10 @@ class PupilWave:
     # Its place in the entrance pupil, as a fraction of its radius (x, y).
     pupil_x: np.ndarray = field(default_factory=lambda: np.empty(0))
     pupil_y: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The image surface's tangent plane at P, where the PSF and MTF are laid out (#570): the
+    # ``psf_cosines``, ``mtf_cosines`` and the PSF's offsets from P (``intensity``) are along its
+    # axes. None for a flat image: the plane across the axis, as the cosines (L, M) are.
+    tangent: TangentPlane | None = None
     # Where it meets the image plane (x, y in mm; n x 2).
     image_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     # Of its wave: the square root of the ray's brightness (``beam_profile.ray_weights``).
@@ -380,18 +386,35 @@ class PupilWave:
             wavelet_m=np.empty(0),
             image_index=1.0,  # the perfect lens focuses in air
             tilt_in_pupil=True,
+            tangent=None,  # a perfect lens focuses on the plane across its axis
             rim=None if self.rim is None else self.rim.against_plane_wave(),
             edge=None if self.edge is None else self.edge.against_plane_wave(),
             quadrature=None if self.quadrature is None else self.quadrature.against_plane_wave(),
         )
 
+    def _on_tangent_plane(
+        self, cosine_l: np.ndarray, cosine_m: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Direction cosines (L, M) along x and y as they are along the axes of the image
+        surface's tangent plane (``tangent``); as they are for a flat image."""
+        if self.tangent is None:
+            return cosine_l, cosine_m
+        return self.tangent.cosines(cosine_l, cosine_m, self.image_index)
+
+    @property
+    def ray_cosines(self) -> tuple[np.ndarray, np.ndarray]:
+        """The rays' own direction cosines (``cosine_l``, ``cosine_m``) along the axes of the
+        tangent plane (``tangent``), where the PSF and MTF are laid out (#570)."""
+        return self._on_tangent_plane(self.cosine_l, self.cosine_m)
+
     @property
     def psf_cosines(self) -> tuple[np.ndarray, np.ndarray]:
         """The direction cosines (L, M) of the waves whose sum is the PSF (#198): those of the
-        wavelets from the reference sphere if there are some, else the rays' own."""
+        wavelets from the reference sphere if there are some, else the rays' own. Along the axes
+        of the image surface's tangent plane at P (``tangent``, #570); on a flat image, x and y."""
         if self.wavelet_l.size:
-            return self.wavelet_l, self.wavelet_m
-        return self.cosine_l, self.cosine_m
+            return self._on_tangent_plane(self.wavelet_l, self.wavelet_m)
+        return self.ray_cosines
 
     @property
     def mtf_cosines(self) -> tuple[np.ndarray, np.ndarray]:
@@ -412,15 +435,20 @@ class PupilWave:
         R infinite (an exit pupil at infinity) the sphere is a plane and both are the rays' own.
         With the sphere only a few Fresnel zones across (``SPHERE_PUPIL_FRESNEL_NUMBER``, an
         exit pupil close to a focus) the rays do not give the light on it, and their own cosines
-        are used."""
+        are used.
+
+        Both are along the axes of the image surface's tangent plane at P (``tangent``, #570),
+        where a detector on a curved image is; on a flat image, along x and y. A frequency along
+        the tilt of a curved image then scales by k = cos(chief ray, normal) / cos(chief ray, z)
+        against the plane across the axis, and one across it does not."""
         if self.pupil_on_sphere and self.wavelet_l.size:
-            return self.wavelet_l, self.wavelet_m
-        return self.cosine_l, self.cosine_m
+            return self._on_tangent_plane(self.wavelet_l, self.wavelet_m)
+        return self.ray_cosines
 
     def _cosine_jacobian(self, wavelets: bool) -> np.ndarray:
         """J = |d(L, M) / d(px, py)| at each ray (``pupil_density``), of the rays' own cosines
         or of the wavelets' (``psf_cosines``)."""
-        cosine_l, cosine_m = self.psf_cosines if wavelets else (self.cosine_l, self.cosine_m)
+        cosine_l, cosine_m = self.psf_cosines if wavelets else self.ray_cosines
         return cosine_jacobian(
             self.row, self.column, self.pupil_x, self.pupil_y, cosine_l, cosine_m
         )
@@ -439,7 +467,7 @@ class PupilWave:
     @cached_property
     def _whole_cell_weights(self) -> np.ndarray:
         """``psf_ray_weights`` of whole cells, with no vane in them."""
-        cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
+        cosine_n = cosine_along_axis(self.image_index, *self.ray_cosines)
         return self.amplitude * psf_weight_factor(self._cosine_jacobian(False), cosine_n)
 
     @property
@@ -463,7 +491,7 @@ class PupilWave:
         over the pupil distance."""
         if self.pupil_on_sphere and self.wavelet_l.size:
             return self._times_open(self._whole_cell_weights / self._cosine_jacobian(True))
-        cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
+        cosine_n = cosine_along_axis(self.image_index, *self.ray_cosines)
         return self._times_open(
             self.amplitude * cosine_amplitude_factor(self._cosine_jacobian(False), cosine_n)
         )
@@ -1208,6 +1236,7 @@ def _trace_lights(
             chief.phase_mm if chief else (phase[0] if chief_traced else phase[1:][through].mean())
         )
         wave.chief_point_mm = (float(point[0]), float(point[1]))
+        wave.tangent = _tangent_plane(state, point, chief_cosine)
         wave.phase_mm = (phase[1:] - reference)[through]
         wave_directions = _directions_from_sphere(point, positions, directions, radius_mm)
         # With a cylindrical lens the pupil is laid out on the reference sphere where every ray
@@ -1260,6 +1289,8 @@ def _trace_lights(
                 wavelet_l=index * wave_directions[1:, 0][shaded],
                 wavelet_m=index * wave_directions[1:, 1][shaded],
                 pupil_on_sphere=pupil_on_sphere,
+                tangent=wave.tangent,
+                image_index=index,
                 row=row[shaded],
                 column=column[shaded],
             )
@@ -1295,6 +1326,20 @@ def _trace_lights(
                 wave, radius_mm if laid_on_sphere else float("inf"), at_last
             )
     return waves
+
+
+def _tangent_plane(
+    state: OpticalState, point: np.ndarray, chief_cosine: float
+) -> TangentPlane | None:
+    """The tangent plane of the image surface at ``point`` (P, the chief ray's), where the PSF
+    and MTF are laid out (``PupilWave.tangent``, #570); None where it is the plane across the
+    axis: a flat image, or P at the vertex of a bowl, or a point the surface does not reach."""
+    if not np.isfinite(point[:2]).all():
+        return None
+    normal = image_normal(image_shape(state), point[0], point[1])
+    if normal is None:
+        return None
+    return TangentPlane.at(normal, 1.0 if chief_cosine >= 0.0 else -1.0)
 
 
 def _beside(lit: np.ndarray, rays: np.ndarray, row: np.ndarray, column: np.ndarray) -> np.ndarray:

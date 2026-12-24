@@ -57,7 +57,9 @@ class PsfResult:
 
     ``intensity`` has one row for each of ``y_um`` and one column for each of ``x_um``,
     offsets from where the chief ray lands, and is 1 at the peak a perfect wavefront would
-    give. With nothing to give it is empty and ``unavailable_reason`` says why.
+    give. On a curved image the offsets (and ``peak_um``) are along the axes of its tangent
+    plane there, those nearest x and y (#570). With nothing to give it is empty and
+    ``unavailable_reason`` says why.
     """
 
     field_index: int

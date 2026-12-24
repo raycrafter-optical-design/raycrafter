@@ -339,6 +339,23 @@ def _sag_gradient(shape: ImageShape, x: np.ndarray, y: np.ndarray) -> tuple:
         return np.sign(around) * x / half_chord, slope_in_yz * np.abs(around) / half_chord
 
 
+def image_normal(shape: ImageShape, x_mm: float, y_mm: float) -> np.ndarray | None:
+    """The unit normal of the image surface at (x, y), pointing towards +z (the side the light
+    comes from is -z): (-dsag/dx, -dsag/dy, 1) normalised, or ``None`` where the surface is flat
+    there (the normal is exactly z) or does not reach (x, y), so that nothing is tilted.
+    """
+    if shape.is_flat:
+        return None
+    x, y = np.asarray(float(x_mm)), np.asarray(float(y_mm))
+    gradient_x, gradient_y = _sag_gradient(shape, x, y)
+    if not (np.isfinite(gradient_x) and np.isfinite(gradient_y)):
+        return None
+    if gradient_x == 0.0 and gradient_y == 0.0:
+        return None
+    normal = np.array([-float(gradient_x), -float(gradient_y), 1.0])
+    return normal / np.linalg.norm(normal)
+
+
 def on_shifted_image(
     shape: ImageShape,
     x_mm: np.ndarray,
