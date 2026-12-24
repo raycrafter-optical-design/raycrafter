@@ -2,6 +2,12 @@
 
 Decisions behind `catalog.md` (format: README "Maintaining these docs").
 
+### 261224 A black-box tube lens goes on the bench flipped
+D: `c.placement.make_lens` sets `flipped` for `l.whitebox.is_usually_flipped` (tube lenses): image side to the
+light. `c.element_drawing.black_box_side_text` never calls a tube lens "reversed".
+W: it was fitted from the objective's side, but in a scanning microscope the light comes from the scan lens. Rob's choice.
+N: files keep the way round they were saved with; replacing a black box by another keeps the old one's.
+
 ### 261130 Several vendors; ship only what can be modelled (#143)
 D: one module per vendor, listed in `l.vendors`, combined in `LensCatalog` keyed by part number
 plus optional vendor. One build script ships only lenses `c.lens_support` accepts (a `LensSurface`

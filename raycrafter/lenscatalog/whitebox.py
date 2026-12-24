@@ -179,6 +179,19 @@ def side_names(part_number: str) -> tuple[str, str]:
     return "input", "output"
 
 
+def is_tube_lens(part_number: str) -> bool:
+    """True for the packaged black box of a tube lens."""
+    name = short_name(part_number)
+    return name in KNOWN_BLACK_BOXES and KNOWN_BLACK_BOXES[name][1] == TUBE_LENSES
+
+
+def is_usually_flipped(part_number: str) -> bool:
+    """True for a black box that goes on the bench flipped: a tube lens. It was fitted with the
+    light coming from the objective, but RayCrafter's benches mostly scan a laser, where the
+    light comes from the scan lens's focus and leaves towards the objective (Rob, 261224)."""
+    return is_tube_lens(part_number)
+
+
 def scan_mirror_distance_mm(part_number: str | None) -> float | None:
     """How far (mm) in front of a packaged scan lens's body its vendor puts the scan mirror:
     the box's input plane, where the vendor file has its stop. None for any other box or part.

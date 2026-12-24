@@ -9,8 +9,8 @@ Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
-- `c.box_shells`: the housing outline of a black box, from the maker's drawing or STEP file (`box_shell`; the four
-  packaged boxes). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
+- `c.box_shells`: the housing outline of a black box, from the maker's drawing or STEP file (`box_shell`; every
+  packaged box). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
   folded view or 3D.
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
   `detector_outline`, `footprint_view_half_width_mm`,

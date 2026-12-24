@@ -331,8 +331,9 @@ def test_every_packaged_box_can_be_turned_round_and_traced_backwards(part_number
     wavelength_um = box_surrogate.wavelengths[len(box_surrogate.wavelengths) // 2].um
     bench = Bench(empty=True)
     bench.set_field(0, wavelength_nm=wavelength_um * 1000.0)
-    bench.add_lens(part_number)
-    assert bench.flip_lens(0).flipped
+    if not bench.add_lens(part_number).flipped:  # a tube lens comes flipped
+        bench.flip_lens(0)
+    assert bench.elements[0].flipped
     bench.set_finite_object()
     state = bench.state()
     assert state.elements[0].flipped
@@ -426,6 +427,9 @@ def test_the_api_says_which_way_round_every_box_is(part_number):
     surrogate = whitebox.surrogate(part_number)
     bench.set_field(0, wavelength_nm=1000.0 * surrogate.wavelengths[0].um)
     info = bench.add_lens(part_number)
+    if whitebox.is_tube_lens(part_number):  # comes flipped: turn it to the way it was fitted
+        assert (info.flipped, info.facing) == (True, "image side faces the light")
+        info = bench.flip_lens(0)
     assert (info.reversed, info.flipped) == (False, False)
     assert info.facing.endswith("side faces the light")
     turned = bench.flip_lens(0)

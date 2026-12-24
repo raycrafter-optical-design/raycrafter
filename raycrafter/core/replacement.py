@@ -189,7 +189,8 @@ def replace_lens(
         or new_lens.is_paraxial
         or old_lens.is_black_box != new_lens.is_black_box
     )
-    new_lens.flipped = old_lens.flipped and not unturnable
+    if not unturnable:
+        new_lens.flipped = old_lens.flipped  # else as it comes: a black-box tube lens flipped
     # A cylindrical or rectangular lens in place of another keeps its turn about the axis, so
     # that its power stays in the same section (#365); a round lens of revolution has none.
     new_lens.rotation_deg = old_lens.rotation_deg if is_shaped(new_lens) else 0.0

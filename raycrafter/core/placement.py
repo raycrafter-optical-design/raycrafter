@@ -86,7 +86,8 @@ Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding
 
 def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLens:
     """A catalogue lens at the given front-vertex z, not yet on the bench: the lens alone, without
-    the diode window its vendor's file may include (``diode_windows``)."""
+    the diode window its vendor's file may include (``diode_windows``). A black-box tube lens
+    comes flipped, its image side to the light (``whitebox.is_usually_flipped``)."""
     lens = _lens_from_file(entry, front_z)
     window = diode_windows.diode_window(entry)
     return lens if window is None else diode_windows.lens_without_window(lens, window)
@@ -126,6 +127,7 @@ def _lens_from_file(entry: CatalogEntry, front_z: float) -> PlacedLens:
         vendor=entry.vendor,
         mount_type=entry.mount_type,
         black_box=entry.part_number if is_black_box else None,
+        flipped=is_black_box and whitebox.is_usually_flipped(entry.part_number),
         rectangle_mm=entry.rectangle_mm,
     )
 

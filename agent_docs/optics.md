@@ -422,7 +422,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   end (`c.element_drawing._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
   `l.whitebox.facing_text` / `side_names` (objective: back aperture / sample; scan lens: scan mirror /
   focus; else input / output) through `c.element_drawing.black_box_facing` ("sample side faces the
-  light") and `black_box_side_text` ("reversed: ..." when turned round, else the facing). Used by the hover tag, status line
+  light") and `black_box_side_text` ("reversed: ..." when turned round, except a tube lens, else the facing). Used by the hover tag, status line
   after a flip, flip menu tooltip, bench viewer, report names and table, `ElementInfo.reversed` /
   `.facing`, MCP `get_design` elements (`reversed`, `facing`).
 - `c.black_box_inverse` (#302): `solve_input_ray(transfer, targets, clipping)` (the inverse of a

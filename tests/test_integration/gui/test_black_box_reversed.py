@@ -24,6 +24,9 @@ def test_the_flip_entry_of_every_box_is_enabled_and_turns_it_round_and_back(
     )
     window.model.insert_elements([window.model.make_lens(part_number, front_z=200.0)])
     index = next(i for i, lens in enumerate(window.model.state.elements) if lens.is_black_box)
+    if whitebox.is_tube_lens(part_number):  # comes the other way round, and is never "reversed"
+        assert window.model.state.elements[index].flipped
+        window.flip_lens(index)
     flip = next(
         a for a in window.build_element_menu(index).actions() if a.text().startswith("Flip")
     )
@@ -35,7 +38,8 @@ def test_the_flip_entry_of_every_box_is_enabled_and_turns_it_round_and_back(
     window.flip_lens(index)
     assert window.model.state.elements[index].flipped
     # which way round it is now: in the status bar, the hover tag and the list of parts
-    reversed_text = f"reversed: {facing_text(part_number, True)}"
+    prefix = "" if whitebox.is_tube_lens(part_number) else "reversed: "
+    reversed_text = f"{prefix}{facing_text(part_number, True)}"
     assert reversed_text in window.statusBar().currentMessage()
     side_view.place_name_tag()
     assert side_view.name_tag.toPlainText().endswith(f"· {reversed_text}")

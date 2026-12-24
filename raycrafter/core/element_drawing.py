@@ -204,9 +204,12 @@ def black_box_facing(lens: PlacedLens) -> str | None:
 
 def black_box_side_text(lens: PlacedLens) -> str | None:
     """How a black box is placed, for a tag or a table: "back aperture side faces the light", or
-    turned round "reversed: sample side faces the light"; None for any other lens (#299)."""
+    turned round "reversed: sample side faces the light"; None for any other lens (#299). A tube
+    lens is used both ways round, so it is never called reversed."""
     facing = black_box_facing(lens)
-    return facing if facing is None or not lens.flipped else f"reversed: {facing}"
+    if facing is None or not lens.flipped or whitebox.is_tube_lens(lens.part_number):
+        return facing
+    return f"reversed: {facing}"
 
 
 def element_stamp(lens: PlacedLens) -> BoxStamp | None:
@@ -383,10 +386,14 @@ BOX_TAPER_WIDTH = 0.6  # to this fraction of its width, at its output end
 def _box_body_outline(lens: PlacedLens) -> LensOutline:
     """A black box's body: its full width from the input end to ``BOX_TAPER_START`` of its
     length, then narrowing to ``BOX_TAPER_WIDTH`` of it at the output end, with a line across
-    where the narrowing starts. The input end is the front, or turned round the back (#299)."""
+    where the narrowing starts. The input end is the front, or turned round the back (#299).
+    A tube lens is a plain tube, with no narrowing. (The side view and the report draw the real
+    housing instead: ``box_shells``.)"""
     width, length = lens.semi_aperture, lens.thickness
     along = np.array([0.0, BOX_TAPER_START, 1.0]) * length
     half_widths = np.array([1.0, 1.0, BOX_TAPER_WIDTH]) * width
+    if whitebox.is_tube_lens(lens.part_number):
+        along, half_widths = np.array([0.0, 0.0, length]), np.full(3, width)
     if lens.flipped:  # the output end is the front
         along, half_widths = length - along[::-1], half_widths[::-1]
     z = lens.z + along
