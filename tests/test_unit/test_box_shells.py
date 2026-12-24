@@ -53,6 +53,25 @@ def test_the_tube_lens_is_a_plain_tube_with_its_thread_towards_the_objective():
     assert set(np.abs(y)) == {box.semi_aperture}
 
 
+@pytest.mark.parametrize("flipped", [False, True])
+def test_the_f_theta_lens_ends_in_the_curve_of_its_red_ring(flipped):
+    """A flat end left slim slivers of housing beyond the ring, at the top and bottom."""
+    box = act508_model().make_lens("Thorlabs FTH100-1064", front_z=100.0)
+    box.flipped = flipped
+    shell = box_shell(box)
+    end_z = box.z if flipped else box.back_z
+    ((band_z, _band_y),) = shell.bands
+    z, _y = shell.silhouette
+    # the ring's curve reaches the lens's true end, and nothing of the outline is beyond it
+    for drawn_z in (band_z, z):
+        assert np.abs(drawn_z - end_z).min() == pytest.approx(0.0, abs=0.01)
+    top_of_ring = shell.radius_mm * 0.98
+    outline_top = z[_y > top_of_ring]
+    ring_top = band_z[_band_y > top_of_ring * 44.5 / shell.radius_mm]
+    outermost = np.min if flipped else np.max
+    assert outermost(outline_top) == pytest.approx(outermost(ring_top), abs=0.5)
+
+
 def test_every_packaged_box_has_its_real_housing():
     for part in whitebox.load_lenses():
         assert box_shell(act508_model().make_lens(part, front_z=100.0)) is not None

@@ -8,7 +8,7 @@ It takes no part in tracing. A box with no outline here is drawn as a plain tape
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -93,10 +93,9 @@ _FTH100_1064 = (
     Section(33.9, 39.6, 42.5, 42.5, "knurl"),  # M85 thread
     Section(39.6, 41.5, 41.7, 41.7),
     Section(41.5, 43.5, 45.0, 45.0, "knurl"),
-    # The red ring with the name on it. It really ends at 48.7 mm, before a knurled edge: drawn
-    # shorter, and the edge plain, because their bowed lines would stick out of the end.
-    Section(43.5, 47.4, 44.5, 44.5, band=True),
-    Section(47.4, 50.7, 45.0, 45.0),
+    # The red ring with the name on it. It really ends at 48.7 mm, before a slim knurled edge,
+    # which is left out: the drawing ends with the ring (Rob, 261224).
+    Section(43.5, 50.7, 44.5, 44.5, band=True),
 )
 
 # Part number -> its sections and the name of its colour (``palette.SHELL_TINTS``).
@@ -152,6 +151,13 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
     def place(behind_rear_mm: np.ndarray) -> np.ndarray:
         return output_z + direction * (np.asarray(behind_rear_mm) - length)
 
+    # A housing that ends with a painted ring ends in the ring's curve, whose middle is at the
+    # true end: a flat end would leave a sliver of housing beyond the ring at the top and bottom.
+    ends_in_curve = sections[-1].band
+    if ends_in_curve:
+        rim_mm = length - BOW * sections[-1].end_radius_mm
+        sections = (*sections[:-1], replace(sections[-1], end_mm=rim_mm))
+
     top = [
         (z, radius)
         for section in sections
@@ -160,8 +166,14 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
             (section.end_mm, section.end_radius_mm),
         )
     ]
-    corners = [*top, *((z, -radius) for z, radius in reversed(top)), top[0]]
-    z, y = _inked(corners)
+    bottom = [(z, -radius) for z, radius in reversed(top)]
+    if ends_in_curve:
+        rim_z, rim_y = _bowed_edge(*top[-1])
+        front = (rim_z[::-1], rim_y[::-1])  # from the top down
+        pieces = [_inked(top), front, _inked([*bottom, top[0]])]
+        z, y = (np.concatenate(each) for each in zip(*pieces))
+    else:
+        z, y = _inked([*top, *bottom, top[0]])
     silhouette = (place(z), y)
 
     details = []
