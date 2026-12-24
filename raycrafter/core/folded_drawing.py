@@ -290,8 +290,23 @@ def _stamp_in_drawing(stamp: BoxStamp, body: Polyline, straight_body: Polyline) 
     aligned = np.allclose(spans, straight_spans, atol=1e-6)
     if not aligned:
         return None
+    direction = stamp.focus_direction
+    if direction is not None:
+        # The turn (and mirroring) that takes the straight view's body to where it is drawn
+        straight = np.column_stack(straight_body)
+        drawn = np.column_stack(body)
+        turn, *_ = np.linalg.lstsq(
+            straight - straight.mean(axis=0), drawn - drawn.mean(axis=0), rcond=None
+        )
+        along_h, along_v = np.round(np.array(direction) @ turn, 6)
+        direction = (float(along_h), float(along_v))
     return BoxStamp(
-        stamp.text, 0.5 * (low_h + high_h), 0.5 * (low_v + high_v), high_h - low_h, high_v - low_v
+        stamp.text,
+        0.5 * (low_h + high_h),
+        0.5 * (low_v + high_v),
+        high_h - low_h,
+        high_v - low_v,
+        focus_direction=direction,
     )
 
 

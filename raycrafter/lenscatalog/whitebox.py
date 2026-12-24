@@ -157,6 +157,12 @@ def short_name(part_number: str) -> str:
     return part_number
 
 
+def is_packaged(part_number: str) -> bool:
+    """True for a black box that comes with RayCrafter, whose sides are known by name
+    (``side_names``); False for a user's own."""
+    return short_name(part_number) in KNOWN_BLACK_BOXES
+
+
 def side_names(part_number: str) -> tuple[str, str]:
     """What a black box's input and output sides are called: the side the light comes from when
     the box is used the way it was fitted, and the side it focuses to (#299). An objective:

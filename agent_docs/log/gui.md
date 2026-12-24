@@ -29,6 +29,14 @@ W: the toolbar is for placing parts.
 D: Rob chose a schematic brass housing, hatched glass, emitter matching the bench ray colour and a separate property block.
 W: match the toolbar drawings and keep numerical labels legible against the tissue stippling.
 
+### 261224 A black box is engraved with a small ray trace
+D: under its name each packaged black box carries an infinity sign and three parallel rays, a lens line, and the rays meeting on
+the side it focuses to (`c.element_drawing.engraved_trace`); it turns with the lens. Window and report.
+W: a backwards tube lens could be told only from the taper, which nothing explains. Rob chose it, 261224;
+a warning when the light disagrees was proposed with it and not taken up.
+N: a long cone and a lens line, because a short cone read as an arrow, which on a rightly placed tube lens
+points against the light. Laid out in pixels (the axes' scales differ); left out below 9 px. A user's own box has none.
+
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
 short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as

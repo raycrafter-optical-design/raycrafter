@@ -18,7 +18,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once.
 - `c.element_drawing`: how each element is drawn and labelled, for both GUI and report:
-  `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`. A mirror's drawing: `mirror_outline_mm`
+  `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `engraved_trace` (under it, infinity sign + rays meeting on the focus side; `BoxStamp.focus_direction`), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`. A mirror's drawing: `mirror_outline_mm`
   (the face seen from the side, true angle and size; a curved one's profile as the unfolded path
   sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
   a central hole (an obstruction on the face: `c.fold_mirrors.hole_radius_mm`, `is_mirror_hole`,

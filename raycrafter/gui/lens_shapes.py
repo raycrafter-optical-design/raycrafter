@@ -45,11 +45,13 @@ from raycrafter.core.cage_cube_drawing import cut_on_bench_mm, section_cut
 from raycrafter.core.cage_cubes import NOTHING
 from raycrafter.core.cylinders import side_section
 from raycrafter.core.element_drawing import (
+    ENGRAVING_ALPHA,
     STAMP_ALPHA,
     BoxStamp,
     aperture_blade_mm,
     aperture_radius_mm,
     element_stamp,
+    engraved_trace,
     lens_outline,
     mirror_outline_mm,
     mirror_text,
@@ -131,6 +133,7 @@ class StampLabel(pg.TextItem):
 
     The text is in screen pixels, so it is scaled to the box's drawn size each time the box
     moves or the view zooms (``fit``), and hidden while the box is too small to read it.
+    Under it goes the small ray trace that shows which side focuses (``engraved_trace``).
     """
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
@@ -142,6 +145,9 @@ class StampLabel(pg.TextItem):
         self.colour = palette.TEXT
         self.setZValue(5)  # over the box's fill, under the tags
         plot_item.addItem(self, ignoreBounds=True)
+        self.engraving = pg.PlotCurveItem(connect="finite")
+        self.engraving.setZValue(5)
+        plot_item.addItem(self.engraving, ignoreBounds=True)
         self.view_box.sigRangeChanged.connect(self.fit)
         self.view_box.sigResized.connect(self.fit)
         self.fit()
@@ -157,11 +163,18 @@ class StampLabel(pg.TextItem):
         stamp = self.stamp
         if stamp is None or not self.allowed:
             self.setVisible(False)
+            self.engraving.setVisible(False)
             return
         pixel_z, pixel_y = self.view_box.viewPixelSize()
-        size = stamp_font_px(stamp.text, stamp.width_mm / pixel_z, stamp.height_mm / pixel_y)
+        size = stamp_font_px(
+            stamp.text,
+            stamp.width_mm / pixel_z,
+            stamp.height_mm / pixel_y,
+            trace_below=stamp.focus_direction is not None,
+        )
         self.setVisible(size is not None)
         if size is None:
+            self.engraving.setVisible(False)
             return
         font = self.textItem.font()
         font.setPixelSize(max(1, round(size)))
@@ -174,11 +187,18 @@ class StampLabel(pg.TextItem):
         self.setFont(font)
         self.setText(stamp.text, color=colour_with_alpha(self.colour, round(255 * STAMP_ALPHA)))
         self.setPos(stamp.z_mm, stamp.y_mm)
+        trace = engraved_trace(stamp, font.pixelSize(), (pixel_z, pixel_y))
+        self.engraving.setVisible(bool(trace))
+        if trace:
+            self.engraving.setData(*_joined(trace))
+            ink = colour_with_alpha(self.colour, round(255 * ENGRAVING_ALPHA))
+            self.engraving.setPen(pg.mkPen(ink, width=1.2))
 
     def remove(self) -> None:
         """Stop following the view, and take the label off the plot."""
         self.view_box.sigRangeChanged.disconnect(self.fit)
         self.view_box.sigResized.disconnect(self.fit)
+        self.plot_item.removeItem(self.engraving)
         self.plot_item.removeItem(self)  # not only the view box's: the plot item lists it too
 
 

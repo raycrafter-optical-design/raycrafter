@@ -83,7 +83,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
   black box's stamp (`StampLabel`: its short name, 25% opaque, centred, sized each time the view
-  zooms or the box moves, hidden when too small; also in `g.folded_view`);
+  zooms or the box moves, hidden when too small; also in `g.folded_view`; under it `.engraving`, the ray trace showing which side focuses, `c.element_drawing.engraved_trace`);
   selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
   straight: its tilted face at true angle and size, the path carrying on past it. Its drag
   region and picking are a band round z and the neighbourhood of the drawn face

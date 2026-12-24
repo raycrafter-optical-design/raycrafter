@@ -4,6 +4,7 @@ how big (``element_drawing.black_box_stamp``, ``stamp_font_px``)."""
 from __future__ import annotations
 
 import matplotlib
+import numpy as np
 import pytest
 
 matplotlib.use("Agg")
@@ -14,6 +15,7 @@ from raycrafter.core.element_drawing import (  # noqa: E402
     STAMP_SMALLEST_PX,
     black_box_short_name,
     black_box_stamp,
+    engraved_trace,
     stamp_font_px,
 )
 from raycrafter.core.folded_drawing import folded_drawing  # noqa: E402
@@ -71,6 +73,40 @@ def test_the_font_fits_the_box_and_goes_when_it_is_too_small():
     assert narrow_tall * 0.65 * 8 <= 100.0  # the width limits it, not the height
 
 
+def test_the_engraved_trace_meets_on_the_side_the_box_focuses_to():
+    box = make_lens(vendors.load_catalog()["Thorlabs TL200-2P2"], 100.0)
+    for flipped in (False, True):
+        box.flipped = flipped
+        stamp = black_box_stamp(box)
+        assert stamp is not None
+        _sign, _lens, *rays = engraved_trace(stamp, font_px=12.0, mm_per_px=(0.2, 0.2))
+        ends_z = {round(float(z[-1]), 6) for z, _y in rays}
+        ends_y = {round(float(y[-1]), 6) for _z, y in rays}
+        assert len(rays) == 3 and len(ends_z) == len(ends_y) == 1  # they meet
+        assert (ends_z.pop() < stamp.z_mm) == flipped
+        for z, y in rays:
+            assert box.z < z.min() and z.max() < box.back_z
+            assert -box.semi_aperture < y.min() and y.max() < -0.75 * 12.0 * 0.2 + 1e-9
+
+
+@pytest.mark.parametrize("box_height_px", [60.0, 200.0, 2000.0])
+def test_the_name_leaves_room_for_the_trace_at_any_zoom(box_height_px):
+    box = make_lens(vendors.load_catalog()["Thorlabs SL50-2P2"], 100.0)
+    stamp = black_box_stamp(box)
+    scale = stamp.height_mm / box_height_px
+    width_px = stamp.width_mm / scale
+    size = stamp_font_px(stamp.text, width_px, box_height_px, trace_below=True)
+    assert size is not None
+    assert engraved_trace(stamp, size, (scale, scale))
+
+
+def test_no_trace_where_there_is_no_room_nor_on_a_users_own_box():
+    box = make_lens(vendors.load_catalog()["Thorlabs TL200-2P2"], 100.0)
+    assert engraved_trace(black_box_stamp(box), font_px=9.0, mm_per_px=(2.0, 2.0)) == []
+    box.part_number = "My scanner"
+    assert engraved_trace(black_box_stamp(box), font_px=12.0, mm_per_px=(0.2, 0.2)) == []
+
+
 def figure_texts(state: OpticalState) -> list:
     model = OpticalModel(empty=True)
     model.state = state
@@ -117,3 +153,9 @@ def test_the_folded_drawing_stamps_a_box_before_a_mirror_but_not_one_turned_by_i
     assert second.stamp is not None and second.stamp.text == "LSM54-850"
     assert second.stamp.height_mm == pytest.approx(after.back_z - after.z)
     assert second.stamp.width_mm == pytest.approx(2.0 * after.semi_aperture)
+    # The engraved trace points along the light, which the mirror turned by 90 degrees
+    assert first.stamp.focus_direction == (1.0, 0.0)
+    horizontal, vertical = second.stamp.focus_direction
+    light = second.bodies[0][1]  # the box's corners, from its front to its back
+    assert abs(horizontal) < 1e-6
+    assert vertical == pytest.approx(np.sign(light[1] - light[0]))
