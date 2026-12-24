@@ -747,18 +747,16 @@ class PupilWave:
         cosines of the waves (as ``psf_cosines``) and the weights, which add up to 1. Each point
         counts as a ray of the grid does (``psf_ray_weights``): its amplitude times sqrt(J / N)
         (#236), J found from the points (``pupil_quadrature.polar_jacobian``), and for its share of
-        the pupil."""
+        the pupil. J and N are of the rays' own cosines on the image's tangent plane
+        (``ray_cosines``, #570), as the grid's are."""
         points = self.quadrature
         assert points is not None  # ``can_sum_strehl_over_quadrature``
+        ray_l, ray_m = points.ray_cosines
         jacobian = polar_jacobian(
-            points.pupil_x,
-            points.pupil_y,
-            points.cosine_l,
-            points.cosine_m,
-            self.quadrature_spokes,
+            points.pupil_x, points.pupil_y, ray_l, ray_m, self.quadrature_spokes
         )
         jacobian = np.maximum(jacobian, SMALLEST_JACOBIAN_FRACTION * float(np.median(jacobian)))
-        cosine_n = cosine_along_axis(points.image_index, points.cosine_l, points.cosine_m)
+        cosine_n = cosine_along_axis(points.image_index, ray_l, ray_m)
         weights = points.amplitude * psf_weight_factor(jacobian, cosine_n) * self.quadrature_share
         cosine_l, cosine_m = points.psf_cosines
         return points.phase_mm, cosine_l, cosine_m, weights / weights.sum()

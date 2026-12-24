@@ -219,3 +219,29 @@ def test_a_pupil_cut_by_a_rim_keeps_the_grid_for_its_strehl_ratio():
     assert wave.quadrature is None
     assert not wave.can_sum_strehl_over_quadrature
     assert wave.strehl(over_quadrature=True) == wave.strehl()
+
+
+def test_on_a_curved_image_the_points_count_as_the_grid_counts_on_its_tangent_plane():
+    """On a curved image the grid's rays count by J of their cosines on the image's tangent plane
+    at P (#570); the points must too (``ray_cosines``). A perfect f = 50 mm lens, a 40 mm beam at
+    20 degrees, a bowl of 60 mm radius through the focus, the bowl moved 5 um back (Strehl ratio
+    0.19): J of the cosines along x and y gave 0.0009 less than the grid of 513 across."""
+    focal_length_mm, angle_deg, radius_mm = 50.0, 20.0, 60.0
+    height_mm = focal_length_mm * np.tan(np.radians(angle_deg))
+    sag_mm = height_mm**2 / (radius_mm * (1.0 + np.sqrt(1.0 - height_mm**2 / radius_mm**2)))
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(focal_length_mm, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=40.0, angle_deg=angle_deg)
+    bench.set_image_radius(radius_mm)
+    bench.set_image_z(100.0 + focal_length_mm - sag_mm + 0.005)
+    state = bench.state()
+    light = swung_to_angle(state, state.selected_field, angle_deg)
+
+    (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES, quadrature=True)
+    sweep = compute_wavefront_vs_field(state, max_angle_deg=angle_deg, points=2)
+    converged = _converged_strehl(state, light)
+
+    assert wave.tangent is not None and abs(wave.tangent.normal[1]) > 0.2
+    assert wave.can_sum_strehl_over_quadrature
+    assert 0.1 < converged < 0.3
+    assert sweep.strehl[0, 1] == pytest.approx(converged, abs=3e-4)
