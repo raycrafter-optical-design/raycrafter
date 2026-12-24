@@ -44,7 +44,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `illumination`: `SourceButton`, far right of the footer, names the source and opens its editor
   (R too); the source is changed by the editor's "Light" switch.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
-- Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
+- Left: `ToolPalette` (`g.tool_palette`; `Tool` enum), floating over the window's left edge from just inside the context bar to a sliver above the bottom, over the footer (`palette_frame`). Top: `ContextBar` (`g.context_bar`;
   per-tool pages, drawn in the title bar on macOS; `TitleTextHider` alone keeps the system's title text off it, also when Qt replaces the native window, as for the first 3D view: `test_title_text.py`). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
   `MW.lock_focus_button` (a 20 px drawing in a 28 × 22 px button), then the status bar. Both are
   beside the status bar, not in it: a temporary message hides what a status bar holds.
@@ -54,7 +54,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   panel:
   `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`). The bench
   list or the 3D view can cover the middle and right panes (`docked_views`, #499).
-- Status bar: MW.statusBar() returns the status bar in the central column's footer, beside the full-height toolbar. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
+- Status bar: MW.statusBar() returns the status bar in the central column's footer, which runs under the tool palette. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). With a light guide: "core image RMS" (its points' on the fast path, the whole core's from `show_settled`), no image height or Airy radius (#331). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.
@@ -577,9 +577,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   one tool shown at a time (`show_in_button`), family shortcuts (U O, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
-  icons (38 px ink drawings on the 44 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
+  icons (38 px ink drawings on the 40 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
   parts (#368) have no context bar page: their controls are in their drawer (`custom_parts_panel`).
+- `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace.
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus

@@ -2,10 +2,11 @@
 
 import pytest
 from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtGui import QShortcut
+from PyQt6.QtGui import QColor, QShortcut
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QStyle
 
+from raycrafter import palette as colours
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tool_palette import APERTURE_FAMILY, PALETTE_WIDTH_PX, Tool, ToolPalette
 
@@ -140,3 +141,19 @@ def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
         assert chosen[-1] == tool
     assert palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].shortcut().isEmpty()
     assert "" not in family_keys
+
+
+def _colour_at(palette, x, y):
+    return palette.grab().toImage().pixelColor(x, y).name()
+
+
+def test_the_chosen_tool_has_a_marker_at_the_edge_and_a_tile_clear_of_the_sides(palette):
+    for tool in (Tool.MOVE, Tool.ADD_CATALOGUE_LENS):
+        palette.set_tool(tool)
+        middle = palette.widgetForAction(palette.tool_actions[tool]).geometry().center().y()
+        assert _colour_at(palette, 1, middle) == QColor(colours.ACCENT).name()
+        assert _colour_at(palette, 20, middle - 15) == QColor(colours.HOVER).name()
+        # The tile stops short of the palette's right-hand border.
+        assert _colour_at(palette, PALETTE_WIDTH_PX - 3, middle) == QColor(colours.BAR).name()
+    other = palette.widgetForAction(palette.tool_actions[Tool.MOVE]).geometry().center().y()
+    assert _colour_at(palette, 1, other) == QColor(colours.BAR).name()  # one marker only
