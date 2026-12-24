@@ -6,14 +6,14 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
-`c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
+`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
 `test_availability` `test_mtf` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
@@ -392,7 +392,8 @@ choose, as Zemax's plot, else -1 to 1) and
   removed by `PupilWave.without_tilt`, every ray counted by its amplitude, #244: a plane in the rays' cosines `cosine_l/m` where there is an image, in the
   normalised pupil coordinates `pupil_x/y` for a collimated output (`tilt_in_pupil`), #243 #219), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
   point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
-  which RMS and tilt keep, #198; the MTF lays its pupil on them too, `mtf_cosines`, #558), `strehl` (peak search). `compute_psf` -> `PsfResult`
+  which RMS and tilt keep, #198; the MTF lays its pupil on them too, `mtf_cosines`, #558; on a curved image both are along the
+  axes of the image surface's tangent plane at P, `PupilWave.tangent`, #570: see the rule), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47): both and the two result classes
   live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
@@ -757,6 +758,20 @@ add `airy_radius_name`.
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
 ## Rules and pitfalls
+- **The PSF and MTF of a curved image are on its tangent plane at P, not the plane across the axis (#570).**
+  `PupilWave.tangent` (`c.tangent_plane.TangentPlane`, set in `_trace_lights` from `image_surface.image_normal`
+  at the chief ray's point) holds the unit normal n and the axes e1 = unit(x - (x.n)n), e2 = n x e1 (= unit(y -
+  (y.n)n) where n has no x or no y part). `psf_cosines`, `mtf_cosines` and `ray_cosines` (the rays' own) are the
+  waves' (L, M, N) dotted with them; `intensity(x, y)` and `psf_centre_mm` are offsets along them; the MTF's
+  lateral-colour shift is moved onto them too (`TangentPlane.offsets`, in `mtf._resampled_pupil`). A frequency along
+  the tilt scales by k = cos(chief ray, normal) / cos(chief ray, z) (the sagittal one by 1); N of the obliquity
+  weights is along the normal. `tangent` is None for a flat image and for P at a bowl's vertex (gradient exactly 0):
+  every result is then untouched, bit for bit. Not on it, deliberately: `without_tilt` and the RMS (a plane fit,
+  unchanged by it), `numerical_aperture` / the Airy radius (the larger spread, the sagittal), the geometric MTF's
+  spot positions (`image_mm`, on the surface: its tangent-plane distance is 1 / n_z longer, 0.1 % for a few degrees;
+  its diffraction-limit factor is the resampled pupil, so it is on the plane), and `star_test` (frames on planes
+  across the axis, defocused along z: it drops `tangent`). A new analysis that sums the pupil's plane waves over
+  the image must use `psf_cosines` / `mtf_cosines`, not `cosine_l/m`.
 - **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
   (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
   fitted pattern, or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,

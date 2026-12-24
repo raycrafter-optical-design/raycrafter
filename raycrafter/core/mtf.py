@@ -10,7 +10,10 @@ cosines are those of the wavelets from the reference sphere to the image point, 
 (exit pupil to image plane), so far from focus the frequencies follow h / R, as Zemax's Huygens
 MTF does, not the rays' angles h / f' (#558). At focus the two agree. Where some ray misses the
 sphere, it is a plane (an exit pupil at infinity) or it is too near the focus for the rays to
-give the light on it, the rays' own cosines are used. The pupil's amplitude conserves energy
+give the light on it, the rays' own cosines are used. On a curved image the cosines are along
+the axes of the image surface's tangent plane at the chief ray's point (``PupilWave.tangent``,
+#570), where a detector is: the frequencies along the tilt scale by cos(chief ray, normal) over
+cos(chief ray, z) against the plane across the axis, those across it do not. The pupil's amplitude conserves energy
 (``pupil_density``, #236): the beam's own profile over sqrt(J), J being how far the rays of its
 even grid spread in (l, m). It is
 even in (l, m) for a system with constant J, and it is not for an ideal lens at high NA. All
@@ -444,6 +447,8 @@ def _resampled_pupil(
     # A plane wave's phase at another point of the image plane differs by (offset) . direction.
     shift_x = common_point[0] - wave.chief_point_mm[0]
     shift_y = common_point[1] - wave.chief_point_mm[1]
+    if wave.tangent is not None:  # the cosines are along the axes of the tangent plane (#570)
+        shift_x, shift_y = wave.tangent.offsets(shift_x, shift_y)
     # The rays whose cells an obstruction covers whole go in with no light (#395): across the
     # cells at a body's edge the pupil falls from each ray's open share to nothing, so its
     # integral is the open area, not a staircase of whole cells.
