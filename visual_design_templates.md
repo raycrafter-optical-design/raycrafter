@@ -42,7 +42,12 @@ copying its value.
   retains quick sliders.
 - Analysis modes and joined plot choices use a warm ink selection and cream text.
   Use the shared checkbox indicator with a fine square and tapered tick.
-- The toolbar extends to the bottom. Focus and the lock start the footer to its right.
+- The toolbar floats over the window's left edge: it reaches 10 px up into the context bar
+  and stops 6 px above the bottom, over the footer, which runs under it. Its right-hand corners
+  are rounded, with a faint shadow along that side. Focus and the lock start the footer to its
+  right.
+- The chosen tool: a tan tile inset from the toolbar's sides, and a short slate-blue marker at
+  the window's edge beside it. The tool under the pointer gets a fainter tile, no marker.
 
 ## Analysis and lists
 

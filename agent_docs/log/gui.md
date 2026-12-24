@@ -557,3 +557,7 @@ W: Lock focus refocused straight after, so the agent's image plane was lost with
 D: Rob: as File > Open does, but nothing is asked; the reply's notes say so. The user's own design, set aside for the
 lesson, is replaced too; the call is refused if that has unsaved changes, unless `discard_unsaved` (the rule outside lessons).
 W: the bench left the lesson, but its bar, page and "Lock focus" stayed as if it were on.
+
+### 261224 The tool palette floats over the window's edge, with an edge marker for the chosen tool
+D: (Rob, from mock-ups) the palette reaches 10 px into the context bar and stops 6 px above the bottom, over the footer, with rounded right-hand corners and a faint shadow (`palette_frame`). The chosen tool: an inset tan tile and a slate-blue marker at the window's edge.
+W: the palette ended abruptly under the context bar; the old full-width blue-grey highlight ran to the palette's edges. Rejected: an inset tint, an outline ring, a raised paper key, a pressed-in tile.
