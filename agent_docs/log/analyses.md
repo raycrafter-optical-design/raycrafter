@@ -705,3 +705,7 @@ W: exact scalar field 0.0005 (f/50 7 mm beyond focus, N 17), 0.007 (stopped_down
 D: a beam a rectangle cuts has the f-number of the circle of equal area, as one a fold mirror cuts (`_probe_transmitted_beam`); with a cylinder on the bench each section keeps its own width. Image simulation traces past the rectangle and cuts each ray after the turn round the axis (`c.image_shadows`). Rob agreed.
 W: one fan along y gave 6 mm for a 12 x 6 mm window and 12 mm for it turned; now 9.50 for both (exact 9.575: 36 spokes of 201 rays read about 1 % low, 2.3 % for 3 x 3 mm in a wide beam). A defocused point came out round.
 N: `c.image_simulation` went 1016 -> 1036 lines: finding whether a rectangle cuts the light belongs with the same question for mirrors.
+
+### 261224 A rim that cuts only a sliver of the pupil: a polar rule, not the plain grid (#568)
+D: where a drawn ray is stopped but no quadrature ray and no obstruction, and the lit pupil's grid sees no cut, `spots._polar_grid_spot` measures the spot (`POLAR_GRID`): 24 x 72 `polar_nodes` over the whole pupil. Other fallbacks keep the plain grid.
+W: its staircase lost 0.16 % of the pupil, the RMS 0.36 % low on US08964096-2 at 10.35 deg (11.5507 against Zemax 11.5918; converged 11.5919, now 11.59193). Rejected: the spot's own 126 quadrature rays (they miss a sliver of up to 1e-3 of the area, and an annulus of 3 %); a finer plain grid (4x the rays); the same rule for every cut spot (a staircase of half a ring, 0.3 % of the area, for a rim between rings).

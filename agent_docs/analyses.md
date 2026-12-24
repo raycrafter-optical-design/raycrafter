@@ -54,7 +54,7 @@ choose, as Zemax's plot, else -1 to 1) and
   -> the plain grid (below; with obstructions and no shaped lens, the pattern or the fitted
   pattern stays, as vanes are narrower than its cells), else the fitted pattern's rays. `spots.refit_sparse_spots` swaps
   them in (`measured_spot`) for cut spots and any with obstructions; `SpotResult.measured_by`
-  says which rays measured it (`PATTERN`, `LIT_PUPIL`, `PLAIN_GRID`, `FITTED_PATTERN`; tests). Shadow rays whose
+  says which rays measured it (`PATTERN`, `LIT_PUPIL`, `PLAIN_GRID`, `POLAR_GRID`, `FITTED_PATTERN`; tests). Shadow rays whose
   weighted moments are not those of light (`shadow_quadrature._moments_are_light`: wide vanes, whose shares
   do not add up, #423 review) are not kept: `spots._plain_grid_spot` measures it on a plain grid over the
   light box (`PLAIN_GRID_SAMPLES`), within 0.4 % of dense traces. Any cut spot with no shadow rays
@@ -62,7 +62,13 @@ choose, as Zemax's plot, else -1 to 1) and
   miss) is measured on the plain grid too (#365, #474: the fitted pattern read 2 % small on a steep
   PCX, 6 % on the NA 0.59 light guide, 17 % on a rectangular cylinder; the grid is within 0.2 % of an
   independent trace, 1 % off axis). It shares the fitted pattern's light box and chief ray
-  (`pupil_fit.FoundLight`): about 0.7 s more per such spot on an Olympus objective, settled only. Within 0.03 % of
+  (`pupil_fit.FoundLight`): about 0.7 s more per such spot on an Olympus objective, settled only. Except
+  where a rim cuts only a sliver of the pupil (#568): a drawn ray is stopped, no quadrature ray (of the
+  spot's 126) and no obstruction, so the lit pupil's grid sees no cut (`Light.agrees_with_drawn` fails). Its staircase
+  would lose 0.16 % of the area (RMS 0.1 to 0.36 % low), so `spots._polar_grid_spot` measures it
+  (`POLAR_GRID`): 24 rings x 72 spokes of `c.pupil_quadrature.polar_nodes` over the whole pupil, no box
+  search, 1728 rays against the grid's 3300, as quick; within 0.01 % of a converged sum (a slot
+  3e-3 of the radius deep: 0.0097 %; the lit pupil's grid sees one 6e-3 deep). Within 0.03 % of
   dense traces (rims: the pupil fit was up to 3 % off), 1e-5 of closed forms. Not used by
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).
