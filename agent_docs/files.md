@@ -11,7 +11,7 @@
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
-`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
+`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object` `test_zmx_front_stop_aiming`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations`
 `test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
@@ -232,7 +232,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   blocks nothing then and is not made an element. Paraxial aiming is approximated by the same.
   Finite/virtual object or a fold: still filled, with a note (`ObjectPoint` cannot aim at a pupil).
   `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is
-  (but see `filled_front_stop_radius_mm`, #550, #556, and a stop behind RC's marked source plane, #555).
+  (but see `filled_front_stop_radius_mm`, #550, #556, #572, and a stop behind RC's marked source plane, #555).
   A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height; a floating
   stop's DIAM, whatever its CLAP, #557: `marginal_ray_radius_at_stop_mm`) gets
   `stop_fill_fraction` = h/R (`set_fill_fraction_to_the_pupil`, min 0.05, a note); h >= R: 1 and the
@@ -348,8 +348,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   mirror in a medium (#201): see `c.zmx_fold_export` below; `left_out_of_zmx` says the
   dispersion is estimated and that coatings (windows', and those given to lenses, #316) are not kept.
 - `c.zmx_import_stop.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only with
-  FLOA and real aiming (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
+  it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only with real aiming and
+  FLOA, or (#572, evaluation #235: US02158507-1) a curved front, an ENPD or F/# and an object at infinity, filled to the
+  real on-axis marginal height (`marginal_ray_radius_at_stop_mm`, not the paraxial one); never an off-axis
+  mirror (#463: `_real_aiming_fills_curved_front`, explicit, its real height 12.716 mm only just passes its 12.7 mm
+  rim), a flat front (the vertex plane is the stop; a flat-based asphere is curved), a pupil under
+  `STOP_FILL_RANGE`'s least fraction (it would be widened) or a finite object (undecided, no Zemax run);
+  not filled and curved: `aiming_notes` says the beams go over the vertex plane
+  (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider
   rim via `set_fill_fraction_to_the_pupil`; the stop size is its DIAM whatever its CLAP, as Zemax fills
   (#557, Zemax-checked: the evaluation's probes floating_stop_diam5_clap12p7 and
