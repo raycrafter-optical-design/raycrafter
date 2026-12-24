@@ -559,7 +559,7 @@ lesson, is replaced too; the call is refused if that has unsaved changes, unless
 W: the bench left the lesson, but its bar, page and "Lock focus" stayed as if it were on.
 
 ### 261224 The tool palette floats over the window's edge, with an edge marker for the chosen tool
-D: (Rob, from mock-ups) the palette reaches 10 px into the context bar and stops 6 px above the bottom, over the footer, with rounded right-hand corners and a faint shadow (`palette_frame`). The chosen tool: an inset tan tile and a slate-blue marker at the window's edge. The lens and parts drawers that slide out of it have the same corners and shadow, so they read as one piece with it.
+D: (Rob, from mock-ups) the palette reaches 10 px into the context bar and stops 6 px above the bottom, over the footer, with rounded right-hand corners and a faint shadow (`palette_frame`). The chosen tool: an inset tan tile and a bright blue marker (`TOOL_MARKER`) at the window's edge; slate blue (`ACCENT`) at 3 px was too faint (Rob). The lens and parts drawers that slide out of it have the same corners and shadow, so they read as one piece with it.
 W: the palette ended abruptly under the context bar; the old full-width blue-grey highlight ran to the palette's edges. Rejected: an inset tint, an outline ring, a raised paper key, a pressed-in tile.
 
 ### 261224 A ghost casts a shadow until it is placed

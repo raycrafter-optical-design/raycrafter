@@ -67,13 +67,13 @@ MENU_CORNER_PX = 14  # a click this close to a button's bottom right opens its m
 # window's edge). Its place in the window is set by raycrafter.gui.palette_frame.
 CORNER_RADIUS_PX = 10
 # The chosen tool: a tile a little inside its button, so that it stays clear of the palette's
-# edges, and a short accent marker at the window's edge beside it. The tool under the pointer
+# edges, and a short bright blue marker at the window's edge beside it. The tool under the pointer
 # gets a fainter tile and no marker.
 TILE_INSET_PX = 3
 TILE_RADIUS_PX = 7
 HOVER_TILE_OPACITY = 0.55
-MARKER_WIDTH_PX = 3  # as much of the marker as shows: it is a pill half beyond the edge
-MARKER_INSET_PX = 9  # from the button's top and bottom
+MARKER_WIDTH_PX = 4  # as much of the marker as shows: it is a pill half beyond the edge
+MARKER_INSET_PX = 6  # from the button's top and bottom
 
 
 class Tool(Enum):
@@ -447,7 +447,7 @@ class ToolPalette(QToolBar):
                     2 * MARKER_WIDTH_PX,
                     box.height() - 2 * MARKER_INSET_PX,
                 )
-                painter.setBrush(QColor(palette.ACCENT))
+                painter.setBrush(QColor(palette.TOOL_MARKER))
                 painter.drawRoundedRect(marker, MARKER_WIDTH_PX, MARKER_WIDTH_PX)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(QColor(palette.BORDER), 1))
