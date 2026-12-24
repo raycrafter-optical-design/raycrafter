@@ -288,7 +288,7 @@ def compute_wavefront_vs_field(
         if wave.fresnel_number < MIN_FRESNEL_NUMBER:  # a cylinder's (#400)
             unfocused = True
         elif wave.is_resolved:
-            result.strehl[place] = wave.strehl()[0]
+            result.strehl[place] = wave.strehl(over_quadrature=True)[0]
         elif collimated:  # its geometric spot is not on this plane: no bound
             unresolved = True
         else:  # too aberrated: only a bound (#551)
