@@ -13,7 +13,7 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
 `test_availability` `test_mtf` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
-`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_sweep_strehl` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`RayPaths` `SystemSummary` `FNumberResult`
@@ -422,7 +422,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `compute_psf`, the sweep, `compute_wavefront_map` call it) traces the field again at the polar Gauss-Legendre
   points of `c.pupil_quadrature` (12 rings in r^2 x 36 spokes = 432 rays, one trace for all the sweep's fields, the
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
-  not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
+  not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). PSF and MTF stay on the grid; the sweep's Strehl is summed over these points where the wavefront is not too steep for them (next entry, #571). GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 - `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
   side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
   checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the
@@ -813,7 +813,21 @@ add `airy_radius_name`.
   trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-5 (1e-8 on the default bench) and with Zemax's operand. A new consumer of the
   RMS gets it through `PupilWave.nodes` / `rms_waves` after `with_quadrature` (on a collimated output, after
   `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times). Every wavefront best focus uses the same nodes (#275): `PupilWave.focus_parabola` (variance against the plane's shift, from `nodes`) is the one place; `best_focus_offset_mm`
-  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it; both add `with_cut_quadrature` for a cut pupil (#298, #530), and a jumpy one keeps the grid in both. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
+  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it; both add `with_cut_quadrature` for a cut pupil (#298, #530), and a jumpy one keeps the grid in both. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the sweep's Strehl ratio is over the same points (#571, next entry). Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
+- The field sweep's Strehl ratio is the PSF's peak summed over the SAME polar points as the RMS, not over the 33-across grid
+  (#571, evaluation #275): `PupilWave.strehl(over_quadrature=True)`, called by `compute_wavefront_vs_field` only. The grid's sum was
+  short by 0.0044 of 0.208 (keplerian_telescope_no_eye: 0.2036 at 33 across, 0.2068/0.2075/0.2077/0.2080 at 65/129/257/513: the
+  edge's staircase falls off only about as 1/N) and on the evaluation's designs by 0.002 to 0.011 at Strehl 0.2 to 1; the 432 points give 0.2080,
+  within 5.5e-4 of the 513 grid on 8 of 9 designs checked at 5 angles (asphere_ACL2520U 1.4e-3 at one angle, where a 24 x 72 sum agrees with the 12 x 36 to 2e-4). The first (coarse) look for the peak keeps the grid, the closer looks sum the points, so the peak
+  is found as before. Each point's weight is its amplitude x sqrt(J / N) x its share of the area, as a ray of the grid (`psf_ray_weights`,
+  #236; J and N of the cosines on a curved image's tangent plane, `ray_cosines`, as the grid's since #570), J from the points alone (`pupil_quadrature.polar_jacobian`: the polynomial through a diameter's 2 x 12 points (a spoke and its
+  opposite, Chebyshev-like: noise x hundreds; through one side's 12 it was x 1e5 and nonsense beyond 16 rings), Fourier series round the ring; exact to 1e-13 on a smooth map). Only where `PupilWave.can_sum_strehl_over_quadrature`: polar points there, no vane weighed in
+  (`open_share`), and the wavefront (tilt out) changes by at most `LARGEST_QUADRATURE_STEP_WAVES` (0.4) between neighbouring points of a
+  ring or a spoke: a sum over so few points aliases from half a wave (0.0021 off at 0.49, 0.01 to 0.1 beyond, 0.5 = pi per point),
+  where the grid is the better sum and stays. Not the PSF (65 across: #570 and the PSF default are separate), not a cut pupil
+  (`c.cut_pupil_quadrature`'s points are not polar: its Strehl is still the grid's, 0.003 to 0.006 low on folds and SCTs at 33 across). Rejected:
+  raising `SWEEP_PUPIL_SAMPLES` (129 still 5e-4 low, 513 needed for 1e-4, 16 x the rays and the sweep's time of 0.07 s at 65 across
+  becomes 0.7 s at 257 on keplerian_telescope_no_eye).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
