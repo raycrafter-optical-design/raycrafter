@@ -300,6 +300,9 @@ def _frames(
     the image plane; ``mm_per_wave`` along the axis for each wave), the largest phase error
     (waves) the even directions of the sum could make in any of them, and whether a frame had
     to be narrower than its light (the pupil grid's spacing would alias it further out)."""
+    # The frames lie on planes across the axis, moved along it; the PSF's tangent plane (#570) is
+    # not theirs.
+    wave = replace(wave, tangent=None)
     planes_mm = [best_focus_mm + mm_per_wave * waves for waves in defocus_waves]
     wave_number = 2.0 * np.pi / wave.wavelength_mm
     weights = wave.psf_ray_weights / wave.psf_ray_weights.sum()

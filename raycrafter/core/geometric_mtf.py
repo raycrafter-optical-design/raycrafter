@@ -13,7 +13,9 @@ along y for the tangential MTF and along x for the sagittal. Each ray counts for
 carries, as a spot's rays do (its brightness times the share of its cell that spider vanes leave
 open, ``PupilWave.ray_light``; every ray of the grid stands for the same area of the pupil).
 Several wavelengths count equally, as in the polychromatic diffraction MTF, each ray where it
-lands, so lateral colour counts.
+lands, so lateral colour counts. On a curved image the rays land on the surface, and their
+positions are measured along the tangent plane at P (``PupilWave.tangent``, #570), as the
+diffraction MTF and the diffraction limit are.
 
 ``mtf`` multiplies this by the diffraction limit of the same pupil, as Zemax's "Multiply by
 diffraction limit" option does (its manual says it should always be used): a perfect lens's
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.core.tangent_plane import on_plane_mm
 from raycrafter.core.wavefront import LARGEST_PHASE_STEP_WAVES, PupilWave
 
 # The most the phase f y may change between neighbouring rays (cycles), as for the wavefront.
@@ -69,7 +72,7 @@ def frequencies(waves: list[PupilWave], cutoff: float, count: int) -> np.ndarray
 def spot_rms_radius_mm(waves: list[PupilWave]) -> float:
     """The RMS radius of the rays of all the waves, about their centroid, each wave's light
     counting equally (``_weights``)."""
-    positions = np.concatenate([wave.image_mm for wave in waves])
+    positions = np.concatenate(_landed_mm(waves))
     weights = _weights(waves)
     centroid = weights @ positions
     return float(np.sqrt(weights @ np.sum((positions - centroid) ** 2, axis=1)))
@@ -78,7 +81,7 @@ def spot_rms_radius_mm(waves: list[PupilWave]) -> float:
 def transfer(waves: list[PupilWave], frequency: np.ndarray, axis: int) -> np.ndarray:
     """The modulus of the geometric OTF along y (``axis`` 1, tangential) or x (0, sagittal) at
     each frequency (cycles/mm), 1 at zero frequency; NaN beyond ``sampled_frequency``."""
-    positions = np.concatenate([wave.image_mm[:, axis] for wave in waves])
+    positions = np.concatenate([landed[:, axis] for landed in _landed_mm(waves)])
     positions = positions - np.mean(positions)  # only for the rounding: the modulus is the same
     weights = _weights(waves)
     sampled = min(sampled_frequency(wave, axis) for wave in waves)
@@ -95,7 +98,7 @@ def sampled_frequency(wave: PupilWave, axis: int) -> float:
     rows, columns = wave.row.max() + 1, wave.column.max() + 1
     position = np.full((rows, columns), np.nan)
     light = np.zeros((rows, columns))
-    position[wave.row, wave.column] = wave.image_mm[:, axis]
+    position[wave.row, wave.column] = _landed_mm([wave])[0][:, axis]
     light[wave.row, wave.column] = wave.ray_light
     steps, shares = [], []
     for grid_axis in (0, 1):
@@ -113,6 +116,15 @@ def sampled_frequency(wave: PupilWave, axis: int) -> float:
     # The largest step once the light of the larger ones is no more than UNSAMPLED_SHARE.
     largest = step[order][np.searchsorted(beyond, UNSAMPLED_SHARE, side="right")]
     return LARGEST_STEP_CYCLES / largest if largest > 0.0 else np.inf
+
+
+def _landed_mm(waves: list[PupilWave]) -> list[np.ndarray]:
+    """Where each wave's rays land (mm, n x 2): on a curved image, along the axes of the first
+    wave's tangent plane from its P (``tangent_plane.on_plane_mm``, #570), one plane for every
+    wave so that lateral colour counts as it does in the diffraction MTF; on a flat one, x and
+    y (``PupilWave.image_mm``)."""
+    plane, origin_mm = waves[0].tangent, waves[0].chief_point_mm
+    return [on_plane_mm(wave.image_mm, plane, origin_mm) for wave in waves]
 
 
 def _weights(waves: list[PupilWave]) -> np.ndarray:
