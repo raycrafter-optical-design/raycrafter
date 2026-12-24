@@ -8,7 +8,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core.image_surface import ImageShape, image_normal, image_shape
-from raycrafter.core.tangent_plane import TangentPlane
+from raycrafter.core.tangent_plane import TangentPlane, on_plane_mm
 from raycrafter.core.wavefront import trace_wavefronts
 
 WAVELENGTH_NM = 587.6
@@ -53,9 +53,7 @@ def test_the_tangent_plane_has_the_normal_and_two_axes_square_to_it():
     assert np.linalg.norm(second) == pytest.approx(1.0)
     np.testing.assert_allclose(first, [1.0, 0.0, 0.0], atol=1e-15)  # across the tilt: x
     # A wave along the normal has no frequency in the plane; one along z has cos(tilt) along y.
-    along_normal = plane.cosines(
-        np.array([normal[0]]), np.array([normal[1]]), 1.0
-    )
+    along_normal = plane.cosines(np.array([normal[0]]), np.array([normal[1]]), 1.0)
     np.testing.assert_allclose(along_normal, 0.0, atol=1e-15)
 
 
@@ -135,3 +133,45 @@ def test_a_flat_image_is_not_tilted_and_nor_is_a_curved_one_at_its_vertex():
         np.testing.assert_allclose(
             getattr(bowl_result, name), getattr(flat_result, name), atol=1e-9
         )
+
+
+def test_points_on_the_image_are_measured_along_its_tangent_plane():
+    """Two points of a surface tilted about x, a step dy apart in y, are dy / n_z apart on it;
+    a step in x is the same; with no plane (a flat image) the points are left as they are."""
+    normal = np.array([0.0, -0.3, 1.0]) / math.hypot(0.3, 1.0)
+    plane = TangentPlane.at(normal)
+    points = np.array([[1.0, 2.0], [1.0, 2.5], [1.2, 2.0]])
+    on_plane = on_plane_mm(points, plane, (1.0, 2.0))
+    np.testing.assert_allclose(on_plane[0], 0.0, atol=1e-15)
+    np.testing.assert_allclose(on_plane[1], [0.0, 0.5 / normal[2]], atol=1e-12)
+    np.testing.assert_allclose(on_plane[2], [0.2, 0.0], atol=1e-12)
+    assert on_plane_mm(points, None, (1.0, 2.0)) is points
+
+
+def test_the_geometric_mtf_of_a_curved_image_is_on_the_same_plane_as_the_diffraction_limit():
+    """A perfect lens defocused by 0.5 mm, on a flat image and on a bowl through the same chief
+    ray's point: the spot on the bowl is the flat image's stretched by 1 / k along the tilt (the
+    rays cross the tilted plane further apart), so its geometric MTF there (times the diffraction
+    limit, also on the plane) is the flat image's at f / k. Measured in x and y on the bowl, it
+    would be off by n_z (0.955 here) along the tilt: 0.04."""
+    defocus_mm = 0.5
+    flat = ideal_lens_image(None)
+    flat.set_image_z(100.0 + FOCAL_LENGTH_MM + defocus_mm)
+    state = flat.state()
+    height = trace_wavefronts(state, [state.selected_field], 33)[0].chief_point_mm[1]
+    curved = ideal_lens_image(RADIUS_MM)
+    sag = height**2 / (RADIUS_MM * (1.0 + math.sqrt(1.0 - height**2 / RADIUS_MM**2)))
+    curved.set_image_z(100.0 + FOCAL_LENGTH_MM + defocus_mm - sag)
+    scale = tangential_scale(curved)
+
+    flat_result, curved_result = flat.mtf(geometric=True), curved.mtf(geometric=True)
+    frequency = curved_result.frequency
+    expected = np.interp(
+        frequency / scale, flat_result.frequency, flat_result.tangential, right=0.0
+    )
+    np.testing.assert_allclose(curved_result.tangential, expected, atol=0.01)
+    np.testing.assert_allclose(
+        curved_result.sagittal,
+        np.interp(frequency, flat_result.frequency, flat_result.sagittal),
+        atol=0.002,
+    )

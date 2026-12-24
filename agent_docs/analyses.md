@@ -767,11 +767,13 @@ add `airy_radius_name`.
   the tilt scales by k = cos(chief ray, normal) / cos(chief ray, z) (the sagittal one by 1); N of the obliquity
   weights is along the normal. `tangent` is None for a flat image and for P at a bowl's vertex (gradient exactly 0):
   every result is then untouched, bit for bit. Not on it, deliberately: `without_tilt` and the RMS (a plane fit,
-  unchanged by it), `numerical_aperture` / the Airy radius (the larger spread, the sagittal), the geometric MTF's
-  spot positions (`image_mm`, on the surface: its tangent-plane distance is 1 / n_z longer, 0.1 % for a few degrees;
-  its diffraction-limit factor is the resampled pupil, so it is on the plane), and `star_test` (frames on planes
-  across the axis, defocused along z: it drops `tangent`). A new analysis that sums the pupil's plane waves over
-  the image must use `psf_cosines` / `mtf_cosines`, not `cosine_l/m`.
+  unchanged by it), `numerical_aperture` / the Airy radius (the larger spread, the sagittal), and `star_test` (frames
+  on planes across the axis, defocused along z: it drops `tangent`). Where the rays land (`image_mm`, x and y on the
+  surface) goes onto the plane with `tangent_plane.on_plane_mm` (distances along the tilt 1 / n_z longer: 0.1 % for a
+  few degrees, 4.6 % at 17) wherever it sits beside the PSF or MTF: the geometric MTF (one plane for all wavelengths,
+  `geometric_mtf._landed_mm`), the geometric encircled energy and `strehl_upper_bound`. A new analysis that sums the
+  pupil's plane waves over the image must use `psf_cosines` / `mtf_cosines`, not `cosine_l/m`; one that measures
+  distances between landing points, `on_plane_mm`.
 - **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
   (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
   fitted pattern, or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,

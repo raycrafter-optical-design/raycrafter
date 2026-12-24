@@ -143,6 +143,8 @@ def fourier_strehl_and_bound(wave_waves, gradient, size: int = 256, padded: int 
         ray_light=np.ones(slope_x.size),
         shown_airy_radius_mm=0.61,
         image_mm=np.column_stack([-slope_x, -slope_y]),
+        tangent=None,  # a flat image
+        chief_point_mm=(0.0, 0.0),
     )
     return strehl, strehl_bound.strehl_upper_bound(rays)
 

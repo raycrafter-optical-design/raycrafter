@@ -12,6 +12,10 @@ and ``PupilWave.tangent`` is ``None``: nothing changes, bit for bit.
 The axes are those of x and y, turned into the plane about the normal n: e1 = unit(x - (x . n) n)
 and e2 = n x e1, which is unit(y - (y . n) n) as long as n has no x component or no y component
 (always, for an image whose field lies in one meridian) and is square to e1 where it has both.
+The rays' landing points (``PupilWave.image_mm``, on the surface) go onto the plane too where
+an analysis that sits beside the PSF or MTF measures distances between them
+(``on_plane_mm``): the geometric MTF, the geometric encircled energy and the Strehl bound.
+
 It has no Qt code.
 """
 
@@ -74,3 +78,18 @@ class TangentPlane:
             x_mm * first[0] + y_mm * first[1] + z_mm * first[2],
             x_mm * second[0] + y_mm * second[1] + z_mm * second[2],
         )
+
+
+def on_plane_mm(
+    points_mm: np.ndarray, plane: TangentPlane | None, origin_mm: tuple[float, float]
+) -> np.ndarray:
+    """Points of the image surface given by their x and y (mm, n x 2) as offsets along the axes
+    of ``plane`` from ``origin_mm`` (P), so that the distances between them are those on the
+    image: along its tilt they are 1 / n_z longer than their x and y say. With no plane (a flat
+    image) the points are returned as they are."""
+    if plane is None:
+        return points_mm
+    along_first, along_second = plane.offsets(
+        points_mm[:, 0] - origin_mm[0], points_mm[:, 1] - origin_mm[1]
+    )
+    return np.column_stack([along_first, along_second])

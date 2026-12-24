@@ -44,9 +44,10 @@ class WavefrontMethods:
         """The point spread function of one field (default: selected) on the image plane.
 
         The result has ``intensity`` (a row for each of ``y_um``, a column for each of
-        ``x_um``, offsets from where the chief ray lands; 1 is the peak of a perfect
-        wavefront), ``strehl``, ``rms_wavefront_waves`` (mean and tilt removed),
-        ``airy_radius_um``, ``peak_um``, ``fraction_through`` and ``notes``. With no image
+        ``x_um``, offsets from where the chief ray lands, along the tangent plane of a curved
+        image; 1 is the peak of a perfect wavefront), ``strehl``, ``rms_wavefront_waves``
+        (mean and tilt removed), ``airy_radius_um``, ``peak_um``, ``fraction_through`` and
+        ``notes``. With no image
         to give, ``unavailable_reason`` says why (see ``raycrafter.core.wavefront``). An image
         plane far from any focus has its ``rms_wavefront_waves`` (the large defocus included, as
         in Zemax) but a PSF only where the rays can follow the wavefront (#218). Where they

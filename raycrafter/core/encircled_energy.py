@@ -40,6 +40,7 @@ from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_R
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
+from raycrafter.core.tangent_plane import on_plane_mm
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     PSF_PUPIL_SAMPLES,
@@ -104,8 +105,10 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     result.airy_radius_um = wave.shown_airy_radius_mm * 1000.0
     result.airy_note = airy_note(state)
     weights = wave.ray_light
-    centroid = np.average(wave.image_mm, axis=0, weights=weights)
-    distances_mm = np.hypot(*(wave.image_mm - centroid).T)
+    # Where the rays land, on a curved image along its tangent plane, as the PSF is (#570).
+    landed_mm = on_plane_mm(wave.image_mm, wave.tangent, wave.chief_point_mm)
+    centroid = np.average(landed_mm, axis=0, weights=weights)
+    distances_mm = np.hypot(*(landed_mm - centroid).T)
 
     reach_mm = max(REACH_AIRY_RADII * wave.airy_radius_mm, REACH_SPOT_RADII * wave.spot_rms_mm)
     if diffracts:
