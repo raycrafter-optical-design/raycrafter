@@ -666,8 +666,12 @@ def quickly_refit_spots(
     """The spots as ``refit_sparse_spots`` gives them, but quicker and less exactly: for while
     something is dragged (``trace_fast``'s ``exact_lit_pupil``), as before #410 and #412.
 
-    A cut spot is drawn and measured by the pattern fitted to its light (``pupil_fit``), to
-    within about 1 % on its RMS radius, unless ``keep_pattern`` says that only obstructions
+    The selected field's spot, if cut, is drawn and measured by the pattern fitted to its light
+    (``pupil_fit``), to within about 1 % on its RMS radius. The other fields' cut spots keep
+    their pattern (a few per cent off, more if little light gets through) until the bench
+    settles: fitting takes several traces of each field, most of a drag's time with nine scan
+    points through black boxes, and only the selected field's numbers are shown (Rob, 261224).
+    The selected one keeps its pattern too if ``keep_pattern`` says that only obstructions
     cut it (#374), or only the rim of an off-axis parabola's filled stop, inside its disc
     (``pupil_fit.cut_only_inside_oap_stop``, #406): its light then spans (most of) the whole
     pupil, and it is measured by the rings of ``spot_pupil``, which may be about 1 % off as
@@ -683,14 +687,15 @@ def quickly_refit_spots(
     if only_obstructed is None:
         only_obstructed = [False] * len(spots)
     refitted = []
-    for light, spot, keep, obstructed_only in zip(
-        lights, spots, keep_pattern, only_obstructed, strict=True
+    for number, (light, spot, keep, obstructed_only) in enumerate(
+        zip(lights, spots, keep_pattern, only_obstructed, strict=True)
     ):
+        is_selected = number == state.selected_field_index
         if cut_only_by_first_face(state, light, spot, rings):
             spot = _with_face_apertures(state, light, spot, rings)
         elif obstructed_only:  # no search while dragging: up to a ring short off the rim
             spot = _with_obstructed_apertures(state, light, spot, rings)
-        elif pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
+        elif is_selected and pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, aiming.WHILE_DRAGGING)
         refitted.append(spot)
     return refitted

@@ -580,6 +580,8 @@ pattern's RMS was within 1.4 % of the refitted one on every cut field of the eva
 (78 % through: 3.5 %; 48 %: 32 %; a beam nearly all stopped: no spot). Rejected: refitting only
 in the report (the window's numbers would stay off).
 N: the sweeps (RMS against field, footprint) stay quick in the window; a refocus is exact.
+Amended 261224 (Rob): while dragging, only the selected fld's cut spot is refitted (`quickly_refit_spots`); the others keep their
+pattern until release. W: refitting all nine scan points through three black boxes was ~90 % of a 290 ms frame. Rejected: one joined trace for all flds (saves ~30 %).
 
 ### 261216 Field curvature's optional zero is the curves' own axial focus (#443)
 D: "Zero on axial focus" subtracts the on-axis thin-pencil focus (`FieldCurvatureResult.axial_shift_mm`,

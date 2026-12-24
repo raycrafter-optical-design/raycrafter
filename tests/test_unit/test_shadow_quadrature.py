@@ -23,6 +23,7 @@ round hole of radius b centred at (0, d), with area A = pi (1 - b^2):
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -464,11 +465,24 @@ def test_while_dragged_no_grid_is_traced(monkeypatch, design):
     """While something is dragged (``exact_lit_pupil`` False) a cut spot is measured the
     quicker way, by the fitted pattern or the rings of ``spot_pupil`` (#412)."""
     state = cut_design(design)
+    state.selected_field_index = len(state.fields) - 1
     laid_out = count_grids(monkeypatch)
     spots = trace_fast(state, exact_lit_pupil=False).spots
     assert not laid_out
     expected = FITTED_PATTERN if design == "rim" else PATTERN
     assert spots[-1].measured_by == expected
+
+
+def test_while_dragged_only_the_selected_fields_cut_spot_is_fitted():
+    """Fitting every cut spot took most of a drag's time (nine scan points through black boxes:
+    290 ms a frame); the numbers shown are the selected field's."""
+    state = cut_design("rim")
+    state.fields = [state.fields[-1], replace(state.fields[-1])]
+    for selected in (0, 1):
+        state.selected_field_index = selected
+        spots = trace_fast(state, exact_lit_pupil=False).spots
+        assert spots[selected].measured_by == FITTED_PATTERN
+        assert spots[1 - selected].measured_by == PATTERN
 
 
 @pytest.mark.parametrize("design", ["rim", "obstruction"])
