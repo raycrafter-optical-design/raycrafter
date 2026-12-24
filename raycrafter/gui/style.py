@@ -202,7 +202,10 @@ QWidget#fieldTableHeadings { border-bottom: 1px solid $border_soft; }
 QWidget#fieldTableHeadings QLabel { font-weight: 600; }
 QListWidget#fieldTable { background: $paper; border: none; border-bottom: 1px solid $border_soft; }
 QScrollArea#illuminationEditor { border: none; background: $paper; }
-QWidget#catalogueDrawer { background: $bar; border-right: 1px solid $border; }
+/* The lens and parts drawers continue the tool palette: its colour, rounded right-hand corners
+   (tool_palette.CORNER_RADIUS_PX) and, cast by CatalogueDrawer, its shadow. */
+QWidget#catalogueDrawer { background: $bar; border: 1px solid $border; border-left: none;
+    border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
 /* The palette paints its own rounded body and the chosen tool's tile (tool_palette), and
    starts its buttons below the part of it that reaches into the context bar. */
 QToolBar#toolPalette { background: transparent; border: none;

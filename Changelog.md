@@ -6,7 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
-- **The tool palette** has a new look: it floats over the window's left edge with rounded corners and a faint shadow, and the chosen tool is marked by a tile and a blue mark at the window's edge.
+- **The tool palette** has a new look: it floats over the window's left edge with rounded corners and a faint shadow, and the chosen tool is marked by a tile and a blue mark at the window's edge. The lens and parts drawers that slide out of it match it.
 - **Import ZMX** keeps an aperture in front of where the beams start, which clips their rays as in Zemax: a narrow one there could pass rays Zemax stops ([#552](https://github.com/raycrafter-optical-design/raycrafter/issues/552)). A source plane on a face where the medium ends, such as a cage cube's entry face, comes back in that medium; it was read back in air (a 2° beam in water imaged at 3.46 mm, not 4.62 mm). Save ZMX marks such a source plane with a filled stop too.
 - **ZMX import of a file with several configurations** (a zoom lens's positions, say): choose which one to import; scripts and agents pass `configuration` to `load_zmx` ([#524](https://github.com/raycrafter-optical-design/raycrafter/issues/524)).
 - **Rectangular apertures and windows** ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)): choose the shape in the bar, or give `width_mm` and `height_mm` in a script. ZMX files keep both; a rectangle in air was read as the circle inside it. A rectangular aperture cannot be the aperture stop.

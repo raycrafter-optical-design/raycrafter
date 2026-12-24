@@ -648,3 +648,30 @@ def test_the_tool_palette_floats_from_the_context_bar_to_just_above_the_bottom(a
     application.processEvents()
     assert window.tool_palette.geometry().bottom() == window.height() - 1 - FOOTER_SLIVER_PX
     window.close()
+
+
+def test_the_lens_drawer_continues_the_palette_with_round_corners_and_a_shadow(application):
+    window = MainWindow(act508_model())
+    window.resize(1200, 800)
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    drawer = window.catalogue_drawer
+    drawer.slide.setCurrentTime(drawer.slide.duration())  # fully out
+    application.processEvents()
+    body = drawer.browser.geometry()
+    picture = drawer.grab().toImage()
+
+    def lightness(x, y):
+        return picture.pixelColor(x, y).lightness()
+
+    # It joins the palette: its left edge is under the palette's right-hand border.
+    assert drawer.mapTo(window, QPoint()).x() == window.tool_palette.geometry().right()
+    middle = body.center().y()
+    # A shadow just right of it, fading out further away.
+    assert lightness(body.right() + 3, middle) < lightness(body.right() + 30, middle)
+    # The top right-hand corner is rounded: its very corner is not the drawer's colour.
+    assert (
+        picture.pixelColor(body.right(), body.top()).name()
+        != picture.pixelColor(body.right() - 20, body.top() + 20).name()
+    )
+    window.close()

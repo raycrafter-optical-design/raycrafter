@@ -11,6 +11,8 @@ or the context bar changes size. The window's central column leaves room for it
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from PyQt6.QtCore import QEvent, QObject, QPointF, Qt
 from PyQt6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPixmap
 from PyQt6.QtWidgets import QWidget
@@ -23,6 +25,29 @@ FOOTER_SLIVER_PX = 6  # the footer that shows below the palette
 SHADOW_SPREAD_PX = 7  # how far the shadow fades out beyond the palette's edge
 SHADOW_OFFSET_PX = (1.5, 1.0)  # the light comes from the upper left
 SHADOW_LAYER_ALPHA = 7  # of 255, per layer; the layers add up to about a fifth near the edge
+
+
+@lru_cache(maxsize=8)
+def shadow_picture(width_px: int, height_px: int) -> QPixmap:
+    """A soft shadow for a panel of this size with the palette's outline (rounded on the
+    right), to be drawn ``SHADOW_SPREAD_PX`` up and left of the panel's corner. Also used by
+    the lens and parts drawers (``lens_browser.CatalogueDrawer``), which continue the palette.
+    """
+    picture = QPixmap(width_px + 2 * SHADOW_SPREAD_PX, height_px + 2 * SHADOW_SPREAD_PX)
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    outline = palette_outline(width_px, height_px).translated(
+        QPointF(SHADOW_SPREAD_PX + SHADOW_OFFSET_PX[0], SHADOW_SPREAD_PX + SHADOW_OFFSET_PX[1])
+    )
+    # Strokes of decreasing width, each faint: they add up to a shadow that fades outwards.
+    shade = QColor(palette.TEXT)
+    shade.setAlpha(SHADOW_LAYER_ALPHA)
+    for spread in range(SHADOW_SPREAD_PX, 0, -1):
+        painter.setPen(QPen(shade, 2 * spread))
+        painter.drawPath(outline)
+    painter.end()
+    return picture
 
 
 class PaletteShadow(QWidget):
@@ -40,24 +65,7 @@ class PaletteShadow(QWidget):
     def fit(self, palette_width_px: int, palette_height_px: int) -> None:
         """Make the shadow's picture for a palette of this size (the widget is placed by
         ``PaletteFrame``)."""
-        width = palette_width_px + 2 * SHADOW_SPREAD_PX
-        height = palette_height_px + 2 * SHADOW_SPREAD_PX
-        if self.picture.size().width() == width and self.picture.size().height() == height:
-            return
-        self.picture = QPixmap(width, height)
-        self.picture.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(self.picture)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        outline = palette_outline(palette_width_px, palette_height_px).translated(
-            QPointF(SHADOW_SPREAD_PX + SHADOW_OFFSET_PX[0], SHADOW_SPREAD_PX + SHADOW_OFFSET_PX[1])
-        )
-        # Strokes of decreasing width, each faint: they add up to a shadow that fades outwards.
-        shade = QColor(palette.TEXT)
-        shade.setAlpha(SHADOW_LAYER_ALPHA)
-        for spread in range(SHADOW_SPREAD_PX, 0, -1):
-            painter.setPen(QPen(shade, 2 * spread))
-            painter.drawPath(outline)
-        painter.end()
+        self.picture = shadow_picture(palette_width_px, palette_height_px)
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802  (Qt's name)

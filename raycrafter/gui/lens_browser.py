@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
 from raycrafter.gui.bar_controls import drop_down, group
+from raycrafter.gui.palette_frame import SHADOW_SPREAD_PX, shadow_picture
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.side_readouts import analysis_top
 from raycrafter.gui.style import section_label
@@ -811,8 +812,9 @@ class CatalogueDrawer(QWidget):
     lens browser, the custom parts panel (#368), or the optomechanics drawer's (#450) at a
     ``share`` of its own.
 
-    The drawer lives outside the plots' layout. Its leftmost pixel covers the
-    toolbar rule below the bench, joining the browser to the palette.
+    The drawer lives outside the plots' layout. Its leftmost pixel covers the palette's
+    right-hand border, joining the browser to the palette; it has the palette's rounded corners
+    (style) and casts its shadow (``palette_frame.shadow_picture``).
     """
 
     dismissed = pyqtSignal()
@@ -877,10 +879,18 @@ class CatalogueDrawer(QWidget):
         self.update()
 
     def paintEvent(self, event) -> None:
-        """Wash out the analysis plots as the catalogue enters."""
+        """Wash out the analysis plots as the catalogue enters, and cast the catalogue's
+        shadow on them, as the tool palette casts its own (``palette_frame``)."""
         wash = QColor(palette.PAPER)
         wash.setAlphaF(0.78 * (self.slide.currentValue() or 0.0))
-        QPainter(self).fillRect(self.rect(), wash)
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), wash)
+        body = self.browser.geometry()
+        painter.drawPixmap(
+            body.x() - SHADOW_SPREAD_PX,
+            body.y() - SHADOW_SPREAD_PX,
+            shadow_picture(body.width(), body.height()),
+        )
 
     def mousePressEvent(self, event) -> None:
         """Clicking the exposed wash returns to Move."""
