@@ -22,6 +22,10 @@ the RMS wavefront (``wavefront.PupilWave.nodes``) over an uncut pupil; the PSF a
 grid and keep it. A pupil cut by a rim has points of its own (``cut_pupil_quadrature``, the sweep
 over field angle, the wavefront autofocus and tolerancing) or the grid and its edge rays (``rim_quadrature``).
 
+The Strehl ratio, the peak of the PSF, is an integral over the pupil too (#571), and the sweep
+takes it from these points (``PupilWave.strehl``): the PSF's sum needs the density of the rays in
+direction cosine, J, which ``polar_jacobian`` gets from the points themselves.
+
 It has no Qt code.
 """
 
@@ -47,3 +51,44 @@ def polar_nodes(
     y = (radius[:, None] * np.sin(angle)[None, :]).ravel()
     share = np.repeat(ring_share / spokes, spokes)
     return x, y, share
+
+
+def polar_jacobian(
+    x: np.ndarray, y: np.ndarray, first: np.ndarray, second: np.ndarray, spokes: int
+) -> np.ndarray:
+    """J = |d(first, second) / d(x, y)| at the points of ``polar_nodes`` (ring by ring, ``spokes``
+    to a ring): where the pupil's cells spread to in (first, second), the direction cosines.
+
+    The derivatives come from the points alone and are as good as the integrals over them: round
+    each ring from its Fourier series (exact up to the harmonic ``spokes / 2 - 1``), along each
+    spoke from the polynomial through its points (degree ``rings - 1``). With r and the angle
+    as the coordinates, J = |f_r g_angle - f_angle g_r| / r.
+    """
+    rings = x.size // spokes
+    radius = np.hypot(x, y).reshape(rings, spokes)[:, 0]
+    around = np.fft.fftfreq(spokes, d=1.0 / spokes)
+    if spokes % 2 == 0:
+        around[spokes // 2] = 0.0  # the highest harmonic has no derivative that is real
+    along = _derivative_matrix(radius)
+
+    def derivatives(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        rows = values.reshape(rings, spokes)
+        # ``around`` counts whole turns: the derivative with the angle in radians
+        return along @ rows, np.fft.ifft(1j * around * np.fft.fft(rows, axis=1), axis=1).real
+
+    first_r, first_angle = derivatives(first)
+    second_r, second_angle = derivatives(second)
+    jacobian = np.abs(first_r * second_angle - first_angle * second_r) / radius[:, None]
+    return jacobian.ravel()
+
+
+def _derivative_matrix(points: np.ndarray) -> np.ndarray:
+    """D with D @ f = f' at ``points``, for the polynomial through f at all of them (barycentric)."""
+    count = points.size
+    difference = points[:, None] - points[None, :]
+    np.fill_diagonal(difference, 1.0)
+    weight = 1.0 / np.prod(difference, axis=1)
+    np.fill_diagonal(difference, np.inf)
+    matrix = (weight[None, :] / weight[:, None]) / difference
+    matrix[np.arange(count), np.arange(count)] = -matrix.sum(axis=1)
+    return matrix

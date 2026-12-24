@@ -13,7 +13,12 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import wavefront
 from raycrafter.core.fields import swung_to_angle
-from raycrafter.core.pupil_quadrature import QUADRATURE_RINGS, QUADRATURE_SPOKES, polar_nodes
+from raycrafter.core.pupil_quadrature import (
+    QUADRATURE_RINGS,
+    QUADRATURE_SPOKES,
+    polar_jacobian,
+    polar_nodes,
+)
 from raycrafter.core.wavefront import (
     SWEEP_PUPIL_SAMPLES,
     PupilWave,
@@ -57,6 +62,23 @@ def _dense_reference(state, light) -> float:
     finally:
         wavefront.polar_nodes = original
     return wave.rms_waves
+
+
+def test_the_jacobian_from_the_points_is_the_analytic_one():
+    """J = |d(L, M) / d(x, y)| of a smooth map from the pupil to direction cosines, found from the
+    polar points alone (rings by the polynomial through them, round them by their Fourier
+    series), is exact to rounding: it weights each point's wave in the Strehl ratio's sum (#571)."""
+    x, y, _share = polar_nodes()
+    r2 = x**2 + y**2
+    a, b, c, d = 1.0, 0.3, 0.5, 0.2
+    cosine_l = a * x + b * x * r2
+    cosine_m = a * y + c * y * r2 + d * x**2
+    l_x, l_y = a + b * r2 + 2 * b * x**2, 2 * b * x * y
+    m_x, m_y = 2 * c * x * y + 2 * d * x, a + c * r2 + 2 * c * y**2
+
+    found = polar_jacobian(x, y, cosine_l, cosine_m, QUADRATURE_SPOKES)
+
+    assert found == pytest.approx(np.abs(l_x * m_y - l_y * m_x), rel=1e-9)
 
 
 def test_the_points_cover_the_unit_disc_and_their_shares_add_up_to_one():
@@ -125,7 +147,9 @@ def test_a_real_lens_has_the_converged_rms_wavefront_at_the_default_sweep_sampli
     assert abs(grid.rms_waves / reference - 1.0) > 0.003
 
 
-def test_the_sweep_and_the_psf_report_the_quadrature_rms_but_keep_the_grid_for_the_strehl_ratio():
+def test_the_sweep_reports_the_quadrature_rms_and_the_psf_keeps_the_grid_for_its_strehl_ratio():
+    """The sweep's Strehl ratio is summed over the quadrature too (#571, test_sweep_strehl); the
+    PSF's (``Bench.psf``, 65 across) stays on its grid."""
     bench, state, light = _bench_at_a_field()
     reference = _dense_reference(state, light)
 
@@ -135,7 +159,9 @@ def test_the_sweep_and_the_psf_report_the_quadrature_rms_but_keep_the_grid_for_t
 
     assert psf.rms_wavefront_waves == pytest.approx(reference, rel=1e-5)
     assert sweep.rms_waves[0, 1] == pytest.approx(reference, rel=1e-5)
-    assert sweep.strehl[0, 1] == pytest.approx(grid.strehl()[0], rel=1e-9)  # of the grid
+    assert sweep.strehl[0, 1] != pytest.approx(grid.strehl()[0], abs=1e-3)  # not the grid's
+    (psf_grid,) = trace_wavefronts(state, [light], wavefront.PSF_PUPIL_SAMPLES)
+    assert psf.strehl == pytest.approx(psf_grid.strehl()[0], rel=1e-9)  # of the grid
 
 
 def test_a_gaussian_beam_keeps_its_amplitude_weighting():
