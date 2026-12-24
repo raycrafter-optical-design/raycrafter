@@ -467,7 +467,7 @@ choose, as Zemax's plot, else -1 to 1) and
     stop that images the pupil inverted (behind an intermediate image) S2, S5 and CT
     (`ODD_IN_MARGINAL_RAY`) are turned round (`_marginal_ray_starts_below_axis`; Zemax's sums on
     evaluation_plane_stop_behind). An even asphere's r^4 term A4 is in OL's sums from 0.7.0 (#237; RC added it
-    before): 8 A4 dn h^p hbar^q in S1, S2, S3, S5 (p,q = 4,0; 3,1; 2,2; 1,3) (`test_seidel` against Zemax's per-surface table on AL2550G, both ways round). Stop: OL's is the filled stop else first lens front; the bench's own chief ray (#503) comes from
+    before): 8 A4 dn h^p hbar^q in S1, S2, S3, S5 (p,q = 4,0; 3,1; 2,2; 1,3) (`test_seidel` against Zemax's per-surface table on AL2550G, both ways round). Stop: OL's is the filled stop, its aperture the part the flds fill (`filled_radius_mm`, so S1 goes as `stop_fill_fraction`^4, #573), else first lens front; the bench's own chief ray (#503) comes from
     `c.seidel_chief_ray`: `chief_ray_crossing` = where the largest fld's chief ray crosses the axis (beam: SP -
     offset / tan angle, so SP itself with no offset, `pivot_z_mm` where set; object point: first lens; scanner in
     front: the mirror; filled stop: OL's), `ChiefRayShift` (first surface, field scale, shift Q) puts it into

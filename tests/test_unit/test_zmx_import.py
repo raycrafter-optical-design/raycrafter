@@ -337,8 +337,12 @@ def write_stop_on_lens_zmx(tmp_path, stop_surface: int, floating: bool, raim: st
     return str(zmx_path)
 
 
-def test_a_stop_on_the_front_of_a_lens_is_marked_and_not_filled_by_an_entrance_pupil(tmp_path):
-    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=2, floating=False)
+@pytest.mark.parametrize("raim", ["off", "paraxial"])
+def test_a_stop_on_the_front_of_a_lens_is_marked_and_not_filled_by_an_entrance_pupil(
+    tmp_path, raim
+):
+    # With real aiming a curved front is filled (#572, ``test_zmx_front_stop_aiming``).
+    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=2, floating=False, raim=raim)
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
     lens = loaded.state.elements[0]
     assert lens.is_stop
@@ -612,8 +616,10 @@ def paraxial_entrance_pupil_distance_mm(text: str, tmp_path) -> float:
 def test_a_stop_at_the_front_keeps_the_files_pupil_and_says_aiming_made_no_difference(tmp_path):
     from tests.test_unit.test_zmx_unfold import BK7, load, plain, zmx_text
 
-    stop = plain(4, 0.02, "STOP", 'DIAM 3 1 0 0 1 ""', BK7)
-    text = zmx_text([plain("INFINITY"), stop, plain(100, 0.0), plain(0)])
+    # A flat front: the vertex plane is the stop, so the aiming does make no difference. A
+    # curved front is filled (#572, ``test_zmx_front_stop_aiming``).
+    stop = plain(4, 0.0, "STOP", 'DIAM 3 1 0 0 1 ""', BK7)
+    text = zmx_text([plain("INFINITY"), stop, plain(100, -0.02), plain(0)])
     loaded = load(tmp_path, text.replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES['real']}\n"))
     assert not loaded.state.fields_fill_stop
     assert loaded.state.fields[0].diameter_mm == 4.0  # the file's ENPD

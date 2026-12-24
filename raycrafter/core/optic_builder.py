@@ -337,12 +337,14 @@ def build_optic_for_object(
 
 def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> None:
     """Set Optiland's system aperture: the field's own (``kind`` and ``value``), or, when
-    the fields fill the stop, whatever fills the stop."""
+    the fields fill the stop, whatever fills the stop: the part of it they fill
+    (``FilledStop.filled_radius_mm``), so that Optiland's paraxial pupil, and with it the Seidel
+    coefficients, follow ``stop_fill_fraction`` (#573)."""
     stop = filled_stop(state)
     if stop is None:
         optic.set_aperture(kind, value)
     else:
-        optic.set_aperture("float_by_stop_size", 2.0 * stop.radius_mm)
+        optic.set_aperture("float_by_stop_size", 2.0 * stop.filled_radius_mm)
 
 
 def unfilled_stop_element(state: OpticalState) -> AnyElement | None:
