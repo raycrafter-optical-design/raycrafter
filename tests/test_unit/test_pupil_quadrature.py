@@ -81,6 +81,27 @@ def test_the_jacobian_from_the_points_is_the_analytic_one():
     assert found == pytest.approx(np.abs(l_x * m_y - l_y * m_x), rel=1e-9)
 
 
+def test_the_jacobian_from_the_points_is_not_spoilt_by_rounding_in_the_rays():
+    """The polynomial through a diameter's points amplifies noise in the cosines by hundreds, not
+    the 1e5 that one through a spoke's does: 1e-9 of noise (an aiming solve's) leaves J good to
+    1e-6, and the same holds for denser points, where the spoke's polynomial gave nonsense."""
+    rng = np.random.default_rng(0)
+    for rings, spokes in ((QUADRATURE_RINGS, QUADRATURE_SPOKES), (24, 72)):
+        x, y, _share = polar_nodes(rings, spokes)
+        cosine_l = x + 0.3 * x * (x**2 + y**2)
+        cosine_m = y + 0.5 * y * (x**2 + y**2)
+        exact = polar_jacobian(x, y, cosine_l, cosine_m, spokes)
+        noisy = polar_jacobian(
+            x,
+            y,
+            cosine_l + 1e-9 * rng.standard_normal(x.size),
+            cosine_m + 1e-9 * rng.standard_normal(x.size),
+            spokes,
+        )
+
+        assert noisy == pytest.approx(exact, rel=1e-5)
+
+
 def test_the_points_cover_the_unit_disc_and_their_shares_add_up_to_one():
     x, y, share = polar_nodes()
 

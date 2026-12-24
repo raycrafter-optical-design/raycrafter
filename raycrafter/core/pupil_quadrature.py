@@ -57,24 +57,32 @@ def polar_jacobian(
     x: np.ndarray, y: np.ndarray, first: np.ndarray, second: np.ndarray, spokes: int
 ) -> np.ndarray:
     """J = |d(first, second) / d(x, y)| at the points of ``polar_nodes`` (ring by ring, ``spokes``
-    to a ring): where the pupil's cells spread to in (first, second), the direction cosines.
+    to a ring, an even number): where the pupil's cells spread to in (first, second), the direction
+    cosines.
 
     The derivatives come from the points alone and are as good as the integrals over them: round
     each ring from its Fourier series (exact up to the harmonic ``spokes / 2 - 1``), along each
-    spoke from the polynomial through its points (degree ``rings - 1``). With r and the angle
-    as the coordinates, J = |f_r g_angle - f_angle g_r| / r.
+    diameter from the polynomial through its ``2 rings`` points (a spoke and the one opposite it,
+    at the radii r and -r: spread like Chebyshev points, so that a polynomial of that degree
+    amplifies the rays' rounding by hundreds, not the hundred thousand it does through the rings
+    on one side of the centre). With r and the angle as the coordinates,
+    J = |f_r g_angle - f_angle g_r| / r.
     """
+    if spokes % 2:
+        raise ValueError("polar_jacobian needs an even number of spokes")
     rings = x.size // spokes
     radius = np.hypot(x, y).reshape(rings, spokes)[:, 0]
     around = np.fft.fftfreq(spokes, d=1.0 / spokes)
-    if spokes % 2 == 0:
-        around[spokes // 2] = 0.0  # the highest harmonic has no derivative that is real
-    along = _derivative_matrix(radius)
+    around[spokes // 2] = 0.0  # the highest harmonic has no derivative that is real
+    along = _derivative_matrix(np.concatenate([-radius[::-1], radius]))
 
     def derivatives(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         rows = values.reshape(rings, spokes)
         # ``around`` counts whole turns: the derivative with the angle in radians
-        return along @ rows, np.fft.ifft(1j * around * np.fft.fft(rows, axis=1), axis=1).real
+        d_angle = np.fft.ifft(1j * around * np.fft.fft(rows, axis=1), axis=1).real
+        # A diameter: the opposite spoke is at -r, taken from the far side inwards
+        diameters = np.concatenate([np.roll(rows, spokes // 2, axis=1)[::-1], rows])
+        return (along @ diameters)[rings:], d_angle
 
     first_r, first_angle = derivatives(first)
     second_r, second_angle = derivatives(second)
