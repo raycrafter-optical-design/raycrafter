@@ -26,8 +26,8 @@ from raycrafter.core.materials import (
     WATER,
 )
 from raycrafter.core.media import medium_index, set_gap_medium
-from raycrafter.core.model_glass import model_glass_index
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.model_glass import fit_model_glass, model_glass_index
+from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.ray_launch import launch_fields_reporting, trace_rays
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
@@ -41,6 +41,7 @@ from raycrafter.core.zmx_media import (
     C_LINE_NM,
     D_LINE_NM,
     F_LINE_NM,
+    FIT_WEIGHT,
     aperture_for_face,
     d_line_numbers,
     medium_for_glass,
@@ -578,8 +579,88 @@ def test_what_is_written_for_water_and_diamond_comes_back_as_them(wavelengths_nm
 
 
 def test_a_far_infrared_design_falls_back_to_the_d_line_numbers_if_the_fit_is_no_glass(tmp_path):
-    numbers = model_glass_for(DIAMOND, [8.0, 10.0, 12.0])
+    with pytest.warns(UserWarning, match="misses its index"):
+        numbers = model_glass_for(DIAMOND, [8.0, 10.0, 12.0])
     assert numbers[0] > 1.0 and numbers[1] > 0.0
+
+
+def first_fit(material, wavelengths_um):
+    """What ``model_glass_for`` gave before #569: the weighted fit, as floats."""
+    numbers = fit_model_glass(
+        lambda wavelength: glass(material).n(wavelength),
+        wavelengths_um,
+        (F_LINE_NM / 1000.0, C_LINE_NM / 1000.0),
+        FIT_WEIGHT,
+    )
+    return tuple(float(x) for x in numbers)
+
+
+def miss_at(material, numbers, wavelengths_um):
+    return [
+        float(model_glass_index(*numbers, um)) - float(np.ravel(glass(material).n(um))[0])
+        for um in wavelengths_um
+    ]
+
+
+COUSA_UM = [0.91, 0.92, 0.93]  # evaluation's Cousa and Cousa_wide_field: water behind a coverslip
+
+
+def test_cousas_water_is_within_the_promised_1e6_at_each_of_its_wavelengths():
+    """#569: the first fit missed by -6.90e-6, -8.1e-7 and +7.19e-6 (evaluation #272)."""
+    numbers = model_glass_for(WATER, COUSA_UM)
+    assert max(abs(x) for x in miss_at(WATER, numbers, COUSA_UM)) <= 1e-6
+    assert numbers[0] > 1.0 and numbers[1] > 0.0  # a model glass, not Vd = -103
+
+
+@pytest.mark.parametrize("material", [WATER, GLYCEROL, CARGILLE_LDF, DIAMOND])
+@pytest.mark.parametrize("wavelengths_um", [[0.55], [0.486, 0.5876, 0.656], [0.55, 0.92]])
+def test_a_fit_that_already_keeps_the_promise_is_returned_unchanged(material, wavelengths_um):
+    before = first_fit(material, wavelengths_um)
+    assert max(abs(x) for x in miss_at(material, before, wavelengths_um)) <= 1e-6
+    assert model_glass_for(material, wavelengths_um) == before  # bit for bit
+
+
+@pytest.mark.parametrize(
+    "material", [WATER, GLYCEROL, CARGILLE_LDF, CARGILLE_FF, DIAMOND, "BOROFLOAT33"]
+)
+@pytest.mark.parametrize(
+    "wavelengths_um",
+    [[0.55], [0.633], COUSA_UM, [0.488, 0.532, 0.633], [0.4, 0.8, 1.03]],
+)
+def test_model_glass_for_keeps_its_promise_of_1e6_at_up_to_three_wavelengths(
+    material, wavelengths_um
+):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no warning: the promise is kept
+        numbers = model_glass_for(material, wavelengths_um)
+    assert max(abs(x) for x in miss_at(material, numbers, wavelengths_um)) <= 1e-6
+    assert numbers[0] > 1.0 and numbers[1] > 0.0
+    for nm in (F_LINE_NM, D_LINE_NM, C_LINE_NM):  # still the material across F to C
+        um = nm / 1000.0
+        assert abs(miss_at(material, numbers, [um])[0]) < 2e-3
+
+
+def test_a_miss_that_no_model_glass_can_avoid_is_warned_of_and_the_first_fit_stands():
+    """Borofloat's data near 0.8 um is not one an exact Zemax model glass follows."""
+    wavelengths_um = [0.78, 0.8, 0.82]
+    with pytest.warns(UserWarning, match="misses its index by 6.7e-06"):
+        numbers = model_glass_for("BOROFLOAT33", wavelengths_um)
+    assert numbers == first_fit("BOROFLOAT33", wavelengths_um)
+
+
+def test_more_than_three_wavelengths_keep_the_first_fit_and_do_not_warn():
+    wavelengths_um = [0.45, 0.55, 0.65, 0.92]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert model_glass_for(WATER, wavelengths_um) == first_fit(WATER, wavelengths_um)
+
+
+def test_a_refit_that_would_be_no_use_across_f_to_c_is_not_taken():
+    """A far infrared design: an exact fit at 8 to 12 um is a glass of nd 2.9 for diamond, so the
+    first fit stands, and the miss is said."""
+    with pytest.warns(UserWarning, match="misses its index"):
+        numbers = model_glass_for(DIAMOND, [8.0, 10.0, 12.0])
+    assert numbers == first_fit(DIAMOND, [8.0, 10.0, 12.0])
 
 
 def test_a_custom_medium_keeps_its_own_numbers(tmp_path):
