@@ -21,6 +21,8 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.field_controls import PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.palette_frame import FOOTER_SLIVER_PX
+from raycrafter.gui.style import TOOL_PALETTE_RISE_PX
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -510,8 +512,11 @@ def test_graph_paper_shares_optical_origin_across_window(application, width, hei
         assert surface.mapTo(window, side.grid_origin(surface)) == origin
     footer = window.footer_row
     toolbar = window.tool_palette
-    assert footer.mapTo(window, QPoint()).x() == toolbar.geometry().right() + 1
-    assert footer.mapTo(window, footer.rect().bottomLeft()).y() == toolbar.geometry().bottom()
+    # The footer runs under the floating palette, which stops a sliver above the bottom.
+    assert footer.mapTo(window, QPoint()).x() == 0
+    assert footer.mapTo(window, footer.rect().bottomLeft()).y() > toolbar.geometry().bottom()
+    assert window.centralWidget().mapTo(window, QPoint()).x() == 0
+    assert side.mapTo(window, QPoint()).x() > toolbar.geometry().right()
     assert side.height() > 0
     assert window.left_tabs.width() > 0
     assert window.middle_tabs.geometry().right() < window.bottom_right.x()
@@ -622,4 +627,24 @@ def test_the_focus_button_and_lock_stay_while_the_footer_shows_a_message(applica
     application.processEvents()
     assert window.focus_button.isVisible()
     assert window.lock_focus_button.isVisible()
+    window.close()
+
+
+def test_the_tool_palette_floats_from_the_context_bar_to_just_above_the_bottom(application):
+    window = MainWindow(act508_model())
+    window.resize(1200, 800)
+    window.show()
+    application.processEvents()
+    toolbar = window.tool_palette.geometry()
+    bar = window.context_bar.geometry()
+    assert toolbar.left() == 0
+    assert toolbar.top() == bar.bottom() + 1 - TOOL_PALETTE_RISE_PX
+    assert toolbar.bottom() == window.height() - 1 - FOOTER_SLIVER_PX
+    # Above the context bar where they overlap, and its Focus button is clear of it.
+    raised = window.childAt(toolbar.center().x(), toolbar.top() + 2)
+    assert raised is window.tool_palette or window.tool_palette.isAncestorOf(raised)
+    assert window.focus_button.mapTo(window, QPoint()).x() > toolbar.right()
+    window.resize(1000, 700)  # it follows the window
+    application.processEvents()
+    assert window.tool_palette.geometry().bottom() == window.height() - 1 - FOOTER_SLIVER_PX
     window.close()

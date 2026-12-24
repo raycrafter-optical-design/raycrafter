@@ -78,6 +78,7 @@ from raycrafter.gui.mirror_form import MirrorForm
 from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.optomech_browser import DRAWER_SHARE as OPTOMECH_DRAWER_SHARE
 from raycrafter.gui.optomech_browser import OptomechBrowser
+from raycrafter.gui.palette_frame import PaletteFrame
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
@@ -92,7 +93,7 @@ from raycrafter.gui.style import section_label
 from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, VignettingPanel
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_icons import focus_lock_icon
-from raycrafter.gui.tool_palette import Tool, ToolPalette
+from raycrafter.gui.tool_palette import PALETTE_WIDTH_PX, Tool, ToolPalette
 from raycrafter.gui.view_buttons import ViewButtons
 from raycrafter.gui.wavefront_panels import (
     OpdFanPanel,
@@ -386,13 +387,18 @@ class WindowLayout(_MainWindowPart):
         bar_row.addStretch()  # the room to the right, above the right plot, stays clear
         bottom_row.addLayout(bar_row, 0, 0, 1, 5)
         layout.addLayout(bottom_row, stretch=3)
-        # A native main-window status bar spans under every toolbar. Keep the
-        # footer inside the central column so the tool palette reaches the sill.
+        # The footer is in the central column, not the main window's own status bar, so that
+        # the tool palette can float over it (raycrafter.gui.palette_frame). The column leaves
+        # room for the palette beside the workspace; the footer runs under it to the edge.
         column = QWidget()
         rows = QVBoxLayout(column)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(0)
-        rows.addWidget(central, 1)
+        workspace_row = QHBoxLayout()
+        workspace_row.setContentsMargins(0, 0, 0, 0)
+        workspace_row.addSpacing(PALETTE_WIDTH_PX)
+        workspace_row.addWidget(central, 1)
+        rows.addLayout(workspace_row, 1)
         self.footer = QStatusBar()
         self.footer.setObjectName("footer")
         self.footer.setSizeGripEnabled(False)
@@ -402,7 +408,8 @@ class WindowLayout(_MainWindowPart):
         self.footer_row.setObjectName("footerRow")
         self.footer_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         footer_layout = QHBoxLayout(self.footer_row)
-        footer_layout.setContentsMargins(2, 1, 0, 0)  # the top one clears the border
+        # Clear of the palette, and of the footer's top border.
+        footer_layout.setContentsMargins(PALETTE_WIDTH_PX + 2, 1, 0, 0)
         footer_layout.setSpacing(6)
         footer_layout.addWidget(self.footer, 1)
         rows.addWidget(self.footer_row)
@@ -436,7 +443,6 @@ class WindowLayout(_MainWindowPart):
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
-        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
         self.context_bar = ContextBar(self)
         self.context_bar.bench = self.side_view
         self.side_view.grid_changed.connect(self.context_bar.update)
@@ -463,6 +469,7 @@ class WindowLayout(_MainWindowPart):
             lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
+        self.palette_frame = PaletteFrame(self.tool_palette, self, self.context_bar)
         self.source_button = SourceButton(self.field_editor)
         self.source_button.button.clicked.connect(self._toggle_source_editor)
         self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right
