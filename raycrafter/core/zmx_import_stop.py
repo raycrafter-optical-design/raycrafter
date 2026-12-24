@@ -7,8 +7,9 @@ an interior stop (``aiming_notes``, #204): with real aiming the fields fill it; 
 or paraxial and an object at infinity each beam is the file's paraxial entrance pupil, aimed
 through its centre (``launches_at_paraxial_pupil``), and a stop in air the file gives no aperture
 blocks nothing. A stop at or in front of the first lens is not filled: the beam is the file's pupil
-as it is, except a floated stop on the first lens's (or curved mirror's) front with real aiming,
-which is filled (``filled_front_stop_radius_mm``: object points #550, beams #556). A stop in front
+as it is, except a stop on the first lens's (or curved mirror's) front with real aiming that the
+file floats, or that is curved with an entrance pupil or F/# and an object at infinity, which is
+filled (``filled_front_stop_radius_mm``: object points #550, beams #556, #572). A stop in front
 of the first lens is not made an element, except for a finite object, between the object and the
 first lens, where the file floats it (#547) or gives an entrance pupil diameter (#554, as Save ZMX
 writes a diverging beam's stop at its source plane), and for beams behind RayCrafter's own source
@@ -26,8 +27,8 @@ import numpy as np
 
 from raycrafter.core import gaps
 from raycrafter.core.materials import AIR
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
-from raycrafter.core.stop import stop_radius_mm
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.stop import stop_radius_mm, stop_surface_number
 from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_object import has_finite_object
 from raycrafter.core.zmx_import_surfaces import SurfaceExtras, SurfaceGrouping, surface_z_values
@@ -95,38 +96,88 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
 def filled_front_stop_radius_mm(text: str, optic, grouping: SurfaceGrouping) -> float | None:
     """The radius (mm) of the pupil the fields fill on a stop on the front of the first lens or
     curved mirror, as Save ZMX writes such a stop the fields fill; None if they do not fill it
-    (object points #550, beams #556).
+    (object points #550, beams #556, entrance pupils #572).
 
-    That is a stop the file floats ("float by stop size") with real ray aiming: Zemax (and
-    Optiland, which reads the aiming) then aims each ray at its place on the stop surface itself,
-    curved or not, as RayCrafter does when the fields fill the stop. Left unfilled, the rays
-    would go to the plane of the surface's vertex instead, which differs from the stop by the
-    sag of a curved front: the off-axis object points lose light at its rim, and the rays of a
-    beam move (2 um at the image for a 3 degree beam on an ACT508-200-A, 36 um converging).
+    That is a stop with real ray aiming that is either
 
-    The pupil is the stop's size in the file (its semi-diameter, DIAM), which Zemax fills
+    - one the file floats ("float by stop size"), the pupil the stop's size (below); or
+    - on a curved front, with an entrance pupil diameter or an F/# and the object at infinity
+      (#572): the pupil is the real on-axis marginal ray's height there
+      (``marginal_ray_radius_at_stop_mm``), as Zemax's real aiming fills it. A flat front is left
+      as it is: the vertex plane is the stop, so the rays are the same. A finite object (an
+      entrance pupil diameter or an object-space NA on a curved front) is left as it is, a later
+      decision: no file has been checked against Zemax, and the cone meets the surface above the
+      vertex plane. An off-axis mirror is never filled by this rule (#463, below).
+
+    Zemax (and Optiland, which reads the aiming) then aims each ray at its place on the stop
+    surface itself, curved or not, as RayCrafter does when the fields fill the stop. Left
+    unfilled, the rays would go to the plane of the surface's vertex instead, which differs from
+    the stop by the sag of a curved front: the off-axis object points lose light at its rim, and
+    the rays of a beam move (2 um at the image for a 3 degree beam on an ACT508-200-A, 36 um
+    converging; 7e-4 in slope at 10 degrees on the curved front of US02158507-1, evaluation #235).
+
+    The floated pupil is the stop's size in the file (its semi-diameter, DIAM), which Zemax fills
     whatever the stop's clear aperture (CLAP; evaluation ``floating_stop_diam5_clap12p7``, #557).
     It may be smaller than the element's rim: ``set_fill_fraction_to_the_pupil`` then fills only
     that much of it. A pupil wider than the rim, which Save ZMX never writes, is left unfilled:
     the light is then the file's pupil as it is, the object points' cone reaching the stop's
     semi-diameter (``zmx_import_object``), and the rim, a smaller clear aperture, blocks the
     outer rays, as in Zemax (``floating_stop_diam12p7_clap5``).
+
+    An off-axis parabola is not filled by the entrance pupil rule: Zemax's real aiming sends each
+    beam to the parent paraboloid's vertex, off the mirror (evaluation
+    ``oap_MPD129_real_ray_aiming``, #463), which is not copied. This is a test of its own, as the
+    OAP's real marginal height (12.716 mm) only just exceeds its 12.7 mm rim.
     """
     first = grouping.first_element()
     if first is None or int(optic.surfaces.stop_index) != first[1]:
         return None
-    if not _is_floating_stop(optic) or ray_aiming_kind(text) != "real":
+    if ray_aiming_kind(text) != "real":
         return None
-    pupil_radius_mm = floating_stop_radius_mm(optic)
     fronts: list[tuple[AnyElement, int]] = [
         (lens, numbers[0]) for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers)
     ]
     fronts += list(zip(grouping.curved_mirrors, grouping.curved_mirror_surface_numbers))
     element = min(fronts, key=lambda pair: pair[1])[0]
+    pupil_radius_mm: float | None
+    if _is_floating_stop(optic):
+        pupil_radius_mm = floating_stop_radius_mm(optic)
+    elif _real_aiming_fills_curved_front(optic, element):
+        pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
+    else:
+        return None
     rim_radius_mm = stop_radius_mm(element)
-    if not 0.0 < pupil_radius_mm <= rim_radius_mm * (1.0 + FRACTION_TOLERANCE):
+    if pupil_radius_mm is None or not 0.0 < pupil_radius_mm <= rim_radius_mm * (
+        1.0 + FRACTION_TOLERANCE
+    ):
         return None
     return pupil_radius_mm
+
+
+def _real_aiming_fills_curved_front(optic, element: AnyElement) -> bool:
+    """True if real aiming fills the curved front stop on ``element`` by its pupil, not its size
+    (#572): the file's aperture is an entrance pupil diameter or an F/#, the object is at
+    infinity, and the element is not an off-axis mirror (#463)."""
+    if getattr(element, "off_axis_deg", 0.0) != 0.0:
+        return False  # Zemax aims at the parent paraboloid's vertex, which is not copied (#463)
+    if optic.aperture is None or optic.aperture.ap_type not in ("EPD", "imageFNO"):
+        return False
+    if float(optic.surfaces.surfaces[0].thickness) != np.inf:
+        return False  # a finite object is left as it is (#572)
+    return stop_surface_is_curved(element)
+
+
+def stop_surface_is_curved(element: AnyElement) -> bool:
+    """True if the surface that is the stop when ``element`` is, at its front, has a finite radius
+    of curvature: a curved mirror or a lens's curved face. An aperture, a paraxial lens and a
+    flat face are not."""
+    if isinstance(element, PlacedLens):
+        if element.is_paraxial:
+            return False
+        radius_mm: float | None = element.surfaces_in_use()[stop_surface_number(element)].radius
+    else:
+        radius_mm = getattr(element, "radius_mm", None)
+    return radius_mm is not None and math.isfinite(radius_mm)
 
 
 def used_source_plane_mark(
