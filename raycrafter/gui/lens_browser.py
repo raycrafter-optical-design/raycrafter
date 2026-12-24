@@ -21,7 +21,7 @@ import math
 import textwrap
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QVariantAnimation, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -85,6 +85,7 @@ GROUP_KEY_ROLE = Qt.ItemDataRole.UserRole + 1  # where a group row keeps its key
 LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
 # The drawer's share of the analysis width: the "Type" column needs no more (#454).
 DRAWER_SHARE = 0.44
+OVERHANG_PX = 5  # the drawer reaches this far above and below the analysis row
 
 
 def stated_values_line(entry: CatalogEntry) -> str:
@@ -814,7 +815,10 @@ class CatalogueDrawer(QWidget):
 
     The drawer lives outside the plots' layout. Its leftmost pixel covers the palette's
     right-hand border, joining the browser to the palette; it has the palette's rounded corners
-    (style) and casts its shadow (``palette_frame.shadow_picture``).
+    (style) and casts its shadow (``palette_frame.shadow_picture``), above and below as well
+    as to the right. The browser reaches ``OVERHANG_PX`` above the analysis row and below it,
+    over the bench's bottom rule and the footer's top one, so that its edges do not sit on
+    those lines. The drawer is taller still by the shadow's spread, to hold the shadow.
     """
 
     dismissed = pyqtSignal()
@@ -868,31 +872,48 @@ class CatalogueDrawer(QWidget):
         area = self.workspace
         top = analysis_top(self.modes)
         origin = area.mapTo(self.parentWidget(), QPoint(-1, top))
-        self.setGeometry(origin.x(), origin.y(), area.width() + 1, area.height() - top)
+        room = OVERHANG_PX + SHADOW_SPREAD_PX
+        self.setGeometry(
+            origin.x(), origin.y() - room, area.width() + 1, area.height() - top + 2 * room
+        )
         self._position_browser()
+
+    def _wash_area(self) -> QRect:
+        """The part of the drawer over the analysis plots, which it washes out."""
+        room = OVERHANG_PX + SHADOW_SPREAD_PX
+        return self.rect().adjusted(0, room, 0, -room)
 
     def _position_browser(self) -> None:
         fraction = self.slide.currentValue() or 0.0
         wanted = round(self.width() * self.share)
         width = min(self.width(), max(wanted, self.browser.minimumSizeHint().width()))
-        self.browser.setGeometry(round((fraction - 1) * width), 0, width, self.height())
+        self.browser.setGeometry(
+            round((fraction - 1) * width),
+            SHADOW_SPREAD_PX,
+            width,
+            self.height() - 2 * SHADOW_SPREAD_PX,
+        )
         self.update()
 
     def paintEvent(self, event) -> None:
         """Wash out the analysis plots as the catalogue enters, and cast the catalogue's
-        shadow on them, as the tool palette casts its own (``palette_frame``)."""
+        shadow round it, as the tool palette casts its own (``palette_frame``); evenly above
+        and below, so that its top edge casts one too."""
         wash = QColor(palette.PAPER)
         wash.setAlphaF(0.78 * (self.slide.currentValue() or 0.0))
         painter = QPainter(self)
-        painter.fillRect(self.rect(), wash)
+        painter.fillRect(self._wash_area(), wash)
         body = self.browser.geometry()
         painter.drawPixmap(
             body.x() - SHADOW_SPREAD_PX,
             body.y() - SHADOW_SPREAD_PX,
-            shadow_picture(body.width(), body.height()),
+            shadow_picture(body.width(), body.height(), offset_down_px=0.0),
         )
 
     def mousePressEvent(self, event) -> None:
-        """Clicking the exposed wash returns to Move."""
-        if not self.browser.geometry().contains(event.pos()):
+        """Clicking the exposed wash returns to Move; a click on the strips that hold the shadow,
+        above and below, does nothing."""
+        if not self.browser.geometry().contains(event.pos()) and self._wash_area().contains(
+            event.pos()
+        ):
             self.dismissed.emit()

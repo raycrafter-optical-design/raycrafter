@@ -10,6 +10,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
+from raycrafter.gui.lens_browser import OVERHANG_PX
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -54,13 +55,13 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     from raycrafter.gui.side_readouts import analysis_top
 
     workspace = window.mode_buttons.parentWidget()
-    assert (
-        window.catalogue_drawer.y()
-        == workspace.mapTo(window, QPoint(0, analysis_top(window.mode_buttons))).y()
-    )
-    assert (
-        window.catalogue_drawer.geometry().bottom() < window.statusBar().mapTo(window, QPoint()).y()
-    )
+    # The browser overhangs the analysis row a little, top and bottom.
+    drawn = window.catalogue_drawer.browser
+    row_top = workspace.mapTo(window, QPoint(0, analysis_top(window.mode_buttons))).y()
+    assert drawn.mapTo(window, QPoint()).y() == row_top - OVERHANG_PX
+    bottom = drawn.mapTo(window, QPoint(0, drawn.height() - 1)).y()
+    footer_top = window.footer_row.mapTo(window, QPoint()).y()
+    assert footer_top < bottom < footer_top + window.footer_row.height() // 2
     assert side_view.placement is None  # no lens chosen yet
 
     browser.search_box.setText("LA1050")
@@ -93,7 +94,7 @@ def test_clicking_the_wash_beside_the_catalogue_closes_it(application):
     QTest.mouseClick(drawer, Qt.MouseButton.LeftButton, pos=drawer.browser.geometry().center())
     assert not drawer.isHidden()
     QTest.mouseClick(
-        drawer, Qt.MouseButton.LeftButton, pos=drawer.rect().topRight() + QPoint(-5, 5)
+        drawer, Qt.MouseButton.LeftButton, pos=drawer._wash_area().topRight() + QPoint(-5, 5)
     )
     assert drawer.isHidden()
     assert window.tool_palette.current_tool() == Tool.MOVE

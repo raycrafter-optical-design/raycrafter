@@ -20,8 +20,10 @@ from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.field_controls import PHANTOM_LIGHT
+from raycrafter.gui.lens_browser import OVERHANG_PX
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.palette_frame import FOOTER_SLIVER_PX
+from raycrafter.gui.side_readouts import analysis_top
 from raycrafter.gui.style import TOOL_PALETTE_RISE_PX
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -667,8 +669,22 @@ def test_the_lens_drawer_continues_the_palette_with_round_corners_and_a_shadow(a
     # It joins the palette: its left edge is under the palette's right-hand border.
     assert drawer.mapTo(window, QPoint()).x() == window.tool_palette.geometry().right()
     middle = body.center().y()
-    # A shadow just right of it, fading out further away.
+    # A shadow just right of it, fading out further away; and above and below it.
     assert lightness(body.right() + 3, middle) < lightness(body.right() + 30, middle)
+    assert lightness(body.center().x(), body.top() - 2) < lightness(body.center().x(), 0)
+    assert lightness(body.center().x(), body.bottom() + 2) < lightness(
+        body.center().x(), drawer.height() - 1
+    )
+    # It overhangs the analysis row, so its edges do not sit on the rules above and below.
+    row_top = drawer.workspace.mapTo(window, QPoint(0, analysis_top(drawer.modes))).y()
+    assert drawer.browser.mapTo(window, QPoint()).y() == row_top - OVERHANG_PX
+    footer_top = window.footer_row.mapTo(window, QPoint()).y()
+    assert drawer.browser.mapTo(window, body.bottomLeft() - body.topLeft()).y() > footer_top
+    # A click on the strip that holds the shadow does not close the drawer.
+    closed = []
+    drawer.dismissed.connect(lambda: closed.append(True))
+    QTest.mouseClick(drawer, Qt.MouseButton.LeftButton, pos=QPoint(body.right() + 40, 1))
+    assert not closed
     # The top right-hand corner is rounded: its very corner is not the drawer's colour.
     assert (
         picture.pixelColor(body.right(), body.top()).name()

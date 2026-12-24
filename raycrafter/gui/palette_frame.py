@@ -28,17 +28,21 @@ SHADOW_LAYER_ALPHA = 7  # of 255, per layer; the layers add up to about a fifth 
 
 
 @lru_cache(maxsize=8)
-def shadow_picture(width_px: int, height_px: int) -> QPixmap:
+def shadow_picture(
+    width_px: int, height_px: int, offset_down_px: float = SHADOW_OFFSET_PX[1]
+) -> QPixmap:
     """A soft shadow for a panel of this size with the palette's outline (rounded on the
     right), to be drawn ``SHADOW_SPREAD_PX`` up and left of the panel's corner. Also used by
-    the lens and parts drawers (``lens_browser.CatalogueDrawer``), which continue the palette.
+    the lens and parts drawers (``lens_browser.CatalogueDrawer``), which continue the palette;
+    they cast it with no downward offset (``offset_down_px`` 0), so that their top edge casts
+    one too.
     """
     picture = QPixmap(width_px + 2 * SHADOW_SPREAD_PX, height_px + 2 * SHADOW_SPREAD_PX)
     picture.fill(Qt.GlobalColor.transparent)
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     outline = palette_outline(width_px, height_px).translated(
-        QPointF(SHADOW_SPREAD_PX + SHADOW_OFFSET_PX[0], SHADOW_SPREAD_PX + SHADOW_OFFSET_PX[1])
+        QPointF(SHADOW_SPREAD_PX + SHADOW_OFFSET_PX[0], SHADOW_SPREAD_PX + offset_down_px)
     )
     # Strokes of decreasing width, each faint: they add up to a shadow that fades outwards.
     shade = QColor(palette.TEXT)
