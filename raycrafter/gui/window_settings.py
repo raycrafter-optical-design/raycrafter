@@ -15,7 +15,13 @@ from PyQt6.QtWidgets import QDoubleSpinBox, QStackedWidget, QWidget
 from raycrafter.core.materials import WINDOW_MATERIALS
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.windows import WINDOW_COATINGS
-from raycrafter.gui.aperture_settings import RECTANGLE, ROUND, SHAPE_LABELS, show_value
+from raycrafter.gui.aperture_settings import (
+    RECTANGLE,
+    ROUND,
+    SHAPE_LABELS,
+    SHAPE_PAGES,
+    show_value,
+)
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 from raycrafter.gui.material_choice import MaterialChoice
 from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
@@ -127,7 +133,10 @@ class WindowSettings(QWidget):
 
     def _on_shape_chosen(self, _row: int) -> None:
         """A round window becomes the square as wide as it is, a rectangular one the circle
-        inside it."""
+        inside it. The shape it already has changes nothing: the boxes of the other shape hold
+        an old size."""
+        if self.size_slot.currentIndex() == SHAPE_PAGES[self.shape_box.currentData()]:
+            return
         if self.shape_box.currentData() == RECTANGLE:
             self._emit_sides(self.diameter_box.value(), self.diameter_box.value())
         else:
@@ -140,7 +149,7 @@ class WindowSettings(QWidget):
         assert spec is not None, "only a window has window settings"
         is_round = window.rectangle_mm is None
         self.shape_box.setCurrentIndex(self.shape_box.findData(ROUND if is_round else RECTANGLE))
-        self.size_slot.setCurrentIndex(0 if is_round else 1)
+        self.size_slot.setCurrentIndex(SHAPE_PAGES[ROUND if is_round else RECTANGLE])
         if window.rectangle_mm is None:
             show_value(self.diameter_box, 2.0 * window.semi_aperture)
         else:
