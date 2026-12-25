@@ -109,9 +109,8 @@ AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as inf
 def glass(name: str) -> BaseMaterial:
     """Optiland's material for a glass, loaded the first time it is asked for, then reused.
 
-    Given a glass by name, Optiland searches its database and reads a file, which takes about
-    4 ms for each glass surface: nearly all the time of a rebuild. The glass itself does not
-    change once loaded, so every system can share it.
+    The glass itself does not change once loaded, so every system can share it, and the export
+    knows a surface's glass by its being the shared one (``zmx_media``).
     """
     material = _load_glass(name)
     # A material also remembers its index for every set of wavelengths it has been asked for.
