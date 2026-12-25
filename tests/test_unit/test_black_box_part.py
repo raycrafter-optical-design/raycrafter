@@ -7,7 +7,7 @@ import pytest
 
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.assemblies import flip_lens
-from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.black_box_notes import black_box_notes, black_box_warnings
 from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
@@ -174,10 +174,9 @@ def test_a_box_and_a_beam_it_has_no_data_for_are_never_together():
 def test_rays_outside_the_fit_are_said_to_be_lost():
     assert black_box_warnings(bench(0.0, 10.0)) == []
     warnings = black_box_warnings(bench(0.0, 25.0))  # sin 25 deg is beyond the fit's 0.30
-    assert warnings == [
-        f"Field 1: 100 % of its rays fall outside the beam {PART} was fitted to, "
-        "and are not traced on"
-    ]
+    assert len(warnings) == 1
+    assert warnings[0].startswith("Field 1: LSM54-850: field 25.0° beyond the fitted ")
+    assert warnings[0].endswith("; 100 % of its light is outside the fit and not traced on")
 
 
 def test_a_box_cannot_be_exported_or_given_seidel_sums():
@@ -225,7 +224,58 @@ def test_a_scripts_summary_says_which_rays_a_box_does_not_trace_on():
     script_bench.add_lens(PART)
     assert script_bench.summary().warnings == []
     script_bench.add_field(angle_deg=25.0)  # sin 25 deg is beyond the fit's 0.30
-    assert script_bench.summary().warnings == [
-        f"Field 1: 100 % of its rays fall outside the beam {PART} was fitted to, "
-        "and are not traced on"
+    (warning,) = script_bench.summary().warnings
+    assert warning.startswith("Field 1: LSM54-850: field 25.0° beyond the fitted ")
+    assert "100 % of its light" in warning
+
+
+SCAN_LENS = "Thorlabs SL50-2P2"  # fitted to 13.8 degrees, widened from the vendor file's 11.5
+
+
+def scan_lens_bench(*angles_deg: float, diameter_mm: float = 8.0) -> OpticalState:
+    surrogate = whitebox.surrogate(SCAN_LENS)
+    box = make_lens(vendors.load_catalog()[SCAN_LENS], INPUT_PLANE_Z_MM + surrogate.lens_front_z_mm)
+    beams = [
+        BeamField(diameter_mm=diameter_mm, angle_deg=angle, wavelength_nm=920.0)
+        for angle in angles_deg
     ]
+    return OpticalState(
+        elements=[box], image_z=INPUT_PLANE_Z_MM + surrogate.image_z_mm, fields=beams
+    )
+
+
+def test_a_box_used_inside_the_vendors_range_has_no_note():
+    assert black_box_notes(scan_lens_bench(0.0, 11.0)) == []
+
+
+def test_a_beam_beyond_the_fitted_field_names_the_box_the_limit_and_the_numbers():
+    """#575: the corner of a scan was at 14.11 degrees against a fit to 13.80, and the box was
+    dark without a word the status line could show."""
+    (note,) = black_box_notes(scan_lens_bench(14.1))
+    assert note.short == "SL50-2P2 field 14.1° > fit 13.8°"
+    assert note.full.startswith("Field 0: SL50-2P2: field 14.1° beyond the fitted 13.8°")
+    assert "100 % of its light" in note.full
+    assert len(note.short) < 40  # it must fit the status line
+
+
+def test_a_beam_between_the_vendors_range_and_the_fit_is_said_to_be_extrapolated():
+    (note,) = black_box_notes(scan_lens_bench(12.6))
+    assert note.short == "SL50-2P2 field 12.6° > vendor 11.5° (extrapolated)"
+    assert "beyond the vendor file's 11.5°" in note.full and "fit" in note.full
+    assert "not traced" not in note.full  # it is traced: only the fit is stretched
+
+
+def test_the_worst_field_is_the_one_the_status_line_shows():
+    notes = black_box_notes(scan_lens_bench(14.0, 14.5))
+    assert [bool(note.short) for note in notes] == [False, True]
+    assert notes[1].short == "SL50-2P2 field 14.5° > fit 13.8°"
+
+
+def test_the_share_is_of_the_beams_light_not_of_a_count_of_its_rays():
+    """A beam 12 mm across into a pupil fitted to 10: the ring beyond the fit holds 1 - (5/6)^2
+    = 31 % of the light, but most of a hexapolar pattern's rays are near the centre."""
+    (note,) = black_box_notes(scan_lens_bench(0.0, diameter_mm=12.0))
+    assert "beam radius 6.0 mm beyond the fitted 5.0 mm" in note.full
+    share = float(note.full.split("; ")[1].split(" %")[0])
+    assert share == pytest.approx(30.6, abs=1.5)
+    assert note.short == "SL50-2P2 aperture 6.0 mm > fit 5.0 mm"
