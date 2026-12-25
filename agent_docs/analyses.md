@@ -587,7 +587,10 @@ choose, as Zemax's plot, else -1 to 1) and
   0.01 on axis, `test_mtf`). Report
   `r.polychromatic_figures` only: the window has no Colour tab (#347).
 
-- `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
+- `c.image_simulation` (#125): a picture as the design images it, geometric, on demand. One radius is traced and
+  turned round the axis, so a tilted plate in converging light or an OAP is refused (`ONE_SIDED_REASON`,
+  `_one_sided_shift_mm`: central rays from 16 directions, turned back, over 1 % of the image's width apart); a
+  plate in parallel light is not.
   `prepare_image_simulation` -> `ImagePlan` traces one radius of a flat scene (tangents of
   angles for beams, mm for an object) at each colour (`default_wavelengths_nm`: C, d, F, or the
   design's), lit as the selected fld (centred, no vergence, beams pivoting at a filled stop, else
