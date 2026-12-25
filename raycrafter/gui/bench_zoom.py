@@ -48,9 +48,7 @@ def limited_shift(shown: AxisRange, fitted: AxisRange, shift: float) -> AxisRang
     return new_low, new_low + length
 
 
-def zoomed_range(
-    shown: AxisRange, fitted: AxisRange, factor: float, anchor: float
-) -> AxisRange:
+def zoomed_range(shown: AxisRange, fitted: AxisRange, factor: float, anchor: float) -> AxisRange:
     """``shown`` zoomed in by ``factor`` (below 1: out) with ``anchor`` (mm) kept where it is on
     screen, as far as ``fitted`` allows; ``fitted`` itself once all of it would show."""
     low, high = shown
@@ -75,9 +73,7 @@ class BenchViewBox(pg.ViewBox):
         if ev.button() not in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton):
             return
         moved = ev.pos() - ev.lastPos()
-        self.dragged.emit(
-            QPointF(0.0 if axis == 1 else moved.x(), 0.0 if axis == 0 else moved.y())
-        )
+        self.dragged.emit(QPointF(0.0 if axis == 1 else moved.x(), 0.0 if axis == 0 else moved.y()))
 
 
 class BenchZoom(QObject):

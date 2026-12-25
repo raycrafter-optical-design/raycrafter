@@ -6,10 +6,10 @@ from PyQt6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
-from raycrafter.core import key_planes, moving
+from raycrafter.core import key_planes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import axis_ranges
-from raycrafter.gui import main_window, side_view
+from raycrafter.gui import side_view
 from raycrafter.gui.bench_zoom import (
     EDGE_ROOM_FRACTION,
     LEAST_SHOWN_Z_MM,
