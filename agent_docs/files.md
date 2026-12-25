@@ -533,7 +533,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - File format versions (#341). A new key does not change `FORMAT_VERSION`: add it to
   `ADDED_DESIGN_KEYS` (or a table like it for other objects) with its value when missing, and
   never change that value. Unknown keys, element types and values are still refused, so an
-  older RaCr never drops data silently. Bump `FORMAT_VERSION` only for a rename, a restructure
+  older RaCr never drops data silently. Write a new key only where it is set, if that is easy, so that
+  the last release still opens designs that do not use it (`_rectangle_if_set`, `configuration`). Bump `FORMAT_VERSION` only for a rename, a restructure
   or a changed meaning, at most once per release, with one upgrade step that lasts until the
   next release; re-save every file we hold (this repo, the evaluation, tissue phantom and
   lens vault repos, the project folder's examples) and drop the step after it. Never reset the number to 1.

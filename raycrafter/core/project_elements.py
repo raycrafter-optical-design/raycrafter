@@ -109,7 +109,7 @@ FIELD_LIMIT_KEYS = {
 }
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm", "rectangle_mm"]
 # Aperture keys added without a new format version (#23): as ``ADDED_GLASS_LENS_KEYS``. The
-# rectangle is [width, height], or null for a round or open aperture.
+# rectangle is [width, height]; it is written only for a rectangular aperture or window.
 ADDED_APERTURE_KEYS: dict[str, object] = {"rectangle_mm": None}
 
 
@@ -232,7 +232,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "type": "aperture",
             "front_z_mm": element.z,
             "diameter_mm": element.diameter_mm,  # null while open, and for a rectangle
-            "rectangle_mm": None if element.rectangle_mm is None else list(element.rectangle_mm),
+            **_rectangle_if_set(element),
         }
     elif isinstance(element, PlacedCubeSection):
         data = {
@@ -310,7 +310,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "coating": element.window.coating,
             "tilt_x_deg": element.tilt_x_deg,
             "tilt_y_deg": element.tilt_y_deg,
-            "rectangle_mm": None if element.rectangle_mm is None else list(element.rectangle_mm),
+            **_rectangle_if_set(element),
         }
     else:
         data = _lens_to_dict(element)
@@ -706,6 +706,12 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     return lens
+
+
+def _rectangle_if_set(element: PlacedAperture | PlacedLens) -> dict:
+    """An aperture's or window's ``rectangle_mm``, only if it is rectangular, so that RayCrafter
+    0.1.7, which refuses a key it does not know, opens a design with round ones."""
+    return {} if element.rectangle_mm is None else {"rectangle_mm": list(element.rectangle_mm)}
 
 
 def _rectangle_from_dict(data: dict, where: str) -> tuple[float, float] | None:
