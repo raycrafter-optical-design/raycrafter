@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QApplication
 from raycrafter.core import key_planes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import axis_ranges
-from raycrafter.gui import side_view
+from raycrafter.gui import ghost_shadow, side_view
 from raycrafter.gui.bench_zoom import (
     EDGE_ROOM_FRACTION,
     LEAST_SHOWN_Z_MM,
@@ -428,3 +428,28 @@ def test_a_lens_is_placed_under_the_pointer_while_zoomed(window):
     assert 0.5 * (ghost.z + ghost.back_z) == pytest.approx(pointer_z, abs=2.0)
     view.cancel_placement()
     assert shown_ranges(window) == approx_ranges(zoomed)
+
+
+def test_the_shadow_of_a_ghost_is_drawn_only_where_it_shows(window, monkeypatch):
+    """Zoomed in, the ghost can be 100 000 px high; a picture of all of it took gigabytes."""
+    view, model = window.side_view, window.model
+    behind_last = model.state.elements[-1].back_z + 20.0
+    zoom_in(window, behind_last, notches=40)  # as far in as it goes
+    view.start_placement([model.make_lens("AC254-050-A")])
+    view.on_hover(scene_point_on_axis(view, behind_last))
+
+    sizes = []
+
+    class RecordedImage(ghost_shadow.QImage):
+        def __init__(self, size, image_format) -> None:
+            sizes.append(size)
+            super().__init__(size, image_format)
+
+    monkeypatch.setattr(ghost_shadow, "QImage", RecordedImage)
+    view.viewport().repaint()
+    assert sizes
+    room_px = 2 * ghost_shadow.MARGIN_PX + 2
+    for size in sizes:
+        assert size.width() <= view.viewport().width() + room_px
+        assert size.height() <= view.viewport().height() + room_px
+    view.cancel_placement()
