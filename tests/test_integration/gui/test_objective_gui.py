@@ -220,6 +220,35 @@ def test_a_change_made_elsewhere_shows_in_the_open_drawer(application):
     window.close()
 
 
+def test_an_agents_edit_of_something_else_keeps_what_is_being_typed(application):
+    window = new_window(application)
+    index = place_objective(window)
+    panel = window.objective_panel
+    other = next(i for i in range(len(window.model.state.elements)) if i != index)
+
+    def edit_the_other() -> None:
+        window.model.move_to(other, window.model.state.elements[other].z + 1.0)
+        window.show_new_design()
+        window.recompute_and_redraw()
+
+    choose(panel.kind_box, "Fall-off table")
+    panel.falloff_edit.setPlainText("0 1\n0.3 0.5\n0.6")  # the last row is not finished
+    panel.na_box.setValue(1.2)  # refused in air
+    type_in(panel.focal_length_box, "12")
+    edit_the_other()
+    assert panel.falloff_edit.toPlainText().endswith("0.6") and panel.na_box.value() == 1.2
+    assert panel.focal_length_box.text().startswith("12") and panel.message.text()
+
+    choose(panel.medium_box, "Water")  # and it is all still applied
+    placed = window.model.state.elements[index].objective
+    assert (placed.numerical_aperture, placed.object_index) == (1.2, 1.333)
+
+    window.side_view.set_selected_element(None)  # but selecting it anew starts afresh
+    window.side_view.set_selected_element(index)
+    assert not panel.message.text()
+    window.close()
+
+
 @pytest.mark.parametrize("tool", [Tool.ADD_FIELD, Tool.ADD_MEDIUM, Tool.ADD_WINDOW])
 def test_an_undo_with_another_tool_does_not_select_the_objective_again(application, tool):
     """It would be selected, for Delete to remove, though the user had gone on to something else."""
