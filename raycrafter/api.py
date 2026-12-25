@@ -307,6 +307,10 @@ class ElementInfo:
         Of an element met again on the way back from a mirror (#588, ``Bench.send_light_back``):
         the id of the same part on the first pass, which an edit of either changes. None for
         every other element.
+    outside_diameter_mm : float or None
+        Of a lens: the outside diameter of its glass (#145), by which it is drawn, spaced and
+        exported to CAD; ``clear_diameter_mm`` where no other is known. Of a rectangular one it
+        is the height. None for an element that is not a lens.
     """
 
     index: int
@@ -367,6 +371,7 @@ class ElementInfo:
     coating: str | None = None
     can_set_coating: bool = False
     return_of: str | None = None
+    outside_diameter_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -640,7 +645,11 @@ class Bench(
         min_focal_length_mm, max_focal_length_mm : float, optional
             Limits on the signed focal length: diverging lenses have negative ones.
         min_diameter_mm : float, optional
-            Smallest acceptable clear diameter.
+            Smallest acceptable outside diameter: 25.4 finds the 1 inch lenses. Where no
+            outside size is known, the lens's one size; of a rectangular lens, its height
+            (``entry.glass_diameter_mm``). Light gets through ``entry.clear_diameter_mm``,
+            which is less for most of Edmund's; Thorlabs states a smaller clear aperture than
+            it passes light through (``entry.stated_clear_mm``, #145).
         category : str, optional
             One of ``"Spherical lenses"``, ``"Achromats"``, ``"Air-spaced doublets"``,
             ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``,
@@ -655,10 +664,10 @@ class Bench(
         Returns
         -------
         list of CatalogEntry
-            Each has ``part_number``, ``focal_length``, ``clear_diameter_mm``, ``category``,
-            ``family`` and ``coating``; an off-axis parabola also ``off_axis`` (its parent
-            focal length, angle and sources), another mirror ``on_axis`` (its radius, conic
-            constant and sources).
+            Each has ``part_number``, ``focal_length``, ``clear_diameter_mm``,
+            ``glass_diameter_mm``, ``stated_clear_mm``, ``category``, ``family`` and
+            ``coating``; an off-axis parabola also ``off_axis`` (its parent focal length, angle
+            and sources), another mirror ``on_axis`` (its radius, conic constant and sources).
 
         Example
         -------
@@ -1187,6 +1196,7 @@ class Bench(
             kind="lens",
             part_number=element.part_number,
             clear_diameter_mm=float(2.0 * element.semi_aperture),
+            outside_diameter_mm=float(2.0 * element.outside_semi_diameter_mm),
             focal_length_mm=None if focal_length is None else float(focal_length),
             flipped=element.flipped,
             is_paraxial=element.is_paraxial,

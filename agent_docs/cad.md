@@ -9,6 +9,7 @@ Tests: unit `test_step_export` (curved mirrors: volume from the face formula, re
 ## Map
 - `c.step_export`: `export_step(state, path, ray_rings)` -> `StepExport` (file, solid and ray
   and mirror counts, `left_out` notes); what goes in the file and how parts are named;
+  lenses at their outside size (`PlacedLens.whole_glass`, #145);
   `step_available`, `StepExportError`.
   No OCP import. OM wrapper: `save_step`.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z; spheres

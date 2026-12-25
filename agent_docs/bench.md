@@ -12,7 +12,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
-- `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
+- `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size;
+  two sizes from the catalogue, #145: light uses `semi_aperture` / `rectangle_mm`, everything that draws, spaces or
+  makes the glass uses `outside_semi_diameter_mm` or `whole_glass()`, the same number where no other is known) and
   `PlacedAperture` (z, `diameter_mm` or `rectangle_mm`, neither = open: test `is_open`, never one size), both with `locked_to_next`, `assembly_id`.
   `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,

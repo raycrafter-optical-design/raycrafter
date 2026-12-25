@@ -14,6 +14,7 @@ from raycrafter.core import (
     analysis,
     availability,
     beam_crossing,
+    clear_aperture,
     collection,
     collimation,
     cylinder_focus,
@@ -64,6 +65,10 @@ class ModelAnalyses:
     def stop_clipped_by(self) -> int | None:
         """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
         return analysis.stop_clipped_by(self.state)
+
+    def compute_light_outside_clear(self) -> list[clear_aperture.LightOutside]:
+        """Light outside the lenses' stated clear apertures (``clear_aperture.light_outside``)."""
+        return clear_aperture.light_outside(self.state)
 
     def compute_scattered_collection(
         self, depths_um: Sequence[float] | None = None, **sampling: Any

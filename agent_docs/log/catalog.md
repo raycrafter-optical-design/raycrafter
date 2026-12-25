@@ -20,8 +20,7 @@ N: Rob: the next imports (camera lenses etc.) will need much more filtering, and
 be separate tools. Not decided in detail.
 
 ### 261130 Browse by mechanical diameter (#143)
-D: the browser groups and filters by outside diameter; `search_lenses`' `min_diameter_mm` stays
-the clear diameter.
+D: the browser groups and filters by outside diameter.
 W: Edmund's 72 clear diameters (24.4 for a 25.4 mm lens) would clutter the tree and hide the
 size one buys by. Rob agreed.
 
@@ -202,3 +201,22 @@ replacement, ZMX match) list parts still sold first, but a search that starts th
 does not put them last, where `search_lenses`' limit would drop them.
 W: the operator's users have them. The ACT508 lenses are other designs, so none is named as a
 substitute. Ordinary browsing keeps its order by focal length.
+
+### 261225 Light passes a Thorlabs lens's whole glass; outside its stated clear aperture RaCr warns (#145)
+D: light stops where the vendor's lens file stops it: at the rim for Thorlabs, at the stated clear aperture for
+Edmund. Thorlabs' stated clear aperture ("> 90% of the diameter") gives a warning instead (`c.clear_aperture`).
+W: the operator's decision (261225): it is where Thorlabs guarantees quality, not where light stops. Stopping it there
+loses 19 % of an evenly filled 2" lens, a retaining ring about 10 %, and hides the worst rays, so the image looks
+better than it is (an evaluation design's spot: 52.5 to 37.1 um). Thorlabs' own files pass the whole glass.
+X: light stopped at the stated aperture (built, never released).
+D: glass is drawn, spaced and exported at its outside size, which a placed lens carries where it is larger than what
+passes light (`PlacedLens.outside_diameter_mm`). An untouched saved lens keeps its one size, so its gaps stay allowed.
+W: the mount holds the whole glass; Edmund's was drawn 0.5-2 mm too small.
+D: the stated aperture is looked up by vendor and part number, not saved with a lens.
+W: it changes no result; a design with Thorlabs lenses then needs no new key and 0.1.7 opens it; saved designs are warned
+about too, and a corrected value reaches them. A user's part never has a catalogue number, so it has nothing to lose.
+D: the warning starts at 1 % of a field's light: were it all blocked, 99 % would still arrive, which the report's
+"Light through" calls well within.
+D: `search_lenses`' `min_diameter_mm` is the outside diameter (it was the clear one, #143), else the one size.
+W: 25.4 missed Edmund's 1 inch lenses, and is the number people and agents ask for.
+D: no size is guessed: an Edmund part that states one size keeps it, and its description says so.

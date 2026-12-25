@@ -17,7 +17,12 @@ from dataclasses import asdict, dataclass, field, replace
 
 import raycrafter
 from raycrafter.core.objective import OBJECTIVE_PROVENANCE, AplanaticObjective
-from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
+from raycrafter.core.prescription import (
+    LensSurface,
+    flipped_prescription,
+    lens_thickness,
+    surfaces_in_air,
+)
 
 # The element and field types have modules of their own; the rest of RayCrafter imports them
 # from here.
@@ -204,6 +209,12 @@ class PlacedLens:
         made with its power in y: along the cylinder's axis, and across it, in the power
         section); None for a round lens. Each surface is clipped to it, turned with the lens;
         ``semi_aperture`` is half the height.
+    outside_diameter_mm : float or None
+        The outside diameter of the glass (mm), where it is larger than what lets light through
+        (#145): light stops at ``semi_aperture``, and the lens is drawn, spaced, labelled and
+        made into a solid at this size (``whole_glass``). None if ``semi_aperture`` is the size
+        for both: a lens whose whole glass is clear (nearly all of Thorlabs'), one whose vendor
+        states one size only, a rectangular one, or one saved before #145.
     tilt_x_deg, tilt_y_deg : float
         How far a flat plate (a dichroic, filter or window) is tilted, in degrees: about the
         bench's x axis, then about its y axis, each by the right-hand rule (#425). It turns
@@ -242,6 +253,37 @@ class PlacedLens:
     tilt_x_deg: float = 0.0
     tilt_y_deg: float = 0.0
     coating: LensCoating | None = None
+    outside_diameter_mm: float | None = None
+
+    @property
+    def has_outside_size(self) -> bool:
+        """True if the glass has a size of its own, beyond where light stops (#145)."""
+        return self.outside_diameter_mm is not None
+
+    @property
+    def outside_semi_diameter_mm(self) -> float:
+        """How far the glass reaches from the axis (mm): half its outside diameter; the
+        ``semi_aperture`` (of a rectangular lens, half its height) where that is the size for both."""
+        if self.outside_diameter_mm is not None:
+            return 0.5 * self.outside_diameter_mm
+        return self.semi_aperture
+
+    def whole_glass(self) -> PlacedLens:
+        """The lens as a piece of glass, for whatever draws, spaces or makes it rather than
+        tracing light through it (#145): a copy whose one size is the outside one, with every
+        face curved out to it. The lens itself if it has no separate outside size."""
+        if not self.has_outside_size:
+            return self
+        in_air = {number for number, _z in surfaces_in_air(self.surfaces)}
+        return replace(
+            self,
+            surfaces=[
+                surface if number in in_air else replace(surface, semi_aperture_mm=None)
+                for number, surface in enumerate(self.surfaces)
+            ],
+            semi_aperture=self.outside_semi_diameter_mm,
+            outside_diameter_mm=None,
+        )
 
     @property
     def is_tilted(self) -> bool:

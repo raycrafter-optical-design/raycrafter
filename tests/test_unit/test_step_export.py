@@ -216,12 +216,12 @@ def test_an_aspheric_lens_has_the_volume_its_sag_says(empty_model, tmp_path, par
     if flipped:
         empty_model.flip_lens(0)
     lens = empty_model.state.elements[0]
-    (element,) = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
+    (element,) = glass_elements(lens.surfaces_in_use(), lens.outside_semi_diameter_mm)
 
     export = empty_model.save_step(tmp_path / "asphere.step")
 
     # The volume between the two surfaces, summed over thin rings.
-    edges = np.linspace(0.0, lens.semi_aperture, 200_001)
+    edges = np.linspace(0.0, lens.outside_semi_diameter_mm, 200_001)
     heights = 0.5 * (edges[:-1] + edges[1:])
     thickness = (
         element.back_z

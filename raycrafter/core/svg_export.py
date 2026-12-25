@@ -220,7 +220,7 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
     heights = [MINIMUM_HALF_HEIGHT_MM]
     for index, element in enumerate(state.elements):
         if isinstance(element, PlacedLens):
-            heights.append(element.semi_aperture)
+            heights.append(element.outside_semi_diameter_mm)
         elif isinstance(element, PlacedMirror):
             heights.append(float(np.abs(mirror_outline_mm(element)[1]).max()))
         elif isinstance(element, PlacedObstruction):

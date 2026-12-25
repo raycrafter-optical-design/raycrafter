@@ -82,6 +82,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
   `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
   `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
+- A lens's sizes (#145): `clear_diameter_mm` (light) and `outside_diameter_mm` (glass; equal where one is known); a catalogue
+  lens also `stated_clear_aperture_mm` where less is guaranteed than passes (Thorlabs). Light outside it: `get_summary` /
+  `DesignSummary` `warnings`, `get_vignetting` `outside_clear_aperture` (`c.clear_aperture`).
   Rectangles (#23): `add_window`, `set_window`, `add_aperture`, `set_aperture` take `width_mm`, `height_mm` instead of
   `diameter_mm` (both kinds refused; one side alone keeps the other; `set_aperture` with no size opens). `get_design` gives
   `rectangle_mm` (an aperture also `is_open`), `ElementInfo` `shape` "rectangle", `width_mm`, `height_mm` as on the bench.

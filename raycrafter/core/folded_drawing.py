@@ -216,7 +216,8 @@ def folded_drawing(
     )
 
     plane_half_height_mm = max(
-        max((lens.semi_aperture for lens in state.lenses), default=0.0), MINIMUM_PLANE_RADIUS_MM
+        max((lens.outside_semi_diameter_mm for lens in state.lenses), default=0.0),
+        MINIMUM_PLANE_RADIUS_MM,
     )
     source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
     source = []
@@ -360,7 +361,8 @@ def _image_half_height_mm(state: OpticalState, field_paths: list[RayPaths]) -> f
     lens, widened to hold the rays that reach it unless they spread far beyond the lenses (as
     in the 3D view)."""
     lens_half_height_mm = max(
-        max((lens.semi_aperture for lens in state.lenses), default=0.0), MINIMUM_PLANE_RADIUS_MM
+        max((lens.outside_semi_diameter_mm for lens in state.lenses), default=0.0),
+        MINIMUM_PLANE_RADIUS_MM,
     )
     reach_mm = 0.0
     for paths in field_paths:

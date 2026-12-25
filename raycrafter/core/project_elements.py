@@ -57,6 +57,10 @@ from raycrafter.lenscatalog import mirrors, whitebox
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
+# The key of a glass lens's part written only where its glass is larger than what lets light
+# through (#145): Edmund's lenses, and a few molded aspheres. A file without it holds lenses of one
+# size, as all did before, and RayCrafter 0.1.7, which refuses a key it does not know, opens it.
+OUTSIDE_SIZE_KEY = "outside_diameter_mm"
 # An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
 # "part". On the bench it has the keys that join it to its neighbours, which an element in a
 # user part does not.
@@ -330,7 +334,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
 
 def _lens_to_dict(lens: PlacedLens) -> dict:
     """A lens without the keys that join it to its neighbours."""
-    part = {
+    part: dict[str, object] = {
         "vendor": lens.vendor,
         "part_number": lens.part_number,
         "mount_type": lens.mount_type,
@@ -352,6 +356,8 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
                 "w311_um": lens.aberrations.w311_um,
             }
         return data
+    if lens.outside_diameter_mm is not None:
+        part[OUTSIDE_SIZE_KEY] = lens.outside_diameter_mm
     data["flipped"] = lens.flipped
     # The catalogue orientation; ``flipped`` is applied when the lens is used.
     data["surfaces"] = [
@@ -671,7 +677,9 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     part = data["part"]
     if not isinstance(part, dict):
         raise ProjectFileError(f"The part of {where} is not a JSON object.")
-    check_keys(part, PART_KEYS, f"the part of {where}")
+    has_outside_size = lens_type == "lens" and OUTSIDE_SIZE_KEY in part
+    part_keys = [*PART_KEYS, OUTSIDE_SIZE_KEY] if has_outside_size else PART_KEYS
+    check_keys(part, part_keys, f"the part of {where}")
     clear_diameter_mm = read_number(part["clear_diameter_mm"], f"{where} clear_diameter_mm")
     if clear_diameter_mm <= 0:
         raise ProjectFileError(f"{where} has a clear diameter of {clear_diameter_mm} mm.")
@@ -701,6 +709,8 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         if len(lens.surfaces) < 2:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
         lens.rotation_deg, lens.rectangle_mm = _lens_shape_from_dict(data, where)
+        if has_outside_size:
+            lens.outside_diameter_mm = _outside_diameter_from(part, lens, where)
         lens.tilt_x_deg, lens.tilt_y_deg = _plate_tilt_from_dict(lens, data, where)
         lens.coating = _lens_coating_from_dict(data["coating"], where)
     # Not stored, as it follows from the prescription. Building the lens to find it also finds
@@ -710,6 +720,16 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     return lens
+
+
+def _outside_diameter_from(part: dict, lens: PlacedLens, where: str) -> float:
+    """The outside diameter (mm) in a round lens's part data; no smaller than what is clear."""
+    outside_mm = read_number(part[OUTSIDE_SIZE_KEY], f"{where} {OUTSIDE_SIZE_KEY}")
+    if lens.rectangle_mm is not None or outside_mm < 2.0 * lens.semi_aperture:
+        raise ProjectFileError(
+            f"{where}: an outside diameter of {outside_mm} mm does not suit its clear size."
+        )
+    return outside_mm
 
 
 def _rectangle_if_set(element: PlacedAperture | PlacedLens) -> dict:

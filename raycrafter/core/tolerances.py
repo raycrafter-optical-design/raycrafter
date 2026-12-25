@@ -235,7 +235,7 @@ def lens_kind(lens: PlacedLens) -> str:
     ``SMALL_PLANO_CONVEX`` for a Thorlabs LA1 lens of Ø3 mm or less, else ``SINGLET``."""
     if glass_count(lens) > 1:
         return DOUBLET
-    small = 2.0 * lens.semi_aperture <= SMALL_LENS_MAX_DIAMETER_MM + 1e-9
+    small = 2.0 * lens.outside_semi_diameter_mm <= SMALL_LENS_MAX_DIAMETER_MM + 1e-9
     if lens.vendor == THORLABS and lens.part_number.upper().startswith("LA1") and small:
         return SMALL_PLANO_CONVEX
     return SINGLET

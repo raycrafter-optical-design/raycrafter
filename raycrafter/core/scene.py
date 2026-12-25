@@ -308,8 +308,9 @@ def lens_object(lens: PlacedLens) -> SceneObject:
     """One lens: its glass elements and the rim of every surface.
 
     A paraxial (ideal thin) lens has no thickness: it is drawn as a flat disc. A datasheet
-    objective is drawn as its snout and barrel.
+    objective is drawn as its snout and barrel, and a glass lens at its outside size (#145).
     """
+    lens = lens.whole_glass()
     colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
     if lens.is_ideal_thin_lens:
         meshes = [disc(lens.semi_aperture, lens.z)]
@@ -899,7 +900,8 @@ def build_scene(state: OpticalState) -> Scene:
     legs_list = fold_path.legs(state)
     last_leg = len(legs_list) - 1
     lens_radius_mm = max(
-        (lens.semi_aperture for lens in state.lenses), default=MINIMUM_PLANE_RADIUS_MM
+        (lens.outside_semi_diameter_mm for lens in state.lenses),
+        default=MINIMUM_PLANE_RADIUS_MM,
     )
     plane_radius_mm = max(lens_radius_mm, MINIMUM_PLANE_RADIUS_MM)
     open_diameters_mm = trace_fast(state).aperture_open_diameters_mm

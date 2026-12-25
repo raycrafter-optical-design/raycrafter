@@ -317,6 +317,7 @@ def facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, flo
         return None
     if element.is_paraxial:
         return FLAT_SURFACE, element.semi_aperture, element.semi_aperture
+    element = element.whole_glass()  # the rims that would touch, not the clear faces (#145)
     surface_number, neighbour = (-1, -2) if at_back else (0, 1)
     clear_radii = element.surface_semi_apertures_mm()
     element_radius = max(clear_radii[surface_number], clear_radii[neighbour])
