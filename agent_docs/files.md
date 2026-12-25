@@ -81,8 +81,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   does): the active one (default) leaves the text as it is; another gets its THIC CRVT CONN GLSS
   MIND MABB SDIA PRAM APER XFIE YFIE WAVE values written into the text and `MNUM` naming it;
   other operands that differ are named in a note. Pickups: PZUP (`zmx_thickness_solves.with_thickness`)
-  and PPAR follow; a curvature, glass or conic picked up from a changed surface keeps the saved value,
-  with a note. `is_scan` (only PRAM tilts): imported whole
+  and PPAR follow, and (#585, `_follow_surface_pickups`) a curvature, conic, glass or semi-diameter
+  picked up from a changed surface, chains too; only if the saved values obey the pickup as it is read
+  (scale, column 0), else a "The result may be wrong" note names it. `is_scan` (only PRAM tilts): imported whole
   as a scan, another configuration refused; `can_choose` tells the GUI
   (`g.zmx_configuration_dialog`) to ask. The choice is `ImportedSource.configuration`
   (None for the saved one; the project file key is written only when set, for 0.1.7, and is in
