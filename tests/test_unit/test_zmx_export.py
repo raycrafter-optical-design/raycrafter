@@ -1084,7 +1084,8 @@ def test_save_zmx_writes_the_same_file_where_optiland_ends_lines_as_windows_does
 
     def save_as_on_windows(optic, file_path):
         save(optic, file_path)
-        text = Path(file_path).read_bytes().decode("utf-16")
+        # On Windows the file has them already.
+        text = Path(file_path).read_bytes().decode("utf-16").replace("\r\n", "\n")
         Path(file_path).write_bytes(text.replace("\n", "\r\n").encode("utf-16"))
 
     monkeypatch.setattr(zmx_export, "save_zemax_file", save_as_on_windows)
