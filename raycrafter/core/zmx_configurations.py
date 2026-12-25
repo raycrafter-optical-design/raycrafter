@@ -329,6 +329,7 @@ def with_configuration(text: str, configuration: int | None) -> tuple[str, list[
     not_followed = _follow_surface_pickups(
         lines, saved_lines, changed_rows, list(chosen_rows.values())
     )
+    not_followed += _pickups_of_another_column(lines, changed_rows)
     # A coordinate break that picks up a parameter (PPAR), such as the break that undoes a fold's
     # tilt, follows it as a thickness does.
     for row in changed_rows:
@@ -355,6 +356,9 @@ _PICKUPS_OF = {
     "CONN": ("PKUP", "", "conic constant"),
     "SDIA": ("DIAM", "2", "semi-diameter"),
 }
+
+# The operands whose first argument is a surface.
+_SETS_A_SURFACE = {*_SURFACE_OPERANDS, *_MODEL_GLASS_WORDS, "GLSS", "PRAM"}
 
 # How closely the saved values must obey a pickup before it is followed (relative).
 _PICKUP_AGREEMENT = 1e-9
@@ -396,6 +400,28 @@ def _follow_parameter(lines: list[str], surface: int, parameter: int, value: flo
             )
             done.add(current)
             waiting.append((current, picked))
+
+
+def _pickups_of_another_column(lines: list[str], changed_rows: list[ConfigurationRow]) -> list[str]:
+    """The thicknesses and parameters that pick up another column of a surface this configuration
+    changes (``PZUP`` and ``PPAR`` whose last word is not 0), as the note names them: they are not
+    followed, and which value they take is not known here."""
+    changed = {str(row.first_number) for row in changed_rows if row.operand in _SETS_A_SURFACE}
+    found = []
+    current = None
+    for line in lines:
+        words = line.split()
+        if words[:1] == ["SURF"] and not line[:1].isspace():
+            current = words[1] if len(words) > 1 else None
+        elif current is None:
+            continue
+        elif words[:1] == ["PZUP"] and words[1:2] and words[1] in changed:
+            if words[4:5] not in ([], ["0"]):
+                found.append(f"the thickness after surface {current}")
+        elif words[:1] == ["PPAR"] and words[2:3] and words[2] in changed:
+            if words[5:6] not in ([], ["0"]):
+                found.append(f"parameter {words[1]} of surface {current}")
+    return found
 
 
 def _follow_surface_pickups(

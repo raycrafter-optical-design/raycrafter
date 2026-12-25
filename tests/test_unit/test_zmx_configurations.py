@@ -341,6 +341,15 @@ def test_a_changed_asphere_or_a_turned_plate_is_not_a_scan(surface, what):
     assert read_configurations(folded).is_scan == (surface == 2)
 
 
+def test_a_pickup_of_another_column_is_named_not_passed_over():
+    """A thickness, or a break's parameter, that picks up another column of a changed surface."""
+    text = SMALL_FILE.replace("PZUP 4 1 0 0", "PZUP 4 1 0 2")
+    _changed, notes = with_configuration(text, 2)
+    assert any("could not follow the thickness after surface 5" in note for note in notes)
+    _changed, notes = with_configuration(SMALL_FILE, 2)
+    assert not any("could not follow" in note for note in notes)
+
+
 def test_a_configuration_the_file_does_not_have_is_refused():
     with pytest.raises(ZmxImportError, match="no configuration 4"):
         with_configuration(read_zmx_text(ZOOM), 4)
