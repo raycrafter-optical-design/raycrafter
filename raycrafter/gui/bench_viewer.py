@@ -39,6 +39,7 @@ from raycrafter.core.element_drawing import (
     focal_length_label,
     mirror_size_text,
     mirror_turn_text,
+    normal_mirror_text,
 )
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
@@ -96,7 +97,7 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         ]
     if isinstance(element, PlacedMirror):
         turns = (
-            "0\u00b0, sends light back"
+            normal_mirror_text(element)
             if element.is_normal_incidence
             else f"{element.incidence_deg:g}\u00b0, turns light to {mirror_turn_text(element.turn_deg)}"
         )

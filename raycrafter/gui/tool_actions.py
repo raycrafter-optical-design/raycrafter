@@ -468,7 +468,7 @@ class ToolActions:
             sends_back = places is not None and index == places.mirror
             held = MET_TWICE_TIP if is_met_twice(state, index) else ""
             self.bar.mirror_settings.show_mirror(
-                mirror, SENDS_BACK_TIP if sends_back else held, held_square=sends_back
+                mirror, SENDS_BACK_TIP if sends_back else held, sends_back=sends_back
             )
 
     def on_mirror_changed(self, settings: dict) -> None:

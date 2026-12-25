@@ -53,3 +53,16 @@ for the design, saved only with a return pass or when changed. Supersedes what "
 set of errors" says of the mirror.
 W: the light turns by twice the tilt, which no relay lens's error does. Turning the parts behind instead
 would turn the image plane with them.
+
+### 261225 The return mirror's tilt is a field of the mirror, not its angle of incidence (#588)
+D: `PlacedMirror.tilt_deg`, 0 to 5 degrees, only at `incidence_deg` 0. The window shows it in the angle box.
+W: an incidence turns the axis, and `fold_path`, the files and the drawings all follow it; the lenses met again
+do not. One number with two meanings would need every reader to ask whether a return pass exists, and a
+ZMX read back has none. A field of `ReturnPass` would be lost by a release or a ZMX.
+The limit is a choice: the trace is exact at any tilt, but at 5 degrees a mirror in the focus of f = 100 mm
+puts the beam 17 mm off the axis, past a 1-inch lens.
+
+### 261225 A fold mirror's angle still starts at 5 degrees (#588)
+D: `INCIDENCE_RANGE_DEG` stays 5 to 85, with 0 apart.
+W: the trace would allow less, but nine tests pin the refusal, and a fold at 2 degrees (the axis turns) would
+be taken for a return mirror tilted by 2 (it does not), which gives other rays.

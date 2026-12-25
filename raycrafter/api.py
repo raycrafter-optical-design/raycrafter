@@ -211,6 +211,9 @@ class ElementInfo:
     incidence_deg : float or None
         Of a mirror: the angle between the light's direction and the face's normal (the path
         turns by 180 minus twice this).
+    tilt_deg : float or None
+        Of a flat mirror at incidence 0: how far it is turned from square to the axis, towards
+        ``turn_deg``. The light leaves by twice this, and the axis goes straight back.
     turn_deg : float or None
         Of a mirror: the direction the light turns towards, seen along the light in front of
         the mirror: 0 is +x, 90 is +y, 180 is -x, 270 is -y.
@@ -327,6 +330,7 @@ class ElementInfo:
     is_stop: bool
     is_back_aperture: bool
     incidence_deg: float | None = None
+    tilt_deg: float | None = None
     turn_deg: float | None = None
     shape: str | None = None
     diameter_mm: float | None = None
@@ -1160,6 +1164,7 @@ class Bench(
                 vendor=None if element.oap_part is None else element.oap_part.vendor,
                 mount_type=None,
                 incidence_deg=float(element.incidence_deg),
+                tilt_deg=float(element.tilt_deg),
                 turn_deg=float(element.turn_deg),
                 shape=str(element.shape),
                 diameter_mm=float(element.diameter_mm),

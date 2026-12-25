@@ -143,6 +143,7 @@ def _element_properties(element: AnyElement) -> dict:
         return {
             "type": "curved_mirror" if element.is_curved else "fold_mirror",
             "incidence_deg": element.incidence_deg,
+            "tilt_deg": element.tilt_deg,  # of a flat mirror at incidence 0 (#588)
             "turn_deg": element.turn_deg,
             "shape": str(element.shape),
             "diameter_mm": element.diameter_mm,
@@ -258,7 +259,7 @@ class DesignTools(
         variable apertures (``type`` "aperture"; ``is_open`` while it blocks nothing, else it has
         a ``diameter_mm`` or a ``rectangle_mm``, see ``set_aperture``) and flat fold mirrors (``type``
         "fold_mirror"; ``incidence_deg`` 0 is a flat mirror at normal incidence, sending the light
-        back; with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
+        back, at twice its ``tilt_deg`` if it has one; with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
         ``width_mm``, ``length_mm``, ``offset_mm`` (the face's centre off the axis along the tilt,
         as a Newtonian's diagonal is) and ``label``; see ``add_mirror``, and ``folded`` below) and
         curved mirrors (``type`` "curved_mirror", the same keys with ``radius_mm``, + concave,

@@ -111,6 +111,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
     VignettingFactors,
     is_fold_mirror,
+    is_plain_fold,
 )
 from raycrafter.core.stop import (
     fill_stop_at,
@@ -158,7 +159,7 @@ LARGEST_PICTURE_SIDE = 2 * PIXEL_RANGE[1]
 MOST_TALL = 8  # the picture's height over its width, at most
 NO_LIGHT_IN_THE_MIDDLE = "No light reaches the image plane from the middle of the picture"
 ONE_SIDED_REASON = (
-    "Not for this design: a tilted plate or an off-axis mirror moves the light to one side, and "
+    "Not for this design: a tilted plate or mirror, or an off-axis one, moves the light to one side, and "
     "the picture is worked out as if the design were the same all round its axis"
 )
 EXIF_ORIENTATION = 274  # the tag by which a camera says which way up a photograph is
@@ -682,11 +683,13 @@ def _rectangles_cut_light(
 def _one_sided_shift_mm(state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float) -> float:
     """How far from being the same all round the axis the picture's image is (mm): the most that
     a central ray, from any direction round the axis and turned back by it, lands from where the
-    one from above does. 0 for a bench without a tilted plate or an off-axis parabola. A plate
+    one from above does. 0 for a bench without a tilted plate, a tilted mirror that sends the light
+    back (#588) or an off-axis parabola. A plate
     tilted in parallel light moves the beams but not where they focus, and gives next to
     nothing."""
     if not tilted_plates(state) and not any(
-        isinstance(element, PlacedMirror) and element.is_off_axis for element in state.elements
+        isinstance(element, PlacedMirror) and (element.is_off_axis or element.is_tilted)
+        for element in state.elements
     ):
         return 0.0
     optic, centre = build_optic(state), np.zeros(1)
@@ -708,7 +711,7 @@ def _without_mirrors(state: OpticalState) -> OpticalState:
     one, which aims the light)."""
 
     def unmirrored(design: OpticalState) -> list:
-        return [each for each in design.elements if not is_fold_mirror(each)]
+        return [each for each in design.elements if not is_plain_fold(each)]
 
     changes: dict = {"elements": unmirrored(state)}
     if isinstance(state, EvaluatedState) and state.whole_design is not None:

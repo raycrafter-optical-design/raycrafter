@@ -58,8 +58,8 @@ def _one_sided(element: AnyElement) -> tuple[bool, bool]:
     if isinstance(element, PlacedLens):
         return element.tilt_y_deg != 0.0, element.tilt_x_deg != 0.0  # about y it leans in x
     if isinstance(element, PlacedMirror):
-        if element.incidence_deg == 0.0 and not element.is_off_axis:
-            return False, False  # a curved or flat mirror at normal incidence
+        if element.face_angle_deg == 0.0 and not element.is_off_axis:
+            return False, False  # a curved or flat mirror square to the axis
         if element.shape == MirrorShape.POLYGON:
             return True, True  # its plate need not be the same on both sides
         turn = math.radians(element.turn_deg)

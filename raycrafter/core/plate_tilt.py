@@ -51,7 +51,7 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.paraxial_path import ParaxialDomainWarning
 
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 
 MAX_PLATE_TILT_DEG = 60.0  # beyond it the light grazes the plate; a cube's dichroic is at 45
 ROOM_TOLERANCE_MM = 1e-6  # a tilted rim may come this near a neighbour
@@ -117,22 +117,30 @@ def tilted_plates(state: OpticalState) -> list[PlacedLens]:
     ]
 
 
+def has_tilted_mirror(state: OpticalState) -> bool:
+    """True if a flat mirror on the bench sends the light back at an angle to the axis
+    (``PlacedMirror.tilt_deg``, #588): the light is then not the same all round the axis."""
+    return any(isinstance(each, PlacedMirror) and each.is_tilted for each in state.elements)
+
+
 def as_centred(state: OpticalState) -> OpticalState:
-    """The bench for paraxial values (see the module docstring): its tilted plates straight and,
+    """The bench for paraxial values (see the module docstring): its tilted plates and the tilted
+    mirror that sends the light back (#588) straight and,
     with build errors (``perturbation.PerturbedState``), its lenses neither tilted nor decentred.
     ``state`` itself if that changes nothing, otherwise a copy that shares the other elements."""
     from raycrafter.core.perturbation import PerturbedState  # it imports this module
 
     if isinstance(state, PerturbedState) and state.misalignments:
         state = replace(state, misalignments={})
-    if not tilted_plates(state):
+    if not tilted_plates(state) and not has_tilted_mirror(state):
         return state
-    elements = [
-        replace(element, tilt_x_deg=0.0, tilt_y_deg=0.0)
-        if isinstance(element, PlacedLens) and element.is_tilted
-        else element
-        for element in state.elements
-    ]
+    elements: list[AnyElement] = []
+    for element in state.elements:
+        if isinstance(element, PlacedLens) and element.is_tilted:
+            element = replace(element, tilt_x_deg=0.0, tilt_y_deg=0.0)
+        elif isinstance(element, PlacedMirror) and element.is_tilted:
+            element = replace(element, tilt_deg=0.0)
+        elements.append(element)
     return replace(state, elements=elements)
 
 

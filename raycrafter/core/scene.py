@@ -793,12 +793,13 @@ def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: Ra
     ]
     rows = np.arange(paths.z.shape[0])
     leg_of_row = np.searchsorted(mirror_surfaces, rows, side="left")
-    # A curved mirror's rows are recorded unfolded, on the mirror image of its face: seen from
-    # the leg after the mirror they are on the real face.
+    # The rows of a curved mirror, and of a flat one that sends the light back tilted (#588), are
+    # recorded unfolded, on the mirror image of the face: seen from the leg after the mirror they
+    # are on the real face.
     curved_rows = [
         state.surface_range(index)[0]
         for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror) and element.is_curved
+        if isinstance(element, PlacedMirror) and (element.is_curved or element.is_tilted)
     ]
     leg_of_row = leg_of_row + np.isin(rows, curved_rows)
     X, Y, Z = fold_path.to_space(legs_list, paths.x, paths.y, paths.z, leg=leg_of_row[:, None])

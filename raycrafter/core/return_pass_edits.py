@@ -42,6 +42,7 @@ from raycrafter.core import (
     return_pass,
 )
 from raycrafter.core.apertures import make_aperture
+from raycrafter.core.fold_mirrors import TILT_RANGE_DEG
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
@@ -216,7 +217,8 @@ class _Edit:
             # Named as it stands: the trial copy already has what was asked for
             raise ReturnPassRefusal(
                 f"{before.elements[places.mirror].name} sends the light back through the lenses, "
-                f"so it must stay flat and still, at 0 degrees. {RELEASE_FIRST}"
+                f"so it must stay flat and still, at incidence 0; it can be tilted by up to "
+                f"{TILT_RANGE_DEG[1]:g} degrees. {RELEASE_FIRST}"
             )
         first = self._first_met_again(front, mirror_index)
         for element in front[first:mirror_index]:

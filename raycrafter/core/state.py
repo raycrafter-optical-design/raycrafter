@@ -368,6 +368,13 @@ def is_focusing(element: AnyElement) -> bool:
     )
 
 
+def is_plain_fold(element: AnyElement) -> bool:
+    """True for a flat mirror that does nothing to the light but block what misses its face, so that
+    the unfolded design may be traced without it: any but one that sends the light back tilted
+    (``PlacedMirror.tilt_deg``, #588), which turns it."""
+    return isinstance(element, PlacedMirror) and is_fold_mirror(element) and not element.is_tilted
+
+
 def is_thin_insert(element: AnyElement) -> bool:
     """True for an element with no thickness that bends no light: an aperture, an obstruction
     or a flat fold mirror.

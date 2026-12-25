@@ -178,6 +178,7 @@ FOLD_MIRROR_KEYS = [
     "collimates",
     "outline_mm",
     "oap_part",
+    "tilt_deg",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
 MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm", "part"]
@@ -198,6 +199,7 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "collimates": False,  # (#376)
     "outline_mm": None,  # the corners of a polygon face: null, or a list of [u, v] (#451)
     "oap_part": None,  # the catalogue mirror: null, or {vendor, part_number} (#481, #534)
+    "tilt_deg": 0.0,  # of a flat mirror at incidence 0 (#588); written only when it has one
 }
 OAP_PART_KEYS = ["vendor", "part_number"]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
@@ -284,6 +286,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
                 if element.oap_part is None
                 else {key: getattr(element.oap_part, key) for key in OAP_PART_KEYS}
             ),
+            **({"tilt_deg": element.tilt_deg} if element.is_tilted else {}),
         }
     elif element.objective is not None:
         data = {
@@ -599,6 +602,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
         key: read_number(data[key], f"{where} {key}")
         for key in (
             "incidence_deg",
+            "tilt_deg",
             "turn_deg",
             "conic",
             "offset_mm",

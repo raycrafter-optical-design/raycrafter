@@ -60,7 +60,7 @@ from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_apertures import obstructions_seen_through, rectangles_seen_through
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.plate_tilt import as_centred, first_vertex_local_z
+from raycrafter.core.plate_tilt import as_centred, first_vertex_local_z, has_tilted_mirror
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
@@ -88,6 +88,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     VignettingFactors,
     is_fold_mirror,
+    is_plain_fold,
 )
 from raycrafter.core.stop import filled_stop
 
@@ -865,10 +866,11 @@ def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
     )
     if any(is_fold_mirror(element) for element in state.elements):
         spokes = _trace_spokes(state, optic, on_axis_beam)
-        bare_state = replace(state, elements=[e for e in state.elements if not is_fold_mirror(e)])
+        bare_state = replace(state, elements=[e for e in state.elements if not is_plain_fold(e)])
         bare = _trace_spokes(bare_state, build_optic(bare_state), on_axis_beam)
         # A scanner's face with corners shapes the beam: its spokes are drawn in to the face (#507).
-        shaped = scanners.is_cut_to_outline(state, on_axis_beam)
+        # One that sends it back tilted (#588) puts it off the middle of the lenses it meets again.
+        shaped = scanners.is_cut_to_outline(state, on_axis_beam) or has_tilted_mirror(state)
         if shaped or np.any(spokes.getting_through != bare.getting_through):
             return _probe_of_spokes(spokes)
         # No mirror cuts any of the light: as on a bench with no mirror.
