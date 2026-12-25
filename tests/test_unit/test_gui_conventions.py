@@ -23,7 +23,7 @@ def test_every_legend_is_made_with_a_tight_border():
     offenders = [
         path.name
         for path in gui.glob("*.py")
-        if path.name != "style.py" and ".addLegend(" in path.read_text()
+        if path.name != "style.py" and ".addLegend(" in path.read_text(encoding="utf-8")
     ]
     assert offenders == []
 

@@ -69,7 +69,7 @@ def expand(pattern: str) -> str:
 
 def topic_ownership() -> dict[str, list[str]]:
     """Each topic file's name, with the module patterns the README's topic table gives it."""
-    readme = (AGENT_DOCS / "README.md").read_text()
+    readme = (AGENT_DOCS / "README.md").read_text(encoding="utf-8")
     ownership = {}
     for line in readme.splitlines():
         row = re.match(r"\|\s*`(\w+\.md)`\s*\|([^|]*)\|", line)
@@ -120,7 +120,8 @@ def test_every_module_is_named_in_its_topic_file():
         if stem == "__init__":
             continue
         for topic in owners_of(module, ownership):
-            if not re.search(rf"\b{re.escape(stem)}\b", (AGENT_DOCS / topic).read_text()):
+            topic_text = (AGENT_DOCS / topic).read_text(encoding="utf-8")
+            if not re.search(rf"\b{re.escape(stem)}\b", topic_text):
                 missing.append(f"{module} in {topic}")
     assert not missing, "Add these modules to their topic's map:\n" + "\n".join(missing)
 

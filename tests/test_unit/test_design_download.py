@@ -110,14 +110,19 @@ def test_a_declared_length_over_the_cap_is_refused_before_reading():
 
 
 def test_a_failed_download_is_reported_in_plain_words():
+    refusal = urllib.error.HTTPError(
+        design_download.EVALUATION_SITE_URL, 404, "Not Found", {}, io.BytesIO()
+    )
+
     def not_found(url, timeout_s):
-        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        raise refusal
 
     def timed_out(url, timeout_s):
         raise TimeoutError("timed out")
 
     with pytest.raises(ValueError, match="answered 404"):
         download_design(GOOD_PATH, not_found)
+    assert refusal.closed  # it holds the connection
     with pytest.raises(ValueError, match="Could not download"):
         download_design(GOOD_PATH, timed_out)
 
