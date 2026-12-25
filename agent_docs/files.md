@@ -168,8 +168,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `has_finite_object`): SP at the object, gap unlocked; heights = where OL's chief ray of each
   field starts on the object; NA = sin of OL's on-axis marginal ray (OL workaround #557: iterative aiming at a floating
   stop's DIAM, not its CLAP, `_aimed_at_floating_stop_semi_diameter`; paraxial-aimed, or iterative
-  = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311) (air only; a glass on
-  surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre (not
+  = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311); the
+  object's medium is surface 0's glass (`c.zmx_import_media.object_medium`). Notes: chief ray misses the first lens centre (not
   for a stop in front that the file floats or gives ENPD: an aperture the flds fill, #547, #554). Its
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.

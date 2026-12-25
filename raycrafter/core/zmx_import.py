@@ -11,7 +11,7 @@ surface's own clear aperture from the file (``zmx_import_lenses``). A flat plate
 
 Media (#189, #181, #200): a glass that fills a gap (a model glass, water or a catalogue glass:
 ``zmx_media``) is not a lens, if the surface in front of it says so: our own
-export marks it with a comment (``zmx_media.MEDIUM_MARKER``); without one, only Zemax's water, a
+export marks it with a comment (``zmx_import_surfaces.MEDIUM_MARKER``); without one, only Zemax's water, a
 built-in medium's numbers, glass that runs to the image, and an object's glass count
 (``medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
 of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
