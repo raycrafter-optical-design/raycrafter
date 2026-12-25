@@ -48,10 +48,10 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 import numpy as np
-from scipy.interpolate import LinearNDInterpolator
+from scipy.interpolate import CubicSpline, LinearNDInterpolator
 from scipy.spatial import ConvexHull, QhullError, cKDTree
 
-from raycrafter.core import geometric_mtf, obstructions
+from raycrafter.core import geometric_mtf, obstructions, shifted_pupil
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
 from raycrafter.core.cylinder_wavefront import (
     LARGEST_PHASE_CURVATURE_WAVES,
@@ -97,6 +97,10 @@ FEWEST_SAMPLES_ACROSS = 32
 PUPIL_OVERSAMPLING = 2
 # Where across a cell the pupil's edge cuts its share inside is sampled (``_share_inside``).
 SHARE_COLUMNS = 16
+# Far from focus (``_by_frequency``): every other of the geometric MTF's frequencies is worked
+# out, and the curves drawn through them with this many points.
+WORKED_OUT_EVERY = 2
+DRAWN_FREQUENCIES = 401
 LIMITS_AGREE = 0.005  # the largest difference of two diffraction limits drawn as one
 # What a geometric MTF says of itself (one short line, for the window too; #551).
 GEOMETRIC_NOTE = "Geometric MTF: too high near the diffraction limit"
@@ -127,6 +131,7 @@ class MtfResult:
     # True where the geometric MTF is given because the aberrations are too large for the
     # diffraction MTF, which was asked for.
     instead_of_diffraction: bool = False
+    per_frequency: bool = False  # PROTOTYPE: which path, for the measuring script
 
     @property
     def limits_agree(self) -> bool:
@@ -338,6 +343,10 @@ def mtf_of_waves(
     on_sphere = waves[0].has_cylinder
     steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not _is_sampled(wave, on_sphere)]
     if steep:
+        if not on_sphere:
+            by_frequency = _by_frequency(waves, obstructed, frequencies)
+            if by_frequency is not None:
+                return by_frequency
         result = _geometric_result(waves, obstructed, frequencies)
         if not result.unavailable_reason:
             # In its place: right for so large aberrations, so the caveat is not needed.
@@ -569,6 +578,79 @@ def _geometric_at(waves: list[PupilWave], frequency: np.ndarray, obstructed: boo
     return result
 
 
+def _by_frequency(
+    waves: list[PupilWave], obstructed: bool, frequencies: np.ndarray | None = None
+) -> MtfResult | None:
+    """The diffraction MTF of waves too steep for ``mtf_of_waves``'s whole curve, frequency by
+    frequency (``shifted_pupil``, #440), at the geometric MTF's own frequencies or those given.
+    None where the geometric MTF is the better one to show: the wavefront bends too much
+    between the rays, or a curve would stop before the geometric one does or has faded."""
+    if not all(_is_sampled(wave, True) for wave in waves):
+        return None
+    cutoff = _cutoff(waves)
+    step = np.linspace(0.0, cutoff, MTF_FREQUENCIES)[1]
+    try:
+        pupils = [
+            _resampled_pupil(wave, waves[0].chief_point_mm, step, obstructed, True)
+            for wave in waves
+        ]
+    except QhullError:  # the light left over fills no area
+        return None
+    default = geometric_mtf.frequencies(waves, cutoff, MTF_FREQUENCIES)
+    result = _shifted_result(
+        waves, pupils, default[::WORKED_OUT_EVERY], np.linspace(0.0, default[-1], DRAWN_FREQUENCIES)
+    )
+    for values, image_axis in ((result.tangential, 1), (result.sagittal, 0)):
+        reach = min(geometric_mtf.sampled_frequency(wave, image_axis) for wave in waves)
+        if np.isnan(values[result.frequency <= reach]).any():
+            return None
+    return result if frequencies is None else _shifted_result(waves, pupils, frequencies)
+
+
+def _shifted_result(
+    waves: list[PupilWave],
+    pupils: list[ResampledPupil],
+    frequency: np.ndarray,
+    drawn: np.ndarray | None = None,
+) -> MtfResult:
+    """The curves of ``_by_frequency`` at these frequencies, or read off between them at the
+    ``drawn`` ones: far from focus the MTF has sharp nulls, which a line between points either
+    side of one cuts off, but the complex OTF goes through them smoothly."""
+    shown = frequency if drawn is None else drawn
+    result = MtfResult(frequency=shown, wavelengths_nm=[wave.wavelength_nm for wave in waves])
+    result.per_frequency = True
+    for name, axis in (("tangential", 0), ("sagittal", 1)):
+        found = [
+            shifted_pupil.transfers(pupil.samples, frequency, axis, LARGEST_PHASE_STEP_WAVES)
+            for pupil in pupils
+        ]
+        transfer = np.mean([each for each, _, _ in found], axis=0)
+        limit = np.mean([each for _, each, _ in found], axis=0)
+        resolved = min(count for _, _, count in found)
+        if drawn is None:
+            modulation = np.abs(transfer)
+            modulation[resolved:] = np.nan
+        else:
+            limit = np.interp(drawn, frequency, limit)
+            modulation = np.full(drawn.size, np.nan)
+            if resolved >= 2:
+                # Turned so that its phase starts flat: the image moved to near its centroid.
+                turn = np.angle(transfer[1] / transfer[0]) / frequency[1]
+                smooth = transfer[:resolved] * np.exp(-1j * turn * frequency[:resolved])
+                within = drawn <= frequency[resolved - 1]
+                modulation[within] = np.abs(
+                    CubicSpline(frequency[:resolved], smooth)(drawn[within])
+                )
+        if resolved < frequency.size:
+            result.notes.append(
+                f"{name.capitalize()} MTF beyond {frequency[max(resolved - 1, 0)]:.3g} cycles/mm "
+                "not shown: the wavefront changes too fast across the pupil"
+            )
+        setattr(result, name, modulation)
+        setattr(result, f"limit_{name}", limit)
+    return result
+
+
 def _is_sampled(wave: PupilWave, on_sphere: bool) -> bool:
     """True if the rays sample a wave finely enough for its MTF: its wavefront changes by
     no more than ``wavefront.LARGEST_PHASE_STEP_WAVES`` from ray to ray
@@ -623,6 +705,7 @@ class ResampledPupil(NamedTuple):
     # Samples per PUPIL_OVERSAMPLING along the rows (m) and the columns (l): 1, or more where
     # the grid is made finer across a narrow pupil (``FEWEST_SAMPLES_ACROSS``).
     finer: tuple[int, int] = (1, 1)
+    samples: shifted_pupil.PupilSamples | None = None  # for ``_by_frequency``
 
 
 def _resampled_pupil(
@@ -630,6 +713,7 @@ def _resampled_pupil(
     common_point: tuple[float, float],
     frequency_step: float,
     obstructed: bool = False,
+    by_frequency: bool = False,
 ) -> ResampledPupil:
     """The pupil on an even grid of direction cosines (rows along m, columns along l): a
     phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
@@ -673,7 +757,7 @@ def _resampled_pupil(
     phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
     # On the reference sphere (a cylindrical lens) the phase's quadratic part, many waves of
     # defocus or astigmatism, is put back exactly; only the rest is interpolated.
-    quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.has_cylinder)
+    quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.has_cylinder or by_frequency)
     amplitude = np.concatenate(
         [wave.cosine_amplitude, np.zeros(shaded.phase_mm.size), edge_amplitude]
     )
@@ -695,6 +779,7 @@ def _resampled_pupil(
     values = interpolate(grid_l, grid_m)  # NaN outside the rays
     share = _share_inside(points, along_l, along_m, spacing / finer_l, spacing / finer_m)
     _continue_outward(values, share > 0.0)
+    rest = np.nan_to_num(values[..., 0])
     values[..., 0] += quadratic(grid_l, grid_m)
     inside = np.isfinite(values[..., 0]) & (share > 0.0)
     # The interpolation spans the rays' convex hull, so it would fill a hole in the light (an
@@ -725,8 +810,21 @@ def _resampled_pupil(
         _outline_sides(points, along_l, along_m, width_l, width_m),
         _outline_sides(points[:, ::-1], along_m, along_l, width_m, width_l),
     )
+    samples = None
+    if by_frequency:
+        samples = shifted_pupil.PupilSamples(
+            np.where(inside, amplitude, 0.0),
+            np.where(inside, rest, 0.0) / wave.wavelength_mm,
+            inside,
+            along_l,
+            along_m,
+            quadratic,
+            wave.wavelength_mm,
+            float(power),
+            sides,
+        )
     return ResampledPupil(
-        phasor, float(power), phase_waves, inside, share, width, sides, (finer_m, finer_l)
+        phasor, float(power), phase_waves, inside, share, width, sides, (finer_m, finer_l), samples
     )
 
 
