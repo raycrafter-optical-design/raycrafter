@@ -173,6 +173,16 @@ choose, as Zemax's plot, else -1 to 1) and
   collimated output, no image, too little light). Too steep for the diffraction MTF (`_is_sampled`): the geometric MTF in its
   place (`MtfResult.geometric`, `instead_of_diffraction`, a note), times the same pupil's limit; `compute_mtf(geometric=True)`
   (and `compute_polychromatic_mtf`, `Bench.mtf`, `get_mtf`) asks for it anywhere (#551).
+  A cell of the resampled grid that the outline of the rays cuts (#312 of evaluation) keeps the whole
+  amplitude and has the share of it inside (`ResampledPupil.share`, `_share_inside`: the convex hull,
+  exact along m, `SHARE_COLUMNS` places across); where its centre is outside, its values are continued
+  in a straight line from inside (`_continue_outward`). `_transfer` counts each product by the smaller
+  of the two cells' shares (never in the amplitude: a side along the shift would count share^2), so zero
+  shift is `power`, sum of share x |amplitude|^2 (with vanes, their light). A shift of the outline's
+  width or more gives 0 (`ResampledPupil.width`). Holes and vanes as before.
+  Counted whole by their centres, a straight side moved up to half a cell: rectangles 0.0045 off their
+  triangle at 129 rays, now 0.0013 (two opposite sides in one cell, next to the cutoff). ~3 ms a
+  resample and ~10 ms of the autocorrelations.
   `compute_mtf(frequencies=)` / `mtf_of_waves(frequencies=)` (#578; `Bench.mtf`, `get_mtf`; not the colour MTF): the curves at the
   caller's frequencies (`checked_frequencies`: increasing, >= 0, else ValueError), each worked out there (`_at_frequencies`):
   the pupil resampled on a grid whose step makes it a whole number of steps (`_frequency_grids`: the default grid for a default

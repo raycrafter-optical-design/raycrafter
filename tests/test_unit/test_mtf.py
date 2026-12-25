@@ -28,6 +28,41 @@ def ideal_curve(frequency: np.ndarray, cutoff: float) -> np.ndarray:
     return (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
 
 
+def test_a_uniform_circular_pupil_keeps_its_curve_on_a_coarse_grid(monkeypatch):
+    """The cells the pupil's edge cuts count for the share of them inside. A quarter as many
+    frequencies make the resampled grid's cells four times as wide (50 across the pupil), so the
+    edge's cells matter more: a perfect lens's MTF is then 0.0017 from the circle's exact one,
+    and was 0.0041 with each cell counted whole or not at all."""
+    monkeypatch.setattr(mtf_module, "MTF_FREQUENCIES", 26)
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 20.0, diameter_mm=25.4)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.set_image_z(120.0)
+    state = bench.state()
+
+    result = mtf_module.compute_mtf(state)
+
+    cutoff = 2.0 * math.sin(math.atan(5.0 / 100.0)) / (state.fields[0].wavelength_nm * 1e-6)
+    for curve in (result.tangential, result.sagittal):
+        assert curve == pytest.approx(ideal_curve(result.frequency, cutoff), abs=0.0025)
+
+
+def test_each_cell_of_the_grid_has_the_share_of_it_inside_the_outline():
+    """A six-sided outline with two sides along m and two along l: cells wholly inside have 1,
+    those outside 0, and the shares add up to its area."""
+    outline = np.array([[0.0, 0.0], [0.7, 0.0], [1.0, 0.3], [1.0, 0.8], [0.3, 0.8], [0.0, 0.5]])
+    area = 0.8 - 2 * 0.5 * 0.3 * 0.3
+    spacing = 0.0137
+    along_l, along_m = (np.arange(0.0, top + 0.5 * spacing, spacing) for top in (1.0, 0.8))
+
+    share = mtf_module._share_inside(outline, along_l, along_m, spacing, spacing)
+
+    assert np.sum(share) * spacing**2 == pytest.approx(area, rel=1e-4)
+    assert share.max() == 1.0 and share.min() == 0.0
+    assert share[20, 30] == 1.0  # well inside
+    assert share[0, 0] == pytest.approx(0.25, abs=0.02)  # a corner: a quarter of its cell
+
+
 def at_quarter_cutoff(result: mtf_module.MtfResult, name: str) -> float:
     """One of the result's curves a quarter of the way to its cutoff."""
     return float(np.interp(0.25 * result.frequency[-1], result.frequency, getattr(result, name)))

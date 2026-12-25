@@ -92,6 +92,30 @@ def test_the_mtf_of_a_rectangular_pupil_is_a_triangle_each_way():
         np.testing.assert_allclose(mtf, expected, atol=0.01)
 
 
+@pytest.mark.parametrize("height_mm", [3.108, 3.428, 4.0])
+def test_the_mtf_of_a_rectangular_pupil_counts_each_cell_its_edge_cuts_by_its_share(height_mm):
+    """The pupil is resampled on a grid, 200 cells across the wider side and here 155.4 or
+    171.4 across the other. With each cell on the edge counted whole or not at all, by where its
+    centre lay, the triangle was 0.0046 off (0.0021 for the square). By the share of the cell
+    inside, it is 0.0013 off at most, next to the cutoff, where two opposite sides share a
+    cell."""
+    width_mm = 4.0
+    bench = bench_with((width_mm, height_mm))
+    result = bench.compute_mtf()
+    wavelength_mm = bench.state.selected_field.wavelength_nm * 1e-6
+    for mtf, size_mm in ((result.tangential, height_mm), (result.sagittal, width_mm)):
+        # The perfect lens brings the ray at the side of the opening in at atan(h / f).
+        sine = math.sin(math.atan(0.5 * size_mm / FOCAL_LENGTH_MM))
+        cutoff = 2.0 * sine / wavelength_mm
+        expected = np.clip(1.0 - np.asarray(result.frequency) / cutoff, 0.0, None)
+        np.testing.assert_allclose(mtf, expected, atol=0.0015)
+
+    # Past the cutoff nothing of the pupil lies over itself, though the grid's two outer rows of
+    # cells each count a share.
+    beyond = 2.0 * math.sin(math.atan(0.5 * height_mm / FOCAL_LENGTH_MM)) / wavelength_mm * 1.002
+    assert bench.compute_mtf(frequencies=[beyond]).tangential[0] == 0.0
+
+
 def test_the_fast_trace_blocks_exactly_the_rays_outside_the_rectangle():
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
     inside = (np.abs(pupil_x) * BEAM_RADIUS_MM <= 6.0 + 1e-9) & (
