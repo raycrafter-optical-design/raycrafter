@@ -1,7 +1,7 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection` `l.scanners`
+`l.catalog` `l.vendors` `l.thorlabs` `l.thorlabs_apertures` `l.edmund_optics` `l.other` `l.whitebox` `l.selection` `l.scanners`
 `l.off_axis_parabolas` `l.mirrors`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
@@ -13,7 +13,7 @@ the tag, search, `add_mirror(part_number=)`, editing the shape is refused, proje
 `test_mirror_catalogue` (#534: counts per family, f = R / 2 and its sign against Edmund's stated f, every
 parabola on axis and off traced to a point, placing, refusals, project, user-part and ZMX round trips)
 `test_scanner_catalogue` (#451: loads, pairs, angle conversions against datasheet
-figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_cylinder_catalogue` (#365: the vendors' cylinders read with
+figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_thorlabs_clear_apertures` (#145) `test_cylinder_catalogue` (#365: the vendors' cylinders read with
 their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
 the sections, not matched to a round lens on import, ZMX and project round trips, a replacement
 keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
@@ -30,7 +30,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `LensCatalog` (all vendors, looked up by part number and optional vendor);
   `read_packaged_catalog`; category constants (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
   `CatalogEntry.rectangle_mm` (width, height from the file's `SQAP`, written by the build; a
-  rectangle's `semi_aperture` is half its height, `outer_diameter_mm` its longer side).
+  rectangle's `semi_aperture` is half its height, `outer_diameter_mm` the glass's longer side).
   `discontinued` (absent in a record means still sold): a part its maker no longer
   sells, listed as `DISCONTINUED`; set by `l.thorlabs` and `l.edmund_optics` from the record,
   asked of a part on the bench with `l.vendors.is_discontinued`. Shown by the lens browser (Type
@@ -272,8 +272,14 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
   "BBAR (...)" coatings, 1.5 % per surface, not VIS 0°/NIR I/UV-AR (#162). A wrong code in the
   file is corrected by part number in `CORRECTED_COATING_CODES` (67260: NIR, the file says VIS).
   Corning 7980 lenses trace as SILICA.
-  Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
-  full diameter, Edmund's the clear one.
+  Glass choices are to be checked in Zemax (evaluation#4).
+- Thorlabs' clear apertures (#145): the files leave the whole glass clear, so `l.thorlabs_apertures`
+  holds what each family's web page states (90% of the diameter for most, 80% for ZnSe and Ge,
+  a value per part for aspheres), applied at load. A lower limit (">") is used as the value. No
+  page value: MAP pairs, AC254-...-E3, which keep the file's; discontinued achromats have their family's 90%. `file_semi_aperture` and
+  `file_rectangle_mm` keep the file's sizes: the glass's outside size for listing, and the ZMX
+  import matches either and keeps the size in the file being read. Saved designs store their
+  apertures, so they do not change.
 - The bench keeps only glass names, so a lens whose file means another glass by a name
   (Schott `F2`; the file's meaning is its `GCAT` catalogues' glass, not Optiland's reading of
   it) is left out (`unsupported_reason`); a name no catalogue has is refused (#213,

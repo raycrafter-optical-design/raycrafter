@@ -80,11 +80,11 @@ def bench_with(part_number: str, beam_diameter_mm: float) -> OpticalModel:
 
 
 def test_a_lens_rim_limits_the_beam_to_the_lens_diameter():
-    # LA1116 is Ø6 mm and convex side first, so rays converge inside it and the front rim
-    # is what limits the beam: a 10 mm beam is cut down to 6 mm (to within one probe ray).
+    # LA1116 is clear over 5.4 mm and convex side first, so rays converge inside it and the front rim
+    # is what limits the beam: a 10 mm beam is cut down to 5.4 mm (to within one probe ray).
     model = bench_with("LA1116", beam_diameter_mm=10.0)
     probe_step_mm = 10.0 * 2 / (analysis.PUPIL_PROBE_RAYS - 1)
-    assert analysis.transmitted_beam_diameter(model.state) == pytest.approx(6.0, abs=probe_step_mm)
+    assert analysis.transmitted_beam_diameter(model.state) == pytest.approx(5.4, abs=probe_step_mm)
 
     # A beam narrower than the lens passes whole.
     assert analysis.transmitted_beam_diameter(bench_with("ACT508-200-A", 10.0).state) == 10.0
@@ -126,13 +126,13 @@ def test_no_light_at_all_is_reported_not_an_error():
 
 
 def test_f_number_uses_the_transmitted_beam_when_a_lens_clips_it():
-    # LA1116 (Ø6 mm) under a 10 mm beam: the rim passes 6 mm, so f/# = EFL / 6 mm, not EFL / 10.
+    # LA1116 (clear over 5.4 mm) under a 10 mm beam: f/# = EFL / 5.4 mm, not EFL / 10.
     model = bench_with("LA1116", beam_diameter_mm=10.0)
     effective_focal_length = model.trace_fast().summary.effective_focal_length
     result = model.compute_f_number()
     assert result.beam_is_clipped
-    assert result.f_number == pytest.approx(effective_focal_length / 6.0, rel=0.01)
-    assert f_number_text(result).endswith("(beam clipped to 6.0 mm)")
+    assert result.f_number == pytest.approx(effective_focal_length / 5.4, rel=0.01)
+    assert f_number_text(result).endswith("(beam clipped to 5.4 mm)")
 
 
 def test_f_number_of_an_unclipped_beam_is_unchanged(focused_model):

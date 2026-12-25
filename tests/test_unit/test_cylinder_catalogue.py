@@ -140,21 +140,22 @@ def test_turned_90_degrees_its_sections_swap(catalog):
 # ------------------------------------------------------------------ rectangles
 
 
-def test_a_rectangular_cylinder_is_clipped_to_its_files_rectangle(catalog):
+def test_a_rectangular_cylinder_is_clipped_to_its_clear_rectangle(catalog):
     """LJ1075L1's file has SQAP 11 10: 22 mm along the cylinder's axis (x), 20 mm across it
-    (y, its power section), which is the clear diameter it is listed and labelled by."""
+    (y, its power section). Thorlabs states 90 % of each side as clear (#145)."""
     entry = catalog.find(PLANO_CONVEX)
-    assert entry.rectangle_mm == (22.0, 20.0)
-    assert entry.semi_aperture == 10.0
+    assert entry.outer_rectangle_mm == (22.0, 20.0)
+    assert entry.rectangle_mm == pytest.approx((19.8, 18.0))
+    assert entry.semi_aperture == pytest.approx(9.0)
     assert entry.outer_diameter_mm == 22.0
     lens = make_lens(entry)
-    assert lens.rectangle_mm == (22.0, 20.0) and lens.semi_aperture == 10.0
+    assert lens.rectangle_mm == entry.rectangle_mm and lens.semi_aperture == entry.semi_aperture
 
-    # A beam 21 mm wide passes in x but is cut in y; turned, the other way round.
-    state = bench_with(entry, beam_diameter_mm=21.0)
+    # A beam 19 mm wide passes in x but is cut in y; turned, the other way round.
+    state = bench_with(entry, beam_diameter_mm=19.0)
     spot = trace_spot(state)
     assert spot.position_x.size > 0
-    turned_spot = trace_spot(bench_with(entry, beam_diameter_mm=21.0, rotation_deg=90.0))
+    turned_spot = trace_spot(bench_with(entry, beam_diameter_mm=19.0, rotation_deg=90.0))
     assert turned_spot.position_x.size == spot.position_x.size
 
 
@@ -182,7 +183,7 @@ def test_the_lens_browser_groups_a_rectangle_by_its_size(catalog):
 def test_agents_are_told_a_lens_is_a_rectangular_cylinder():
     bench = Bench(empty=True)
     found = bench._call("get_lens", part_number=PLANO_CONVEX)
-    assert found["rectangle_mm"] == [22.0, 20.0] and found["cylindrical"] is True
+    assert found["rectangle_mm"] == [19.8, 18.0] and found["cylindrical"] is True
     round_lens = bench._call("get_lens", part_number="LA1509-A")
     assert "rectangle_mm" not in round_lens and "cylindrical" not in round_lens
 
@@ -224,12 +225,12 @@ def test_a_round_lens_in_a_zmx_file_is_not_taken_for_a_catalogue_cylinder(catalo
 
 @pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
 def test_a_catalogue_cylinder_reads_back_from_its_zmx_file(tmp_path, catalog, rotation_deg):
-    state = bench_with(catalog.find(PLANO_CONVEX), beam_diameter_mm=21.0, rotation_deg=rotation_deg)
+    state = bench_with(catalog.find(PLANO_CONVEX), beam_diameter_mm=19.0, rotation_deg=rotation_deg)
     path = tmp_path / "cylinder.zmx"
     zmx_export.save_zmx(state, str(path))
     loaded = load_zmx(str(path), LensCatalog([])).state
     (lens,) = loaded.lenses
-    assert lens.rotation_deg == rotation_deg and lens.rectangle_mm == pytest.approx((22.0, 20.0))
+    assert lens.rotation_deg == rotation_deg and lens.rectangle_mm == pytest.approx((19.8, 18.0))
     before, after = section_summaries(state), section_summaries(loaded)
     for name in ("y", "x"):
         assert getattr(after, name).effective_focal_length == pytest.approx(
@@ -324,7 +325,7 @@ def test_a_ray_clipped_by_a_rectangle_is_drawn_to_its_rim(catalog, rotation_deg)
     # The front face's rim in the y-z section: the curve's sag at half the height at turn 0, the
     # flat section at 90 degrees.
     rim_z = lens.z + (
-        lens.surfaces[0].radius - math.sqrt(lens.surfaces[0].radius ** 2 - 10.0**2)
+        lens.surfaces[0].radius - math.sqrt(lens.surfaces[0].radius ** 2 - 9.0**2)
         if rotation_deg == 0.0
         else 0.0
     )
@@ -335,8 +336,8 @@ def test_a_ray_clipped_by_a_rectangle_is_drawn_to_its_rim(catalog, rotation_deg)
 def test_the_footprint_on_a_rectangular_lens_is_measured_against_its_rectangle(
     catalog, rotation_deg
 ):
-    """The share of a 30 mm beam inside a 22 x 20 mm lens is the rectangle's share, not that of
-    the circle of half its height (it was 0.444, not 0.622), at either turn; the footprint
+    """The share of a 30 mm beam inside a 19.8 x 18 mm rectangle is the rectangle's share, not that of
+    the circle of half its height (0.360, not 0.504), at either turn; the footprint
     diagram and the back aperture give the rectangle, turned with the lens."""
     from raycrafter.core.field_sweep import compute_back_aperture
     from raycrafter.core.footprint_diagram import compute_footprint_diagram, summary_lines
@@ -347,11 +348,11 @@ def test_the_footprint_on_a_rectangular_lens_is_measured_against_its_rectangle(
     bench.set_field(0, diameter_mm=30.0, wavelength_nm=WAVELENGTH_NM)
     bench.set_image_z(60.0)
     state = bench.state()
-    rectangle_share = 22.0 * 20.0 / (math.pi * 15.0**2)
-    half_sides = (11.0, 10.0) if rotation_deg == 0.0 else (10.0, 11.0)
+    rectangle_share = 19.8 * 18.0 / (math.pi * 15.0**2)
+    half_sides = (9.9, 9.0) if rotation_deg == 0.0 else (9.0, 9.9)
 
     diagram = compute_footprint_diagram(state, 0, 0)
-    assert diagram.rectangle_half_sides_mm == half_sides
+    assert diagram.rectangle_half_sides_mm == pytest.approx(half_sides)
     assert diagram.fraction_inside == pytest.approx(rectangle_share, abs=0.01)
     width, height = (2 * half for half in half_sides)
     lines = summary_lines(diagram)
@@ -360,7 +361,7 @@ def test_the_footprint_on_a_rectangular_lens_is_measured_against_its_rectangle(
 
     state.elements[0].is_back_aperture = True
     back = compute_back_aperture(state, 0, max_angle_deg=1.0, points=3)
-    assert back.rectangle_half_sides_mm == half_sides
+    assert back.rectangle_half_sides_mm == pytest.approx(half_sides)
     # 500 rays (``BACK_APERTURE_RAYS``): their grid samples the rectangle's edges to about 0.02.
     share = back.field_footprints[0].fraction_inside
     assert share == pytest.approx(rectangle_share, abs=0.025)
@@ -527,8 +528,9 @@ def test_the_spot_of_a_cone_a_cylinder_cuts_is_measured_over_its_light(
     bench.remove_fields(list(range(1, len(bench.state().fields))))
     bench.set_image_z(118.0)
     state = bench.state()
-    if not rectangular:
-        state.elements[0].rectangle_mm = None  # round, of radius half the height: 10 mm
+    # Clear over the whole glass, as the independent trace had it; or round, half its height.
+    state.elements[0].semi_aperture = 10.0
+    state.elements[0].rectangle_mm = (22.0, 20.0) if rectangular else None
     spot = trace_spot(state)
     share = spot.weight / spot.weight.sum()
     widths = [

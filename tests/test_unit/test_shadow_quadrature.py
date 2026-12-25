@@ -63,6 +63,7 @@ from raycrafter.core.spots import (
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog import vendors
 from tests.vane_references import vaned_bench
+from tests.whole_glass import open_to_the_rim
 
 BEAM_MM, FOCAL_MM, DEFOCUS_MM = 10.0, 100.0, 2.0
 
@@ -357,6 +358,7 @@ def test_a_small_obstruction_in_an_aberrated_beam():
     reference is a 2000 x 2000 Cartesian grid of rays over the pupil."""
     bench = Bench(empty=True)
     bench.add_lens("LA1050-A", front_z_mm=100.0)
+    open_to_the_rim(bench)
     bench.set_field(0, diameter_mm=45.0, angle_deg=15.0, wavelength_nm=550.0)
     bench.autofocus()
     bench.add_obstruction(diameter_mm=2.0, vane_count=0)
@@ -416,6 +418,7 @@ def test_a_rim_cut_spot_is_measured_where_its_rays_really_land():
     state = OpticalState(
         elements=[achromat, condenser], image_z=condenser.back_z + 3.0, fields=[beam]
     )
+    open_to_the_rim(state)
     (spot,) = trace_fast(state).spots
     assert spot.measured_by == LIT_PUPIL
 

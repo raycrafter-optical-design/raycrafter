@@ -20,6 +20,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.spot_pupil import SPOT_RINGS, quadrature_pupil, spot_pupil
 from raycrafter.core.spots import PLAIN_GRID
+from tests.whole_glass import open_to_the_rim
 
 F_MM = 100.0
 BEAM_MM = 10.0
@@ -214,6 +215,7 @@ def test_a_cone_cut_by_total_internal_reflection_is_measured_on_a_plain_grid():
     along x and 1.6853 along y (the scratch script of the #365 audit)."""
     bench = Bench(empty=True)
     bench.add_lens("LJ1075L1-A")
+    open_to_the_rim(bench)
     bench.flip_lens(0)
     bench.set_finite_object(True)
     bench.set_source_z(0.0)

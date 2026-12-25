@@ -56,6 +56,7 @@ OBJECT_Z_MM = 20.0  # where an example's object sits, leaving room in front of i
 FIRST_LENS_Z_MM = 60.0  # front of an example's first lens, leaving room to see the beams arrive
 HENE_NM = 632.8
 LASER_DIAMETER_MM = 2.5
+TELESCOPE_BEAM_DIAMETER_MM = 45.0  # just inside the 2 inch objective's clear 45.72 mm (#145)
 TELESCOPE_FIELD_ANGLE_DEG = 1.5  # of the tilted beam into either telescope
 LENS_SIZE_MARGIN = 1.05  # an Optiland sample's lens is this much wider than its light
 REVERSE_TELEPHOTO_FOCAL_LENGTH_MM = 50.0  # Optiland's is 2 mm
@@ -156,9 +157,13 @@ def galilean_telescope() -> OpticalState:
         elements=[objective, eyepiece, eye],
         source_z=objective.z,  # so that both beams are centred on the objective
         fields=[
-            BeamField(diameter_mm=50.0, angle_deg=0.0, colour=palette.field_colour(2)),
             BeamField(
-                diameter_mm=50.0,
+                diameter_mm=TELESCOPE_BEAM_DIAMETER_MM,
+                angle_deg=0.0,
+                colour=palette.field_colour(2),
+            ),
+            BeamField(
+                diameter_mm=TELESCOPE_BEAM_DIAMETER_MM,
                 angle_deg=TELESCOPE_FIELD_ANGLE_DEG,
                 colour=palette.field_colour(0),
             ),

@@ -10,6 +10,7 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core.wavefront import PupilWave, pupil_grid, trace_wavefronts
+from tests.whole_glass import open_to_the_rim
 
 WAVELENGTH_NM = 500.0
 
@@ -20,6 +21,7 @@ def keplerian_telescope_no_eye() -> Bench:
     bench = Bench(empty=True)
     bench.add_lens("ACT508-300-A", 60.0)
     bench.add_lens("AC254-030-A", 395.44802452208984)
+    open_to_the_rim(bench)
     bench.set_field(0, diameter_mm=50.0, wavelength_nm=555.0, angle_deg=0.0)
     bench.set_image_z(434.62684993237275)
     return bench

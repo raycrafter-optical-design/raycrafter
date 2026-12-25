@@ -36,7 +36,7 @@ MM_PER_INCH = 25.4
 INCH_DIAMETER_LABELS = {0.25: '1/4"', 0.5: '1/2"', 1.0: '1"', 1.5: '1.5"', 2.0: '2"', 3.0: '3"'}
 
 # What the lens browser groups a lens under: its diameter (mm), or a rectangular lens's width
-# and height (mm, ``CatalogEntry.rectangle_mm``).
+# and height (mm, ``CatalogEntry.outer_rectangle_mm``).
 SizeKey = float | tuple[float, float]
 
 
@@ -271,7 +271,7 @@ def tree_order(entry: CatalogEntry) -> tuple:
 def size_key(entry: CatalogEntry) -> SizeKey:
     """The size a lens is grouped under in the lens browser: its diameter (mm,
     ``outer_diameter_mm``), or a rectangular lens's width and height (mm)."""
-    return entry.rectangle_mm if entry.rectangle_mm is not None else entry.outer_diameter_mm
+    return entry.outer_rectangle_mm or entry.outer_diameter_mm
 
 
 def _size_order(key: SizeKey | None) -> tuple[float, ...]:

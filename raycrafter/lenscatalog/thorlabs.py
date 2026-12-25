@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 
+from raycrafter.lenscatalog import thorlabs_apertures
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
@@ -159,11 +160,27 @@ def mount_type_of(lens_record: dict) -> str | None:
 
 
 def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
-    """Make a CatalogEntry from one lens record of the Thorlabs catalogue."""
+    """Make a CatalogEntry from one lens record of the Thorlabs catalogue.
+
+    Its clear aperture is the one Thorlabs states for the part (``thorlabs_apertures``, #145), or
+    its lens file's if none is stated.
+    """
+    file_diameter_mm = lens_record["max_clear_diameter_mm"]
+    glass_diameter_mm = lens_record["mechanical_diameter_mm"] or file_diameter_mm
+    file_rectangle_mm = _rectangle(lens_record)
+    stated_mm = thorlabs_apertures.stated_clear_size(
+        part_number, lens_record["family"], file_rectangle_mm or (glass_diameter_mm,)
+    )
+    rectangle_mm = file_rectangle_mm
+    clear_diameter_mm = file_diameter_mm
+    if stated_mm is not None:
+        clear_diameter_mm = stated_mm[-1]  # a rectangular lens's is its height
+        if file_rectangle_mm is not None:
+            rectangle_mm = (stated_mm[0], stated_mm[1])
     return CatalogEntry(
         part_number=part_number,
         zmx_text=lens_record["zmx"],
-        semi_aperture=lens_record["max_clear_diameter_mm"] / 2.0,
+        semi_aperture=clear_diameter_mm / 2.0,
         focal_length=lens_record["efl_mm"],
         category=category_of(lens_record),
         family=lens_record["family"],
@@ -175,7 +192,9 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         description=lens_record["description"],
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
         discontinued=lens_record.get("discontinued", False),  # absent means still sold
-        rectangle_mm=_rectangle(lens_record),
+        rectangle_mm=rectangle_mm,
+        file_semi_aperture=file_diameter_mm / 2.0,
+        file_rectangle_mm=file_rectangle_mm,
     )
 
 

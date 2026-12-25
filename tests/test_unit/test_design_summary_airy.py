@@ -19,4 +19,4 @@ def test_collimated_output_has_no_airy_radius(example):
 def test_a_telescope_that_comes_to_a_focus_keeps_its_airy_radius():
     summary = compute_design_summary(EXAMPLES["Galilean telescope"]())
 
-    assert summary.airy_radius_um[0] == pytest.approx(2.37, abs=0.01)
+    assert summary.airy_radius_um[0] == pytest.approx(2.62, abs=0.01)

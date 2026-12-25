@@ -22,6 +22,7 @@ from raycrafter.core.wavefront import (
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.report import build_report_html
 from tests.act508 import act508_bench, act508_model
+from tests.whole_glass import open_to_the_rim
 
 WAVELENGTH_NM = 587.6
 
@@ -465,6 +466,7 @@ def folded_relay(angle_deg: float) -> Bench:
         diameter_mm=25.4, width_mm=25.0, length_mm=40.0,
     )  # fmt: skip
     bench.add_lens("AC254-100-A", 420.0)
+    open_to_the_rim(bench)
     bench.set_field(0, diameter_mm=4.0, wavelength_nm=555.0, angle_deg=angle_deg)
     bench.set_image_z(608.4080477468585)
     return bench
@@ -560,6 +562,7 @@ def test_a_psf_on_a_grid_reads_its_strehl_ratio_from_the_pixels_as_zemaxs_huygen
     pixels the largest one is the peak."""
     bench = Bench(empty=True)
     bench.add_lens("AC254-100-A", 400.0)
+    open_to_the_rim(bench)
     bench.set_finite_object()
     bench.set_source_z(0.0)
     bench.set_field(0, height_y_mm=1.0, numerical_aperture=0.04, wavelength_nm=555.0)

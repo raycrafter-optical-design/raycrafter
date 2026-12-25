@@ -194,6 +194,10 @@ def match_catalogue(
     lens (``rectangle_mm``, its width and height in its own x and y) matches an entry with that
     rectangle instead, and a cylinder only a cylinder (``_same_prescription``); the match is
     turned by ``rotation_deg`` as the file's lens is (#476).
+
+    An entry's aperture may be another than its vendor's lens file gives (Thorlabs, #145). A file
+    with either is that lens, and the lens keeps the file's: an import changes no design. Where
+    the file gives none, the lens has its vendor's file's.
     """
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
@@ -201,11 +205,18 @@ def match_catalogue(
     for part_number, entry in [*_named_entries(comments, catalog), *still_sold_first]:
         if not entry.zmx_text:
             continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
-        if not _same_rectangle(entry.rectangle_mm, rectangle_mm):
+        if _same_rectangle(entry.rectangle_mm, rectangle_mm):
+            entry_rectangle_mm = entry.rectangle_mm
+        elif _same_rectangle(entry.file_rectangle_mm, rectangle_mm) and rectangle_mm is not None:
+            entry_rectangle_mm = entry.file_rectangle_mm
+        else:
             continue
         if _catalogue_curvature_key(entry.zmx_text) != curvature_key:
             continue
-        widest_mm = entry.semi_aperture + SEMI_APERTURE_TOLERANCE_MM
+        lens_apertures_mm = [entry.semi_aperture]
+        if entry.file_semi_aperture is not None:
+            lens_apertures_mm.insert(0, entry.file_semi_aperture)
+        widest_mm = max(lens_apertures_mm) + SEMI_APERTURE_TOLERANCE_MM
         if rectangle_mm is None and any(aperture > widest_mm for aperture in known_apertures):
             continue  # no surface of the entry is this wide: not worth parsing it
         catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
@@ -219,22 +230,31 @@ def match_catalogue(
             catalogue_surfaces = diode_window.lens_surfaces
         for flipped in (False, True):
             oriented = flipped_prescription(catalogue_surfaces) if flipped else catalogue_surfaces
-            if _same_prescription(oriented, surfaces) and (
-                rectangle_mm is not None
-                or _same_apertures(oriented, apertures, entry.semi_aperture)
-            ):
-                return PlacedLens(
-                    part_number=part_number,
-                    surfaces=catalogue_surfaces,
-                    semi_aperture=entry.semi_aperture,
-                    z=front_z,
-                    flipped=flipped,
-                    is_negative=entry.is_negative,
-                    vendor=entry.vendor,
-                    mount_type=entry.mount_type,
-                    rectangle_mm=entry.rectangle_mm,
-                    rotation_deg=rotation_deg,
-                )
+            if not _same_prescription(oriented, surfaces):
+                continue
+            if entry_rectangle_mm is not None:
+                semi_aperture_mm = 0.5 * entry_rectangle_mm[1]  # half its height
+            else:
+                matching_mm = [
+                    lens_aperture_mm
+                    for lens_aperture_mm in lens_apertures_mm
+                    if _same_apertures(oriented, apertures, lens_aperture_mm)
+                ]
+                if not matching_mm:
+                    continue
+                semi_aperture_mm = matching_mm[0]
+            return PlacedLens(
+                part_number=part_number,
+                surfaces=catalogue_surfaces,
+                semi_aperture=semi_aperture_mm,
+                z=front_z,
+                flipped=flipped,
+                is_negative=entry.is_negative,
+                vendor=entry.vendor,
+                mount_type=entry.mount_type,
+                rectangle_mm=entry_rectangle_mm,
+                rotation_deg=rotation_deg,
+            )
     return None
 
 

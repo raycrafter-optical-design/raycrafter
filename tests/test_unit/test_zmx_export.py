@@ -85,7 +85,7 @@ def test_semi_diameters_are_those_of_the_lenses(tmp_path):
     blocks = surface_blocks(state, tmp_path)
 
     radii_mm = [float(values(block, "DIAM")[0]) for block in blocks[1:-1]]
-    assert radii_mm == [25.4, 25.4, 25.4, 12.7, 12.7, 20.0]
+    assert radii_mm == pytest.approx([22.86, 22.86, 22.86, 11.43, 11.43, 20.0])
 
 
 def test_a_filled_stop_has_its_radius_as_semi_diameter(tmp_path):

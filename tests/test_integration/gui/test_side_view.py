@@ -397,7 +397,7 @@ def test_option_key_changes_the_hovered_lens_label_at_once(application, monkeypa
     # The window reads the keyboard state; here it is faked, as a test cannot hold a key.
     monkeypatch.setattr("raycrafter.gui.side_view_hover.option_key_held", lambda: True)
     QTest.keyPress(window, Qt.Key.Key_Alt)
-    assert side_view.name_tag.toPlainText() == "TL, Ø50.8, f=200"
+    assert side_view.name_tag.toPlainText() == "TL, Ø45.7, f=200"
 
     monkeypatch.setattr("raycrafter.gui.side_view_hover.option_key_held", lambda: False)
     QTest.keyRelease(window, Qt.Key.Key_Alt)

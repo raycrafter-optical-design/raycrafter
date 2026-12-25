@@ -602,7 +602,7 @@ class Bench(
         -------
         >>> entry = Bench(empty=True).catalog["LA1509-A"]
         >>> entry.focal_length, entry.clear_diameter_mm
-        (100.0, 25.4)
+        (100.0, 22.86)
         """
         return self._catalog
 

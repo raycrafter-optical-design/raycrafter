@@ -25,6 +25,7 @@ from raycrafter.core.windows import make_window
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.lenscatalog import vendors
+from tests.whole_glass import open_to_the_rim
 
 CATALOG = vendors.load_catalog()
 
@@ -46,6 +47,7 @@ def converging_bench(tilt_x_deg: float = 0.0, tilt_y_deg: float = 0.0, fold: boo
         image_z=second.back_z + 25.0,
         fields=[BeamField(diameter_mm=10.0, angle_deg=0.5, wavelength_nm=550.0)],
     )
+    open_to_the_rim(state)  # so that no ray is cut: Optiland's spot counts every ray
     set_plate_tilt(state, elements.index(plate), tilt_x_deg, tilt_y_deg)
     return state
 

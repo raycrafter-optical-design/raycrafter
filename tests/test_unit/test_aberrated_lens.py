@@ -26,6 +26,7 @@ from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.seidel import _paraxial_system, compute_seidel
 from raycrafter.core.state import LensAberrations, LightGuide, ObjectPoint, state_to_dict
 from raycrafter.report.report_header import ideal_lenses_only
+from tests.whole_glass import open_to_the_rim
 
 WAVELENGTH_NM = 555.0
 FOCAL_LENGTH_MM = 100.0
@@ -700,6 +701,7 @@ def test_a_paraxial_lens_given_minus_a_real_lens_s_seidel_terms_corrects_it():
     # (Before H was the light's field, the same correction made it 2.8 to 3.1 waves.)
     bench = Bench(empty=True)
     bench.add_lens("LA1509-A")
+    open_to_the_rim(bench)
     beam = dict(diameter_mm=25.4, wavelength_nm=WAVELENGTH_NM)
     give_fields(bench, [dict(beam, angle_deg=angle) for angle in (0.0, 0.5, 1.0)])
     bench.autofocus("wavefront")

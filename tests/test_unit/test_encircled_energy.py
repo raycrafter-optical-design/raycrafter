@@ -10,6 +10,7 @@ from raycrafter.core import examples
 from raycrafter.core.encircled_energy import compute_encircled_energy
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.state import OpticalState
+from tests.whole_glass import open_to_the_rim
 
 
 def perfect_lens() -> OpticalState:
@@ -88,6 +89,7 @@ def test_the_perfect_lens_radii_are_right_when_the_spot_is_many_airy_radii_acros
     bench = Bench(empty=True)
     bench.add_lens("LA1509-A", front_z_mm=20.0)
     bench.flip_lens(0)
+    open_to_the_rim(bench)
     bench.set_field(0, diameter_mm=24.0, wavelength_nm=587.6)
     bench.autofocus()
     result = compute_encircled_energy(bench.state())

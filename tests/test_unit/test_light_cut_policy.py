@@ -18,6 +18,7 @@ from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.spots import LIT_PUPIL, PATTERN, has_kept_patterns
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog import vendors
+from tests.whole_glass import open_to_the_rim
 
 
 def lightly_cut_bench(diameter_mm: float = 22.0) -> OpticalState:
@@ -27,9 +28,11 @@ def lightly_cut_bench(diameter_mm: float = 22.0) -> OpticalState:
     achromat = make_lens(catalog["AC254-030-A"], 100.0)
     condenser = make_lens(catalog["ACL25416U-A"], achromat.back_z + 8.0)
     beam = BeamField(diameter_mm=diameter_mm, angle_deg=1.0, wavelength_nm=550.0)
-    return OpticalState(
+    state = OpticalState(
         elements=[achromat, condenser], image_z=condenser.back_z + 1.0, fields=[beam]
     )
+    open_to_the_rim(state)
+    return state
 
 
 def test_only_the_window_keeps_the_pattern_of_a_light_cut():

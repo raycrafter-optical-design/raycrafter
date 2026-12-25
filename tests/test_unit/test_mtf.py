@@ -19,6 +19,7 @@ from raycrafter.core.wavefront import PupilWave
 from raycrafter.core.windows import make_window
 from raycrafter.report import build_report_html, figures
 from tests.act508 import act508_bench, act508_model
+from tests.whole_glass import open_to_the_rim
 
 WAVELENGTH_NM = 587.6
 
@@ -315,6 +316,7 @@ def cut_cone(numerical_aperture: float, height_y_mm: float) -> Bench:
     object point, whose rim passes only NA 0.0317 of any cone."""
     bench = Bench(empty=True)
     bench.add_lens("AC254-100-A", front_z_mm=400.0)
+    open_to_the_rim(bench)
     bench.set_finite_object()
     bench.set_source_z(0.0)
     bench.set_field(0, height_y_mm=height_y_mm, numerical_aperture=numerical_aperture)

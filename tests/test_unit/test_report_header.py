@@ -74,13 +74,14 @@ def test_a_telescope_has_spot_and_strehl_of_the_same_worst_case():
     """#285: the Keplerian's axis is Strehl 0.3 with an RMS spot 1.7 times the Airy radius, but its
     1.5 degree beam has 8 waves RMS (Zemax: 8.26, Strehl 0.000): "cannot be computed" is right,
     where too aberrated to work out and not known to be below 0.01 (#551: 1.2 degrees, below
-    0.02), and the spot indicator now judges that beam too (76 times)."""
+    0.02), and the spot indicator now judges that beam too (61 times).
+    (Zemax's numbers are of the 50 mm beam the example had before #145.)"""
     page = report_of_example("Keplerian telescope")
     whys = dict(
         re.findall(r'<b>(.*?)</b><span class="word">.*?<span class="why">(.*?)</span>', page)
     )
     assert re.search(
-        r"cannot be computed at 1\.\d°? ?\(RMS wavefront error [2-9].*from the rays it is below 0\.0\d",
+        r"cannot be computed at 1\.\d+°? ?\(RMS wavefront error [2-9].*from the rays it is below 0\.0\d",
         whys["Wavefront"],
     )
     assert re.search(r"is \d\d × the Airy radius", whys["Spot size"])  # tens of times, not 1.7

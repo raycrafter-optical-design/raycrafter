@@ -533,8 +533,8 @@ def test_two_folds_put_the_last_lens_where_arithmetic_says(tmp_path):
     _, low, high = box[0]
     assert low[0] == pytest.approx(50.0, abs=1e-3)  # the convex front vertex
     assert high[0] == pytest.approx(50.0 + thickness, abs=1e-3)
-    assert (low[1], high[1]) == pytest.approx((60.0 - 12.7, 60.0 + 12.7), abs=1e-3)
-    assert (low[2], high[2]) == pytest.approx((200.0 - 12.7, 200.0 + 12.7), abs=1e-3)
+    assert (low[1], high[1]) == pytest.approx((60.0 - 11.43, 60.0 + 11.43), abs=1e-3)
+    assert (low[2], high[2]) == pytest.approx((200.0 - 11.43, 200.0 + 11.43), abs=1e-3)
 
 
 def test_mirrors_are_named_plates_and_rays_bend_at_them(tmp_path):
@@ -779,17 +779,17 @@ def pcx_cylinder_volume_mm3(radius, centre_mm, width, height):
     return width * (height * centre_mm - sag_integral)
 
 
-@pytest.mark.parametrize("turn_deg, extent_x, extent_y", [(0.0, 22.0, 20.0), (90.0, 20.0, 22.0)])
+@pytest.mark.parametrize("turn_deg, extent_x, extent_y", [(0.0, 19.8, 18.0), (90.0, 18.0, 19.8)])
 def test_a_rectangular_cylinder_has_its_volume_and_turns_with_the_lens(
     tmp_path, turn_deg, extent_x, extent_y
 ):
-    """#475: LJ1075L1-A, 22 x 20 mm, power in y (R 12.86 mm): the textbook volume, and its
+    """#475: LJ1075L1-A, clear over 19.8 x 18 mm, power in y (R 12.86 mm): the textbook volume, and its
     rectangle turned with the lens."""
     model = cylinder_model("LJ1075L1-A", turn_deg)
     (lens,) = model.state.lenses
     front, back = lens.surfaces_in_use()
     convex = front if not math.isinf(front.radius) else back
-    expected = pcx_cylinder_volume_mm3(abs(convex.radius), front.thickness_after, 22.0, 20.0)
+    expected = pcx_cylinder_volume_mm3(abs(convex.radius), front.thickness_after, 19.8, 18.0)
 
     shape = read_back(model.save_step(tmp_path / "cylinder.step").file_path)
     assert volume_mm3(shape) == pytest.approx(expected, rel=1e-5)

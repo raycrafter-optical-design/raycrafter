@@ -49,6 +49,7 @@ def test_the_beam_expander_gives_a_four_times_wider_collimated_beam():
 def test_neither_telescope_cuts_off_any_of_its_beams(build):
     state = build()
     assert rays_through(state, 0) == rays_through(state, 1)
+    assert not analysis.compute_f_number(state).beam_is_clipped
     assert [light.angle_deg for light in state.fields] == [0.0, 1.5]
 
 

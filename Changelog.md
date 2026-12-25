@@ -25,6 +25,7 @@ Each release also has a release message on
 - **The MTF of a pupil with a straight edge**, as behind a rectangular aperture, is more accurate: up to 0.0045 out before, 0.0005 at most now. MTFs of other pupils move by less than 0.001.
 - **Agents (MCP)**: importing a ZMX or Optiland file with a glass that has no absorption data, such as CaF2, printed a warning into the channel agents use ([evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14)).
 - **Eleven glasses** whose data list a wavelength twice or out of order made every analysis of a lens fail: Ohara L-BAL35P and L-LAH85, Hikari NICF-A, -U, -V and NIFS-A, -S, -U, -V, LZOS CTK8 and OF1. They can be used now.
+- **Thorlabs lenses** have the clear aperture Thorlabs states on its web pages, not the whole glass: 22.9 mm, not 25.4 mm, for most 1" lenses ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)). They are drawn and exported at that size, as Edmund Optics' are, and still listed by their outside diameter. Matched achromatic pairs and the 7-12 µm doublets keep the whole glass, as no stated value was found for them. Saved designs keep the apertures they were saved with. The example telescopes have 45 mm beams, not 50 mm, so that the objective cuts none of them.
 
 
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)

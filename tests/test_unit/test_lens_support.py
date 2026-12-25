@@ -180,10 +180,12 @@ def test_the_mechanical_diameter_comes_from_the_lens_surfaces():
 
 def test_a_lens_is_listed_by_its_mechanical_diameter(entry):
     assert entry.mechanical_diameter_mm == entry.outer_diameter_mm == 50.8
+    assert entry.clear_diameter_mm == pytest.approx(45.72)  # what Thorlabs states (#145)
     unknown = dataclasses.replace(entry, mechanical_diameter_mm=None)
     wider = dataclasses.replace(entry, mechanical_diameter_mm=75.0)
 
-    assert (unknown.outer_diameter_mm, wider.outer_diameter_mm) == (50.8, 75.0)
+    assert unknown.outer_diameter_mm == 50.8  # its file's
+    assert wider.outer_diameter_mm == 75.0
 
 
 def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):

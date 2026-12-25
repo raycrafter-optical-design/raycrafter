@@ -40,7 +40,7 @@ def test_option_label_gives_supplier_diameter_and_focal_length():
     thorlabs_lens, edmund_lens = elements[thorlabs_index], elements[edmund_index]
 
     assert lens_label_text(thorlabs_lens, model.lens_focal_length_mm(thorlabs_index)) == (
-        "TL, Ø50.8, f=200"
+        "TL, Ø45.7, f=200"  # its clear diameter
     )
     assert lens_label_text(edmund_lens, model.lens_focal_length_mm(edmund_index)) == (
         "EO, Ø24, f=250"

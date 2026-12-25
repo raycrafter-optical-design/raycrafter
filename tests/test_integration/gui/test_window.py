@@ -60,8 +60,8 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
         ("0", "ACT508-200-A"),
         ("1", "LA1509-A"),
     ]
-    assert lens_rows[0].text(3) == "Thorlabs, Ø50.8 mm, f=200 mm"
-    assert lens_rows[1].text(3) == "Thorlabs, Ø25.4 mm, f=99.4 mm"
+    assert lens_rows[0].text(3) == "Thorlabs, Ø45.72 mm, f=200 mm"
+    assert lens_rows[1].text(3) == "Thorlabs, Ø22.86 mm, f=99.4 mm"
     assert viewer.field_section.childCount() == 2
     assert viewer.image_row.text(2) == f"{window.model.state.image_z:.1f}"
 

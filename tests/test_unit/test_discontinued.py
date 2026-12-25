@@ -71,7 +71,7 @@ def test_a_record_without_the_field_is_still_sold():
 
 
 def test_search_offers_the_lenses_still_sold_first(lenses):
-    found = search_catalog(lenses.values(), "achromat", 295.0, 305.0, min_diameter_mm=50.0)
+    found = search_catalog(lenses.values(), "achromat", 295.0, 305.0, min_diameter_mm=45.0)
 
     marks = [entry.discontinued for entry in found]
     assert True in marks and False in marks

@@ -221,6 +221,13 @@ class CatalogEntry:
         cylinder: along its axis, and across it in its power section), as its file's ``SQAP``
         gives them; None for a round lens. Worked out when the catalogue is built
         (``scripts/make_catalogs.py``).
+    file_semi_aperture : float or None
+        As ``semi_aperture``, but as the vendor's lens file has it, where that is not what the
+        vendor states (Thorlabs' files leave the whole glass clear, #145). The ZMX import knows
+        the lens by it too. None where ``semi_aperture`` is the file's.
+    file_rectangle_mm : tuple of float or None
+        As ``rectangle_mm``, but as the lens file has it: the size of the glass, by which the
+        lens is listed. None where ``rectangle_mm`` is the file's, or for a round lens.
     off_axis : OffAxisData or None
         Set for an off-axis parabola (#481), a mirror: ``zmx_text`` is then empty, ``focal_length``
         is its reflected focal length, ``semi_aperture`` is its face's radius, and the
@@ -256,6 +263,8 @@ class CatalogEntry:
     notes: str = ""
     provenance: str = ""
     rectangle_mm: tuple[float, float] | None = None
+    file_semi_aperture: float | None = None
+    file_rectangle_mm: tuple[float, float] | None = None
     off_axis: OffAxisData | None = None
     on_axis: OnAxisMirrorData | None = None
     discontinued: bool = False
@@ -283,11 +292,17 @@ class CatalogEntry:
     @property
     def outer_diameter_mm(self) -> float:
         """The size the lens is listed and filtered by, in mm: its mechanical diameter, or
-        the clear diameter if that is unknown (or larger, as in a few lens files). For a
+        its lens file's clear one if that is unknown (or larger, as in a few files). For a
         rectangular lens, its longer side (a lens file's mechanical size is a radius)."""
-        if self.rectangle_mm is not None:
-            return max(self.rectangle_mm)
-        return max(self.mechanical_diameter_mm or 0.0, self.clear_diameter_mm)
+        if self.outer_rectangle_mm is not None:
+            return max(self.outer_rectangle_mm)
+        file_diameter_mm = 2.0 * (self.file_semi_aperture or 0.0)
+        return max(self.mechanical_diameter_mm or 0.0, file_diameter_mm, self.clear_diameter_mm)
+
+    @property
+    def outer_rectangle_mm(self) -> tuple[float, float] | None:
+        """The width and height (mm) of a rectangular lens's glass; None for a round lens."""
+        return self.file_rectangle_mm or self.rectangle_mm
 
     @property
     def is_negative(self) -> bool:
