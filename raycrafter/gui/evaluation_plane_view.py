@@ -146,7 +146,7 @@ class SideEvaluationPlane:
         speed = min((fraction - (1.0 - EDGE_FRACTION)) / EDGE_FRACTION, MAX_GROWTH_SPEED)
         if speed <= 0.0:
             return
-        z_min, z_max = self.view.z_range
+        z_min, z_max = self.view.shown_z_range
         self.view.extend_z_range(z_max + (z_max - z_min) * GROWTH_PER_STEP * speed)
         self.line.setValue(view_box.mapSceneToView(scene_position).x())  # reports a drag
 

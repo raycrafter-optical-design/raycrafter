@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -201,7 +201,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `view_buttons` (#498): `ViewButtons` (`MW.view_buttons`), over the stack of the SV and the folded
   view, bottom-right of the data area: the y/z pill (anchored, never moves, greyed while folded)
   and, to its left, "Fold"/"Unfold" (shown only while View > Folded side view is enabled, i.e. with
-  a fold mirror; its room is kept; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
+  a fold mirror; its room is kept; left of that room, "Fit", only while zoomed in, #303; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
   after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
   `InstrumentActions.add` call `folded.show_folded()`.
 - `folded_view`: View > Folded side view (#156; the action is made in `FoldedViewSwitch.__init__`). `FoldedViewSwitch` (`MW.folded`) holds the
@@ -516,7 +516,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   typed-gap box (`GapEditor`). Labels stay inside the view; once the 3 rows are full a label goes
   beside another, with a dotted leader back to its gap (`place_labels`, #303). Tab / Shift+Tab in
   the box accept it and open the next / previous typeable gap's box along the axis, none past the
-  ends (`SV.open_next_gap_editor`). No bench zoom yet (#303).
+  ends (`SV.open_next_gap_editor`); zoomed in, a gap out of view is panned to first.
+- `bench_zoom` (#303): `BenchZoom` (`SV.zoom`): pinch or Cmd/Ctrl + scroll zooms about the pointer, same
+  factor in z and y, never further out than the whole view; scroll, or a drag of empty space (middle
+  button: of anything), pans while zoomed. Way back: "Fit" pill, View > Zoom to fit (Ctrl+0), or zooming
+  out. RULES: `SV.fitted_z_range`/`fitted_y_range` = what fits the design (limits of dragging and placing,
+  `image_max_z`); `shown_z_range`/`shown_y_range` = on screen (`zoom.ranges`, None = whole view). Never set
+  the plot's range yourself: `apply_shown_ranges`. An edit or undo leaves a zoomed view alone; a new, opened
+  or lesson design calls `zoom.fit()`. Anything placed or sized in pixels must be moved in
+  `SV.place_screen_items`, which redraws only (no optics, no model calculation; a test checks it).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
   `run_part_guarded` wraps each readout and plot of the slow path (and the live plots of the fast one), so one

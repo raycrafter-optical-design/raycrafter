@@ -577,7 +577,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             # mouse; a design dragged beyond the view is brought into view on release.
             self.side_view.fit_to_design()
             # The end view shows the same height as the side view (#454).
-            self.field_editor.field_sketch.set_side_view_half_height(self.side_view.y_range[1])
+            self.field_editor.field_sketch.set_side_view_half_height(
+                self.side_view.fitted_y_range[1]
+            )
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.colour_by_height = by_height
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
