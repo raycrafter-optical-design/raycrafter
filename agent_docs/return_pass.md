@@ -26,8 +26,8 @@ editor in `tests/return_pass_benches.py`.
   `first_pass_front_z`, `drag_refusal` (on a copy: `edit` works on the elements themselves).
 
 The rule (z along the light, mirror at zm): met again with its front at `2 zm - back_z`; a lens is
-turned round (`flipped`; not an ideal one or a window, for which files keep no way round), a plate's tilts negated, a fold's `turn_deg` + 180 and
-`offset_mm` negated (x and y are the same directions in space on both passes). A gap on the way
+turned round (`flipped`; not an ideal one or a window, for which files keep no way round), a plate's tilts negated, a fold's `turn_deg` + 180,
+`offset_mm` and the corners of its own outline (`outline_mm`) negated (x and y are the same directions in space on both passes). A gap on the way
 back has the medium and lock of the first pass's. The gap behind the last return element: own
 width and lock, medium of the gap in front of the run.
 
