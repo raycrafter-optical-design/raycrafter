@@ -35,8 +35,9 @@ from optiland.optic import Optic
 from raycrafter.core.aim_memory import ChiefMemory
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.pupil_fit import get_through
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import AnyField, OpticalState
-from raycrafter.core.wavefront import PupilWave, trace_pupil_points
+from raycrafter.core.wavefront import trace_pupil_points
 
 CUT_SPOKES = 144  # equal steps of angle round the middle of the light
 CUT_RINGS = 12  # Gauss-Legendre points over each lit stretch of a spoke

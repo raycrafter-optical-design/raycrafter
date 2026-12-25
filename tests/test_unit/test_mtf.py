@@ -14,8 +14,8 @@ from raycrafter.core.beam_profile import gaussian_diffraction_limit
 from raycrafter.core.optic_builder import build_optic_for_beam
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import BeamField, OpticalState
-from raycrafter.core.wavefront import PupilWave
 from raycrafter.core.windows import make_window
 from raycrafter.report import build_report_html, figures
 from tests.act508 import act508_bench, act508_model

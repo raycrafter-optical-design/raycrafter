@@ -26,6 +26,7 @@ from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_fi
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.spots import airy_radius, airy_ring, single_airy_radius
 from raycrafter.core.state import (
@@ -35,7 +36,7 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
-from raycrafter.core.wavefront import PupilWave, pupil_grid
+from raycrafter.core.wavefront import pupil_grid
 from raycrafter.report import comparison, html_report
 from tests.act508 import act508_bench, act508_model
 

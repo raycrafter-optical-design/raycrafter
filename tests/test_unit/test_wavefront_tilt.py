@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.core.wavefront import PupilWave, pupil_grid, trace_wavefronts
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.wavefront import pupil_grid, trace_wavefronts
 
 WAVELENGTH_NM = 500.0
 

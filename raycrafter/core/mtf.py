@@ -65,12 +65,10 @@ from raycrafter.core.cylinder_wavefront import (
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
+from raycrafter.core.pupil_wave import FOCUS_SHRINK, LARGEST_PHASE_STEP_WAVES, PupilWave
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.wavefront import (
-    FOCUS_SHRINK,
-    LARGEST_PHASE_STEP_WAVES,
     NO_IMAGE_REASON,
-    PupilWave,
     trace_pupil_points,
     trace_rim_edges,
     trace_wavefronts,
@@ -717,7 +715,7 @@ def _geometric_at(waves: list[PupilWave], frequency: np.ndarray, obstructed: boo
 
 def _is_sampled(wave: PupilWave, on_sphere: bool) -> bool:
     """True if the rays sample a wave finely enough for its MTF: its wavefront changes by
-    no more than ``wavefront.LARGEST_PHASE_STEP_WAVES`` from ray to ray
+    no more than ``pupil_wave.LARGEST_PHASE_STEP_WAVES`` from ray to ray
     (``PupilWave.is_resolved``) or, for a pupil laid out on the reference sphere (a
     cylindrical lens, ``cylinder_wavefront``), bends little enough between them for its phase
     to be interpolated: each frequency is then checked on its own

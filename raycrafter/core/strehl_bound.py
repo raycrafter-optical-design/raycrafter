@@ -1,6 +1,6 @@
 """How large the Strehl ratio can be where the aberrations are too large to work it out (#551).
 
-Where the wavefront changes by more than ``wavefront.LARGEST_PHASE_STEP_WAVES`` from ray to ray,
+Where the wavefront changes by more than ``pupil_wave.LARGEST_PHASE_STEP_WAVES`` from ray to ray,
 the PSF's sum over the rays would be aliased, so no PSF or Strehl ratio is worked out. The
 aberrations are then many waves, and the image is nearly the geometric spot blurred by
 diffraction. Its peak is then about the light the rays bring within an Airy radius of the
@@ -35,8 +35,8 @@ import math
 
 import numpy as np
 
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.tangent_plane import on_plane_mm
-from raycrafter.core.wavefront import PupilWave
 
 # The share of a perfect image's light within one Airy radius of its peak (an evenly lit circular
 # pupil: 1 - J0(3.832)^2 - J1(3.832)^2).

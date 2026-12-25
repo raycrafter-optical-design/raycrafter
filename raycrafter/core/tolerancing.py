@@ -83,6 +83,7 @@ from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import (
     ON_PLANE_TOLERANCE_MM,
     AnyField,
@@ -90,12 +91,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
 )
-from raycrafter.core.wavefront import (
-    FINE_PUPIL_SAMPLES,
-    SWEEP_PUPIL_SAMPLES,
-    PupilWave,
-    trace_wavefronts,
-)
+from raycrafter.core.wavefront import FINE_PUPIL_SAMPLES, SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 # The grid of fields, as (x, y) fractions of the largest field angle (``field_grid``).
 _DIAGONAL = 1.0 / math.sqrt(2.0)

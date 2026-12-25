@@ -14,7 +14,7 @@ rays in ``pupil_fit.edge_locator``), and a ray traced there is a sample on the e
 part of the triangle that is lit is then known (a straight cut between the two crossings). It
 is cut into triangles too, and the integral over the lit area is a sum over those triangles of
 their area times the wavefront at the centre of each, taken from the mean of its corners
-(``wavefront.PupilWave.nodes``): second order in the grid step, with the edge in its place.
+(``pupil_wave.PupilWave.nodes``): second order in the grid step, with the edge in its place.
 
 It has no Qt code.
 """

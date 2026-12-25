@@ -43,16 +43,15 @@ from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import cosine_jacobian, grid_holes
+from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tangent_plane import on_plane_mm
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     PSF_PUPIL_SAMPLES,
     TOO_ABERRATED_PSF_REASON,
-    PupilWave,
     no_image_reason,
     trace_wavefronts,
-    widest_without_aliasing_mm,
 )
 
 RADII = 200  # points along each curve out to its reach ...

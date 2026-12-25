@@ -52,13 +52,9 @@ from raycrafter.core.fields import chief_ray_angle_deg, pivoted
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
 from raycrafter.core.state import AnyField, BeamField, OpticalState
-from raycrafter.core.wavefront import (
-    PupilWave,
-    no_image_reason,
-    trace_wavefronts,
-    widest_without_aliasing_mm,
-)
+from raycrafter.core.wavefront import no_image_reason, trace_wavefronts
 
 PUPIL_SAMPLES = 401  # rays across the pupil: 0.5 mm apart on a 200 mm mirror
 FRAME_PIXELS = 161  # along each side of a frame; odd, so that a pixel is at its centre

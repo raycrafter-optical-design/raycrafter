@@ -10,9 +10,9 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.overlays import compute_annotations, exit_pupil_distance_mm
 from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
-    PupilWave,
     _directions_from_sphere,
     _to_reference_sphere_mm,
     pupil_grid,

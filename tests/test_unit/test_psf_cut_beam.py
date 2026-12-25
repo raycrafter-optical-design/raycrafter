@@ -13,7 +13,8 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core import wavefront
 from raycrafter.core.overlays import exit_pupil_distance_mm
-from raycrafter.core.wavefront import PupilWave, trace_wavefronts
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.wavefront import trace_wavefronts
 
 ZEMAX_HUYGENS_STREHL = 0.157  # 4 um pixels, the exit pupil position reported as +39.06 mm
 RIGHT_SPHERE_STREHL = 0.242  # what the sum gives with the sphere the optics have
