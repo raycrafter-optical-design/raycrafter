@@ -9,6 +9,7 @@ from typing import Any
 from PyQt6.QtCore import QPointF, Qt, QTimer
 from PyQt6.QtGui import QCursor
 
+from raycrafter.core import return_pass_edits
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
 )
@@ -58,6 +59,11 @@ class SideViewPlacement(_SideViewPart):
             ghost = shape_for(self.getPlotItem(), element)
             ghost.set_z_value(GHOST_Z_VALUE)
             placement.ghosts.append(ghost)
+        if self.model.state.return_passes:  # met again on the way back, in reverse order (#588)
+            for element in reversed(new_lenses):
+                ghost = shape_for(self.getPlotItem(), element)
+                ghost.set_z_value(GHOST_Z_VALUE)
+                placement.met_again.append(ghost)
         placement.shadow = GhostShadow(self.getPlotItem(), GHOST_Z_VALUE - 1)
         placement.set_visible(False)  # shown once the pointer is over the plot
         self.placement = placement
@@ -93,18 +99,28 @@ class SideViewPlacement(_SideViewPart):
 
         pointer_z = view_box.mapSceneToView(scene_position).x()
         assert self.guide is not None  # made with the plot
-        requested_front_z = self.guide.snapped(pointer_z - placement.length_mm / 2.0)
-        free_front_z = self.model.free_front_z(
+        state = self.model.state
+        # Pointed at on the way back of a return pass, it goes to that place on the first pass
+        requested_front_z = self.guide.snapped(
+            return_pass_edits.first_pass_front_z(
+                state, pointer_z - placement.length_mm / 2.0, placement.length_mm
+            )
+        )
+        preview = return_pass_edits.preview_placement(
+            state,
             placement.elements,
             requested_front_z,
             max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
+            as_instrument=placement.instrument is not None,
         )
-        placement.fits = free_front_z is not None
-        placement.move_to(requested_front_z if free_front_z is None else free_front_z)
+        placement.fits = preview.front_z is not None
+        placement.note = preview.problem or ("met twice" if preview.met_again else "")
+        placement.move_to(requested_front_z if preview.front_z is None else preview.front_z)
         self.guide.arrived(requested_front_z, placement.elements[0].z)
 
         placement.draw()
         placement.set_visible(True)
+        placement.draw_met_again(preview.met_again)
         self.place_name_tag()
 
     def on_scene_clicked(self, event) -> None:
@@ -184,6 +200,7 @@ class SideViewPlacement(_SideViewPart):
             return
         self.placement.elements = new_lenses
         self.placement.draw()
+        self.placement.draw_met_again([])  # until the pointer moves
         self.place_name_tag()
 
     def cancel_placement(self) -> None:

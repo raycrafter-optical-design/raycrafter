@@ -1,10 +1,12 @@
 # return_pass: light sent back through the same lenses (#588)
 
 ## Scope
-`c.return_pass` `c.return_pass_edits`. (The guard that calls them, `c.model_guards`, is bench.md's;
-`ct.return_pass_tools` and `raycrafter.return_pass_methods` are scripting.md's.)
+`c.return_pass` `c.return_pass_edits` `c.return_pass_errors`. (The guard that calls them, `c.model_guards`, is bench.md's;
+`ct.return_pass_tools` and `raycrafter.return_pass_methods` are scripting.md's; `g.return_pass_actions` `g.return_pass_marks` are gui.md's.)
 Tests: unit `test_return_pass` (each case on purpose) `test_return_pass_random_edits` (the property
-test) `test_return_pass_optics` (Zemax, and the signs) `test_return_pass_files`; benches and the random
+test) `test_return_pass_optics` (Zemax, and the signs) `test_return_pass_files`
+`test_return_pass_tolerances` `test_return_pass_window` (what the window asks the core); gui
+`test_return_pass_gui`; benches and the random
 editor in `tests/return_pass_benches.py`.
 
 ## Map
@@ -18,6 +20,10 @@ editor in `tests/return_pass_benches.py`.
   a bench breaks the rule: tests, files), `send_light_back`, `release`, `settle_media`, the
   project file's two functions, and two numbers `c.gap_optimisation` needs.
 - `c.return_pass_edits`: `edit` runs one OM method on such a design; `_HANDLERS` says how for each.
+- `c.return_pass_errors`: a build's errors for the way back, from those of the parts.
+- Asked before anything changes: `send_back_problem` (why a mirror cannot do it, the same words
+  `send_light_back` raises), `how_far_back`, `moves_with`; `return_pass_edits.preview_placement`,
+  `first_pass_front_z`, `drag_refusal` (on a copy: `edit` works on the elements themselves).
 
 The rule (z along the light, mirror at zm): met again with its front at `2 zm - back_z`; a lens is
 turned round (`flipped`; not an ideal one), a plate's tilts negated, a fold's `turn_deg` + 180 and
@@ -99,12 +105,33 @@ mirror, a second return pass.
 - ZMX: ordinary surfaces, right rays, the rule left out with a note (`c.zmx_left_out`). Zemax would say
   it with pickups: not written.
 - STEP (`c.step_export`): a part met twice is written once.
-- Tolerancing refuses such a design (`c.tolerancing`): a lens met twice has one error, not two.
+- 3D view, report scene and folded view (`c.scene`, `c.folded_drawing`): return elements are skipped, as
+  they stand where the part is, but still counted as mirrors on the path.
+
+## Tolerances
+One set of errors per part (#588 step 3). `perturbed` works out the way back's from the part's
+(`way_back`); an error given to a return element raises. Met from behind: decentres and the turn about
+the axis the same, tilts negated, a wedge negated and on the face met first
+(`Misalignment.wedge_is_in_front`). Thickness and gap errors move the mirror and so the way back
+(`shift_behind_mm`). The gap behind the last return element has its own error. The return elements'
+own tolerances are zero in a set. A gap of the way back is never a compensator of its own.
+Check: 0.1 mm of decentre with the mirror at the focus moves the image < 0.02 um; on the first pass
+alone 100 um. The mirror's own tilt is not a build error yet: every result says so
+(`c.tolerance_analyses.RETURN_PASS_NOTE`).
+
+## Window
+`g.return_pass_actions`: `ReturnPassActions` (`MW.return_pass`): Edit menu (always enabled, a refusal
+in a message box: macOS menu bars show no tooltips) and the mirror's right-click menu (greyed, the reason as tooltip).
+`SendBackDialog` offers only what `how_far_back` allows, with a sketch. `g.return_pass_marks`:
+the wash and caption of the way back in SV.
+- A return element is dashed or paler; selecting it selects the part (`SV.set_selected_element`) and
+  both glow; pointing at either darkens both. Its menu, flip, delete, copy, gap menu: the part's.
+  Only the back aperture mark is its own.
+- While placing (`side_view_placement`), the ghost is also drawn on the way back, tagged "met twice".
 
 ## Not done
-- Window (#588 step 2): return elements are drawn and picked as ordinary ones.
-- Tolerancing both passes with one error (step 3). For a lens, both passes: decentre the same in x and y,
-  tilts of opposite sign (`mirrored` does it for plates).
+- Changing how far back the light goes: release (or undo) and send again.
+- The mirror's tilt as a tolerance.
 - Two return passes, curved or scanning return mirrors, polarisation (a PBS is only a fold or a window).
 
 ## Log

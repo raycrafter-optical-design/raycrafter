@@ -34,3 +34,15 @@ looks right.
 D: `c.model_guards` has `edits_fields`, `keeps_instruments`, `edits_instruments` and `follows_return_pass`.
 W: `c.model` was over 1000 lines, and the guards are one subject. `c.model` is still 1080: one wrapper per
 edit, the front the rest of the code calls.
+
+### 261225 A part met twice has one set of errors; the tolerance analysis is no longer refused (#588)
+D: `perturbed` derives the way back's errors from the parts'. The return mirror's tilt is left out and
+every result says so. Supersedes "A tolerance analysis of a return pass is refused".
+W: with the mirror at a focus a relay lens's decentre cancels; two independent errors gave 82 um for
+0.01 um. A new error kind for one mirror needs a default tolerance, which is the operator's choice.
+
+### 261225 In the window a return element stands for its part (#588)
+D: selecting one selects the part on the first pass; its menu is the part's. The way back is drawn
+unfolded behind the mirror on a wash, dashed. There is no command to change how far back: release or undo.
+W: two sets of controls for one lens invite the thought that they differ. Hiding the way back would hide
+where the rays go.

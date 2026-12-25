@@ -68,6 +68,7 @@ from raycrafter.core.materials import AIR, material_in_text, material_label
 from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.plate_tilt import is_flat_plate, tilt_angles_deg
+from raycrafter.core.return_pass import is_met_twice, layout
 from raycrafter.core.state import (
     AnyElement,
     Detector,
@@ -94,6 +95,9 @@ if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
+# Why a mirror of a return pass (#588) cannot be curved, scan or, for the one behind it, be turned.
+SENDS_BACK_TIP = "It sends the light back: release the return pass first"
+MET_TWICE_TIP = "The light meets it twice: release the return pass first"
 DEFAULT_PARAXIAL_FOCAL_LENGTH_MM = 100.0
 DEFAULT_PARAXIAL_DIAMETER_MM = 2.0 * PARAXIAL_SEMI_APERTURE_MM
 
@@ -460,7 +464,12 @@ class ToolActions:
             state = self.window.model.state
             mirror = state.elements[index]
             assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
-            self.bar.mirror_settings.show_mirror(mirror)
+            places = layout(state)
+            sends_back = places is not None and index == places.mirror
+            held = MET_TWICE_TIP if is_met_twice(state, index) else ""
+            self.bar.mirror_settings.show_mirror(
+                mirror, SENDS_BACK_TIP if sends_back else held, held_square=sends_back
+            )
 
     def on_mirror_changed(self, settings: dict) -> None:
         """The context bar's shape, size or angle: change the mirror being placed, or the
