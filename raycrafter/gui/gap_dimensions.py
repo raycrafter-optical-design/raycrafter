@@ -19,7 +19,7 @@ from collections.abc import Callable
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPointF, Qt, pyqtSignal
-from PyQt6.QtGui import QFocusEvent, QKeyEvent
+from PyQt6.QtGui import QFocusEvent, QKeyEvent, QWheelEvent
 from PyQt6.QtWidgets import QDoubleSpinBox, QWidget
 
 from raycrafter import palette
@@ -364,6 +364,14 @@ class GapEditor(QDoubleSpinBox):
             self.close_editor()
         else:
             super().keyPressEvent(event)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        """Leave Cmd/Ctrl and scroll to the view, which zooms with it: the pointer is over this
+        box after the click that opened it, and Qt would step the gap by 10 mm a notch."""
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.ignore()
+        else:
+            super().wheelEvent(event)
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         """Clicking elsewhere accepts; switching application or opening a menu does not."""

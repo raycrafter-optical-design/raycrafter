@@ -63,8 +63,10 @@ class _BlurredSilhouette(QGraphicsPathItem):
         areas = painter.transform().map(self.path())
         lines = painter.transform().map(self.lines)
         on_screen = areas.boundingRect().united(lines.boundingRect())
-        area = on_screen.adjusted(-MARGIN_PX, -MARGIN_PX, MARGIN_PX, MARGIN_PX)
-        area = area.toAlignedRect()
+        # Only as much as shows, with room for the blur: zoomed in, a lens can be 100 000 px high.
+        room = (-MARGIN_PX, -MARGIN_PX, MARGIN_PX, MARGIN_PX)
+        shown = QRectF(painter.viewport()).adjusted(*room)
+        area = (on_screen.adjusted(*room) & shown).toAlignedRect()
         if area.width() < BLUR_STEP_PX or area.height() < BLUR_STEP_PX:
             return
         sharp = QImage(area.size(), QImage.Format.Format_ARGB32_Premultiplied)

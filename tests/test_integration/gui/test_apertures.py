@@ -283,6 +283,27 @@ def test_an_open_aperture_becomes_the_square_about_its_light(application):
     window.close()
 
 
+def test_choosing_the_shape_an_aperture_already_has_keeps_its_size(application):
+    """Qt reports a choice in a drop-down also when it is the one already chosen."""
+    window = window_with_a_placed_aperture(application)
+    settings = window.context_bar.aperture_settings
+    choose_shape(settings, "round")
+    assert aperture_of(window).is_open
+
+    settings.slider.box.setValue(8.0)
+    window.recompute_and_redraw()
+    choose_shape(settings, "round")
+    assert aperture_of(window).diameter_mm == 8.0
+
+    choose_shape(settings, "rectangle")
+    window.recompute_and_redraw()
+    settings.width_box.setValue(12.5)
+    window.recompute_and_redraw()
+    choose_shape(settings, "rectangle")
+    assert aperture_of(window).rectangle_mm == (12.5, 8.0)
+    window.close()
+
+
 def test_changing_the_shape_of_an_aperture_resizes_nothing(application):
     window = window_with_a_placed_aperture(application)
     settings = window.context_bar.aperture_settings
