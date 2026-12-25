@@ -323,3 +323,26 @@ def test_the_open_list_follows_a_changed_wavelength_and_drops_the_ghost(applicat
     assert browser.selected_lens() is None
     assert not browser._lens_items()[0].flags() & Qt.ItemFlag.ItemIsSelectable
     window.close()
+
+
+def test_a_discontinued_lens_says_so_and_can_be_chosen(application):
+    browser = LensBrowser(load_catalog())
+    chosen = []
+    browser.lens_selected.connect(chosen.append)
+
+    browser.search_box.setText("AC508-300-C")
+    assert browser.select_part_number("AC508-300-C")
+
+    [row] = browser._lens_items()
+    assert row.text(3) == "Discontinued · Achromatic doublets"
+    assert "Discontinued: Thorlabs no longer sells it." in row.toolTip(0)
+    assert chosen[-1].part_number == "AC508-300-C"
+
+    browser.search_box.setText("AC508-150-C")
+    [row] = browser._lens_items()
+    assert "Discontinued" not in row.text(3) + row.toolTip(0)
+
+    browser.search_box.setText("AC508-200")
+    rows = {row.text(0): row.text(3) for row in browser._lens_items()}
+    assert set(rows) == {"AC508-200-A", "AC508-200-B", "AC508-200-C"}
+    assert all(text.startswith("Discontinued") for text in rows.values())

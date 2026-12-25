@@ -7,6 +7,7 @@ Each release also has a release message on
 ## Unreleased
 
 - **The datasheet objective** has its own button (O), under the paraxial lens, and a wide drawer with all its settings, the limits too, beside a diagram that redraws as you type: the working distance, the cone, the principal sphere, the back aperture and any field limit. Select an objective on the bench to change it there ([#587](https://github.com/raycrafter-optical-design/raycrafter/issues/587)).
+- **Thorlabs' discontinued Ø2" achromats** are in the catalogue: AC508-200, -250, -300, -400 and -500 with the A, B and C coatings. The lens list, its tooltips, the bench and `search_lenses` say *Discontinued*; they are placed and traced like any other lens, and ZMX import names them. Lenses still sold are offered first when a lens is being replaced or searched for by a script or agent. AC508-400-B and -C are listed at 397.0 and 402.7 mm, the focal lengths on Thorlabs' drawings.
 - **Import ZMX** follows Zemax's real ray aiming where the stop is the curved front of the first lens and the file gives an entrance pupil, an f-number or an object-space NA: each field now fills the stop surface itself. The rays near the rim were off by the surface's sag, up to 0.4 mm on the stop of an NA 0.3 test lens ([#572](https://github.com/raycrafter-optical-design/raycrafter/issues/572)).
 - **Zoom into the bench** with a pinch, or Cmd/Ctrl and scroll; scroll or drag empty space to pan. The *Fit* button, or Cmd/Ctrl+0, shows the whole bench again ([#303](https://github.com/raycrafter-optical-design/raycrafter/issues/303)).
 - **Save ZMX on Windows** wrote a blank line after every line, and left a second stop in some files ([#584](https://github.com/raycrafter-optical-design/raycrafter/issues/584)). Export such files again.
@@ -22,6 +23,7 @@ Each release also has a release message on
 - **Rectangular apertures and windows** ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)): choose the shape in the bar, or give `width_mm` and `height_mm` in a script. ZMX files keep both; a rectangle in air was read as the circle inside it. A rectangular aperture cannot be the aperture stop.
 - **Where a rectangle cuts the beam**, the f-number is that of the circle of equal area, not of the height alone, and image simulation and the star pictures blur to a rectangle, not a circle ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)).
 - **The MTF, PSF and Strehl ratio** of an aberrated beam with a small or nearby exit pupil are more accurate: each ray's light is now weighed by the area it covers on the reference sphere. The MTF of a test design moved by 0.008 to within 0.0004 of the exact one ([#580](https://github.com/raycrafter-optical-design/raycrafter/issues/580)).
+- **Agents (MCP)**: importing a ZMX or Optiland file with a glass that has no absorption data, such as CaF2, printed a warning into the channel agents use ([evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14)).
 
 
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)

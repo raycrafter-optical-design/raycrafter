@@ -268,6 +268,8 @@ class ElementInfo:
         ``field_limit``; None where not stated). None for every other element.
     provenance : str or None
         How far the part can be trusted: "datasheet-only" for a datasheet objective, else None.
+    discontinued : bool
+        True for a catalogue lens its maker no longer sells.
     scan : dict or None
         Of a scanning mirror (#375, ``Bench.set_mirror_scan``): ``max_angle_deg``,
         ``angle_count`` and ``pivot_depth_mm``; None for anything else.
@@ -343,6 +345,7 @@ class ElementInfo:
     is_objective: bool = False
     objective: dict | None = None
     provenance: str | None = None
+    discontinued: bool = False
     scan: dict | None = None
     height_mm: float | None = None
     centre_x_mm: float | None = None
@@ -612,6 +615,9 @@ class Bench(
         category: str | None = None,
     ) -> list[CatalogEntry]:
         """Catalogue lenses that pass every given filter, shortest |focal length| first.
+
+        Discontinued parts (``entry.discontinued``), which can still be used, come after all
+        the others, unless ``query`` is the start of their part number.
 
         Parameters
         ----------
@@ -1183,6 +1189,7 @@ class Bench(
             is_objective=element.objective is not None,
             objective=None if element.objective is None else element.objective.to_dict(),
             provenance=element.provenance or None,
+            discontinued=vendors.is_discontinued(element.part_number, element.vendor),
             tilt_x_deg=float(element.tilt_x_deg),
             tilt_y_deg=float(element.tilt_y_deg),
             coating=lens_coating.coating_text(element, self._catalog),

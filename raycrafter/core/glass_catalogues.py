@@ -234,7 +234,32 @@ class _CatalogueGlass(Material):
 
 def material_of(entry: GlassEntry) -> Material:
     """The Optiland material of a glass found by ``find_glass``."""
-    return _CatalogueGlass(entry)
+    material = _CatalogueGlass(entry)
+    silence_missing_absorption(material)
+    return material
+
+
+def silence_missing_absorption(material: MaterialFile) -> None:
+    """Keep Optiland from printing that a material has no absorption data.
+
+    Tracing a glass without them (CaF2, MgF2) makes Optiland print a warning to standard output,
+    once for each material, which would corrupt the channel agents talk to RayCrafter on.
+    Optiland has no public way to stop it, so the warning is marked as already printed. Optiland
+    workaround, see optiland_fix.md ("A missing k is printed to standard output").
+    """
+    material._k_warning_printed = True
+
+
+def has_formula(material: MaterialFile) -> bool:
+    """True if a material's index follows a formula, not a table of measured points (which has
+    no coefficients)."""
+    return len(material.coefficients) > 0
+
+
+def formula_range_um(material: MaterialFile) -> tuple[float, float] | None:
+    """The wavelengths (um) a material's dispersion formula was fitted over; None if it has no
+    formula, or its data do not say."""
+    return material.spectral_range("n") if has_formula(material) else None
 
 
 def index_difference(first: GlassEntry, second: GlassEntry) -> float:

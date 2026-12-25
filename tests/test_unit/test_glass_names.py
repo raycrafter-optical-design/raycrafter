@@ -11,6 +11,7 @@ from raycrafter.core.glass_catalogues import (
     catalogue_glasses,
     file_catalogues,
     find_glass,
+    has_formula,
     material_of,
 )
 from raycrafter.core.model import OpticalModel
@@ -51,7 +52,7 @@ def test_a_glass_has_the_index_zemax_gives_it(name, wavelength_um, design):
 
 def test_b270_is_zemaxs_formula_not_the_four_digit_table_of_a_datasheet():
     """#216: Optiland's B270 is a table of eight indices to four digits, 8e-5 from Zemax's."""
-    assert glass("B270")._n_formula.startswith("formula")
+    assert has_formula(glass("B270"))
     assert catalogue_glasses("SCHOTT")["B270"].record is not None  # RayCrafter's own copy
 
 

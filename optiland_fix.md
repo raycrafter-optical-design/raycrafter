@@ -217,18 +217,17 @@ entry to "Retired".
 - **Remove when:** a release bounds the cache or offers a public way to empty it.
 
 
-### No public way to ask what data a glass has
+### A missing k is printed to standard output
 - **Tracked in:** [evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14).
-- **Where:** `raycrafter/core/glass_path.py`, `absorption_range_nm`, `dispersion_range_nm` and
-  `has_dispersion_formula`;
-  `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
-  printed (`_k_warning_printed`).
-- **Problem (0.6.3, still 0.7.0):** nothing public says what data a material has, and asking a material
-  without absorption data for `k`, as every trace does, prints to standard output, which the
-  MCP server talks to agents on: evaluation issue 11. We read the private `_k`,
-  `_k_wavelength`, `_formula_wavelength_range` and `_n_formula`.
-- **Upstream status:** not filed yet (searched 2026-11-29); drafted for Rob to file.
-- **Remove when:** a release offers these publicly.
+- **Where:** `raycrafter/core/glass_catalogues.py`, `silence_missing_absorption`, used for every glass
+  RayCrafter makes: the bench's (`optic_builder.glass`) and those a ZMX file is read with (`material_of`).
+- **Problem (0.7.1):** asking a material without absorption data for `k`, as every trace does, prints
+  a warning to standard output, which the MCP server talks to agents on: evaluation issue 11.
+- **Workaround:** the private `_k_warning_printed` is set, so the warning counts as already printed.
+- **Not a workaround:** what data a glass has is asked publicly (`spectral_range`, `coefficients`).
+- **Upstream status:** not filed yet; the issue and pull request are ready in evaluation#14.
+- **Remove when:** a release gives a Python warning instead; then ignore `OptilandMaterialWarning`
+  where it is a nuisance.
 
 
 ### Zemax writer: semi-diameters, apodization

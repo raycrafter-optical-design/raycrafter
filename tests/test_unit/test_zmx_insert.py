@@ -67,6 +67,19 @@ def test_the_part_keeps_the_files_radii_and_glasses(tmp_path, suffix):
     ]
 
 
+@pytest.mark.parametrize("suffix", [".zmx", ".json"])
+def test_reading_a_glass_without_absorption_data_prints_nothing(tmp_path, suffix, capsys):
+    """Optiland prints a warning when such a glass is traced, as the import does with the file's
+    own system: on the MCP server's channel."""
+    path = write(designed_optic(second_glass=("BF1", "lzos")), tmp_path / f"mine{suffix}")
+    capsys.readouterr()  # Optiland's own reading and writing above
+
+    part, _notes = OpticalModel(empty=True).part_from_file(str(path))
+
+    assert part.elements[0].surfaces[1].material_after == "BF1"
+    assert capsys.readouterr().out == ""
+
+
 def test_a_json_file_with_glasses_named_with_and_without_a_catalogue_is_read(tmp_path):
     # Optiland's writer put only Hikari in the ZMX file's catalogues, so N-BK7 was not found.
     path = write(designed_optic(second_glass=("SF15", "hikari")), tmp_path / "mixed.json")

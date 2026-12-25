@@ -56,3 +56,22 @@ def load_catalog() -> LensCatalog:
     return LensCatalog(
         [*lenses, *mirrors.load_mirrors(), *off_axis_parabolas.load_off_axis_parabolas()]
     )
+
+
+def is_discontinued(part_number: str | None, vendor_name: str | None) -> bool:
+    """True if this is a catalogue part its maker no longer sells (``CatalogEntry.discontinued``).
+
+    For a part on the bench: False for one with no vendor, such as an imported or paraxial lens.
+
+    Example
+    -------
+    >>> from raycrafter.lenscatalog import vendors
+    >>> vendors.is_discontinued("AC508-300-C", "Thorlabs")
+    True
+    >>> vendors.is_discontinued("ACT508-200-A", "Thorlabs")
+    False
+    """
+    if part_number is None or vendor_name is None:
+        return False
+    entry = load_catalog().get(part_number, vendor_name)
+    return entry is not None and entry.discontinued
