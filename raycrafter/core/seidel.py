@@ -108,7 +108,7 @@ from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
 from raycrafter.core.plate_tilt import as_centred
-from raycrafter.core.seidel_chief_ray import ChiefRayShift, paraxial_ray
+from raycrafter.core.seidel_chief_ray import SMALLEST_BEAM_SHARE, ChiefRayShift, paraxial_ray
 from raycrafter.core.state import (
     BeamField,
     EvaluatedState,
@@ -642,7 +642,10 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
     if has_afocal_output(state):
         return AFOCAL_REASON
     selected = state.selected_field
-    if isinstance(selected, BeamField) and beam_at_first_lens(state, selected).diameter_mm == 0.0:
+    if isinstance(selected, BeamField) and (
+        beam_at_first_lens(state, selected).diameter_mm < SMALLEST_BEAM_SHARE * selected.diameter_mm
+    ):
+        # Not only exactly 0: rounding in 1 - V d leaves 1e-16 of the beam (#539 review).
         return FOCUS_ON_LENS_REASON
     return why_no_sweep(state)
 

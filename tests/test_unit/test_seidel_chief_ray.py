@@ -13,7 +13,7 @@ from raycrafter.core.materials import WATER
 from raycrafter.core.media import SOURCE_GAP_INDEX
 from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
 from raycrafter.core.ray_launch import trace_rays
-from raycrafter.core.seidel import compute_seidel
+from raycrafter.core.seidel import FOCUS_ON_LENS_REASON, compute_seidel
 from raycrafter.core.seidel_chief_ray import (
     ACROSS_NOTE,
     DIFFERENT_PIVOTS_NOTE,
@@ -355,6 +355,19 @@ def test_the_issues_beam_has_its_width_and_vergence_at_the_lens():
     assert s1 == pytest.approx(compute_seidel(described_there.state).sums[0], rel=1e-9)
     assert s1 == pytest.approx(2.017e-4, rel=1e-3)
     assert compute_seidel(launched_at_lens.state).sums[0] == pytest.approx(4.957e-4, rel=1e-3)
+
+
+@pytest.mark.parametrize("vergence_dioptres", [5.0, 6.0, 7.0])
+def test_a_beam_focused_on_the_lens_is_refused_also_after_rounding(vergence_dioptres):
+    """1 - V d is not exactly 0 for every V with d = 1 / V: 6 and 7 dioptres leave 1e-16 of the
+    beam at the lens, whose terms were 1e10 to 1e43 mm. A beam 1e-5 of its width there still has
+    terms."""
+    distance_mm = 1000.0 / vergence_dioptres
+    focused = compute_seidel(vergent_bench(vergence_dioptres, distance_mm).state)
+    assert focused.unavailable_reason == FOCUS_ON_LENS_REASON
+    near = compute_seidel(vergent_bench(vergence_dioptres, distance_mm * (1 - 1e-5)).state)
+    assert not near.unavailable_reason
+    assert np.all(np.abs(near.sums) < 1.0)
 
 
 @pytest.mark.parametrize(("vergence_dioptres", "distance_mm"), VERGENT_BEAMS)
