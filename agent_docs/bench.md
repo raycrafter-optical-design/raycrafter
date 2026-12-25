@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
@@ -22,7 +22,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   ids and the `Detector` are in `c.state_elements`; the fld types, `BeamProfile`, `ColourRule`
   and the light guide in `c.state_fields`; `c.state` re-exports them all (import from there).
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
-  one-line wrappers naming their `c.<topic>` function. Field edits carry `_edits_fields`, which
+  one-line wrappers naming their `c.<topic>` function. The decorators that guard them are in
+  `c.model_guards`. Field edits carry `edits_fields`, which
   runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT. Mixins:
   `c.model_analyses` (`ModelAnalyses`: the read-only analysis wrappers, `trace_fast`,
   `compute_*`) and `c.model_files` (`ModelFiles`: named designs, undo, project/ZMX/STEP/SVG
@@ -131,7 +132,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   material, a model glass, any catalogue glass, #200; a plain string in the project file): `set_gap_medium` (with `joined_gaps` across open
   apertures, obstructions and mirrors, #432), `open_aperture_problem`, `mirror_problem`,
   `edge_mirror_problem` (a mirror at an instrument's edge between two media is refused: by
-  `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` or `_edits_instruments` edit of OM: joined gaps take the
+  `set_gap_medium`, placing and moving), `join_gap_media` (after every `keeps_instruments` or `edits_instruments` edit of OM: joined gaps take the
   medium of the gap in front, so moves and deletions never leave them two media; nothing joins
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
@@ -509,12 +510,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   the first scanner on the path that is not the fast one (the 2D grids' second axis). Scanners are
   named by element name everywhere (`scan_label`, get_design `fast_scanner`).
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
-  can change elements carry `_keeps_instruments` (model.py): with an instrument on the bench they
+  can change elements carry `keeps_instruments` (`c.model_guards`): with an instrument on the bench they
   deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`
   if `instruments.edit_problem` objects (the elements compared relative to the first; z, names, stop/back-aperture marks and the
   gap behind are free). A new OM method that edits elements needs the decorator, or a place with
   its reason in `test_instruments.UNGUARDED_METHODS` (the test fails until it has one). The OM
-  methods that add, rebuild, detach or remove an instrument carry `_edits_instruments` instead
+  methods that add, rebuild, detach or remove an instrument carry `edits_instruments` instead
   (joins the gap media, refuses a mirror left between two). Moving the whole
   instrument is allowed; a rebuild keeps its front, moves what is behind by its change in length,
   and hands ids, names and marks on by position; an EP inside it keeps its fraction of the length. Opening a file does not rebuild.

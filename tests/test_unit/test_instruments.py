@@ -389,7 +389,7 @@ def test_the_report_line_names_the_kind_and_inputs():
     assert instruments.describe(state, 1).startswith("Relay (4f relay): ")
 
 
-# Every public method of OpticalModel that is not guarded by ``_keeps_instruments``, with why it
+# Every public method of OpticalModel that is not guarded by ``keeps_instruments``, with why it
 # cannot change an instrument's elements. A new method must be guarded or listed here.
 UNGUARDED_METHODS = {
     # It reads the bench, or works on a copy of it, and changes nothing.
@@ -454,7 +454,7 @@ UNGUARDED_METHODS = {
         "whole design or none",
     ),
     # The instrument framework itself: these are the edits that may change its elements
-    # (``_edits_instruments`` joins the gap media after them, as ``_keeps_instruments`` does).
+    # (``edits_instruments`` joins the gap media after them, as ``keeps_instruments`` does).
     # ``delete_element`` removes a cage cube whole, by ``remove_instrument``, and anything else
     # by the guarded ``_delete_one_element``.
     **dict.fromkeys(
@@ -466,7 +466,7 @@ UNGUARDED_METHODS = {
 
 
 def test_every_model_method_that_can_edit_elements_is_guarded():
-    """A method that edits elements must carry ``_keeps_instruments`` (model.py) or be listed
+    """A method that edits elements must carry ``keeps_instruments`` (model_guards.py) or be listed
     in ``UNGUARDED_METHODS`` with its reason, so that none can skip the guard unnoticed."""
     unclassified = []
     for name, member in inspect.getmembers(OpticalModel):
