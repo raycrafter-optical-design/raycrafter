@@ -222,7 +222,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   element id (None = default), compensator gaps, `auto_pick_gap`, `included_tolerances`
   (`INCLUDED_NAMES`: `TOLERANCE_NAMES` and `SOURCE_KIND`), Monte Carlo count and seed,
   criterion wavelengths, `strehl_drop`; the source's placing (`source_decentre_mm`,
-  `source_tilt_deg`, `source_gap_mm`, #254; saved in the file).
+  `source_tilt_deg`, `source_gap_mm`, #254; saved in the file); `return_mirror_tilt_deg` (#588, return_pass.md).
   File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
   Changes no optics (`OS.modified_since_import` ignores it).
 - `c.phantom_settings` (2p_tissue_phantom #13 #14): the design's tissue phantom and emitter

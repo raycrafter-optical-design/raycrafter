@@ -25,6 +25,7 @@ from raycrafter.gui.tolerance_actions import (
 )
 from raycrafter.mcp_server.server import build_server
 from tests.act508 import act508_model
+from tests.return_pass_benches import double_pass_bench
 
 
 def view_menu_texts(window: MainWindow) -> list[str]:
@@ -57,6 +58,19 @@ def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
     dialog.source_tilt.setValue(10.0)
     assert dialog.settings()["source_tilt_deg"] == pytest.approx(10.0 / 60.0)
     assert dialog.source_decentre.isEnabled() and not dialog.source_gap.isEnabled()
+
+
+def test_the_dialog_sets_the_tilt_of_a_return_mirror_only_where_there_is_one(application):
+    window = MainWindow(act508_model())
+    assert ToleranceDialog(window, window.model).return_mirror_tilt is None
+    window = MainWindow(double_pass_bench().model)
+    dialog = ToleranceDialog(window, window.model)
+    assert dialog.return_mirror_tilt.value() == 10.0  # arcminutes
+    assert not window.tolerancing._differs(dialog.settings())
+    dialog.return_mirror_tilt.setValue(4.0)
+    assert window.tolerancing._differs(dialog.settings())
+    window.model.set_tolerances(**dialog.settings())
+    assert window.model.state.tolerances.return_mirror_tilt_deg == pytest.approx(4.0 / 60.0)
 
 
 def test_a_run_changes_the_set_and_opens_the_report(application, monkeypatch):

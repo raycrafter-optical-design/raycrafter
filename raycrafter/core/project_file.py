@@ -304,7 +304,9 @@ def _design_to_dict(state: OpticalState) -> dict:
         "evaluation_plane_separate": state.evaluation_plane_separate,
         "evaluation_z_mm": state.evaluation_z,
         "tolerances": tolerances_to_file(
-            state.tolerances, [element.element_id for element in state.elements]
+            state.tolerances,
+            [element.element_id for element in state.elements],
+            has_return_pass=bool(state.return_passes),
         ),
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
         "emitter": emitter_to_file(state.emitter),

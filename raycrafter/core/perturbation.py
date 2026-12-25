@@ -41,8 +41,12 @@ it faces). A tilt turns the light about where it crosses the source plane.
 **Light sent back through the same lenses** (#588): a lens met twice has one set of errors, given for
 its first pass, and the way back is made from the first pass as built (``return_pass_errors``).
 
-Only lenses and the source take errors; apertures and fold mirrors are left as they are. It
-has no Qt code.
+The mirror that sends it back takes a tilt, about its vertex as a lens is turned about its centre:
+the light turns by twice as much, and the parts it meets again stay where they are
+(``mirror_optiland.give_tilted_mirror``).
+
+Only lenses, that mirror and the source take errors; apertures and fold mirrors are left as they
+are. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -54,6 +58,7 @@ from typing import Any
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core.mirror_optiland import give_tilted_mirror
 from raycrafter.core.plate_tilt import own_turn, place_turned, rotation_xy, rotation_z
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
@@ -64,6 +69,7 @@ from raycrafter.core.state import (
     EvaluatedState,
     OpticalState,
     PlacedLens,
+    PlacedMirror,
 )
 
 # The key of the source's errors in a build's errors (see the module docstring): not an element.
@@ -208,7 +214,8 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
         The design; it is not changed.
     errors : mapping of int to ElementErrors
         By element index, the errors of that element. An element left out is perfect. Errors
-        given for an element that is not a lens are ignored, but for ``gap_mm``. Under
+        given for an element that is not a lens are ignored, but for ``gap_mm`` and the tilt of
+        the mirror that sends the light back (#588). Under
         ``SOURCE_INDEX``, the source's: only its ``gap_mm`` changes the design (the source plane
         moved that much further from the first lens); its decentre and tilt are applied to the
         light (``moved_light``).
@@ -258,6 +265,12 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
             misalignment = _misalignment(element_errors)
             if misalignment is not None and moved.surface_count:
                 misalignments[moved.element_id] = misalignment
+        elif places is not None and index == places.mirror:
+            tilt = Misalignment(
+                tilt_x_deg=element_errors.tilt_x_deg, tilt_y_deg=element_errors.tilt_y_deg
+            )
+            if tilt != Misalignment():
+                misalignments[moved.element_id] = tilt
         back_shift_mm.append(shift_mm)
         shift_mm += element_errors.gap_mm
         elements.append(moved)
@@ -385,7 +398,8 @@ def misalign(optic: Optic, state: OpticalState) -> None:
     Each lens is turned as one body about its centre (``plate_tilt.place_turned``): by its
     tilt error, after the way it is placed on the bench (turned about the axis, a flat plate
     tilted, ``plate_tilt.own_turn``), which its turn error adds to; its back surface further by
-    the wedge. Called by ``optic_builder`` once every surface is added.
+    the wedge. A mirror here is the one that sends the light back. Called by ``optic_builder``
+    once every surface is added.
     """
     misalignments = getattr(state, "misalignments", None)
     if not misalignments:
@@ -395,7 +409,10 @@ def misalign(optic: Optic, state: OpticalState) -> None:
         if misalignment is None:
             continue
         first, last = state.surface_range(index)
-        placed = own_turn(element) if isinstance(element, PlacedLens) else np.eye(3)
+        if isinstance(element, PlacedMirror):
+            placed = rotation_z(element.turn_deg - 90.0)  # as ``optic_builder`` sets it
+        else:
+            placed = own_turn(element) if isinstance(element, PlacedLens) else np.eye(3)
         place_turned(
             optic,
             first,
@@ -407,3 +424,5 @@ def misalign(optic: Optic, state: OpticalState) -> None:
             wedge=rotation_xy(misalignment.wedge_x_deg, misalignment.wedge_y_deg),
             wedge_is_in_front=misalignment.wedge_is_in_front,
         )
+        if isinstance(element, PlacedMirror):
+            give_tilted_mirror(optic.surfaces.surfaces[first])

@@ -214,7 +214,7 @@ def test_the_analysis_runs():
     tools.set_tolerances(monte_carlo_builds=3, included_tolerances=["decentre_mm", "tilt_deg"])
     result = run_tolerance_analysis(tools.model.state)
     assert RETURN_PASS_NOTE in result.notes
-    assert {row.term.element_index for row in result.sensitivity} == {0, 3}
+    assert {row.term.element_index for row in result.sensitivity} == {0, 1, 3}
     assert result.monte_carlo.builds == 3
     # The lens met twice hardly moves the image; the one behind moves it by its own decentre.
     by_term = {(r.term.element_index, r.term.error): r.axis_image_um for r in result.sensitivity}
