@@ -569,13 +569,15 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
   `prepare_image_simulation` -> `ImagePlan` traces one radius of a flat scene (tangents of
   angles for beams, mm for an object) at each colour (`default_wavelengths_nm`: C, d, F, or the
-  design's), lit as the selected fld (centred, no vergence, beams pivoting at the stop or first
-  surface; the limiting aperture filled if the fld overfills it); `render_image` (arrays only, so it can run in
+  design's), lit as the selected fld (centred, no vergence, beams pivoting at a filled stop, else
+  where the design's beams pivot: `pivot_z_mm`, else the SP, as `zmx_export.file_pivot_z_mm`, #582;
+  the limiting aperture filled if the fld overfills it); `render_image` (arrays only, so it can run in
   a thread; progress and stop) interpolates and rotates each ray's landing point and adds up
   light (linear; pictures are sRGB: `to_light`, `to_srgb`). Pupil places stay fixed as the cell
   turns round the axis (each radius is traced from a polar pupil grid, `_pupil_grid`): turning
   them with it drew rings far from focus. Shading: ray blocking, plus
-  `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture` (EXIF
+  `c.vignetting.light_from_scene` for the aperture the scene fills (a filled stop, else a beam's
+  own, #582; an object point's: the stop or first lens filled). `chessboard`, `load_picture` (EXIF
   orientation; large pictures shrunk; also takes a name of `BUILT_IN_PICTURES`, the photographs
   in `c/pictures/`, package data). GUI
   `g.image_simulation_window`; plot `r.image_figures`. Frame = box round the picture's image, no
@@ -597,7 +599,8 @@ choose, as Zemax's plot, else -1 to 1) and
 
 - `c.star_field` (#379): `compute_star_field` -> `StarFieldResult`: `synthetic_stars` (fixed seed,
   nine placed at the middle, corners and edges) at infinity, each star traced by itself
-  (`trace_stars`, beams at angle x and y filling the aperture, `RAYS_PER_STAR` at C, d, F), so
+  (`trace_stars`, beams at angle x and y filling the aperture, keeping the scene beam's pivot
+  with `c.fields.pivoted`, #582, `RAYS_PER_STAR` at C, d, F), so
   vanes, offsets, clipping folds and cylinders count (no symmetry assumed, unlike
   `c.image_simulation`). Geometric. Each star's image drawn enlarged about its centre
   (`magnification`, automatic from the largest blur); light = beam area across its direction that
