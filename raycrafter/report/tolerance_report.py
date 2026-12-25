@@ -211,14 +211,18 @@ def _shown_names(parts: list[dict]) -> list[str]:
 
 def _placed_parts(settings: dict) -> list[dict]:
     """The rows of the tables of tolerances: the source first (#254), if its placing is
-    included and any of its tolerances means something for the design, then each lens."""
+    included and any of its tolerances means something for the design, then each lens and the
+    mirror that sends the light back (#588), in the order the light meets them."""
     source = settings.get("source")
     has_source = (
         source is not None
         and SOURCE_KIND in settings["included_tolerances"]
         and any(source[name] for name in TOLERANCE_NAMES)
     )
-    return ([source] if has_source else []) + list(settings["lenses"])
+    parts: list[dict] = list(settings["lenses"])
+    if "return_mirror" in settings:
+        parts = sorted([*parts, settings["return_mirror"]], key=lambda part: part["element"])
+    return [source, *parts] if source is not None and has_source else parts
 
 
 def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:

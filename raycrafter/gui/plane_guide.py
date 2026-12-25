@@ -177,12 +177,13 @@ class PlaneGuide:
         self._draw_snap(plane.z_mm, moving.snapped)
         return snapped_z
 
-    def arrived(self, wanted_z: float, actual_z: float) -> None:
+    def arrived(self, wanted_z: float, actual_z: float | None) -> None:
         """What moves has been put somewhere: say that nothing is snapped if it could not get
-        where it was put, and redraw the marks, its own focal points among them."""
+        where it was put (None: it fits nowhere), and redraw the marks, its own focal points
+        among them."""
         if self.moving is None:
             return
-        if abs(wanted_z - actual_z) > key_planes.MOVE_TOLERANCE_MM:
+        if actual_z is None or abs(wanted_z - actual_z) > key_planes.MOVE_TOLERANCE_MM:
             self.moving.snapped = ""
         self.moving.leader_shown = True
         self.update()

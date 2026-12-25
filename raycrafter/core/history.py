@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable, Hashable
 from dataclasses import replace
 
+from raycrafter.core.return_pass import return_passes_to_file
 from raycrafter.core.scanners import fast_scanner_index
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import ToleranceSet, tolerances_to_file
@@ -42,6 +43,7 @@ def _same_apart_from_image(first: OpticalState, second: OpticalState) -> bool:
         by_index = (
             fast_scanner_index(state),
             tolerances_to_file(state.tolerances, element_ids),
+            return_passes_to_file(state),
         )
         rest = replace(
             state,
@@ -49,6 +51,7 @@ def _same_apart_from_image(first: OpticalState, second: OpticalState) -> bool:
             selected_field_index=0,
             fast_scanner_id=None,
             tolerances=ToleranceSet(),
+            return_passes=[],
         )
         return rest, by_index
 

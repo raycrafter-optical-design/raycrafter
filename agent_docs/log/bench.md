@@ -560,10 +560,12 @@ W: a diameter kept beside the rectangle would let a missed reader clip by a circ
 ### 261225 Manufacturing tolerances by vendor and kind of lens (#259)
 D: `VENDOR_TOLERANCES[vendor][kind]`. Thorlabs: f ±1 %, singlet CT ±0.1 mm, < 3′; doublet CT
 ±0.2 mm (AC127-050-A drawing, no longer "assumed"); Ø2-3 mm LA1 CT ±0.03 mm, ≤ 5′. Edmund:
-singlets f ±1 %, CT ±0.1 mm, < 1′ (#2366); achromats f ±2 %, CT ±0.2 mm, < 1′ (#9763). Others
-keep the typical figures, marked assumed. The mounting defaults' basis now says what each
-assumes while unchanged (decentre: a machined bore, ±50 µm).
+singlets f ±1 %, CT ±0.1 mm, < 1′ (#2366); achromats f ±2 %, CT ±0.2 mm, < 1′ (#9763), where the 1′
+is beam deviation (its drawings say so), so the wedge is 1′ / (n - 1). Others
+keep the typical figures, marked assumed.
 W: Edmund lenses got Thorlabs' figures marked assumed. Kinds go by glass count, since a
 `PlacedLens` holds no category; aspheres and best-form lenses take their vendor's singlet
-figures, and the thickness basis names the families it is stated for. Not changed: the default
-decentre 0.05 mm (an SM1 tube is looser) and mount presets: the operator's decision (#259).
+figures, and the thickness basis names the families it is stated for. Thorlabs' 3′ stays the wedge: no
+definition of its was found. Two mounts only, Thorlabs parts (SM lens tube, the
+default) and custom machined holders (the defaults of 0.1.7): the operator's decision, 2026-12-25. Two
+cage presets were dropped: a cage differs only in the gap, now a hint at its box.

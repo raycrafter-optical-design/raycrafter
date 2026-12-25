@@ -228,12 +228,13 @@ def place_turned(
     last: int,
     turn: np.ndarray,
     offset: np.ndarray | None = None,
-    back_turn: np.ndarray | None = None,
+    wedge: np.ndarray | None = None,
+    wedge_is_in_front: bool = False,
 ) -> None:
     """Turn Optiland's surfaces ``first`` to ``last`` (a lens, built centred) as one body
     by ``turn`` about its centre, the middle of its thickness on the axis, and move it across
-    by ``offset`` (x, y, 0 in mm). ``back_turn`` turns the last surface further about its
-    own vertex (a wedge, ``perturbation``).
+    by ``offset`` (x, y, 0 in mm). ``wedge`` turns the last surface, or the first with
+    ``wedge_is_in_front``, further about its own vertex (``perturbation``).
 
     Optiland places each surface by its own coordinate system: rays are taken into it by
     moving them by -(x, y, z) and turning them by -rz, -ry, then -rx, and back out by the
@@ -244,9 +245,10 @@ def place_turned(
     vertices_z = [float(surfaces[number].geometry.cs.z) for number in range(first, last + 1)]
     pivot = np.array([0.0, 0.0, 0.5 * (vertices_z[0] + vertices_z[-1])])
     shift = np.zeros(3) if offset is None else offset
+    wedged = None if wedge is None else first if wedge_is_in_front else last
     for number, vertex_z in zip(range(first, last + 1), vertices_z, strict=True):
         place = pivot + turn @ np.array([0.0, 0.0, vertex_z - pivot[2]]) + shift
-        surface_turn = turn @ back_turn if number == last and back_turn is not None else turn
+        surface_turn = turn if wedge is None or number != wedged else turn @ wedge
         cs = surfaces[number].geometry.cs
         cs.x, cs.y, cs.z = (float(value) for value in place)
         cs.rx, cs.ry, cs.rz = optiland_angles(surface_turn)

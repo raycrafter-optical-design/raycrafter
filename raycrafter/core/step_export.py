@@ -53,6 +53,7 @@ from raycrafter.core.fold_mirrors import face_axes, face_sag_mm
 from raycrafter.core.plate_tilt import rotation_xy
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.prescription import LensSurface, glass_elements
+from raycrafter.core.return_pass import return_of
 from raycrafter.core.scene import MIRROR_THICKNESS_MM, ray_lines, rays_in_space
 from raycrafter.core.state import (
     MirrorShape,
@@ -142,7 +143,9 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     """
     if not 0 <= ray_rings <= MAX_RAY_RINGS:
         raise StepExportError(f"The number of ray rings must be from 0 to {MAX_RAY_RINGS}.")
-    lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
+    # A part the light meets again on its way back (#588) is one part: written once
+    once = [each for i, each in enumerate(state.elements) if return_of(state, i) is None]
+    lenses = [element for element in once if isinstance(element, PlacedLens)]
     # A black box has no known glass to draw
     solid_lenses = [lens for lens in lenses if not (lens.is_paraxial or lens.is_black_box)]
     if not solid_lenses and not any(
@@ -176,7 +179,7 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
         parts.append(kernel.Part(name, colour, solids, origin, rotation, opacity=GLASS_OPACITY))
         solid_count += len(solids)
 
-    mirrors = [element for element in state.elements if isinstance(element, PlacedMirror)]
+    mirrors = [element for element in once if isinstance(element, PlacedMirror)]
     for name, mirror in zip(_unique_names(mirrors), mirrors):
         leg = leg_of[id(mirror)]
         if mirror.is_off_axis:

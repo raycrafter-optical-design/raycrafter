@@ -130,6 +130,7 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.report_actions import ReportActions
+from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
@@ -221,6 +222,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.settled_trace: tuple[OpticalState, FastTrace] | None = None
         self._build_widgets()
         self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
+        self.return_pass = ReturnPassActions(self)  # light sent back by a mirror (#588)
         self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)

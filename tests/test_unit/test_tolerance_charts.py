@@ -1,6 +1,7 @@
 """The tolerance report's interactive plots and its sections (stage 6 of the report redesign)."""
 
 import re
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -42,6 +43,18 @@ def test_the_ranked_rows_point_at_the_holder_tables_x_errors(run):
     page = tolerance_charts.ranked_html(result)
     assert 'data-error="tilt_x_deg"' in page and "_y_" not in page
     assert page.count('<li class="rank"') == len(result.ranked()[:12])
+
+
+def test_the_reports_top_names_the_mount_and_not_for_ones_own_values(run):
+    """#259: the numbers used must be told apart from another report's of the same design."""
+    state, result = run
+    assert "lenses held to ±150 µm (Thorlabs parts)" in build_tolerance_report(result, "P", state)
+    for mount in (None, "absent"):  # one's own; a report from before there were mounts
+        settings = {k: v for k, v in result.tolerance_set.items() if k != "mount"}
+        if mount is None:
+            settings["mount"] = None
+        page = build_tolerance_report(replace(result, tolerance_set=settings), "P", state)
+        assert "lenses held to ±150 µm and" in page
 
 
 def test_the_tolerance_report_has_its_sections_and_every_card_is_in_one(run):

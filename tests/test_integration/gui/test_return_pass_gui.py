@@ -1,0 +1,310 @@
+"""GUI tests: sending the light back through the same lenses, and what the window then shows and
+allows (#588)."""
+
+import pytest
+from PyQt6.QtCore import QPointF
+from PyQt6.QtWidgets import QDialog
+
+from raycrafter.core.return_pass import layout
+from raycrafter.core.state import PlacedLens
+from raycrafter.gui import return_pass_actions
+from raycrafter.gui.bench_viewer import element_rows
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.return_pass_actions import SendBackDialog
+from tests.return_pass_benches import (
+    check_exact,
+    double_pass_bench,
+    relay_with_mirror,
+    tools_for_empty_bench,
+)
+
+from .helpers import FakeClick, element_menu_action, scene_point_on_axis
+
+MIRROR = 3  # of ``relay_with_mirror``: an iris, two lenses, the mirror, a lens
+SEND = "Send the light back\u2026"
+RELEASE = "Release the return pass"
+
+
+def window_of(application, tools) -> MainWindow:
+    window = MainWindow(tools.model)
+    window.show()
+    application.processEvents()
+    return window
+
+
+@pytest.fixture
+def one_way(application) -> MainWindow:
+    """The relay before its light is sent back."""
+    tools = tools_for_empty_bench()
+    relay_with_mirror(tools)
+    return window_of(application, tools)
+
+
+@pytest.fixture
+def two_ways(application) -> MainWindow:
+    """The relay with its light sent back through both lenses: 0 iris, 1 and 2 lenses, 3 mirror,
+    4 and 5 the lenses again, 6 a lens."""
+    return window_of(application, double_pass_bench())
+
+
+def answer_dialog(monkeypatch, first_index: int | None = None, accept: bool = True) -> list:
+    """Answer the dialog without showing it, and record each that was opened."""
+    opened = []
+
+    def answer(dialog):
+        opened.append(dialog)
+        if first_index is not None:
+            dialog.first_box.setCurrentIndex(dialog.first_box.findData(first_index))
+        return QDialog.DialogCode.Accepted if accept else QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(return_pass_actions.SendBackDialog, "exec", answer)
+    return opened
+
+
+# ----------------------------------------------------------------------- the command
+
+
+def test_a_mirrors_menu_sends_the_light_back_as_one_undo_step(one_way, monkeypatch):
+    opened = answer_dialog(monkeypatch, first_index=2)
+    before = [element.z for element in one_way.model.state.elements]
+    element_menu_action(one_way, MIRROR, SEND).trigger()
+    one_way.recompute_and_redraw()
+    assert len(opened) == 1
+    places = layout(one_way.model.state)
+    assert (places.first, places.mirror, places.last) == (2, 3, 4)
+    assert len(one_way.side_view.element_graphics) == len(one_way.model.state.elements) == 6
+    assert "1 part" in one_way.statusBar().currentMessage()
+
+    one_way.undo()
+    assert not one_way.model.state.return_passes
+    assert [element.z for element in one_way.model.state.elements] == before
+    one_way.redo()
+    assert layout(one_way.model.state) == places
+
+
+def test_cancelling_the_dialog_changes_nothing(one_way, monkeypatch):
+    answer_dialog(monkeypatch, accept=False)
+    one_way.return_pass.ask(MIRROR)
+    assert not one_way.model.state.return_passes
+    assert len(one_way.model.state.elements) == 5
+
+
+def test_the_dialog_offers_every_part_in_front_nearest_first(one_way):
+    dialog = SendBackDialog(one_way, one_way.model.state, [MIRROR])
+    offered = [dialog.first_box.itemData(row) for row in range(dialog.first_box.count())]
+    assert offered == [2, 1, 0]
+    assert dialog.first_index == 1  # the lenses, not the iris in front of them
+    assert (dialog.sketch.mirror_index, dialog.sketch.first_index) == (3, 1)
+    assert dialog.limit_note.text() == ""
+    dialog.first_box.setCurrentIndex(0)
+    assert dialog.sketch.first_index == 2
+    assert not dialog.grab().isNull()  # the sketch draws
+
+
+def test_the_dialog_says_what_stops_the_light(application):
+    tools = tools_for_empty_bench()
+    tools.add_objective(focal_length_mm=20.0, numerical_aperture=0.3)
+    tools.add_lens("AC254-100-A")
+    tools.add_mirror(incidence_deg=0.0)
+    window = window_of(application, tools)
+    dialog = SendBackDialog(window, tools.model.state, [2])
+    assert dialog.first_box.count() == 1
+    assert "works one way only" in dialog.limit_note.text()
+
+
+def test_a_mirror_that_cannot_do_it_says_why_before_anything_is_asked(one_way, monkeypatch):
+    opened = answer_dialog(monkeypatch)
+    one_way.model.set_mirror(MIRROR, incidence_deg=45.0)
+    action = element_menu_action(one_way, MIRROR, SEND)
+    assert not action.isEnabled()
+    assert "incidence 45" in action.toolTip()
+    assert opened == []
+
+
+def test_the_edit_menu_says_why_not(one_way, modal_messages, monkeypatch):
+    opened = answer_dialog(monkeypatch)
+    one_way.model.set_mirror(MIRROR, incidence_deg=45.0)
+    one_way.return_pass.send_action.trigger()
+    assert opened == []
+    assert "angle to 0" in modal_messages[-1][1]
+
+    one_way.model.set_mirror(MIRROR, incidence_deg=0.0)
+    one_way.return_pass.send_action.trigger()
+    assert len(opened) == 1
+    one_way.return_pass.send_action.trigger()  # there is one now
+    assert len(opened) == 1
+    assert "already" in modal_messages[-1][1]
+
+
+def test_an_empty_bench_says_what_is_needed(application, modal_messages):
+    window = window_of(application, tools_for_empty_bench())
+    window.return_pass.send_action.trigger()
+    assert "flat mirror" in modal_messages[-1][1]
+
+
+def test_releasing_leaves_ordinary_parts_and_is_one_undo_step(two_ways):
+    count = len(two_ways.model.state.elements)
+    element_menu_action(two_ways, MIRROR, RELEASE).trigger()
+    two_ways.recompute_and_redraw()
+    assert not two_ways.model.state.return_passes
+    assert len(two_ways.model.state.elements) == count
+    two_ways.side_view.set_selected_element(4)
+    assert two_ways.side_view.selected_index == 4  # its own part now
+    two_ways.undo()
+    assert two_ways.model.state.return_passes
+
+
+# ----------------------------------------------------------------------- the return elements
+
+
+def test_selecting_a_return_lens_selects_the_lens_itself(two_ways):
+    two_ways.side_view.set_selected_element(5)
+    assert two_ways.side_view.selected_index == 1
+    assert "met twice" in two_ways.statusBar().currentMessage()
+
+
+def test_pointing_at_either_meeting_darkens_both(two_ways):
+    view = two_ways.side_view
+    plain = [view.element_colour(index) for index in range(7)]
+    for pointed_at in (1, 5):
+        view.set_hovered_element(pointed_at)
+        dark = [view.element_colour(index) != plain[index] for index in range(7)]
+        assert dark == [False, True, False, False, False, True, False]
+
+
+def test_a_return_lens_has_the_menu_of_the_lens_itself(two_ways):
+    texts = [action.text() for action in two_ways.build_element_menu(5).actions()]
+    assert "met again on the way back" in texts[0]
+    flipped = two_ways.model.state.elements[1].flipped
+    element_menu_action(two_ways, 5, "Flip\tF").trigger()
+    assert two_ways.model.state.elements[1].flipped is not flipped
+    check_exact(two_ways.model.state)
+
+
+def test_deleting_a_return_lens_removes_it_from_both_passes(two_ways):
+    names = [element.name for element in two_ways.model.state.elements]
+    two_ways.delete_element(5)
+    left = [element.name for element in two_ways.model.state.elements]
+    assert left == [names[0], names[2], names[3], names[4], names[6]]
+    assert "both passes" in two_ways.statusBar().currentMessage()
+    assert len(two_ways.side_view.element_graphics) == 5
+
+
+def drag_by(window: MainWindow, index: int, distance_mm: float) -> None:
+    """Drag an element's region as the mouse does."""
+    graphics = window.side_view.element_graphics[index]
+    region_min, region_max = graphics.region.getRegion()
+    graphics.region.blockSignals(True)  # setRegion would also report that the drag ended
+    graphics.region.setRegion((region_min + distance_mm, region_max + distance_mm))
+    graphics.region.blockSignals(False)
+    window.side_view.on_element_dragged(graphics)
+
+
+def test_dragging_a_return_lens_moves_the_lens_itself(two_ways):
+    elements = two_ways.model.state.elements
+    first_z, return_z = elements[1].z, elements[5].z
+    drag_by(two_ways, 5, 4.0)
+    elements = two_ways.model.state.elements
+    assert elements[5].z == pytest.approx(return_z + 4.0)
+    assert elements[1].z == pytest.approx(first_z - 4.0)
+    check_exact(two_ways.model.state)
+
+
+def test_a_drag_held_back_by_the_mirror_changes_nothing_else(two_ways):
+    behind_z = 2.0 * two_ways.model.state.elements[6].z
+    drag_by(two_ways, 2, behind_z)
+    assert two_ways.model.state.elements[2].back_z <= two_ways.model.state.elements[MIRROR].z
+    check_exact(two_ways.model.state)
+
+
+def test_a_gap_on_the_way_back_is_the_first_passs(two_ways):
+    gap = two_ways.model.air_gaps()[4]  # between the lenses, on the way back
+    assert two_ways.side_view.why_gap_is_fixed(gap) is None
+    two_ways.model.set_gap_locked(1, True)
+    assert two_ways.model.air_gaps()[4].locked
+    two_ways.model.set_gap_locked(1, False)
+    two_ways.model.set_gap(4, 33.0)
+    gaps = two_ways.model.air_gaps()
+    assert gaps[1].end_z - gaps[1].start_z == pytest.approx(33.0)
+    assert gaps[4].end_z - gaps[4].start_z == pytest.approx(33.0)
+
+
+# ----------------------------------------------------------------------- what is shown
+
+
+def test_the_wash_covers_the_way_back_only_while_there_is_one(two_ways):
+    mark, elements = two_ways.side_view.way_back, two_ways.model.state.elements
+    assert mark.wash.isVisible()
+    assert mark.wash.rect().left() == pytest.approx(elements[MIRROR].z)
+    assert mark.wash.rect().right() == pytest.approx(elements[5].back_z)
+    two_ways.return_pass.release()
+    two_ways.recompute_and_redraw()
+    assert not mark.wash.isVisible()
+    assert not mark.caption.isVisible()
+
+
+def test_the_bench_list_names_the_part_met_again(two_ways):
+    details = [" ".join(cells) for _kind, _index, cells in element_rows(two_ways.model.state, {})]
+    assert "1 again, on the way back" in details[5]
+    assert "2 again, on the way back" in details[4]
+    assert "through 1\u20132 again" in details[MIRROR]
+
+
+def test_the_return_mirror_cannot_be_turned_or_made_to_scan(two_ways):
+    settings = two_ways.context_bar.mirror_settings
+    two_ways.side_view.set_selected_element(MIRROR)
+    assert not settings.incidence_box.isEnabled()
+    assert not settings.quick_scan.isEnabled()
+    assert "release" in settings.incidence_box.toolTip()
+    two_ways.return_pass.release()
+    two_ways.side_view.set_selected_element(None)
+    two_ways.side_view.set_selected_element(MIRROR)
+    assert settings.incidence_box.isEnabled()
+    assert settings.quick_scan.isEnabled()
+
+
+# ----------------------------------------------------------------------- placing
+
+
+@pytest.mark.parametrize("on_way_back", [False, True])
+def test_a_lens_placed_between_the_lenses_is_met_twice(two_ways, on_way_back):
+    view, elements = two_ways.side_view, two_ways.model.state.elements
+    pair = (4, 5) if on_way_back else (1, 2)
+    middle_z = 0.5 * (elements[pair[0]].back_z + elements[pair[1]].z)
+    two_ways.start_element_placement([two_ways.model.make_lens("LA1509-A", 0.0)])
+    point: QPointF = scene_point_on_axis(view, middle_z)
+    view.move_ghost(view.placement, point)
+    assert view.placement.fits
+    assert view.placement.note == "met twice"
+    ghost_z = view.placement.elements[0].z
+    view.on_scene_clicked(FakeClick(point))
+    placed = two_ways.model.state.elements
+    assert len(placed) == 9
+    assert isinstance(placed[2], PlacedLens)
+    assert placed[2].z == pytest.approx(ghost_z)
+    check_exact(two_ways.model.state)
+
+
+def test_a_mirror_square_on_is_refused_between_the_lenses(two_ways):
+    view, elements = two_ways.side_view, two_ways.model.state.elements
+    middle_z = 0.5 * (elements[1].back_z + elements[2].z)
+    two_ways.start_element_placement([two_ways.model.make_mirror(0.0, incidence_deg=0.0)])
+    point = scene_point_on_axis(view, middle_z)
+    view.move_ghost(view.placement, point)
+    assert not view.placement.fits
+    assert "send the light back" in view.placement.name
+    view.on_scene_clicked(FakeClick(point))
+    assert len(two_ways.model.state.elements) == 7
+
+
+def test_a_refused_part_is_not_said_to_be_on_a_focal_point_too(two_ways):
+    """The two tags would lie over each other, and the part is on nothing."""
+    two_ways.model.set_gap(1, 150.0)  # room for a focal point between the lenses
+    two_ways.recompute_and_redraw()
+    view, elements = two_ways.side_view, two_ways.model.state.elements
+    two_ways.start_element_placement([two_ways.model.make_mirror(0.0, incidence_deg=0.0)])
+    planes_z = [each.z_mm for each in view.guide.moving.planes]
+    plane_z = next(z for z in planes_z if elements[1].back_z + 20.0 < z < elements[2].z - 20.0)
+    view.move_ghost(view.placement, scene_point_on_axis(view, plane_z))
+    assert not view.placement.fits
+    assert not view.guide.snap_tag.isVisible()
