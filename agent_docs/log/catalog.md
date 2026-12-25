@@ -185,3 +185,12 @@ W: Rob (261223). The lenses are corrected for the window (68117 at NA 0.58: 0.12
 it, 2.6 um without; Airy 0.68 um), so dropping it would misrepresent them; fused into the lens it
 was not the part one buys, and exported and imported as two unknown lenses. Rejected: dropping
 the window; keeping it fused with a note.
+
+### 261225 The Edmund aspheres' VIS, NIR and UV coatings (#162)
+D: `VIS` 425-675 nm, `NIR` 600-1050 nm, `UV` 250-425 nm, R(avg) <= 1.5 % per surface, named
+"BBAR (...)" so they are not taken for VIS 0° (0.4 %), NIR I or UV-AR. 93 aspheres now suit the
+beams in range and trace at 1.5 % per surface instead of bare. #67-260 is coded VIS in the file
+but Edmund's page sells it as the 30 mm NIR asphere (600-1050 nm): corrected to NIR by part
+number; its description keeps the file's words.
+W: published limits read from search snippets quoting Edmund (as for the other codes). UV uses
+the pages' and price tables' 250-425 nm; the #33-951 and #49-693 drawings say 250-450 nm.
