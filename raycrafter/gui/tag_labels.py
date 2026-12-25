@@ -2,7 +2,8 @@
 
 ``TagLabel`` is the look itself, used for the name of a hovered element. ``PlaneLabel`` is
 the caption of a plane ("source", "object", "image"): it stays centred on its plane, but
-stops at the edge of the plot, so it can always be read. It rests faint and under the rays, so
+stops at the edge of the plot, so it can always be read (unless the view is zoomed in on
+something else: it then goes out of view with its plane). It rests faint and under the rays, so
 that it hides none of them, and comes to the front while its plane is hovered (#537).
 """
 
@@ -86,6 +87,7 @@ class PlaneLabel(TagLabel):
         self.plane_z = 0.0
         self.resting_z = line.zValue() + 0.1
         self.hovered = False
+        self.held_at_edge = True  # False: out of view with its plane (while zoomed in, #303)
         self.plane_colour = QColor(colour)
         self.setZValue(self.resting_z)
         self.box_colour = self._box_colour()
@@ -127,5 +129,7 @@ class PlaneLabel(TagLabel):
         view_width_px = self.view_box.width()
         mm_per_px = (z_max - z_min) / view_width_px if view_width_px > 0 else 0.0
         width_mm = self.boundingRect().width() * mm_per_px
-        left_z = max(min(self.plane_z - 0.5 * width_mm, z_max - width_mm), z_min)
+        left_z = self.plane_z - 0.5 * width_mm
+        if self.held_at_edge or z_min <= self.plane_z <= z_max:
+            left_z = max(min(left_z, z_max - width_mm), z_min)
         self.setPos(left_z, y_max - PLANE_LABEL_TOP_GAP * (y_max - y_min))

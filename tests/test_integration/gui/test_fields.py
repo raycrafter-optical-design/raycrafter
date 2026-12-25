@@ -844,7 +844,7 @@ def test_end_view_shows_the_side_views_height_whatever_the_beam(application):
     window, editor = editor_of_a_new_window(application)
     window.recompute_and_redraw()
     sketch = editor.field_sketch
-    assert sketch.extent_mm == end_view_extent_mm(window.side_view.y_range[1])
+    assert sketch.extent_mm == end_view_extent_mm(window.side_view.fitted_y_range[1])
     before = sketch.extent_mm
     editor.value_boxes["offset_x_mm"].setValue(90)
     window.recompute_and_redraw()

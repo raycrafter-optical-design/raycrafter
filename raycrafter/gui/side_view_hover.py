@@ -64,6 +64,7 @@ class SideViewHover(_SideViewPart):
 
     hovered_index: int | None  # set by ``SideView.__init__``, as are the others
     selected_index: int | None
+    name_tag_extent: tuple[float, float, float]  # front z, back z and top y of what is named
 
     def element_index_at(self, view_point: QPointF) -> int | None:
         """Index of the (frontmost) element whose outline contains the point, or None.
@@ -258,10 +259,20 @@ class SideViewHover(_SideViewPart):
 
         Its box is a shade darker than ``element_colour``.
         """
-        plot_item = self.getPlotItem()
-        lens_top_centre = plot_item.mapFromScene(
-            plot_item.vb.mapViewToScene(QPointF(0.5 * (front_z + back_z), top_y))
-        )
+        self.name_tag.setText(text)
+        self.name_tag.box_colour = QColor(element_colour).darker(125)
+        self.name_tag.show()
+        self.name_tag_extent = (front_z, back_z, top_y)
+        self.place_shown_name_tag()
+
+    def place_shown_name_tag(self) -> None:
+        """Put the name tag, if shown, above what it names, which may have moved on screen."""
+        if not self.name_tag.isVisible():
+            return
+        lens_top_centre = self.tag_point(*self.name_tag_extent)
+        if lens_top_centre is None:
+            self.name_tag.hide()
+            return
 
         # The drawn box is TAG_TRIM_PX inside the text item at top and bottom, so allow
         # for that when leaving the gap above the lens; never let it poke out of the plot top.
@@ -270,11 +281,21 @@ class SideViewHover(_SideViewPart):
             lens_top_centre.y() - LENS_NAME_GAP_PX + TAG_TRIM_PX,
             tag_height - TAG_TRIM_PX + 2.0,
         )
-
-        self.name_tag.setText(text)
-        self.name_tag.box_colour = QColor(element_colour).darker(125)
         self.name_tag.setPos(lens_top_centre.x(), tag_bottom)
-        self.name_tag.show()
+
+    def tag_point(self, front_z: float, back_z: float, top_y: float) -> QPointF | None:
+        """Where a tag goes for what runs from ``front_z`` to ``back_z`` (mm) and up to
+        ``top_y``: the middle of its top, in the plot item's pixels. While zoomed in, the middle
+        of what shows of it, or None if it is out of view."""
+        if self.zoom.is_zoomed:
+            z_min, z_max = self.shown_z_range
+            if back_z < z_min or front_z > z_max or top_y < self.shown_y_range[0]:
+                return None
+            front_z, back_z = max(front_z, z_min), min(back_z, z_max)
+        plot_item = self.getPlotItem()
+        return plot_item.mapFromScene(
+            plot_item.vb.mapViewToScene(QPointF(0.5 * (front_z + back_z), top_y))
+        )
 
     def is_over_image_line(self, scene_position: QPointF) -> bool:
         """True if the pointer is within a few pixels of the image line and it can be dragged."""

@@ -753,6 +753,7 @@ class ElementGraphics:
         self.plot_item = plot_item
         self.shape = shape_for(plot_item, element)
         self.grab_margin_mm = 0.0
+        self.drawn_element: AnyElement | None = None  # as last drawn
         self.front_offset_mm = 0.0  # from the drawn front to the element's z (an objective)
         # Not antialiased: wide antialiased lines are slow to paint, and this one is faint.
         self.glow = pg.PlotCurveItem(connect="finite", antialias=False)
@@ -793,6 +794,14 @@ class ElementGraphics:
         match."""
         self.shape.draw(element, colour)
         self._draw_glow(colour, selected)
+        self.drawn_element = element
+        self.place_drag_region()
+
+    def place_drag_region(self) -> None:
+        """Fit the drag region to the element again: the margin of a thin one is in pixels."""
+        element = self.drawn_element
+        if element is None:
+            return
         front_z, back_z = drawn_extent_z(element)
         self.front_offset_mm = element.z - front_z  # nonzero for an objective
         if element.thickness == 0.0 and not (

@@ -28,7 +28,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `part_from_file` runs the ordinary `load_zmx` and returns its elements as a `UserPart` (not
   saved), named after the file; fields, SP and IP are dropped, scanning mirrors refused. An
   Optiland JSON file goes through `c.optiland_json` (Optiland writes it as a ZMX first), which
-  refuses what that writer loses or cannot name.
+  refuses what that writer cannot name and apertures RC has none of (round and rectangular are read).
 - `c.optiland_json`: `read_optiland_json` (file -> `Optic`), `write_zmx_from_optic`,
   `import_optic` (an `Optic` -> `ZmxImport` by a temp ZMX; also `c.examples`' Optiland samples),
   `ray_semi_apertures_mm` (each surface's reach of the rim rays of every fld and wavelength, as
@@ -81,8 +81,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   does): the active one (default) leaves the text as it is; another gets its THIC CRVT CONN GLSS
   MIND MABB SDIA PRAM APER XFIE YFIE WAVE values written into the text and `MNUM` naming it;
   other operands that differ are named in a note. Pickups: PZUP (`zmx_thickness_solves.with_thickness`)
-  and PPAR follow; a curvature, glass or conic picked up from a changed surface keeps the saved value,
-  with a note. `is_scan` (only PRAM tilts): imported whole
+  and PPAR follow, and (#585, `_follow_surface_pickups`) a curvature, conic, glass or semi-diameter
+  picked up from a changed surface, chains too; only if the saved values obey the pickup as it is read
+  (scale, column 0), else a "The result may be wrong" note names it. `is_scan` (only PRAM tilts): imported whole
   as a scan, another configuration refused; `can_choose` tells the GUI
   (`g.zmx_configuration_dialog`) to ask. The choice is `ImportedSource.configuration`
   (None for the saved one; the project file key is written only when set, for 0.1.7, and is in
@@ -97,6 +98,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `read_zmx_text`: a file's text, UTF-16 (BOM; OL's writer from 0.7.0, OpticStudio) or UTF-8.
   Lines always end in `\n` (OL on Windows and Zemax write `\r\n`; a `\r` hid lines from whole-line edits,
   #584); Save ZMX writes `\n` on every system.
+  `without_air_pickups`: drops `GLAS ___BLANK 2 <surface> 1.5 40`, a material picked up from air (#585).
 - `c.zmx_optiland_text` (OL workaround, 0.7.0; `optiland_fix.md`): the text OL reads
   (`for_optiland`): `with_glass_numbers` (each GLAS line of a glass RC has gets RC's n_d and V_d:
   OL's database lacks SILICA, BD2, K50, ...; a glass whose data miss the visible gets its index

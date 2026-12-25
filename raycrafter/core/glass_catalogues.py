@@ -30,7 +30,7 @@ another glass there than in its file's order.
 The material is Optiland's ``Material`` (so that its Zemax writer names the glass), made
 without Optiland's own search by name, which takes the nearest name when there is no exact one
 and chooses among equal ones in an order that depended on the machine
-(optiland_fix.md, "Looking a glass up by name").
+(optiland_fix.md, "A glass name is taken for the nearest name").
 It has no Qt code.
 """
 
@@ -204,8 +204,9 @@ class _CatalogueGlass(Material):
 
     Optiland's ZMX writer names a ``Material`` (writing a bare ``MaterialFile`` as a model
     glass), and its ``Material.__init__`` looks the name up, which is what this avoids: the
-    entry is already chosen. Optiland workaround, see optiland_fix.md ("Looking a glass up by
-    name"). The data are read from the file Optiland has, or are those RayCrafter ships.
+    entry is already chosen. Optiland workaround, see optiland_fix.md ("A glass name is
+    taken for the nearest name"). The data are read from the file Optiland has, or are those
+    RayCrafter ships.
     """
 
     def __init__(self, entry: GlassEntry) -> None:

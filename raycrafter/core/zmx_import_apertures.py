@@ -32,6 +32,7 @@ from raycrafter.core.field_launch import (
 )
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.materials import material_in_text
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import (
     AnyField,
@@ -733,10 +734,13 @@ def make_room_for_image(state: OpticalState, notes: list[str]) -> None:
 
 
 def _blocks_rays(aperture: ClearAperture, ray_extent: RayExtent, surface_number: int) -> bool:
-    """True if some traced ray reaches the surface outside the aperture."""
+    """True if some traced ray reaches the surface outside the aperture (a ray on its rim passes,
+    to ``RIM_TOLERANCE_MM``, as in the trace)."""
+    slack = RIM_TOLERANCE_MM
     if aperture.square_half_widths_mm is None:
-        return bool(ray_extent.radius[surface_number] > aperture.semi_aperture_mm)
+        return bool(ray_extent.radius[surface_number] > aperture.semi_aperture_mm + slack)
     half_x, half_y = aperture.square_half_widths_mm
     return bool(
-        ray_extent.abs_x[surface_number] > half_x or ray_extent.abs_y[surface_number] > half_y
+        ray_extent.abs_x[surface_number] > half_x + slack
+        or ray_extent.abs_y[surface_number] > half_y + slack
     )
