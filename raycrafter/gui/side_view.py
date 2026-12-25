@@ -74,6 +74,7 @@ from raycrafter.core.state import (
     AnyElement,
     OpticalState,
 )
+from raycrafter.gui.bench_zoom import AxisRange, BenchViewBox, BenchZoom
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
 from raycrafter.gui.focus_guide_lines import FocusGuideLines
@@ -127,6 +128,9 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
     The view shows the whole design: ``fit_to_design`` widens it for a design too long or
     tall for the default range (see ``plot_geometry.axis_ranges``). It is called by the main
     window after each change, but not during a drag, so the axes stay still under the mouse.
+    The user can zoom in on part of that and pan (``zoom``, a ``bench_zoom.BenchZoom``):
+    ``fitted_z_range`` and ``fitted_y_range`` are what fits the design, and say where things can
+    be put; ``shown_z_range`` and ``shown_y_range`` are what is on screen.
 
     Signals
     -------
@@ -160,7 +164,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
     element_selected = pyqtSignal(object)
 
     def __init__(self, model: OpticalModel) -> None:
-        super().__init__()
+        super().__init__(viewBox=BenchViewBox())
         self.model = model
         self.element_graphics: list[ElementGraphics] = []  # one per element in the model
         # The diameter (mm) each open aperture is drawn with, by element index.
@@ -186,9 +190,11 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.last_placed_elements: list[AnyElement] = []  # put on the bench by the last click
         self.gap_editor: GapEditor | None = None  # set while a gap is being typed
 
-        # The (min, max) of each axis, in mm; changed only by fit_to_design.
-        self.z_range: tuple[float, float] = DEFAULT_AXIS_Z_RANGE
-        self.y_range: tuple[float, float] = DEFAULT_AXIS_Y_RANGE
+        # The (min, max) of each axis that shows the whole design, in mm; changed only by
+        # fit_to_design and extend_z_range. What is on screen is shown_z_range, shown_y_range.
+        self.fitted_z_range: AxisRange = DEFAULT_AXIS_Z_RANGE
+        self.fitted_y_range: AxisRange = DEFAULT_AXIS_Y_RANGE
+        self.zoom = BenchZoom(self)
         self.fit_closely = False  # see set_fit_closely
 
         # No axis titles: every length on the bench is in mm, and the y/z button names the
@@ -204,15 +210,14 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         side.showGrid(
             x=False, y=False
         )  # turn off the default grid; the workspace supplies the grid
-        side.setXRange(*self.z_range, padding=0)
-        side.setYRange(*self.y_range, padding=0)
+        side.setXRange(*self.fitted_z_range, padding=0)
+        side.setYRange(*self.fitted_y_range, padding=0)
         side.addLine(y=0, pen=pg.mkPen(palette.AXIS_LINE, width=1, style=Qt.PenStyle.DashLine))
         self.setMinimumHeight(SIDE_PLOT_MIN_HEIGHT_PX)
 
         self._add_items(side)
 
-        side.vb.sigResized.connect(self.update_grid)
-        side.vb.sigResized.connect(self.on_view_resized)
+        side.vb.sigResized.connect(self.place_screen_items)
         self.image_line.sigPositionChanged.connect(self.on_image_dragged)
         # The signal passes the line itself; drag_finished takes no arguments.
         self.image_line.sigPositionChangeFinished.connect(lambda _line: self.drag_finished.emit())
@@ -333,22 +338,38 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             reach_z=self.model.evaluation_z(),
             incoming=self.placement.elements if self.placement is not None else (),
         )
-        if (z_range, y_range) == (self.z_range, self.y_range):
+        if (z_range, y_range) == (self.fitted_z_range, self.fitted_y_range):
             return
-        self.z_range, self.y_range = z_range, y_range
-        side = self.getPlotItem()
-        side.setXRange(*z_range, padding=0)
-        side.setYRange(*y_range, padding=0)
-        self.update_grid()
-        self.timings.place()
+        self.fitted_z_range, self.fitted_y_range = z_range, y_range
+        self.zoom.follow_fitted_ranges()
+
+    @property
+    def shown_z_range(self) -> AxisRange:
+        """The (min, max) of the z axis on screen (mm): all of it unless zoomed in."""
+        return self.fitted_z_range if self.zoom.ranges is None else self.zoom.ranges[0]
+
+    @property
+    def shown_y_range(self) -> AxisRange:
+        """The (min, max) of the y axis on screen (mm): all of it unless zoomed in."""
+        return self.fitted_y_range if self.zoom.ranges is None else self.zoom.ranges[1]
+
+    def apply_shown_ranges(self) -> None:
+        """Put ``shown_z_range`` and ``shown_y_range`` on screen, and move what is placed in
+        pixels to match. Only redraws, as it runs on every step of a zoom or a pan."""
+        for label in self.plane_labels():
+            label.held_at_edge = not self.zoom.is_zoomed
+        self.gap_dimensions.shows_gaps_out_of_view = not self.zoom.is_zoomed
+        self.getPlotItem().vb.setRange(
+            xRange=self.shown_z_range, yRange=self.shown_y_range, padding=0
+        )
+        self.place_screen_items()
 
     def extend_z_range(self, z_max: float) -> None:
         """Show the axis on to ``z_max`` (mm), while something is dragged off the right-hand
         edge; ``fit_to_design`` settles the range once it is released."""
-        self.z_range = (self.z_range[0], z_max)
-        self.getPlotItem().setXRange(*self.z_range, padding=0)
-        self.update_grid()
-        self.timings.place()
+        self.fitted_z_range = (self.fitted_z_range[0], max(self.fitted_z_range[1], z_max))
+        self.zoom.end_z_at(z_max)
+        self.apply_shown_ranges()
 
     def set_fit_closely(self, closely: bool) -> None:
         """End the z axis just beyond the design (while the view is narrow), or as usual."""
@@ -356,8 +377,9 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.fit_to_design()
 
     def image_max_z(self) -> float:
-        """The furthest z (mm) the image plane can be dragged to: just inside the right edge."""
-        return self.z_range[1] - IMAGE_EDGE_GAP_MM
+        """The furthest z (mm) the image plane can be dragged to: just inside the right edge of
+        the whole view, whatever is zoomed in on."""
+        return self.fitted_z_range[1] - IMAGE_EDGE_GAP_MM
 
     def set_glass_hatching(self, pieces: list[GlassDispersion]) -> None:
         """Reuse the footer's settled central ray. Do no tracing while painting."""
@@ -462,7 +484,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             colours,
             highlighted_indices=highlighted,
             ray_total=ray_total,
-            settled=self.rays_settled and self.placement is None,
+            settled=self.rays_settled and self.placement is None and not self.zoom.is_moving,
             faded=self.teaching.active and self.section == Y_SECTION,  # drawn in y-z only
         )
 
@@ -513,6 +535,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
 
     def update_grid(self, *_args) -> None:
         """Refresh the grid painted behind the plot and context controls."""
+        self.viewport().update()  # its margins too, which a moved picture does not repaint
         self.grid_changed.emit()
 
     grid_changed = pyqtSignal()
@@ -567,14 +590,22 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             return LOCKED
         return EDITABLE if self.why_gap_is_fixed(gap) is None else FIXED
 
-    def on_view_resized(self, *_args) -> None:
-        """The dimensions are placed in screen pixels, so a new size moves them, and the gap box
-        with its label: a text elsewhere in the window can resize the view while a gap is typed."""
-        self.update_gap_dimensions()
+    def place_screen_items(self, *_args) -> None:
+        """Move what is placed or sized in screen pixels, after a new size or range of the view:
+        the grid, the gap dimensions, the tags, and the room to take hold of thin elements. A gap
+        box follows its label: a text elsewhere in the window can resize the view while a gap is
+        typed."""
+        self.update_grid()
+        self.timings.place()
+        self.gap_dimensions.place()
         if self.gap_editor is not None:
             self.gap_editor.move_to(self._gap_label_centre(self.gap_editor.element_index))
-        if self.role_markers is not None:
-            self.role_markers.update()  # placed in screen pixels too
+        for graphics in self.element_graphics:
+            graphics.place_drag_region()
+        if self.role_markers is not None and self.guide is not None:
+            self.place_shown_name_tag()
+            self.role_markers.update()
+            self.guide.place()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -627,9 +658,20 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         position = indices.index(element_index) + step
         while 0 <= position < len(shown):
             if self.why_gap_is_fixed(shown[position]) is None:
+                self._reveal_gap(shown[position].element_index)
                 self.open_gap_editor(shown[position])
                 return
             position += step
+
+    def _reveal_gap(self, element_index: int) -> None:
+        """Pan a zoomed view to this gap if it is out of view. Read afresh from the model, as the
+        value typed in the box before may have moved it and not be drawn yet."""
+        if element_index == SOURCE_GAP_INDEX:
+            gap = self.model.source_gap()
+        else:
+            gap = self.model.air_gaps()[element_index]
+        if gap is not None:
+            self.zoom.reveal(gap.start_z, gap.end_z)
 
     def _gap_label_centre(self, element_index: int) -> QPointF:
         """Where a gap's label is in the view (pixels), for the gap box laid over it."""
@@ -713,7 +755,10 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.image_surface.update(self.image_line.value())
 
     def eventFilter(self, watched, event) -> bool:
-        """Clear the hover when the pointer leaves the view (no mouse-move event is sent then)."""
+        """Zoom and pan; clear the hover when the pointer leaves the view (no mouse-move event is
+        sent then)."""
+        if watched is self.viewport() and self.zoom.handle_event(event):
+            return True
         if watched is self.viewport() and event.type() == QEvent.Type.Leave:
             self.set_hovered_element(None)
             self.update_plane_labels_hover(None)
@@ -862,7 +907,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.guide.start_plane_drag("image")
         wanted_z = self.guide.snapped(self.image_line.value())
         state.image_z = image_z_within_limits(
-            state, wanted_z, self.image_max_z(), lowest_z_when_empty=self.z_range[0]
+            state, wanted_z, self.image_max_z(), lowest_z_when_empty=self.fitted_z_range[0]
         )
         self.guide.arrived(wanted_z, state.image_z)
         self.changed.emit()

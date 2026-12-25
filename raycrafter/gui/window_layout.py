@@ -557,6 +557,12 @@ class WindowLayout(_MainWindowPart):
             mode_group.addAction(action)
             self.mode_actions[mode] = action
         view_menu.addSeparator()
+        self.zoom_to_fit_action = add_action(
+            view_menu, "Zoom to fit", self.side_view.zoom.fit, shortcut="Ctrl+0"
+        )
+        self.zoom_to_fit_action.setToolTip("Show the whole bench")
+        self.zoom_to_fit_action.setEnabled(False)  # until zoomed in
+        self.side_view.zoom.zoomed_changed.connect(self.zoom_to_fit_action.setEnabled)
         self.folded.add_menu_action(view_menu)
         self.focus_guides_action = view_menu.addAction("Focus guides")
         self.focus_guides_action.setCheckable(True)

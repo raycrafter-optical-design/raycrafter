@@ -28,7 +28,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `part_from_file` runs the ordinary `load_zmx` and returns its elements as a `UserPart` (not
   saved), named after the file; fields, SP and IP are dropped, scanning mirrors refused. An
   Optiland JSON file goes through `c.optiland_json` (Optiland writes it as a ZMX first), which
-  refuses what that writer loses or cannot name.
+  refuses what that writer cannot name and apertures RC has none of (round and rectangular are read).
 - `c.optiland_json`: `read_optiland_json` (file -> `Optic`), `write_zmx_from_optic`,
   `import_optic` (an `Optic` -> `ZmxImport` by a temp ZMX; also `c.examples`' Optiland samples),
   `ray_semi_apertures_mm` (each surface's reach of the rim rays of every fld and wavelength, as

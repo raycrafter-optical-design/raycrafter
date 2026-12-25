@@ -108,6 +108,8 @@ class GapDimensions:
         self.plot_item = plot_item
         self.gaps: list[AirGap] = []  # those drawn, in the order of the labels
         self.labels: list[pg.TextItem] = []  # a pool: only the first len(gaps) are shown
+        # False while zoomed in: the labels of all the gaps out of view would pile up at its edges.
+        self.shows_gaps_out_of_view = True
 
         # Faint lines dropping from each vertex on the axis to its dimension line.
         self.extension_curve = pg.PlotCurveItem(
@@ -130,7 +132,7 @@ class GapDimensions:
         label_style: Callable[[AirGap], str],
         notes: dict[int, GapNote],
     ) -> None:
-        """Draw these gaps at the current axis ranges.
+        """Draw these gaps.
 
         ``label_style`` gives each gap's look: EDITABLE, FIXED or LOCKED. ``notes`` are what
         to add about focal points, by the gap's index.
@@ -140,29 +142,46 @@ class GapDimensions:
             self.labels.append(self._new_label())
         for label in self.labels[len(gaps) :]:
             label.hide()
-
-        view_box = self.plot_item.vb
-        mm_per_px_z, mm_per_px_y = view_box.viewPixelSize()
-        (view_left_z, view_right_z), (bottom_y, _top_y) = view_box.viewRange()
-
         for gap, label in zip(gaps, self.labels):
             self._set_label_text(
                 label, gap.width_mm, label_style(gap), notes.get(gap.element_index)
             )
+        self.place()
+
+    def place(self) -> None:
+        """Put the gaps' dimensions where they go at the current size and axis ranges."""
+        view_box = self.plot_item.vb
+        mm_per_px_z, mm_per_px_y = view_box.viewPixelSize()
+        (view_left_z, view_right_z), (bottom_y, _top_y) = view_box.viewRange()
+
+        shown: list[tuple[AirGap, pg.TextItem]] = []
+        for gap, label in zip(self.gaps, self.labels):
+            in_view = gap.end_z >= view_left_z and gap.start_z <= view_right_z
+            is_shown = bool(in_view or self.shows_gaps_out_of_view)  # not numpy's, for Qt
+            label.setVisible(is_shown)
+            if is_shown:
+                shown.append((gap, label))
+            else:  # at the edge its gap is beyond, for the box if this gap is being typed
+                label.setPos(min(max(gap.start_z, view_left_z), view_right_z), bottom_y)
+        # A label goes on the middle of the part of its gap that is in view.
         places = place_labels(
-            [0.5 * (gap.start_z + gap.end_z) / mm_per_px_z for gap in gaps],
-            [label.boundingRect().width() for label in self.labels[: len(gaps)]],
+            [
+                0.5
+                * float(np.clip((gap.start_z, gap.end_z), view_left_z, view_right_z).sum())
+                / mm_per_px_z
+                for gap, _label in shown
+            ],
+            [label.boundingRect().width() for _gap, label in shown],
             view_left_z / mm_per_px_z,
             view_right_z / mm_per_px_z,
         )
 
         lines_z, lines_y, extensions_z, extensions_y = [], [], [], []
         leaders_z, leaders_y = [], []
-        for gap, label, (centre_px, row) in zip(gaps, self.labels, places):
+        for (gap, label), (centre_px, row) in zip(shown, places):
             line_y = bottom_y + (BOTTOM_MARGIN_PX + row * ROW_HEIGHT_PX) * mm_per_px_y
             centre_z = centre_px * mm_per_px_z
             label.setPos(centre_z, line_y)
-            label.show()
 
             # A leader where the label no longer stands over any visible part of its gap.
             half_width_z = 0.5 * label.boundingRect().width() * mm_per_px_z

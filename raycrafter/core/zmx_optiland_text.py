@@ -28,8 +28,8 @@ but takes from the file text itself what Optiland reads in another way than RayC
   faces and curved mirrors, #223); in Optiland's system, traced only to see where the light
   goes, only the file's own apertures block rays, as on 0.6.3.
 
-Optiland workaround, see ``optiland_fix.md`` ("Zemax reader (0.7.0): glasses, pickups and
-fixed semi-diameters"). No Qt.
+Why: ``optiland_fix.md`` ("Zemax reader: glasses Optiland lacks, pickups and fixed
+semi-diameters"). No Qt.
 """
 
 from __future__ import annotations
