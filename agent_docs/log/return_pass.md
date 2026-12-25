@@ -54,6 +54,13 @@ set of errors" says of the mirror.
 W: the light turns by twice the tilt, which no relay lens's error does. Turning the parts behind instead
 would turn the image plane with them.
 
+### 261225 The window has no "Release the return pass"; the folded view says what is what (#588)
+D: the operator's decisions after testing. The command is gone from the Edit and right-click menus;
+`release_return_pass` stays for scripts and agents. Refusals say to delete the return mirror instead. The
+folded view tags the image plane and the return mirror, and hatches the back of every mirror.
+W: release left a mirror-image copy of the lenses on the bench, which no user has a reason to want; undo
+and deleting the mirror are enough. In the folded view the operator took the mirror for the image plane.
+
 ### 261225 The return mirror's tilt is a field of the mirror, not its angle of incidence (#588)
 D: `PlacedMirror.tilt_deg`, 0 to 5 degrees, only at `incidence_deg` 0. The window shows it in the angle box.
 W: an incidence turns the axis, and `fold_path`, the files and the drawings all follow it; the lenses met again

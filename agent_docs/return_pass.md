@@ -72,7 +72,7 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `set_source_gap`, `set_source_z`, `set_source_gap_locked` | S: the whole design moves, or only the SP |
 | `flip_lens`, `set_window`, `set_lens_coating`, `set_lens_rotation`, `set_paraxial_lens`, `set_aperture_diameter`, `set_aperture_rectangle`, `set_obstruction` | F: the part, so both passes |
 | `set_plate_tilt`, `set_mirror` (`turn_deg`, `offset_mm`) | F, sign as seen on the pass it is asked on |
-| `set_mirror` on the return mirror | its size, `tilt_deg` (0 to 5) and `turn_deg` are free; incidence, curvature: refused, "release first" |
+| `set_mirror` on the return mirror | its size, `tilt_deg` (0 to 5) and `turn_deg` are free; incidence, curvature: refused, "delete the return mirror first" |
 | `set_mirror_scan`, `set_lens_aberrations`, `set_objective` | F; refused for the mirror and in the run |
 | `replace_lens` (swap a part), `replace_plossl_pair`, `make_plossl` | F; a lens put on a return element is turned as seen there |
 | `insert_lens`, `insert_element(s)` (user parts, insert from file), `insert_scanner`, `insert_instrument`, `add_instrument` | F by where the front is: in the run = met twice; in front of it = once; on the way back = the same place in space on the first pass, the way round given; S behind. Refused if it would land behind the mirror or cannot be met twice |
@@ -142,6 +142,10 @@ mirror at a focus.
 ## Window
 `g.return_pass_actions`: `ReturnPassActions` (`MW.return_pass`): Edit menu (always enabled, a refusal
 in a message box: macOS menu bars show no tooltips) and the mirror's right-click menu (greyed, the reason as tooltip).
+The window has no command that releases a return pass (the operator, log 2026-12-25): undo, or delete the
+mirror. So a refusal's remedy says `DELETE_MIRROR_FIRST`, true for scripts too.
+`g.folded_tags`: in the folded view, the hatched back of every mirror, and tags "image" and "return mirror"
+(tests: gui `test_folded_tags`).
 `SendBackDialog` offers only what `how_far_back` allows, with a sketch. `g.return_pass_marks`:
 the wash and caption of the way back in SV.
 - A return element is dashed or paler; selecting it selects the part (`SV.set_selected_element`) and
@@ -151,8 +155,8 @@ the wash and caption of the way back in SV.
 - While placing (`side_view_placement`), the ghost is also drawn on the way back, tagged "met twice".
 
 ## Not done
-- Changing how far back the light goes: undo, or delete the mirror and put in a new one. Not release
-  and send again: the released lenses stay, so the light would meet them too.
+- Changing how far back the light goes: undo, or delete the mirror and put in a new one (not
+  `release_return_pass` and send again: the released lenses stay, so the light would meet them too).
 - Two return passes, curved or scanning return mirrors, polarisation (a PBS is only a fold or a window).
 
 ## Log

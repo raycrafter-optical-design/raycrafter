@@ -58,7 +58,8 @@ OUT_OF_THE_WAY_MM = 1e6
 WALL_MARGIN_MM = 1e-3
 
 Arguments = dict[str, Any]
-RELEASE_FIRST = "Release the return pass first"
+# What to do about a refusal, in words true in the window and in scripts.
+DELETE_MIRROR_FIRST = "Delete the return mirror first (the way back goes with it)"
 
 
 class ReturnPassRefusal(ValueError):
@@ -211,21 +212,21 @@ class _Edit:
         if mirror_index != front_count - 1:
             raise ReturnPassRefusal(
                 f"{front[-1].name} would go behind the mirror that sends the light back, in "
-                f"front of the way back. {RELEASE_FIRST}"
+                f"front of the way back. {DELETE_MIRROR_FIRST}"
             )
         if return_pass.mirror_problem(front[mirror_index]):
             # Named as it stands: the trial copy already has what was asked for
             raise ReturnPassRefusal(
                 f"{before.elements[places.mirror].name} sends the light back through the lenses, "
                 f"so it must stay flat and still, at incidence 0; it can be tilted by up to "
-                f"{TILT_RANGE_DEG[1]:g} degrees. {RELEASE_FIRST}"
+                f"{TILT_RANGE_DEG[1]:g} degrees. {DELETE_MIRROR_FIRST}"
             )
         first = self._first_met_again(front, mirror_index)
         for element in front[first:mirror_index]:
             if problem := return_pass.element_problem(state, element):
                 raise ReturnPassRefusal(
                     f"The light is sent back through this part of the design: {problem}. "
-                    f"{RELEASE_FIRST}"
+                    f"{DELETE_MIRROR_FIRST}"
                 )
         if first == mirror_index:  # nothing is met twice any more: the mirror stays
             state.elements = front + behind
@@ -290,7 +291,7 @@ class _Edit:
             if element.element_id in outside:
                 raise ReturnPassRefusal(
                     f"{element.name} is met once, and cannot change places with an element the "
-                    f"light is sent back through. {RELEASE_FIRST}"
+                    f"light is sent back through. {DELETE_MIRROR_FIRST}"
                 )
         return first
 
@@ -344,7 +345,7 @@ class _Edit:
         if mirror is None or ids[start : start + len(wanted)] != wanted:
             raise ReturnPassRefusal(
                 "There is no room for that: the light is on its way back through the lenses "
-                f"there. {RELEASE_FIRST}"
+                f"there. {DELETE_MIRROR_FIRST}"
             )
         mirror_z = state.elements[mirror].z
         for index in range(mirror + 1, start + len(wanted)):
@@ -353,7 +354,7 @@ class _Edit:
             if abs(out_of_place_mm) > return_pass.PLACE_TOLERANCE_MM:
                 raise ReturnPassRefusal(
                     "The return pass cannot follow that: it would no longer meet the same "
-                    f"lenses. {RELEASE_FIRST}"
+                    f"lenses. {DELETE_MIRROR_FIRST}"
                 )
             if element.assembly_id is not None:
                 raise ReturnPassRefusal(

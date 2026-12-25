@@ -1,6 +1,9 @@
 """GUI tests: sending the light back through the same lenses, and what the window then shows and
 allows (#588)."""
 
+import re
+from pathlib import Path
+
 import numpy as np
 import pytest
 from PyQt6.QtCore import QPointF
@@ -24,7 +27,6 @@ from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 MIRROR = 3  # of ``relay_with_mirror``: an iris, two lenses, the mirror, a lens
 SEND = "Send the light back\u2026"
-RELEASE = "Release the return pass"
 
 
 def window_of(application, tools) -> MainWindow:
@@ -144,16 +146,19 @@ def test_an_empty_bench_says_what_is_needed(application, modal_messages):
     assert "flat mirror" in modal_messages[-1][1]
 
 
-def test_releasing_leaves_ordinary_parts_and_is_one_undo_step(two_ways):
-    count = len(two_ways.model.state.elements)
-    element_menu_action(two_ways, MIRROR, RELEASE).trigger()
-    two_ways.recompute_and_redraw()
-    assert not two_ways.model.state.return_passes
-    assert len(two_ways.model.state.elements) == count
-    two_ways.side_view.set_selected_element(4)
-    assert two_ways.side_view.selected_index == 4  # its own part now
-    two_ways.undo()
-    assert two_ways.model.state.return_passes
+def test_no_menu_releases_the_return_pass(two_ways):
+    """The command was taken out of the window: undo, or deleting the mirror, ends the pass."""
+    bar_entries = [
+        entry for menu in two_ways.menuBar().actions() for entry in menu.menu().actions()
+    ]
+    on_elements = [
+        entry
+        for index in range(len(two_ways.model.state.elements))
+        for entry in two_ways.build_element_menu(index).actions()
+    ]
+    texts = [entry.text() for entry in bar_entries + on_elements]
+    assert SEND in texts
+    assert not [text for text in texts if "release" in text.lower()]
 
 
 # ----------------------------------------------------------------------- the return elements
@@ -239,7 +244,7 @@ def test_the_wash_covers_the_way_back_only_while_there_is_one(two_ways):
     assert mark.wash.isVisible()
     assert mark.wash.rect().left() == pytest.approx(elements[MIRROR].z)
     assert mark.wash.rect().right() == pytest.approx(elements[5].back_z)
-    two_ways.return_pass.release()
+    two_ways.model.release_return_pass()
     two_ways.recompute_and_redraw()
     assert not mark.wash.isVisible()
     assert not mark.caption.isVisible()
@@ -256,8 +261,8 @@ def test_the_return_mirror_stays_flat_and_still(two_ways):
     settings = two_ways.context_bar.mirror_settings
     two_ways.side_view.set_selected_element(MIRROR)
     assert not settings.quick_scan.isEnabled()
-    assert "release" in settings.quick_scan.toolTip()
-    two_ways.return_pass.release()
+    assert "delete the mirror" in settings.quick_scan.toolTip()
+    two_ways.model.release_return_pass()
     two_ways.side_view.set_selected_element(None)
     two_ways.side_view.set_selected_element(MIRROR)
     assert settings.quick_scan.isEnabled()
@@ -349,3 +354,10 @@ def test_a_refused_part_is_not_said_to_be_on_a_focal_point_too(two_ways):
     view.move_ghost(view.placement, scene_point_on_axis(view, plane_z))
     assert not view.placement.fits
     assert not view.guide.snap_tag.isVisible()
+
+
+def test_no_message_tells_the_user_to_release_the_return_pass():
+    """The window has no such command, and its refusals are the core's, so neither may say so."""
+    package = Path(return_pass_actions.__file__).parents[1]
+    named = re.compile(r"release (the return|it first)|Release the return", re.IGNORECASE)
+    assert [path.name for path in package.rglob("*.py") if named.search(path.read_text())] == []

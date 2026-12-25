@@ -132,7 +132,10 @@ def test_rays_drawn_folded_leave_the_real_face_and_meet_the_lens_there():
     turned = np.degrees(np.arctan(-came_out) - np.arctan(went_in))
     np.testing.assert_allclose(turned, 4.0, atol=1e-6)
     drawn = folded_drawing(state, [paths])
-    z, y = next(each for each in drawn.elements if each.index == 2).lines[0]
+    mirror = next(each for each in drawn.elements if each.index == 2)
+    z, y = mirror.lines[0]
+    tilt = math.radians(2.0)
+    np.testing.assert_allclose(mirror.back, (math.cos(tilt), -math.sin(tilt)))  # square to the face
     np.testing.assert_allclose(z - mirror_z, y * math.tan(math.radians(2.0)), atol=1e-9)
 
 
