@@ -43,16 +43,15 @@ from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import cosine_jacobian, grid_holes
+from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tangent_plane import on_plane_mm
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     PSF_PUPIL_SAMPLES,
     TOO_ABERRATED_PSF_REASON,
-    PupilWave,
     no_image_reason,
     trace_wavefronts,
-    widest_without_aliasing_mm,
 )
 
 RADII = 200  # points along each curve out to its reach ...
@@ -191,12 +190,17 @@ def _without_aberrations(wave: PupilWave, uniformly_lit: bool) -> PupilWave:
     would not do: a real lens spreads them unevenly, and its limit on the axis would be up to
     0.03 from the Airy curve at NA 0.45.)"""
     perfect = replace(
-        wave, phase_mm=np.zeros_like(wave.phase_mm), wavelet_l=np.empty(0), wavelet_m=np.empty(0)
+        wave,
+        phase_mm=np.zeros_like(wave.phase_mm),
+        wavelet_l=np.empty(0),
+        wavelet_m=np.empty(0),
+        wavelet_phase_mm=np.empty(0),
     )
     if not uniformly_lit:
         return perfect
     area = cosine_jacobian(wave.row, wave.column, wave.pupil_x, wave.pupil_y, *perfect.psf_cosines)
-    evenly_lit = replace(perfect, amplitude=np.ones_like(wave.amplitude))
+    # Of whole cells: a side's share of a cell (``side_share``) stays in the result's weights.
+    evenly_lit = replace(perfect, amplitude=np.ones_like(wave.amplitude), side_share=np.empty(0))
     lit = wave.amplitude > 0.0
     return replace(perfect, amplitude=lit * area / evenly_lit.psf_ray_weights)
 

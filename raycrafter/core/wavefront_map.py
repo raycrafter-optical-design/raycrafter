@@ -28,10 +28,10 @@ import numpy as np
 
 from raycrafter.core import scanners
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     PSF_PUPIL_SAMPLES,
-    PupilWave,
     trace_pupil_points,
     trace_wavefronts,
     with_quadrature,

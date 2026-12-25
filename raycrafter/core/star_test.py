@@ -52,13 +52,9 @@ from raycrafter.core.fields import chief_ray_angle_deg, pivoted
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
 from raycrafter.core.state import AnyField, BeamField, OpticalState
-from raycrafter.core.wavefront import (
-    PupilWave,
-    no_image_reason,
-    trace_wavefronts,
-    widest_without_aliasing_mm,
-)
+from raycrafter.core.wavefront import no_image_reason, trace_wavefronts
 
 PUPIL_SAMPLES = 401  # rays across the pupil: 0.5 mm apart on a 200 mm mirror
 FRAME_PIXELS = 161  # along each side of a frame; odd, so that a pixel is at its centre
@@ -322,8 +318,8 @@ def _frames(
     phases = []
     airy_mm = wave.airy_radius_mm
     for plane_mm in planes_mm:
-        phase_mm = wave.phase_mm + plane_mm * cosine_n
-        centre = replace(wave, phase_mm=phase_mm).psf_centre_mm()
+        phase_mm = wave.summed_phase_mm + plane_mm * cosine_n
+        centre = replace(wave, wavelet_phase_mm=phase_mm).psf_centre_mm()
         spot = landed + plane_mm * np.column_stack([wave.cosine_l / own_n, wave.cosine_m / own_n])
         blur_mm = float(np.percentile(np.hypot(*(spot - centre).T), BLUR_PERCENTILE))
         half_widths.append(

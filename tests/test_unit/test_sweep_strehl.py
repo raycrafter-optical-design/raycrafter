@@ -16,12 +16,8 @@ from raycrafter import Bench
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import DEFAULT_LENS_PART
 from raycrafter.core.pupil_quadrature import QUADRATURE_SPOKES, polar_nodes
-from raycrafter.core.wavefront import (
-    SWEEP_PUPIL_SAMPLES,
-    PupilWave,
-    pupil_grid,
-    trace_wavefronts,
-)
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, pupil_grid, trace_wavefronts
 from raycrafter.core.wavefront_results import compute_wavefront_vs_field
 from raycrafter.lenscatalog import thorlabs
 from tests.act508 import act508_bench

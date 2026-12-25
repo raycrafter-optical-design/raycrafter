@@ -111,6 +111,14 @@ class LightBox:
         half = np.maximum((self.high - self.low) / 2.0, self.step / EDGE_STEPS)
         return half * (1.0 - FIT_MARGIN)
 
+    @property
+    def left_outside(self) -> np.ndarray:
+        """How far (x, y) the light's edge lies beyond a side of the drawn-in box, on average: what
+        ``FIT_MARGIN`` leaves out, and half the patches' step, as each side is at the last of
+        their rays to get through."""
+        margin = self.half_width * FIT_MARGIN / (1.0 - FIT_MARGIN)
+        return margin + 0.5 * self.step / EDGE_STEPS
+
 
 def cut_only_inside_oap_stop(
     state: OpticalState, optic: Optic, drawn_rays: np.ndarray

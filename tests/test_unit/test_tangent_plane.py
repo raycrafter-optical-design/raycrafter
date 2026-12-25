@@ -12,8 +12,9 @@ from raycrafter import Bench
 from raycrafter.core import encircled_energy
 from raycrafter.core.encircled_energy import compute_encircled_energy
 from raycrafter.core.image_surface import ImageShape, image_normal, image_shape
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.tangent_plane import TangentPlane, on_plane_mm
-from raycrafter.core.wavefront import PSF_PUPIL_SAMPLES, PupilWave, pupil_grid, trace_wavefronts
+from raycrafter.core.wavefront import PSF_PUPIL_SAMPLES, pupil_grid, trace_wavefronts
 
 WAVELENGTH_NM = 587.6
 FIELD_ANGLE_DEG = 10.0
