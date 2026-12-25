@@ -6,7 +6,7 @@
 Tests: unit `test_return_pass` (each case on purpose) `test_return_pass_random_edits` (the property
 test) `test_return_pass_optics` (Zemax, and the signs) `test_return_pass_files`
 `test_return_pass_tolerances` `test_return_pass_window` (what the window asks the core); gui
-`test_return_pass_gui`; benches and the random
+`test_return_pass_gui` `test_return_pass_random_window` (random use of the window); benches and the random
 editor in `tests/return_pass_benches.py`.
 
 ## Map
