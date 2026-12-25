@@ -154,6 +154,8 @@ def mirrored(element: AnyElement, mirror_z: float) -> AnyElement:
     elif isinstance(twin, PlacedMirror):
         twin.turn_deg = (twin.turn_deg + 180.0) % 360.0
         twin.offset_mm = _negated(twin.offset_mm)
+        if twin.outline_mm is not None:  # given in the face's own axes, which are both reversed
+            twin.outline_mm = tuple((_negated(u), _negated(v)) for u, v in twin.outline_mm)
     return twin
 
 

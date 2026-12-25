@@ -90,7 +90,9 @@ def check_exact(state: OpticalState) -> None:
         elif isinstance(first, PlacedMirror):
             assert abs(abs(again.turn_deg - first.turn_deg) - 180.0) < 1e-9
             assert again.offset_mm == -first.offset_mm
-            differ |= {"turn_deg", "offset_mm"}
+            corners = None if first.outline_mm is None else [(-u, -v) for u, v in first.outline_mm]
+            assert corners == (again.outline_mm and list(again.outline_mm))
+            differ |= {"turn_deg", "offset_mm", "outline_mm"}
         for each in fields(first):
             if each.name not in differ:
                 assert getattr(first, each.name) == getattr(again, each.name), each.name

@@ -238,8 +238,12 @@ def test_a_black_box_is_met_from_behind():
     np.testing.assert_allclose(m_back, 0.0, atol=1e-11)
 
 
+CORNERS_MM = ((-8.0, -10.0), (9.0, -10.0), (9.0, 7.0), (2.0, 12.0), (-8.0, 7.0))  # no symmetry
+
+
 def test_both_passes_are_at_one_place_in_space():
-    """Two folds with their faces off centre, a lens and a leaning plate, met again after both."""
+    """Two folds with their faces off centre, a lens and a leaning plate, met again after both, and a
+    fold whose face has corners of its own."""
     model = OpticalModel(empty=True)
     state = model.state
     plate = model.make_window(z=300.0, diameter_mm=40.0, thickness_mm=6.0)
@@ -249,33 +253,36 @@ def test_both_passes_are_at_one_place_in_space():
         model.make_lens("ACT508-300-A", 180.0),
         fold_mirrors.make_mirror(240.0, turn_deg=20.0, incidence_deg=30.0, offset_mm=-2.0),
         plate,
+        fold_mirrors.make_mirror(330.0, turn_deg=50.0, shape="polygon", outline_mm=CORNERS_MM),
         fold_mirrors.make_mirror(420.0, incidence_deg=0.0, shape="round"),
     ]
     state.image_z = 900.0
     model.set_plate_tilt(4, 0.0, 12.0)
-    return_pass.send_light_back(state, 5, 0)
+    return_pass.send_light_back(state, 6, 0)
     legs = fold_path.legs(state)
 
     def points(index: int) -> np.ndarray:
         """Four marks fixed to a part, in space: the first is on the axis, none is symmetric."""
         element = state.elements[index]
         leg = sum(isinstance(each, PlacedMirror) for each in state.elements[:index])
-        direction = 1.0 if index < 5 else -1.0  # its own z axis, along the light or against it
+        direction = 1.0 if index < 6 else -1.0  # its own z axis, along the light or against it
         marks = np.array([[0.0, 0.0, 0.0], [5.0, 0.0, 1.0], [0.0, 7.0, -1.0], [3.0, 4.0, 2.0]])
         if isinstance(element, PlacedLens):
             turned = rotation_xy(element.tilt_x_deg, element.tilt_y_deg)
             local = (turned @ (marks * [1.0, 1.0, direction]).T).T
             centre_z = 0.5 * (element.z + element.back_z)
         else:
-            # The centre of its face, off the axis along the tilt
+            # The centre of its face, off the axis along the tilt, and the corners it may have
             axes = fold_mirrors.face_axes(element)
-            along = axes[:, 1]
-            local = np.array([[0.0, 0.0, 0.0], along * element.offset_mm])
+            corners = np.array(element.outline_mm or np.zeros((0, 2)))
+            local = np.vstack(
+                [np.zeros(3), axes[:, 1] * element.offset_mm, corners @ axes[:, :2].T]
+            )
             centre_z = element.z
         return np.stack(
             fold_path.to_space(legs, local[:, 0], local[:, 1], centre_z + local[:, 2], leg=leg),
             axis=-1,
         )
 
-    for index in range(5):
-        np.testing.assert_allclose(points(index), points(10 - index), atol=1e-9)
+    for index in range(6):
+        np.testing.assert_allclose(points(index), points(12 - index), atol=1e-9)
