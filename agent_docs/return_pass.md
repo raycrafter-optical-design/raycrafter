@@ -35,6 +35,7 @@ width and lock, medium of the gap in front of the run.
 `c.model_guards` hands every edit of a design with a return pass to `return_pass_edits.edit`; any
 other design never comes here (a test checks). `edit` copies the bench, runs, and puts it back if anything raises.
 - **In front** (`_Edit.in_front`): the return elements are lifted out, what is behind is set 1e6 mm away,
+  behind an aperture that holds the mirror's medium apart from it (`divider_id`; else water at the mirror meets a black box there),
   the ordinary edit runs on the light's first way, then `put_back_together` checks, renews and places.
   So the edit rules (drag, gaps, locks, swaps) never see a lens beside itself.
 - **As it stands** (`_Edit.as_it_stands`): the edit sees all the bench, and is refused if the
