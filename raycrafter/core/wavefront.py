@@ -137,7 +137,7 @@ from raycrafter.core.ray_launch import (
     launch_fields_reporting,
     trace_rays,
 )
-from raycrafter.core.rim_quadrature import lit_triangles
+from raycrafter.core.rim_quadrature import LitTriangles, lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 from raycrafter.core.tangent_plane import TangentPlane
 from raycrafter.core.vane_shares import (
@@ -316,9 +316,10 @@ class PupilWave:
     # resampled pupil falls to nothing across a cell at a body's edge, not at a step (#395).
     # None: no such ray.
     shaded: PupilWave | None = None
-    # For the MTF of a pupil no rim cuts: the same field traced on the pupil's edge
-    # (``mtf.with_pupil_edge``), so that the MTF's resampled pupil reaches the edge and does not
-    # stop at the grid's outer rays (#480). None: not traced.
+    # For the MTF: the same field traced on the edge of the light (``mtf.with_pupil_edge``), so
+    # that the MTF's resampled pupil reaches the edge and does not stop at the grid's outer rays:
+    # round the pupil's edge where no rim cuts it (#480), else where a rim stops the light
+    # (``trace_rim_edges``, #579). None: not traced.
     edge: PupilWave | None = None
     # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
     # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
@@ -1081,30 +1082,10 @@ def _add_rim(
 ) -> None:
     """Give a wave traced on a grid over the light (``_box_grid``) the rays on the edge of the
     light and the triangles of the lit part (``rim_quadrature``)."""
-    # The lattice is the grid with one ring of points added round it: the box is drawn in a
-    # little from the light, whose edge may lie just beyond the grid's outer rays.
-    line_x, line_y = (
-        np.pad(line, 1, mode="reflect", reflect_type="odd")
-        for line in _box_lines(box, samples_across)
-    )
-    size = samples_across + 2
-    lit = np.zeros((size, size), dtype=bool)
-    lit[wave.row + 1, wave.column + 1] = True
-    ring = np.ones((size, size), dtype=bool)
-    ring[1:-1, 1:-1] = False
-    ring_row, ring_column = np.nonzero(ring)
-    chiefs = ChiefMemory()  # the field's chief ray, solved once for all these traces
-    lit[ring] = get_through(state, optic, light, line_x[ring_column], line_y[ring_row], chiefs)
-    lit_part = lit_triangles(lit, edge_locator(state, optic, light, line_x, line_y, chiefs))
+    lit, lit_part, edge_x, edge_y = _lattice_edge(state, optic, light, wave, box, samples_across)
     if not len(lit_part.edge_fraction):
         return
-    # The edge rays go to the last lit point the bisection found, in lattice rows and columns,
-    # and then pupil x and y.
-    fraction = lit_part.edge_fraction - LOCATE_HALF_STEP
-    edge_at = lit_part.edge_from + fraction[:, None] * (lit_part.edge_to - lit_part.edge_from)
-    steps = np.arange(size)
-    edge_x = np.interp(edge_at[:, 1], steps, line_x)
-    edge_y = np.interp(edge_at[:, 0], steps, line_y)
+    size = samples_across + 2
     number = np.arange(len(edge_x))
     (rim,) = _trace_lights(
         state, optic, [light], edge_x, edge_y, number, number, pupil_mm, chiefs=[wave.chief]
@@ -1119,6 +1100,102 @@ def _add_rim(
     kept = (corners >= 0).all(axis=1)  # a ray that did not arrive leaves its triangles out
     wave.rim = rim
     wave.triangles, wave.triangle_areas = corners[kept], lit_part.areas[kept]
+
+
+def _lattice_edge(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    wave: PupilWave,
+    box: LightBox,
+    samples_across: int,
+    check_unlit: bool = False,
+) -> tuple[np.ndarray, LitTriangles, np.ndarray, np.ndarray]:
+    """The edge of the light of a wave traced on a grid over it (``_box_grid``), found on the
+    sides of its lattice (``rim_quadrature``, ``pupil_fit.edge_locator``): which lattice points
+    are lit, the lit part, and the pupil x and y of the last lit point found on each side that
+    crosses the edge (NaN where ``check_unlit`` found the unlit end lit after all)."""
+    # The lattice is the grid with one ring of points added round it: the box is drawn in a
+    # little from the light, whose edge may lie just beyond the grid's outer rays.
+    line_x, line_y = (
+        np.pad(line, 1, mode="reflect", reflect_type="odd")
+        for line in _box_lines(box, samples_across)
+    )
+    size = samples_across + 2
+    lit = np.zeros((size, size), dtype=bool)
+    lit[wave.row + 1, wave.column + 1] = True
+    ring = np.ones((size, size), dtype=bool)
+    ring[1:-1, 1:-1] = False
+    ring_row, ring_column = np.nonzero(ring)
+    chiefs = ChiefMemory()  # the field's chief ray, solved once for all these traces
+    lit[ring] = get_through(state, optic, light, line_x[ring_column], line_y[ring_row], chiefs)
+    locate = edge_locator(state, optic, light, line_x, line_y, chiefs, check_unlit)
+    lit_part = lit_triangles(lit, locate)
+    # The edge rays go to the last lit point the bisection found, in lattice rows and columns,
+    # and then pupil x and y.
+    fraction = lit_part.edge_fraction - LOCATE_HALF_STEP
+    edge_at = lit_part.edge_from + fraction[:, None] * (lit_part.edge_to - lit_part.edge_from)
+    steps = np.arange(size)
+    edge_x = np.interp(edge_at[:, 1], steps, line_x)
+    edge_y = np.interp(edge_at[:, 0], steps, line_y)
+    return lit, lit_part, edge_x, edge_y
+
+
+def trace_rim_edges(
+    state: OpticalState, lights: list[AnyField], waves: list[PupilWave]
+) -> list[PupilWave | None]:
+    """For the MTF of a pupil a rim or an aperture cuts (#579): each wave's field (of ``lights``)
+    traced on the edge of its light where a rim or an aperture stops it, as ``with_edge_rays``
+    finds the edge (the lattice of its grid over the light, bisected on its sides,
+    ``_lattice_edge``), with the phases measured from the wave's own chief ray. None where the
+    wave was not laid over its light (no ``light_box``) or no edge is found.
+
+    The edge is found with the obstructions seen through (``vane_shares.obstructions_recorded``):
+    the MTF weighs the cells they cover into the grid (``trace_wavefronts(vane_shares=True)``,
+    #395, #413), so the edge of a body or a vane (an SCT's secondary, at 0.2 to 0.3 of the
+    pupil) is no rim and gets no ray. A side of the lattice whose unlit end is only covered by
+    an obstruction is left out. The edge rays themselves are traced as the uncut pupil's are,
+    an obstruction stopping them.
+
+    Unlike ``with_edge_rays`` there is no test of ``is_smooth_between_rays``: only the place of
+    the edge is used, not a wavefront taken as linear between the rays, and a perfect wavefront
+    can fail that test (its RMS is next to nothing). About 900 edge rays and 8 traces a wave."""
+    optic = build_optic(state)
+    pupil_mm = _exit_pupil_to_image_mm(state)
+    seen_through = has_obstruction_surfaces(optic)
+    edges: list[PupilWave | None] = []
+    for light, wave in zip(lights, waves):
+        if wave.light_box is None or wave.chief is None or wave.unavailable_reason:
+            edges.append(None)
+            continue
+        with obstructions_recorded(optic) if seen_through else contextlib.nullcontext([]):
+            _lit, _part, edge_x, edge_y = _lattice_edge(
+                state,
+                optic,
+                light,
+                wave,
+                wave.light_box,
+                wave.samples_across,
+                check_unlit=seen_through,
+            )
+        found = np.isfinite(edge_x) & np.isfinite(edge_y)
+        if not found.any():
+            edges.append(None)
+            continue
+        number = np.arange(int(found.sum()))
+        (edge,) = _trace_lights(
+            state,
+            optic,
+            [light],
+            edge_x[found],
+            edge_y[found],
+            number,
+            number,
+            pupil_mm,
+            chiefs=[wave.chief],
+        )
+        edges.append(None if edge.unavailable_reason else edge)
+    return edges
 
 
 def _box_grid(

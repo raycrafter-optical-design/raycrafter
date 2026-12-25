@@ -254,12 +254,18 @@ def edge_locator(
     line_x: np.ndarray,
     line_y: np.ndarray,
     chiefs: ChiefMemory | None = None,
+    check_unlit: bool = False,
 ) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
     """The ``rim_quadrature.Locate`` of a lattice whose columns are at pupil x ``line_x`` and
     rows at pupil y ``line_y``: it bisects (``LOCATE_STEPS`` rays each, all sides together)
     between a lit point and an unlit one. Returned is the middle of the interval left, and the
     last lit point found is ``LOCATE_HALF_STEP`` of the side before it. ``chiefs`` keeps the
-    field's chief ray between its traces (``aim_memory.ChiefMemory``)."""
+    field's chief ray between its traces (``aim_memory.ChiefMemory``).
+
+    With ``check_unlit`` the unlit ends are traced first, and a side whose unlit end gets light
+    after all is not bisected: NaN is returned for it. The MTF's rim rays use this, traced with
+    the obstructions seen through (``wavefront.trace_rim_edges``, #579): there a point is unlit
+    in the lattice because an obstruction covers its cell, which is weighed in already."""
     if chiefs is None:
         chiefs = ChiefMemory()
 
@@ -270,13 +276,19 @@ def edge_locator(
             )
 
         start, end = pupil_points(lit_point), pupil_points(unlit_point)
+        stopped = np.ones(len(start), dtype=bool)
+        if check_unlit and len(start):
+            stopped = ~get_through(state, optic, light, end[:, 0], end[:, 1], chiefs)
+        start, end = start[stopped], end[stopped]
         low, high = np.zeros(len(start)), np.ones(len(start))
-        for _ in range(LOCATE_STEPS):
+        for _ in range(LOCATE_STEPS if len(start) else 0):
             middle = 0.5 * (low + high)
             at = start + middle[:, None] * (end - start)
             through = get_through(state, optic, light, at[:, 0], at[:, 1], chiefs)
             low, high = np.where(through, middle, low), np.where(through, high, middle)
-        return low + LOCATE_HALF_STEP
+        fraction = np.full(len(stopped), np.nan)
+        fraction[stopped] = low + LOCATE_HALF_STEP
+        return fraction
 
     return locate
 

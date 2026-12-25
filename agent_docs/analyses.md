@@ -161,7 +161,13 @@ choose, as Zemax's plot, else -1 to 1) and
   scaled as the nearest grid ray's). Without, the pupil stopped at the grid's outer rays: a strip
   lost round the rim, its width set by where the circle fell among them, so the MTF went up and
   down with the grid (annulus eps 0.66: 0.0056 off at 129, 0.0076 at 167, 0.0027 at 191; perfect
-  lens 0.0028 at 129, now 0.0010 at any grid). A pupil a rim cuts keeps the grid's edge.
+  lens 0.0028 at 129, now 0.0010 at any grid). A pupil a rim cuts (`rays_stopped`, #579) gets its
+  edge from `c.wavefront.trace_rim_edges`: the lattice edge `with_edge_rays` finds (`_lattice_edge`,
+  shared with `_add_rim`), with no `is_smooth_between_rays` test (a perfect wavefront fails it), found
+  with the obstructions seen through (`obstructions_recorded`) and `edge_locator(check_unlit=True)`:
+  a side whose unlit end is only covered by an obstruction gets no ray (an SCT's secondary shadow,
+  ~200 of ~1100 sides, is weighed into the cells, #395). ~880 rays in ~8 traces, 0.015 to 0.05 s a field and
+  wavelength (0.4 s on a 10x objective of many surfaces). cut_cone_object_point: 129 vs 257 across 0.0041 -> 0.0002.
   Zemax's FFT MTF (S_256x256) loses such a strip too: 0.0029 off the exact curve of a perfect
   lens, its cutoff 0.7 % short, so ours is ~0.001 further from it than before #480. Empty with an `unavailable_reason` (no light,
   collimated output, no image, too little light). Too steep for the diffraction MTF (`_is_sampled`): the geometric MTF in its
@@ -416,7 +422,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `is_smooth_between_rays`, rays on the edge of the light (`PupilWave.rim`, found by `c.pupil_fit.edge_locator`)
   and the triangles of the lit part (`c.rim_quadrature`) so that `PupilWave.nodes`, which `rms_waves`
   and the map's RMS and P-V integrate over, has the edge in its place; off by default, on for
-  `compute_psf` and `compute_wavefront_map`; PSF, MTF and every other consumer use the grid;
+  `compute_psf` and `compute_wavefront_map`; PSF and every other consumer use the grid (the MTF
+  takes only the edge's places, `trace_rim_edges`, #579);
   `no_image_reason`, `widest_without_aliasing_mm`, `psf_centre_mm` are shared with
   `c.encircled_energy`. RMS of an UNCUT pupil (#271): `with_quadrature` (also `trace_wavefronts(quadrature=True)`;
   `compute_psf`, the sweep, `compute_wavefront_map` call it) traces the field again at the polar Gauss-Legendre

@@ -19,8 +19,9 @@ even grid spread in (l, m). It is
 even in (l, m) for a system with constant J, and it is not for an ideal lens at high NA. All
 phases refer to one point of the image plane, so OTFs of several wavelengths add as complex
 numbers, with their lateral colour (``polychromatic.compute_polychromatic_mtf``, which shares
-the code here). Where no rim cuts the pupil, rays traced on its edge take the pupil out to it
-(``with_pupil_edge``, #480). The MTF is the size of the OTF; the diffraction limit is the same pupil
+the code here). Rays traced on the edge of the light take the pupil out to it
+(``with_pupil_edge``): round the pupil's edge where no rim cuts it (#480), on the rim where one
+does (#579). The MTF is the size of the OTF; the diffraction limit is the same pupil
 without any phase.
 
 Where the aberrations are too large for the rays to sample the wavefront, the geometric MTF is
@@ -60,6 +61,7 @@ from raycrafter.core.wavefront import (
     NO_IMAGE_REASON,
     PupilWave,
     trace_pupil_points,
+    trace_rim_edges,
     trace_wavefronts,
 )
 
@@ -74,7 +76,7 @@ MTF_PUPIL_SAMPLES = 129  # rays across the pupil
 FEWEST_SAMPLES_ACROSS_LIGHT = 40
 MOST_MTF_PUPIL_SAMPLES = 385  # 0.4 s for one wavelength, against 0.05 s at 129
 # Rays traced on the edge of a pupil no rim cuts, for each sample across it (``with_pupil_edge``):
-# some 0.8 of a grid step apart.
+# some 0.8 of a grid step apart. A cut pupil's are found on the grid's lattice instead (#579).
 EDGE_RAYS_PER_SAMPLE = 4
 EDGE_RADIUS = 1.0 - 1e-9  # of the pupil: just inside, so that the stop's own rim lets them by
 MTF_FREQUENCIES = 101  # from 0 to the highest cutoff
@@ -150,8 +152,8 @@ def compute_mtf(
 def trace_mtf_waves(state: OpticalState, lights: list[AnyField]) -> list[PupilWave]:
     """The waves of the MTF, of one field at one or more wavelengths: traced on a grid of
     ``MTF_PUPIL_SAMPLES`` across the pupil, and again on a finer one where an obstruction
-    leaves the light fewer than ``FEWEST_SAMPLES_ACROSS_LIGHT`` samples wide; with the rays
-    on the edge of a pupil no rim cuts (``with_pupil_edge``; #480)."""
+    leaves the light fewer than ``FEWEST_SAMPLES_ACROSS_LIGHT`` samples wide; with rays on the
+    edge of the light (``with_pupil_edge``; #480, #579)."""
     traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES, vane_shares=True)
     samples = _samples_for_thin_light(state, traced)
     if samples > MTF_PUPIL_SAMPLES:
@@ -195,40 +197,63 @@ def _samples_for_thin_light(state: OpticalState, traced: list[PupilWave]) -> int
 def with_pupil_edge(
     state: OpticalState, lights: list[AnyField], waves: list[PupilWave], samples_across: int
 ) -> list[PupilWave]:
-    """``waves`` (of ``lights``, traced ``samples_across`` rays across), each whose pupil no
-    rim or aperture cuts with the same field traced on the pupil's edge (``PupilWave.edge``,
-    ``EDGE_RAYS_PER_SAMPLE`` times ``samples_across`` rays round it, one trace for all). The
-    light fills the pupil to that edge, but the grid's outer rays lie up to a cell inside it, so
-    the interpolated pupil lost a strip of light round the rim, by how much depending on where
-    the circle falls among the rays: the MTF of an annulus went up and down by 0.005 as the
-    grid changed by a few rays, and a perfect lens's was 0.0028 off at 129 rays (0.0010 with
-    the edge; #480). A pupil a rim cuts keeps its grid's edge. The waves are changed and
-    returned."""
-    chosen = [
+    """``waves`` (of ``lights``, traced ``samples_across`` rays across), each with the same field
+    traced on the edge of its light (``PupilWave.edge``), so that the interpolated pupil reaches
+    the edge: the grid's outer rays lie up to a cell inside it, and without them the pupil lost
+    a strip of light round the rim, by how much depending on where the edge falls among the
+    rays. The waves are changed and returned.
+
+    - A pupil no rim or aperture cuts: ``EDGE_RAYS_PER_SAMPLE`` times ``samples_across`` rays
+      round the pupil's edge, one trace for all. The MTF of an annulus went up and down by 0.005
+      as the grid changed by a few rays without them, and a perfect lens's was 0.0028 off at 129
+      rays (0.0010 with the edge; #480).
+    - A pupil a rim or an aperture cuts: rays on the edge of the light where it stops, found
+      on the grid's lattice as for the RMS (``wavefront.trace_rim_edges``; not an obstruction's
+      edge, which is weighed into the cells). Without, the MTFs of 10 cut fields of the
+      evaluation's designs were 0.0013 to 0.0058 from converged at 129 rays across, and
+      cut_cone_object_point's lay 0.006 from Zemax's Huygens MTF (0.004 with them; #579).
+      0.015 to 0.05 s more a field and wavelength (more for a lens of many surfaces)."""
+    uncut = [
         number
         for number, wave in enumerate(waves)
         if not wave.unavailable_reason and not wave.rays_stopped and wave.chief is not None
     ]
-    if not chosen:
-        return waves
-    count = EDGE_RAYS_PER_SAMPLE * samples_across
-    angle = 2.0 * np.pi * np.arange(count) / count
-    edges = trace_pupil_points(
-        state,
-        [lights[number] for number in chosen],
-        EDGE_RADIUS * np.cos(angle),
-        EDGE_RADIUS * np.sin(angle),
-        chiefs=[waves[number].chief for number in chosen],
-    )
-    for number, edge in zip(chosen, edges):
-        # Laid out as the grid is (``PupilWave.mtf_cosines``): the rays' own cosines always can
-        # be; the sphere's only if the edge rays meet it too.
-        if not waves[number].pupil_on_sphere:
-            edge.pupil_on_sphere = False
-        same_kind = edge.pupil_on_sphere == waves[number].pupil_on_sphere
-        if not edge.unavailable_reason and edge.phase_mm.size and same_kind:
-            waves[number].edge = edge
+    if uncut:
+        count = EDGE_RAYS_PER_SAMPLE * samples_across
+        angle = 2.0 * np.pi * np.arange(count) / count
+        edges = trace_pupil_points(
+            state,
+            [lights[number] for number in uncut],
+            EDGE_RADIUS * np.cos(angle),
+            EDGE_RADIUS * np.sin(angle),
+            chiefs=[waves[number].chief for number in uncut],
+        )
+        for number, edge in zip(uncut, edges):
+            _give_edge(waves[number], edge)
+    cut = [
+        number
+        for number, wave in enumerate(waves)
+        if not wave.unavailable_reason and wave.rays_stopped and wave.chief is not None
+    ]
+    if cut:
+        rims = trace_rim_edges(
+            state, [lights[number] for number in cut], [waves[number] for number in cut]
+        )
+        for number, rim in zip(cut, rims):
+            if rim is not None:
+                _give_edge(waves[number], rim)
     return waves
+
+
+def _give_edge(wave: PupilWave, edge: PupilWave) -> None:
+    """Make ``edge`` the wave's ``PupilWave.edge`` if it has light and is laid out as the grid
+    is (``PupilWave.mtf_cosines``): the rays' own cosines always can be; the sphere's only if
+    the edge rays meet it too."""
+    if not wave.pupil_on_sphere:
+        edge.pupil_on_sphere = False
+    same_kind = edge.pupil_on_sphere == wave.pupil_on_sphere
+    if not edge.unavailable_reason and edge.phase_mm.size and same_kind:
+        wave.edge = edge
 
 
 def light_width_samples(row: np.ndarray, column: np.ndarray) -> float:

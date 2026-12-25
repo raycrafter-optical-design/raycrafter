@@ -495,7 +495,11 @@ def test_a_fold_relay_at_two_degrees_has_the_wavefront_and_mtf_zemax_gives():
         )
         assert np.interp(frequency, mtf.frequency, mtf.sagittal) == pytest.approx(
             sagittal,
-            abs=0.015,  # 0.013 at 10 cycles/mm, where the PSF's 0.5 mm window tells
+            # 0.015 at 10 cycles/mm, where the PSF's 0.5 mm window tells. RayCrafter's own value
+            # there is converged: with rays on the rim (#579) 0.3065 at 129 rays across and
+            # 0.3062 at 513; the pupil ended at the grid's edge before, drawn in by
+            # ``pupil_fit.FIT_MARGIN``, and gave 0.3084 (0.3071 at 513 with a tenth of it).
+            abs=0.016,
         )
 
 
