@@ -650,10 +650,17 @@ class PupilWave:
         is (``spots._apertures_out_to``, #546). Where only obstructions cut the light (no rim
         stopped a ray, ``rays_stopped``), a side of the box beyond ``pupil_fit.REACHES_RIM`` of the
         pupil's radius is the rim's: vanes stopping its probes put it 0.5 % short (a Newtonian's
-        spider along x and y), though the light reaches the rim beside them."""
+        spider along x and y), though the light reaches the rim beside them.
+
+        The cosines are those along the axes of the plane the PSF is laid out in: on a curved
+        image its tangent plane at P (``ray_cosines``, #574), where a round cone of half angle
+        theta spreads n' sin(theta) across the tilt and n' sin(theta) cos(beta) along it, beta
+        being the chief ray's angle to the surface's normal. The wider is the one across, as on
+        the plane across the axis, so the NA changes only for a beam wider along the tilt."""
         if not self.phase_mm.size:
             return 0.0
-        spreads = [float(np.ptp(self.cosine_l)), float(np.ptp(self.cosine_m))]
+        cosine_l, cosine_m = self.ray_cosines
+        spreads = [float(np.ptp(cosine_l)), float(np.ptp(cosine_m))]
         if self.light_box is not None:
             low, high = self.light_box.low.copy(), self.light_box.high.copy()
             if not self.rays_stopped:

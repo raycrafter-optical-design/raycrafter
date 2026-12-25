@@ -15,6 +15,10 @@ and e2 = n x e1, which is unit(y - (y . n) n) as long as n has no x component or
 The rays' landing points (``PupilWave.image_mm``, on the surface) go onto the plane too where
 an analysis that sits beside the PSF or MTF measures distances between them
 (``on_plane_mm``): the geometric MTF, the geometric encircled energy and the Strehl bound.
+The NA (the Airy radius) is measured from the rays' cosines on the plane as well, and the
+encircled energy's limit is the same pupil with no aberrations summed there (#574): a perfect
+lens's spot on the plane is an ellipse, with local NAs n' sin(theta) across the tilt and
+n' sin(theta) cos(beta) along it, beta being the chief ray's angle to the normal.
 
 It has no Qt code.
 """
