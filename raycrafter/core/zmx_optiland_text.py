@@ -44,6 +44,7 @@ from raycrafter.core.glass_catalogues import (
     DEFAULT_CATALOGUES,
     file_catalogues,
     find_glass,
+    formula_range_um,
     material_of,
     read_catalogue,
 )
@@ -192,8 +193,7 @@ def glass_numbers(name: str, catalogues: tuple[str, ...] = ()) -> tuple[float, f
     material = file_glass(name, catalogues)
     if material is None:
         return None
-    # Optiland offers no public way to ask a formula's range (optiland_fix.md, as glass_path).
-    low_um, high_um = getattr(material, "_formula_wavelength_range", None) or (0.0, np.inf)
+    low_um, high_um = formula_range_um(material) or (0.0, np.inf)
     if not (low_um <= F_D_C_LINES_UM[0] and F_D_C_LINES_UM[-1] <= high_um):
         inside = [value for value in INFRARED_WAVELENGTHS_UM if low_um <= value <= high_um]
         index = _index(material, inside[0] if inside else float(low_um))

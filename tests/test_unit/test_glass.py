@@ -12,6 +12,8 @@ from raycrafter.core.glass_path import (
     GlassPiece,
     absorption_range_nm,
     central_ray_path,
+    dispersion_range_nm,
+    has_dispersion_formula,
     refractive_index,
 )
 from raycrafter.core.model import OpticalModel
@@ -275,6 +277,23 @@ def test_absorption_data_far_from_the_wavelength_are_not_used(material, waveleng
 def test_a_material_with_no_dispersion_formula_gives_no_gdd():
     assert np.isnan(group_velocity_dispersion("BOROFLOAT33", 800.0)[0])  # a table of measurements
     assert np.isfinite(group_velocity_dispersion("N-BK7", 800.0)[0])
+
+
+@pytest.mark.parametrize(
+    "material, dispersion_nm, absorption_nm",
+    [
+        ("CAF2", (230.0, 9700.0), None),  # a formula (Malitson 1963), no absorption data
+        ("WATER", (182.0, 1129.0), (200.0, 200000.0)),  # its absorption is another data set's
+        ("BOROFLOAT33", None, None),  # a table of measured points
+        ("BD6", None, (2000.0, 14000.0)),  # a table with absorption data
+    ],
+)
+def test_the_wavelengths_a_glasss_data_cover(material, dispersion_nm, absorption_nm):
+    dispersion, absorption = dispersion_range_nm(material), absorption_range_nm(material)
+
+    assert dispersion == (dispersion_nm and pytest.approx(dispersion_nm))
+    assert absorption == (absorption_nm and pytest.approx(absorption_nm))
+    assert has_dispersion_formula(material) == (dispersion_nm is not None)
 
 
 def test_water_has_its_published_group_velocity_dispersion():
