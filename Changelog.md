@@ -20,6 +20,7 @@ Each release also has a release message on
 - **Rectangular apertures and windows** ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)): choose the shape in the bar, or give `width_mm` and `height_mm` in a script. ZMX files keep both; a rectangle in air was read as the circle inside it. A rectangular aperture cannot be the aperture stop.
 - **Where a rectangle cuts the beam**, the f-number is that of the circle of equal area, not of the height alone, and image simulation and the star pictures blur to a rectangle, not a circle ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)).
 - **The MTF, PSF and Strehl ratio** of an aberrated beam with a small or nearby exit pupil are more accurate: each ray's light is now weighed by the area it covers on the reference sphere. The MTF of a test design moved by 0.008 to within 0.0004 of the exact one ([#580](https://github.com/raycrafter-optical-design/raycrafter/issues/580)).
+- **Agents (MCP)**: importing a ZMX or Optiland file with a glass that has no absorption data, such as CaF2, printed a warning into the channel agents use ([evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14)).
 
 
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)
