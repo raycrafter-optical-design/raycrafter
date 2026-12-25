@@ -360,4 +360,8 @@ def test_no_message_tells_the_user_to_release_the_return_pass():
     """The window has no such command, and its refusals are the core's, so neither may say so."""
     package = Path(return_pass_actions.__file__).parents[1]
     named = re.compile(r"release (the return|it first)|Release the return", re.IGNORECASE)
-    assert [path.name for path in package.rglob("*.py") if named.search(path.read_text())] == []
+    assert [
+        path.name
+        for path in package.rglob("*.py")
+        if named.search(path.read_text(encoding="utf-8"))
+    ] == []
