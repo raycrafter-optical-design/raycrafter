@@ -41,6 +41,7 @@ from raycrafter.core import (
     placement,
     return_pass,
 )
+from raycrafter.core.apertures import make_aperture
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
@@ -129,6 +130,7 @@ class _Edit:
     state: OpticalState
     before: OpticalState
     run: Callable[[Arguments], Any]
+    divider_id: str | None = None  # (``lift_out``)
 
     def __post_init__(self) -> None:
         places = return_pass.layout(self.before)
@@ -160,11 +162,23 @@ class _Edit:
         return result
 
     def lift_out(self) -> None:
-        """Take the return elements out, and set what is behind them out of the way."""
+        """Take the return elements out, and set what is behind them out of the way.
+
+        An aperture of a set size stands between it and the mirror meanwhile (``divider_id``):
+        it holds two media apart, so that a medium at the mirror does not reach a black box or an
+        instrument that it does not reach on the whole bench.
+        """
         state, places = self.state, self.places
         behind = state.elements[places.last + 1 :]
         for element in behind:
             element.z += OUT_OF_THE_WAY_MM
+        if behind:
+            divider = make_aperture(
+                state.elements[places.mirror].z + 0.5 * OUT_OF_THE_WAY_MM, diameter_mm=1.0
+            )
+            divider.medium_after = state.elements[places.last].medium_after
+            self.divider_id = divider.element_id
+            behind = [divider, *behind]
         state.elements = state.elements[: places.mirror + 1] + behind
         state.elements[places.mirror].locked_to_next = False
         state.image_z += OUT_OF_THE_WAY_MM
@@ -177,6 +191,7 @@ class _Edit:
         elements again and put what is behind them in its place."""
         state, before, places = self.state, self.before, self.places
         media.join_gap_media(state)
+        state.elements = [each for each in state.elements if each.element_id != self.divider_id]
         rule = before.return_passes[0]
         behind_ids = [each.element_id for each in before.elements[places.last + 1 :]]
         front_count = len(state.elements) - len(behind_ids)

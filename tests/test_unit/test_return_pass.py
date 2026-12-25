@@ -714,3 +714,33 @@ def test_the_layout_maps_elements_and_gaps():
     assert (places.first, places.mirror, places.last) == (FIRST, MIRROR, FIRST_AGAIN)
     assert [places.first_pass_index(i) for i in range(7)] == [0, 1, 2, 3, 2, 1, 6]
     assert [places.first_pass_gap(i) for i in range(7)] == [0, 1, 2, 2, 1, 5, 6]
+
+
+@pytest.mark.parametrize("behind", ["black box", "telescope"])
+def test_a_medium_at_the_mirror_does_not_reach_what_is_behind_the_way_back(behind):
+    """The lenses on the way back keep it apart, though they are out of the way during the edit."""
+    tools = tools_for_empty_bench()
+    tools.set_field(0, wavelength_nm=850.0)
+    for _ in range(2):
+        tools.add_window()
+    tools.add_mirror(incidence_deg=0.0)
+    for index in range(2):
+        tools.set_gap(index, 40.0)
+    tools.send_light_back(2, 0)
+    if behind == "black box":
+        tools.add_lens("Thorlabs LSM54-850")
+    else:
+        tools.add_instrument("newtonian")
+    tools.set_gap(4, 60.0)
+    tools.set_gap_medium(1, "WATER")
+    check_exact(tools.model.state)
+    media = [each.medium_after for each in tools.model.state.elements]
+    assert media[1:3] == ["WATER"] * 2 and set(media[3:]) == {"air"}
+    # Nor does it keep the first pass from being edited afterwards
+    for name, arguments in (
+        ("add_window", {"front_z_mm": 120.0}),
+        ("replace_lens", {"element": 0, "part_number": "LA1509-A"}),
+        ("delete_element", {"element": 0}),
+    ):
+        getattr(tools, name)(**arguments)
+        check_exact(tools.model.state)
