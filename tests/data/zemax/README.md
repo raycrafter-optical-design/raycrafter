@@ -64,3 +64,9 @@ LB1676-A whose curved front is the stop ("float by stop size", real ray aiming, 
 5 mm high 150 mm in front), its stop then edited by hand to DIAM 5 under CLAP 12.7, and DIAM 12.7 over
 CLAP 5. Not Zemax outputs: Zemax's numbers for them (OpticStudio 24.1.3, each design's
 `Zemax_reference_output/own_fields`; Zemax fills the semi-diameter) are in `test_zmx_import_object.py`.
+
+`US02158507-1_object_300mm_real_aiming.zmx` and `US02158507-1_object_300mm_aiming_off.zmx` are the
+`system.zmx` Zemax wrote for US02158507-1 with its object at 300 mm, real ray aiming and aiming off
+(`evaluation`, `designs/from_zemax/US02158507-1/Zemax_reference_output/finite_object`, run of
+2026-12-24). The rim rays on the stop and at the image that Zemax traced are in
+`test_zmx_front_stop_aiming.py` (#572).

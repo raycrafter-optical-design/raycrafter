@@ -1,5 +1,8 @@
 """A stop on the front of the first element, with real ray aiming and an entrance pupil (#572).
 
+The object is at infinity or at a finite distance: Zemax's run of ``US02158507-1`` with its object
+at 300 mm fills the stop in both (tests at the end of the file use that run's files).
+
 Evaluation #235, ``US02158507-1``: the stop is the curved front of the first lens, the aperture
 an entrance pupil diameter (ENPD 2.032), the aiming real. Zemax aims each ray at its place on the
 curved stop surface, so at 10 degrees the rim rays land at plus and minus the pupil's radius on
@@ -155,17 +158,109 @@ def test_a_curved_front_stop_with_paraxial_aiming_or_none_is_left_as_it_was(tmp_
     assert state.stop_fill_fraction == 1.0
 
 
-@pytest.mark.parametrize("object_distance", ["300", "-300"])
-def test_a_curved_front_stop_with_a_finite_object_is_left_as_it_was(tmp_path, object_distance):
-    # #572: finite objects are a later decision (no file has been checked against Zemax). The
-    # stop is not filled, but the note no longer says the aiming makes no difference.
+@pytest.mark.parametrize("object_distance", ["300", "-300", "20"])
+def test_a_curved_front_stop_with_a_finite_object_is_filled_like_an_infinite_one(
+    tmp_path, object_distance
+):
+    # #572, Zemax run of evaluation ``US02158507-1`` with its object at 300 mm: real aiming
+    # fills the curved front stop for a finite object too. The object points (a real object) or
+    # beams (a virtual one, -300) land at plus and minus the pupil's radius on the stop surface,
+    # and the rays at the image are Optiland's real aiming (no Zemax run for -300).
     path = write_front_stop_file(tmp_path, object_distance=object_distance)
+    state, notes = load_state(path)
+
+    assert state.fields_fill_stop and state.elements[0].is_stop
+    assert any("real ray aiming is reproduced" in note for note in notes)
+    assert not any("makes no difference" in note for note in notes)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(path)
+    max_field = float(optic.fields.max_field)
+    pupil_radius_mm = state.stop_fill_fraction * RIM_RADIUS_MM
+    for field_index, field in enumerate(optic.fields.fields):
+        (bottom_mm, top_mm), (bottom_image_mm, top_image_mm) = rim_rays_on_the_stop(
+            state, field_index
+        )
+        assert bottom_mm == pytest.approx(-pupil_radius_mm, abs=1e-6)
+        assert top_mm == pytest.approx(pupil_radius_mm, abs=1e-6)
+        for pupil_y, got_mm in ((-1.0, bottom_image_mm), (1.0, top_image_mm)):
+            optic.trace_generic(0.0, float(field.y) / max_field, 0.0, pupil_y, 0.55)
+            expected_mm = float(np.asarray(optic.surfaces.y)[-1][0])
+            assert got_mm == pytest.approx(expected_mm, abs=1e-5)
+
+
+def test_a_curved_front_stop_with_a_finite_object_and_an_f_number_is_filled(tmp_path):
+    state, _ = load_state(write_front_stop_file(tmp_path, "FNUM 5 0 0", object_distance="300"))
+
+    assert state.fields_fill_stop
+    (bottom_mm, top_mm), _ = rim_rays_on_the_stop(state, 2)
+    assert top_mm == pytest.approx(-bottom_mm, abs=1e-6)
+    assert top_mm == pytest.approx(state.stop_fill_fraction * RIM_RADIUS_MM, rel=1e-6)
+    assert 0.0 < state.stop_fill_fraction < 1.0
+
+
+@pytest.mark.parametrize("object_distance", ["INFINITY", "300"])
+def test_a_curved_front_stop_with_an_object_space_na_is_left_as_it_was(tmp_path, object_distance):
+    # An object-space NA is the sine of a real ray's angle: what Zemax fills on the curved stop
+    # is not settled by the run with an entrance pupil, so this is not filled (the note says so).
+    path = write_front_stop_file(tmp_path, "OBNA 0.0034 0 0", object_distance=object_distance)
     state, notes = load_state(path)
 
     assert not state.fields_fill_stop
     assert state.stop_fill_fraction == 1.0
     assert not any("makes no difference" in note for note in notes)
-    assert any("vertex" in note and "sag" in note for note in notes)
+    assert any("vertex" in note and "sag" in note and "NA" in note for note in notes)
+
+
+# Zemax's rays for ``US02158507-1`` with its object at 300 mm and real aiming (evaluation
+# ``finite_object/object_300mm_aiming_real``, OpticStudio 24.1.3, run of 2026-12-24): the files
+# are the ``system.zmx`` of each run, the fields 0, 7 and 10 degrees. Values read from that run's
+# ``surfaces.csv`` (the stop surface's rim rays, y min and y max) and ``rays_at_image.csv`` (the
+# rays at pupil y = -1 and 1).
+OBJECT_300_REAL_FILE = ZEMAX_FILES / "US02158507-1_object_300mm_real_aiming.zmx"
+OBJECT_300_OFF_FILE = ZEMAX_FILES / "US02158507-1_object_300mm_aiming_off.zmx"
+ZEMAX_REAL_PUPIL_RADIUS_MM = 1.016334190468
+ZEMAX_OFF_RIM_RAYS_ON_THE_STOP_MM = [  # (bottom, top) for 0, 7 and 10 degrees, aiming off
+    (-1.016334190468, 1.016334190468),
+    (-1.004493486768, 1.028759639658),
+    (-0.999500341505, 1.034375280128),
+]
+ZEMAX_REAL_RIM_RAYS_AT_THE_IMAGE_MM = {  # (bottom, top), aiming real
+    1: (3.3201551194787595, 3.343131251037426),
+    2: (4.813762232053476, 4.877621249401611),
+}
+
+
+def test_us02158507_with_its_object_at_300_mm_and_real_aiming_matches_zemax():
+    state, notes = load_state(str(OBJECT_300_REAL_FILE))
+
+    assert state.has_finite_object
+    assert state.fields_fill_stop and state.elements[0].is_stop
+    assert any("real ray aiming is reproduced" in note for note in notes)
+    assert not any("makes no difference" in note for note in notes)
+    for field_index in range(3):  # the first three fields are 0, 7 and 10 degrees
+        (bottom_mm, top_mm), (bottom_image_mm, top_image_mm) = rim_rays_on_the_stop(
+            state, field_index
+        )
+        assert bottom_mm == pytest.approx(-ZEMAX_REAL_PUPIL_RADIUS_MM, abs=1e-5)
+        assert top_mm == pytest.approx(ZEMAX_REAL_PUPIL_RADIUS_MM, abs=1e-5)
+        if field_index in ZEMAX_REAL_RIM_RAYS_AT_THE_IMAGE_MM:
+            zemax_bottom_mm, zemax_top_mm = ZEMAX_REAL_RIM_RAYS_AT_THE_IMAGE_MM[field_index]
+            assert bottom_image_mm == pytest.approx(zemax_bottom_mm, abs=1e-5)
+            assert top_image_mm == pytest.approx(zemax_top_mm, abs=1e-5)
+
+
+def test_us02158507_with_its_object_at_300_mm_and_aiming_off_is_not_filled_and_matches_zemax():
+    state, _ = load_state(str(OBJECT_300_OFF_FILE))
+
+    assert not state.fields_fill_stop
+    assert state.stop_fill_fraction == 1.0
+    for field_index, (zemax_bottom_mm, zemax_top_mm) in enumerate(
+        ZEMAX_OFF_RIM_RAYS_ON_THE_STOP_MM
+    ):
+        (bottom_mm, top_mm), _ = rim_rays_on_the_stop(state, field_index)
+        assert bottom_mm == pytest.approx(zemax_bottom_mm, abs=1e-6)
+        assert top_mm == pytest.approx(zemax_top_mm, abs=1e-6)
 
 
 def oap_file_with_real_aiming(tmp_path: Path, entrance_pupil_mm: float | None = None) -> str:
