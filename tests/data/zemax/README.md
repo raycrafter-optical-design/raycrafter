@@ -70,3 +70,8 @@ CLAP 5. Not Zemax outputs: Zemax's numbers for them (OpticStudio 24.1.3, each de
 (`evaluation`, `designs/from_zemax/US02158507-1/Zemax_reference_output/finite_object`, run of
 2026-12-24). The rim rays on the stop and at the image that Zemax traced are in
 `test_zmx_front_stop_aiming.py` (#572).
+
+`front_stop_curved_object_na.zmx` is the evaluation probe of the same name (`designs/from_zemax/`): a
+singlet whose curved front is the stop, an object-space NA of 0.3, the object 40 mm away, real ray
+aiming. It was written by a script there, not by Zemax. Zemax's numbers for it (that design's
+`Zemax_reference_output/own_fields`, run of 2026-12-25) are in `test_zmx_front_stop_aiming.py` (#572).

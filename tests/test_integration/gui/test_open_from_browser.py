@@ -28,7 +28,8 @@ def browser_get(application, link, query):
             with urllib.request.urlopen(url, timeout=30) as response:
                 outcome["status"], outcome["body"] = response.status, response.read().decode()
         except urllib.error.HTTPError as error:
-            outcome["status"], outcome["body"] = error.code, error.read().decode()
+            with error:
+                outcome["status"], outcome["body"] = error.code, error.read().decode()
 
     thread = threading.Thread(target=request)
     thread.start()

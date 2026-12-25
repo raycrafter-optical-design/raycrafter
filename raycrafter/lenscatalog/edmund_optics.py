@@ -234,6 +234,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         reflectance_bands=reflectance_bands,
         description=lens_record["description"],
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
+        discontinued=lens_record.get("discontinued", False),  # absent means still sold
         rectangle_mm=_rectangle(lens_record),
     )
 

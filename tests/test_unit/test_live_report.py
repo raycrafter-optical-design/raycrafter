@@ -210,8 +210,9 @@ def test_the_page_is_served_at_once_and_says_when_there_is_a_newer_one(
 def test_the_downloaded_copy_needs_no_server(live_report, server, model, build):
     build.may_finish.clear()
     show(live_report, model, 300.0)
-    with pytest.raises(urllib.error.HTTPError, match="404"):
+    with pytest.raises(urllib.error.HTTPError, match="404") as refused:
         fetch(server.url + "download")  # there is no report yet
+    refused.value.close()
     build.may_finish.set()
     wait_until(lambda: live_report.latest()[0] == 1)
     with urllib.request.urlopen(server.url + "download", timeout=10) as response:
@@ -234,8 +235,9 @@ def test_a_closed_tab_stops_counting_as_watching(live_report, server, model):
 @pytest.mark.parametrize("path", ["", "wrong-token/", "wrong-token/download"])
 def test_without_the_token_nothing_is_served(server, path):
     address = server.url.removesuffix(f"{server.token}/")
-    with pytest.raises(urllib.error.HTTPError, match="404"):
+    with pytest.raises(urllib.error.HTTPError, match="404") as refused:
         fetch(address + path)
+    refused.value.close()
 
 
 def test_the_live_page_has_a_save_button_in_the_top_bar_and_no_floating_bar():

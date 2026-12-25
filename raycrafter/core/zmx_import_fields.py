@@ -646,11 +646,12 @@ def aiming_notes(
     - a stop on the front of the first lens or curved mirror with real aiming: filled
       (``filled_front_stop_radius_mm``), to the file's stop size where the file floats it
       (#550, #556), or to the real marginal ray's height where it is curved and the aperture an
-      entrance pupil diameter or an F/#, the object at any distance (#572), as real aiming;
-    - a curved front stop with real aiming that is not filled (an object-space NA, or a pupil
-      wider than the rim or under ``STOP_FILL_RANGE``'s least part of it, #572): the beams are
-      launched over the vertex plane, and the note says how Zemax's aiming differs (an
-      off-axis parabola has a note of its own, #463);
+      entrance pupil diameter, an F/# or an object-space NA (#572), as real aiming;
+    - a curved front stop with real aiming that is not filled (a pupil wider than the rim or
+      under ``STOP_FILL_RANGE``'s least part of it, or one that cannot be worked out, as for an
+      object-space NA with the object at infinity, #572): the beams are launched over the
+      vertex plane, and the note says how Zemax's aiming differs (an off-axis parabola has a
+      note of its own, #463);
     - any other stop at or in front of the first lens: the light is the file's pupil as it is.
 
     A stop whose file aims off or paraxially but could not be aimed at the pupil (a finite or
@@ -706,10 +707,10 @@ def aiming_notes(
             # the note once said it did not (#572).
             return [
                 "The file has Zemax's real ray aiming and its stop is the curved front of the "
-                "first element, which is not filled here (an object-space NA, or a pupil wider than "
-                "the rim or a very small part of it). Zemax aims each ray at its place on that "
-                "surface; RayCrafter launches the beams over the plane of its vertex, so the rays "
-                "near the rim are off the stop surface by its sag and differ from Zemax's (#572)."
+                "first element, which is not filled here (its pupil is wider than the rim, a very "
+                "small part of it, or could not be worked out). Zemax aims each ray at its place on "
+                "that surface; RayCrafter launches the beams over the plane of its vertex, so the "
+                "rays near the rim are off the stop surface by its sag and differ from Zemax's (#572)."
             ]
         if kind in ("paraxial", "real"):
             return [

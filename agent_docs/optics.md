@@ -169,7 +169,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
-- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`, `read_catalogue`; no Qt.
+- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`, `read_catalogue`; `has_formula` and
+  `formula_range_um` of a material; `silence_missing_absorption` (OL workaround, `optiland_fix.md`); no Qt.
 - `c.model_glass`: Zemax's model glass (nd, Vd, dPgF -> index at any wavelength:
   `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`; the
   other way, `fit_model_glass`: the three numbers nearest a material's index, #241). The
