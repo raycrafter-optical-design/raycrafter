@@ -67,6 +67,7 @@ TALLEST_FIELD_HALF_PX = 100.0  # half the plot's height, where there is room for
 FIELD_POINTS = 25  # from the axis to the edge of the field
 FAN_RAYS = 241
 AXIAL_RAYS = 401
+EDGE_HALVINGS = 30  # of the step between two axial rays, to find the edge of what passes
 FIELD_STEPS = 100  # in which the edge of the accepted field is looked for
 SHARE_NODES = (80, 88)  # polar and azimuth nodes: the share to about 1 %
 _INSIDE = 1.0 - 1e-9  # a marginal ray, clear of the rounding of the limit it is on
@@ -209,7 +210,17 @@ def objective_drawing(objective: AplanaticObjective, area: QRectF) -> ObjectiveD
     sines = np.linspace(0.0, objective.sin_theta_max * _INSIDE, AXIAL_RAYS)
     accepted = trace_fan(objective, sines, 0.0).accepted
     stopped = np.flatnonzero(~accepted)
-    accepted_sine = float(sines[-1] if stopped.size == 0 else sines[max(stopped[0] - 1, 0)])
+    accepted_sine = float(sines[-1])
+    if stopped.size > 0:  # the edge is between two rays: halve the step until it is found
+        first_stopped = int(stopped[0])
+        accepted_sine = float(sines[max(first_stopped - 1, 0)])
+        stopped_sine = float(sines[first_stopped])
+        for _ in range(EDGE_HALVINGS):
+            middle = 0.5 * (accepted_sine + stopped_sine)
+            if trace_fan(objective, np.array([middle]), 0.0).accepted[0]:
+                accepted_sine = middle
+            else:
+                stopped_sine = middle
 
     def drawn_ray(sine: float) -> DrawnRay:
         """One ray, up to whatever stops it."""

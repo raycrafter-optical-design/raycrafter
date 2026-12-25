@@ -62,6 +62,16 @@ def test_a_small_back_aperture_stops_the_marginal_rays_there():
     assert len(stopped) == 2 and all(ray.points[-1].x() == drawing.pupil_x for ray in stopped)
 
 
+@pytest.mark.parametrize("diameter_mm", [0.5, 3.0, 10.0])
+def test_the_beam_is_as_wide_as_a_small_back_aperture(diameter_mm):
+    """Its width is written beside the aperture's, so it may not be a step of a scan too small."""
+    objective = AplanaticObjective(9.0, 0.8, 1.0, 0.6, diameter_mm)
+    beam_mm = (
+        2.0 * objective.object_sphere_radius_mm * objective_drawing(objective, AREA).accepted_sine
+    )
+    assert beam_mm == pytest.approx(diameter_mm, rel=1e-5)
+
+
 def test_a_small_front_aperture_stops_the_marginal_rays_there():
     objective = AplanaticObjective(9.0, 0.8, 1.0, 2.0, field_limit=FrontAperture(3.0, 2.0))
     drawing = objective_drawing(objective, AREA)
