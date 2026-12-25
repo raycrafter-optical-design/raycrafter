@@ -274,8 +274,9 @@ class MediumFace:
     or an obstruction if the file gives it an obscuration (#374).
 
     It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
-    where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
-    ``AirAperture``; ``aperture`` is the file's aperture on the surface (None if it has none),
+    where the medium of a gap begins, or ends in air (``medium`` is then air). ``zmx_media`` says
+    when a surface is one. Sizes as for ``AirAperture``; ``aperture`` is the file's aperture on
+    the surface (None if it has none),
     ``semi_diameter_mm`` its drawn size (DIAM). ``continues`` is True if the medium is in front of
     it too: with no aperture or obscuration it is then a dummy, which becomes nothing.
     """

@@ -32,7 +32,7 @@ from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.ray_launch import launch_fields_reporting, trace_rays
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
 from raycrafter.core.windows import make_window
-from raycrafter.core.zmx_errors import read_zmx_text
+from raycrafter.core.zmx_errors import ZmxImportError, read_zmx_text
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import _read_optic, load_zmx
 from raycrafter.core.zmx_import_surfaces import MediumFace
@@ -863,6 +863,53 @@ def _object_in(tmp_path: Path, object_glass: str, *surfaces: str) -> str:
     text = Path(path).read_text().replace("SURF 1\n", f"  GLAS {object_glass}\nSURF 1\n", 1)
     Path(path).write_text(text)
     return path
+
+
+def test_an_object_in_a_medium_that_ends_at_a_flat_face_is_not_in_it_as_far_as_the_lens(tmp_path):
+    """Physics check: a point in water 80 mm behind a flat face, and a lens of no power 30 mm
+    further on. Snell's law at the face gives where the marginal ray lands."""
+    no_power = (
+        "  STOP\n  TYPE PARAXIAL\n  CURV 0.0\n  DISZ 10\n  DIAM 12.7 1 0 0 1\n"
+        "  PARM 1 1e12\n  PARM 2 1\n"
+    )
+    path = _object_in(
+        tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0",
+        "  TYPE STANDARD\n  CURV 0.0\n  DISZ 30\n", no_power,
+    )  # fmt: skip
+    text = Path(path).read_text().replace("DISZ INFINITY", "DISZ 80").replace("FTYP 0", "FTYP 1")
+    Path(path).write_text(text)
+
+    loaded = load(path)
+
+    state = loaded.state
+    face = state.elements[0]
+    assert isinstance(face, PlacedAperture) and face.medium_after == AIR
+    assert any("Surface 1 is a flat face with air behind it" in note for note in loaded.notes)
+    (point,) = state.fields
+    index = medium_index(state.source_medium, point.wavelength_nm)
+    in_water = math.asin(point.numerical_aperture / index)
+    in_air = math.asin(point.numerical_aperture)
+    optic = build_optic(state)
+    launched, _ = launch_fields_reporting(state, [point], optic, np.array([0.0]), np.array([1.0]))
+    ray = trace_rays(optic, launched[0])
+    expected_mm = 80.0 * math.tan(in_water) + 40.0 * math.tan(in_air)
+    assert float(np.hypot(ray.x, ray.y)[0]) == pytest.approx(expected_mm, rel=1e-6)
+
+
+@pytest.mark.parametrize("behind_a_lens", [True, False])
+def test_a_medium_that_ends_at_a_curved_face_with_no_lens_is_refused(tmp_path, behind_a_lens):
+    """The face bends the light, and there is no element for it: it was ignored, as "curved but
+    with air on both sides"."""
+    way_out = "  TYPE STANDARD\n  CURV 0.03\n  DISZ 10\n"
+    if behind_a_lens:
+        water = LENS_BACK_WATER.replace("  TYPE", "  COMM RayCrafter medium\n  TYPE")
+        path = write_zmx(tmp_path, LENS_FRONT, water, way_out)
+    else:
+        path = _object_in(
+            tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0", way_out, LENS_FRONT, LENS_BACK_AIR
+        )
+    with pytest.raises(ZmxImportError, match="is a curved face from .* into air with no lens"):
+        load(path)
 
 
 def test_beams_from_infinity_in_a_medium_that_ends_before_the_lens_start_in_air(tmp_path):

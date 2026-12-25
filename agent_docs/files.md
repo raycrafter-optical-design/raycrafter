@@ -94,6 +94,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `ADDED_SOURCE_KEYS`), which `zmx_reimport` passes back.
 - `c.zmx_import_grouping` (split from `zmx_import`, #555): `lenses_from_surfaces` groups the
   surfaces into lenses (catalogue, window, imported, paraxial), curved mirrors, `MediumFace`s and air apertures.
+  A flat face where a medium ends in air is a `MediumFace` of air (not that of beams from infinity in
+  front of the SP: `object_medium`'s note); a curved one with no lens is refused.
   OL reads the UNFOLDED text (`_read_optic`, a temporary UTF-16 file, the text as
   `c.zmx_optiland_text.for_optiland` makes it; then each surface gets RC's material of its glass
   and the rays are aimed paraxially, RC aiming them itself), so `read_surface_extras` and every
