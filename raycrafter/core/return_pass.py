@@ -317,8 +317,8 @@ def send_back_problem(state: OpticalState, mirror_index: int) -> str | None:
     greys the command out with it, before anything is asked."""
     if state.return_passes:
         return (
-            "This design already has a return pass, and only one is possible for now: release "
-            "it first"
+            "This design already has a return pass, and only one is possible for now. To send the "
+            "light back another way, undo, or delete the mirror that sends it and put in a new one"
         )
     mirror = state.elements[mirror_index]
     if problem := mirror_problem(mirror):

@@ -212,9 +212,11 @@ class _Edit:
                 f"{front[-1].name} would go behind the mirror that sends the light back, in "
                 f"front of the way back. {RELEASE_FIRST}"
             )
-        if problem := return_pass.mirror_problem(front[mirror_index]):
+        if return_pass.mirror_problem(front[mirror_index]):
+            # Named as it stands: the trial copy already has what was asked for
             raise ReturnPassRefusal(
-                f"This mirror sends the light back through the lenses. {RELEASE_FIRST}: {problem}"
+                f"{before.elements[places.mirror].name} sends the light back through the lenses, "
+                f"so it must stay flat and still, at 0 degrees. {RELEASE_FIRST}"
             )
         first = self._first_met_again(front, mirror_index)
         for element in front[first:mirror_index]:

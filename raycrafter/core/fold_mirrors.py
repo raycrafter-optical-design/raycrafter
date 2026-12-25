@@ -326,6 +326,37 @@ def flat_settings() -> dict[str, Any]:
     }
 
 
+def with_implied_settings(mirror: PlacedMirror, settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings with those they bring with them for this mirror: the one rule for a
+    mirror on the bench and one still being placed. A flat mirror given an incidence of 0
+    becomes round and centred; one made curved, or flat again, as ``set_mirror`` says.
+    Settings given explicitly are kept (and may then be refused)."""
+    if "radius_mm" in settings:
+        if settings["radius_mm"] is not None and not mirror.is_curved:
+            settings = {
+                "incidence_deg": 0.0,
+                "shape": MirrorShape.ROUND,
+                "offset_mm": 0.0,
+                **settings,
+            }
+        elif settings["radius_mm"] is None and mirror.is_curved:
+            settings = {
+                "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG,
+                "conic": 0.0,
+                "off_axis_deg": 0.0,
+                "collimates": False,
+                **settings,
+            }
+    if settings.get("radius_mm", 0) is not None:
+        settings = _with_off_axis_rules(mirror, settings)
+    if settings.get("radius_mm", mirror.radius_mm) is None and _is_zero(
+        settings.get("incidence_deg")
+    ):
+        # Made flat at normal incidence: round and centred, unless told otherwise (refused then)
+        settings = {"shape": MirrorShape.ROUND, "offset_mm": 0.0, **settings}
+    return settings
+
+
 def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None:
     """Change some settings of a mirror on the bench (as for ``make_mirror``).
 
@@ -356,30 +387,7 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     if not isinstance(element, PlacedMirror):
         raise ValueError(f"Element {element_index} ({element.name}) is not a mirror")
     _refuse_changes_to_a_scanner_part(element, settings)
-    if "radius_mm" in settings:
-        if settings["radius_mm"] is not None and not element.is_curved:
-            settings = {
-                "incidence_deg": 0.0,
-                "shape": MirrorShape.ROUND,
-                "offset_mm": 0.0,
-                **settings,
-            }
-        elif settings["radius_mm"] is None and element.is_curved:
-            settings = {
-                "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG,
-                "conic": 0.0,
-                "off_axis_deg": 0.0,
-                "collimates": False,
-                **settings,
-            }
-    if settings.get("radius_mm", 0) is not None:
-        settings = _with_off_axis_rules(element, settings)
-    if settings.get("radius_mm", element.radius_mm) is None and _is_zero(
-        settings.get("incidence_deg")
-    ):
-        # Made flat at normal incidence: round and centred, unless told otherwise (refused then)
-        settings = {"shape": MirrorShape.ROUND, "offset_mm": 0.0, **settings}
-    settings = dict(settings)
+    settings = dict(with_implied_settings(element, settings))
     scan_given = "scan" in settings
     scan = settings.pop("scan", None)
     trial = copy.copy(element)
