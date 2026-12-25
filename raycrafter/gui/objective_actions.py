@@ -77,9 +77,12 @@ class ObjectiveActions:
             return
         lens = selected[1]
         assert lens.objective is not None  # as selected found
-        self.selected_id = lens.element_id
         self.panel.note_label.setText(lens.name)
-        self.panel.show_objective(lens.objective)
+        if lens.element_id == self.selected_id:  # selected again after a redraw of the design
+            self.panel.follow(lens.objective)  # keeps what is being typed
+        else:
+            self.panel.show_objective(lens.objective)
+        self.selected_id = lens.element_id
         window.show_in_bottom_right(self.panel)
 
     def show_selected(self) -> None:

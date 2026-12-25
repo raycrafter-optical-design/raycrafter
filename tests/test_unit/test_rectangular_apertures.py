@@ -336,10 +336,18 @@ def edited(tmp_path: Path, bench: OpticalModel, change) -> Path:
     return path
 
 
-def test_a_file_from_before_the_rectangle_loads_unchanged(tmp_path):
-    path = edited(tmp_path, bench_with(diameter_mm=8.0), lambda data: data.pop("rectangle_mm"))
-    iris = load_project(path).elements[0]
-    assert (iris.diameter_mm, iris.rectangle_mm) == (8.0, None)
+def test_a_round_aperture_or_window_is_written_as_before_the_rectangle(tmp_path):
+    """RayCrafter 0.1.7 refuses a key it does not know, so a round one is written without it,
+    and a file without it, or with null, is a round one."""
+    bench = bench_with(diameter_mm=8.0)
+    bench.insert_element(bench.make_window(25.0, z=70.0))
+    path = tmp_path / "round.raycrafter"
+    bench.save_project(path)
+    assert "rectangle_mm" not in path.read_text(encoding="utf-8")
+    for same in (path, edited(tmp_path, bench, lambda data: data.update(rectangle_mm=None))):
+        iris, window = load_project(same).elements[:2]
+        assert (iris.diameter_mm, iris.rectangle_mm) == (8.0, None)
+        assert (window.semi_aperture, window.rectangle_mm) == (12.5, None)
 
 
 @pytest.mark.parametrize(

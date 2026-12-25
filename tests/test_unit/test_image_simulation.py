@@ -12,6 +12,7 @@ from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.image_simulation import (
     BUILT_IN_PICTURES,
+    ONE_SIDED_REASON,
     WHITE_WAVELENGTHS_NM,
     ImageSimulationResult,
     _trace_radii,
@@ -580,3 +581,21 @@ def test_the_figure_says_where_the_image_is():
     bench.evaluation_plane = 262.0
     figure = draw_image_simulation(picture_of(bench))
     assert any("evaluation plane" in text.get_text() for text in figure.texts)
+
+
+def test_a_plate_tilted_in_converging_light_has_no_picture_and_one_in_parallel_light_has():
+    """A 6 mm plate at 45 degrees behind the lens moves the image 2 mm to one side; the picture,
+    worked out along one radius and turned round the axis, showed its middle as a ring of 2 mm.
+    In front of the lens the plate moves the beams, not where they focus."""
+    pictures = {}
+    for where, front_z_mm in (("behind", 215.0), ("in front", 170.0)):
+        bench = paraxial_camera(diameter_mm=30.0)
+        plate = bench.add_window(front_z_mm, diameter_mm=12.0, thickness_mm=6.0)
+        middle = square_picture(0.0, 0.0)
+        straight = bench.image_simulation(middle, 8.0, ONE_WAVELENGTH, PIXELS)
+        assert not straight.unavailable_reason
+        bench.set_plate_tilt(plate.index, 45.0)
+        pictures[where] = bench.image_simulation(middle, 8.0, ONE_WAVELENGTH, PIXELS)
+    assert pictures["behind"].unavailable_reason == ONE_SIDED_REASON
+    assert not pictures["in front"].unavailable_reason
+    assert centroid_mm(pictures["in front"]) == pytest.approx((0.0, 0.0), abs=0.02)

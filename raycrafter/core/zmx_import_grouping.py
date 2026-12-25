@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import diode_windows
-from raycrafter.core.materials import AIR
+from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.prescription import (
     LensSurface,
 )
@@ -117,6 +117,13 @@ def lenses_from_surfaces(
             else material_name(
                 surfaces[number], surface_extras[number], file_numbers[number], notes, catalogues
             )
+        )
+    # Beams from infinity whose medium ends in front of them start in air instead, which
+    # ``zmx_import_media.object_medium`` says: no element is made of the face where it ends.
+    medium_of_beams_ends = 0
+    if np.isinf(float(surfaces[0].thickness)):
+        medium_of_beams_ends = next(
+            (number for number in range(1, last_number + 1) if glasses[number] != glasses[0]), 0
         )
 
     def finish_lens(medium_after: str = AIR) -> None:
@@ -278,9 +285,33 @@ def lenses_from_surfaces(
             current_numbers.append(surface_number)
             current_apertures.append(face_aperture)
             finish_lens()
+        elif glasses[surface_number - 1] != AIR and not shape.is_flat:
+            raise ZmxImportError(
+                f"Surface {file_number} is a curved face from "
+                f"{material_in_text(glasses[surface_number - 1])} into air with no lens of its own, "
+                "which RayCrafter cannot hold: its media end at a lens or at a flat face."
+            )
+        elif (
+            glasses[surface_number - 1] != AIR
+            and aperture is None
+            and surface_number != medium_of_beams_ends
+        ):
+            # A flat face where a medium ends, with no aperture to end it on the bench.
+            grouping.medium_faces.append(
+                MediumFace(
+                    surface_number,
+                    file_number,
+                    extras.comment,
+                    AIR,
+                    None,
+                    extras.semi_diameter_mm,
+                    extras.unsupported_aperture,
+                    extras.obscuration,
+                )
+            )
         else:
-            # Air on both sides: a dummy surface, a stop or a baffle. Only its thickness and
-            # any aperture matter.
+            # Air on both sides: a dummy surface, a stop or a baffle (or an aperture where a
+            # medium ends). Only its thickness and any aperture matter.
             if not shape.is_flat:
                 notes.append(f"Surface {file_number} is curved but has air on both sides; ignored.")
             if aperture is not None or extras.unsupported_aperture:
