@@ -191,6 +191,7 @@ class ToolActions:
         if tool not in (Tool.MOVE, Tool.ADD_FIELD):
             # The folded view is for looking only; these tools work on the straight one (#156).
             window.folded.show_straight()
+        self.objectives.selected_id = None  # or an undo would select it again, with any tool
         side_view.set_selected_element(None)  # selecting is for the Move tool
         side_view.detector.set_selected(False)
         side_view.image_surface.set_selected(False)

@@ -220,6 +220,19 @@ def test_a_change_made_elsewhere_shows_in_the_open_drawer(application):
     window.close()
 
 
+@pytest.mark.parametrize("tool", [Tool.ADD_FIELD, Tool.ADD_MEDIUM, Tool.ADD_WINDOW])
+def test_an_undo_with_another_tool_does_not_select_the_objective_again(application, tool):
+    """It would be selected, for Delete to remove, though the user had gone on to something else."""
+    window = new_window(application)
+    place_objective(window)
+    window.objective_panel.na_box.setValue(0.7)
+    window.recompute_and_redraw()
+    window.tools.choose_tool(tool)
+    window.undo()
+    assert window.side_view.selected_index is None and window.objective_drawer.isHidden()
+    window.close()
+
+
 def test_changing_one_value_keeps_the_others_as_they_are_not_as_their_boxes_round_them(application):
     window = new_window(application)
     index = place_objective(window)
