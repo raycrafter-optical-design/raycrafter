@@ -60,7 +60,7 @@ LONGEST_PUPIL_DISTANCE = 1.8
 WIDEST_PUPIL = 1.5
 
 FIELD_COLUMN_PX = 132  # the plot of the light collected, right of the section
-FIELD_TICKS_PX = 30  # in it, left of the plot: the heights
+FIELD_TICKS_PX = 30  # in it, left of the plot: the heights (more if they need it)
 FIELD_RIGHT_PX = 14  # and right of it: half of "100 %"
 FIELD_BEYOND = 1.12  # the plot's reach, against the edge of the field
 TALLEST_FIELD_HALF_PX = 100.0  # half the plot's height, where there is room for it
@@ -68,7 +68,7 @@ FIELD_POINTS = 25  # from the axis to the edge of the field
 FAN_RAYS = 241
 AXIAL_RAYS = 401
 FIELD_STEPS = 100  # in which the edge of the accepted field is looked for
-SHARE_NODES = (80, 88)  # polar and azimuth nodes: the share to about 0.5 %
+SHARE_NODES = (80, 88)  # polar and azimuth nodes: the share to about 1 %
 _INSIDE = 1.0 - 1e-9  # a marginal ray, clear of the rounding of the limit it is on
 
 # Names of what may not be drawn to scale, for the note at the bottom.
@@ -825,7 +825,15 @@ class ObjectiveSketch(QWidget):
         )
         half = min(room, TALLEST_FIELD_HALF_PX)
         scale = half / (FIELD_BEYOND * curve.edge_mm)
-        plot = QRectF(column.left() + FIELD_TICKS_PX, axis_y - half, 0.0, 2 * half)
+        step = tick_step(curve.edge_mm)
+        steps = int(curve.edge_mm / step + 1e-9)
+        ticks = [
+            (number * step, f"{number * step:.4g}".replace("-", "\N{MINUS SIGN}"))
+            for number in range(-steps, steps + 1)
+        ]
+        widest = max(painter.fontMetrics().horizontalAdvance(text) for _height, text in ticks)
+        ticks_px = max(FIELD_TICKS_PX, widest + 7)
+        plot = QRectF(column.left() + ticks_px, axis_y - half, 0.0, 2 * half)
         plot.setRight(column.right() - FIELD_RIGHT_PX)
 
         def at(height_mm: float, share: float) -> QPointF:
@@ -860,14 +868,11 @@ class ObjectiveSketch(QWidget):
         painter.drawLine(plot.bottomLeft(), plot.bottomRight())
         unit = QRectF(column.left(), plot.top() - row, column.width(), row)
         self._text(painter, unit, "mm from the axis", Align.AlignLeft, AXIS)
-        step = tick_step(curve.edge_mm)
-        steps = int(curve.edge_mm / step + 1e-9)
-        for number in range(-steps, steps + 1):
-            tick = at(number * step, 0.0)
+        for height_mm, text in ticks:
+            tick = at(height_mm, 0.0)
             painter.setPen(QPen(INK, 1.0))
             painter.drawLine(tick, tick + QPointF(-3, 0))
-            box = QRectF(column.left(), tick.y() - row / 2, FIELD_TICKS_PX - 5, row)
-            text = f"{number * step:.4g}".replace("-", "\N{MINUS SIGN}")
+            box = QRectF(column.left(), tick.y() - row / 2, ticks_px - 5, row)
             self._text(painter, box, text, Align.AlignRight)
         for share, text in ((0.0, "0"), (0.5, "50"), (1.0, "100 %")):
             tick = QPointF(at(0.0, share).x(), plot.bottom())
