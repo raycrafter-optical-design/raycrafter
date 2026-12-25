@@ -46,3 +46,10 @@ D: selecting one selects the part on the first pass; its menu is the part's. The
 unfolded behind the mirror on a wash, dashed. There is no command to change how far back: release or undo.
 W: two sets of controls for one lens invite the thought that they differ. Hiding the way back would hide
 where the rays go.
+
+### 261225 The tilt of the mirror that sends the light back is a tolerance, 10' (#588)
+D: the operator's decision: +-10 arcmin about x and y, the figure for parts in Thorlabs mounts (#259). One value
+for the design, saved only with a return pass or when changed. Supersedes what "A part met twice has one
+set of errors" says of the mirror.
+W: the light turns by twice the tilt, which no relay lens's error does. Turning the parts behind instead
+would turn the image plane with them.

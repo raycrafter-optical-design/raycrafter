@@ -425,10 +425,16 @@ def _of_an_element(this: _Edit, arguments: Arguments) -> Any:
 
 
 def _of_the_part(this: _Edit, arguments: Arguments) -> Any:
-    """An edit that moves nothing, of the part an element is (its name, its tolerances)."""
+    """An edit that moves nothing, of the part an element is (its name)."""
     index = arguments["element_index"]
     _check_index(this, index)
     return this.as_it_stands({**arguments, "element_index": this.places.first_pass_index(index)})
+
+
+def _with_the_rule(this: _Edit, arguments: Arguments) -> Any:
+    """An edit that moves nothing and finds the part itself (``tolerances.set_element_tolerances``,
+    which has to know the mirror that sends the light back)."""
+    return this.as_it_stands(arguments, keep_rule=True)
 
 
 def _of_a_gap(this: _Edit, arguments: Arguments) -> Any:
@@ -880,7 +886,7 @@ _HANDLERS: dict[str, Callable[[_Edit, Arguments], Any]] = {
     "fit_beams_to_lens": _of_the_part,
     "set_label": _of_the_part,
     "rename_assembly": _of_the_part,
-    "set_element_tolerances": _of_the_part,
+    "set_element_tolerances": _with_the_rule,
     "set_tolerances": _compensators,
     "set_tissue_phantom": _as_it_stands,
     "clear_tissue_phantom": _as_it_stands,

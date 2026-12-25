@@ -31,6 +31,7 @@ from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFormLayout,
     QLabel,
     QMenu,
@@ -46,6 +47,7 @@ from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
     NOT_APPLICABLE_BASES,
     compensator_gap_indices,
+    return_mirror_tolerances,
     source_name,
     source_tolerances,
 )
@@ -145,6 +147,16 @@ class ToleranceDialog(QDialog):
             explained = meaning.basis[name]
             box.setEnabled(explained not in NOT_APPLICABLE_BASES)
             box.setToolTip(f"{tip} ({explained})")
+        # The mirror that sends the light back (#588), shown only for a design that has one
+        mirror = return_mirror_tolerances(model.state)
+        self.return_mirror_tilt: QDoubleSpinBox | None = None
+        if mirror is not None:
+            self.return_mirror_tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
+            self.return_mirror_tilt.setValue(mirror.tilt_deg * 60.0)
+            self.return_mirror_tilt.setToolTip(
+                "How far the mirror that sends the light back may be turned, either way, in "
+                f"arcminutes ({mirror.basis['tilt_deg']})"
+            )
         self.shim = drop_down(SHIM_WIDTH_PX)
         self.shim.addItem("Pick the best gap", AUTO_PICK)
         self.shim.addItem("Refocus only", REFOCUS_ONLY)
@@ -207,6 +219,8 @@ class ToleranceDialog(QDialog):
         layout.addRow("Max decentre", self.decentre)
         layout.addRow("Max tilt", self.tilt)
         layout.addRow("Max gap error", self.gap)
+        if self.return_mirror_tilt is not None:
+            layout.addRow("Return mirror: max tilt", self.return_mirror_tilt)
         layout.addRow(f"{source}: max decentre", self.source_decentre)
         layout.addRow(f"{source}: max tilt", self.source_tilt)
         layout.addRow(f"{source}: max distance error", self.source_gap)
@@ -219,7 +233,7 @@ class ToleranceDialog(QDialog):
     def settings(self) -> dict:
         """The tolerance set chosen, as keywords of ``OpticalModel.set_tolerances``."""
         shim = self.shim.currentData()
-        return dict(
+        settings = dict(
             decentre_mm=self.decentre.value() / 1000.0,
             tilt_deg=self.tilt.value() / 60.0,
             gap_mm=self.gap.value(),
@@ -231,6 +245,9 @@ class ToleranceDialog(QDialog):
             monte_carlo_builds=max(int(self.builds.value()), 1),  # 0 is "no Monte Carlo"
             seed=int(self.seed.value()),
         )
+        if self.return_mirror_tilt is not None:
+            settings["return_mirror_tilt_deg"] = self.return_mirror_tilt.value() / 60.0
+        return settings
 
     @property
     def with_monte_carlo(self) -> bool:
@@ -423,6 +440,8 @@ class ToleranceActions:
                 settings["auto_pick_gap"] != tolerances.auto_pick_gap,
                 settings["monte_carlo_builds"] != tolerances.monte_carlo_builds,
                 settings["seed"] != tolerances.seed,
+                settings.get("return_mirror_tilt_deg", tolerances.return_mirror_tilt_deg)
+                != tolerances.return_mirror_tilt_deg,
             )
         )
 

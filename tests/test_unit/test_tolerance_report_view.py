@@ -124,6 +124,13 @@ def test_what_changes_no_number_does_not_make_the_report_stale(made):
     assert describe_open_report(snapshot_of(made), same)["stale"] is False
 
 
+def test_a_report_from_before_the_return_mirrors_tilt_is_not_stale(made):
+    _result, design = made
+    earlier = copy.deepcopy(design)
+    del earlier["tolerances"]["return_mirror_tilt_deg"]
+    assert design_changes(earlier, design) == []
+
+
 def test_the_tool_reads_the_front_ends_report_and_the_models_design_now(made):
     result, design = made
     tools = DesignTools(OpticalModel(empty=True))

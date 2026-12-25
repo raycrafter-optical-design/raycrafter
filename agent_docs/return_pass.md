@@ -5,7 +5,7 @@
 `ct.return_pass_tools` and `raycrafter.return_pass_methods` are scripting.md's; `g.return_pass_actions` `g.return_pass_marks` are gui.md's.)
 Tests: unit `test_return_pass` (each case on purpose) `test_return_pass_random_edits` (the property
 test) `test_return_pass_optics` (Zemax, and the signs) `test_return_pass_files`
-`test_return_pass_tolerances` `test_return_pass_window` (what the window asks the core); gui
+`test_return_pass_tolerances` `test_return_mirror_tilt` `test_return_pass_window` (what the window asks the core); gui
 `test_return_pass_gui`; benches and the random
 editor in `tests/return_pass_benches.py`.
 
@@ -117,8 +117,14 @@ the axis the same, tilts negated, a wedge negated and on the face met first
 (`shift_behind_mm`). The gap behind the last return element has its own error. The return elements'
 own tolerances are zero in a set. A gap of the way back is never a compensator of its own.
 Check: 0.1 mm of decentre with the mirror at the focus moves the image < 0.02 um; on the first pass
-alone 100 um. The mirror's own tilt is not a build error yet: every result says so
-(`c.tolerance_analyses.RETURN_PASS_NOTE`).
+alone 100 um.
+The mirror that sends the light back has a tilt (x and y, as a lens's):
+`ToleranceSet.return_mirror_tilt_deg`, 10', of the included kind `tilt_deg`; `set_element_tolerances` of the
+mirror takes `tilt_deg` alone, to the same value. Written to a file only with a return pass or when not
+the default. In a build it is a `Misalignment` of the mirror: `mirror_optiland.give_tilted_mirror` reflects
+at the tilted face, then mirrors through the plane square to the axis, so the light turns by twice the tilt
+and what is behind stays put. Checked against the same surfaces traced folded in space, and 2 t f with the
+mirror at a focus.
 
 ## Window
 `g.return_pass_actions`: `ReturnPassActions` (`MW.return_pass`): Edit menu (always enabled, a refusal
@@ -132,7 +138,6 @@ the wash and caption of the way back in SV.
 
 ## Not done
 - Changing how far back the light goes: release (or undo) and send again.
-- The mirror's tilt as a tolerance.
 - Two return passes, curved or scanning return mirrors, polarisation (a PBS is only a fold or a window).
 
 ## Log

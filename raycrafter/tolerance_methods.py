@@ -58,8 +58,9 @@ class ToleranceMethods:
         """Change the design's saved tolerance set: ``decentre_mm``, ``tilt_deg``, ``gap_mm``
         (the mounting tolerances), ``compensator_gaps`` (element indices), ``auto_pick_gap``,
         ``included_tolerances``, ``monte_carlo_builds``, ``seed``, ``wavelengths_nm``,
-        ``strehl_drop`` and the source's placing, ``source_decentre_mm``, ``source_tilt_deg``
-        and ``source_gap_mm`` (see ``raycrafter.core.tolerances.set_tolerances``). Returns
+        ``strehl_drop``, the source's placing, ``source_decentre_mm``, ``source_tilt_deg``
+        and ``source_gap_mm``, and the tilt of a mirror that sends the light back,
+        ``return_mirror_tilt_deg`` (see ``raycrafter.core.tolerances.set_tolerances``). Returns
         ``tolerances()``.
 
         Raises
@@ -73,7 +74,8 @@ class ToleranceMethods:
         """Give one lens (index or id) its own tolerances: ``decentre_mm``, ``tilt_deg``,
         ``gap_mm``, ``focal_length_percent``, ``centre_thickness_mm``, ``wedge_deg``,
         ``turn_deg`` (a cylindrical or rectangular lens's, about the axis). With ``reset`` its
-        own values are cleared first. Returns ``tolerances()``."""
+        own values are cleared first. The mirror that sends the light back
+        (``send_light_back``) has ``tilt_deg`` alone. Returns ``tolerances()``."""
         return self._call("set_element_tolerances", element=element, reset=reset, **values)
 
     def open_tolerance_report(self, include_builds: bool = False) -> dict:

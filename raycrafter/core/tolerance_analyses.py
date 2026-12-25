@@ -61,6 +61,7 @@ from raycrafter.core.tolerance_set import (
 from raycrafter.core.tolerances import (
     compensator_gap_indices,
     lens_tolerances,
+    return_mirror_tolerances,
     source_name,
     source_tolerances,
     tolerance_set_summary,
@@ -85,8 +86,7 @@ EVALUATION_PLANE_NOTE = (
 )
 RETURN_PASS_NOTE = (
     "The light is sent back through the same lenses: each has one set of errors, met on both "
-    "passes. The mirror that sends it back is taken as square to the axis: a tilt of it is not "
-    "included"
+    "passes. A tilt of the mirror that sends it back turns the light by twice as much"
 )
 UNCONVERGED_NOTE = (
     "The refocus did not converge for {count} of the {total} builds judged (the plane is too "
@@ -363,7 +363,8 @@ class ToleranceResult:
 def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorTerm]:
     """Every error of every lens with a tolerance above 0 among the included kinds. The gaps
     that are shimmed (``compensator_gaps``) and the gap to the image plane have no error. The
-    source's errors come first, if its kind is included (``tolerances.source_tolerances``)."""
+    source's errors come first, if its kind is included (``tolerances.source_tolerances``). The
+    mirror that sends the light back (#588) has its tilt (``return_mirror_tolerances``)."""
     included = state.tolerances.included_tolerances
     terms = []
     if SOURCE_KIND in included:
@@ -378,10 +379,14 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
                     )
                     for error in ERRORS_OF_TOLERANCE[name]
                 ]
+    places, mirror = layout(state), return_mirror_tolerances(state)
     for index, element in enumerate(state.elements):
-        if not isinstance(element, PlacedLens):
+        if places is not None and mirror is not None and index == places.mirror:
+            tolerances = mirror
+        elif isinstance(element, PlacedLens):
+            tolerances = lens_tolerances(state, index)
+        else:
             continue
-        tolerances = lens_tolerances(state, index)
         for name in TOLERANCE_NAMES:
             tolerance = getattr(tolerances, name)
             if name not in included or not tolerance > 0.0:

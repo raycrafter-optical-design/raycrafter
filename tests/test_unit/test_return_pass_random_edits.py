@@ -16,6 +16,7 @@ import pytest
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import return_pass_edits
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.return_pass import layout
 from raycrafter.core.state import OpticalState
 from tests.return_pass_benches import (
     Edit,
@@ -146,6 +147,8 @@ def test_random_edits_keep_the_way_back_exact_and_undo(seed):
         parts_before = part_ids(before)
         edit = random_edit(rng, before)
         asked = on_first_pass(edit, before)
+        if edit[0] == "set_element_tolerances" and edit[1]["element"] == layout(before).mirror:
+            asked = None  # only a mirror that sends the light back has a tolerance
         alone = first_pass_bench(before)
         refused_alone = try_edit(alone, asked) if asked is not None else None
 
