@@ -298,8 +298,8 @@ def test_a_point_beyond_the_fitted_field_is_said_to_be_outside_the_fit_not_vigne
     bench = collection_bench(height_mm=1.5)
     bench.add_field(height_y_mm=3.0)
     warnings = black_box_warnings(bench.state())
-    assert len(warnings) == 1 and warnings[0].startswith("Field 2: 100 %")  # the third
-    assert "fitted to" in warnings[0]
+    assert len(warnings) == 1 and warnings[0].startswith("Field 2: ")  # the third
+    assert "100 % of its light" in warnings[0] and "fitted to" in warnings[0]
     rays = leaving_box(bench, 2)
     assert np.isfinite(rays["x"]).all() and (rays["intensity"] == 0).all()  # stopped, finite
     # A cone far wider than the objective takes in, from points inside the field: the light
