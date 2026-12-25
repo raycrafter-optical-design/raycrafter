@@ -252,8 +252,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   in its box with the reason below and is tried again with the next change (`pending`), the
   objective and diagram staying as they were. `objective_sketch`: `ObjectiveSketch`, the diagram, from the
   `AplanaticObjective` itself (its geometry and its own `trace`): `objective_drawing` lays out the
-  section (one scale; what is not to it is in `not_to_scale` and named in the diagram), `field_cones`
-  the cones accepted off the axis when there is a field limit. `objective_actions`: `ObjectiveActions`
+  section (one scale; what is not to it is in `not_to_scale` and named in the diagram), `field_curve`
+  the light collected across the field when there is a field limit, plotted on its side about the
+  section's axis (at the section's scale if the field is large enough in it; the plot says which).
+  `objective_actions`: `ObjectiveActions`
   (`ToolActions.objectives`): the tool (`ADD_OBJECTIVE`, key O, a button of its own under the paraxial
   lens), the drawer opening for a selected objective (`follow_selection`), kept up to date on each
   redraw (`show_selected`), and the selection kept over an undo or an agent's edit

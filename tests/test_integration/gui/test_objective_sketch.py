@@ -3,6 +3,7 @@ stops the light in it, and that its labels are legible for the hard cases."""
 
 import math
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QRectF
 
@@ -17,8 +18,9 @@ from raycrafter.gui.objective_sketch import (
     PUPIL_SIZE,
     WORKING_DISTANCE,
     ObjectiveSketch,
-    field_cones,
+    field_curve,
     objective_drawing,
+    tick_step,
 )
 
 AREA = QRectF(100.0, 20.0, 400.0, 300.0)
@@ -81,17 +83,51 @@ def test_what_cannot_be_to_scale_is_named_and_still_in_order():
 @pytest.mark.parametrize(
     "limit", [FrontAperture(3.0, 2.0), FieldFalloff((0.0, 0.5, 1.0), (1.0, 0.6, 0.0))]
 )
-def test_the_cones_off_the_axis_shrink_as_the_objective_accepts(limit):
+def test_the_light_collected_across_the_field_is_what_the_objective_accepts(limit):
+    assert field_curve(DRY) is None  # no field limit, nothing to show
     objective = AplanaticObjective(9.0, 0.8, 1.0, 2.0, field_limit=limit)
-    assert field_cones(DRY, 4) == ()  # no field limit, nothing to show
-    cones = field_cones(objective, 4)
-    shares = [cone.share for cone in cones]
-    exact = acceptance_share(objective, [cone.height_mm for cone in cones])
-    assert shares == pytest.approx(list(exact), abs=0.02)
-    assert shares == sorted(shares, reverse=True) and shares[-1] == pytest.approx(0.0, abs=0.01)
-    # A limit cuts the side of the cone that leans away from the axis first.
-    low, high = cones[1].accepted_sines
-    assert low < 0 and high < -low
+    curve = field_curve(objective)
+    exact = acceptance_share(objective, curve.heights_mm)
+    np.testing.assert_allclose(curve.shares, exact, atol=0.02)
+    assert curve.heights_mm[0] == 0.0 and curve.shares[-1] == pytest.approx(0.0, abs=0.01)
+    assert list(curve.shares) == sorted(curve.shares, reverse=True)
+    half_mm = curve.half_light_mm
+    assert acceptance_share(objective, [half_mm])[0] == pytest.approx(0.5, abs=0.02)
+
+
+def test_the_field_curve_has_the_corners_and_the_end_of_a_table():
+    table = FieldFalloff((0.0, 0.13, 1.0), (1.0, 0.9, 0.7))
+    curve = field_curve(AplanaticObjective(9.0, 0.8, 1.0, 2.0, field_limit=table))
+    assert 0.13 in curve.heights_mm
+    assert curve.edge_mm == curve.half_light_mm == 1.0  # still 70 % there, then nothing
+    dim = FrontAperture(0.5, 2.0)  # less than half of the cone, even from the axis
+    curve = field_curve(AplanaticObjective(9.0, 0.8, 1.0, 2.0, field_limit=dim))
+    assert curve.shares[0] < 0.5 and curve.half_light_mm is None
+
+
+def test_the_field_plot_has_the_sections_scale_only_where_the_field_is_large_in_it(application):
+    sketch = ObjectiveSketch()
+    sketch.resize(561, 401)
+    for limit, shared in (
+        (FrontAperture(4.54, 2.0), True),  # out to 4.5 mm, half of the beam
+        (FieldFalloff((0.0, 1.0), (1.0, 0.0)), False),
+        (FrontAperture(300.0, 2.0), False),
+    ):
+        sketch.show_objective(AplanaticObjective(9.0, 1.0, 1.333, 2.0, field_limit=limit), "Water")
+        sketch.grab()
+        texts = [text for text, _box in sketch.labels]
+        assert sketch.shares_scale == shared
+        assert ("same scale as the drawing" in texts) == shared
+        assert ("not to the drawing's scale" in texts) != shared
+        # Whatever its scale, 0 mm is on the section's axis.
+        zero = next(box for text, box in sketch.labels if text == "0" and box.right() < 460)
+        assert zero.center().y() == pytest.approx(sketch.drawing.axis_y, abs=1.0)
+
+
+@pytest.mark.parametrize("reach, step", [(4.54, 2.0), (1.0, 0.5), (0.6, 0.5), (3.0, 2.0), (59, 20)])
+def test_an_axis_has_one_or_two_ticks_each_side(reach, step):
+    assert tick_step(reach) == pytest.approx(step)
+    assert 1 <= reach / step < 3
 
 
 HARD_CASES = {

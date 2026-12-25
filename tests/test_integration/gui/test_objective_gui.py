@@ -325,7 +325,7 @@ def test_the_limits_are_set_in_the_drawer(application):
     offered = placed().field_limit
     assert offered.distance_mm == 0.6
     assert 1.6 < offered.diameter_mm <= 1.61  # 2 x 0.6 mm x tan(53.13 deg) = 1.6 mm
-    assert panel.sketch.cones[0].share == pytest.approx(1.0)
+    assert panel.sketch.curve.shares[0] == pytest.approx(1.0)
     panel.front_diameter_box.setValue(1.2)
     panel.front_distance_box.setValue(0.5)
     assert placed().field_limit == FrontAperture(1.2, 0.5)
@@ -358,7 +358,7 @@ def test_the_limits_are_set_in_the_drawer(application):
     assert falloff_from_text(panel.falloff_edit.toPlainText()) == table
     assert falloff_text(FieldFalloff((0.0, 1.0), (1.0, 0.0))) == "0  1\n1  0"
     choose(panel.kind_box, "No field limit")
-    assert placed().field_limit is None and panel.sketch.cones == ()
+    assert placed().field_limit is None and panel.sketch.curve is None
     window.close()
 
 

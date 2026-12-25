@@ -4,14 +4,16 @@ from left to right as on the bench.
 It shows the sample plane, the working distance to the objective's front, the cone the NA
 accepts in the medium, the principal sphere the cone reaches (radius n f), the collimated beam
 leaving, and the back aperture. With a field limit it shows the front aperture too, and beside
-the section the cone accepted from points further and further off the axis.
+the section a plot of the light collected against the distance from the axis in the sample: lying
+on its side, with 0 mm on the section's axis.
 
 Everything drawn comes from the ``AplanaticObjective`` itself: its geometry, and rays sent
 through its own ``trace``, so the diagram cannot disagree with the rays on the bench.
 ``objective_drawing`` works out where everything goes, in pixels, as a plain function of the
 objective and the room there is; ``ObjectiveSketch`` paints it. Both axes have one scale. The
 few lengths that cannot be drawn to it (a back aperture very far away, a working distance of
-less than a pixel or two) are named at the bottom of the diagram.
+less than a pixel or two) are named at the bottom of the diagram. The plot has the section's
+scale too where the field is large enough in it, and says whether it has.
 """
 
 from __future__ import annotations
@@ -57,13 +59,16 @@ MIN_GAP_PX = 3.0  # the least a distance from the sample is drawn as
 LONGEST_PUPIL_DISTANCE = 1.8
 WIDEST_PUPIL = 1.5
 
-FIELD_COLUMN_PX = 124  # the cones off the axis, right of the section
-FIELD_ROW_PX = 46
-MOST_FIELD_ROWS = 5
+FIELD_COLUMN_PX = 132  # the plot of the light collected, right of the section
+FIELD_TICKS_PX = 30  # in it, left of the plot: the heights
+FIELD_RIGHT_PX = 14  # and right of it: half of "100 %"
+FIELD_BEYOND = 1.12  # the plot's reach, against the edge of the field
+SMALLEST_SHARED_HALF_PX = 40.0  # a field drawn smaller than this gets a scale of its own
+FIELD_POINTS = 25  # from the axis to the edge of the field
 FAN_RAYS = 241
 AXIAL_RAYS = 401
 FIELD_STEPS = 100  # in which the edge of the accepted field is looked for
-SHARE_NODES = (40, 90)  # polar and azimuth nodes: the share to about 0.5 %
+SHARE_NODES = (80, 88)  # polar and azimuth nodes: the share to about 0.5 %
 _INSIDE = 1.0 - 1e-9  # a marginal ray, clear of the rounding of the limit it is on
 
 # Names of what may not be drawn to scale, for the note at the bottom.
@@ -275,23 +280,38 @@ def housing_wall(drawing: ObjectiveDrawing) -> list[QPointF]:
 
 
 @dataclass(frozen=True)
-class FieldCone:
-    """The cone accepted from one point of the sample.
+class FieldCurve:
+    """The light collected from points further and further from the axis.
 
     Attributes
     ----------
-    height_mm : float
-        The point's distance from the axis.
-    share : float
-        The share of the NA cone (its solid angle) that gets through the objective.
-    accepted_sines : tuple of float
-        The first and last sine of the accepted angles in the plane of the axis and the point,
-        positive away from the axis; empty if nothing passes.
+    heights_mm : numpy.ndarray
+        The points' distances from the axis in the sample, from 0 to the edge of the field.
+    shares : numpy.ndarray
+        The share of the NA cone (its solid angle) that gets through the objective from each.
     """
 
-    height_mm: float
-    share: float
-    accepted_sines: tuple[float, ...]
+    heights_mm: np.ndarray
+    shares: np.ndarray
+
+    @property
+    def edge_mm(self) -> float:
+        """The height beyond which nothing gets through."""
+        return float(self.heights_mm[-1])
+
+    @property
+    def half_light_mm(self) -> float | None:
+        """The height at which the share falls to 50 %; None if it is less on the axis."""
+        below = np.flatnonzero(self.shares < 0.5)
+        if below.size == 0:  # a table that ends above 50 %: it falls to nothing at its edge
+            return self.edge_mm
+        after = int(below[0])
+        if after == 0:
+            return None
+        high, low = self.shares[after - 1], self.shares[after]
+        part = (high - 0.5) / (high - low)
+        before_mm = self.heights_mm[after - 1]
+        return float(before_mm + part * (self.heights_mm[after] - before_mm))
 
 
 def field_edge_mm(objective: AplanaticObjective) -> float:
@@ -316,21 +336,31 @@ def field_edge_mm(objective: AplanaticObjective) -> float:
     return float(heights_mm[lit[-1] + 1])
 
 
-def field_cones(objective: AplanaticObjective, count: int) -> tuple[FieldCone, ...]:
-    """The cones accepted from ``count`` points, evenly from the axis to the edge of the field;
-    none without a field limit."""
-    if objective.field_limit is None:
-        return ()
+def field_curve(objective: AplanaticObjective) -> FieldCurve | None:
+    """The light collected across the field, by the objective's own trace; None without a field
+    limit."""
+    limit = objective.field_limit
+    if limit is None:
+        return None
+    edge_mm = field_edge_mm(objective)
+    heights_mm = np.linspace(0.0, edge_mm, FIELD_POINTS)
+    if isinstance(limit, FieldFalloff):  # the corners of its table, exactly
+        corners_mm = np.asarray(limit.heights_mm)
+        heights_mm = np.union1d(heights_mm, corners_mm[corners_mm < edge_mm])
     directions, weights = cone_directions(objective.sin_theta_max, *SHARE_NODES)
-    sines = np.linspace(-1.0, 1.0, FAN_RAYS) * objective.sin_theta_max * _INSIDE
-    cones = []
-    for height_mm in np.linspace(0.0, field_edge_mm(objective), count):
-        starts = np.tile([0.0, height_mm, 0.0], (len(directions), 1))
-        share = float(np.sum(weights * objective.trace(starts, directions).accepted))
-        passing = sines[trace_fan(objective, sines, height_mm).accepted]
-        ends = (float(passing[0]), float(passing[-1])) if passing.size > 1 else ()
-        cones.append(FieldCone(float(height_mm), share, ends))
-    return tuple(cones)
+    one_side = directions[:, 0] > 0.0  # the points are along y, so x and -x are alike
+    directions, weights = directions[one_side], 2.0 * weights[one_side]
+    starts = np.zeros((len(heights_mm) * len(directions), 3))
+    starts[:, 1] = np.repeat(heights_mm, len(directions))
+    accepted = objective.trace(starts, np.tile(directions, (len(heights_mm), 1))).accepted
+    return FieldCurve(heights_mm, accepted.reshape(len(heights_mm), -1) @ weights)
+
+
+def tick_step(reach: float) -> float:
+    """The step (1, 2 or 5 times a power of ten) that gives one or two ticks up to ``reach``."""
+    power = 10.0 ** math.floor(math.log10(reach))
+    steps = (factor * power for factor in (0.5, 1.0, 2.0, 5.0))
+    return next(step for step in steps if reach / step < 2.999)
 
 
 # ---------------------------------------------------------------------- the widget
@@ -345,7 +375,8 @@ class ObjectiveSketch(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.objective: AplanaticObjective | None = None
         self.medium = ""
-        self.cones: tuple[FieldCone, ...] = ()  # with a field limit; the last at its edge
+        self.curve: FieldCurve | None = None  # with a field limit
+        self.shares_scale = False  # whether the curve was painted at the section's scale
         self.drawing: ObjectiveDrawing | None = None  # as last painted
         self.labels: list[tuple[str, QRectF]] = []  # each text last painted, and where
 
@@ -354,19 +385,8 @@ class ObjectiveSketch(QWidget):
         if (objective, medium) == (self.objective, self.medium):
             return
         self.objective, self.medium = objective, medium
-        self.cones = field_cones(objective, self._field_row_count())
+        self.curve = field_curve(objective)
         self.update()
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
-        """A taller diagram has room for more cones off the axis."""
-        super().resizeEvent(event)
-        if self.objective is not None and len(self.cones) not in (0, self._field_row_count()):
-            self.cones = field_cones(self.objective, self._field_row_count())
-
-    def _field_row_count(self) -> int:
-        """How many cones off the axis fit below the column's heading."""
-        room = self.height() - 2 * MARGIN_PX - 34
-        return max(2, min(MOST_FIELD_ROWS, int(room // FIELD_ROW_PX)))
 
     # ------------------------------------------------------------------ painting
 
@@ -386,13 +406,12 @@ class ObjectiveSketch(QWidget):
         row = painter.fontMetrics().height()
 
         page = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
-        if self.cones:
-            column = QRectF(page)
+        column = QRectF(page)
+        if self.curve is not None:
             column.setLeft(page.right() - FIELD_COLUMN_PX)
             page.setRight(column.left() - MARGIN_PX)
             painter.setPen(QPen(QColor(palette.BORDER_SOFT), 1))
             painter.drawLine(page.topRight(), page.bottomRight())
-            self._field_column(painter, column, row)
 
         # Above the section its planes' names; below it the lengths, then the note on scale.
         left_texts = self._left_texts(objective)
@@ -418,6 +437,8 @@ class ObjectiveSketch(QWidget):
         self._medium_column(painter, drawing, left_texts, page, row)
         self._pupil_size(painter, drawing, objective, page, row)
         self._scale_note(painter, drawing, page, row)
+        if self.curve is not None:
+            self._field_plot(painter, self.curve, drawing, column, row)
         painter.end()
 
     def _text(
@@ -508,8 +529,8 @@ class ObjectiveSketch(QWidget):
         )
         painter.setPen(QPen(INK, 1.5))
         painter.drawLine(QPointF(x, section.top()), QPointF(x, section.bottom()))
-        if self.cones:
-            half = min(self.cones[-1].height_mm * drawing.scale, section.height() / 2)
+        if self.curve is not None:
+            half = min(self.curve.edge_mm * drawing.scale, section.height() / 2)
             painter.setPen(QPen(LIMIT, 4, cap=Qt.PenCapStyle.FlatCap))
             painter.drawLine(
                 QPointF(x - 2, drawing.axis_y - half), QPointF(x - 2, drawing.axis_y + half)
@@ -785,34 +806,90 @@ class ObjectiveSketch(QWidget):
         box = QRectF(page.left(), page.bottom() - row, page.width() - 6, row)
         self._text(painter, box, note, Align.AlignRight, AXIS, italic=True)
 
-    # ---- the cones off the axis
+    # ---- the light collected across the field
 
-    def _field_column(self, painter: QPainter, column: QRectF, row: int) -> None:
-        """How the accepted cone shrinks off the axis: for each height in the sample, the NA
-        cone (outline) and the part of it that gets through (filled), with its share."""
-        assert self.objective is not None
-        for number, (text, colour) in enumerate((("accepted cone", LIMIT), ("off the axis", AXIS))):
-            box = QRectF(column.left(), column.top() + number * (row - 1), column.width(), row)
-            self._text(painter, box, text, colour=colour)
-        top = column.top() + 2 * row + 2
-        pitch = (column.bottom() - top) / len(self.cones)
-        sine = self.objective.sin_theta_max
-        full_deg = math.degrees(math.asin(sine))
-        radius = min((pitch - 6) / (2 * sine), 40.0)
-        for number, cone in enumerate(self.cones):
-            tip = QPointF(column.left() + 8, top + (number + 0.5) * pitch)
-            if cone.accepted_sines:
-                low, high = (math.degrees(math.asin(sine)) for sine in cone.accepted_sines)
-                fill = QColor(RAY)
-                fill.setAlpha(95)
-                painter.fillPath(_sector(tip, radius, low, high), fill)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(AXIS, 0.9))
-            painter.drawPath(_sector(tip, radius, -full_deg, full_deg))
-            box = QRectF(tip.x() + 48, tip.y() - row, column.right() - tip.x() - 48, row)
-            self._text(painter, box, f"{cone.height_mm:.3g} mm", Align.AlignLeft)
-            share = f"{100 * cone.share:.0f} %"
-            self._text(painter, box.translated(0, row), share, Align.AlignLeft, RAY)
+    def _field_plot(
+        self,
+        painter: QPainter,
+        curve: FieldCurve,
+        drawing: ObjectiveDrawing,
+        column: QRectF,
+        row: int,
+    ) -> None:
+        """The light collected (across, 0 to 100 %) against the distance from the axis in the
+        sample (up and down, 0 on the section's axis), and where it falls to 50 %."""
+        # Above the plot: its title and the unit; below it the ticks, the 50 % point and the note.
+        axis_y = drawing.axis_y
+        room = min(
+            axis_y - column.top() - 3 * row - 2,
+            column.bottom() - 3 * row - 8 - axis_y,
+        )
+        half = FIELD_BEYOND * curve.edge_mm * drawing.scale
+        self.shares_scale = SMALLEST_SHARED_HALF_PX <= half <= room
+        if not self.shares_scale:
+            half = room
+        scale = half / (FIELD_BEYOND * curve.edge_mm)
+        plot = QRectF(column.left() + FIELD_TICKS_PX, axis_y - half, 0.0, 2 * half)
+        plot.setRight(column.right() - FIELD_RIGHT_PX)
+
+        def at(height_mm: float, share: float) -> QPointF:
+            return QPointF(plot.left() + share * plot.width(), axis_y - height_mm * scale)
+
+        title_y = plot.top() - 3 * row
+        for number, text in enumerate(("light collected", "across the field")):
+            line = QRectF(column.left(), title_y + number * (row - 1), column.width(), row)
+            self._text(painter, line, text)
+
+        # Light lines at 0 mm and 50 %, then the curve, one half the mirror image of the other.
+        painter.setPen(QPen(QColor(palette.BORDER), 1))
+        painter.drawLine(at(0.0, 0.0), at(0.0, 1.0))
+        painter.setPen(QPen(QColor(palette.BORDER), 1, Qt.PenStyle.DotLine))
+        middle_x = at(0.0, 0.5).x()
+        painter.drawLine(QPointF(middle_x, plot.top()), QPointF(middle_x, plot.bottom()))
+        upper = [at(height, share) for height, share in zip(curve.heights_mm, curve.shares)]
+        ends = [at(curve.edge_mm, 0.0), QPointF(plot.left(), plot.top())]
+        lower = [QPointF(point.x(), 2 * axis_y - point.y()) for point in upper + ends]
+        outline = QPolygonF(lower[::-1] + upper + ends)
+        fill = QColor(RAY)
+        fill.setAlpha(40)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(fill)
+        painter.drawPolygon(outline)
+        painter.setPen(QPen(RAY, 1.6))
+        painter.drawPolyline(outline)
+
+        # The two axes, with their ticks and units.
+        painter.setPen(QPen(INK, 1.0))
+        painter.drawLine(plot.topLeft(), plot.bottomLeft())
+        painter.drawLine(plot.bottomLeft(), plot.bottomRight())
+        unit = QRectF(column.left(), plot.top() - row, column.width(), row)
+        self._text(painter, unit, "mm from the axis", Align.AlignLeft, AXIS)
+        step = tick_step(curve.edge_mm)
+        steps = int(curve.edge_mm / step + 1e-9)
+        for number in range(-steps, steps + 1):
+            tick = at(number * step, 0.0)
+            painter.setPen(QPen(INK, 1.0))
+            painter.drawLine(tick, tick + QPointF(-3, 0))
+            box = QRectF(column.left(), tick.y() - row / 2, FIELD_TICKS_PX - 5, row)
+            text = f"{number * step:.4g}".replace("-", "\N{MINUS SIGN}")
+            self._text(painter, box, text, Align.AlignRight)
+        for share, text in ((0.0, "0"), (0.5, "50"), (1.0, "100 %")):
+            tick = QPointF(at(0.0, share).x(), plot.bottom())
+            painter.setPen(QPen(INK, 1.0))
+            painter.drawLine(tick, tick + QPointF(0, 3))
+            self._text(painter, QRectF(tick.x() - 20, tick.y() + 3, 40, row), text)
+
+        below = QRectF(column.left(), plot.bottom() + row + 3, column.width(), row)
+        half_light_mm = curve.half_light_mm
+        if half_light_mm is not None:
+            painter.setPen(QPen(INK, 0.8))
+            painter.setBrush(RAY)
+            for height_mm in (half_light_mm, -half_light_mm):
+                painter.drawEllipse(at(height_mm, 0.5), 2.6, 2.6)
+            self._text(painter, below, f"50 % at ±{half_light_mm:.3g} mm", colour=RAY)
+        note = "same scale as the drawing" if self.shares_scale else "not to the drawing's scale"
+        box = QRectF(column.left(), column.bottom() - row, column.width(), row)
+        self._text(painter, box, note, colour=AXIS, italic=True)
 
 
 def _sector(tip: QPointF, radius: float, low_deg: float, high_deg: float) -> QPainterPath:
