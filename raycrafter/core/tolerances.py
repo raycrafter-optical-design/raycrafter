@@ -28,7 +28,7 @@ import numpy as np
 from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.glass_path import dispersion_range_nm, refractive_index
 from raycrafter.core.model_glass import D_LINE_UM
-from raycrafter.core.mount_presets import DEFAULT_MOUNT, matching_mount, mount_preset
+from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount, mount_preset
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_set import (
@@ -318,12 +318,13 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
 
 
 def _mounting_basis(tolerances: ToleranceSet, name: str) -> str:
-    """The basis of a mounting tolerance: that of the mount whose values the design has, else
-    the default mount's for a value left at its default, else the user's own."""
-    mount = matching_mount(tolerances.decentre_mm, tolerances.tilt_deg, tolerances.gap_mm)
-    if mount is None and math.isclose(getattr(tolerances, name), getattr(DEFAULT_MOUNT, name)):
-        mount = DEFAULT_MOUNT
-    return MOUNTING_BASIS if mount is None else mount.basis(name)
+    """The basis of a mounting tolerance: that of the mount with this value, whatever the other
+    two are (a cage has Thorlabs' decentre and tilt with a wider gap), else the user's own."""
+    value = getattr(tolerances, name)
+    for preset in MOUNT_PRESETS.values():
+        if math.isclose(value, getattr(preset, name)):
+            return preset.basis(name)
+    return MOUNTING_BASIS
 
 
 def source_name(state: OpticalState) -> str:

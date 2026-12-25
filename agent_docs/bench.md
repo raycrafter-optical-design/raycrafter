@@ -238,8 +238,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
-  each: set for this lens, the mounting value (`_mounting_basis`: the mount preset's while the
-  design has its values), or the vendor's figure from `VENDOR_TOLERANCES` by catalogue
+  each: set for this lens, the mounting value (`_mounting_basis`: the mount preset's with that value,
+  each number by itself), or the vendor's figure from `VENDOR_TOLERANCES` by catalogue
   vendor and `lens_kind` (singlet, doublet = more than one glass, Thorlabs' Ø ≤ 3 mm LA1; #259:
   Thorlabs and Edmund, sources in the comment), else `TYPICAL_TOLERANCES` marked "assumed";
   one basis text per figure, so a singlet's names no doublet; an ideal lens has no

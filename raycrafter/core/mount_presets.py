@@ -11,11 +11,12 @@ those values. The default is Thorlabs' parts. ``tolerances.set_tolerances`` appl
 
 Where the numbers come from (sources and links are on #259):
 
-- **Custom machined bores and holders**: Burge's lecture notes (University of Arizona) give 0.050 mm as the usual
-  accuracy of a machined barrel, across the axis and along it.
-- **Thorlabs parts**, an SM lens tube: the minor diameters Thorlabs states for the SM1 and SM2 internal threads,
-  with a lens of diameter +0/-0.1 mm, leave 0.10 to 0.23 mm of radial play. A lens anywhere
-  within the middle of that, 0.165 mm, spreads as much as ±0.14 mm drawn in x and in y.
+- **Custom machined bores and holders**: Burge's lecture notes (University of Arizona) give
+  0.050 mm as the usual accuracy of a machined barrel, across the axis and along it.
+- **Thorlabs parts**, an SM lens tube: the minor diameters Thorlabs states for the SM1 and SM2
+  internal threads, with a lens of diameter +0/-0.1 mm, leave 0.10 to 0.23 mm of radial play. A
+  lens anywhere within the middle of that, 0.165 mm, spreads as much as ±0.14 mm drawn in x and
+  in y.
 - **Tilt**: a lens that moves across a seat on its curved side rolls by atan(play / radius)
   (Lamontagne et al., SPIE 9582). For an N-BK7 plano-convex lens of f = 100 mm (R = 51.7 mm)
   that is 3.3' for 0.05 mm and 10' for 0.15 mm. A lens seated on a flat does not roll.

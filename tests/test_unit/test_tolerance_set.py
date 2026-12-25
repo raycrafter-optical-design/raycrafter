@@ -168,6 +168,17 @@ def test_a_mount_sets_the_mounting_tolerances_and_says_what_they_rest_on():
     assert state.tolerances.gap_mm == 0.2  # nothing changed
 
 
+@pytest.mark.parametrize("mount", MOUNT_PRESETS)
+def test_a_number_left_as_the_mounts_keeps_its_basis_when_another_is_changed(mount):
+    """As in a cage: Thorlabs' decentre and tilt, with a wider gap."""
+    state = two_lens_state()
+    set_tolerances(state, mount=mount, gap_mm=0.5)
+    basis = lens_tolerances(state, 0).basis
+    assert basis["decentre_mm"] == MOUNT_PRESETS[mount].basis("decentre_mm")
+    assert basis["tilt_deg"] == MOUNT_PRESETS[mount].basis("tilt_deg")
+    assert basis["gap_mm"] == "the design's mounting tolerance"
+
+
 def test_every_mount_can_be_told_from_the_others_and_supports_every_number():
     for key, preset in MOUNT_PRESETS.items():
         assert preset.key == key
@@ -234,6 +245,14 @@ def test_a_design_saved_with_the_old_default_mount_keeps_its_numbers(tmp_path):
     summary = tolerance_set_summary(load_project(path))
     assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.05)
     assert summary["mount"] == "custom_machined"
+
+
+def test_a_design_whose_file_holds_no_tolerances_gets_the_default_mount(tmp_path):
+    data = project_to_dict(two_lens_state())
+    data["tolerances"] = None
+    path = tmp_path / "no_tolerances.raycrafter"
+    path.write_text(json.dumps(data))
+    assert tolerance_set_summary(load_project(path))["mount"] == "thorlabs_parts"
 
 
 def test_a_bad_tolerance_in_a_file_is_refused(tmp_path):

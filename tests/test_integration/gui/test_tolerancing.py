@@ -60,6 +60,26 @@ def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
     assert dialog.source_decentre.isEnabled() and not dialog.source_gap.isEnabled()
 
 
+def test_the_mount_chosen_is_shown_again_when_the_dialog_is_reopened(application):
+    """#259: a new window starts with Thorlabs parts; then a choice, and a number changed after
+    it, come back as they were left."""
+    window = MainWindow()
+    model = window.model
+    dialog = ToleranceDialog(window, model)
+    assert dialog.mount.currentData() == "thorlabs_parts"
+    dialog.mount.setCurrentIndex(dialog.mount.findData("custom_machined"))
+    model.set_tolerances(**dialog.settings())
+    dialog = ToleranceDialog(window, model)
+    assert dialog.mount.currentData() == "custom_machined"
+    dialog.gap.setValue(0.5)
+    model.set_tolerances(**dialog.settings())
+    dialog = ToleranceDialog(window, model)
+    assert dialog.mount.currentIndex() == -1 and dialog.gap.value() == 0.5
+    assert dialog.decentre.value() == 50.0
+    dialog.mount.setCurrentIndex(dialog.mount.findData("custom_machined"))
+    assert dialog.gap.value() == 0.05
+
+
 def test_a_mount_fills_the_boxes_and_a_value_of_ones_own_makes_it_custom(application):
     """#259. Nothing in the dialog moves as the mount and the line under it change."""
     window = MainWindow(act508_model())

@@ -114,7 +114,11 @@ class ToleranceDialog(QDialog):
         for preset in MOUNT_PRESETS.values():
             self.mount.addItem(preset.name, preset.key)
         self.mount.setPlaceholderText(OWN_VALUES)  # what no choice (index -1) shows
-        self.mount.setToolTip("How the lenses are held")
+        self.mount.setToolTip(
+            "How the lenses are held. A design saved by RayCrafter 0.1.7 or earlier keeps the "
+            "numbers it was saved with: unless you changed them, those of custom machined "
+            "holders, the default then"
+        )
         self.mount_support = QLabel()
         self.mount_support.setObjectName("hintLabel")
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
@@ -195,9 +199,10 @@ class ToleranceDialog(QDialog):
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
         intro = QLabel(
-            "How precisely the build will be made. The defaults are for lenses in Thorlabs' "
-            "SM lens tubes, and a source (scanner, beam or object) placed by hand on a post or "
-            "in a cage: you can just press Run. In a cage, make the gap error about 0.5 mm."
+            "How precisely the build will be made. Choose how the lenses are held (Thorlabs "
+            "parts: SM lens tubes) or type your own numbers, then press Run. In a cage, make the "
+            "gap error about 0.5 mm. The source (scanner, beam or object) is taken as placed by "
+            "hand, on a post or in a cage."
         )
         intro.setWordWrap(True)
         note = QLabel(
