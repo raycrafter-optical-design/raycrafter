@@ -36,9 +36,10 @@ WAVE   a wavelength (``WAVM``)
 Any other operand whose value differs from the active configuration's is left as the active
 configuration has it, and a note names it. ``MOFF`` rows (an unused row) are skipped.
 
-A file whose configurations do nothing but turn coordinate breaks (``PRAM`` tilts) is a scan:
-RayCrafter imports all of it as a scanning mirror's angles (``zmx_galvo``, ``zmx_scanner``), so
-no single configuration can be chosen (``ZmxConfigurations.is_scan``).
+A file whose configurations do nothing but turn the coordinate breaks beside a mirror (``PRAM``
+tilts) is a scan: RayCrafter imports all of it as a scanning mirror's angles (``zmx_galvo``,
+``zmx_scanner``), so no single configuration can be chosen (``ZmxConfigurations.is_scan``). A
+turned plate or lens, or a coefficient of an asphere (also ``PRAM``), is not one.
 
 Text in, text out: no Qt, no Optiland.
 """
@@ -130,20 +131,26 @@ class ZmxConfigurations:
         The one the file's surfaces are saved in (from 1).
     rows : tuple of ConfigurationRow
         The editor's rows.
+    mirror_breaks : frozenset of int
+        The surface numbers of the coordinate breaks beside a mirror.
     """
 
     count: int
     active: int
     rows: tuple[ConfigurationRow, ...]
+    mirror_breaks: frozenset[int] = frozenset()
 
     @property
     def is_scan(self) -> bool:
-        """True if the configurations only turn coordinate breaks: a scanning mirror's angles,
-        which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``). Unused rows
-        (``MOFF``) do not count."""
+        """True if the configurations only turn coordinate breaks beside a mirror: a scanning
+        mirror's angles, which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``).
+        Unused rows (``MOFF``) do not count."""
         used = [row for row in self.rows if row.operand != _UNUSED_ROW]
         return bool(used) and all(
-            row.operand == "PRAM" and row.second_number in _TILT_PARAMETERS for row in used
+            row.operand == "PRAM"
+            and row.second_number in _TILT_PARAMETERS
+            and row.first_number in self.mirror_breaks
+            for row in used
         )
 
     @property
@@ -195,7 +202,35 @@ def read_configurations(text: str) -> ZmxConfigurations:
                 second_number=second,
             )
         )
-    return ZmxConfigurations(max(count, 1), active, tuple(rows))
+    return ZmxConfigurations(max(count, 1), active, tuple(rows), _breaks_beside_mirrors(text))
+
+
+def _breaks_beside_mirrors(text: str) -> frozenset[int]:
+    """The coordinate breaks whose nearest glass or mirror, before or after, is a mirror.
+
+    Surfaces without a material (other breaks, dummy surfaces, a lens's back face) are passed
+    over on the way to it.
+    """
+    kinds: list[tuple[int, str]] = []  # each surface's number and "break", its glass or ""
+    for line in text.splitlines():
+        words = line.split()
+        if words[:1] == ["SURF"] and words[1:2] and words[1].isdigit():
+            kinds.append((int(words[1]), ""))
+        elif kinds and words[:2] == ["TYPE", "COORDBRK"]:
+            kinds[-1] = (kinds[-1][0], "break")
+        elif kinds and words[:1] == ["GLAS"] and len(words) > 1:
+            kinds[-1] = (kinds[-1][0], words[1])
+
+    beside = set()
+    for ordered in (kinds, kinds[::-1]):
+        nearest = ""
+        for number, kind in ordered:
+            if kind == "break":
+                if nearest == "MIRROR":
+                    beside.add(number)
+            elif kind:
+                nearest = kind
+    return frozenset(beside)
 
 
 def configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float, int]]]:
