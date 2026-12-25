@@ -50,7 +50,6 @@ from raycrafter.gui.lens_coating_settings import LensCoatingSettings
 from raycrafter.gui.lens_turn_settings import LensTurnSettings
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
-from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.obstruction_settings import ObstructionSettings
 from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
@@ -278,9 +277,6 @@ class ContextBar(QToolBar):
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
         self.window_page.addWidget(self.window_settings)
-        self.objective_page = self._new_page()
-        self.objective_settings = ObjectiveSettings()  # a datasheet objective's (#355)
-        self.objective_page.addWidget(self.objective_settings)
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
@@ -317,7 +313,6 @@ class ContextBar(QToolBar):
             Tool.ADD_SCANNER: self.scanner_page.parentWidget(),
             Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
-            Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
         }

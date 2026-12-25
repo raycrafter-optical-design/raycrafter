@@ -26,7 +26,7 @@ from raycrafter.gui.tool_palette import Tool
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
 
-# The tools whose drawer lists saved parts (the objective's shows its settings alone).
+# The tools whose drawer lists saved parts.
 PART_TOOLS = (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_ASSEMBLY)
 
 STATUS_MESSAGE_MS = 5000

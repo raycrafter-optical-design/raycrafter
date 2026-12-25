@@ -227,6 +227,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.optomech_drawer.dismissed.connect(self.tools.escape)
         self.scanner_drawer.dismissed.connect(self.tools.escape)
         self.custom_drawer.dismissed.connect(self.tools.escape)
+        self.objective_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
         self._connect_signals()
 
@@ -361,7 +362,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # placement must not select it.
         self.side_view.last_placed_elements = []
         self.side_view.cancel_placement()
-        self.side_view.rebuild_element_graphics()
+        with self.tools.objectives.keeping_selection():
+            self.side_view.rebuild_element_graphics()
         self.design_bar.refresh()
         self.field_editor.refresh()
         self.status_label.forget()
@@ -603,6 +605,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.field_editor.field_list.show_stop_values(fast_trace.stop_values)
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
+        self.tools.objectives.show_selected()
         self.docked.refresh_bench()
         self.draw_live_plots()
         self.evaluation_bar.show_model(self.model)
@@ -834,6 +837,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.optomech_drawer.set_open(widget is self.optomech_browser)
         self.scanner_drawer.set_open(widget is self.scanner_browser)
         self.custom_drawer.set_open(widget is self.custom_parts_panel)
+        self.objective_drawer.set_open(widget is self.objective_panel)
         self.source_button.button.setChecked(widget is self.field_editor)
         # drawers over the plots
         if widget in (
@@ -841,6 +845,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.optomech_browser,
             self.scanner_browser,
             self.custom_parts_panel,
+            self.objective_panel,
         ):
             widget = self.right_tabs
         if widget is self.field_editor:

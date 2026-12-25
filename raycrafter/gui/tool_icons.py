@@ -296,7 +296,7 @@ def window_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def objective_icon(with_menu_mark: bool = False) -> QIcon:
+def objective_icon() -> QIcon:
     """A brass objective with a point at its front focus."""
 
     def draw(ink: _Drawing) -> None:
@@ -311,7 +311,7 @@ def objective_icon(with_menu_mark: bool = False) -> QIcon:
         for height in (37, 63):
             ink.stroke((10, 50), (42, height), (89, height), width=2.8, colour=palette.TOOL_RAY)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
 def immersion_icon() -> QIcon:
