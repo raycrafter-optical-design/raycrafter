@@ -453,3 +453,25 @@ def test_the_shadow_of_a_ghost_is_drawn_only_where_it_shows(window, monkeypatch)
         assert size.width() <= view.viewport().width() + room_px
         assert size.height() <= view.viewport().height() + room_px
     view.cancel_placement()
+
+
+def test_zooming_with_the_pointer_over_an_open_gap_box_leaves_its_value(window):
+    """The pointer is over the box after the click that opened it. The box ignores the scroll,
+    so Qt passes a real one on to the view (but not one sent by a test)."""
+    click_gap_label(window, 0)
+    editor = window.side_view.gap_editor
+    value_before = editor.value()
+    position = QPointF(editor.rect().center())
+    event = QWheelEvent(
+        position,
+        QPointF(editor.mapToGlobal(position.toPoint())),
+        QPoint(),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        CONTROL,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(editor, event)
+    assert editor.value() == value_before
+    assert not event.isAccepted()
