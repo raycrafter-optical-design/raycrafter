@@ -4,6 +4,7 @@ default curves to the last bit."""
 
 import dataclasses
 import math
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -20,6 +21,7 @@ from tests.test_unit.test_cylinder_wavefront import (
     pcx_on_its_line_focus,
 )
 from tests.test_unit.test_mtf import defocused_circular_pupil
+from tests.test_unit.test_vane_shares import telescope
 
 WAVELENGTH_NM = 587.6
 CURVES = ("tangential", "sagittal", "limit_tangential", "limit_sagittal")
@@ -172,3 +174,78 @@ def test_agents_get_every_frequency_they_ask_for():
     assert len(found["frequency_cycles_per_mm"]) == 40
     assert found["tangential"] == pytest.approx(expected.tangential, abs=1e-5)
     assert len(tools.get_mtf()["frequency_cycles_per_mm"]) <= 25  # by default, thinned
+
+
+# ------------------------------------------------- far below the default step: the memory
+
+
+def default_step(state) -> float:
+    return float(mtf.compute_mtf(state).frequency[1])
+
+
+@pytest.mark.parametrize("geometric", [False, True])
+def test_a_low_frequency_takes_no_more_memory_than_a_strip(geometric):
+    """A grid for a tenth of the default step has 4 million samples, which took 1.7 GB at once,
+    and one for a thousandth would have 4e10 (#440)."""
+    bench = defocused_lens(202.0)
+    step = default_step(bench.state())
+    for part in (0.1, 0.001):
+        tracemalloc.start()
+        try:
+            bench.mtf(geometric=geometric, frequencies=[part * step])
+            peak_mb = tracemalloc.get_traced_memory()[1] / 1e6
+        finally:
+            tracemalloc.stop()
+        assert peak_mb < 200.0
+
+
+@pytest.mark.parametrize("make_state", [telescope, cylinder_pcx], ids=["vanes", "cylinder"])
+def test_the_pupil_by_triangles_is_the_interpolators(make_state):
+    """Each quantity, gone through triangle by triangle, is what the interpolator finds place by
+    place; and the diffraction limit is the same with the pupil's phase and without."""
+    state = make_state()
+    waves = mtf.trace_mtf_waves(state, [state.fields[0]])
+    surface = mtf._PupilSurface(waves[0], waves[0].chief_point_mm)
+    step = 0.7 * default_step(state)
+    grid = surface.grid(step)
+    expected = surface.interpolate(*np.meshgrid(grid.along_l, grid.along_m))
+    found = np.stack(grid._by_triangles(grid.along_m, [0, 1, 2, 3]), axis=-1)
+    in_both = np.isfinite(found[..., 0]) & np.isfinite(expected[..., 0])
+    # They may differ only on the outline itself, where ``rows`` asks the interpolator.
+    assert np.count_nonzero(in_both) >= np.count_nonzero(np.isfinite(expected[..., 0])) - 1000
+    np.testing.assert_allclose(found[in_both], expected[in_both], rtol=1e-9, atol=1e-11)
+    whole = mtf._at_frequencies(waves, np.array([step]), False)
+    limit = mtf._at_frequencies(waves, np.array([step]), False, limit_only=True)
+    for axis in (0, 1):
+        np.testing.assert_allclose(limit[axis].limit, whole[axis].limit, atol=1e-13)
+
+
+@pytest.mark.parametrize("part", [0.23, 1.0, 2.6])
+@pytest.mark.parametrize("make_state", [telescope, cylinder_pcx], ids=["vanes", "cylinder"])
+def test_the_strips_give_the_whole_grids_values(monkeypatch, make_state, part):
+    """The same sums, added up in another order: alike to rounding, in strips of a few rows,
+    fewer than the pupil is shifted by, as in one piece."""
+    state = make_state()
+    frequencies = [part * default_step(state)]
+    whole = mtf.compute_mtf(state, frequencies=frequencies)
+    monkeypatch.setattr(mtf, "STRIP_SAMPLES", 3000)
+    strips = mtf.compute_mtf(state, frequencies=frequencies)
+    assert strips.notes == whole.notes
+    for name in CURVES:
+        np.testing.assert_allclose(getattr(strips, name), getattr(whole, name), atol=1e-13)
+
+
+@pytest.mark.parametrize("make_state", [telescope, cylinder_pcx], ids=["vanes", "cylinder"])
+def test_a_shift_by_part_of_a_step_gives_the_finer_grids_values(monkeypatch, make_state):
+    """Below 1 / FINEST_GRID of the default step the pupil is shifted by part of a step: moved up
+    to an eighth of a step here, it is within 1e-4 of the grid the frequency is a whole step of."""
+    state = make_state()
+    frequencies = [0.12 * default_step(state)]
+    finer_grid = mtf.compute_mtf(state, frequencies=frequencies)
+    monkeypatch.setattr(mtf, "FINEST_GRID", 8)
+    part_step = mtf.compute_mtf(state, frequencies=frequencies)
+    assert part_step.notes == finer_grid.notes
+    for name in CURVES:
+        given, expected = getattr(part_step, name), getattr(finer_grid, name)
+        assert not np.array_equal(given, expected)  # another grid
+        np.testing.assert_allclose(given, expected, atol=1e-4)

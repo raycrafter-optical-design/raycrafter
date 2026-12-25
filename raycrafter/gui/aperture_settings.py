@@ -27,6 +27,7 @@ SIDE_BOX_WIDTH_PX = 98  # holds "1000.00 mm"
 SIDE_RANGE_MM = (0.01, 9999.99)
 ROUND, RECTANGLE = "round", "rectangle"  # the drop-down's data
 SHAPE_LABELS = {ROUND: "Round", RECTANGLE: "Rectangular"}
+SHAPE_PAGES = {ROUND: 0, RECTANGLE: 1}  # the page of each shape's boxes in the size slot
 
 
 class ApertureSettings(QWidget):
@@ -87,7 +88,10 @@ class ApertureSettings(QWidget):
 
     def _on_shape_chosen(self, _row: int) -> None:
         """A round aperture becomes the square as wide as it is (or, open or closed, as the light
-        there); a rectangular one the circle inside it."""
+        there); a rectangular one the circle inside it. The shape it already has changes nothing:
+        the boxes of the other shape hold an old size."""
+        if self.size_slot.currentIndex() == SHAPE_PAGES[self.shape_box.currentData()]:
+            return
         if self.shape_box.currentData() == RECTANGLE:
             self.rectangle_changed.emit(self._square_side_mm, self._square_side_mm)
         else:
@@ -100,7 +104,7 @@ class ApertureSettings(QWidget):
         end; for it and ``no_size`` see ``ApertureSlider.show_aperture``."""
         is_round = aperture.rectangle_mm is None
         self.shape_box.setCurrentIndex(self.shape_box.findData(ROUND if is_round else RECTANGLE))
-        self.size_slot.setCurrentIndex(0 if is_round else 1)
+        self.size_slot.setCurrentIndex(SHAPE_PAGES[ROUND if is_round else RECTANGLE])
         if aperture.rectangle_mm is not None:
             for box, side_mm in zip((self.width_box, self.height_box), aperture.rectangle_mm):
                 show_value(box, side_mm)

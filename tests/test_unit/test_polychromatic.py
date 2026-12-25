@@ -149,8 +149,8 @@ def test_two_wavelengths_landing_apart_cancel_where_their_fringes_are_out_of_ste
     wave.phase_mm = wave.phase_mm - apart_mm * wave.cosine_m
     there = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
 
-    one = mtf_module._transfer(here, axis=0)
-    both = 0.5 * (one + mtf_module._transfer(there, axis=0))
+    one, _ = mtf_module._transfer(here, axis=0)
+    both = 0.5 * (one + mtf_module._transfer(there, axis=0)[0])
 
     assert np.abs(both) == pytest.approx(
         np.abs(one) * np.abs(np.cos(np.pi * frequency * apart_mm)), abs=0.005

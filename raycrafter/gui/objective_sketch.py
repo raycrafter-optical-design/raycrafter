@@ -44,6 +44,7 @@ from raycrafter.gui.style import serif_family
 MIN_WIDTH_PX, MIN_HEIGHT_PX = 440, 240
 ROOMY_HEIGHT_PX = 330  # from here up the text is a size larger
 MARGIN_PX = 8
+HIGHEST_ROW = 1.25  # a line of text, in font sizes
 # The section leaves room for the usual texts at its sides, so that it seldom moves for them.
 USUAL_LEFT_TEXTS = ("water, n = 1.333", "front aperture", "WD not stated")
 USUAL_RIGHT_TEXTS = ("⌀ 14.45 mm",)
@@ -417,7 +418,8 @@ class ObjectiveSketch(QWidget):
         font = QFont(serif_family())
         font.setPixelSize(13 if self.height() >= ROOMY_HEIGHT_PX else 12)
         painter.setFont(font)
-        row = painter.fontMetrics().height()
+        # Windows' Palatino Linotype is 17 px high at 12, too high for the lines at the smallest size.
+        row = min(painter.fontMetrics().height(), round(HIGHEST_ROW * font.pixelSize()))
 
         page = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
         column = QRectF(page)
@@ -476,7 +478,8 @@ class ObjectiveSketch(QWidget):
         shown = painter.fontMetrics().elidedText(
             text, Qt.TextElideMode.ElideRight, int(box.width()) + 1
         )
-        painter.drawText(box, flags, shown)
+        # A row can be less high than the font (``HIGHEST_ROW``): do not cut its descenders.
+        painter.drawText(box, flags.value | Qt.TextFlag.TextDontClip.value, shown)
         self.labels.append((shown, painter.boundingRect(box, flags, shown)))
         painter.restore()
 
@@ -901,7 +904,7 @@ class ObjectiveSketch(QWidget):
         painter.setPen(QPen(INK, 1.0))
         painter.drawLine(plot.topLeft(), plot.bottomLeft())
         painter.drawLine(plot.bottomLeft(), plot.bottomRight())
-        unit = QRectF(column.left(), plot.top() - row, column.width(), row)
+        unit = QRectF(column.left(), plot.top() - row - 2, column.width(), row)
         self._text(painter, unit, FIELD_UNIT, Align.AlignLeft, AXIS)
         for height_mm, text in ticks:
             tick = at(height_mm, 0.0)
