@@ -75,7 +75,7 @@ def test_a_job_started_before_an_edit_does_not_see_it(server):
     call(server, "set_tolerances", {"decentre_mm": 0.5})
     wait_until_not_running(server, started["job_id"])
     used = call(server, "tolerance_result", {"job_id": started["job_id"]})["tolerance_set"]
-    assert used["decentre_mm"] == 0.05
+    assert used["decentre_mm"] == 0.15
 
 
 def test_cancel_stops_the_job_and_kills_its_process(server):

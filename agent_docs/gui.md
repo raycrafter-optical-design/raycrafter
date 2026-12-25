@@ -377,7 +377,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances, `mount` drop-down
-  that fills them from `c.mount_presets` or shows "Custom", #259, compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
+  that fills them from `c.mount_presets` or shows "Your own values", #259, compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
   undoable), then `ToleranceActions.start`: `r.tolerance_process` on a thread that only waits,
   progress by Qt signal to a cancellable `QProgressDialog`. The report is saved beside the
   design file as `<stem>_tolerance_YYMMDD_HHMM.html` (`report_path`; a temp folder if never

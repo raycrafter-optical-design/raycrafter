@@ -61,8 +61,9 @@ if TYPE_CHECKING:
 
 BOX_WIDTH_PX = 96
 SHIM_WIDTH_PX = 300
-MOUNT_WIDTH_PX = 200
-OWN_MOUNT_TEXT = "Your own values."  # beside "Custom", where a mount says what its numbers rest on
+MOUNT_WIDTH_PX = 260
+OWN_VALUES = "Your own values"  # in the mount drop-down when the boxes hold no mount's numbers
+OWN_VALUES_HINT = "Choose a mount to put its values back."
 # The compensator drop-down's data: these two, or the element index of the gap to shim.
 AUTO_PICK = "auto"
 REFOCUS_ONLY = "refocus"
@@ -107,12 +108,12 @@ class ToleranceDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Tolerance analysis")
         tolerances = model.state.tolerances
-        # The kind of mount (#259) fills the three boxes below it; it shows "Custom" (data None)
-        # whenever their values are no mount's.
+        # The kind of mount (#259) fills the three boxes below it; it shows ``OWN_VALUES``, which
+        # cannot be chosen, whenever their values are no mount's.
         self.mount = drop_down(MOUNT_WIDTH_PX)
         for preset in MOUNT_PRESETS.values():
             self.mount.addItem(preset.name, preset.key)
-        self.mount.addItem("Custom", None)
+        self.mount.setPlaceholderText(OWN_VALUES)  # what no choice (index -1) shows
         self.mount.setToolTip("How the lenses are held")
         self.mount_support = QLabel()
         self.mount_support.setObjectName("hintLabel")
@@ -131,7 +132,7 @@ class ToleranceDialog(QDialog):
         self.gap.setValue(tolerances.gap_mm)
         self.gap.setToolTip(
             "The most each spacing between lenses may differ from the design, either way "
-            "(spacer tubes, retaining rings)"
+            "(spacer tubes, retaining rings). In a cage, allow about ±0.5 mm along the rods"
         )
         self._show_matching_mount()
         self.mount.currentIndexChanged.connect(self._fill_in_mount)
@@ -194,9 +195,9 @@ class ToleranceDialog(QDialog):
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
         intro = QLabel(
-            "How precisely the build will be made. The defaults are for lenses in a machined "
-            "bore, and a source (scanner, beam or object) placed by hand on a post or in a "
-            "cage: you can just press Run. For a lens tube or a cage, choose the mount."
+            "How precisely the build will be made. The defaults are for lenses in Thorlabs' "
+            "SM lens tubes, and a source (scanner, beam or object) placed by hand on a post or "
+            "in a cage: you can just press Run. In a cage, make the gap error about 0.5 mm."
         )
         intro.setWordWrap(True)
         note = QLabel(
@@ -234,21 +235,16 @@ class ToleranceDialog(QDialog):
         return self.decentre.value() / 1000.0, self.tilt.value() / 60.0, self.gap.value()
 
     def _show_matching_mount(self) -> None:
-        """Show the mount whose values are in the boxes, or "Custom"."""
+        """Show the mount whose values are in the boxes, or ``OWN_VALUES``."""
         preset = matching_mount(*self._mounting_values())
         self.mount.blockSignals(True)  # shown, not chosen: the boxes stay as they are
-        self.mount.setCurrentIndex(
-            self.mount.count() - 1 if preset is None else self.mount.findData(preset.key)
-        )
+        self.mount.setCurrentIndex(-1 if preset is None else self.mount.findData(preset.key))
         self.mount.blockSignals(False)
-        self.mount_support.setText(OWN_MOUNT_TEXT if preset is None else preset.support_summary)
+        self.mount_support.setText(OWN_VALUES_HINT if preset is None else preset.support_summary)
 
     def _fill_in_mount(self) -> None:
-        """Put the chosen mount's values in the boxes; "Custom" leaves them as they are."""
-        preset = MOUNT_PRESETS.get(self.mount.currentData())
-        if preset is None:
-            self.mount_support.setText(OWN_MOUNT_TEXT)
-            return
+        """Put the chosen mount's values in the boxes."""
+        preset = MOUNT_PRESETS[self.mount.currentData()]
         for box, value in (
             (self.decentre, preset.decentre_mm * 1000.0),
             (self.tilt, preset.tilt_deg * 60.0),

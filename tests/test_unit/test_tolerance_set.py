@@ -99,8 +99,8 @@ def test_each_vendor_and_kind_of_lens_gets_its_own_stated_figures():
 
 def test_the_mounting_defaults_say_what_they_assume():
     state = two_lens_state()
-    assert "machined bore" in lens_tolerances(state, 0).basis["decentre_mm"]
-    set_tolerances(state, decentre_mm=0.15)
+    assert "SM1 and SM2" in lens_tolerances(state, 0).basis["decentre_mm"]
+    set_tolerances(state, decentre_mm=0.2)
     assert lens_tolerances(state, 0).basis["decentre_mm"] == "the design's mounting tolerance"
     assert lens_tolerances(state, 0).basis["tilt_deg"].startswith("derived")
 
@@ -140,28 +140,30 @@ def _is_edmund_germanium(entry) -> bool:
     return entry.vendor == "Edmund Optics" and "GERMANIUM" in entry.zmx_text
 
 
-def test_the_default_mount_is_the_machined_bore_with_the_values_there_were():
+def test_the_default_mount_is_thorlabs_parts_and_custom_machined_has_the_old_defaults():
     state = two_lens_state()
     summary = tolerance_set_summary(state)
-    assert summary["mount"] == "machined_bore"
-    assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.05)
+    assert summary["mount"] == "thorlabs_parts"
     before = state.tolerances
-    set_tolerances(state, mount="machined_bore")
+    set_tolerances(state, mount="thorlabs_parts")
     assert state.tolerances == before
+    set_tolerances(state, mount="custom_machined")
+    summary = tolerance_set_summary(state)
+    assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.05)
 
 
 def test_a_mount_sets_the_mounting_tolerances_and_says_what_they_rest_on():
     state = two_lens_state()
-    set_tolerances(state, mount="sm_lens_tube")
+    set_tolerances(state, mount="thorlabs_parts")
     lens = lens_tolerances(state, 0)
     assert (lens.decentre_mm, lens.tilt_deg * 60.0, lens.gap_mm) == pytest.approx((0.15, 10, 0.1))
     assert lens.basis["decentre_mm"].startswith("derived")
     assert lens.basis["gap_mm"].startswith("judged")
     assert lens.wedge_deg == pytest.approx(3.0 / 60.0)  # the vendor's, whatever the mount
-    set_tolerances(state, mount="cage_plates", gap_mm=0.2)  # a value given too replaces it
+    set_tolerances(state, mount="thorlabs_parts", gap_mm=0.2)  # a value given too replaces it
     assert state.tolerances.gap_mm == 0.2 and state.tolerances.decentre_mm == 0.15
     assert tolerance_set_summary(state)["mount"] is None
-    with pytest.raises(ValueError, match="sm_lens_tube"):
+    with pytest.raises(ValueError, match="thorlabs_parts"):
         set_tolerances(state, mount="glue")
     assert state.tolerances.gap_mm == 0.2  # nothing changed
 
@@ -172,7 +174,9 @@ def test_every_mount_can_be_told_from_the_others_and_supports_every_number():
         assert matching_mount(preset.decentre_mm, preset.tilt_deg, preset.gap_mm) is preset
         assert set(preset.support) == set(MOUNTING_TOLERANCE_NAMES)
         assert {kind for kind, _reason in preset.support.values()} <= set(SUPPORT_KINDS)
-    assert MOUNT_PRESETS["sm_lens_tube"].support_summary == "Derived: decentre, tilt. Judged: gap."
+    assert (
+        MOUNT_PRESETS["thorlabs_parts"].support_summary == "Derived: decentre, tilt. Judged: gap."
+    )
 
 
 def test_a_lens_may_have_its_own_tolerances_and_lose_them_again():
@@ -219,6 +223,17 @@ def test_a_project_file_keeps_the_tolerance_set(tmp_path):
     data = json.loads(path.read_text())
     assert data["tolerances"]["elements"][0]["element"] == 1
     assert data["tolerances"]["compensator_gaps"] == [0]
+
+
+def test_a_design_saved_with_the_old_default_mount_keeps_its_numbers(tmp_path):
+    path = tmp_path / "saved_by_0.1.7.raycrafter"
+    save_project(two_lens_state(), path)
+    data = json.loads(path.read_text())
+    data["tolerances"].update(decentre_mm=0.05, tilt_deg=3.0 / 60.0, gap_mm=0.05)
+    path.write_text(json.dumps(data))
+    summary = tolerance_set_summary(load_project(path))
+    assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.05)
+    assert summary["mount"] == "custom_machined"
 
 
 def test_a_bad_tolerance_in_a_file_is_refused(tmp_path):

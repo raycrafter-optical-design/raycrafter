@@ -1,5 +1,5 @@
-"""Mounting tolerances by kind of mount (#259): how far off a lens may be in a machined bore, an
-SM lens tube or a cage.
+"""Mounting tolerances by kind of mount (#259): how far off a lens may be in Thorlabs' parts, or in
+custom machined bores and holders.
 
 A ``MountPreset`` holds the three mounting tolerances of a ``tolerance_set.ToleranceSet``
 (decentre, tilt and gap, ± each) and what each one rests on: **stated** in a source, **derived**
@@ -7,20 +7,21 @@ from stated sizes, or **judged**. No vendor was found that states the centring, 
 of a lens in its tubes, plates or fixed mounts, so nothing here is a vendor's figure.
 
 A design keeps the values only, not the preset's name: ``matching_mount`` finds the preset with
-those values. The default is the machined bore. ``tolerances.set_tolerances`` applies a preset.
+those values. The default is Thorlabs' parts. ``tolerances.set_tolerances`` applies a preset.
 
 Where the numbers come from (sources and links are on #259):
 
-- **Machined bore**: Burge's lecture notes (University of Arizona) give 0.050 mm as the usual
+- **Custom machined bores and holders**: Burge's lecture notes (University of Arizona) give 0.050 mm as the usual
   accuracy of a machined barrel, across the axis and along it.
-- **SM lens tube**: the minor diameters Thorlabs states for the SM1 and SM2 internal threads,
+- **Thorlabs parts**, an SM lens tube: the minor diameters Thorlabs states for the SM1 and SM2 internal threads,
   with a lens of diameter +0/-0.1 mm, leave 0.10 to 0.23 mm of radial play. A lens anywhere
   within the middle of that, 0.165 mm, spreads as much as ±0.14 mm drawn in x and in y.
 - **Tilt**: a lens that moves across a seat on its curved side rolls by atan(play / radius)
   (Lamontagne et al., SPIE 9582). For an N-BK7 plano-convex lens of f = 100 mm (R = 51.7 mm)
   that is 3.3' for 0.05 mm and 10' for 0.15 mm. A lens seated on a flat does not roll.
-- **Cage plates** have the same SM thread. What the plate itself is off by on its rods is not
-  published, so it is not included.
+- **A cage** has the same SM threads, so it differs only in the spacing along its rods, about
+  ±0.5 mm (judged: half of the 1 mm between their marks): the window says so at the gap box. What
+  a plate itself is off by on its rods is not published, so it is not included.
 
 It has no Qt code and imports only ``tolerance_set``.
 """
@@ -57,7 +58,7 @@ class MountPreset:
     Attributes
     ----------
     key : str
-        Its name in scripts, e.g. "sm_lens_tube".
+        Its name in scripts, e.g. "thorlabs_parts".
     name : str
         Its name in the window.
     decentre_mm, tilt_deg, gap_mm : float
@@ -98,15 +99,30 @@ class MountPreset:
         }
 
 
-_ROLL_IN_A_THREAD = "the roll of an f = 100 mm plano-convex lens on its seat with 0.15 mm of play"
-_GAP_ALONG_RODS = (JUDGED, "half of the 1 mm between the marks on a cage rod")
-
-MACHINED_BORE = MountPreset(
-    key="machined_bore",
-    name="Machined bore",
+THORLABS_PARTS = MountPreset(
+    key="thorlabs_parts",
+    name="Thorlabs parts",
     decentre_mm=DEFAULT_DECENTRE_MM,
     tilt_deg=DEFAULT_TILT_DEG,
     gap_mm=DEFAULT_GAP_MM,
+    support={
+        "decentre_mm": (
+            DERIVED,
+            "Thorlabs' SM1 and SM2 thread sizes leave a lens 0.10 to 0.23 mm of play",
+        ),
+        "tilt_deg": (
+            DERIVED,
+            "the roll of an f = 100 mm plano-convex lens on its seat with 0.15 mm of play",
+        ),
+        "gap_mm": (JUDGED, "about a sixth of a turn of a retaining ring"),
+    },
+)
+CUSTOM_MACHINED = MountPreset(
+    key="custom_machined",
+    name="Custom machined bores and holders",
+    decentre_mm=0.05,
+    tilt_deg=3.0 / 60.0,
+    gap_mm=0.05,
     support={
         "decentre_mm": (
             STATED,
@@ -119,53 +135,8 @@ MACHINED_BORE = MountPreset(
         "gap_mm": (STATED, "a machined spacing, ±50 µm (Burge's notes, not a vendor)"),
     },
 )
-SM_LENS_TUBE = MountPreset(
-    key="sm_lens_tube",
-    name="SM lens tube",
-    decentre_mm=0.15,
-    tilt_deg=10.0 / 60.0,
-    gap_mm=0.10,
-    support={
-        "decentre_mm": (
-            DERIVED,
-            "Thorlabs' SM1 and SM2 thread sizes leave a lens 0.10 to 0.23 mm of play",
-        ),
-        "tilt_deg": (DERIVED, _ROLL_IN_A_THREAD),
-        "gap_mm": (JUDGED, "about a sixth of a turn of a retaining ring"),
-    },
-)
-CAGE_PLATES = MountPreset(
-    key="cage_plates",
-    name="Cage plates",
-    decentre_mm=0.15,
-    tilt_deg=10.0 / 60.0,
-    gap_mm=0.5,
-    support={
-        "decentre_mm": (
-            DERIVED,
-            "the play of a lens in the plate's SM thread (the plate's own error on its rods is "
-            "not published, so not included)",
-        ),
-        "tilt_deg": (DERIVED, _ROLL_IN_A_THREAD),
-        "gap_mm": _GAP_ALONG_RODS,
-    },
-)
-CAGE_XY_MOUNT = MountPreset(
-    key="cage_xy_mount",
-    name="Cage, XY mount adjusted",
-    decentre_mm=0.05,
-    tilt_deg=10.0 / 60.0,
-    gap_mm=0.5,
-    support={
-        "decentre_mm": (JUDGED, "a fifth of a turn of a 100 threads/inch adjuster"),
-        "tilt_deg": (DERIVED, f"{_ROLL_IN_A_THREAD}, which centring it does not correct"),
-        "gap_mm": _GAP_ALONG_RODS,
-    },
-)
-DEFAULT_MOUNT = MACHINED_BORE
-MOUNT_PRESETS = {
-    preset.key: preset for preset in (MACHINED_BORE, SM_LENS_TUBE, CAGE_PLATES, CAGE_XY_MOUNT)
-}
+DEFAULT_MOUNT = THORLABS_PARTS
+MOUNT_PRESETS = {preset.key: preset for preset in (THORLABS_PARTS, CUSTOM_MACHINED)}
 
 
 def mount_preset(key: str) -> MountPreset:

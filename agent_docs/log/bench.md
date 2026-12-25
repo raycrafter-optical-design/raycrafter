@@ -566,5 +566,6 @@ keep the typical figures, marked assumed.
 W: Edmund lenses got Thorlabs' figures marked assumed. Kinds go by glass count, since a
 `PlacedLens` holds no category; aspheres and best-form lenses take their vendor's singlet
 figures, and the thickness basis names the families it is stated for. Thorlabs' 3′ stays the wedge: no
-definition of its was found. Which mount preset is the default is the operator's decision (#259);
-the machined bore until then.
+definition of its was found. Two mounts only, Thorlabs parts (SM lens tube, the
+default) and custom machined holders (the defaults of 0.1.7): the operator's decision, 2026-12-25. Two
+cage presets were dropped: a cage differs only in the gap, now a hint at its box.

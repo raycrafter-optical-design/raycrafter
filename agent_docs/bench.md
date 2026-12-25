@@ -250,8 +250,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `LensTolerances`; 0 with the reason as basis where meaningless, `NOT_APPLICABLE_BASES`);
   `set_tolerances` (`mount=` a preset), `set_element_tolerances` (validated, all or nothing),
   `compensator_gap_indices`, `tolerance_set_summary` (for Bench/MCP).
-- `c.mount_presets` (#259): decentre, tilt and gap by kind of mount: `MOUNT_PRESETS` (machined_bore = the
-  defaults, sm_lens_tube, cage_plates, cage_xy_mount), each number `STATED`, `DERIVED` or `JUDGED` with its reason
+- `c.mount_presets` (#259): decentre, tilt and gap by kind of mount: `MOUNT_PRESETS` (thorlabs_parts = the
+  defaults, custom_machined), each number `STATED`, `DERIVED` or `JUDGED` with its reason
   (`MountPreset.basis`, `support_summary`). The design keeps only the values; `matching_mount` finds the preset.
   A new preset needs values no other has.
 - `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the

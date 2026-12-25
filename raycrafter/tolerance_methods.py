@@ -55,8 +55,8 @@ class ToleranceMethods:
         return self._call("get_tolerances")
 
     def set_tolerances(self, **settings) -> dict:
-        """Change the design's saved tolerance set: ``mount`` ("machined_bore", the default,
-        "sm_lens_tube", "cage_plates" or "cage_xy_mount": ``raycrafter.core.mount_presets``) or
+        """Change the design's saved tolerance set: ``mount`` ("thorlabs_parts", the default,
+        or "custom_machined": ``raycrafter.core.mount_presets``) or
         ``decentre_mm``, ``tilt_deg``, ``gap_mm`` (the mounting tolerances),
         ``compensator_gaps`` (element indices), ``auto_pick_gap``,
         ``included_tolerances``, ``monte_carlo_builds``, ``seed``, ``wavelengths_nm``,

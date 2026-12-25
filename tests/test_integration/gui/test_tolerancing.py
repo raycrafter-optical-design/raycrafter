@@ -72,7 +72,8 @@ def test_a_mount_fills_the_boxes_and_a_value_of_ones_own_makes_it_custom(applica
 
     placed, size = geometry(), dialog.size()
     before = dialog.settings()
-    assert dialog.mount.currentText() == "Machined bore"
+    assert dialog.mount.currentText() == "Thorlabs parts"
+    assert dialog.mount.count() == 2
     for key, preset in MOUNT_PRESETS.items():
         dialog.mount.setCurrentIndex(dialog.mount.findData(key))
         settings = dialog.settings()
@@ -83,10 +84,14 @@ def test_a_mount_fills_the_boxes_and_a_value_of_ones_own_makes_it_custom(applica
         application.processEvents()
         assert geometry() == placed and dialog.size() == size
     dialog.gap.setValue(0.2)
-    assert dialog.mount.currentText() == "Custom" and dialog.decentre.value() == 50.0
+    assert dialog.mount.currentIndex() == -1 and "Your own" in dialog.mount.placeholderText()
+    shown = dialog.mount.grab().toImage()  # the text is drawn, not only set
+    dialog.mount.setPlaceholderText("Another text")
+    assert dialog.mount.grab().toImage() != shown
+    assert dialog.decentre.value() == 50.0
     application.processEvents()
     assert geometry() == placed and dialog.size() == size
-    dialog.mount.setCurrentIndex(dialog.mount.findData("machined_bore"))
+    dialog.mount.setCurrentIndex(dialog.mount.findData("thorlabs_parts"))
     assert dialog.settings() == before  # the design's own set again, so nothing to save
     dialog.close()
 
