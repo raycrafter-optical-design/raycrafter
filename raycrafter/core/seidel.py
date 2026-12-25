@@ -107,7 +107,7 @@ from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
-from raycrafter.core.plate_tilt import as_centred
+from raycrafter.core.plate_tilt import as_centred, has_tilted_mirror
 from raycrafter.core.seidel_chief_ray import SMALLEST_BEAM_SHARE, ChiefRayShift, paraxial_ray
 from raycrafter.core.state import (
     BeamField,
@@ -121,6 +121,10 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 
+TILTED_MIRROR_NOTE = (  # ``PlacedMirror.tilt_deg`` (#588): third-order theory needs a centred design
+    "The tilt of the mirror that sends the light back is left out: the terms are those with the "
+    "mirror square to the axis"
+)
 NOTE_TOLERANCE = 0.02  # ``scale_note`` is silent within this of the set rim and full field
 STOP_TOLERANCE = 0.05  # a chief ray this far (of the semi-aperture) off axis: not at the stop
 
@@ -280,6 +284,8 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     _put_curved_mirror_terms(terms, optic, state)
     _put_ideal_lens_terms(terms, optic, state, result.colour_wavelengths_nm)
     shift, result.field_notes = ChiefRayShift.of(optic, state)
+    if has_tilted_mirror(state):
+        result.field_notes.append(TILTED_MIRROR_NOTE)
     if shift is None:
         result.unavailable_reason = SCANNER_AT_FOCUS_REASON
         return result

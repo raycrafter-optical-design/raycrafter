@@ -15,12 +15,18 @@ from raycrafter.api import Bench
 from raycrafter.core import analysis, fold_mirrors, fold_path
 from raycrafter.core.element_drawing import mirror_outline_mm
 from raycrafter.core.folded_drawing import folded_drawing
-from raycrafter.core.image_simulation import _one_sided_shift_mm
+from raycrafter.core.image_simulation import (
+    ONE_SIDED_REASON,
+    _one_sided_loss,
+    _one_sided_shift_mm,
+    compute_image_simulation,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import load_project, project_to_dict, save_project
 from raycrafter.core.return_pass import difference, layout
 from raycrafter.core.scene import rays_in_space
+from raycrafter.core.seidel import TILTED_MIRROR_NOTE
 from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_return_tilt import break_tilts_deg, tilt_and_turn
 from tests.return_pass_benches import double_pass_bench
@@ -145,6 +151,37 @@ def test_a_picture_is_refused_when_the_light_leaves_the_middle():
     assert _one_sided_shift_mm(tools.model.state, angles, 850.0) == 0.0
     tools.set_mirror(1, tilt_deg=1.0)
     assert _one_sided_shift_mm(tools.model.state, angles, 850.0) > 1.0
+
+
+def test_a_picture_is_refused_when_the_lenses_cut_the_light_on_one_side_only():
+    """With the mirror in a focus and a lens behind, the light still focuses in one place, so only
+    the light lost at the rims of the way back tells that the picture is not the same all round."""
+    tools = lens_with_the_mirror_in_its_focus()
+    tools.set_field(0, diameter_mm=14.0)
+    tools.add_lens("AC254-150-A")
+    tools.set_gap(2, 30.0)
+    tools.autofocus()
+    width_deg = 2.0
+    assert not compute_image_simulation(
+        tools.model.state, width=width_deg, pixels=50
+    ).unavailable_reason
+    tools.set_mirror(1, tilt_deg=1.2)
+    state = tools.model.state
+    angles = np.array([0.0, 0.7, 1.4])
+    assert _one_sided_shift_mm(state, angles, 850.0) < 0.05  # 1 % of the picture's image
+    assert _one_sided_loss(state, angles, 850.0) > 0.1
+    refused = compute_image_simulation(state, width=width_deg, pixels=50)
+    assert refused.unavailable_reason == ONE_SIDED_REASON
+
+
+def test_the_seidel_terms_say_that_they_leave_the_tilt_out():
+    tools = telescope_of_the_guide()
+    square = tools.get_seidel()
+    tools.set_mirror(2, tilt_deg=2.0)
+    tilted = tools.get_seidel()
+    assert tilted["sums"] == square["sums"]
+    assert square["field_notes"] == []
+    assert tilted["field_notes"] == [TILTED_MIRROR_NOTE]
 
 
 # ------------------------------------------------------------------------------ the setting

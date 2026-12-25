@@ -41,7 +41,8 @@ the face itself. Rays are recorded on the mirror image of the face: `scene.rays_
 behind the mirror, where they are on the real face. The straight side view draws the real face, so there a
 ray bends up to 2 r sin(tilt) from it along z (r from the axis; 0.07 mm at 1 mm and 2 deg).
 Such a mirror is not inert: code that leaves flat mirrors out of a trace must ask `is_plain_fold`; code that
-takes the bench as the same all round asks `plate_tilt.has_tilted_mirror`. Paraxial values take it as straight
+takes the bench as the same all round asks `plate_tilt.has_tilted_mirror`. A picture is refused where the light is moved, or cut at the
+rims, on one side (`image_simulation._one_sided_loss`); the Seidel terms leave the tilt out and say so. Paraxial values take it as straight
 (`as_centred`). The image simulation refuses it when the light moves aside, as for a tilted plate.
 
 ## How an edit runs

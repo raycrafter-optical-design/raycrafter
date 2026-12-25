@@ -94,7 +94,7 @@ from raycrafter.core.image_shadows import Shadow, open_share_of_all, shadows_rec
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_apertures import obstructions_seen_through, rectangles_seen_through
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.plate_tilt import tilted_plates
+from raycrafter.core.plate_tilt import has_tilted_mirror, tilted_plates
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
@@ -137,6 +137,9 @@ MIRROR_PROBE_AZIMUTHS = 16  # directions round the axis in which a fold mirror's
 # The furthest a central ray, turned back round the axis, may land from where the one in y does,
 # as a share of the image's width.
 MOST_ONE_SIDED_SHARE = 0.01
+# The most the share of the light that gets through may differ round the axis where a tilted return
+# mirror (#588) puts the light off the middle of the lenses it meets again.
+MOST_ONE_SIDED_LOSS = 0.05
 # The polar grid of pupil places traced at each radius, from which the rays are taken.
 PUPIL_RINGS = 24  # from the centre of the pupil to its rim
 PUPIL_SPOKES = 128  # round the pupil
@@ -159,8 +162,8 @@ LARGEST_PICTURE_SIDE = 2 * PIXEL_RANGE[1]
 MOST_TALL = 8  # the picture's height over its width, at most
 NO_LIGHT_IN_THE_MIDDLE = "No light reaches the image plane from the middle of the picture"
 ONE_SIDED_REASON = (
-    "Not for this design: a tilted plate or mirror, or an off-axis one, moves the light to one side, and "
-    "the picture is worked out as if the design were the same all round its axis"
+    "Not for this design: a tilted plate, a tilted mirror or an off-axis mirror moves the light to "
+    "one side, and the picture is worked out as if the design were the same all round its axis"
 )
 EXIF_ORIENTATION = 274  # the tag by which a camera says which way up a photograph is
 
@@ -481,7 +484,11 @@ def prepare_image_simulation(
     # The middle, half way out and the corners, in every direction round the axis.
     some_angles_deg = angles_deg[[0, RADII // 2, -1]]
     one_sided_mm = _one_sided_shift_mm(lit, some_angles_deg, wavelengths[len(wavelengths) // 2])
-    if one_sided_mm > MOST_ONE_SIDED_SHARE * frame.columns * frame.pixel_mm:
+    if (
+        one_sided_mm > MOST_ONE_SIDED_SHARE * frame.columns * frame.pixel_mm
+        or _one_sided_loss(lit, some_angles_deg, wavelengths[len(wavelengths) // 2])
+        > MOST_ONE_SIDED_LOSS
+    ):
         return ImagePlan(replace(result, unavailable_reason=ONE_SIDED_REASON))
     rays = int(np.clip(RAYS_PER_BLUR_PIXEL * frame.blur_pixels**2, FEWEST_RAYS, MOST_RAYS))
     traced = _trace_radii(lit, optic, angles_deg, wavelengths, _pupil_grid(), past)
@@ -704,6 +711,19 @@ def _one_sided_shift_mm(state: OpticalState, angles_deg: np.ndarray, wavelength_
     across = x * np.cos(azimuth) - y * np.sin(azimuth)
     apart = np.hypot(outwards - outwards[:, :1], across - across[:, :1])
     return float(np.max(apart, initial=0.0, where=np.isfinite(apart)))
+
+
+def _one_sided_loss(state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float) -> float:
+    """How much the share of the light that a tilted return mirror (#588) lets through differs
+    round the axis, at most, from 0 to 1. The mirror puts the light off the middle of the lenses it
+    meets again, whose rims may then cut it on one side only, even where it all still focuses in one
+    place. 0 without such a mirror. What other edges cut is looked for apart, and left out here."""
+    if not has_tilted_mirror(state):
+        return 0.0
+    lights = _scene_lights(state, angles_deg, wavelength_nm)
+    arrived = _arrived(_without_mirrors(state), lights, past_rectangles=True)
+    share = arrived.mean(axis=1).reshape(angles_deg.size, -1)
+    return float(np.ptp(share, axis=1).max())
 
 
 def _without_mirrors(state: OpticalState) -> OpticalState:
