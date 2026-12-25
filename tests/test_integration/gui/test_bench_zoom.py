@@ -35,7 +35,10 @@ def window(application):
     window.model.add_lens("AC254-050-A")
     window.side_view.rebuild_element_graphics()
     window.recompute_and_redraw()
-    application.processEvents()
+    # The first drawing sets how much room the y axis's numbers get, and that changes the plot's
+    # width at the next events (by 10 px on Linux): let it settle, or it changes mid-drag.
+    for _ in range(5):
+        application.processEvents()
     yield window
     window.close()
 
