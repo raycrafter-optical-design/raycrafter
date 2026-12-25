@@ -612,3 +612,18 @@ def test_a_sliver_and_an_obstruction_leave_the_plain_grid_to_measure(monkeypatch
     state.elements.insert(0, obstructions.make_obstruction(10.0, diameter_mm=1.0, vane_count=0))
     trace_fast(state)
     assert not called
+
+
+@pytest.mark.parametrize("sides_mm", [(8.0, 4.0), (8.0, 8.0), (3.0, 9.0)])
+def test_a_dragged_spot_through_a_rectangle_is_measured_with_its_corners(sides_mm):
+    """The pattern fitted while dragging is an ellipse in the light's box: it left out the corners
+    of a rectangular aperture's light (#23), and the RMS radius jumped by 12 to 19 % on release."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=587.6)
+    bench.autofocus()
+    bench.set_field(0, angle_deg=5.0)
+    bench.add_aperture(95.0, width_mm=sides_mm[0], height_mm=sides_mm[1])
+    state = bench.state()
+    dragged = trace_fast(state, exact_lit_pupil=False).spot
+    assert dragged.rms_radius == pytest.approx(trace_fast(state).spot.rms_radius, rel=0.015)
