@@ -97,6 +97,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `read_zmx_text`: a file's text, UTF-16 (BOM; OL's writer from 0.7.0, OpticStudio) or UTF-8.
   Lines always end in `\n` (OL on Windows and Zemax write `\r\n`; a `\r` hid lines from whole-line edits,
   #584); Save ZMX writes `\n` on every system.
+  `without_air_pickups`: drops `GLAS ___BLANK 2 <surface> 1.5 40`, a material picked up from air (#585).
 - `c.zmx_optiland_text` (OL workaround, 0.7.0; `optiland_fix.md`): the text OL reads
   (`for_optiland`): `with_glass_numbers` (each GLAS line of a glass RC has gets RC's n_d and V_d:
   OL's database lacks SILICA, BD2, K50, ...; a glass whose data miss the visible gets its index
