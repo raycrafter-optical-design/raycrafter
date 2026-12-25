@@ -140,6 +140,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`. `get_mtf(geometric)` / `get_polychromatic_mtf(geometric)` and
   `Bench.mtf(geometric=)` / `polychromatic_mtf(geometric=)` give the geometric MTF (#551; `geometric` in the result);
+  `Bench.mtf(frequencies=)` / `get_mtf(frequencies_cycles_per_mm=)` give it at those frequencies, worked out at each (#578;
+  `get_mtf` then returns all of them, unthinned);
   `get_psf` and `get_wavefront_vs_field` give `strehl_bound` where too aberrated. With a light guide every getter of an analysis
   of one fld gives empty lists and `note` = `LIGHT_GUIDE_REASON`, and `Bench`'s methods results
   with that `unavailable_reason`: the rule is in `c` (#331, analyses.md). `get_summary` then
