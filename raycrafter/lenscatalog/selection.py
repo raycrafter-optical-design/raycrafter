@@ -155,7 +155,8 @@ def search_catalog(
     min_diameter_mm: float | None = None,
     category: str | None = None,
 ) -> list[CatalogEntry]:
-    """The lenses that pass every given filter, shortest |focal length| first.
+    """The lenses that pass every given filter: those still sold, then the discontinued ones
+    (unless asked for by part number), each shortest |focal length| first.
 
     This is the search offered to scripts and AI agents (the picker uses ``LensFilter``).
 
@@ -176,7 +177,8 @@ def search_catalog(
     Returns
     -------
     list of CatalogEntry
-        Sorted by |focal length|, then part number.
+        Discontinued parts last, but those whose part number starts with ``query`` are with the
+        others; each group sorted by |focal length|, then part number.
 
     Example
     -------
@@ -208,8 +210,21 @@ def search_catalog(
             continue
         matches.append(entry)
 
+    # What can still be bought comes first, unless the search names the part: "AC508" would else
+    # put the AC508-200 after every AC508 still sold, past the limit of a search by an agent.
     # Lenses before mirrors of the same focal length: most searches are for a lens.
-    matches.sort(key=lambda entry: (abs(entry.focal_length), entry.is_mirror, entry.part_number))
+    def is_offered_last(entry: CatalogEntry) -> bool:
+        is_named = needle != "" and entry.part_number.lower().startswith(needle)
+        return entry.discontinued and not is_named
+
+    matches.sort(
+        key=lambda entry: (
+            is_offered_last(entry),
+            abs(entry.focal_length),
+            entry.is_mirror,
+            entry.part_number,
+        )
+    )
     return matches
 
 
@@ -270,14 +285,20 @@ def _size_order(key: SizeKey | None) -> tuple[float, ...]:
 
 def group_for_tree(
     entries: Iterable[CatalogEntry],
+    current_first: bool = False,
 ) -> dict[str, dict[SizeKey | None, list[CatalogEntry]]]:
     """Arrange lenses as category -> size (``size_key``) -> lenses, ready to show as a tree.
 
     Categories follow CATEGORY_ORDER (empty ones are left out), sizes increase (by the larger
     side of a rectangle), and the lenses of each size are ordered by ``tree_order``. A category
     of complete designs (``catalog.DESIGN_CATEGORIES``) is not divided by size: all its lenses
-    are under the size None.
+    are under the size None. With ``current_first`` (for suggestions, such as a replacement)
+    the discontinued lenses of each size come after all the others.
     """
+
+    def order(entry: CatalogEntry) -> tuple:
+        return (current_first and entry.discontinued, *tree_order(entry))
+
     grouped: dict[str, dict[SizeKey | None, list[CatalogEntry]]] = {}
     for entry in entries:
         size = None if entry.category in DESIGN_CATEGORIES else size_key(entry)
@@ -286,7 +307,7 @@ def group_for_tree(
     ordered: dict[str, dict[SizeKey | None, list[CatalogEntry]]] = {}
     for category in sorted(grouped, key=CATEGORY_ORDER.index):
         ordered[category] = {
-            size: sorted(grouped[category][size], key=tree_order)
+            size: sorted(grouped[category][size], key=order)
             # A design category has only the one key, None.
             for size in sorted(grouped[category], key=_size_order)
         }

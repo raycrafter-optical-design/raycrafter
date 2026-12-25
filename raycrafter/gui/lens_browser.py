@@ -46,7 +46,12 @@ from raycrafter.gui.side_readouts import analysis_top
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import ITALIC_F
 from raycrafter.lenscatalog import whitebox
-from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
+from raycrafter.lenscatalog.catalog import (
+    DESIGN_CATEGORIES,
+    DISCONTINUED,
+    CatalogEntry,
+    LensCatalog,
+)
 from raycrafter.lenscatalog.selection import (
     LensFilter,
     SizeKey,
@@ -667,7 +672,9 @@ class LensBrowser(QWidget):
 
         # Create the groups first, then populate only the open ones.
         groups_to_open = []
-        for category, by_size in group_for_tree(shown_entries).items():
+        # Offering replacements, what can still be bought comes first.
+        by_category = group_for_tree(shown_entries, current_first=self.replacing)
+        for category, by_size in by_category.items():
             category_count = sum(len(lenses) for lenses in by_size.values())
             category_item = self._add_group_item(
                 self.tree.invisibleRootItem(), category, category, category_count
@@ -724,12 +731,15 @@ class LensBrowser(QWidget):
 
     def _add_lens_item(self, parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
         """One lens row: part number, focal length, vendor and product family. A complete
-        design has a short name for its part number, which its tooltip gives. A black box that
-        cannot be used with the beams is faded, and its last column says what it needs."""
+        design has a short name for its part number, which its tooltip gives. A part its maker
+        no longer sells says so before its family. A black box that cannot be used with the
+        beams is faded, and its last column says what it needs."""
         family = TYPE_NAMES.get(entry.family, entry.family)
         usable = is_usable(entry, self.design_wavelengths_nm)
         if not usable:
             family = f"needs {whitebox.wavelengths_text(entry)}"
+        if entry.discontinued:  # first, so that a narrow column cuts the family, not this
+            family = f"{DISCONTINUED} · {family}"
         texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, family]
         item = QTreeWidgetItem(parent, texts)
         item.setTextAlignment(
@@ -740,6 +750,8 @@ class LensBrowser(QWidget):
             FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
         lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
+        if entry.discontinued:
+            lines.insert(1, f"{DISCONTINUED}: {entry.vendor} no longer sells it.")
         lines.append(stated_values_line(entry))
         lines.append(textwrap.fill(immersion_line(entry), TOOLTIP_NOTES_WIDTH))
         lines.append(textwrap.fill(provenance_line(entry), TOOLTIP_NOTES_WIDTH))

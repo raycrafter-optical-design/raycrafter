@@ -194,3 +194,11 @@ but Edmund's page sells it as the 30 mm NIR asphere (600-1050 nm): corrected to 
 number; its description keeps the file's words.
 W: published limits read from search snippets quoting Edmund (as for the other codes). UV uses
 the pages' and price tables' 250-425 nm; the #33-951 and #49-693 drawings say 250-450 nm.
+
+### 261225 Discontinued lenses are offered, and say so
+D: parts a maker no longer sells are in the catalogue with `discontinued`, shown as the word
+"Discontinued", usable as any other; no replacement is suggested for one. Suggestions (search,
+replacement, ZMX match) list parts still sold first, but a search that starts their part number
+does not put them last, where `search_lenses`' limit would drop them.
+W: the operator's users have them. The ACT508 lenses are other designs, so none is named as a
+substitute. Ordinary browsing keeps its order by focal length.
