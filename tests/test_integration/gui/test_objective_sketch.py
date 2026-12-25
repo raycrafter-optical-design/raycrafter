@@ -125,7 +125,7 @@ def test_the_field_plot_is_as_tall_for_a_small_field_as_for_a_large_one(applicat
         above, below = boxes[edge].center().y(), boxes["\N{MINUS SIGN}" + edge].center().y()
         assert above + below == pytest.approx(2.0 * axis_y, abs=2.0)
         heights_px.append(axis_y - boxes["mm from the axis"].bottom())
-    assert heights_px[0] == pytest.approx(heights_px[1]) and heights_px[0] > 65
+    assert heights_px[0] == pytest.approx(heights_px[1]) and heights_px[0] > 55
 
 
 @pytest.mark.parametrize("reach, step", [(4.54, 2.0), (1.0, 0.5), (0.6, 0.5), (3.0, 2.0), (59, 20)])

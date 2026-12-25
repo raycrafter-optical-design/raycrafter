@@ -820,7 +820,7 @@ class ObjectiveSketch(QWidget):
         # Above the plot: its title and the unit; below it the ticks, the 50 % point and the note.
         axis_y = drawing.axis_y
         room = min(
-            axis_y - column.top() - 3 * row - 2,
+            axis_y - column.top() - 4 * row,
             column.bottom() - 3 * row - 8 - axis_y,
         )
         half = min(room, TALLEST_FIELD_HALF_PX)
@@ -839,7 +839,7 @@ class ObjectiveSketch(QWidget):
         def at(height_mm: float, share: float) -> QPointF:
             return QPointF(plot.left() + share * plot.width(), axis_y - height_mm * scale)
 
-        title_y = plot.top() - 3 * row
+        title_y = plot.top() - 4 * row  # a line clear of the unit
         for number, text in enumerate(("light collected", "across the field")):
             line = QRectF(column.left(), title_y + number * (row - 1), column.width(), row)
             self._text(painter, line, text)
