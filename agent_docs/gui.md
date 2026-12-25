@@ -254,7 +254,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `AplanaticObjective` itself (its geometry and its own `trace`): `objective_drawing` lays out the
   section (one scale; what is not to it is in `not_to_scale` and named in the diagram), `field_curve`
   the light collected across the field when there is a field limit, plotted on its side about the
-  section's axis (at the section's scale if the field is large enough in it; the plot says which).
+  section's axis (on a scale of its own, as tall for any field).
   `objective_actions`: `ObjectiveActions`
   (`ToolActions.objectives`): the tool (`ADD_OBJECTIVE`, key O, a button of its own under the paraxial
   lens), the drawer opening for a selected objective (`follow_selection`), kept up to date on each

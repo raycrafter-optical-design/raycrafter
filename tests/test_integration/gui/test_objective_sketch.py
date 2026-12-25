@@ -81,7 +81,7 @@ def test_what_cannot_be_to_scale_is_named_and_still_in_order():
 
 
 @pytest.mark.parametrize(
-    "limit", [FrontAperture(3.0, 2.0), FieldFalloff((0.0, 0.5, 1.0), (1.0, 0.6, 0.0))]
+    "limit", [FrontAperture(4.0, 2.0), FieldFalloff((0.0, 0.5, 1.0), (1.0, 0.6, 0.0))]
 )
 def test_the_light_collected_across_the_field_is_what_the_objective_accepts(limit):
     assert field_curve(DRY) is None  # no field limit, nothing to show
@@ -105,23 +105,27 @@ def test_the_field_curve_has_the_corners_and_the_end_of_a_table():
     assert curve.shares[0] < 0.5 and curve.half_light_mm is None
 
 
-def test_the_field_plot_has_the_sections_scale_only_where_the_field_is_large_in_it(application):
+@pytest.mark.parametrize("size", [(465, 287), (561, 401)])
+def test_the_field_plot_is_as_tall_for_a_small_field_as_for_a_large_one(application, size):
     sketch = ObjectiveSketch()
-    sketch.resize(561, 401)
-    for limit, shared in (
-        (FrontAperture(4.54, 2.0), True),  # out to 4.5 mm, half of the beam
-        (FieldFalloff((0.0, 1.0), (1.0, 0.0)), False),
-        (FrontAperture(300.0, 2.0), False),
+    sketch.resize(*size)
+    heights_px = []
+    for limit, edge in (
+        (FrontAperture(4.54, 2.0), "4"),
+        (FieldFalloff((0.0, 0.04), (1.0, 0.0)), "0.04"),
     ):
         sketch.show_objective(AplanaticObjective(9.0, 1.0, 1.333, 2.0, field_limit=limit), "Water")
         sketch.grab()
-        texts = [text for text, _box in sketch.labels]
-        assert sketch.shares_scale == shared
-        assert ("same scale as the drawing" in texts) == shared
-        assert ("not to the drawing's scale" in texts) != shared
-        # Whatever its scale, 0 mm is on the section's axis.
-        zero = next(box for text, box in sketch.labels if text == "0" and box.right() < 460)
-        assert zero.center().y() == pytest.approx(sketch.drawing.axis_y, abs=1.0)
+        plot = [(text, box) for text, box in sketch.labels if box.left() > size[0] - 145]
+        boxes = dict(plot[:-5])  # its title, unit and heights; then come the shares and notes
+        assert plot[-1][0] == "own scale"
+        # 0 mm is on the section's axis, and the ticks are as far above it as below.
+        axis_y = sketch.drawing.axis_y
+        assert boxes["0"].center().y() == pytest.approx(axis_y, abs=1.0)
+        above, below = boxes[edge].center().y(), boxes["\N{MINUS SIGN}" + edge].center().y()
+        assert above + below == pytest.approx(2.0 * axis_y, abs=2.0)
+        heights_px.append(axis_y - boxes["mm from the axis"].bottom())
+    assert heights_px[0] == pytest.approx(heights_px[1]) and heights_px[0] > 65
 
 
 @pytest.mark.parametrize("reach, step", [(4.54, 2.0), (1.0, 0.5), (0.6, 0.5), (3.0, 2.0), (59, 20)])

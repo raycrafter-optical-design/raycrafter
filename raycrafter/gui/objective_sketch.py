@@ -12,8 +12,8 @@ through its own ``trace``, so the diagram cannot disagree with the rays on the b
 ``objective_drawing`` works out where everything goes, in pixels, as a plain function of the
 objective and the room there is; ``ObjectiveSketch`` paints it. Both axes have one scale. The
 few lengths that cannot be drawn to it (a back aperture very far away, a working distance of
-less than a pixel or two) are named at the bottom of the diagram. The plot has the section's
-scale too where the field is large enough in it, and says whether it has.
+less than a pixel or two) are named at the bottom of the diagram. The plot has a scale of its
+own, so that a field of any size fills it.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ FIELD_COLUMN_PX = 132  # the plot of the light collected, right of the section
 FIELD_TICKS_PX = 30  # in it, left of the plot: the heights
 FIELD_RIGHT_PX = 14  # and right of it: half of "100 %"
 FIELD_BEYOND = 1.12  # the plot's reach, against the edge of the field
-SMALLEST_SHARED_HALF_PX = 40.0  # a field drawn smaller than this gets a scale of its own
+TALLEST_FIELD_HALF_PX = 100.0  # half the plot's height, where there is room for it
 FIELD_POINTS = 25  # from the axis to the edge of the field
 FAN_RAYS = 241
 AXIAL_RAYS = 401
@@ -376,7 +376,6 @@ class ObjectiveSketch(QWidget):
         self.objective: AplanaticObjective | None = None
         self.medium = ""
         self.curve: FieldCurve | None = None  # with a field limit
-        self.shares_scale = False  # whether the curve was painted at the section's scale
         self.drawing: ObjectiveDrawing | None = None  # as last painted
         self.labels: list[tuple[str, QRectF]] = []  # each text last painted, and where
 
@@ -824,10 +823,7 @@ class ObjectiveSketch(QWidget):
             axis_y - column.top() - 3 * row - 2,
             column.bottom() - 3 * row - 8 - axis_y,
         )
-        half = FIELD_BEYOND * curve.edge_mm * drawing.scale
-        self.shares_scale = SMALLEST_SHARED_HALF_PX <= half <= room
-        if not self.shares_scale:
-            half = room
+        half = min(room, TALLEST_FIELD_HALF_PX)
         scale = half / (FIELD_BEYOND * curve.edge_mm)
         plot = QRectF(column.left() + FIELD_TICKS_PX, axis_y - half, 0.0, 2 * half)
         plot.setRight(column.right() - FIELD_RIGHT_PX)
@@ -887,9 +883,8 @@ class ObjectiveSketch(QWidget):
             for height_mm in (half_light_mm, -half_light_mm):
                 painter.drawEllipse(at(height_mm, 0.5), 2.6, 2.6)
             self._text(painter, below, f"50 % at ±{half_light_mm:.3g} mm", colour=RAY)
-        note = "same scale as the drawing" if self.shares_scale else "not to the drawing's scale"
         box = QRectF(column.left(), column.bottom() - row, column.width(), row)
-        self._text(painter, box, note, colour=AXIS, italic=True)
+        self._text(painter, box, "own scale", colour=AXIS, italic=True)
 
 
 def _sector(tip: QPointF, radius: float, low_deg: float, high_deg: float) -> QPainterPath:
