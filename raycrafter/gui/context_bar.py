@@ -40,7 +40,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter.gui.aperture_slider import ApertureSlider
+from raycrafter.gui.aperture_settings import ApertureSettings
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, group, page_row
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
@@ -50,7 +50,6 @@ from raycrafter.gui.lens_coating_settings import LensCoatingSettings
 from raycrafter.gui.lens_turn_settings import LensTurnSettings
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
-from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.obstruction_settings import ObstructionSettings
 from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
@@ -220,12 +219,15 @@ class ContextBar(QToolBar):
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
     aperture_changed(object)
         The user set the selected aperture's diameter (mm), or opened it (None).
+    aperture_rectangle_changed(float, float)
+        The user set the selected aperture's width and height (mm).
     aperture_drag_finished
         The aperture slider's handle was released.
     """
 
     paraxial_changed = pyqtSignal(float, float)
     aperture_changed = pyqtSignal(object)
+    aperture_rectangle_changed = pyqtSignal(float, float)
     aperture_drag_finished = pyqtSignal()
     paraxial_drag_finished = pyqtSignal()
 
@@ -275,9 +277,6 @@ class ContextBar(QToolBar):
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
         self.window_page.addWidget(self.window_settings)
-        self.objective_page = self._new_page()
-        self.objective_settings = ObjectiveSettings()  # a datasheet objective's (#355)
-        self.objective_page.addWidget(self.objective_settings)
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
@@ -314,7 +313,6 @@ class ContextBar(QToolBar):
             Tool.ADD_SCANNER: self.scanner_page.parentWidget(),
             Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
-            Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
         }
@@ -401,15 +399,13 @@ class ContextBar(QToolBar):
         self.paraxial_changed.emit(*self.paraxial_values_mm())
 
     def _build_aperture_page(self) -> QHBoxLayout:
-        """The diameter of the selected aperture (see ``ApertureSlider``)."""
+        """The shape and size of the selected aperture (see ``ApertureSettings``)."""
         layout = self._new_page()
-        diameter_label = QLabel("Aperture \u2300 =")  # the diameter sign
-        diameter_label.setObjectName("diameterSign")
-        self.aperture_slider = ApertureSlider()
-        self.aperture_slider.box.setFixedHeight(BOX_HEIGHT_PX)
-        self.aperture_slider.box.setAlignment(RIGHT_ALIGNED)
-        layout.addWidget(group(diameter_label, self.aperture_slider))
-        self.aperture_slider.diameter_changed.connect(self.aperture_changed.emit)
+        self.aperture_settings = ApertureSettings()
+        self.aperture_slider = self.aperture_settings.slider
+        layout.addWidget(self.aperture_settings)
+        self.aperture_settings.diameter_changed.connect(self.aperture_changed.emit)
+        self.aperture_settings.rectangle_changed.connect(self.aperture_rectangle_changed.emit)
         self.aperture_slider.drag_finished.connect(self.aperture_drag_finished.emit)
         return layout
 

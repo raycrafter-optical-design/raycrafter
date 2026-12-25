@@ -8,9 +8,8 @@ A corner triangle marks a button with a menu: clicking the triangle (or right-cl
 button) opens it beside the palette.
 
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
-Custom button holds a custom lens (designed, or saved by the user), a custom mirror, a saved
-assembly and a datasheet objective (``CUSTOM_FAMILY``, #368); the Aperture button holds an
-aperture and an obstruction
+Custom button holds a custom lens (designed, or saved by the user), a custom mirror and a saved
+assembly (``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
 (``APERTURE_FAMILY``). The button's menu chooses which tool it shows and starts it; each tool
 keeps its own shortcut and icon.
 
@@ -22,10 +21,22 @@ from __future__ import annotations
 
 from enum import Enum
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import (
+    QAction,
+    QActionGroup,
+    QColor,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+    QShortcut,
+)
 from PyQt6.QtWidgets import QMenu, QToolBar, QToolButton, QWidget
 
+from raycrafter import palette
 from raycrafter.core.focusing import FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT
 from raycrafter.gui.style import TOOL_ICON_SIZE_PX
 from raycrafter.gui.tool_icons import (
@@ -48,8 +59,20 @@ from raycrafter.gui.tool_icons import (
     window_icon,
 )
 
-PALETTE_WIDTH_PX = TOOL_ICON_SIZE_PX + 6  # just wider than the icons, as in graphics editors
+PALETTE_WIDTH_PX = TOOL_ICON_SIZE_PX + 2  # the icons and 1 px on each side, as in graphics editors
 MENU_CORNER_PX = 14  # a click this close to a button's bottom right opens its menu
+
+# The palette's shape: a strip with rounded right-hand corners (the left ones are square, at the
+# window's edge). Its place in the window is set by raycrafter.gui.palette_frame.
+CORNER_RADIUS_PX = 10
+# The chosen tool: a tile a little inside its button, so that it stays clear of the palette's
+# edges, and a short bright blue marker at the window's edge beside it. The tool under the pointer
+# gets a fainter tile and no marker.
+TILE_INSET_PX = 3
+TILE_RADIUS_PX = 7
+HOVER_TILE_OPACITY = 0.55
+MARKER_WIDTH_PX = 4  # as much of the marker as shows: it is a pill half beyond the edge
+MARKER_INSET_PX = 6  # from the button's top and bottom
 
 
 class Tool(Enum):
@@ -57,11 +80,11 @@ class Tool(Enum):
 
     MOVE = "move"
     ADD_PARAXIAL_LENS = "add paraxial lens"
+    ADD_OBJECTIVE = "add objective"
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_CUSTOM_LENS = "add custom lens"
     ADD_CUSTOM_MIRROR = "add custom mirror"
     ADD_ASSEMBLY = "add saved assembly"
-    ADD_OBJECTIVE = "add objective"
     ADD_WINDOW = "add window"
     ADD_MEDIUM = "immersion medium"
     ADD_APERTURE = "add aperture"
@@ -78,6 +101,7 @@ class Tool(Enum):
 TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.MOVE: (move_icon, "Move", "Move", "V"),
     Tool.ADD_PARAXIAL_LENS: (paraxial_lens_icon, "Paraxial", "Add paraxial lens", "P"),
+    Tool.ADD_OBJECTIVE: (objective_icon, "Objective", "Add datasheet objective", "O"),
     Tool.ADD_CATALOGUE_LENS: (catalogue_lens_icon, "Lens", "Add catalogue lens", "L"),
     Tool.ADD_CUSTOM_LENS: (
         lambda: user_part_icon(with_menu_mark=True),
@@ -96,12 +120,6 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Custom",
         "Add saved assembly",
         "",
-    ),
-    Tool.ADD_OBJECTIVE: (
-        lambda: objective_icon(with_menu_mark=True),
-        "Objective",
-        "Add objective (datasheet)",
-        "O",
     ),
     Tool.ADD_WINDOW: (window_icon, "Window", "Add window", "W"),
     Tool.ADD_MEDIUM: (immersion_icon, "Immersion", "Immersion medium", "I"),
@@ -129,7 +147,6 @@ CUSTOM_FAMILY = (
     Tool.ADD_CUSTOM_LENS,
     Tool.ADD_CUSTOM_MIRROR,
     Tool.ADD_ASSEMBLY,
-    Tool.ADD_OBJECTIVE,
 )
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
 TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY)
@@ -138,7 +155,6 @@ FAMILY_MENU_ICONS = {
     Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
     Tool.ADD_ASSEMBLY: saved_assembly_icon,
-    Tool.ADD_OBJECTIVE: objective_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,
 }
@@ -157,6 +173,21 @@ def with_shortcut(name: str, shortcut: str) -> str:
     """A tool's name with its key in brackets, for a tooltip or menu ("Add window (W)"), or
     the name alone for a tool without one."""
     return f"{name} ({shortcut})" if shortcut else name
+
+
+def palette_outline(width_px: float, height_px: float) -> QPainterPath:
+    """The outline of the palette's body, in its own coordinates: rounded at the right-hand
+    corners only. The left corners lie beyond the left edge, where they are cut off.
+
+    It runs along the middle of the 1 px border, so that the border is drawn crisply.
+    """
+    outline = QPainterPath()
+    outline.addRoundedRect(
+        QRectF(-2 * CORNER_RADIUS_PX, 0.5, width_px - 0.5 + 2 * CORNER_RADIUS_PX, height_px - 1),
+        CORNER_RADIUS_PX,
+        CORNER_RADIUS_PX,
+    )
+    return outline
 
 
 class ToolPalette(QToolBar):
@@ -225,6 +256,13 @@ class ToolPalette(QToolBar):
             self.tool_group.addAction(action)
             self.tool_actions[tool] = action
         self.tool_actions[Tool.MOVE].setChecked(True)
+        # The palette paints the chosen tool's and the hovered tool's tiles (paintEvent), so it
+        # repaints when either changes.
+        for action in self.tool_actions.values():
+            action.toggled.connect(lambda _checked: self.update())
+            button = self.widgetForAction(action)
+            if button is not None:  # not Fields, which has no button here
+                button.installEventFilter(self)
         self.family_menus: dict[tuple[Tool, ...], QMenu] = {}
         self.family_shown: dict[tuple[Tool, ...], Tool] = {}
         for family in TOOL_FAMILIES:
@@ -263,7 +301,7 @@ class ToolPalette(QToolBar):
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             # Not a lambda that holds the button (see _add_focus_criteria).
             button.customContextMenuRequested.connect(self._show_family_menu)
-            button.installEventFilter(self)  # the corner triangle
+            # The corner triangle is handled in eventFilter, installed in __init__.
 
     def _show_family_menu(self, place: QPoint) -> None:
         """Open a family button's menu where it was right-clicked (``place`` is in the button)."""
@@ -280,9 +318,16 @@ class ToolPalette(QToolBar):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802  (Qt's name)
         """Open a button's menu on a left click on its corner triangle, in place of the
-        button's own action."""
+        button's own action; repaint the tiles as the pointer enters or leaves a button."""
+        if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
+            self.update()
+            return False
         clicks = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
-        if event.type() in clicks and event.button() == Qt.MouseButton.LeftButton:
+        if (
+            event.type() in clicks
+            and event.button() == Qt.MouseButton.LeftButton
+            and any(self.widgetForAction(self.tool_actions[tool]) is watched for tool in FAMILY_OF)
+        ):
             place = event.position().toPoint()
             in_corner = (
                 place.x() >= watched.width() - MENU_CORNER_PX
@@ -365,3 +410,37 @@ class ToolPalette(QToolBar):
         if tool in FAMILY_OF:
             self.show_in_button(tool)
         self.tool_actions[tool].setChecked(True)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802  (Qt's name)
+        """Paint the body (rounded, with its border), the hovered tool's tile and the chosen
+        tool's tile and marker. The buttons draw their icons on top."""
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        outline = palette_outline(self.width(), self.height())
+        painter.fillPath(outline, QColor(palette.BAR))
+        painter.setPen(Qt.PenStyle.NoPen)
+        for action in self.tool_actions.values():
+            button = self.widgetForAction(action)
+            if button is None or not button.isVisible():
+                continue
+            chosen = action.isChecked()
+            if not chosen and not button.underMouse():
+                continue
+            box = QRectF(button.geometry())
+            tile = box.adjusted(TILE_INSET_PX, TILE_INSET_PX, -TILE_INSET_PX, -TILE_INSET_PX)
+            painter.setOpacity(1.0 if chosen else HOVER_TILE_OPACITY)
+            painter.setBrush(QColor(palette.HOVER))
+            painter.drawRoundedRect(tile, TILE_RADIUS_PX, TILE_RADIUS_PX)
+            painter.setOpacity(1.0)
+            if chosen:
+                marker = QRectF(
+                    -MARKER_WIDTH_PX,
+                    box.top() + MARKER_INSET_PX,
+                    2 * MARKER_WIDTH_PX,
+                    box.height() - 2 * MARKER_INSET_PX,
+                )
+                painter.setBrush(QColor(palette.TOOL_MARKER))
+                painter.drawRoundedRect(marker, MARKER_WIDTH_PX, MARKER_WIDTH_PX)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(palette.BORDER), 1))
+        painter.drawPath(outline)

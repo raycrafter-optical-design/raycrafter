@@ -109,9 +109,8 @@ AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as inf
 def glass(name: str) -> BaseMaterial:
     """Optiland's material for a glass, loaded the first time it is asked for, then reused.
 
-    Given a glass by name, Optiland searches its database and reads a file, which takes about
-    4 ms for each glass surface: nearly all the time of a rebuild. The glass itself does not
-    change once loaded, so every system can share it.
+    The glass itself does not change once loaded, so every system can share it, and the export
+    knows a surface's glass by its being the shared one (``zmx_media``).
     """
     material = _load_glass(name)
     # A material also remembers its index for every set of wavelengths it has been asked for.
@@ -159,10 +158,7 @@ def _load_glass(name: str) -> BaseMaterial:
             if entry is None:
                 raise ValueError(glass_catalogues.unknown_glass_message(name))
             material = glass_catalogues.material_of(entry)
-    # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard
-    # output the first time it is traced, which would corrupt the channel agents talk to
-    # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
-    material._k_warning_printed = True
+    glass_catalogues.silence_missing_absorption(material)
     return material
 
 
@@ -337,12 +333,32 @@ def build_optic_for_object(
 
 def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> None:
     """Set Optiland's system aperture: the field's own (``kind`` and ``value``), or, when
-    the fields fill the stop, whatever fills the stop."""
+    the fields fill the stop, whatever fills the stop: the part of it they fill
+    (``FilledStop.filled_radius_mm``), so that Optiland's paraxial pupil, and with it the Seidel
+    coefficients, follow ``stop_fill_fraction`` (#573)."""
     stop = filled_stop(state)
     if stop is None:
         optic.set_aperture(kind, value)
     else:
-        optic.set_aperture("float_by_stop_size", 2.0 * stop.radius_mm)
+        optic.set_aperture("float_by_stop_size", 2.0 * stop.filled_radius_mm)
+
+
+def unfilled_stop_element(state: OpticalState) -> AnyElement | None:
+    """The element whose front surface carries Optiland's stop while the fields fill no stop: the
+    first lens, else the first element with a surface. An obstruction is never the stop (#374),
+    nor a cage cube's section (#450), unless nothing else has a surface. None if no element has
+    a surface."""
+    surfaced = [element for element in state.elements if element.surface_count]
+    first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
+    if first_lens is not None:
+        return first_lens
+    unobstructing = [
+        element
+        for element in surfaced
+        if not isinstance(element, (PlacedObstruction, PlacedCubeSection))
+    ]
+    candidates = unobstructing or surfaced
+    return candidates[0] if candidates else None
 
 
 def _add_element_and_image_surfaces(
@@ -375,13 +391,7 @@ def _add_element_and_image_surfaces(
         _add_image_surface(optic, state, 2, state.medium_at_source())
         return
 
-    first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
-    # An obstruction is never the stop (#374), nor a cage cube's section (#450), unless nothing
-    # else has a surface.
-    unobstructing = [
-        e for e in surfaced if not isinstance(e, (PlacedObstruction, PlacedCubeSection))
-    ] or surfaced
-    stop_element = unobstructing[0] if first_lens is None else first_lens
+    stop_element = unfilled_stop_element(state)
     stop = filled_stop(state)
     if stop is not None:
         stop_element = state.elements[stop.element_index]

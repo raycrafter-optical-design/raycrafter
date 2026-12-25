@@ -20,6 +20,7 @@ from raycrafter.core.scanners import (
 )
 from raycrafter.core.state import MirrorScan, ScanPattern
 from raycrafter.gui.bar_controls import CONTROL_GAP_PX, drop_down, group, number_box, page_row
+from raycrafter.gui.style import check_box
 
 QUICK_ANGLE_BOX_WIDTH_PX = 50  # the bar's boxes are narrow: its mirror page is the widest
 QUICK_COUNT_BOX_WIDTH_PX = 36
@@ -70,7 +71,7 @@ class QuickScanBoxes(QWidget):
         self.count_box.valueChanged.connect(lambda value: self._changed("angle_count", value))
         self.scans_box: QCheckBox | None = None
         if with_scans_box:
-            self.scans_box = QCheckBox("Scan \u00b1")
+            self.scans_box = check_box("Scan \u00b1")
             self.scans_box.setToolTip("A galvo turning in its plane of incidence")
             self.scans_box.toggled.connect(
                 lambda scanning: self.scan_changed.emit(self.scan if scanning else None)

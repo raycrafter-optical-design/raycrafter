@@ -7,8 +7,9 @@ The tree is category -> diameter -> lenses, positive lenses before negative ones
 shortest focal length first. A category of complete designs (objectives, eyepieces, camera
 lenses) has no diameter level. A group gets its lens rows only when it is first opened:
 building thousands of rows on every filter change would be too slow. By default only lenses
-whose coating suits the wavelengths of the beams are shown. The filtering itself is done by
-``raycrafter.lenscatalog.selection``; this module only displays it.
+whose coating suits the wavelengths of the beams are shown. Black boxes are few, so all of them
+are shown, and those with no data at the beams' wavelengths are faded and cannot be chosen. The
+filtering itself is done by ``raycrafter.lenscatalog.selection``; this module only displays it.
 
 Choosing a lens emits ``lens_selected``, and the tool makes its ghost follow the pointer.
 The browser is also used to replace a lens on the bench (``start_replacement``): it then
@@ -21,7 +22,7 @@ import math
 import textwrap
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QVariantAnimation, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -39,11 +40,18 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
 from raycrafter.gui.bar_controls import drop_down, group
+from raycrafter.gui.palette_frame import SHADOW_SPREAD_PX, shadow_picture
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.side_readouts import analysis_top
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import ITALIC_F
-from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
+from raycrafter.lenscatalog import whitebox
+from raycrafter.lenscatalog.catalog import (
+    DESIGN_CATEGORIES,
+    DISCONTINUED,
+    CatalogEntry,
+    LensCatalog,
+)
 from raycrafter.lenscatalog.selection import (
     LensFilter,
     SizeKey,
@@ -52,6 +60,7 @@ from raycrafter.lenscatalog.selection import (
     diameter_span_mm,
     focal_length_span_mm,
     group_for_tree,
+    is_usable,
     size_key,
     size_label,
 )
@@ -84,6 +93,7 @@ GROUP_KEY_ROLE = Qt.ItemDataRole.UserRole + 1  # where a group row keeps its key
 LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
 # The drawer's share of the analysis width: the "Type" column needs no more (#454).
 DRAWER_SHARE = 0.44
+OVERHANG_PX = 5  # the drawer reaches this far above and below the analysis row
 
 
 def stated_values_line(entry: CatalogEntry) -> str:
@@ -341,7 +351,7 @@ class LensBrowser(QWidget):
         # groups that have no lens rows yet (see _fill_group).
         self.group_rows: dict[str, QTreeWidgetItem] = {}
         self.unfilled_groups: dict[str, list[CatalogEntry]] = {}
-        self.lens_filter = LensFilter()
+        self.lens_filter = LensFilter(keep_black_boxes=True)
         self.design_wavelengths_nm: tuple[float, ...] = ()  # the beams' (set_design_wavelengths)
         self.focal_length_range = ChosenRange()
         self.diameter_range = ChosenRange()
@@ -437,8 +447,12 @@ class LensBrowser(QWidget):
     # ------------------------------------------------------------------ setting up a use
 
     def set_design_wavelengths(self, wavelengths_nm: list[float]) -> None:
-        """Tell the browser the wavelengths of the beams, for its "suits the beams" filter."""
-        self.design_wavelengths_nm = tuple(sorted(set(wavelengths_nm)))
+        """Tell the browser the wavelengths of the beams, for its "suits the beams" filter and
+        for which black boxes can be chosen."""
+        wavelengths = tuple(sorted(set(wavelengths_nm)))
+        if wavelengths == self.design_wavelengths_nm:
+            return
+        self.design_wavelengths_nm = wavelengths
         listed = ", ".join(f"{wavelength:g}" for wavelength in self.design_wavelengths_nm)
         coatings = self.filter_controls.coating_combo
         suits_row = coatings.findData(SUITS_BEAMS)
@@ -529,7 +543,10 @@ class LensBrowser(QWidget):
         return selected[0].data(LENS_COLUMN, LENS_ROLE)
 
     def select_lens(self, entry: CatalogEntry) -> bool:
-        """Select (and scroll to) a lens's row, opening its groups. False if it is not shown."""
+        """Select (and scroll to) a lens's row, opening its groups. False if it is not shown, or
+        is faded (``is_usable``)."""
+        if not is_usable(entry, self.design_wavelengths_nm):
+            return False
         key = _group_key(entry)
         group = self.group_rows.get(key)
         if group is None:
@@ -655,7 +672,9 @@ class LensBrowser(QWidget):
 
         # Create the groups first, then populate only the open ones.
         groups_to_open = []
-        for category, by_size in group_for_tree(shown_entries).items():
+        # Offering replacements, what can still be bought comes first.
+        by_category = group_for_tree(shown_entries, current_first=self.replacing)
+        for category, by_size in by_category.items():
             category_count = sum(len(lenses) for lenses in by_size.values())
             category_item = self._add_group_item(
                 self.tree.invisibleRootItem(), category, category, category_count
@@ -710,11 +729,17 @@ class LensBrowser(QWidget):
         for entry in self.unfilled_groups.pop(group.data(0, GROUP_KEY_ROLE), []):
             self._add_lens_item(group, entry)
 
-    @staticmethod
-    def _add_lens_item(parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
+    def _add_lens_item(self, parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
         """One lens row: part number, focal length, vendor and product family. A complete
-        design has a short name for its part number, which its tooltip gives."""
+        design has a short name for its part number, which its tooltip gives. A part its maker
+        no longer sells says so before its family. A black box that cannot be used with the
+        beams is faded, and its last column says what it needs."""
         family = TYPE_NAMES.get(entry.family, entry.family)
+        usable = is_usable(entry, self.design_wavelengths_nm)
+        if not usable:
+            family = f"needs {whitebox.wavelengths_text(entry)}"
+        if entry.discontinued:  # first, so that a narrow column cuts the family, not this
+            family = f"{DISCONTINUED} · {family}"
         texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, family]
         item = QTreeWidgetItem(parent, texts)
         item.setTextAlignment(
@@ -725,6 +750,8 @@ class LensBrowser(QWidget):
             FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
         lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
+        if entry.discontinued:
+            lines.insert(1, f"{DISCONTINUED}: {entry.vendor} no longer sells it.")
         lines.append(stated_values_line(entry))
         lines.append(textwrap.fill(immersion_line(entry), TOOLTIP_NOTES_WIDTH))
         lines.append(textwrap.fill(provenance_line(entry), TOOLTIP_NOTES_WIDTH))
@@ -738,6 +765,10 @@ class LensBrowser(QWidget):
         tooltip = "\n".join(line for line in lines if line)
         for column in range(len(texts)):
             item.setToolTip(column, tooltip)
+            if not usable:
+                item.setForeground(column, QColor(palette.TEXT_DISABLED))
+        if not usable:
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
 
     def _group_items(self) -> list[QTreeWidgetItem]:
         """The category and diameter rows, in the order they are shown."""
@@ -811,8 +842,12 @@ class CatalogueDrawer(QWidget):
     lens browser, the custom parts panel (#368), or the optomechanics drawer's (#450) at a
     ``share`` of its own.
 
-    The drawer lives outside the plots' layout. Its leftmost pixel covers the
-    toolbar rule below the bench, joining the browser to the palette.
+    The drawer lives outside the plots' layout. Its leftmost pixel covers the palette's
+    right-hand border, joining the browser to the palette; it has the palette's rounded corners
+    (style) and casts its shadow (``palette_frame.shadow_picture``), above and below as well
+    as to the right. The browser reaches ``OVERHANG_PX`` above the analysis row and below it,
+    over the bench's bottom rule and the footer's top one, so that its edges do not sit on
+    those lines. The drawer is taller still by the shadow's spread, to hold the shadow.
     """
 
     dismissed = pyqtSignal()
@@ -866,23 +901,48 @@ class CatalogueDrawer(QWidget):
         area = self.workspace
         top = analysis_top(self.modes)
         origin = area.mapTo(self.parentWidget(), QPoint(-1, top))
-        self.setGeometry(origin.x(), origin.y(), area.width() + 1, area.height() - top)
+        room = OVERHANG_PX + SHADOW_SPREAD_PX
+        self.setGeometry(
+            origin.x(), origin.y() - room, area.width() + 1, area.height() - top + 2 * room
+        )
         self._position_browser()
+
+    def _wash_area(self) -> QRect:
+        """The part of the drawer over the analysis plots, which it washes out."""
+        room = OVERHANG_PX + SHADOW_SPREAD_PX
+        return self.rect().adjusted(0, room, 0, -room)
 
     def _position_browser(self) -> None:
         fraction = self.slide.currentValue() or 0.0
         wanted = round(self.width() * self.share)
         width = min(self.width(), max(wanted, self.browser.minimumSizeHint().width()))
-        self.browser.setGeometry(round((fraction - 1) * width), 0, width, self.height())
+        self.browser.setGeometry(
+            round((fraction - 1) * width),
+            SHADOW_SPREAD_PX,
+            width,
+            self.height() - 2 * SHADOW_SPREAD_PX,
+        )
         self.update()
 
     def paintEvent(self, event) -> None:
-        """Wash out the analysis plots as the catalogue enters."""
+        """Wash out the analysis plots as the catalogue enters, and cast the catalogue's
+        shadow round it, as the tool palette casts its own (``palette_frame``); evenly above
+        and below, so that its top edge casts one too."""
         wash = QColor(palette.PAPER)
         wash.setAlphaF(0.78 * (self.slide.currentValue() or 0.0))
-        QPainter(self).fillRect(self.rect(), wash)
+        painter = QPainter(self)
+        painter.fillRect(self._wash_area(), wash)
+        body = self.browser.geometry()
+        painter.drawPixmap(
+            body.x() - SHADOW_SPREAD_PX,
+            body.y() - SHADOW_SPREAD_PX,
+            shadow_picture(body.width(), body.height(), offset_down_px=0.0),
+        )
 
     def mousePressEvent(self, event) -> None:
-        """Clicking the exposed wash returns to Move."""
-        if not self.browser.geometry().contains(event.pos()):
+        """Clicking the exposed wash returns to Move; a click on the strips that hold the shadow,
+        above and below, does nothing."""
+        if not self.browser.geometry().contains(event.pos()) and self._wash_area().contains(
+            event.pos()
+        ):
             self.dismissed.emit()

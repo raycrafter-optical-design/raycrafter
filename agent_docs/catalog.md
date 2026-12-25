@@ -6,8 +6,8 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
-Tests: unit `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
+`c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
 `test_mirror_catalogue` (#534: counts per family, f = R / 2 and its sign against Edmund's stated f, every
@@ -17,7 +17,7 @@ figures, outlines against the CSV extents, convexity) `test_lenscatalog` `test_c
 their power in y, EFL against the vendor's and R / (n - 1), rectangle from `SQAP`, 90 deg swaps
 the sections, not matched to a round lens on import, ZMX and project round trips, a replacement
 keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
-wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test_part_metadata`
+wavefront behind its paraboloid) `test_lens_support` `test_diode_windows` (#144: which parts, the locked assembly, the lens for scripts and replacement, traced as the whole file, edited window, ZMX round trip) `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
 best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
@@ -31,6 +31,13 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `read_packaged_catalog`; category constants (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
   `CatalogEntry.rectangle_mm` (width, height from the file's `SQAP`, written by the build; a
   rectangle's `semi_aperture` is half its height, `outer_diameter_mm` its longer side).
+  `discontinued` (absent in a record means still sold): a part its maker no longer
+  sells, listed as `DISCONTINUED`; set by `l.thorlabs` and `l.edmund_optics` from the record,
+  asked of a part on the bench with `l.vendors.is_discontinued`. Shown by the lens browser (Type
+  column and tooltip), the bench list, the name tag, `search_lenses` / `get_lens` / `get_design`
+  and `ElementInfo`. Offered last: `search_catalog` (unless the query starts its part number;
+  `search_lenses` counts them, `discontinued_matches`), `group_for_tree(current_first=True)` (a
+  replacement), and the ZMX match of parts no comment names.
 - `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
   transmission load: read once and shared, so never change an entry.
 - `l.thorlabs`, `l.edmund_optics`: the vendor modules: records -> `CatalogEntry` (coating,
@@ -63,7 +70,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
 - `l.whitebox` (`scan_mirror_distance_mm`: a scan lens box's scan mirror, in front of its body = its
   input plane, where the vendor file has its stop, #529; `short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
-  ("Thorlabs LSM54-850"), category `SCAN_LENSES`, `TUBE_LENSES` (TL200-2P2), or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
+  ("Thorlabs LSM54-850"), category `SCAN_LENSES`, `TUBE_LENSES` (TL200-2P2; placed flipped, `is_usually_flipped`, log), or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
   Cousa" (405-1300 nm in two fitted bands that meet at 780 nm, #299; EFL 20.01 mm at 920 nm).
   Rob agreed to ship the surrogates (fitted from vendors' black-box files; the evaluation repo
   keeps them out of git).
@@ -84,6 +91,18 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
   it cannot hold is a reason, not a crash. A model glass in the lens is held by its numbers
   (`c.prescription.model_glasses_in_zmx_text`, #144); one that is no glass is a reason.
+- `c.diode_windows` (#144, Rob 261223): a collimating asphere's vendor file (Thorlabs, Edmund; 345 parts:
+  A, C, N, 354xxx, Edmund moulded and 681xx) holds the laser diode's window (thin flat plate,
+  <= `MAX_WINDOW_THICKNESS_MM`, BK7/N-BK7/K3/ZnSe, in air at either end), for which the lens is
+  corrected (without it a fast one is ~4x Airy). `diode_window(entry)` -> `DiodeWindow` (lens
+  surfaces, `WindowSpec` uncoated, gap, side). `placement.make_catalogue_elements` places lens +
+  window (a `c.windows` window, never narrower than the lens) as an asm named after the part;
+  `placement.make_lens` is the lens alone (replacement, previews). OM `add_lens`/`insert_lens`
+  (-> `placement.place_run`) and `make_catalogue_part` (-> elements, asm name; the drawer's ghost)
+  place both; MCP `add_lens`/`insert_lens` give the lens's index. ZMX import: `match_catalogue`
+  compares the lens alone, `join_imported_windows` makes the plate beside it the window, and
+  `zmx_import` the asm. `windows.check_spec` also allows a diode window's glass (`WINDOW_GLASSES`: BK7, K3, ZnSe). A symmetric lens (N414) may be matched unturned: its window is looked for on both sides. A vendor's own file whose apertures differ from the catalogue's (63 parts, e.g. 354340) is still not matched (`_same_apertures`).
+  Not "Other" (a design's cover glass is its own). Old projects keep their saved surfaces.
 - `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
   the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
@@ -249,7 +268,10 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
 - Edmund: coating values are published limits; sources in the comment above `COATINGS`
-  (their site refuses automated reading). Corning 7980 lenses trace as SILICA.
+  (their site refuses automated reading). The aspheres' `VIS`/`NIR`/`UV` codes are plain
+  "BBAR (...)" coatings, 1.5 % per surface, not VIS 0°/NIR I/UV-AR (#162). A wrong code in the
+  file is corrected by part number in `CORRECTED_COATING_CODES` (67260: NIR, the file says VIS).
+  Corning 7980 lenses trace as SILICA.
   Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
   full diameter, Edmund's the clear one.
 - The bench keeps only glass names, so a lens whose file means another glass by a name

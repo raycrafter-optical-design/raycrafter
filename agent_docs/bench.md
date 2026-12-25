@@ -6,14 +6,14 @@
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
-  `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
+  `PlacedAperture` (z, `diameter_mm` or `rectangle_mm`, neither = open: test `is_open`, never one size), both with `locked_to_next`, `assembly_id`.
   `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
   `colour_rule` + `colour_rule_automatic`, #284).
@@ -29,8 +29,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   files, user parts).
 - `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
-- `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
-  an open one).
+- `c.apertures`: `make_aperture`, `set_aperture_diameter`, `set_aperture_rectangle` (#23: width
+  along x, height along y, centred, not turned; each size clears the other), `open_diameter_mm`
+  (drawn size of an open one). A rectangular one is never the stop: `c.stop.set_stop`, `set_aperture_rectangle`
+  and the project file refuse it (stop aiming takes a round stop). `size_text` words the size.
 - `c.fold_mirrors`: mirrors (`PlacedMirror`): flat fold mirrors (#150) and curved ones (#373,
   `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
   `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round, centred; None flat again).
@@ -111,7 +113,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   with no vanes keeps the rotational symmetry image simulation assumes: else `c.image_shadows`).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
-  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set; rectangular (#23, `width_mm` and
+  `height_mm` instead of a diameter) with `rectangle_mm`. Never turned about the axis: `set_lens_rotation` refuses it
+  (swap the sides). `c.cylinders.rectangle_of_sides`: the sides asked for, a missing one kept.
 - `c.lens_coating` (#316): the coating the user gives a real-glass lens the catalogue does not know:
   `PlacedLens.coating` (`LensCoating` in `c.state_elements`: kind, design wavelength, reflectance; None =
   unknown, taken as bare). `make_coating` (names from scripts), `check_coating`, `set_lens_coating`
@@ -174,7 +178,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`, `back_aperture_problem` (a lens or an
   aperture only: never a mirror or an obstruction). Analysed by `c.field_sweep`. A rectangular lens
-  (#365): `clear_rectangle_half_sides_mm` (turned with it) is the opening, `inside_opening` tests points;
+  (#365) or aperture (#23): `clear_rectangle_half_sides_mm` (turned with the lens) is the opening, `inside_opening` tests points;
   the footprint diagram and back aperture results carry `rectangle_half_sides_mm`, drawn by
   `plot_geometry.opening_outline`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`: a telescope's eyepiece
@@ -234,9 +238,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
-  each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
-  (one basis text per figure, so a singlet's names no doublet)
-  by catalogue vendor, else `TYPICAL_TOLERANCES` marked "assumed"; an ideal lens has no
+  each: set for this lens, the mounting default (quoting its assumption while unchanged,
+  `DEFAULT_MOUNTING_BASIS`), or the vendor's figure from `VENDOR_TOLERANCES` by catalogue
+  vendor and `lens_kind` (singlet, doublet = more than one glass, Thorlabs' Ø ≤ 3 mm LA1; #259:
+  Thorlabs and Edmund, sources in the comment), else `TYPICAL_TOLERANCES` marked "assumed";
+  one basis text per figure, so a singlet's names no doublet; an ideal lens has no
   thickness or wedge, a flat element no focal length, the last element no gap);
   `source_name` ("Scanner" / "Object" / "Input beam") and `source_tolerances` (a
   `LensTolerances`; 0 with the reason as basis where meaningless, `NOT_APPLICABLE_BASES`);
@@ -426,8 +432,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   own sample lenses, `optiland.samples.objectives`, unchanged, as in its gallery; `_optiland_sample`
   imports them by `c.optiland_json.import_optic`, names the lenses, sizes each `LENS_SIZE_MARGIN`
   wider than its rays; the reverse telephoto is scaled from Optiland's f = 2 mm to 50 mm, Rob
-  261222, and its stop in air is dropped by the import), parts on the bench with no teaching text; Help > Examples and File >
-  New from Example. Collimating gaps are solved when built, then locked.
+  261222, and its stop in air is dropped by the import), parts on the bench with no teaching text; Help > Examples.
+  Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
 - GUI: MW and its helpers call OM directly, then `MW.request_update()`.
@@ -485,8 +491,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   **One wavelength, cheapest pattern, rated beam** (Rob 261220): with scanners the fields have one
   wavelength (`scanners.keep_first_wavelength`, run by `sync_fields`: a new scanner keeps the first;
   `fields.set_wavelengths` refuses several, `scanners.check_one_wavelength`; `switch_light_to_beams` ends with
-  one); when the bench goes from no scanners to some, `scanners.start_scanning_cheaply` (placement and
-  `set_scan`) sets `ScanPattern.LINES_AND_CORNERS`, also `OpticalState`'s default and a file's missing key;
+  one); when the bench goes from no scanners to some, `scanners.start_scanning` (placement and
+  `set_scan`) makes the beams Gaussian (Rob 261224; the shipped examples set uniform again) and sets `ScanPattern.LINES_AND_CORNERS`, also `OpticalState`'s default and a file's missing key;
   `scanner_parts.rated_beam_mm(state)` is the smallest `passing_beam_mm` of the catalogue scanners the beam meets
   before any power (also what `fit_beams_to_scanners` uses); the window caps the width there. `passing_beam_mm(part,
   mirror_index, max_angles_deg)` (Rob 261221: realistic for the scan set, no margin): the part alone on a probe bench,

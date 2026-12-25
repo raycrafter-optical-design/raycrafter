@@ -69,7 +69,8 @@ def draw_colour_spot(result: PolychromaticSpotResult) -> Figure:
 
 
 def draw_colour_mtf(result: PolychromaticMtfResult) -> Figure:
-    """The polychromatic MTF, tangential and sagittal, with the diffraction limit dashed."""
+    """The polychromatic MTF, tangential and sagittal, with the diffraction limit dashed; a
+    geometric MTF (#551) says so in its curves' names."""
     figure, axes = new_axes(FIGURE_SIZE, MARGINS, "spatial frequency (cycles/mm)", "modulation")
     if result.unavailable_reason:
         _say(axes, result.unavailable_reason)
@@ -81,9 +82,10 @@ def draw_colour_mtf(result: PolychromaticMtfResult) -> Figure:
         axes.plot(
             result.frequency, values, color=palette.AIRY, linewidth=1.3, linestyle="--", label=label
         )
+    kind = " (geometric)" if result.geometric else ""
     for values, colour, label in (
-        (result.tangential, palette.TANGENTIAL, "tangential"),
-        (result.sagittal, palette.SAGITTAL, "sagittal"),
+        (result.tangential, palette.TANGENTIAL, f"tangential{kind}"),
+        (result.sagittal, palette.SAGITTAL, f"sagittal{kind}"),
     ):
         axes.plot(result.frequency, values, color=colour, linewidth=2, label=label)
     axes.set_xlim(0, result.frequency[-1])

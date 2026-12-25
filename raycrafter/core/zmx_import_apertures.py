@@ -9,13 +9,17 @@ the drawn size. RayCrafter blocks rays at every lens rim.
 A surface with no aperture in the file keeps its catalogue or drawn size, which is usually the
 real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
 surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of
-the same diameter, whether or not it blocks the file's rays (``apertures_from_air``); the
-stop's is made by ``zmx_import_fields.stop_in_air``. Those it cannot import (in front of the
-source plane, obscurations, off-axis ones, ones that do not fit) are left out and reported.
+the same size, round or rectangular (#23), whether or not it blocks the file's rays
+(``apertures_from_air``); the stop's is made by ``zmx_import_stop.stop_in_air``. With beams, one
+at or in front of the source plane is kept there: the bench clips the beams' rays, carried back,
+as Zemax does tracing them from the object (#552). Those it cannot import (in front of the source
+plane of an object point or a scan, obscurations, off-axis ones, ones that do not fit) are left
+out and reported.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
@@ -27,7 +31,8 @@ from raycrafter.core.field_launch import (
     pupil_points,
 )
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
-from raycrafter.core.materials import material_in_text
+from raycrafter.core.materials import AIR, material_in_text
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import (
     AnyField,
@@ -42,7 +47,7 @@ from raycrafter.core.zmx_import_surfaces import (
     ClearAperture,
     SurfaceGrouping,
 )
-from raycrafter.core.zmx_media import face_semi_diameter_mm
+from raycrafter.core.zmx_media import aperture_for_face
 from raycrafter.core.zmx_obstructions import obstruction_of, takes_vanes, with_vanes
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
@@ -402,31 +407,42 @@ def apertures_from_air(
     source_z: float,
     ray_extent: RayExtent | None,
     notes: list[str],
+    keep_in_front_from_z: float | None = None,
 ) -> list[tuple[PlacedAperture, int]]:
     """Make an aperture of each aperture the file has on a surface in air, and tell the user.
 
-    The aperture keeps the file's diameter, whether or not it blocks any of the file's rays,
-    so that the bench matches the file. A rectangular one (SQAP) becomes the circle inside it,
-    an annular one its outer circle. Each is returned with its surface's number (in what
+    The aperture keeps the file's size, whether or not it blocks any of the file's rays, so that
+    the bench matches the file. A rectangular one (SQAP) stays a rectangle (#23); an annular one
+    becomes its outer circle. Each is returned with its surface's number (in what
     Optiland read), to be put among the lenses in path order. These are left out, each with
     a note:
 
-    - one at or in front of the source plane, where RayCrafter's beams start;
+    - one at or in front of the source plane, where RayCrafter's beams start, unless it is at
+      or behind ``keep_in_front_from_z`` (given for beams, whose rays the bench carries back to
+      an aperture there and clips, as Zemax does tracing them from the object: #552, the case of
+      #561; it is the last change of medium in front of the source plane, which the rays carried
+      back do not cross);
     - one centred off the axis, of no size, or that is only an obscuration or something else
       RayCrafter cannot import;
-    - one that cannot stand where the file puts it: at the same place as a narrower aperture,
+    - one that cannot stand where the file puts it: at the same place as a smaller aperture,
       or too close to a lens (a catalogue lens may be thicker than the file's, and a concave
       face needs room, see ``gaps.touching_gap_mm``).
     """
     candidates: list[tuple[AirAperture, PlacedAperture]] = []
     for air in grouping.air_apertures:
-        problem = _why_not_imported(air, surface_z[air.surface_number], source_z)
+        z_mm = surface_z[air.surface_number]
+        kept_in_front = keep_in_front_from_z is not None and z_mm >= keep_in_front_from_z - 1e-9
+        problem = _why_not_imported(air, z_mm, -np.inf if kept_in_front else source_z)
         if problem is not None:
             notes.append(f"{_surface_name(air)} {problem}, so it was left out.")
         else:
             assert air.aperture is not None  # checked by _why_not_imported
-            diameter_mm = 2.0 * air.aperture.semi_aperture_mm
-            candidates.append((air, PlacedAperture(surface_z[air.surface_number], diameter_mm)))
+            z_mm = surface_z[air.surface_number]
+            if air.aperture.rectangle_mm is not None:
+                aperture = PlacedAperture(z_mm, rectangle_mm=air.aperture.rectangle_mm)
+            else:
+                aperture = PlacedAperture(z_mm, 2.0 * air.aperture.semi_aperture_mm)
+            candidates.append((air, aperture))
 
     kept: list[tuple[PlacedAperture, int]] = []
     for position, (air, aperture) in enumerate(candidates):
@@ -515,16 +531,47 @@ def _why_it_cannot_stand(
     air, aperture = candidates[position]
     assert air.aperture is not None
     has = f"has {air.aperture.describe()} in air"
+    area = _opening_area_mm2(aperture)
     for other_position, (other_air, other) in enumerate(candidates):
         if other_position == position or abs(other.z - aperture.z) > Z_TOLERANCE_MM:
             continue
-        # Two apertures in one place: only the narrower one matters (the earlier, if equal).
-        if (other.diameter_mm, other_position) < (aperture.diameter_mm, position):
-            return f"{has} at the same place as the narrower one on surface {other_air.file_number}"
+        # Two apertures in one place: the smaller one stays (the earlier, if equal). It is all
+        # that matters where it lies inside the other, as of two round ones it always does.
+        if (_opening_area_mm2(other), other_position) < (area, position):
+            where = f"at the same place as the narrower one on surface {other_air.file_number}"
+            if not _lies_inside(other, aperture):
+                where += (
+                    ", which reaches beyond its edges, so RayCrafter lets through rays that "
+                    "Zemax blocks there"
+                )
+            return f"{has} {where}"
     lens_name = _lens_in_the_way(aperture, air.surface_number, grouping)
     if lens_name is not None:
         return f"{has} that does not fit beside {lens_name}"
     return None
+
+
+def _opening_area_mm2(aperture: PlacedAperture) -> float:
+    """The area of a set aperture's opening."""
+    if aperture.rectangle_mm is not None:
+        return aperture.rectangle_mm[0] * aperture.rectangle_mm[1]
+    assert aperture.diameter_mm is not None  # one from a file has a size
+    return math.pi * (0.5 * aperture.diameter_mm) ** 2
+
+
+def _lies_inside(inner: PlacedAperture, outer: PlacedAperture) -> bool:
+    """True if no part of ``inner``'s opening is outside ``outer``'s (both set and centred)."""
+    # Half the reach of the inner opening along x and y, and of its furthest point.
+    if inner.rectangle_mm is not None:
+        reach_x, reach_y = (0.5 * side for side in inner.rectangle_mm)
+        reach = math.hypot(reach_x, reach_y)
+    else:
+        assert inner.diameter_mm is not None
+        reach_x = reach_y = reach = 0.5 * inner.diameter_mm
+    if outer.rectangle_mm is not None:
+        return reach_x <= 0.5 * outer.rectangle_mm[0] and reach_y <= 0.5 * outer.rectangle_mm[1]
+    assert outer.diameter_mm is not None
+    return reach <= 0.5 * outer.diameter_mm
 
 
 def _lens_in_the_way(
@@ -549,6 +596,8 @@ def elements_for_media(
     source_z: float,
     ray_extent: RayExtent | None,
     notes: list[str],
+    in_front_medium: str | None = None,
+    keep_in_front_from_z: float = np.inf,
 ) -> list[tuple[PlacedAperture | PlacedObstruction, int]]:
     """Make an aperture of each flat surface that has a medium behind it and no lens of its own
     (``MediumFace``; see ``zmx_media``), and tell the user. A surface with an obscuration
@@ -559,10 +608,13 @@ def elements_for_media(
 
     The aperture holds the medium (``PlacedAperture.medium_after``). Its size is the file's
     aperture there, or else is chosen so that it blocks none of the file's rays
-    (``zmx_media.face_semi_diameter_mm``): it is only there to stand where the medium begins.
+    (``zmx_media.aperture_for_face``): it is only there to stand where the medium begins.
     Each is returned with its surface's number (in what Optiland read), to be put among the
     lenses in path order. One is left out, with a note that says the medium behind it is lost,
-    if it is at or in front of the source plane, or does not fit beside a lens.
+    if it is at or in front of the source plane, or does not fit beside a lens. One in front of
+    the source plane is kept if the medium behind it is ``in_front_medium``, the one the beams
+    start in, and it is at or behind ``keep_in_front_from_z`` (as for ``apertures_from_air``,
+    #552): there it clips the rays and changes no medium on the bench.
     """
     kept: list[tuple[PlacedAperture | PlacedObstruction, int]] = []
     for face in grouping.medium_faces:
@@ -570,7 +622,7 @@ def elements_for_media(
             continue
         z_mm = surface_z[face.surface_number]
         reach_mm = None if ray_extent is None else float(ray_extent.radius[face.surface_number])
-        semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)
+        aperture, size_source = aperture_for_face(face, z_mm, reach_mm)
         name = f"Surface {face.file_number}" + (f' ("{face.comment}")' if face.comment else "")
         what = f"is a flat face with {material_in_text(face.medium)} behind it"
         element: PlacedAperture | PlacedObstruction
@@ -582,9 +634,10 @@ def elements_for_media(
         if isinstance(made, PlacedObstruction):
             element = replace(made, medium_after=face.medium, label=face.comment)
         else:
-            element = PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
+            element = aperture
         lens_name = _lens_in_the_way(element, face.surface_number, grouping)
-        if z_mm <= source_z + Z_TOLERANCE_MM:
+        kept_in_front = face.medium == in_front_medium and z_mm >= keep_in_front_from_z - 1e-9
+        if z_mm <= source_z + Z_TOLERANCE_MM and not kept_in_front:
             problem = "is at or in front of the source plane, where RayCrafter's beams start"
         elif lens_name is not None:
             problem = f"does not fit beside {lens_name}"
@@ -606,9 +659,10 @@ def elements_for_media(
                     "that holds the medium."
                 )
             else:
+                role = "ends the medium" if face.medium == AIR else "holds the medium"
                 notes.append(
-                    f"{name} {what} and no lens of its own; it was imported as an aperture "
-                    f"{element.diameter_mm:g} mm across ({size_source}) that holds the medium."
+                    f"{name} {what} and no lens of its own; it was imported as "
+                    f"{_in_words(element)} ({size_source}) that {role}."
                 )
             continue
         notes.append(
@@ -636,14 +690,20 @@ def _body_for(
     return None
 
 
+def _in_words(aperture: PlacedAperture) -> str:
+    """E.g. "an aperture 6 mm across" or "a 12 x 6 mm rectangular aperture"."""
+    if aperture.rectangle_mm is not None:
+        width_mm, height_mm = aperture.rectangle_mm
+        return f"a {width_mm:g} x {height_mm:g} mm rectangular aperture"
+    return f"an aperture {aperture.diameter_mm:g} mm across"
+
+
 def _imported_note(air: AirAperture, aperture: PlacedAperture, ray_extent: RayExtent | None) -> str:
     """The note on an aperture that was imported: what it was, what became of it, its effect."""
     clear = air.aperture
     assert clear is not None
-    text = f"{_surface_name(air)} has {clear.describe()} in air; it was imported as an aperture "
-    text += f"{aperture.diameter_mm:g} mm across"
-    if clear.square_half_widths_mm is not None:
-        text += " (the circle inside it)"
+    text = f"{_surface_name(air)} has {clear.describe()} in air; it was imported as "
+    text += _in_words(aperture)
     if clear.inner_radius_mm > 0.0:
         text += f" (its outer circle: the file blocks the middle {2 * clear.inner_radius_mm:g} mm)"
     if air.unsupported:
@@ -651,11 +711,8 @@ def _imported_note(air: AirAperture, aperture: PlacedAperture, ray_extent: RayEx
     surface = air.surface_number
     if ray_extent is None:
         return text + "; whether it blocks any of the file's rays was not checked."
-    circle_blocks = bool(ray_extent.radius[surface] > clear.semi_aperture_mm)
-    if circle_blocks and _blocks_rays(clear, ray_extent, surface):
+    if _blocks_rays(clear, ray_extent, surface):
         return text + ", and it blocks some of the file's rays, as in Zemax."
-    if circle_blocks:
-        return text + ", and it blocks some of the file's rays that Zemax lets through."
     return text + ", and none of the file's rays reach its edge."
 
 
@@ -678,10 +735,13 @@ def make_room_for_image(state: OpticalState, notes: list[str]) -> None:
 
 
 def _blocks_rays(aperture: ClearAperture, ray_extent: RayExtent, surface_number: int) -> bool:
-    """True if some traced ray reaches the surface outside the aperture."""
+    """True if some traced ray reaches the surface outside the aperture (a ray on its rim passes,
+    to ``RIM_TOLERANCE_MM``, as in the trace)."""
+    slack = RIM_TOLERANCE_MM
     if aperture.square_half_widths_mm is None:
-        return bool(ray_extent.radius[surface_number] > aperture.semi_aperture_mm)
+        return bool(ray_extent.radius[surface_number] > aperture.semi_aperture_mm + slack)
     half_x, half_y = aperture.square_half_widths_mm
     return bool(
-        ray_extent.abs_x[surface_number] > half_x or ray_extent.abs_y[surface_number] > half_y
+        ray_extent.abs_x[surface_number] > half_x + slack
+        or ray_extent.abs_y[surface_number] > half_y + slack
     )

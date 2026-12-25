@@ -24,6 +24,12 @@ Where the bench's chief ray crosses the axis (``chief_ray_crossing``):
 - an object point: at the centre of the first lens (or curved mirror), which it is aimed at;
 - a scanning mirror in front of the lenses: at the mirror.
 
+A beam that converges or diverges in front of the lenses (#539) is described at the first lens, and
+its chief ray keeps the field's angle there: ``chief + shift * marginal`` has the marginal ray's slope
+added, which ``field_scale`` takes back out (so S4 changes with it). Where the beam passes a focus
+before the lens, the marginal ray is below the axis at the crossing, the entrance pupil
+(``pupil_below_axis``), and the terms odd in it change sign, as with Zemax's stop there.
+
 An offset has no such place in two cases, and is left out, with a line in the result's notes: an
 offset across the way the beam leans (its chief ray never meets the axis), and the offset of a beam
 along the axis when every field is (a decentred beam is not a field angle; the terms are then for
@@ -145,6 +151,10 @@ class ChiefRayShift:
     first_surface: int = 1
     field_scale: float = 1.0
     shift: float = 0.0
+    # Whether the marginal ray is below the axis where the bench's chief ray crosses it, which is
+    # the entrance pupil (a beam that passes a focus on the way to the first lens, #539); None
+    # where the chief ray is Optiland's or starts at a scanner behind a lens.
+    pupil_below_axis: bool | None = None
 
     @classmethod
     def of(cls, optic, state: OpticalState) -> tuple[ChiefRayShift | None, list[str]]:
@@ -165,7 +175,20 @@ class ChiefRayShift:
         )
         if abs(height) < SMALLEST_BEAM_SHARE * np.abs(marginal[0][1:]).max():
             return cls(), [*notes, PIVOT_AT_FOCUS_NOTE]
-        return cls(shift=float(-chief_height / height)), notes
+        shift = -chief_height / height
+        if not isinstance(state.selected_field, BeamField):
+            # The marginal ray starts on the axis at the object, so the shifted chief ray still
+            # comes from the object point: the field is already the point's height.
+            return cls(shift=float(shift)), notes
+        # A beam's chief ray keeps the field's angle, Optiland's chief ray's slope in front of
+        # the lenses. Adding the marginal ray tilts it where that ray has a slope there (a
+        # converging or diverging beam), so it is scaled back to that angle (#539).
+        chief_slope = chief[1][0]
+        shifted_slope = chief_slope + shift * marginal[1][0]
+        field_scale = chief_slope / shifted_slope if shifted_slope != 0.0 else 1.0
+        return cls(
+            field_scale=float(field_scale), shift=float(shift), pupil_below_axis=bool(height < 0.0)
+        ), notes
 
     @classmethod
     def _of_scanner_behind_lens(cls, state: OpticalState, marginal, chief) -> ChiefRayShift | None:

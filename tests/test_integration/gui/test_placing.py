@@ -10,6 +10,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
+from raycrafter.gui.lens_browser import OVERHANG_PX
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -54,13 +55,13 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     from raycrafter.gui.side_readouts import analysis_top
 
     workspace = window.mode_buttons.parentWidget()
-    assert (
-        window.catalogue_drawer.y()
-        == workspace.mapTo(window, QPoint(0, analysis_top(window.mode_buttons))).y()
-    )
-    assert (
-        window.catalogue_drawer.geometry().bottom() < window.statusBar().mapTo(window, QPoint()).y()
-    )
+    # The browser overhangs the analysis row a little, top and bottom.
+    drawn = window.catalogue_drawer.browser
+    row_top = workspace.mapTo(window, QPoint(0, analysis_top(window.mode_buttons))).y()
+    assert drawn.mapTo(window, QPoint()).y() == row_top - OVERHANG_PX
+    bottom = drawn.mapTo(window, QPoint(0, drawn.height() - 1)).y()
+    footer_top = window.footer_row.mapTo(window, QPoint()).y()
+    assert footer_top < bottom < footer_top + window.footer_row.height() // 2
     assert side_view.placement is None  # no lens chosen yet
 
     browser.search_box.setText("LA1050")
@@ -93,7 +94,7 @@ def test_clicking_the_wash_beside_the_catalogue_closes_it(application):
     QTest.mouseClick(drawer, Qt.MouseButton.LeftButton, pos=drawer.browser.geometry().center())
     assert not drawer.isHidden()
     QTest.mouseClick(
-        drawer, Qt.MouseButton.LeftButton, pos=drawer.rect().topRight() + QPoint(-5, 5)
+        drawer, Qt.MouseButton.LeftButton, pos=drawer._wash_area().topRight() + QPoint(-5, 5)
     )
     assert drawer.isHidden()
     assert window.tool_palette.current_tool() == Tool.MOVE
@@ -256,8 +257,8 @@ def test_a_drag_event_for_a_deleted_lens_is_ignored(application):
 def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application):
     """#268: a Whitebox (black box) part showed its ghost but a click placed nothing.
 
-    The part is known only from 750 to 1070 nm and the default beam is 555 nm: the refusal
-    is shown, not lost; with a beam it covers the part is placed, and traces.
+    The part is known only from 750 to 1070 nm and the default beam is 555 nm: the list shows
+    it faded, and it cannot be chosen; with a beam it covers the part is placed, and traces.
     """
     window = MainWindow(act508_model())
     window.show()
@@ -265,16 +266,13 @@ def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application)
     side_view, browser = window.side_view, window.lens_browser
     part_number = "Thorlabs LSM54-850"
     window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
-    controls = browser.filter_controls  # "Suits the beams" would hide the part at 555 nm
-    controls.coating_combo.setCurrentIndex(controls.coating_combo.findText("All coatings"))
     browser.search_box.setText(part_number)
 
-    assert browser.select_part_number(part_number)  # beam at 555 nm: no data
+    assert not browser.select_part_number(part_number)  # beam at 555 nm: no data
     assert side_view.placement is None
-    assert "a beam is at 555 nm" in window.statusBar().currentMessage()
 
     window.model.set_field_value(0, "wavelength_nm", 850.0)
-    browser.tree.setCurrentItem(None)  # choose the part afresh
+    window.update_slow_plots()  # as once the change has settled: the list follows it
     assert browser.select_part_number(part_number)
     assert side_view.placement.elements[0].is_black_box
 
@@ -296,4 +294,37 @@ def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application)
     state = window.model.state
     rays = trace_rays(optic, launch_rays(state, state.fields[0], optic, np.zeros(1), np.zeros(1)))
     assert np.all(np.isfinite(np.asarray(rays.x)))
+    window.close()
+
+
+@pytest.mark.parametrize("make", ["lens", "aperture"])
+def test_a_ghost_casts_a_shadow_down_and_right_until_it_is_placed(application, make):
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    element = (
+        window.model.make_lens("LA1050") if make == "lens" else window.model.make_aperture(0.0, 5.0)
+    )
+    side_view.start_placement([element])
+    side_view.move_ghost(side_view.placement, scene_point_on_axis(side_view, 140.0))
+    side_view.viewport().repaint()  # paints the shadow
+    shadow = side_view.placement.shadow.item
+    assert shadow.isVisible() and not shadow.boundingRect().isEmpty()
+    assert shadow.zValue() < side_view.placement.ghosts[0].outline.zValue()
+    # Offset right (+z) and down the screen (-y).
+    assert shadow.pos().x() > 0 and shadow.pos().y() < 0
+    if make == "lens":
+        # None of it shows through the ghost's see-through glass.
+        element = side_view.placement.elements[0]
+        inside = side_view.mapFromScene(
+            scene_point_on_axis(side_view, (element.z + element.back_z) / 2)
+        ) + QPoint(0, -10)
+        with_shadow = side_view.viewport().grab().toImage().pixelColor(inside)
+        shadow.setVisible(False)
+        side_view.viewport().repaint()
+        without_shadow = side_view.viewport().grab().toImage().pixelColor(inside)
+        assert with_shadow == without_shadow
+    side_view.cancel_placement()
+    assert shadow.scene() is None  # gone with the ghost
     window.close()

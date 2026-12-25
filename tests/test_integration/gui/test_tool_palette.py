@@ -2,10 +2,11 @@
 
 import pytest
 from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtGui import QShortcut
+from PyQt6.QtGui import QColor, QShortcut
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QStyle
 
+from raycrafter import palette as colours
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tool_palette import APERTURE_FAMILY, PALETTE_WIDTH_PX, Tool, ToolPalette
 
@@ -109,12 +110,15 @@ def test_the_aperture_button_holds_the_obstruction(palette):
 
 def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(palette):
     """#368: the lens, window and immersion tools are buttons of their own, each shown, and
-    the custom parts' button (with the objective) comes before them."""
+    the custom parts' button comes before them. #587: so is the objective, directly under the
+    paraxial lens, the other ideal lens."""
     visible = [
         tool
         for tool, action in palette.tool_actions.items()
         if palette.widgetForAction(action) is not None and action.isVisible()
     ]
+    paraxial = visible.index(Tool.ADD_PARAXIAL_LENS)
+    assert visible[paraxial + 1] == Tool.ADD_OBJECTIVE
     order = [
         Tool.ADD_CATALOGUE_LENS,
         Tool.ADD_CUSTOM_LENS,
@@ -126,17 +130,34 @@ def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(pa
 
 
 def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
-    """#368: W and I are the buttons' own shortcuts; U and O (in the Custom button's menu)
-    are shortcuts of their own, as a hidden action takes none. Custom mirror has no key."""
+    """#368: W, I and O (#587) are the buttons' own shortcuts; U (in the Custom button's menu)
+    is a shortcut of its own, as a hidden action takes none. Custom mirror has no key."""
     assert palette.tool_actions[Tool.ADD_WINDOW].shortcut().toString() == "W"
     assert palette.tool_actions[Tool.ADD_MEDIUM].shortcut().toString() == "I"
+    assert palette.tool_actions[Tool.ADD_OBJECTIVE].shortcut().toString() == "O"
     chosen = []
     palette.tool_chosen.connect(chosen.append)
     family_keys = {
         shortcut.key().toString(): shortcut for shortcut in palette.findChildren(QShortcut)
     }
-    for key, tool in (("U", Tool.ADD_CUSTOM_LENS), ("O", Tool.ADD_OBJECTIVE)):
-        family_keys[key].activated.emit()
-        assert chosen[-1] == tool
+    family_keys["U"].activated.emit()
+    assert chosen[-1] == Tool.ADD_CUSTOM_LENS
+    assert "O" not in family_keys  # one way to it, not two that would cancel each other
     assert palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].shortcut().isEmpty()
     assert "" not in family_keys
+
+
+def _colour_at(palette, x, y):
+    return palette.grab().toImage().pixelColor(x, y).name()
+
+
+def test_the_chosen_tool_has_a_marker_at_the_edge_and_a_tile_clear_of_the_sides(palette):
+    for tool in (Tool.MOVE, Tool.ADD_CATALOGUE_LENS):
+        palette.set_tool(tool)
+        middle = palette.widgetForAction(palette.tool_actions[tool]).geometry().center().y()
+        assert _colour_at(palette, 1, middle) == QColor(colours.TOOL_MARKER).name()
+        assert _colour_at(palette, 20, middle - 15) == QColor(colours.HOVER).name()
+        # The tile stops short of the palette's right-hand border.
+        assert _colour_at(palette, PALETTE_WIDTH_PX - 3, middle) == QColor(colours.BAR).name()
+    other = palette.widgetForAction(palette.tool_actions[Tool.MOVE]).geometry().center().y()
+    assert _colour_at(palette, 1, other) == QColor(colours.BAR).name()  # one marker only

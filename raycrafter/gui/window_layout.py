@@ -48,7 +48,7 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar
-from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE, CustomPartsPanel
+from raycrafter.gui.custom_parts_panel import LENS, MIRROR, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.docked_views import DockedViews
@@ -75,9 +75,11 @@ from raycrafter.gui.image_surface_view import set_radius as set_image_radius
 from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.mirror_form import MirrorForm
-from raycrafter.gui.objective_settings import ObjectiveSettings
+from raycrafter.gui.objective_panel import DRAWER_SHARE as OBJECTIVE_DRAWER_SHARE
+from raycrafter.gui.objective_panel import ObjectivePanel
 from raycrafter.gui.optomech_browser import DRAWER_SHARE as OPTOMECH_DRAWER_SHARE
 from raycrafter.gui.optomech_browser import OptomechBrowser
+from raycrafter.gui.palette_frame import PaletteFrame
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
@@ -92,7 +94,7 @@ from raycrafter.gui.style import section_label
 from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, VignettingPanel
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_icons import focus_lock_icon
-from raycrafter.gui.tool_palette import Tool, ToolPalette
+from raycrafter.gui.tool_palette import PALETTE_WIDTH_PX, Tool, ToolPalette
 from raycrafter.gui.view_buttons import ViewButtons
 from raycrafter.gui.wavefront_panels import (
     OpdFanPanel,
@@ -265,7 +267,7 @@ class WindowLayout(_MainWindowPart):
             self.star_test_panel: lambda: self.refresh_star_picture(self.star_test_panel),
             self.eyepiece_view_panel: lambda: self.refresh_star_picture(self.eyepiece_view_panel),
             self.mtf_panel: lambda: self.mtf_panel.show_result(
-                self.model.compute_mtf(), self.field_position()
+                self.model.compute_mtf(self.mtf_panel.geometric_chosen), self.field_position()
             ),
         }
 
@@ -282,15 +284,10 @@ class WindowLayout(_MainWindowPart):
         self.mirror_form = MirrorForm(
             lambda spec, name: self.tools.custom_parts.save_mirror(spec, name)
         )
-        # The objective being placed; a selected one's settings stay in the context bar.
-        self.drawer_objective_settings = ObjectiveSettings(in_drawer=True)
         self.custom_parts_panel = CustomPartsPanel(
-            {
-                LENS: self.singlet_form,
-                MIRROR: self.mirror_form,
-                OBJECTIVE: self.drawer_objective_settings,
-            }
+            {LENS: self.singlet_form, MIRROR: self.mirror_form}
         )
+        self.objective_panel = ObjectivePanel()  # the next or the selected objective's (#587)
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
@@ -386,13 +383,18 @@ class WindowLayout(_MainWindowPart):
         bar_row.addStretch()  # the room to the right, above the right plot, stays clear
         bottom_row.addLayout(bar_row, 0, 0, 1, 5)
         layout.addLayout(bottom_row, stretch=3)
-        # A native main-window status bar spans under every toolbar. Keep the
-        # footer inside the central column so the tool palette reaches the sill.
+        # The footer is in the central column, not the main window's own status bar, so that
+        # the tool palette can float over it (raycrafter.gui.palette_frame). The column leaves
+        # room for the palette beside the workspace; the footer runs under it to the edge.
         column = QWidget()
         rows = QVBoxLayout(column)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(0)
-        rows.addWidget(central, 1)
+        workspace_row = QHBoxLayout()
+        workspace_row.setContentsMargins(0, 0, 0, 0)
+        workspace_row.addSpacing(PALETTE_WIDTH_PX)
+        workspace_row.addWidget(central, 1)
+        rows.addLayout(workspace_row, 1)
         self.footer = QStatusBar()
         self.footer.setObjectName("footer")
         self.footer.setSizeGripEnabled(False)
@@ -402,7 +404,8 @@ class WindowLayout(_MainWindowPart):
         self.footer_row.setObjectName("footerRow")
         self.footer_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         footer_layout = QHBoxLayout(self.footer_row)
-        footer_layout.setContentsMargins(2, 1, 0, 0)  # the top one clears the border
+        # Clear of the palette, and of the footer's top border.
+        footer_layout.setContentsMargins(PALETTE_WIDTH_PX + 2, 1, 0, 0)
         footer_layout.setSpacing(6)
         footer_layout.addWidget(self.footer, 1)
         rows.addWidget(self.footer_row)
@@ -436,7 +439,6 @@ class WindowLayout(_MainWindowPart):
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
-        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
         self.context_bar = ContextBar(self)
         self.context_bar.bench = self.side_view
         self.side_view.grid_changed.connect(self.context_bar.update)
@@ -463,6 +465,7 @@ class WindowLayout(_MainWindowPart):
             lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
+        self.palette_frame = PaletteFrame(self.tool_palette, self, self.context_bar)
         self.source_button = SourceButton(self.field_editor)
         self.source_button.button.clicked.connect(self._toggle_source_editor)
         self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right
@@ -472,6 +475,9 @@ class WindowLayout(_MainWindowPart):
         )
         self.scanner_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.scanner_browser, SCANNER_DRAWER_SHARE
+        )
+        self.objective_drawer = CatalogueDrawer(
+            central, self.mode_buttons, self.objective_panel, OBJECTIVE_DRAWER_SHARE
         )
         # As wide as its list and form need (share 0), not a share of the analysis width.
         self.custom_drawer = CatalogueDrawer(
@@ -550,6 +556,12 @@ class WindowLayout(_MainWindowPart):
             mode_group.addAction(action)
             self.mode_actions[mode] = action
         view_menu.addSeparator()
+        self.zoom_to_fit_action = add_action(
+            view_menu, "Zoom to fit", self.side_view.zoom.fit, shortcut="Ctrl+0"
+        )
+        self.zoom_to_fit_action.setToolTip("Show the whole bench")
+        self.zoom_to_fit_action.setEnabled(False)  # until zoomed in
+        self.side_view.zoom.zoomed_changed.connect(self.zoom_to_fit_action.setEnabled)
         self.folded.add_menu_action(view_menu)
         self.focus_guides_action = view_menu.addAction("Focus guides")
         self.focus_guides_action.setCheckable(True)
@@ -683,6 +695,7 @@ class WindowLayout(_MainWindowPart):
         self.quality_panel.settings_changed.connect(
             lambda: self.update_panel_if_shown(self.quality_panel)
         )
+        self.mtf_panel.settings_changed.connect(lambda: self.update_panel_if_shown(self.mtf_panel))
         self.footprint_diagram_panel.choice_changed.connect(
             lambda: self.update_panel_if_shown(self.footprint_diagram_panel)
         )

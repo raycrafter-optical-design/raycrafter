@@ -23,6 +23,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from raycrafter.core import diode_windows
 from raycrafter.core.glass_catalogues import (
     DEFAULT_CATALOGUES,
     find_glass,
@@ -183,7 +184,8 @@ def match_catalogue(
     """The catalogue lens with this prescription, in either orientation, or None.
 
     Of several (coated variants of one lens), it is the one a surface's comment names
-    (``comments``, front to back), else the first in the catalogue. A part a comment names
+    (``comments``, front to back), else the first in the catalogue still sold, else the first
+    discontinued one. A part a comment names
     whose prescription is another is not used.
 
     Only entries with the same curvatures (read cheaply from their ZMX text) are parsed and
@@ -195,7 +197,8 @@ def match_catalogue(
     """
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
-    for part_number, entry in [*_named_entries(comments, catalog), *catalog.items()]:
+    still_sold_first = sorted(catalog.items(), key=lambda item: item[1].discontinued)
+    for part_number, entry in [*_named_entries(comments, catalog), *still_sold_first]:
         if not entry.zmx_text:
             continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
         if not _same_rectangle(entry.rectangle_mm, rectangle_mm):
@@ -206,6 +209,14 @@ def match_catalogue(
         if rectangle_mm is None and any(aperture > widest_mm for aperture in known_apertures):
             continue  # no surface of the entry is this wide: not worth parsing it
         catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
+        diode_window = diode_windows.split_diode_window(catalogue_surfaces)
+        if (
+            diode_window is not None
+            and entry.vendor in diode_windows.WINDOW_VENDORS
+            and not entry.rectangle_mm
+        ):
+            # The lens alone: its window is a plate of its own (``diode_windows``, #144).
+            catalogue_surfaces = diode_window.lens_surfaces
         for flipped in (False, True):
             oriented = flipped_prescription(catalogue_surfaces) if flipped else catalogue_surfaces
             if _same_prescription(oriented, surfaces) and (
@@ -308,12 +319,28 @@ def _curvature_key(radii: list[float]) -> tuple[float, ...]:
 
 
 _CURV_PATTERN = re.compile(r"^\s*CURV\s+(\S+)", re.MULTILINE)
+_EVEN_ASPHERE_PATTERN = re.compile(r"^\s*TYPE\s+EVENASPH\b", re.MULTILINE)
+_R_SQUARED_PATTERN = re.compile(r"^\s*PARM\s+1\s+(\S+)", re.MULTILINE)
 
 
 @lru_cache(maxsize=None)
 def _catalogue_curvature_key(zmx_text: str) -> tuple[float, ...]:
-    """The curvature key of a catalogue ZMX text, from its CURV lines (cached per text)."""
-    curvatures = [float(value) for value in _CURV_PATTERN.findall(zmx_text)]
+    """The curvature key of a catalogue ZMX text, from its CURV lines (cached per text).
+
+    The object and image surfaces are left out. A flat even asphere with an r^2 term is read as
+    the parabola of curvature 2 a_1
+    (``prescription.flat_base_as_parabola``), as the bench reads it.
+    """
+    curvatures = []
+    # From the first surface after the object to the last before the image: those two are no
+    # lens's (68117's file has a curved image surface).
+    for block in re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[2:-1]:
+        found = _CURV_PATTERN.search(block)
+        curvature = float(found.group(1)) if found else 0.0
+        r_squared = _R_SQUARED_PATTERN.search(block)
+        if curvature == 0.0 and r_squared and _EVEN_ASPHERE_PATTERN.search(block):
+            curvature = 2.0 * float(r_squared.group(1))
+        curvatures.append(curvature)
     return _curvature_key([1.0 / curvature for curvature in curvatures if curvature != 0.0])
 
 

@@ -64,6 +64,26 @@ def test_the_stamp_is_left_out_when_the_box_is_drawn_too_small_to_read(applicati
     window.close()
 
 
+def test_the_engraved_trace_turns_round_with_the_lens_and_goes_with_the_stamp(application):
+    window = window_with_a_box(application)
+    stamp_label = window.side_view.element_graphics[0].shape.stamp
+    window.side_view.getPlotItem().vb.setXRange(80.0, 200.0, padding=0)
+    application.processEvents()
+    assert stamp_label.engraving.isVisible()
+    focus_z = stamp_label.engraving.getData()[0][-2]  # the last is a gap
+    assert focus_z > stamp_label.pos().x()
+
+    window.model.flip_lens(0)
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert stamp_label.engraving.getData()[0][-2] < stamp_label.pos().x()
+
+    window.side_view.getPlotItem().vb.setXRange(0.0, 1.0e6, padding=0)
+    application.processEvents()
+    assert not stamp_label.engraving.isVisible()
+    window.close()
+
+
 def test_redrawing_the_folded_view_leaves_no_stale_stamps(application):
     """Each redraw makes new stamps; the old ones leave the plot item, not only its view box."""
     window = window_with_a_box(application)

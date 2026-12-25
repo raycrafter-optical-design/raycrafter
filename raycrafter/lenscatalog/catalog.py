@@ -68,6 +68,7 @@ DESIGN_CATEGORIES = {
     TUBE_LENSES,
 }
 
+DISCONTINUED = "Discontinued"  # what is written beside a lens its maker no longer sells
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
 COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating, if any
 
@@ -180,8 +181,9 @@ class CatalogEntry:
         None for an uncoated lens, or if the catalogue does not give a range.
     gaps_nm : tuple of (float, float)
         Wavelengths (nm) inside ``coating_range_nm`` that the lens does not suit: for a black
-        box fitted in separate bands, the gaps between them (none for the packaged boxes: the
-        Cousa's two bands meet at 780 nm, #299).
+        box fitted in separate bands, the gaps between them (the Cousa's two bands meet at
+        780 nm, so it has none, #299); for one known at a few wavelengths only (the
+        FTH100-1064), what lies between those.
     reflectance_bands : ReflectanceBands
         The reflectance assumed for one coated surface, band by band; empty for an uncoated
         lens, or if the vendor gives no value.
@@ -226,6 +228,9 @@ class CatalogEntry:
     on_axis : OnAxisMirrorData or None
         Set for a curved mirror used on axis (#534), with an empty ``zmx_text`` and a
         ``coating`` that is a name only, as above. None for any other part.
+    discontinued : bool
+        True if the maker no longer sells the part. It is listed as ``DISCONTINUED``, and can
+        be used like any other.
     """
 
     part_number: str
@@ -253,6 +258,7 @@ class CatalogEntry:
     rectangle_mm: tuple[float, float] | None = None
     off_axis: OffAxisData | None = None
     on_axis: OnAxisMirrorData | None = None
+    discontinued: bool = False
 
     def __post_init__(self) -> None:
         if self.provenance and self.provenance not in PROVENANCE_MEANINGS:

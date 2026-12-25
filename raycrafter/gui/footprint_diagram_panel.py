@@ -23,7 +23,7 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core import scanners
@@ -47,7 +47,7 @@ from raycrafter.core.phantom_footprint import (
     design_phantom_on_surface,
 )
 from raycrafter.core.phantom_footprint import view_half_width_mm as phantom_view_half_width_mm
-from raycrafter.core.plot_geometry import circle_outline, opening_outline
+from raycrafter.core.plot_geometry import opening_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.analysis_panels import LEGEND_OFFSET_PX, corner_away_from_data
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -61,7 +61,13 @@ from raycrafter.gui.phantom_density import (
     run_on_copy,
     share_text,
 )
-from raycrafter.gui.style import LEGEND_MARGINS_PX, add_legend, colour_with_alpha, style_plot
+from raycrafter.gui.style import (
+    LEGEND_MARGINS_PX,
+    add_legend,
+    check_box,
+    colour_with_alpha,
+    style_plot,
+)
 
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
 FIELD_SYMBOLS = ("o", "s", "t", "d", "t1", "star", "x")
@@ -95,7 +101,7 @@ class FootprintDiagramPanel(QWidget):
             "The surface to look at: any element, each surface of a lens, or the image plane"
         )
         self.surface_box.activated.connect(self._on_surface_chosen)
-        self.fill_beams_box = QCheckBox("Fill beams")
+        self.fill_beams_box = check_box("Fill beams")
         self.fill_beams_box.setToolTip(
             "Off: only the rays round the edge of each beam, an outline per field, as Zemax's "
             "Footprint Diagram. On: also the rays over the beam's area"
@@ -254,17 +260,18 @@ class FootprintDiagramPanel(QWidget):
             plot.setTitle(f"{result.surface.label}: no photons (hover for why)", size="10pt")
             self.plot_widget.setToolTip(f"Tissue phantom: {result.unavailable_reason}")
             return
-        half_width = phantom_view_half_width_mm(result.radius_mm, result.x_mm, result.y_mm)
+        half_width = phantom_view_half_width_mm(result.opening_reach_mm, result.x_mm, result.y_mm)
         self.density.show(density_image(result.x_mm, result.y_mm, result.photons, half_width))
         plot.addItem(self.density.item)
         if result.radius_mm is not None:
-            outline = circle_outline(result.radius_mm)
+            outline = opening_outline(result.radius_mm, result.rectangle_half_sides_mm)
             plot.plot(*outline, pen=pg.mkPen(palette.PAPER, width=OUTLINE_UNDERLAY_PX))
             plot.plot(*outline, pen=pg.mkPen(palette.APERTURE, width=2))
-            inside = (
-                f"{share_text(result.fraction_inside)} inside the "
-                f"\u00d8{2 * result.radius_mm:.4g} mm aperture"
-            )
+            size = f"\u00d8{2 * result.radius_mm:.4g}"
+            if result.rectangle_half_sides_mm is not None:
+                half_width_mm, half_height_mm = result.rectangle_half_sides_mm
+                size = f"{2 * half_width_mm:.4g} \u00d7 {2 * half_height_mm:.4g}"
+            inside = f"{share_text(result.fraction_inside)} inside the {size} mm aperture"
         else:
             inside = "no clear aperture"
         self.plot_widget.setToolTip(

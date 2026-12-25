@@ -373,6 +373,12 @@ def _own_outline(lens: PlacedLens) -> np.ndarray:
         angles = np.linspace(0.0, 2.0 * np.pi, AROUND_STEPS, endpoint=False)
         return lens.semi_aperture * np.column_stack([np.cos(angles), np.sin(angles)])
     half_width, half_height = (size / 2.0 for size in lens.rectangle_mm)
+    return _rectangle_outline(half_width, half_height)
+
+
+def _rectangle_outline(half_width: float, half_height: float) -> np.ndarray:
+    """A rectangle about the axis, anticlockwise from its lower right corner: (n, 2) points,
+    SIDE_STEPS to a side, not closed."""
     corners = np.array(
         [
             [half_width, -half_height],
@@ -471,8 +477,8 @@ def _openings_in_air(lens: PlacedLens) -> tuple[list[Mesh], list[np.ndarray]]:
 
 
 def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneObject:
-    """An aperture: a flat ring around its opening, paler while it is open. A back aperture
-    with no size is a faint disc of fixed size."""
+    """An aperture: a flat ring around its opening, or a frame around a rectangular one, paler
+    while it is open. A back aperture with no size is a faint disc of fixed size."""
     if has_no_size(aperture):
         reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
         return SceneObject(
@@ -482,6 +488,16 @@ def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneO
             opacity=PLANE_OPACITY,
             meshes=(disc(reach, aperture.z),),
             lines=(circle(reach, aperture.z),),
+        )
+    if aperture.rectangle_mm is not None:
+        mesh, lines = _rectangular_frame(aperture.rectangle_mm, aperture.z)
+        return SceneObject(
+            name=aperture.name,
+            kind=APERTURE,
+            colour=palette.APERTURE,
+            opacity=APERTURE_OPACITY,
+            meshes=(mesh,),
+            lines=lines,
         )
     opening_mm = aperture_radius_mm(aperture, open_diameter_mm)
     inner_mm, outer_mm = aperture_blade_mm(opening_mm)
@@ -493,6 +509,23 @@ def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneO
         meshes=(ring(inner_mm, outer_mm, aperture.z),),
         lines=(circle(inner_mm, aperture.z), circle(outer_mm, aperture.z)),
     )
+
+
+def _rectangular_frame(
+    rectangle_mm: tuple[float, float], z_mm: float
+) -> tuple[Mesh, tuple[np.ndarray, ...]]:
+    """A flat frame across the axis about a rectangular opening of this width and height, and
+    its inner and outer edges. It is as wide all round as the side view's blade
+    (``aperture_blade_mm`` of half the height)."""
+    half_width, half_height = (size / 2.0 for size in rectangle_mm)
+    inner_mm, outer_mm = aperture_blade_mm(half_height)
+    frame_mm = outer_mm - inner_mm
+    edges = []
+    for margin_mm in (0.0, frame_mm):
+        outline = _rectangle_outline(half_width + margin_mm, half_height + margin_mm)
+        edges.append(np.column_stack([outline, np.full(len(outline), z_mm)]))
+    closed = tuple(np.vstack([edge, edge[:1]]) for edge in edges)
+    return _rings_mesh(edges), closed
 
 
 def obstruction_object(obstruction: PlacedObstruction, reach_mm: float) -> SceneObject:

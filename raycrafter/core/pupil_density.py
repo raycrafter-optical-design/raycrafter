@@ -7,14 +7,20 @@ cosine (l, m) by the Jacobian J = |d(l, m) / d(px, py)|: the same light falls on
 a paraxial (ideal) lens follows the tangent law, and at NA 0.64 its J varies 2.7 times across
 the pupil.
 
+(l, m) are the cosines the pupil is laid out in, and J is always theirs: on the reference sphere
+(the PSF, and the MTF where it is laid out there) those of the sphere's points, not of the rays,
+which differ by the transverse aberration over the pupil distance (#580).
+
 Energy conservation fixes the amplitude per unit area of (l, m) as ``J^-1/2`` times a power
 of the obliquity N (the cosine along the axis, ``sqrt(n'^2 - l^2 - m^2)``): ``(J N^e)^-1/2``,
 and for the ray of one cell, whose area in (l, m) is J times the cell's, ``sqrt(J / N^e)``.
 The scalar Debye integral has e = 1 (the power through a plane is |A|^2 N per unit (l, m)); a
 thin phase screen has e = 0. ``OBLIQUITY_EXPONENT`` is that e, 0: the two Zemax MTFs both
 leave the obliquity out, and e = 1 moves the fast aspheres on axis 0.01 away from both
-(asphere_Edmund67248: 0.001 to 0.011) for an effect of the same size as their remaining gap,
-so it is not adopted until it is measured. Two weights follow:
+(asphere_Edmund67248: 0.001 to 0.011). e = 1 is exact for a scalar wave, but light is a vector
+wave: at the focus only (1 + N) / 2 of each ray's field adds up, which nearly cancels the
+N^-1/2. So e = 0 is nearer the Strehl ratio of real light (within 0.0003 on five designs of NA
+0.14 to 0.60), and nearer the light through a circle (#583). Two weights follow:
 
 - ``psf_weight_factor``: the factor on each ray's wave in the PSF sum (``PupilWave.intensity``).
 - ``cosine_amplitude_factor``: the amplitude of the pupil on an even grid of (l, m), whose

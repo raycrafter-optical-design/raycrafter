@@ -15,6 +15,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QFrame,
     QHBoxLayout,
@@ -46,7 +47,14 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
 )
 from raycrafter.core.spots import AiryRing
-from raycrafter.gui.style import PLOT_MIN_SIZE_PX, add_legend, label_axes_inside, style_plot
+from raycrafter.gui.style import (
+    PLOT_MIN_SIZE_PX,
+    add_legend,
+    check_box,
+    label_axes_inside,
+    plot_choices,
+    style_plot,
+)
 
 TITLE_SIZE = "11pt"
 HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#360)
@@ -519,9 +527,25 @@ class ThroughFocusPanel(pg.PlotWidget):
         plot.setYRange(0, y_maximum_um * 1.08, padding=0)
 
 
+# The MTF tab's two views (#551): the heading's buttons, in this order.
+MTF_VIEWS = ("Diffraction", "Geometric")
+# The line at the foot of a geometric MTF: asked for, or given in the diffraction MTF's place.
+GEOMETRIC_LINE = "Too high near the diffraction limit"
+INSTEAD_LINE = "Too aberrated for diffraction"
+# Where the line goes: right-aligned under the legend, where falling curves rarely are.
+NOTE_HEIGHT = 0.75
+
+
 class MtfPanel(pg.PlotWidget):
     """Tangential and sagittal MTF, with the diffraction limit of the light that gets through
-    (one dashed curve where the two axes agree, else one for each)."""
+    (one dashed curve where the two axes agree, else one for each).
+
+    Two buttons in the heading choose the diffraction or the geometric MTF (#551); where the
+    aberrations are too large for the diffraction MTF, the geometric one is shown anyway. A
+    geometric MTF says so in its curves' names and in a short line under the legend.
+    ``settings_changed`` is emitted when the choice changes, for the window to compute it."""
+
+    settings_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -529,6 +553,18 @@ class MtfPanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.setYRange(0, 1.02, padding=0)
         add_legend(plot, offset=(-5, 5))
+        self.view_buttons = QButtonGroup(self)
+        # The plot heading shows these (``PlotHeading``); until then they are kept, hidden.
+        self.heading_controls = plot_choices(self.view_buttons, MTF_VIEWS)
+        self.heading_controls.setParent(self)
+        self.heading_controls.hide()
+        self.view_buttons.idToggled.connect(
+            lambda _number, chosen: self.settings_changed.emit() if chosen else None
+        )
+        # What a geometric MTF is, in one line under the legend (room inside the plot, so that
+        # nothing moves when it comes and goes).
+        self.note = pg.TextItem(color=palette.TEXT_MUTED, anchor=(1, 0))
+        plot.addItem(self.note, ignoreBounds=True)
         self.limit_curve = plot.plot(
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine),
             name="diffraction limit",
@@ -541,6 +577,11 @@ class MtfPanel(pg.PlotWidget):
             pen=pg.mkPen(palette.TANGENTIAL, width=2), name="tangential"
         )
         self.sagittal_curve = plot.plot(pen=pg.mkPen(palette.SAGITTAL, width=2), name="sagittal")
+
+    @property
+    def geometric_chosen(self) -> bool:
+        """True if the Geometric button is chosen."""
+        return self.view_buttons.checkedId() == MTF_VIEWS.index("Geometric")
 
     def show_result(self, mtf: MtfResult, field_position: str) -> None:
         """Draw the MTF curves (or say why there are none).
@@ -576,14 +617,21 @@ class MtfPanel(pg.PlotWidget):
             ("tangential", self.tangential_curve, mtf.tangential),
             ("sagittal", self.sagittal_curve, mtf.sagittal),
         ):
-            legend.getLabel(curve).setText(curve_name(name, values))
+            legend.getLabel(curve).setText(curve_name(name, values, mtf.geometric))
+        # A geometric MTF: why it is shown, or its caveat (#551; MtfResult.notes say more).
+        line = INSTEAD_LINE if mtf.instead_of_diffraction else GEOMETRIC_LINE
+        self.note.setText(line if mtf.geometric else "")
         if mtf.unavailable_reason:
             return
         plot.setXRange(0, mtf.frequency[-1], padding=0)
+        self.note.setPos(mtf.frequency[-1], NOTE_HEIGHT)
 
 
-def curve_name(name: str, values: np.ndarray) -> str:
-    """An MTF curve's name in the legend, saying if it stops short (NaN, #400)."""
+def curve_name(name: str, values: np.ndarray, geometric: bool = False) -> str:
+    """An MTF curve's name in the legend, saying if it is geometric (#551) and if it stops
+    short (NaN, #400)."""
+    if geometric:
+        name = f"{name} (geometric)"
     return f"{name} (stops short)" if np.isnan(values).any() else name
 
 
@@ -855,7 +903,7 @@ class FieldCurvatureTab(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.field_curvature = FieldCurvaturePanel()
-        self.zero_checkbox = QCheckBox("Zero on axial focus")
+        self.zero_checkbox = check_box("Zero on axial focus")
         self.zero_checkbox.setToolTip("Curvature from its on-axis focus, not the image plane")
         self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
         _plot_with_choice(self, self.zero_checkbox, self.field_curvature)
@@ -871,7 +919,7 @@ class DistortionTab(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.distortion = DistortionCurvePanel()
-        self.centroid_checkbox = QCheckBox("Spot centroid")
+        self.centroid_checkbox = check_box("Spot centroid")
         self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
         self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
         _plot_with_choice(self, self.centroid_checkbox, self.distortion)

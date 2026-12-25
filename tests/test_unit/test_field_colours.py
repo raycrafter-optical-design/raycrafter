@@ -153,17 +153,43 @@ def test_one_scanner_is_coloured_by_its_angle():
     assert len(set(field_colours(model.state))) == 3
 
 
-def test_two_scanners_are_coloured_by_the_fast_one_and_carried_along_the_other():
-    """The view shows one axis, so the colours follow the fast scanner's angle; fields that
-    differ only in the other scanner's angle share a colour."""
-    from raycrafter.core import scanners
+def check_coloured_by_scanner(state, number: int) -> None:
+    """Each of the three angles of scanner ``number`` has a colour of its own, whatever the
+    other scanner's angle."""
     from raycrafter.core.field_colours import field_colours
 
-    model = scanned_model(90.0, 0.0)
-    state = model.state
-    fast = scanners.fast_number(state)
     colours = field_colours(state)
-    colour_of_fast_angle: dict[float, str] = {}
+    colour_of_angle: dict[float, str] = {}
     for light, colour in zip(state.fields, colours, strict=True):
-        assert colour_of_fast_angle.setdefault(light.scan_angles_deg[fast], colour) == colour
-    assert len(set(colours)) == len(colour_of_fast_angle) == 3
+        assert colour_of_angle.setdefault(light.scan_angles_deg[number], colour) == colour
+    assert len(set(colours)) == len(colour_of_angle) == 3
+
+
+@pytest.mark.parametrize(("turns_deg", "number"), [((90.0, 0.0), 0), ((0.0, 90.0), 1)])
+def test_two_scanners_are_coloured_by_the_one_that_scans_in_the_side_view(turns_deg, number):
+    """The side view shows y, so the colours follow the scanner that scans in y, the fast one
+    or not; fields that differ only in the other scanner's angle share a colour."""
+    from raycrafter.core import scanners
+
+    state = scanned_model(*turns_deg).state
+    assert scanners.fast_number(state) == 0
+    check_coloured_by_scanner(state, number)
+
+
+def test_two_scanners_along_the_same_axis_are_coloured_by_the_fast_one():
+    from raycrafter.core import scanners
+
+    model = scanned_model(90.0, 270.0)
+    assert scanners.drawn_number(model.state) == 0
+    model.set_fast_scanner(1)
+    assert scanners.drawn_number(model.state) == 1
+
+
+def test_the_beams_a_close_coupled_pair_spreads_in_the_side_view_differ_in_colour():
+    """Its fast mirror scans in x, across the view: by that one's angle, the three beams seen
+    were all drawn in one colour."""
+    from raycrafter.core import OpticalModel
+
+    model = OpticalModel(empty=True)
+    model.add_scanner("Saturn 5B-5mm")
+    check_coloured_by_scanner(model.state, 1)

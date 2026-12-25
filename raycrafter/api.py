@@ -84,6 +84,7 @@ from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import cage_cubes, gaps, lens_coating
+from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
@@ -172,7 +173,8 @@ class ElementInfo:
         Front-to-back vertex thickness (0 for a paraxial lens, an aperture or a mirror).
     clear_diameter_mm : float or None
         The diameter that lets light through; rays outside it are blocked. For an aperture
-        it is the diameter it is set to (see ``Bench.set_aperture``), None while it is open.
+        it is the diameter it is set to (see ``Bench.set_aperture``), None while it is open or
+        rectangular (see ``shape``). Of a rectangular lens or window it is the height.
         None for a mirror: see its own sizes.
     focal_length_mm : float or None
         Effective focal length (negative for a diverging lens), from the catalogue or the
@@ -212,13 +214,15 @@ class ElementInfo:
         Of a mirror: the direction the light turns towards, seen along the light in front of
         the mirror: 0 is +x, 90 is +y, 180 is -x, 270 is -y.
     shape : str or None
-        Of a mirror or an obstruction: "round", "ellipse" or "rectangle".
+        Of a mirror or an obstruction: "round", "ellipse" or "rectangle". "rectangle" of a
+        rectangular aperture, lens or window (#23), and None of any other of these.
     diameter_mm, width_mm, length_mm : float or None
         Of a mirror: the diameter of a round face (of an ellipse, its minor diameter, across
         the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
         All three are given whatever the shape; the shape says which counts. Of an
         obstruction: the diameter of a round body, the width (along x) of an ellipse or a
-        rectangle (``length_mm`` None).
+        rectangle (``length_mm`` None). Of a rectangular aperture, lens or window (#23): the
+        width along x, as it stands on the bench (the height is ``height_mm``).
     radius_mm : float or None
         Of a curved mirror: its radius of curvature at the vertex, positive for a concave
         (focusing) mirror; None for a flat one and for anything else.
@@ -264,6 +268,8 @@ class ElementInfo:
         ``field_limit``; None where not stated). None for every other element.
     provenance : str or None
         How far the part can be trusted: "datasheet-only" for a datasheet objective, else None.
+    discontinued : bool
+        True for a catalogue lens its maker no longer sells.
     scan : dict or None
         Of a scanning mirror (#375, ``Bench.set_mirror_scan``): ``max_angle_deg``,
         ``angle_count`` and ``pivot_depth_mm``; None for anything else.
@@ -279,7 +285,8 @@ class ElementInfo:
         element, a plain paraxial lens included.
     height_mm, centre_x_mm, centre_y_mm : float or None
         Of an obstruction (#374, ``Bench.add_obstruction``): the height (along y) of an
-        elliptical or rectangular body, and where the body's centre is. None for the others.
+        elliptical or rectangular body, and where the body's centre is. The height is also that
+        of a rectangular aperture, lens or window. None for the others.
     vane_count, vane_width_mm, vane_angle_deg : int, float, float or None
         Of an obstruction: its spider vanes, how wide they are and the first one's direction
         (from +x towards +y). None for the others.
@@ -338,6 +345,7 @@ class ElementInfo:
     is_objective: bool = False
     objective: dict | None = None
     provenance: str | None = None
+    discontinued: bool = False
     scan: dict | None = None
     height_mm: float | None = None
     centre_x_mm: float | None = None
@@ -546,18 +554,19 @@ class Bench(
         return bench
 
     @classmethod
-    def from_zmx(cls, file_path: str | Path) -> Bench:
+    def from_zmx(cls, file_path: str | Path, configuration: int | None = None) -> Bench:
         """A headless bench holding the design in a Zemax .zmx file.
 
         Lenses that match a catalogue part become that part; others keep their prescription
-        as "Imported lens N". See ``load_zmx`` for the notes on anything simplified.
+        as "Imported lens N". See ``load_zmx`` for the notes on anything simplified, and for
+        ``configuration`` (which of the file's configurations; default the saved one).
 
         Example
         -------
         >>> bench = Bench.from_zmx("my_design.zmx")  # doctest: +SKIP
         """
         bench = cls(empty=True)
-        bench.load_zmx(file_path)
+        bench.load_zmx(file_path, configuration=configuration)
         return bench
 
     @property
@@ -606,6 +615,9 @@ class Bench(
         category: str | None = None,
     ) -> list[CatalogEntry]:
         """Catalogue lenses that pass every given filter, shortest |focal length| first.
+
+        Discontinued parts (``entry.discontinued``), which can still be used, come after all
+        the others, unless ``query`` is the start of their part number.
 
         Parameters
         ----------
@@ -1075,6 +1087,12 @@ class Bench(
             medium_after=element.medium_after,
             medium_after_label=material_label(element.medium_after),
         )
+        # Of a rectangular aperture, lens or window; None for any other element.
+        half_sides_mm = clear_rectangle_half_sides_mm(element)
+        outline: dict[str, Any] = {}
+        if half_sides_mm is not None:
+            width_mm, height_mm = (2.0 * float(half) for half in half_sides_mm)
+            outline = {"shape": "rectangle", "width_mm": width_mm, "height_mm": height_mm}
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm
             return ElementInfo(
@@ -1086,6 +1104,7 @@ class Bench(
                 is_paraxial=False,
                 vendor=None,
                 mount_type=None,
+                **outline,
                 **common,
             )
         if isinstance(element, PlacedCubeSection):
@@ -1170,10 +1189,12 @@ class Bench(
             is_objective=element.objective is not None,
             objective=None if element.objective is None else element.objective.to_dict(),
             provenance=element.provenance or None,
+            discontinued=vendors.is_discontinued(element.part_number, element.vendor),
             tilt_x_deg=float(element.tilt_x_deg),
             tilt_y_deg=float(element.tilt_y_deg),
             coating=lens_coating.coating_text(element, self._catalog),
             can_set_coating=lens_coating.coating_problem(element, self._catalog) is None,
+            **outline,
             **common,
         )
 

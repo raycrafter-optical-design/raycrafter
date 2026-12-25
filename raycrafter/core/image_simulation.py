@@ -9,9 +9,12 @@ are not used).
 
 The design is rotationally symmetric, so only points along one radius of the picture are
 traced, at one wavelength for each colour channel; every other point follows by rotation. An
-obstruction with vanes, off the axis or not round is an exception, and so is the tilted outline
-of a fold mirror that cuts some of the light: the rays are traced past them, and what they stop
-is worked out for each ray after the rotation (``image_shadows``, #392).
+obstruction with vanes, off the axis or not round is an exception, and so are the tilted outline
+of a fold mirror and the edges of a rectangular lens, window or aperture (#23) that cut some of
+the light: the rays are traced past them, and what they stop is worked out for each ray after
+the rotation (``image_shadows``, #392). What moves the light itself to one side, a plate tilted
+in converging light or an off-axis parabola, has no picture (``ONE_SIDED_REASON``): turned round
+the axis, the shift would open the middle of the picture into a ring.
 Then the light is added up on the image plane:
 
 - The picture is divided into small cells, each with its colour. Each cell sends rays from
@@ -23,17 +26,22 @@ Then the light is added up on the image plane:
   interpolated between the grid's rings and spokes around that place and between the two
   traced radii either side of its start, then rotated. Rays that are blocked carry
   nothing, so vignetting shows.
-- Each ray is also weighted by how much light the scene sends into the system from there,
-  taken, as for relative illumination, for a filled aperture (the stop if one is chosen,
-  else the front of the first lens; ``vignetting.light_from_scene``), and for a distant
-  scene by the cube of the cosine of the angle, for the flat chart's even brightness. So
-  the image dims towards its edge (cos^4 for a thin lens at the stop), and further where
-  the field's own rays are blocked.
+- Each ray is also weighted by how much light the scene sends into the system from there
+  (``vignetting.light_from_scene``), for the aperture the scene's light fills: the filled
+  stop, else the field's own beam; and for a distant scene by the cube of the cosine of the
+  angle, for the flat chart's even brightness. So the image dims towards its edge (cos^4 for
+  a thin lens at the stop), and further where the field's own rays are blocked.
 - Where the field is wider than the aperture already on the axis, it is imaged with the
   aperture filled instead: the aperture's own dimming off the axis is then counted once, not
-  both in that weight and in the rays it blocks.
-- A distant scene sends parallel light, whatever the field's vergence, and where the source
-  plane is makes no difference: beams pivot at the stop, or at the first surface.
+  both in that weight and in the rays it blocks. Only a round aperture can be filled so: a
+  rectangle narrower than the field cuts it as it is.
+- A distant scene sends parallel light, whatever the field's vergence. Its beams pivot where
+  the design's own beams do (#582): at the stop they fill, else where the field's beam pivots
+  (``BeamField.pivot_z_mm``), else on the source plane. That is the design's entrance pupil,
+  and where the exported Zemax file pivots its beams too (``zmx_export.file_pivot_z_mm``,
+  where every beam pivots in one place). Swung about the first lens instead, they walked off
+  the pupil a relay images onto a later lens, and were clipped there. So where the source
+  plane is matters, unless a stop is filled.
 
 While the evaluation plane is separate (#249) the picture is imaged there, as the plane's other
 analyses are (``evaluation_plane.evaluated_state``): the light is added up on that plane, behind
@@ -57,7 +65,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -69,6 +77,7 @@ from scipy.ndimage import map_coordinates
 
 from raycrafter.core import obstructions, scanners
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
@@ -83,8 +92,9 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.image_shadows import Shadow, open_share_of_all, shadows_recorded
 from raycrafter.core.light_guide import light_guide_reason
-from raycrafter.core.optic_apertures import obstructions_seen_through
+from raycrafter.core.optic_apertures import obstructions_seen_through, rectangles_seen_through
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
@@ -97,11 +107,18 @@ from raycrafter.core.state import (
     EvaluatedState,
     OpticalState,
     PlacedCubeSection,
+    PlacedMirror,
     PlacedObstruction,
     VignettingFactors,
     is_fold_mirror,
 )
-from raycrafter.core.stop import fill_stop_at, stop_holder, stop_index, with_stop_filled
+from raycrafter.core.stop import (
+    fill_stop_at,
+    filled_stop,
+    stop_holder,
+    stop_index,
+    with_stop_filled,
+)
 from raycrafter.core.vignetting import light_from_scene
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
@@ -116,6 +133,9 @@ RADII = 65  # traced points from the middle of the picture to just beyond its co
 RADII_MARGIN = 1.05
 PROBE_RAYS = 100  # at each, to size the image and the blur
 MIRROR_PROBE_AZIMUTHS = 16  # directions round the axis in which a fold mirror's clipping is sought
+# The furthest a central ray, turned back round the axis, may land from where the one in y does,
+# as a share of the image's width.
+MOST_ONE_SIDED_SHARE = 0.01
 # The polar grid of pupil places traced at each radius, from which the rays are taken.
 PUPIL_RINGS = 24  # from the centre of the pupil to its rim
 PUPIL_SPOKES = 128  # round the pupil
@@ -137,6 +157,10 @@ LUMINANCE = np.array([0.2126, 0.7152, 0.0722])  # of red, green and blue, for on
 LARGEST_PICTURE_SIDE = 2 * PIXEL_RANGE[1]
 MOST_TALL = 8  # the picture's height over its width, at most
 NO_LIGHT_IN_THE_MIDDLE = "No light reaches the image plane from the middle of the picture"
+ONE_SIDED_REASON = (
+    "Not for this design: a tilted plate or an off-axis mirror moves the light to one side, and "
+    "the picture is worked out as if the design were the same all round its axis"
+)
 EXIF_ORIENTATION = 274  # the tag by which a camera says which way up a photograph is
 
 
@@ -444,13 +468,20 @@ def prepare_image_simulation(
 
     # What is not the same all round the axis is seen past here, and stops its light afterwards.
     mirrors_cut = _mirrors_cut_light(lit, angles_deg, wavelengths[len(wavelengths) // 2])
-    past = "nothing" if obstructions.all_round_about_axis(lit) else "obstructions"
+    past: set[str] = set() if obstructions.all_round_about_axis(lit) else {"obstructions"}
     if mirrors_cut:
-        past = "obstructions and mirrors"
+        past |= {"obstructions", "mirrors"}
+    if _rectangles_cut_light(lit, angles_deg, wavelengths[len(wavelengths) // 2]):
+        past.add("rectangles")
     probe = _trace_radii(lit, optic, angles_deg, wavelengths, pupil_points(PROBE_RAYS), past)
     frame = _frame(probe, radii, half_x, half_y, pixels)
     if isinstance(frame, str):
         return ImagePlan(replace(result, unavailable_reason=frame))
+    # The middle, half way out and the corners, in every direction round the axis.
+    some_angles_deg = angles_deg[[0, RADII // 2, -1]]
+    one_sided_mm = _one_sided_shift_mm(lit, some_angles_deg, wavelengths[len(wavelengths) // 2])
+    if one_sided_mm > MOST_ONE_SIDED_SHARE * frame.columns * frame.pixel_mm:
+        return ImagePlan(replace(result, unavailable_reason=ONE_SIDED_REASON))
     rays = int(np.clip(RAYS_PER_BLUR_PIXEL * frame.blur_pixels**2, FEWEST_RAYS, MOST_RAYS))
     traced = _trace_radii(lit, optic, angles_deg, wavelengths, _pupil_grid(), past)
 
@@ -522,10 +553,15 @@ def _stop_of(state: OpticalState) -> tuple[OpticalState, int | None]:
 
 def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     """A copy of the bench whose one field is the selected field's light on the axis, as a
-    distant scene (or an object point) sends it: centred, with no vergence, beams pivoting at
-    the stop (or the first surface), and filling the aperture that limits it if the field is
-    wider. Also the notes that say what of the field is not used. For the image simulation and
-    the star pictures (``star_field``, ``star_test``)."""
+    distant scene (or an object point) sends it: centred, with no vergence, and filling the
+    aperture that limits it if the field is wider. Also the notes that say what of the field is
+    not used. For the image simulation and the star pictures (``star_field``, ``star_test``,
+    ``eyepiece_view``).
+
+    Beams swung to the scene's angles pivot where the design's own beams do: at the stop while
+    the fields fill it (the source plane is put there), else where the field's beam pivots
+    (its ``pivot_z_mm``, kept: a caller that turns the beam itself keeps it with
+    ``fields.pivoted``), else on the design's source plane (#582)."""
     light = state.selected_field
     notes = []
     centred: AnyField
@@ -547,12 +583,15 @@ def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
             round_across_beam=False,
             vignetting=VignettingFactors(),
         )
-        # Beams swung to the scene's angles pivot on the source plane: put it at the stop, or
-        # with none at the first surface that is not a fold (a mirror in front changes nothing).
+        # Beams swung to the scene's angles pivot on the source plane, or at their pivot: put
+        # the source plane at a stop they fill. Otherwise leave both where the design has them:
+        # the design's beams, and Zemax's file, pivot there (#582). Not on the first lens: a
+        # relay images the source plane onto a later lens, and beams swung about the first
+        # lens walk off it and are clipped there.
         holder, stop = _stop_of(state)
-        source_z = (
-            state.first_surface_z_ignoring_mirrors() if stop is None else holder.elements[stop].z
-        )
+        if _fills_stop(state):
+            assert stop is not None  # a filled stop is a chosen one
+            source_z = holder.elements[stop].z
     else:
         centred = replace(light, height_x_mm=0.0, height_y_mm=0.0)
     # A picture's light comes from the scene: uniform.
@@ -572,12 +611,18 @@ def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     return lit, notes
 
 
+def _fills_stop(state: OpticalState) -> bool:
+    """True if the fields fill the stop (``stop.filled_stop``), the stop perhaps behind the
+    evaluation plane (in the whole design, ``stop_holder``)."""
+    return filled_stop(stop_holder(state)) is not None
+
+
 def _share_through_on_axis(state: OpticalState) -> float:
     """The share of the selected field's rays, on the axis, that reach the image plane past
-    every rim. An obstruction's shadow is not counted: it says nothing of the field being
-    wider than the aperture (#379)."""
+    every round rim. An obstruction's shadow is not counted: it says nothing of the field being
+    wider than the aperture (#379). Nor is what a rectangle cuts off: no field fills one (#23)."""
     optic = build_optic(state)
-    with obstructions_seen_through(optic):
+    with obstructions_seen_through(optic), rectangles_seen_through(optic):
         traced = _trace_radii(
             state,
             optic,
@@ -590,7 +635,7 @@ def _share_through_on_axis(state: OpticalState) -> float:
 
 def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
     """A copy of the bench whose field fills what limits it on the axis: the chosen stop, or,
-    with none chosen, the lens or aperture that lets the most of the light filling it
+    with none chosen, the round lens or aperture that lets the most of the light filling it
     through (the first of them in the light's path)."""
     if _stop_of(state)[1] is not None:
         return with_stop_filled(state)
@@ -599,6 +644,7 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         never_stop = is_fold_mirror(element) or isinstance(
             element, (PlacedObstruction, PlacedCubeSection)
         )
+        never_stop = never_stop or clear_rectangle_half_sides_mm(element) is not None
         if element.surface_count and not never_stop:
             candidate = copy.deepcopy(_replaced(state, imported_from=None))
             fill_stop_at(candidate, index)  # a scene fills the whole of it
@@ -618,6 +664,43 @@ def _mirrors_cut_light(state: OpticalState, angles_deg: np.ndarray, wavelength_n
     lights = _scene_lights(state, angles_deg, wavelength_nm)
     bare = _without_mirrors(state)
     return bool(np.any(_arrived(state, lights) != _arrived(bare, lights)))
+
+
+def _rectangles_cut_light(
+    state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float
+) -> bool:
+    """True if the edge of a rectangular lens, window or aperture cuts any of the light the
+    picture is made from, found as ``_mirrors_cut_light`` does. Where none does, the picture is
+    traced as that of a round design."""
+    if all(clear_rectangle_half_sides_mm(element) is None for element in state.elements):
+        return False
+    lights = _scene_lights(state, angles_deg, wavelength_nm)
+    uncut = _arrived(state, lights, past_rectangles=True)
+    return bool(np.any(_arrived(state, lights) != uncut))
+
+
+def _one_sided_shift_mm(state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float) -> float:
+    """How far from being the same all round the axis the picture's image is (mm): the most that
+    a central ray, from any direction round the axis and turned back by it, lands from where the
+    one from above does. 0 for a bench without a tilted plate or an off-axis parabola. A plate
+    tilted in parallel light moves the beams but not where they focus, and gives next to
+    nothing."""
+    if not tilted_plates(state) and not any(
+        isinstance(element, PlacedMirror) and element.is_off_axis for element in state.elements
+    ):
+        return 0.0
+    optic, centre = build_optic(state), np.zeros(1)
+    lights = _scene_lights(state, angles_deg, wavelength_nm)
+    launched, _unaimable = launch_fields_reporting(state, lights, optic, centre, centre)
+    rays = trace_rays(optic, join_rays(launched))
+    x, y = (
+        np.asarray(getattr(rays, name), dtype=float).reshape(angles_deg.size, -1) for name in "xy"
+    )
+    azimuth = np.linspace(0.0, 2.0 * np.pi, MIRROR_PROBE_AZIMUTHS, endpoint=False)
+    outwards = x * np.sin(azimuth) + y * np.cos(azimuth)
+    across = x * np.cos(azimuth) - y * np.sin(azimuth)
+    apart = np.hypot(outwards - outwards[:, :1], across - across[:, :1])
+    return float(np.max(apart, initial=0.0, where=np.isfinite(apart)))
 
 
 def _without_mirrors(state: OpticalState) -> OpticalState:
@@ -663,12 +746,17 @@ def _scene_lights(
     return lights
 
 
-def _arrived(state: OpticalState, lights: list[AnyField]) -> np.ndarray:
-    """For each light, which of ``PROBE_RAYS`` places in its pupil get through the bench."""
+def _arrived(
+    state: OpticalState, lights: list[AnyField], past_rectangles: bool = False
+) -> np.ndarray:
+    """For each light, which of ``PROBE_RAYS`` places in its pupil get through the bench; with
+    ``past_rectangles``, as if the edges of its rectangles stopped nothing."""
     pupil_x, pupil_y = pupil_points(PROBE_RAYS)
     optic = build_optic(state)
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    arrived = transmitted(trace_rays(optic, join_rays(launched))).reshape(len(lights), -1)
+    with rectangles_seen_through(optic) if past_rectangles else contextlib.nullcontext():
+        rays = trace_rays(optic, join_rays(launched))
+    arrived = transmitted(rays).reshape(len(lights), -1)
     arrived[list(unaimable)] = False
     return arrived
 
@@ -731,11 +819,11 @@ def _trace_radii(
     angles_deg: np.ndarray,
     wavelengths: tuple[float, ...],
     pupil: tuple[np.ndarray, np.ndarray],
-    past: str = "nothing",
+    past: Collection[str] = (),
 ) -> _Traced:
     """Trace the light from every radius (its point on the +y axis) at every wavelength, from
-    these places in the pupil. ``past`` ("nothing", "obstructions" or "obstructions and mirrors")
-    says what stops no ray, and where the rays cross it is kept (``_Traced.shadows``)."""
+    these places in the pupil. ``past`` (see ``shadows_recorded``) names what stops no ray, and
+    where the rays cross it is kept (``_Traced.shadows``)."""
     pupil_x, pupil_y = pupil
     lights = [
         replace(swung_to_angle(state, state.selected_field, angle), wavelength_nm=wavelength)
@@ -743,11 +831,7 @@ def _trace_radii(
         for angle in angles_deg
     ]
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    with (
-        contextlib.nullcontext([])
-        if past == "nothing"
-        else shadows_recorded(state, optic, mirrors=past == "obstructions and mirrors")
-    ) as shadows:
+    with shadows_recorded(state, optic, past) as shadows:
         rays = trace_rays(optic, join_rays(launched))
     shape = (len(wavelengths), angles_deg.size, pupil_x.size)
     arrived = transmitted(rays).reshape(shape)
@@ -847,10 +931,16 @@ def _illumination(
     state: OpticalState, angles_deg: np.ndarray, wavelengths: tuple[float, ...]
 ) -> np.ndarray:
     """The weight of a ray from each radius, for each channel: the light a unit area of the
-    picture sends into the filled aperture from there, relative to the middle. All 1 if the
-    aperture cannot be filled on the axis."""
+    picture sends into the aperture the scene's light fills from there, relative to the
+    middle. That is the filled stop; for a beam that fills none, the beam itself, pivoting
+    where the scene's beams do (``scene_lighting``, #582): the first lens filled sends light
+    in off the axis that the beam need not (on FTH100-1064 it was held at 0.80 from 11 deg
+    out, where cos^4 is 0.93); for an object point that fills none, the stop or the first lens
+    filled (``with_stop_filled``). All 1 if the aperture cannot be filled on the axis."""
     middle = replace(state.selected_field, wavelength_nm=wavelengths[len(wavelengths) // 2])
-    filled = with_stop_filled(_replaced(state, fields=[middle]))
+    single = _replaced(state, fields=[middle])
+    own = isinstance(middle, BeamField) and not _fills_stop(single)
+    filled = single if own else with_stop_filled(single)
     light = light_from_scene(filled, build_optic(filled), angles_deg, count_blocked=True)
     if not state.has_finite_object:
         # A unit area of the flat chart fills a solid angle of cos^3 at its angle.

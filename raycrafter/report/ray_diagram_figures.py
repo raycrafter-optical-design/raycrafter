@@ -19,11 +19,13 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.cage_cube_drawing import section_cut
 from raycrafter.core.element_drawing import (
+    ENGRAVING_ALPHA,
     STAMP_ALPHA,
     aperture_blade_mm,
     aperture_radius_mm,
     back_aperture_tag_text,
     element_stamp,
+    engraved_trace,
     lens_outline,
     medium_regions,
     mirror_outline_mm,
@@ -122,8 +124,9 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
 
 
 def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
-    """A black box's name across its middle, faint, as big as fits the box as drawn (the
-    window's side view does the same, with ``element_drawing.stamp_font_px``)."""
+    """A black box's name across its middle, faint, as big as fits the box as drawn, and under
+    it the ray trace that shows which side focuses (the window's side view does the same, with
+    ``element_drawing.stamp_font_px`` and ``engraved_trace``)."""
     stamp = element_stamp(lens)
     if stamp is None:
         return
@@ -132,10 +135,12 @@ def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
     height_pt = bounds.height * axes.figure.get_figheight() * 72.0
     z_low, z_high = axes.get_xlim()
     y_low, y_high = axes.get_ylim()
+    mm_per_pt = (abs(z_high - z_low) / width_pt, abs(y_high - y_low) / height_pt)
     size_pt = stamp_font_px(
         stamp.text,
-        stamp.width_mm / abs(z_high - z_low) * width_pt,
-        stamp.height_mm / abs(y_high - y_low) * height_pt,
+        stamp.width_mm / mm_per_pt[0],
+        stamp.height_mm / mm_per_pt[1],
+        trace_below=stamp.focus_direction is not None,
     )
     if size_pt is not None:  # points here, as pixels there: only the scale differs
         axes.text(
@@ -150,6 +155,19 @@ def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
             va="center",
             zorder=5,
         )
+        # The trace is laid out in screen pixels, of which a printed point is 4/3
+        mm_per_px = (0.75 * mm_per_pt[0], 0.75 * mm_per_pt[1])
+        for z, y in engraved_trace(stamp, size_pt / 0.75, mm_per_px):
+            axes.plot(
+                z,
+                y,
+                color=colour,
+                alpha=ENGRAVING_ALPHA,
+                linewidth=0.8,
+                zorder=5,
+                scalex=False,
+                scaley=False,
+            )
 
 
 def draw_box_shell(axes, shell: BoxShell, blades) -> None:
@@ -344,7 +362,7 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
                 shape = objective_shape(element)
                 front_z, back_z, half_height = shape.front_z, shape.back_z, shape.barrel_radius
         elif isinstance(element, PlacedAperture):
-            half_height = 0.5 * (element.diameter_mm or 0.0) + 2.0
+            half_height = aperture_radius_mm(element, 0.0) + 2.0
         else:
             continue
         boxes.append((front_z - LABEL_CLEARANCE_MM, back_z + LABEL_CLEARANCE_MM, half_height))

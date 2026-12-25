@@ -14,7 +14,6 @@ import math
 from collections.abc import Callable
 
 from PyQt6.QtWidgets import (
-    QCheckBox,
     QDoubleSpinBox,
     QLabel,
     QLineEdit,
@@ -37,6 +36,7 @@ from raycrafter.core.singlet_design import (
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.custom_parts_panel import grid_form, save_row
+from raycrafter.gui.style import check_box
 
 AUTO = "Auto"  # what a thickness box shows at 0: set by the rule
 ROUND = "Round"  # what the width box shows at 0: a round lens
@@ -78,7 +78,7 @@ class SingletForm(QWidget):
         self.width_box = _number_box(0.0, 1000.0, 0.0, " mm")
         self.width_box.setSpecialValueText(ROUND)
         self.width_box.setToolTip("Width of a rectangular lens, along its x")
-        self.cylinder_box = QCheckBox("Power in y only")
+        self.cylinder_box = check_box("Power in y only")
         self.cylinder_box.setToolTip("Cylindrical lens")
         self.glass_box = CurrentFirstComboBox()
         for glass in SINGLET_GLASSES:

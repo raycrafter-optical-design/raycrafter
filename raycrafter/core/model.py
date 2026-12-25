@@ -305,12 +305,15 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     def make_catalogue_part(
         self, part_number: str, front_z: float = INITIAL_LENS_Z, vendor: str | None = None
-    ) -> PlacedLens | PlacedMirror:
-        """What a catalogue part is on the bench, not yet placed: a lens (``make_lens``) or a
-        mirror (``make_mirror``). The lens browser places both."""
-        if self.catalog.find(part_number, vendor).is_mirror:
-            return self.make_mirror(front_z, part_number, vendor)
-        return self.make_lens(part_number, front_z, vendor)
+    ) -> tuple[list[AnyElement], str | None]:
+        """What a catalogue part is on the bench, not yet placed, and the name of the assembly
+        it makes (None for one element): a mirror (``make_mirror``), or a lens, with the
+        diode window of a collimating asphere (``placement.make_catalogue_elements``). The
+        lens browser places both."""
+        entry = self.catalog.find(part_number, vendor)
+        if entry.is_mirror:
+            return [self.make_mirror(front_z, part_number, vendor)], None
+        return placement.make_catalogue_elements(entry, front_z)
 
     @staticmethod
     def make_paraxial_lens(
@@ -373,14 +376,18 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @staticmethod
     def make_window(
-        diameter_mm: float = windows.DEFAULT_DIAMETER_MM,
+        diameter_mm: float | None = None,
         thickness_mm: float = windows.DEFAULT_THICKNESS_MM,
         material: str = windows.DEFAULT_MATERIAL,
         coating: str = UNCOATED,
         z: float = INITIAL_LENS_Z,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> PlacedLens:
         """A flat glass window at ``z``, not yet on the bench (``windows.make_window``)."""
-        return windows.make_window(diameter_mm, thickness_mm, material, coating, z)
+        return windows.make_window(
+            diameter_mm, thickness_mm, material, coating, z, width_mm, height_mm
+        )
 
     @_keeps_instruments
     def set_window(
@@ -390,10 +397,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         thickness_mm: float | None = None,
         material: str | None = None,
         coating: str | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> None:
         """Change a window's size, material or coating; None keeps a setting
         (``windows.set_window``)."""
-        windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
+        windows.set_window(
+            self.state,
+            element_index,
+            diameter_mm,
+            thickness_mm,
+            material,
+            coating,
+            width_mm,
+            height_mm,
+        )
 
     @_keeps_instruments
     def set_gap_medium(self, gap_index: int, medium: str) -> None:
@@ -402,10 +420,29 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @_keeps_instruments
     def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
-        """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
-        new_lens = self.make_lens(part_number, vendor=vendor)
-        placement.append_element(self.state, new_lens)
-        return new_lens
+        """Place a catalogue lens just after the last one and return it
+        (``placement.append_element``); with its diode window, if it has one, as an assembly
+        (``placement.place_run``)."""
+        return self.insert_lens(part_number, None, vendor)
+
+    @_edits_fields
+    @_keeps_instruments
+    def insert_lens(
+        self, part_number: str, front_z: float | None, vendor: str | None = None
+    ) -> PlacedLens:
+        """Place a catalogue lens, with its diode window if it has one, its front as near
+        ``front_z`` as fits (None: just after the last element), and return the lens
+        (``placement.make_catalogue_elements``, ``placement.place_run``)."""
+        entry = self.catalog.find(part_number, vendor)
+        if entry.is_mirror:
+            raise ValueError(f"{part_number} is a mirror, not a lens: use add_mirror")
+        new_elements, assembly_name = placement.make_catalogue_elements(entry)
+        lens = next(e for e in new_elements if isinstance(e, PlacedLens) and e.window is None)
+        if len(new_elements) == 1 and front_z is None:
+            placement.append_element(self.state, lens)
+        else:
+            placement.place_run(self.state, new_elements, front_z, assembly_name)
+        return lens
 
     @_keeps_instruments
     def append_element(self, new_element: AnyElement) -> int:
@@ -461,14 +498,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     # ---------------------------------------------------------------- apertures
 
-    def make_aperture(self, z: float, diameter_mm: float | None = None) -> PlacedAperture:
+    def make_aperture(
+        self,
+        z: float,
+        diameter_mm: float | None = None,
+        rectangle_mm: tuple[float, float] | None = None,
+    ) -> PlacedAperture:
         """An aperture not yet on the bench (see ``apertures.make_aperture``)."""
-        return apertures.make_aperture(z, diameter_mm)
+        return apertures.make_aperture(z, diameter_mm, rectangle_mm)
 
     @_keeps_instruments
-    def add_aperture(self, diameter_mm: float | None = None) -> PlacedAperture:
+    def add_aperture(
+        self, diameter_mm: float | None = None, rectangle_mm: tuple[float, float] | None = None
+    ) -> PlacedAperture:
         """Put an aperture just behind the last element (see ``placement.append_element``)."""
-        new_aperture = apertures.make_aperture(0.0, diameter_mm)
+        new_aperture = apertures.make_aperture(0.0, diameter_mm, rectangle_mm)
         placement.append_element(self.state, new_aperture)
         return new_aperture
 
@@ -476,6 +520,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
         """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
         apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
+    @_keeps_instruments
+    def set_aperture_rectangle(
+        self, element_index: int, width_mm: float | None = None, height_mm: float | None = None
+    ) -> None:
+        """Make an aperture rectangular (see ``apertures.set_aperture_rectangle``)."""
+        apertures.set_aperture_rectangle(self.state, element_index, width_mm, height_mm)
 
     # ---------------------------------------------------------------- obstructions
 

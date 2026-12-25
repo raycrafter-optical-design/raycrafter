@@ -102,12 +102,13 @@ from raycrafter.core.aberrated_lens import paraxial_field_slope, seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.evaluation_plane import evaluation_plane_text
+from raycrafter.core.field_launch import beam_at_first_lens
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
 from raycrafter.core.plate_tilt import as_centred
-from raycrafter.core.seidel_chief_ray import ChiefRayShift, paraxial_ray
+from raycrafter.core.seidel_chief_ray import SMALLEST_BEAM_SHARE, ChiefRayShift, paraxial_ray
 from raycrafter.core.state import (
     BeamField,
     EvaluatedState,
@@ -147,6 +148,9 @@ AFOCAL_REASON = "Seidel coefficients need an image: this design's output is coll
 # An off-axis parabola is not symmetric about the path's axis: no Seidel terms of its own (#381).
 OFF_AXIS_MIRROR_REASON = "Seidel coefficients are not worked out for an off-axis parabola"
 NO_LENS_REASON = "No lens on the bench"
+FOCUS_ON_LENS_REASON = (
+    "Seidel coefficients need a beam with a width at the first lens: this one is focused there"
+)
 
 
 @dataclass
@@ -283,8 +287,12 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     result.lens_notes, result.lens_brief_notes = _put_aberrated_lens_terms(terms, optic, state)
     # Optiland's marginal ray is positive at the stop. Welford's (and Zemax's) is positive at
     # the entrance pupil: they differ in sign where the stop is an inverted image of it (a stop
-    # behind an intermediate image). The terms odd in the marginal ray (S2, S5, CT) follow it.
-    if _marginal_ray_starts_below_axis(optic):
+    # behind an intermediate image), or where the bench's chief ray crosses the axis in front
+    # of a focus (#539). The terms odd in the marginal ray (S2, S5, CT) follow it.
+    below = shift.pupil_below_axis
+    if below is None:
+        below = _marginal_ray_starts_below_axis(optic)
+    if below:
         terms[:, ODD_IN_MARGINAL_RAY] *= -1.0
     labels = surface_labels(state)
     if len(labels) != len(terms):  # a surface we did not expect: keep every row, unnamed
@@ -633,6 +641,12 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
         return OFF_AXIS_MIRROR_REASON
     if has_afocal_output(state):
         return AFOCAL_REASON
+    selected = state.selected_field
+    if isinstance(selected, BeamField) and (
+        beam_at_first_lens(state, selected).diameter_mm < SMALLEST_BEAM_SHARE * selected.diameter_mm
+    ):
+        # Not only exactly 0: rounding in 1 - V d leaves 1e-16 of the beam (#539 review).
+        return FOCUS_ON_LENS_REASON
     return why_no_sweep(state)
 
 
@@ -643,7 +657,11 @@ def _paraxial_system(state: OpticalState):
     selected = state.selected_field
     largest_deg = default_max_angle_deg(state)
     if isinstance(selected, BeamField):
-        return build_optic_for_beam(state, selected, field_angles=[largest_deg]), (
+        # Optiland's object and pupil are at the first lens, so the beam is described there:
+        # a converging or diverging beam launched in front of it arrives with another width
+        # and vergence (#539).
+        at_lens = beam_at_first_lens(state, selected)
+        return build_optic_for_beam(state, at_lens, field_angles=[largest_deg]), (
             f"{largest_deg:g} deg"
         )
     assert isinstance(selected, ObjectPoint)

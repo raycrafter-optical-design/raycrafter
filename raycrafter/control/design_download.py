@@ -102,7 +102,8 @@ def download_design(file: str, opener: Opener = open_url) -> bytes:
                 raise ValueError("The design file is too large to open (over 5 MB)")
             data = response.read(MAX_DOWNLOAD_BYTES + 1)
     except urllib.error.HTTPError as error:
-        raise ValueError(f"The evaluation site answered {error.code} for {file}") from error
+        with error:  # the error is also the site's reply: close its connection
+            raise ValueError(f"The evaluation site answered {error.code} for {file}") from error
     except (OSError, urllib.error.URLError) as error:  # includes timeouts
         raise ValueError(f"Could not download {file}: {error}") from error
     if len(data) > MAX_DOWNLOAD_BYTES:

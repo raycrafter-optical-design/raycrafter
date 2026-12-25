@@ -27,7 +27,8 @@ the mirror, so at the source plane it is offset in x as well as y (``offset_x_mm
 
 Configurations. Zemax files hold a galvo's scan as configurations that each set the tilt
 (``PRAM`` rows in the multi-configuration editor). Every angle becomes a field, if the rows set
-nothing but that tilt; otherwise only the saved angle is used, with a note.
+nothing but that tilt; otherwise only the angle of the configuration imported is used, with a
+note.
 
 This module has no Qt code and does not use Optiland.
 """
@@ -35,19 +36,16 @@ This module has no Qt code and does not use Optiland.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 
 import numpy as np
 
 from raycrafter.core.state import BeamField, ColourRule
+from raycrafter.core.zmx_configurations import configuration_rows, read_configurations
 from raycrafter.core.zmx_import_object import ImportedFields
 from raycrafter.core.zmx_unfold import ZmxGalvo, ZmxImportError
 
 ANGLE_DIGITS = 9  # decimals kept in a field angle worked out from the galvo's tilt
-
-# A row of Zemax's multi-configuration editor: operand, first argument, configuration, value...
-_CONFIGURATION_ROW = re.compile(r"^([A-Z][A-Z0-9]{3})\s+(-?\d+)\s+(\d+)\s+(\S+)(.*)$")
 
 
 @dataclass
@@ -102,9 +100,10 @@ def read_galvo_scan(text: str, galvo: ZmxGalvo) -> GalvoScan | None:
     if why_not is not None:
         if not galvo.axis:
             return None
+        imported = read_configurations(text).active  # the chosen one, if any (#524)
         note = (
-            f"The file has {count} configurations, but {why_not}; only the saved angle of the "
-            f"scanning mirror ({galvo.tilt_deg:g} degrees) was imported."
+            f"The file has {count} configurations, but {why_not}; only the scanning mirror's "
+            f"angle in configuration {imported} ({galvo.tilt_deg:g} degrees) was imported."
         )
         return GalvoScan([galvo.tilt_deg], galvo.tilt_deg, galvo.axis, [note])
 
@@ -118,43 +117,6 @@ def read_galvo_scan(text: str, galvo: ZmxGalvo) -> GalvoScan | None:
         "field."
     )
     return GalvoScan(tilts, galvo.tilt_deg, axis, [note])
-
-
-def configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float, int]]]:
-    """The number of configurations (MNUM) and the editor's rows, each as (operand, first
-    argument, configuration, value, fifth word as a number or -1).
-
-    The rows are the lines after MNUM, up to the first that is not one. A row whose value is
-    not a number (a glass name, say) is kept with the value NaN, so that it still counts as
-    something the configurations change.
-    """
-    count = 1
-    rows = []
-    in_editor = False
-    for line in text.splitlines():
-        words = line.split()
-        if not words:
-            continue
-        if words[0] == "MNUM" and len(words) > 1:
-            try:
-                count = int(words[1])
-            except ValueError:
-                return 1, []
-            in_editor = True
-            continue
-        if not in_editor:
-            continue
-        match = _CONFIGURATION_ROW.match(line.strip())
-        if match is None:
-            break  # the end of the editor's rows
-        try:
-            value = float(match.group(4))
-        except ValueError:
-            value = math.nan
-        extra = match.group(5).split()
-        fifth = int(extra[1]) if len(extra) > 1 and extra[1].lstrip("-").isdigit() else -1
-        rows.append((match.group(1), int(match.group(2)), int(match.group(3)), value, fifth))
-    return count, rows
 
 
 def _sets(row: tuple, surface_number: int) -> bool:

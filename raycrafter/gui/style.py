@@ -23,7 +23,15 @@ from PyQt6.QtGui import (
     QPixmap,
     QPolygonF,
 )
-from PyQt6.QtWidgets import QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QWidget,
+)
 from pyqtgraph.graphicsItems.ScatterPlotItem import drawSymbol
 
 from raycrafter import palette
@@ -36,6 +44,7 @@ PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right
 PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
 CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
 TOOL_ICON_SIZE_PX = 38  # shared by the tool palette and its menus
+TOOL_PALETTE_RISE_PX = 10  # how far the tool palette reaches up into the context bar
 MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons)
 
 # A $name stands for the colour of that name in raycrafter.palette (lower case there, upper
@@ -201,9 +210,14 @@ QWidget#fieldTableHeadings { border-bottom: 1px solid $border_soft; }
 QWidget#fieldTableHeadings QLabel { font-weight: 600; }
 QListWidget#fieldTable { background: $paper; border: none; border-bottom: 1px solid $border_soft; }
 QScrollArea#illuminationEditor { border: none; background: $paper; }
-QWidget#catalogueDrawer { background: $bar; border-right: 1px solid $border; }
-QToolBar#toolPalette { background: $bar; border: none; border-right: 1px solid $border;
-                       spacing: 0px; padding: 4px 1px; }
+/* The lens and parts drawers continue the tool palette: its colour, rounded right-hand corners
+   (tool_palette.CORNER_RADIUS_PX) and, cast by CatalogueDrawer, its shadow. */
+QWidget#catalogueDrawer { background: $bar; border: 1px solid $border; border-left: none;
+    border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+/* The palette paints its own rounded body and the chosen tool's tile (tool_palette), and
+   starts its buttons below the part of it that reaches into the context bar. */
+QToolBar#toolPalette { background: transparent; border: none;
+                       spacing: 0px; padding: ${palette_top_padding}px 1px 4px 1px; }
 QToolBar QToolButton { border: none; border-radius: 5px; padding: 3px; color: $text; }
 QToolBar QToolButton:hover { background: $hover; }
 QToolBar QToolButton:checked { background: $pressed; }
@@ -213,8 +227,8 @@ QToolBar#toolPalette QToolButton { font-family: "$serif_family"; font-size: 12px
     max-width: ${tool_icon_size}px; max-height: ${tool_icon_size}px;
     padding: 0px; border: none; border-radius: 4px;
     background: transparent; }
-QToolBar#toolPalette QToolButton:hover { background: $panel; }
-QToolBar#toolPalette QToolButton:checked { background: $tool_chosen; }
+QToolBar#toolPalette QToolButton:hover, QToolBar#toolPalette QToolButton:checked,
+QToolBar#toolPalette QToolButton:pressed { background: transparent; }
 /* The context bar is lettered in serif, like the tool labels. */
 QToolBar#contextBar QLabel, QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton,
 QToolBar#contextBar QComboBox, QToolBar#contextBar QDoubleSpinBox,
@@ -456,6 +470,18 @@ def plot_choices(group: QButtonGroup, choices: tuple[str, ...]) -> QWidget:
     return controls
 
 
+def check_box(text: str) -> QCheckBox:
+    """A check box with room for all of its text. Make every check box with this.
+
+    On macOS a layout makes a check box 2 px narrower than it asks for (the style's "layout
+    item rectangle", meant for the native box, not our drawn one), which cut its last letter.
+    The attribute, which does nothing elsewhere, turns that off.
+    """
+    box = QCheckBox(text)
+    box.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
+    return box
+
+
 def section_label(text: str, size_px: int = 17) -> QLabel:
     """A printed section title for the input and results columns."""
     label = QLabel(text)
@@ -467,6 +493,7 @@ def style_sheet() -> str:
     """The application style sheet, with the colours and generated arrow images filled in."""
     values = {name.lower(): value for name, value in vars(palette).items() if name.isupper()}
     values["tool_icon_size"] = TOOL_ICON_SIZE_PX
+    values["palette_top_padding"] = 4 + TOOL_PALETTE_RISE_PX
     values["serif_family"] = serif_family()
     for name, checked in (("box", False), ("tick", True)):
         values[name] = _checkbox_image(checked=checked, dim=False)

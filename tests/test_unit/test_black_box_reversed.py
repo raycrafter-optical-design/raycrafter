@@ -298,8 +298,8 @@ def test_a_point_beyond_the_fitted_field_is_said_to_be_outside_the_fit_not_vigne
     bench = collection_bench(height_mm=1.5)
     bench.add_field(height_y_mm=3.0)
     warnings = black_box_warnings(bench.state())
-    assert len(warnings) == 1 and warnings[0].startswith("Field 2: 100 %")  # the third
-    assert "fitted to" in warnings[0]
+    assert len(warnings) == 1 and warnings[0].startswith("Field 2: ")  # the third
+    assert "100 % of its light" in warnings[0] and "fitted to" in warnings[0]
     rays = leaving_box(bench, 2)
     assert np.isfinite(rays["x"]).all() and (rays["intensity"] == 0).all()  # stopped, finite
     # A cone far wider than the objective takes in, from points inside the field: the light
@@ -331,8 +331,9 @@ def test_every_packaged_box_can_be_turned_round_and_traced_backwards(part_number
     wavelength_um = box_surrogate.wavelengths[len(box_surrogate.wavelengths) // 2].um
     bench = Bench(empty=True)
     bench.set_field(0, wavelength_nm=wavelength_um * 1000.0)
-    bench.add_lens(part_number)
-    assert bench.flip_lens(0).flipped
+    if not bench.add_lens(part_number).flipped:  # a tube lens comes flipped
+        bench.flip_lens(0)
+    assert bench.elements[0].flipped
     bench.set_finite_object()
     state = bench.state()
     assert state.elements[0].flipped
@@ -426,6 +427,9 @@ def test_the_api_says_which_way_round_every_box_is(part_number):
     surrogate = whitebox.surrogate(part_number)
     bench.set_field(0, wavelength_nm=1000.0 * surrogate.wavelengths[0].um)
     info = bench.add_lens(part_number)
+    if whitebox.is_tube_lens(part_number):  # comes flipped: turn it to the way it was fitted
+        assert (info.flipped, info.facing) == (True, "image side faces the light")
+        info = bench.flip_lens(0)
     assert (info.reversed, info.flipped) == (False, False)
     assert info.facing.endswith("side faces the light")
     turned = bench.flip_lens(0)

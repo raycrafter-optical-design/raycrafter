@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QCheckBox, QMenu, QMessageBox
+from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
 
 from raycrafter.core import focusing, gap_optimisation
 from raycrafter.core.fields import has_one_beam_angle
@@ -30,6 +30,7 @@ from raycrafter.core.gap_optimisation import (
     element_end_behind_gap,
 )
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.gui.style import check_box
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -154,7 +155,7 @@ class GapOptimiser:
         box = QMessageBox(self.window)
         box.setWindowTitle("Focus" if result.goal == FOCUS else "Collimate")
         box.setText(self.describe(result))
-        lock_box = QCheckBox("Lock the gap")
+        lock_box = check_box("Lock the gap")
         lock_box.setChecked(True)
         box.setCheckBox(lock_box)
         flip_button = None

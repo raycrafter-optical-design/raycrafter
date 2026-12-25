@@ -1,10 +1,11 @@
-"""The File menu of the main window: New, New from Example, Open, Open Recent, Save, Save As,
+"""The File menu of the main window: New, Open, Open Recent, Save, Save As,
 Import ZMX, and Export > ZMX, STEP and SVG.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
 everything. A Zemax file is a lossy exchange format: Import ZMX replaces the design with the
-file's system, and Export ZMX writes the system out but does not count as saving the design,
-so quitting after an export still asks to save. The window title shows the project file's
+file's system (asking which configuration, if it has several: ``zmx_configuration_dialog``),
+and Export ZMX writes the system out but does not count as saving the design, so quitting
+after an export still asks to save. The window title shows the project file's
 name, and marks it as modified when there are unsaved changes. For an imported design it
 also names the Zemax file and says whether the design has changed since the import.
 
@@ -17,9 +18,9 @@ Export SVG writes the bench and the plots as SVG files (``raycrafter.gui.svg_exp
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 offers to install it (and restart) if it is missing.
 
-New from Example (and Help > Examples) starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
-microscope. New, New from Example, Open, Open Recent, Import ZMX and Quit ask first if the
-design has unsaved changes.
+Help > Examples (built here, by ``add_examples_menu``) starts from one of
+``raycrafter.core.examples.EXAMPLES``, such as a basic microscope. New, an example, Open, Open
+Recent, Import ZMX and Quit ask first if the design has unsaved changes.
 
 Open Recent lists the last files opened, saved or imported from this menu
 (``raycrafter.gui.recent_files``). Each time the File menu opens, those that no longer exist
@@ -44,6 +45,8 @@ from raycrafter.core.step_export import (
     StepExportError,
     step_available,
 )
+from raycrafter.core.zmx_configurations import read_configurations
+from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
@@ -52,6 +55,7 @@ from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.gui.svg_export_dialog import SvgExportDialog
 from raycrafter.gui.tool_icons import unsaved_design_icon
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.zmx_configuration_dialog import ask_configuration
 from raycrafter.report.report_process import ReportProcess
 
 if TYPE_CHECKING:
@@ -106,7 +110,6 @@ class FileActions:
             return action
 
         add_action("New", self.new_design, QKeySequence.StandardKey.New)
-        self.add_examples_menu(file_menu, "New from Example")
         add_action("Open...", self.open_project, QKeySequence.StandardKey.Open)
         self.recent_menu = file_menu.addMenu("Open Recent")
         self.recent_menu.setToolTipsVisible(True)  # each entry's tooltip is its full path
@@ -131,7 +134,7 @@ class FileActions:
             export_menu.addAction(text).triggered.connect(slot)
 
     def add_examples_menu(self, menu: QMenu, title: str) -> None:
-        """Add a submenu of the example designs to ``menu``: File's and Help's list the same."""
+        """Add a submenu of the example designs to ``menu`` (Help > Examples)."""
         examples_menu = menu.addMenu(title)
         for name in EXAMPLES:
             action = examples_menu.addAction(name)
@@ -184,8 +187,7 @@ class FileActions:
         self.show_replaced_design()
 
     def new_from_example(self, name: str) -> None:
-        """Help > Examples (or File > New from Example) > ``name``: start again from that
-        example design."""
+        """Help > Examples > ``name``: start again from that example design."""
         if not self.ready_to_replace("starting a new design"):
             return
         self.model.new_design_from_example(name)
@@ -384,8 +386,18 @@ class FileActions:
         self._load_zmx(file_path)
 
     def _load_zmx(self, file_path: str) -> None:
+        """Import a Zemax file, first asking which configuration if it has several (#524)."""
+        configuration = None
         try:
-            notes = self.model.load_zmx(file_path)
+            configurations = read_configurations(read_zmx_text(file_path))
+        except OSError:
+            configurations = None  # the import itself says what is wrong with the file
+        if configurations is not None and configurations.can_choose:
+            configuration = ask_configuration(configurations, Path(file_path).name, self.window)
+            if configuration is None:
+                return  # cancelled
+        try:
+            notes = self.model.load_zmx(file_path, configuration)
         except ZmxImportError as error:
             QMessageBox.critical(
                 self.window, "Import failed", f"Could not import {file_path}:\n{error}"
@@ -436,7 +448,7 @@ class FileActions:
         if not self.window.lessons.leave_lesson("re-importing the original ZMX"):
             return
         file_name = self.model.state.imported_from.file_name
-        if self.model.state.modified_since_import():
+        if self.model.reimport_would_lose_edits():
             answer = QMessageBox.question(
                 self.window,
                 "Re-import Original ZMX",
@@ -596,6 +608,7 @@ class FileActions:
         self.window.lock_focus_released = False  # that was for the design before
         self.window.aberrations.forget_lens()  # its lens was in the design before
         self.window.docked.frame_next_scene()  # the camera was placed for the design before
+        self.window.side_view.zoom.fit()  # likewise what was zoomed in on
         self.window.show_replaced_design(counts_as_saved=counts_as_saved)
         self.update_title()
 

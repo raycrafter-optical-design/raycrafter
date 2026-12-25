@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
@@ -90,6 +91,9 @@ def latest_release(timeout_s: float = FETCH_TIMEOUT_S) -> str | None:
     try:
         with urllib.request.urlopen(PYPI_URL, timeout=timeout_s) as response:  # noqa: S310
             version = json.load(response)["info"]["version"]
+    except urllib.error.HTTPError as error:
+        error.close()  # the error is also the server's reply
+        return None
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         return None
     return version if isinstance(version, str) else None

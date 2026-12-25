@@ -1,10 +1,15 @@
 """Fixtures for the GUI tests: build windows off screen and drive them from code."""
 
 import os
+import sys
 
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    # Off screen, Qt does not ask Windows for its fonts. Without any, all text is measured wrong.
+    windows_folder = os.environ.get("SystemRoot", r"C:\Windows")
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(windows_folder, "Fonts"))
 
 from PyQt6.QtCore import QSettings, Qt  # noqa: E402
 from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402

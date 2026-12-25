@@ -8,6 +8,7 @@ from (the physics is explained in its docstring). It has no Qt code.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -20,6 +21,12 @@ from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import OpticalState
+from raycrafter.core.strehl_bound import (
+    bound_note,
+    is_known,
+    reported_strehl,
+    strehl_upper_bound,
+)
 
 # ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
 # there (``test_pupil_quadrature``) still takes effect here.
@@ -50,7 +57,9 @@ class PsfResult:
 
     ``intensity`` has one row for each of ``y_um`` and one column for each of ``x_um``,
     offsets from where the chief ray lands, and is 1 at the peak a perfect wavefront would
-    give. With nothing to give it is empty and ``unavailable_reason`` says why.
+    give. On a curved image the offsets (and ``peak_um``) are along the axes of its tangent
+    plane there, those nearest x and y (#570). With nothing to give it is empty and
+    ``unavailable_reason`` says why.
     """
 
     field_index: int
@@ -58,7 +67,12 @@ class PsfResult:
     x_um: np.ndarray = field(default_factory=lambda: np.empty(0))
     y_um: np.ndarray = field(default_factory=lambda: np.empty(0))
     intensity: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
-    strehl: float = float("nan")  # NaN where the aberrations are too large to compute it
+    # Where the aberrations are too large to work it out, 0 if ``strehl_bound`` is at most
+    # ``strehl_bound.ABOUT_ZERO``, else NaN (#551).
+    strehl: float = float("nan")
+    # Where the aberrations are too large to work the Strehl ratio out: the most it can be
+    # (``strehl_bound.strehl_upper_bound``); else NaN.
+    strehl_bound: float = float("nan")
     # The brightest pixel of ``intensity`` when it was asked for on a grid of a given pixel size
     # (``compute_psf``'s ``pixel_um``), as Zemax's Huygens PSF reads its Strehl ratio; else NaN.
     strehl_on_grid: float = float("nan")
@@ -84,12 +98,17 @@ class WavefrontVsFieldResult:
     angles_deg: np.ndarray
     wavelengths_nm: list[float]
     rms_waves: np.ndarray
-    strehl: np.ndarray  # NaN where the aberrations are too large to compute it
+    # Where the aberrations are too large to work it out: 0 where ``strehl_bound`` is at most
+    # ``strehl_bound.ABOUT_ZERO``, else NaN (#551).
+    strehl: np.ndarray
     vignetted: np.ndarray  # True where some of the rays are cut off
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
     collimated: bool = False
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    # The most the Strehl ratio can be where it is too aberrated to work out, else NaN (as
+    # ``PsfResult.strehl_bound``); the shape of ``strehl``.
+    strehl_bound: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
 
 
 def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult:
@@ -120,15 +139,20 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     wave = with_edge_rays(state, light, wave)
     (wave,) = wavefront.with_quadrature(state, [light], [wave])
     unfocused = wave.fresnel_number < MIN_FRESNEL_NUMBER  # a cylinder's (#400)
-    # The sum over so few rays would be noise, not a picture.
+    # The sum over so few rays would be noise, not a picture. The Strehl ratio is then known
+    # only to be small (#551).
     if not wave.is_resolved or unfocused:
+        bound = math.nan if unfocused else strehl_upper_bound(wave)
         return PsfResult(
             number,
             light.wavelength_nm,
+            strehl=reported_strehl(bound),
+            strehl_bound=bound,
             rms_wavefront_waves=wave.rms_waves,
             airy_radius_um=wave.shown_airy_radius_mm * 1000.0,
             airy_note=airy_note(state),
             fraction_through=wave.fraction_through,
+            notes=[bound_note(np.array([bound]))] if is_known(bound) else [],
             unavailable_reason=(
                 NOT_FOCUSED_REASON
                 if unfocused
@@ -208,6 +232,7 @@ def compute_wavefront_vs_field(
         vignetted=np.zeros(shape, dtype=bool),
         unavailable_reason=reason,
         angle_label=scanners.sweep_angle_label(state),
+        strehl_bound=np.full(shape, np.nan),
     )
     if reason:
         return result
@@ -232,6 +257,7 @@ def compute_wavefront_vs_field(
             strehl=np.empty((0, 0)),
             vignetted=np.empty((0, 0), dtype=bool),
             unavailable_reason=on_axis[0].unavailable_reason,
+            strehl_bound=np.empty((0, 0)),
         )
     if not has_image and not collimated:  # far from focus: the RMS is that of this plane (#218)
         result.notes.append(OUT_OF_FOCUS_NOTE)
@@ -252,7 +278,7 @@ def compute_wavefront_vs_field(
     # the edge of the light, so that a sliver cut changes the RMS by a sliver (#298).
     waves = wavefront.with_quadrature(state, swept, waves)
     waves = with_cut_quadrature(state, swept, waves)
-    unresolved = unfocused = False
+    unresolved = unfocused = False  # with no Strehl ratio, nor a bound on it
     for number, wave in enumerate(waves):
         if wave.unavailable_reason:
             continue
@@ -262,11 +288,17 @@ def compute_wavefront_vs_field(
         if wave.fresnel_number < MIN_FRESNEL_NUMBER:  # a cylinder's (#400)
             unfocused = True
         elif wave.is_resolved:
-            result.strehl[place] = wave.strehl()[0]
-        else:
+            result.strehl[place] = wave.strehl(over_quadrature=True)[0]
+        elif collimated:  # its geometric spot is not on this plane: no bound
             unresolved = True
+        else:  # too aberrated: only a bound (#551)
+            result.strehl_bound[place] = strehl_upper_bound(wave)
+            result.strehl[place] = reported_strehl(result.strehl_bound[place])
     if unfocused:
         result.notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")
+    note = bound_note(result.strehl_bound)
+    if note:
+        result.notes.append(note)
     if unresolved:
         result.notes.append(
             "No Strehl ratio where the aberrations are too large for the calculation (far "

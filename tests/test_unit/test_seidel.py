@@ -402,3 +402,23 @@ def test_the_report_cards_tables_are_in_even_columns_of_one_number_format():
     assert _number_text(-1e-9, "+.4f") == "+0.0000"
     assert _number_text(-0.0, "+.3e") == "+0.000e+00"
     assert _number_text(-0.25, "+.4f") == "-0.2500"
+
+
+@pytest.mark.parametrize("fraction", [0.5, 0.677])
+def test_the_coefficients_follow_the_part_of_the_stop_the_fields_fill(fraction):
+    # #573: the Seidel system took its pupil from the stop's whole radius, not the part the
+    # fields fill (``stop_fill_fraction``), so S1 was 4.75 times too big at a fraction of 0.677
+    # (evaluation #235). With the marginal ray's height h set by the fraction, S1 goes as h^4,
+    # S2 as h^3, S3 and S4 as h^2 (the field angle is the same) and S5 as h.
+    def sums(stop_fill_fraction: float) -> np.ndarray:
+        model = singlet(beam_diameter_mm=10.0, field_angle_deg=5.0)
+        model.set_stop(0)
+        model.set_fields_fill_stop(True)
+        model.set_stop_fill_fraction(stop_fill_fraction)
+        model.select_field(1)
+        return compute_seidel(model.state).sums
+
+    whole, part = sums(1.0), sums(fraction)
+
+    for term, power in enumerate((4, 3, 2, 2, 1)):
+        assert part[term] == pytest.approx(whole[term] * fraction**power, rel=1e-3)

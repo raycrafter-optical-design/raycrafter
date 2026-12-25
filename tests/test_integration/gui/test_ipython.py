@@ -42,7 +42,7 @@ def test_the_prompt_drives_the_window_and_leaving_restores_it(application):
     window.show()
     application.processEvents()
     side_view = window.side_view
-    z_range_before, width_before = side_view.z_range, side_view.width()
+    z_range_before, width_before = side_view.fitted_z_range, side_view.width()
     try:
         window.ipython.action.trigger()
         console = window.ipython.console
@@ -53,7 +53,7 @@ def test_the_prompt_drives_the_window_and_leaving_restores_it(application):
         share = console.width() / window.ipython.row.width()
         assert 0.33 < share < 0.37
         image_z = window.model.state.image_z
-        assert image_z < side_view.z_range[1] < 1.1 * image_z
+        assert image_z < side_view.fitted_z_range[1] < 1.1 * image_z
 
         assert process_until(application, lambda: "In [1]:" in console._control.toPlainText())
         text = run_at_prompt(
@@ -85,7 +85,7 @@ def test_the_prompt_drives_the_window_and_leaving_restores_it(application):
         application.processEvents()
         assert not window.ipython.is_shown()
         assert side_view.width() == width_before
-        assert side_view.z_range == z_range_before
+        assert side_view.fitted_z_range == z_range_before
 
         # The same prompt, with its variables, comes back.
         window.ipython.action.trigger()

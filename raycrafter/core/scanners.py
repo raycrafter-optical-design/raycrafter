@@ -592,11 +592,13 @@ def make_scan_fields(state: OpticalState) -> list[AnyField]:
     return made
 
 
-def start_scanning_cheaply(state: OpticalState, had_scanners: bool) -> None:
+def start_scanning(state: OpticalState, had_scanners: bool) -> None:
     """When the bench goes from no scanners to having some, choose the cheapest scan pattern,
-    ``ScanPattern.LINES_AND_CORNERS`` (Rob, 261220); the user may choose another afterwards."""
+    ``ScanPattern.LINES_AND_CORNERS`` (Rob, 261220), and make the beams Gaussian, as what a
+    scanner scans is a laser beam (Rob, 261224). The user may change either afterwards."""
     if has_scanners(state) and not had_scanners:
         state.scan_pattern = ScanPattern.LINES_AND_CORNERS
+        state.beam_profile = BeamProfile.GAUSSIAN
 
 
 def keep_first_wavelength(state: OpticalState) -> None:
@@ -817,14 +819,15 @@ def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -
         if scan.part != mirror.scan.part:
             raise ValueError(f"{mirror.name}'s catalogue part cannot be changed")
     old_scan = mirror.scan
-    had_scanners, old_pattern = has_scanners(state), state.scan_pattern
+    had_scanners = has_scanners(state)
+    old_pattern, old_profile = state.scan_pattern, state.beam_profile
     mirror.scan = scan
-    start_scanning_cheaply(state, had_scanners)
+    start_scanning(state, had_scanners)
     try:
         check_field_count(state)
     except ValueError:
         mirror.scan = old_scan
-        state.scan_pattern = old_pattern
+        state.scan_pattern, state.beam_profile = old_pattern, old_profile
         raise
     sync_fields(state)
 
@@ -1018,6 +1021,19 @@ def slow_number(state: OpticalState) -> int | None:
         if number != fast:
             return number
     return None
+
+
+def drawn_number(state: OpticalState) -> int:
+    """Which scanning mirror (its place among ``scanning_mirrors``) spreads the beams most in the
+    side view, which draws y against z: the one whose ``scan_direction`` is nearest y. The fast
+    one if it is as near as any. The fields are coloured by its angle (``field_colours``)."""
+    nearness_to_y = [
+        round(abs(scan_direction(mirror)[1]), ANGLE_DECIMALS) for mirror in scanning_mirrors(state)
+    ]
+    fast = fast_number(state)
+    if nearness_to_y[fast] == max(nearness_to_y):
+        return fast
+    return nearness_to_y.index(max(nearness_to_y))
 
 
 def fast_mirror(state: OpticalState) -> PlacedMirror:

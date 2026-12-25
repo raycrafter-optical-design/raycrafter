@@ -38,6 +38,8 @@ EXPLANATIONS = {
             "Both kinds of colour error lower it: wavelengths focusing at different distances, "
             "and landing in different places. The dashed curve is the <b>diffraction limit</b>, "
             "the same apertures with no aberrations at all.",
+            "Where the aberrations are too large for a diffraction MTF it is the <b>geometric "
+            "MTF</b>, from where the rays of every wavelength land (see the MTF).",
         ],
     ),
     "focal_shift": (
@@ -65,8 +67,15 @@ EXPLANATIONS = {
             "an evenly lit aperture.",
             "Both are for the current image plane: defocus lowers them.",
             "There is no PSF for a <b>collimated</b> output, and none where the image plane is "
-            "so far from a focus that the wavefront changes too fast for a diffraction "
-            "calculation; the RMS wavefront error is still given, as in Zemax.",
+            "so far from a focus, or the aberrations are so large, that the wavefront changes too "
+            "fast for a diffraction calculation; the RMS wavefront error is still given, as in Zemax.",
+            "The Strehl ratio is then given as <b>≈ 0 (&lt; 0.01)</b> where it is surely that small: "
+            "the image is then nearly the spot blurred by diffraction, and its peak is about the "
+            "light the rays bring within an Airy radius of the brightest place, over the 84 % of "
+            "its light a perfect image puts there. Twice that is the bound given; where it is "
+            "larger, it is given as such (e.g. &lt; 0.03). The RMS wavefront error alone cannot "
+            "give it: at a line focus, or with spherical aberration, the Strehl ratio falls only "
+            "slowly as the error grows (0.01 with 4 waves RMS).",
         ],
     ),
     "wavefront_map": (
@@ -123,7 +132,9 @@ EXPLANATIONS = {
             "<b>detector pixel</b> of that size would collect.",
             "<b>Diffraction</b> comes from the PSF, <b>geometric</b> from where the rays land "
             "(close to it once the spot is several Airy radii across), and the <b>diffraction "
-            "limit</b> is a perfect lens of the same aperture, uniformly lit (the Airy curve). "
+            "limit</b> is a perfect lens with the same pupil on the same image, uniformly lit: the "
+            "Airy curve on the axis, and lower off it, where the pupil is seen obliquely, the image "
+            "is tilted to the beam and the lenses may cut it. "
             "With an obstruction in the beam it is a perfect lens with the pupil as it is lit: "
             "the same shadow, vignetting and apodisation, without aberrations. The dotted line "
             "is the Airy radius, within which a perfect, unobstructed lens puts 84 % of the "
@@ -172,7 +183,8 @@ EXPLANATIONS = {
             "limited; below, aberrations show.",
             "The <b>RMS wavefront error</b> says the same in waves (about 0.075 at the limit) and "
             "still means something where the Strehl ratio is tiny. A hollow marker means part "
-            "of the light is cut off at that angle.",
+            "of the light is cut off at that angle. Where the aberrations are too large to work "
+            "the Strehl ratio out, it is drawn at 0 if it is surely below 0.01 (see the PSF).",
             "A <b>collimated</b> output (as from a beam expander) forms no image, but its "
             "wavefront can still be judged: it is compared with a flat one, and the Strehl "
             "ratio is that of a perfect lens focusing the light.",
@@ -310,6 +322,13 @@ EXPLANATIONS = {
             "dim rim adds less fine detail.",
             "Tangential and sagittal refer to detail oriented across and along the line to the field centre; "
             "when they split apart the image is astigmatic.",
+            'The <b>geometric MTF</b> (the Geometric button, or marked "geometric") is worked out from '
+            "where the rays land, without diffraction: the spot is projected across a line and the "
+            "contrast is that of its Fourier transform, times the diffraction limit (Zemax's Geometric "
+            'MTF with "Multiply by diffraction limit"). With many waves of aberration it is the MTF, '
+            "and it is shown without asking where the aberrations are too large for the diffraction "
+            "MTF to be worked out from the rays. Near the diffraction limit (about a wave of "
+            "aberration or less) it is too high: there the diffraction MTF is the one to read.",
         ],
     ),
     "ray_fan": (

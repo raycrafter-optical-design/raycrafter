@@ -9,8 +9,8 @@ Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
-- `c.box_shells`: the housing outline of a black box, from the maker's drawing or STEP file (`box_shell`; the four
-  packaged boxes). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
+- `c.box_shells`: the housing outline of a black box, from the maker's drawing or STEP file (`box_shell`; every
+  packaged box). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
   folded view or 3D.
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
   `detector_outline`, `footprint_view_half_width_mm`,
@@ -18,7 +18,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once.
 - `c.element_drawing`: how each element is drawn and labelled, for both GUI and report:
-  `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`. A mirror's drawing: `mirror_outline_mm`
+  `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `engraved_trace` (under it, infinity sign + rays meeting on the focus side; `BoxStamp.focus_direction`), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`. A mirror's drawing: `mirror_outline_mm`
   (the face seen from the side, true angle and size; a curved one's profile as the unfolded path
   sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
   a central hole (an obstruction on the face: `c.fold_mirrors.hole_radius_mm`, `is_mirror_hole`,
@@ -65,7 +65,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `MOUNT`, report layer "Mounts"). The report's table gives it one row. See optomech.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
-  #365). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
+  #365), a rectangular aperture is a flat frame (`_rectangular_frame`, #23). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
   stamped with its power's direction, "cyl y" or "cyl x" (`cylinder_stamp`, `cylinder_text`).
   A tilted plate (#425) is turned about its centre in 3D (`_tilted`) and drawn in 2D by
   `c.plate_tilt.plate_section`: far rims faint and dashed (`LensOutline.faint_lines`, also in
@@ -120,7 +120,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   folded "Specification". The spot indicator and the RMS tile (RMS radius, its ratio to the Airy radius) are the worst field's (`worst_spot`: the largest ratio, a field with no light worst; named with its position and "the worst of N fields"; Rob 261206, #285), as are the comparison table's spot rows (`c.comparison_metrics`, "worst field"); the chips stay the selected field's. The spot follows
   the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
-  the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
+  the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it and its bound is over 0.01; at most 0.01 it is 0, graded as such and read "≈ 0 (< 0.01)", `worst_strehl_text`; NaN, not known to be below 0.01, stays the worst, its sentence giving the bound, `bound_sentence_text`; ties of 0 go to the lowest bound; the comparison table shows 0 so and never marks it best, #551) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
   spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
   focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
   (`HeaderFacts.phantom`) the verdicts on the fields' rays (spot, focus, Strehl, light through) and the RMS and Strehl tiles say
@@ -182,7 +182,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
-  others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason.
+  others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason. A geometric MTF
+  (`MtfResult.geometric`, #551) names its curves "(geometric)" (`draw_mtf`, `mtf_chart`, `draw_colour_mtf`) and its
+  cards "Geometric MTF" / "Polychromatic geometric MTF"; the header's Strehl reading gives a bound (`strehl_text`).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass;
   the objective left out by default, with it behind a checkbox (`c.transmission.objective_to_leave_out`, #429; CSS only), also in

@@ -10,6 +10,7 @@ import html
 import math
 
 from raycrafter.core import cage_cubes, instruments, obstructions
+from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_text
@@ -56,8 +57,8 @@ def glass_names(element) -> str:
 
 
 def clear_diameter_mm(element) -> float | None:
-    """The clear diameter of an element, or None where it has none to give (an open aperture,
-    an obstruction)."""
+    """The clear diameter of an element, or None where it has none to give (an open or
+    rectangular aperture, an obstruction)."""
     if isinstance(element, PlacedAperture):
         return element.diameter_mm
     if isinstance(element, PlacedObstruction):
@@ -93,6 +94,9 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     shown_diameter = "open" if diameter is None else f"{diameter:.4g}"
     if isinstance(element, PlacedObstruction):
         shown_diameter = ""  # it blocks the middle: its size is in the notes
+    half_sides_mm = clear_rectangle_half_sides_mm(element)
+    if half_sides_mm is not None:  # as it stands on the bench
+        shown_diameter = " \u00d7 ".join(f"{2.0 * half:.4g}" for half in half_sides_mm)
     return {
         "name": element.name,
         "kind": element_kind(element),
@@ -135,9 +139,8 @@ def tip_text(values: dict[str, str]) -> str:
     if values["focal"]:
         pieces.append(f"f = {values['focal']}")
     if values["diameter"]:
-        pieces.append(
-            "clear Ø " + ("open" if values["diameter"] == "open" else values["diameter"] + " mm")
-        )
+        size = "open" if values["diameter"] == "open" else values["diameter"] + " mm"
+        pieces.append(f"clear {size}" if "\u00d7" in size else f"clear Ø {size}")
     if values["glass"]:
         pieces.append(values["glass"])
     return " · ".join(pieces)

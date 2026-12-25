@@ -168,6 +168,7 @@ def compute_focal_rays(
                 gaussian_radii=pattern.gaussian_radii(state, traced[number]),
                 image_index=index,
                 image_shape=image_shape(state),
+                pupil_points=(spot_x, spot_y),
             )
         )
 

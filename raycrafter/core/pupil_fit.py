@@ -20,6 +20,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -51,6 +52,11 @@ EDGE_ROWS = 9
 # The pattern is drawn in by this share of its size, so that the rounding left in the sides does
 # not put rays of its outer ring just outside the opening.
 FIT_MARGIN = 0.002
+# Where only obstructions cut the light, a side of it that reaches beyond this share of the
+# pupil's radius is taken to reach the rim: a vane stops the rays on it, but leaves the rim lit
+# beside it (``spots._with_obstructed_apertures``, ``PupilWave.numerical_aperture``, #546).
+# cos 10 degrees: the next point of a spot pattern's outer ring (6 rings) from the extreme.
+REACHES_RIM = math.cos(math.radians(10.0))
 # A filled stop on an off-axis parabola whose own rim cuts no more than this share of a field's
 # drawn rays needs no fit while dragged (``cut_only_inside_oap_stop``).
 MOST_CUT_BY_OAP_RIM = 0.5
@@ -68,6 +74,7 @@ class FittedTrace:
     pupil_x: np.ndarray  # where in the pupil each ray was launched
     pupil_y: np.ndarray
     light_share: float  # of the light launched, that which gets through (about)
+    box: LightBox  # the pattern was squeezed into (the light's extent: ``spots``' NA, #546)
 
 
 @dataclass
@@ -221,7 +228,7 @@ def trace_fitted(
     pupil_x = box.centre[0] + box.half_width[0] * pattern_x
     pupil_y = box.centre[1] + box.half_width[1] * pattern_y
     rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y, chiefs)
-    return FittedTrace(rays, pupil_x, pupil_y, box.light_share)
+    return FittedTrace(rays, pupil_x, pupil_y, box.light_share, box)
 
 
 def get_through(
@@ -247,12 +254,18 @@ def edge_locator(
     line_x: np.ndarray,
     line_y: np.ndarray,
     chiefs: ChiefMemory | None = None,
+    check_unlit: bool = False,
 ) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
     """The ``rim_quadrature.Locate`` of a lattice whose columns are at pupil x ``line_x`` and
     rows at pupil y ``line_y``: it bisects (``LOCATE_STEPS`` rays each, all sides together)
     between a lit point and an unlit one. Returned is the middle of the interval left, and the
     last lit point found is ``LOCATE_HALF_STEP`` of the side before it. ``chiefs`` keeps the
-    field's chief ray between its traces (``aim_memory.ChiefMemory``)."""
+    field's chief ray between its traces (``aim_memory.ChiefMemory``).
+
+    With ``check_unlit`` the unlit ends are traced first, and a side whose unlit end gets light
+    after all is not bisected: NaN is returned for it. The MTF's rim rays use this, traced with
+    the obstructions seen through (``wavefront.trace_rim_edges``, #579): there a point is unlit
+    in the lattice because an obstruction covers its cell, which is weighed in already."""
     if chiefs is None:
         chiefs = ChiefMemory()
 
@@ -263,13 +276,19 @@ def edge_locator(
             )
 
         start, end = pupil_points(lit_point), pupil_points(unlit_point)
+        stopped = np.ones(len(start), dtype=bool)
+        if check_unlit and len(start):
+            stopped = ~get_through(state, optic, light, end[:, 0], end[:, 1], chiefs)
+        start, end = start[stopped], end[stopped]
         low, high = np.zeros(len(start)), np.ones(len(start))
-        for _ in range(LOCATE_STEPS):
+        for _ in range(LOCATE_STEPS if len(start) else 0):
             middle = 0.5 * (low + high)
             at = start + middle[:, None] * (end - start)
             through = get_through(state, optic, light, at[:, 0], at[:, 1], chiefs)
             low, high = np.where(through, middle, low), np.where(through, high, middle)
-        return low + LOCATE_HALF_STEP
+        fraction = np.full(len(stopped), np.nan)
+        fraction[stopped] = low + LOCATE_HALF_STEP
+        return fraction
 
     return locate
 

@@ -46,7 +46,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.instruments import single_part_indices
@@ -66,6 +65,7 @@ from raycrafter.core.tolerances import (
     tolerance_set_summary,
 )
 from raycrafter.core.tolerancing import BuildResult, FieldGrid, evaluate_build, field_grid
+from raycrafter.core.zmx_export_fields import is_round_about_axis
 
 # How much better the worst of the focal-length builds must get for a gap to be shimmed.
 AUTO_PICK_GAIN = 0.01
@@ -398,16 +398,12 @@ def _inside_one_part(state: OpticalState, element_index: int) -> bool:
 
 def is_round(state: OpticalState, grid: FieldGrid) -> bool:
     """True if the design is the same turned about its axis, so that an error in y does what
-    the same error in x does: no fold mirror, no cylindrical or rectangular
-    lens, a round image surface and a field grid made from a beam centred on the axis (or
-    object points)."""
+    the same error in x does: nothing on the bench tells x from y (``is_round_about_axis``:
+    a tilted plate, an off-axis parabola or a rectangular aperture does), no fold mirror, and a
+    field grid made from a beam centred on the axis (or object points)."""
     if not grid.is_symmetric:
         return False
-    if any(is_shaped(lens) for lens in state.lenses):  # a cylinder or rectangle (#402)
-        return False
-    if any(is_fold_mirror(element) for element in state.elements):
-        return False
-    if state.image_tangential_radius_mm != state.image_sagittal_radius_mm:
+    if not is_round_about_axis(state) or any(map(is_fold_mirror, state.elements)):
         return False
     light = grid.lights[0]
     if isinstance(light, BeamField):

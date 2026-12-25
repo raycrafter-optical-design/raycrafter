@@ -57,3 +57,21 @@ repo (`designs/from_zemax/thorlabs_oap_MPD129-G01/MPD129-G01-Zemax-ZMX.zmx` and 
 one, UTF-16, as saved): the parent paraboloid decentred by `SCBD`, its aperture by `OBDC`, then a
 -90 degree coordinate break. Zemax's 1-degree RMS spot radii (evaluation#196, same rays: 144.804
 and 287.605 um) are in `test_zmx_off_axis_mirror.py` (#376).
+
+`floating_stop_diam5_clap12p7.zmx` and `floating_stop_diam12p7_clap5.zmx` are the two probes of the
+same names in the `evaluation` repo (`designs/from_zemax/`; #557): RayCrafter's Save ZMX of an
+LB1676-A whose curved front is the stop ("float by stop size", real ray aiming, object points 0 and
+5 mm high 150 mm in front), its stop then edited by hand to DIAM 5 under CLAP 12.7, and DIAM 12.7 over
+CLAP 5. Not Zemax outputs: Zemax's numbers for them (OpticStudio 24.1.3, each design's
+`Zemax_reference_output/own_fields`; Zemax fills the semi-diameter) are in `test_zmx_import_object.py`.
+
+`US02158507-1_object_300mm_real_aiming.zmx` and `US02158507-1_object_300mm_aiming_off.zmx` are the
+`system.zmx` Zemax wrote for US02158507-1 with its object at 300 mm, real ray aiming and aiming off
+(`evaluation`, `designs/from_zemax/US02158507-1/Zemax_reference_output/finite_object`, run of
+2026-12-24). The rim rays on the stop and at the image that Zemax traced are in
+`test_zmx_front_stop_aiming.py` (#572).
+
+`front_stop_curved_object_na.zmx` is the evaluation probe of the same name (`designs/from_zemax/`): a
+singlet whose curved front is the stop, an object-space NA of 0.3, the object 40 mm away, real ray
+aiming. It was written by a script there, not by Zemax. Zemax's numbers for it (that design's
+`Zemax_reference_output/own_fields`, run of 2026-12-25) are in `test_zmx_front_stop_aiming.py` (#572).

@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from raycrafter.core.lens_coating import MGF2, make_coating
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_to_dict
 
@@ -79,6 +80,44 @@ def test_a_modified_design_is_refused_unless_the_changes_may_be_discarded(import
     imported_model.reimport_original_zmx(discard_changes=True)
     assert len(imported_model.state.elements) == 2
     assert imported_model.state.modified_since_import() is False
+
+
+def give_first_lens_a_coating(model: OpticalModel) -> None:
+    """Coat the first lens with MgF2, as the user would a lens the catalogue does not know.
+
+    Set on the state directly: the imported doublet is matched to the catalogue, which gives
+    its coating, so ``set_lens_coating`` would refuse it.
+    """
+    lens = model.state.elements[0]
+    model.state.elements[0] = replace(lens, coating=make_coating(MGF2))
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda model: give_first_lens_a_coating(model),
+        lambda model: model.set_label(0, "Objective"),
+    ],
+    ids=["coating", "label"],
+)
+def test_an_edit_that_changes_no_optics_is_still_protected(imported_model, edit):
+    # #544: coatings and names are left out of modified_since_import, as they change no
+    # optics, but a re-import would still lose them.
+    edit(imported_model)
+    assert imported_model.state.modified_since_import() is False
+    assert imported_model.reimport_would_lose_edits()
+
+    with pytest.raises(ValueError, match="discard_changes"):
+        imported_model.reimport_original_zmx()
+
+    imported_model.reimport_original_zmx(discard_changes=True)
+    assert not imported_model.reimport_would_lose_edits()
+
+
+def test_choosing_a_field_or_the_ray_count_is_not_an_edit_to_protect(imported_model):
+    imported_model.state.rays_per_field += 4
+    assert not imported_model.reimport_would_lose_edits()
+    imported_model.reimport_original_zmx()
 
 
 def test_a_design_that_was_not_imported_is_refused():

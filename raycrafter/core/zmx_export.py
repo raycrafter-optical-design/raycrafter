@@ -13,18 +13,26 @@ exported. A finite object is written as one: object distance, object-space NA an
 (each point's distance from the axis, on a bench that is round about it).
 
 A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beams turn about
-the source plane, so when that is in front of the first surface and the
-fields do not fill a stop, the file gets one more surface: a flat one in air at the source
-plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
-It is surface 1, so every later surface has a number one higher than in RayCrafter. Beams
-imported to pivot in the pupil of a stop on an off-axis parabola keep it: the stop goes on the
-mirror's surface instead (``zmx_off_axis_mirror.stop_on_the_face``, #406). Beams that pivot
+the source plane, so when that is in front of the first surface (or on it, when the first
+surface is an aperture in front of the lens that carries the stop, such as a cage cube's entry
+face, #549) and the fields do not fill a stop, the file gets one more surface: a flat one at the
+source plane, in the medium there, which carries the stop, with the beam's width there as the
+entrance pupil diameter.
+It is surface 1, so every later surface has a number one higher than in RayCrafter. A source
+plane behind apertures or obstructions that stand in front of it gets that surface too, behind
+theirs (#553).
+Beams imported to pivot in the pupil of a stop on an off-axis parabola keep it: the stop goes
+on the mirror's surface instead (``zmx_off_axis_mirror.stop_on_the_face``, #406). Beams that pivot
 anywhere else, all at one place (a stop inside a lens imported with ray aiming off, a mirror
 moved off its pivot, #433), get a virtual stop there: a flat surface in air at the pivot, as
 surface 1, and a thickness back from it to the source plane, negative when the pivot is behind
 it (``virtual_stop_pivot_z``, ``put_stop_at_pivot``), so later surfaces are numbered two higher.
 Zemax's paraxial entrance pupil is then the pivot, as nothing is in front of the stop. Other
-pivots are listed as left out (``file_pivot_z_mm``, ``zmx_left_out``).
+pivots are listed as left out (``file_pivot_z_mm``, ``zmx_left_out``). Beams that fill a stop
+keep it on its surface; unless the stop is on the front of the first lens, a source plane in
+front of the first surface then gets a flat surface 1 of its own, marked as the source plane in
+its comment, so that the importer puts it back there, with what is in front of the first lens
+(``put_source_plane_surface``, #548; a stop in front of the first lens, #555).
 
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
@@ -55,6 +63,7 @@ A scanning mirror part way along the path gets breaks of its own round its mirro
 file one configuration per scan position (``zmx_scanner``, #387).
 A cylindrical lens is Zemax's ``TOROIDAL``, and a rectangular one has a rectangular aperture,
 turned by 0 or 90 degrees only (``zmx_cylinders``, #365).
+A rectangular window or aperture has a rectangular aperture too (#23).
 A tilted flat plate gets a coordinate break on each side, which turn it as the bench does and
 bring the axis behind back to the bench's (``zmx_plate_export``, #425).
 A mirror that turns the light in a direction a file cannot hold is refused with ``ValueError``
@@ -70,6 +79,7 @@ from pathlib import Path
 import numpy as np
 from optiland.fileio import save_zemax_file
 from optiland.geometries import Plane
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 
 from raycrafter.core import cage_cubes, field_launch, scanners
@@ -79,15 +89,18 @@ from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.materials import AIR
 from raycrafter.core.mirror_optiland import OffAxisParabolaGeometry
 from raycrafter.core.model_glass import ZemaxModelGlass
 from raycrafter.core.optic_apertures import take_off_own_outlines
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
     build_optic_for_object,
+    glass,
     object_distance_mm,
+    unfilled_stop_element,
 )
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_errors import read_zmx_text
@@ -97,13 +110,19 @@ from raycrafter.core.zmx_export_fields import (
     write_vignetting_factors,
 )
 from raycrafter.core.zmx_fold_export import (
+    MIN_SOURCE_GAP_MM,
     ascii_comment,
     check_foldable,
     insert_folds,
     medium_lines,
+    surfaces_before_source_plane,
     without_fold_mirrors,
 )
-from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
+from raycrafter.core.zmx_import_surfaces import (
+    MATERIAL_MARKER,
+    MEDIUM_MARKER,
+    SOURCE_PLANE_MARKER,
+)
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
     named_material,
@@ -123,7 +142,6 @@ from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
 from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
-MIN_SOURCE_GAP_MM = 1e-6  # a source plane nearer to the first surface than this is on it
 SAME_PIVOT_MM = 1e-6  # two pivots (or a pivot and the source plane) this close are one place
 
 
@@ -144,6 +162,10 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     file_path : str
         Where to write the file.
     """
+    # The medium the source plane is in, on the bench with its cubes: a cube's entry face on the
+    # source plane becomes an aperture there in the copy written, which counts as in front of the
+    # source plane and so would put the source in the air behind it (#549).
+    source_medium = state.medium_at_source()
     # A cage cube is written as round apertures and its optic (#471).
     state = cage_cubes.with_round_openings(state)
     check_foldable(state)
@@ -167,6 +189,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     stop_on_mirror = stop_on_the_face(state) is not None
     # A tilted plate is written untilted, and its breaks put round it last (#425).
     optic = _optic_for_export(untilted_plates(straight), state, stop_on_mirror)
+    _put_object_in(optic, source_medium, straight)
     toroids, rectangles = take_out_turns(optic)
     take_off_own_outlines(optic)
     with tempfile.TemporaryDirectory() as folder:
@@ -183,10 +206,11 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_model_glasses(lines, {**model_glasses(optic), **named_glasses})
     lines = mark_materials(lines, named_materials(optic))
     lines = take_out_image_glass(lines)
-    lines = mark_media(lines, medium_surface_numbers(straight))
+    lines = mark_media(lines, medium_surface_numbers(straight, source_medium))
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
     lines = write_obscurations(lines, straight)
     lines = fix_semi_diameters(lines)
+    lines = write_filled_part_of_stop(lines, straight)
     lines = write_lens_toroids(lines, toroids)
     lines = write_rectangles(lines, rectangles)
     lines = write_image_toroid(lines, image_shape(straight))
@@ -210,7 +234,12 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         beam = straight.selected_field
         assert isinstance(beam, BeamField)  # an object point gets no stop there
         distance_mm = object_distance_mm(beam.vergence_dioptres)
-        lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
+        # Behind any surfaces in front of the source plane, where it is behind the first (#553).
+        before = surfaces_before_source_plane(straight)
+        lines = put_stop_at_source_plane(lines, gap_mm, distance_mm, before)
+    source_gap_mm = source_plane_surface_gap_mm(straight)
+    if source_gap_mm is not None:
+        lines = put_source_plane_surface(lines, source_gap_mm)
     lines = insert_folds(lines, state)  # it renumbers the surfaces
     lines = write_plate_tilts(lines, state)  # breaks round each tilted plate; renumbers too
     lines = separate_spiders(lines)  # a second surface for a spider beside a body
@@ -222,7 +251,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         source_surface_z = straight.first_surface_z() - gap_mm
         lines = put_stop_at_pivot(lines, source_surface_z - pivot_z)
     lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
-    Path(file_path).write_text("\n".join(lines), encoding="utf-8")
+    # The same bytes on every system: text mode would end lines in "\r\n" on Windows (#584).
+    Path(file_path).write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 def name_parts(lines: list[str], state: OpticalState) -> list[str]:
@@ -263,6 +293,7 @@ def _optic_for_export(
             field_heights_mm=[height_y for height_y, _ in heights_mm],
             field_heights_x_mm=[height_x for _, height_x in heights_mm],
         )
+        _stop_where_points_aim(optic, state)
     else:
         angles = exported_tilts(whole_bench)
         if source_plane_stop_gap_mm(state, stop_on_mirror) is None:
@@ -283,6 +314,36 @@ def _optic_for_export(
     return optic
 
 
+def _put_object_in(optic: Optic, medium: str, state: OpticalState) -> None:
+    """Give the object surface the medium of the source plane on the whole bench, where the
+    bench written (``state``, its cubes as apertures) has another (#549)."""
+    if medium != state.medium_at_source():
+        optic.surfaces.surfaces[0].material_post = (
+            IdealMaterial(n=1.0) if medium == AIR else glass(medium)
+        )
+
+
+def _stop_where_points_aim(optic: Optic, state: OpticalState) -> None:
+    """Put the stop on the first curved mirror, where it is in front of every lens and the
+    fields fill no stop (#547).
+
+    RayCrafter aims an object point's rays at the front of the first lens or curved mirror
+    (``OpticalState.first_lens_z``); a stop there, with nothing in front that images it, is
+    Zemax's paraxial entrance pupil, which it aims at with ray aiming off. ``optic_builder``
+    puts the stop on the first lens, behind the mirror. An off-axis parabola's stop is then
+    written as a flat surface where the path meets its face (``zmx_fold_export``).
+    """
+    focusing = state.focusing_elements
+    if filled_stop(state) is not None or not focusing or not isinstance(focusing[0], PlacedMirror):
+        return
+    surface_number = 1  # Optiland's surface 0 is the object
+    for element in state.elements:
+        if element is focusing[0]:
+            optic.surfaces.stop_index = surface_number
+            return
+        surface_number += element.surface_count
+
+
 def _plain_off_axis_mirrors(optic: Optic) -> None:
     """Make each off-axis parabola's surface a flat one with no aperture, which Optiland can
     write: ``zmx_fold_export`` puts the mirror and its breaks in its place (#376)."""
@@ -297,11 +358,15 @@ def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) 
     belongs there; None if the stop stays on a surface of the bench.
 
     It belongs at the source plane for beams that do not fill a stop, when the source plane
-    is in front of the first lens or set aperture, unless ``stop_on_mirror``: the beams pivot
-    where a stop on an off-axis parabola's own surface puts the pupil, and it goes there
-    (``zmx_off_axis_mirror.stop_on_the_face`` of the whole bench, #406). Where the beams get a
-    virtual stop at their pivot (``virtual_stop_pivot_z``), the source plane always gets its
-    surface, which the stop's thickness leads back to, even on the first surface (gap 0).
+    is in front of the first lens or set aperture, or on an aperture in front of the lens that
+    carries Optiland's stop (``optic_builder.unfilled_stop_element``; gap 0, #549), or behind
+    apertures or obstructions that stand in front of it (a negative gap, #553;
+    ``_stop_fits_behind_front_surfaces``), unless
+    ``stop_on_mirror``: the beams pivot where a stop on an off-axis parabola's own surface puts
+    the pupil, and it goes there (``zmx_off_axis_mirror.stop_on_the_face`` of the whole bench,
+    #406). Where the beams get a virtual stop at their pivot (``virtual_stop_pivot_z``), the
+    source plane always gets its surface, which the stop's thickness leads back to, even on the
+    first surface (gap 0).
     """
     if not isinstance(state.selected_field, BeamField) or filled_stop(state) is not None:
         return None
@@ -312,7 +377,38 @@ def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) 
     gap_mm = state.first_surface_z() - state.source_z
     if virtual_stop_pivot_z(state) is not None:
         return max(gap_mm, 0.0)  # an aperture may stand in front of the source plane
-    return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None
+    if gap_mm > MIN_SOURCE_GAP_MM:
+        return gap_mm
+    # On the first surface, the stop is there already, unless that surface is an aperture in
+    # front of the lens that carries it (a cage cube's entry face, #549): the beams would pivot
+    # at the lens.
+    first_surfaced = next(element for element in state.elements if element.surface_count)
+    if abs(gap_mm) <= MIN_SOURCE_GAP_MM and first_surfaced is not unfilled_stop_element(state):
+        return 0.0
+    if gap_mm < -MIN_SOURCE_GAP_MM and _stop_fits_behind_front_surfaces(state):
+        return gap_mm
+    return None
+
+
+def _stop_fits_behind_front_surfaces(state: OpticalState) -> bool:
+    """True if a source plane behind apertures or obstructions standing in front of it can get
+    the stop, behind them (#553).
+
+    Not where the source plane is on the front of the lens that carries Optiland's stop (the
+    beams pivot there already), nor with nothing behind it. A diverging beam whose point source
+    is behind the first surface gets it too: the file's object is then behind surface 1, a
+    virtual object (a negative thickness), and the lines from it through the stop, carried back
+    to the surfaces in front, are the rays the bench traces through them (#561).
+    """
+    behind = [
+        element
+        for element in state.elements
+        if element.surface_count and not state.is_in_front_of_source(element)
+    ]
+    if not behind:
+        return False
+    on_the_stop = abs(behind[0].z - state.source_z) <= MIN_SOURCE_GAP_MM
+    return not (on_the_stop and behind[0] is unfilled_stop_element(state))
 
 
 def virtual_stop_pivot_z(state: OpticalState, stop_on_mirror: bool = False) -> float | None:
@@ -363,9 +459,10 @@ def file_pivot_z_mm(state: OpticalState) -> float | None:
 
 
 def put_stop_at_source_plane(
-    lines: list[str], gap_mm: float, object_to_source_mm: float
+    lines: list[str], gap_mm: float, object_to_source_mm: float, surfaces_in_front: int = 0
 ) -> list[str]:
-    """Move the stop to a new flat surface in air, ``gap_mm`` in front of the first surface.
+    """Move the stop to a new flat surface in the medium of the source plane, ``gap_mm`` in
+    front of the first surface (0 for one on it; negative for one behind it).
 
     Parameters
     ----------
@@ -375,9 +472,17 @@ def put_stop_at_source_plane(
         From the new surface to the first one.
     object_to_source_mm : float
         From the object to the new surface; infinite for a collimated beam.
+    surfaces_in_front : int
+        How many surfaces stand in front of the source plane (``surfaces_before_source_plane``,
+        where it is behind the first surface, #553): the new surface goes behind them, and the
+        object comes nearer to surface 1 by ``-gap_mm`` (behind it, a virtual object, for a
+        point source between surface 1 and the source plane, #561).
     """
-    distance = "INFINITY" if np.isinf(object_to_source_mm) else repr(float(object_to_source_mm))
-    return _with_stop_after_object(lines, gap_mm, object_distance=distance)
+    object_to_first_mm = object_to_source_mm + min(gap_mm, 0.0)
+    distance = "INFINITY" if np.isinf(object_to_first_mm) else repr(float(object_to_first_mm))
+    if surfaces_in_front == 0:
+        return _with_stop_after_object(lines, gap_mm, object_distance=distance)
+    return _with_stop_behind(lines, surfaces_in_front, -gap_mm, distance)
 
 
 def put_stop_at_pivot(lines: list[str], pivot_to_source_mm: float) -> list[str]:
@@ -386,6 +491,75 @@ def put_stop_at_pivot(lines: list[str], pivot_to_source_mm: float) -> list[str]:
     (negative when the pivot is behind it). The object must be at infinity. Surfaces are found
     by their ``SURF`` lines, so any breaks already written are renumbered with the rest."""
     return _with_stop_after_object(lines, pivot_to_source_mm)
+
+
+def source_plane_surface_gap_mm(state: OpticalState) -> float | None:
+    """How far (mm) the source plane is in front of the first surface, where beams that fill a
+    stop get a surface marked as the source plane (``put_source_plane_surface``, #548); None
+    if they get none.
+
+    The stop of such beams stays on its surface of the bench. The importer would otherwise put
+    the source plane at the front of the first lens (or curved mirror) for a stop behind that
+    front, and at the stop for one in front of it, and what is in front of them would be lost: a
+    cage cube's openings, the medium the beams start in (#548), the stop's aperture itself and
+    the gap to it (#555). A stop on the first lens's front gets none: the importer keeps the
+    source plane at that front, and the beams, in the same medium, fill the stop as before.
+    A source plane on a surface in front of the first lens gets one too, with gap 0 (#552).
+    """
+    stop = filled_stop(state)
+    focusing = state.focusing_elements
+    if not isinstance(state.selected_field, BeamField) or stop is None or not focusing:
+        return None
+    first_index = next(index for index, each in enumerate(state.elements) if each is focusing[0])
+    if stop.surface_index == state.surface_range(first_index)[0]:
+        return None
+    gap_mm = state.first_surface_z() - state.source_z
+    if gap_mm > MIN_SOURCE_GAP_MM:
+        return gap_mm
+    # On a surface in front of the first lens (a cage cube's entry face, #552): marked there too,
+    # or the importer would put the source plane at the lens and leave out what is in front.
+    first_surfaced = next(element for element in state.elements if element.surface_count)
+    if abs(gap_mm) <= MIN_SOURCE_GAP_MM and first_surfaced is not focusing[0]:
+        return 0.0
+    return None
+
+
+def put_source_plane_surface(lines: list[str], gap_mm: float) -> list[str]:
+    """Put a flat surface marked as the source plane (``SOURCE_PLANE_MARKER``) after the
+    object, ``gap_mm`` in front of the first surface, in the object's medium (#548).
+
+    It bends no ray; the importer puts the source plane there (``marked_source_plane``). The
+    stop stays where it is. An object at a finite distance comes ``gap_mm`` nearer to surface 1.
+    """
+    header, object_surface, *later_surfaces = _surface_blocks(lines)
+    object_surface = [
+        f"  DISZ {_thickness_mm(line) - gap_mm!r}"
+        if line.startswith("  DISZ ") and np.isfinite(_thickness_mm(line))
+        else line
+        for line in object_surface
+    ]
+    comment, object_glass = medium_lines(object_surface)
+    markers = [SOURCE_PLANE_MARKER, *(line.strip()[len("COMM ") :] for line in comment)]
+    source_surface = [
+        "SURF 1",
+        f"  COMM {' - '.join(markers)}",
+        "  TYPE STANDARD",
+        "  CURV 0.0",
+        "  MIRR 2 0",
+        f"  DISZ {float(gap_mm)!r}",
+        *object_glass,
+    ]
+    renumbered = [
+        [f"SURF {number}", *surface[1:]] for number, surface in enumerate(later_surfaces, start=2)
+    ]
+    surfaces = [object_surface, source_surface, *renumbered]
+    return header + [line for surface in surfaces for line in surface]
+
+
+def _thickness_mm(line: str) -> float:
+    """The thickness a ``DISZ`` line gives (mm), infinite for ``INFINITY``."""
+    word = line.split()[1]
+    return np.inf if word.upper().startswith("INF") else float(word)
 
 
 def _with_stop_after_object(
@@ -418,6 +592,45 @@ def _with_stop_after_object(
     ]
     surfaces = [object_surface, stop_surface, *renumbered]
     return header + [line for surface in surfaces for line in surface]
+
+
+def _with_stop_behind(
+    lines: list[str], surface_number: int, depth_mm: float, object_distance: str
+) -> list[str]:
+    """The file with its stop moved to a new flat surface behind surface ``surface_number``,
+    ``depth_mm`` behind surface 1, in the medium of the gap it splits (#553); the object's
+    distance (``DISZ`` text) set."""
+    without_stop = [line for line in lines if line != "  STOP"]
+    header, *surfaces = _surface_blocks(without_stop)
+    surfaces[0] = [
+        f"  DISZ {object_distance}" if line.startswith("  DISZ ") else line for line in surfaces[0]
+    ]
+    in_front = surfaces[surface_number]
+    in_front_z_mm = sum(
+        _thickness_mm(line)
+        for surface in surfaces[1:surface_number]
+        for line in surface
+        if line.startswith("  DISZ ")
+    )
+    (gap_line,) = [line for line in in_front if line.startswith("  DISZ ")]
+    to_stop_mm = depth_mm - in_front_z_mm
+    surfaces[surface_number] = [
+        f"  DISZ {float(to_stop_mm)!r}" if line is gap_line else line for line in in_front
+    ]
+    comment, glass = medium_lines(in_front)
+    stop_surface = [
+        "SURF 0",  # numbered below
+        *comment,
+        "  TYPE STANDARD",
+        "  STOP",
+        "  CURV 0.0",
+        "  MIRR 2 0",
+        f"  DISZ {float(_thickness_mm(gap_line) - to_stop_mm)!r}",
+        *glass,
+    ]
+    surfaces.insert(surface_number + 1, stop_surface)
+    renumbered = [[f"SURF {number}", *surface[1:]] for number, surface in enumerate(surfaces)]
+    return header + [line for surface in renumbered for line in surface]
 
 
 def model_glasses(optic: Optic) -> dict[int, tuple[float, float, float]]:
@@ -536,6 +749,30 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
     return corrected
 
 
+def write_filled_part_of_stop(lines: list[str], state: OpticalState) -> list[str]:
+    """Where the fields fill only part of the stop (``stop_fill_fraction`` below 1), give the
+    stop surface that part as its fixed semi-diameter (``DIAM``); its clear aperture
+    (``CLAP``) stays the stop's rim (#557).
+
+    The file's aperture is "float by stop size", and Zemax fills the stop surface's
+    semi-diameter, whatever its clear aperture (evaluation ``floating_stop_diam5_clap12p7``), so
+    its pupil is then RayCrafter's, and the import reads the fraction back
+    (``zmx_import_stop.marginal_ray_radius_at_stop_mm``). An off-axis parabola's stop disc
+    gets it in ``zmx_fold_export``.
+    """
+    stop = filled_stop(state)
+    if stop is None or stop.fill_fraction >= 1.0:
+        return lines
+    diameter_line = f'  DIAM {stop.filled_radius_mm!r} 1 0 0 1 ""'
+    corrected: list[str] = []
+    for block in _surface_blocks(lines):
+        if block[0].startswith("SURF ") and "  STOP" in block:
+            kept = [line for line in block if not line.startswith("  DIAM ")]
+            block = [*kept, diameter_line]
+        corrected += block
+    return corrected
+
+
 def glass_catalogues(state: OpticalState) -> list[str]:
     """The Zemax glass catalogues the bench's lenses, windows and media need, each once,
     in bench order.
@@ -621,7 +858,7 @@ def set_ray_aiming(lines: list[str], real: bool) -> list[str]:
     ``OpticalState.fields_fill_stop``), off otherwise (#204).
 
     The line goes after the glass catalogues (``GCAT``), where Zemax puts it. Importing the
-    file reads it back (``zmx_import_fields.ray_aiming_kind``).
+    file reads it back (``zmx_import_stop.ray_aiming_kind``).
     """
     first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
     header = [line for line in lines[:first_surface] if not line.startswith("RAIM ")]

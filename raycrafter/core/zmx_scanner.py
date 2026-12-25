@@ -59,12 +59,15 @@ from typing import Any
 
 from raycrafter.core import scanners
 from raycrafter.core.state import (
+    BeamField,
+    BeamProfile,
     MirrorScan,
     OpticalState,
     PlacedMirror,
     ScanPattern,
     is_fold_mirror,
 )
+from raycrafter.core.zmx_configurations import configuration_rows, read_configurations
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_fold_export import _coordinate_break, ascii_comment
 
@@ -444,6 +447,7 @@ def apply_scanners(
         raise ZmxImportError(str(error)) from None
     selected = state.selected_field
     scanners.sync_fields(state)
+    _take_width_from_the_gaussian(state, notes)
     settings = []
     for number, scanner in enumerate(found):
         fast_axis = ", the fast axis" if number == scanners.fast_number(state) else ""
@@ -471,14 +475,39 @@ def apply_scanners(
     )
 
 
+def _take_width_from_the_gaussian(state: OpticalState, notes: list[str]) -> None:
+    """Make Gaussian beams as wide as their 1/e^2 diameter, with a fill factor of 1.
+
+    A file gives a Gaussian beam as its entrance pupil's diameter and a fill factor (the 1/e^2
+    diameter over it). A scanned beam's width is its 1/e^2 diameter itself, and it has no fill
+    factor (``scanners.launch_window``): RayCrafter writes it with a pupil 1.5 times as wide
+    (``zmx_export.SCANNER_PUPIL_OVER_BEAM``), which must not come back as the beam's width.
+    """
+    fill_factor = state.gaussian_fill_factor
+    if state.beam_profile != BeamProfile.GAUSSIAN or fill_factor == 1.0:
+        return
+    if scanners.launch_window(state, state.selected_field) is None:
+        return  # the stop is the beam's edge, and the fill factor is over that
+    state.fields = [
+        replace(light, diameter_mm=round(light.diameter_mm * fill_factor, 9))
+        if isinstance(light, BeamField)
+        else light
+        for light in state.fields
+    ]
+    state.gaussian_fill_factor = 1.0
+    width = state.selected_field
+    assert isinstance(width, BeamField)
+    notes.append(
+        f"A scanned Gaussian beam's width is its 1/e^2 diameter: {width.diameter_mm:g} mm, the "
+        "file's entrance pupil times the fill factor, which is then 1."
+    )
+
+
 def _scan_angles(text: str, found: list[ZmxScanner]) -> tuple[list[list[float]], int]:
     """Each configuration's optical angle of every scanner, and the active configuration's
     index (from 0)."""
-    # Here, not at the top: zmx_galvo imports zmx_unfold, which imports this module.
-    from raycrafter.core.zmx_galvo import configuration_rows
-
     count, rows = configuration_rows(text)
-    active = _active_configuration(text, count)
+    active = read_configurations(text).active - 1
     saved = [scanner.tilt_deg for scanner in found]
     turned = [scanner for scanner in found if scanner.tilt_deg != 0.0]
     if count <= 1 and turned:
@@ -523,15 +552,6 @@ def _scan_angles(text: str, found: list[ZmxScanner]) -> tuple[list[list[float]],
         for row in tilts
     ]
     return angles, active
-
-
-def _active_configuration(text: str, count: int) -> int:
-    """The index (from 0) of the configuration the file's surfaces are saved in."""
-    for line in text.splitlines():
-        words = line.split()
-        if words[:1] == ["MNUM"] and len(words) > 2 and words[2].isdigit():
-            return min(max(int(words[2]), 1), max(count, 1)) - 1
-    return 0
 
 
 def _mirror_scan(angles: list[float], scanner: ZmxScanner) -> MirrorScan:

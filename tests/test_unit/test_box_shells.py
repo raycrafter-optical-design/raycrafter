@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.box_shells import box_shell
+from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.plot_geometry import axis_ranges
+from raycrafter.lenscatalog import whitebox
 from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 from tests.act508 import act508_model
 
@@ -27,13 +30,51 @@ def test_the_cousa_housing_has_the_drawing_size_and_turns_round_with_the_box():
     assert box_shell(box).front_z == pytest.approx(box.z)
 
 
-@pytest.mark.parametrize("name", ["LSM54-850", "LSM04-BB", "SL50-2P2"])
+@pytest.mark.parametrize("name", ["LSM54-850", "LSM04-BB", "SL50-2P2", "FTH100-1064"])
 def test_each_scan_lens_has_a_housing_ending_at_its_output(name):
     box = act508_model().make_lens(f"Thorlabs {name}", front_z=100.0)
 
     shell = box_shell(box)
     assert shell.back_z == pytest.approx(box.back_z, abs=0.1)
     assert shell.front_z == pytest.approx(box.z, abs=5.0)  # only the thread sticks out
+
+
+def test_the_tube_lens_is_a_plain_tube_with_its_thread_towards_the_objective():
+    """It was drawn with a made-up taper. Sizes: Thorlabs' STEP file, 55.9 mm across, 38.56 mm
+    long and a 3.05 mm thread."""
+    box = act508_model().make_lens("Thorlabs TL200-2P2", front_z=100.0)
+    assert box.flipped  # as it comes: the image side to the light, the objective behind
+
+    shell = box_shell(box)
+    assert shell.radius_mm == pytest.approx(27.94, abs=0.05)
+    assert shell.front_z == pytest.approx(box.z)
+    assert shell.back_z == pytest.approx(box.back_z + 3.05, abs=0.02)
+    ((_z, y),) = lens_outline(box).bodies  # the folded view and the SVG: no taper either
+    assert set(np.abs(y)) == {box.semi_aperture}
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+def test_the_f_theta_lens_ends_in_the_curve_of_its_red_ring(flipped):
+    """A flat end left slim slivers of housing beyond the ring, at the top and bottom."""
+    box = act508_model().make_lens("Thorlabs FTH100-1064", front_z=100.0)
+    box.flipped = flipped
+    shell = box_shell(box)
+    end_z = box.z if flipped else box.back_z
+    ((band_z, _band_y),) = shell.bands
+    z, _y = shell.silhouette
+    # the ring's curve reaches the lens's true end, and nothing of the outline is beyond it
+    for drawn_z in (band_z, z):
+        assert np.abs(drawn_z - end_z).min() == pytest.approx(0.0, abs=0.01)
+    top_of_ring = shell.radius_mm * 0.98
+    outline_top = z[_y > top_of_ring]
+    ring_top = band_z[_band_y > top_of_ring * 44.5 / shell.radius_mm]
+    outermost = np.min if flipped else np.max
+    assert outermost(outline_top) == pytest.approx(outermost(ring_top), abs=0.5)
+
+
+def test_every_packaged_box_has_its_real_housing():
+    for part in whitebox.load_lenses():
+        assert box_shell(act508_model().make_lens(part, front_z=100.0)) is not None
 
 
 def test_the_axis_makes_room_for_a_part_about_to_be_placed():

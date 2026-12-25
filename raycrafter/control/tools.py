@@ -52,6 +52,7 @@ from raycrafter.control.user_part_tools import UserPartTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import cage_cubes, gap_optimisation
+from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -69,7 +70,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
-from raycrafter.lenscatalog import whitebox
+from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CYLINDRICAL_LENSES, CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.report import figures
@@ -133,7 +134,9 @@ def _element_properties(element: AnyElement) -> dict:
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
-            "diameter_mm": element.diameter_mm,  # null while open
+            "diameter_mm": element.diameter_mm,  # null while open, and for a rectangle
+            "rectangle_mm": None if element.rectangle_mm is None else list(element.rectangle_mm),
+            "is_open": element.is_open,
         }
     if isinstance(element, PlacedMirror):
         return {
@@ -172,6 +175,7 @@ def _element_properties(element: AnyElement) -> dict:
         "is_black_box": element.is_black_box,
         "objective": None if element.objective is None else element.objective.to_dict(),
         "provenance": element.provenance or None,
+        "discontinued": vendors.is_discontinued(element.part_number, element.vendor),
         "reversed": element.is_black_box and element.flipped,
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
@@ -249,8 +253,8 @@ class DesignTools(
         are not saved in files, so opening or importing a design gives new ones.
 
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
-        variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
-        and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
+        variable apertures (``type`` "aperture"; ``is_open`` while it blocks nothing, else it has
+        a ``diameter_mm`` or a ``rectangle_mm``, see ``set_aperture``) and flat fold mirrors (``type``
         "fold_mirror"; ``incidence_deg`` 0 is a flat mirror at normal incidence, sending the light
         back; with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
         ``width_mm``, ``length_mm``, ``offset_mm`` (the face's centre off the axis along the tilt,
@@ -283,7 +287,7 @@ class DesignTools(
         ``results``.
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
-        its ``window`` spec (``diameter_mm``, ``thickness_mm``, ``material``,
+        its ``window`` spec (``diameter_mm``, null if it has a ``rectangle_mm``, ``thickness_mm``, ``material``,
         ``material_label``, ``coating``); ``window`` is null for any other element. Each
         element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
@@ -415,7 +419,10 @@ class DesignTools(
         category: str | None = None,
         limit: int = DEFAULT_SEARCH_LIMIT,
     ) -> dict:
-        """Catalogue lenses matching all the given filters, nearest to the focal range first.
+        """Catalogue lenses matching all the given filters, shortest |focal length| first. The
+        discontinued ones (``discontinued`` true; still usable) come after all the others, unless
+        ``query`` is the start of their part number; ``discontinued_matches`` counts them, as
+        ``limit`` may leave them out.
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
         vendor and description. The catalogue also has mirrors, each with ``mirror`` true:
@@ -437,6 +444,7 @@ class DesignTools(
         )
         return {
             "total_matches": len(matches),
+            "discontinued_matches": sum(entry.discontinued for entry in matches),
             "lenses": [
                 self._lens_summary(entry, full_notes=False) for entry in matches[: max(limit, 0)]
             ],
@@ -572,11 +580,13 @@ class DesignTools(
         (``set_fields_fill_stop`` turns that off). An immersion objective (``get_lens`` gives
         its ``immersion``) brings no medium: fill the gap on its front with it, the source gap
         (``set_source_medium``) if it faces the source, the gap after it (``set_gap_medium``)
-        if turned round; ``get_summary`` warns until then.
+        if turned round; ``get_summary`` warns until then. A collimating asphere whose design
+        includes a laser diode's window comes with that window, locked to it as an assembly
+        named after the part; ``new_element_index`` is the lens's.
         """
         entry = self._catalog_entry(part_number, vendor)
-        self.model.add_lens(entry.part_number, entry.vendor)
-        return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
+        new_lens = self.model.add_lens(entry.part_number, entry.vendor)
+        return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
     def insert_lens(self, part_number: str, front_z_mm: float, vendor: str | None = None) -> dict:
         """Place a catalogue lens with its front vertex as near ``front_z_mm`` as fits.
@@ -587,8 +597,13 @@ class DesignTools(
         front, as for ``add_lens``; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
-        new_lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
-        return self._place(new_lens, front_z_mm, f"{part_number} does not fit anywhere")
+        try:
+            new_lens = self.model.insert_lens(entry.part_number, front_z_mm, entry.vendor)
+        except ValueError as error:
+            if "no room" in str(error):
+                raise ValueError(f"{part_number} does not fit anywhere on the bench") from error
+            raise
+        return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
     def add_paraxial_lens(
         self,
@@ -611,32 +626,54 @@ class DesignTools(
         return self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
 
     def add_aperture(
-        self, front_z_mm: float | None = None, diameter_mm: float | None = None
+        self,
+        front_z_mm: float | None = None,
+        diameter_mm: float | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
     ) -> dict:
         """Put a variable aperture (an iris) on the bench.
 
-        With no ``diameter_mm`` it is open: it follows the rays and blocks none. With one
-        (0 is totally closed) it blocks the rays outside that diameter. With no
+        With no size it is open: it follows the rays and blocks none. With a ``diameter_mm``
+        (0 is totally closed) it blocks the rays outside that diameter; with ``width_mm`` (along
+        x) and ``height_mm`` (along y) instead, those outside that rectangle, centred on the
+        axis. With no
         ``front_z_mm`` it goes just after the last element; otherwise into the free position
         nearest that z. Unlike a lens, it may go into a locked gap or inside an assembly,
         which does not move anything else. The result includes ``new_element_index``. With
         beams, an aperture may stand in front of the source plane; with object points it may
         not.
         """
+        rectangle_mm = None
+        if width_mm is not None or height_mm is not None:
+            rectangle_mm = rectangle_of_sides(width_mm, height_mm, what="aperture")
         if front_z_mm is None:
-            self.model.add_aperture(diameter_mm)
+            self.model.add_aperture(diameter_mm, rectangle_mm)
             return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
-        new_aperture = self.model.make_aperture(front_z_mm, diameter_mm)
+        new_aperture = self.model.make_aperture(front_z_mm, diameter_mm, rectangle_mm)
         return self._place(new_aperture, front_z_mm, "An aperture does not fit anywhere")
 
-    def set_aperture(self, element: int | str, diameter_mm: float | None = None) -> dict:
-        """Set an aperture's diameter in mm (0 is totally closed), or open it (null).
+    def set_aperture(
+        self,
+        element: int | str,
+        diameter_mm: float | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
+    ) -> dict:
+        """Set an aperture's size in mm, or open it (no size given).
 
-        An open aperture follows the rays and blocks none of them; a set one keeps its size
-        and blocks whatever falls outside it.
+        ``diameter_mm`` makes it round (0 is totally closed); ``width_mm`` (along x) and
+        ``height_mm`` (along y) make it a rectangle centred on the axis (one of them is enough if
+        it is one already). An open aperture follows the rays and blocks none of them; a set one
+        keeps its size and blocks whatever falls outside it. The aperture stop has to be round.
         """
         element_index = self._element_index(element)
-        self.model.set_aperture_diameter(element_index, diameter_mm)
+        if width_mm is None and height_mm is None:
+            self.model.set_aperture_diameter(element_index, diameter_mm)
+        elif diameter_mm is not None:
+            raise ValueError("Give an aperture a diameter, or a width and height, not both")
+        else:
+            self.model.set_aperture_rectangle(element_index, width_mm, height_mm)
         return self.get_design()
 
     def move_element(self, element: int | str, front_z_mm: float) -> dict:
@@ -915,6 +952,10 @@ class DesignTools(
         new_element_index = self.model.append_element(new_element)
         return {**self.get_design(), "new_element_index": new_element_index}
 
+    def _index_of(self, element: AnyElement) -> int:
+        """Where an element on the bench is in its list."""
+        return next(i for i, each in enumerate(self.model.state.elements) if each is element)
+
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
         """Put an element not yet on the bench into the free position nearest ``front_z_mm``."""
         free_z = self.model.free_front_z([new_element], front_z_mm)
@@ -939,7 +980,8 @@ class DesignTools(
         ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
         on its front), ``apertures_derived`` and ``notes`` (only their first sentence
         unless ``full_notes``); other lenses do not. A design with a ``provenance`` (patent
-        objectives, black boxes) says it. A rectangular lens has ``rectangle_mm`` (width,
+        objectives, black boxes) says it. A part its maker no longer sells has ``discontinued``
+        true (it can still be placed). A rectangular lens has ``rectangle_mm`` (width,
         height), and a cylindrical one ``cylindrical`` (#365). An off-axis parabola (#481), a
         mirror, has ``mirror`` true, its ``reflected_focal_length_mm`` (the ``focal_length_mm``),
         ``parent_focal_length_mm``, ``off_axis_deg`` and ``sources``; a curved mirror used on
@@ -963,6 +1005,7 @@ class DesignTools(
             "immersion": entry.immersion,
             "apertures_derived": entry.apertures_derived,
             "provenance": entry.provenance,
+            "discontinued": entry.discontinued,
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})

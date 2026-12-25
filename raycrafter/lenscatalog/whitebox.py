@@ -118,6 +118,14 @@ BOX_TRANSMISSION = {
 BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 
 
+# The largest field angle (degrees) of the vendor's own file, where the fit was widened beyond it
+# (``Surrogate.vendor_field_deg``, #575): between it and the fit's own the box is extrapolated. Not
+# in the packaged surrogates, which hold only the field they were sampled to.
+# - SL50-2P2: 11.5 degrees; the fit was sampled to 1.2 times that, 13.8.
+# The other boxes' vendor ranges are not recorded here.
+BOX_VENDOR_FIELD_DEG = {"Thorlabs SL50-2P2": 11.5}
+
+
 @dataclass(frozen=True)
 class InputStop:
     """A black box's stop on its input plane: its semi-diameter (mm) and how far the plane is
@@ -157,6 +165,12 @@ def short_name(part_number: str) -> str:
     return part_number
 
 
+def is_packaged(part_number: str) -> bool:
+    """True for a black box that comes with RayCrafter, whose sides are known by name
+    (``side_names``); False for a user's own."""
+    return short_name(part_number) in KNOWN_BLACK_BOXES
+
+
 def side_names(part_number: str) -> tuple[str, str]:
     """What a black box's input and output sides are called: the side the light comes from when
     the box is used the way it was fitted, and the side it focuses to (#299). An objective:
@@ -171,6 +185,19 @@ def side_names(part_number: str) -> tuple[str, str]:
     if kind == TUBE_LENSES:
         return "objective", "image"
     return "input", "output"
+
+
+def is_tube_lens(part_number: str) -> bool:
+    """True for the packaged black box of a tube lens."""
+    name = short_name(part_number)
+    return name in KNOWN_BLACK_BOXES and KNOWN_BLACK_BOXES[name][1] == TUBE_LENSES
+
+
+def is_usually_flipped(part_number: str) -> bool:
+    """True for a black box that goes on the bench flipped: a tube lens. It was fitted with the
+    light coming from the objective, but RayCrafter's benches mostly scan a laser, where the
+    light comes from the scan lens's focus and leaves towards the objective (Rob, 261224)."""
+    return is_tube_lens(part_number)
 
 
 def scan_mirror_distance_mm(part_number: str | None) -> float | None:
@@ -255,7 +282,16 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
 def _gaps_nm(lens_record: dict) -> tuple[tuple[float, float], ...]:
     """The gaps (nm) between the wavelength bands a surrogate was fitted in, which it refuses
     (``core.black_box.Band``; format version 2, #299); none for a file of one band, or of bands
-    that meet (Cousa's, at 780 nm)."""
+    that meet (Cousa's, at 780 nm). A file of too few wavelengths to interpolate between (the
+    FTH100-1064's three) works only at those, so there is a gap between each and the next."""
+    # Imported here, as in ``surrogate``
+    from raycrafter.core.black_box import INTERPOLATION_FEWEST
+
+    known_nm = sorted(
+        1000.0 * each["um"] for each in lens_record["surrogate"].get("wavelengths", [])
+    )
+    if len(known_nm) < INTERPOLATION_FEWEST:
+        return tuple(zip(known_nm, known_nm[1:]))
     bands = lens_record["surrogate"].get("interpolation", {}).get("bands") or []
     edges = sorted((1000.0 * band["um"][0], 1000.0 * band["um"][1]) for band in bands)
     slack_nm = 1e-3  # as ``core.black_box.WAVELENGTH_TOLERANCE_UM``
@@ -264,6 +300,18 @@ def _gaps_nm(lens_record: dict) -> tuple[tuple[float, float], ...]:
         for lower, upper in zip(edges, edges[1:])
         if upper[0] - lower[1] > slack_nm
     )
+
+
+def wavelengths_text(entry: CatalogEntry) -> str:
+    """The wavelengths a black box works at, as a user reads them: "680-1600 nm", or for one
+    known at a few only "1062, 1064, 1066 nm"."""
+    if entry.coating_range_nm is None:
+        return ""
+    low_nm, high_nm = entry.coating_range_nm
+    edges = [low_nm, *(edge for gap in entry.gaps_nm for edge in gap), high_nm]
+    spans = [(edges[i], edges[i + 1]) for i in range(0, len(edges), 2)]
+    listed = [f"{low:g}" if high - low < 1e-3 else f"{low:g}-{high:g}" for low, high in spans]
+    return f"{', '.join(listed)} nm"
 
 
 def load_lenses() -> dict[str, CatalogEntry]:
@@ -288,7 +336,10 @@ def surrogate(part_number: str) -> Surrogate:
 
     fitted = surrogate_from_dict(_record(part_number)["surrogate"])
     return dataclasses.replace(
-        fitted, name=part_number, input_stop_radius_mm=BOX_INPUT_STOP_MM.get(part_number)
+        fitted,
+        name=part_number,
+        input_stop_radius_mm=BOX_INPUT_STOP_MM.get(part_number),
+        vendor_field_deg=BOX_VENDOR_FIELD_DEG.get(part_number),
     )
 
 

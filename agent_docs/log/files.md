@@ -87,16 +87,16 @@ TOROIDAL lines until OL PR 1181 is released.
 W: OL 0.6.3 writes PARM 1 as a curvature and reads the radius from the wrong PARM.
 
 ### 261202 `c.zmx_import` split by section
-D: fields and stop -> `c.zmx_import_fields`, apertures and rays -> `c.zmx_import_apertures`,
+D: fields -> `c.zmx_import_fields` (the stop later -> `c.zmx_import_stop`), apertures and rays -> `c.zmx_import_apertures`,
 file extras and shared records (`SurfaceExtras`, `ClearAperture`, `AirAperture`,
 `SurfaceGrouping`, `FIRST_SURFACE_Z`) -> `c.zmx_import_surfaces`, so no new module imports
 `c.zmx_import`. No behaviour change. Rob agreed (plan for #22 #148 #65).
 W: 1314 lines, and #22, #148 and #65 each add to it.
 
 ### 261202 Apertures in air are imported as apertures (#22)
-D: every round aperture in air behind the SP (SQAP: the circle inside it; annulus: its outer
-circle) becomes a set aperture, blocking or not. Left out with a note: in front of or at the SP,
-obscurations, elliptical, off-centre, size 0, wider of two at one z, ones that do not fit beside
+D: every round or rectangular aperture in air behind the SP (SQAP: a rectangle since #23, but the
+circle inside it on a stop; annulus: its outer circle) becomes a set aperture, blocking or not. Left out with a note: in front of or at the SP,
+obscurations, elliptical, off-centre, size 0, larger of two at one z, ones that do not fit beside
 a lens. The image is moved behind any last aperture. Rob agreed.
 W: the bench should match the file; leaving them out let through rays Zemax blocks.
 
@@ -369,6 +369,10 @@ with the axes reversed it and parabolic_scan_engine trace right. A focusing OAP 
 A: a flat surface at P to start the ray there (no help: Zemax still took the far point), P put at -y (a half turn
 about the axis: the same surface), Zemax's off-axis conic freeform (`OFFAXISCF`) as converted, a 1e-3 deg tilt.
 
+### 261221 Import: an object at infinity in a medium keeps it; its beams' angles are in that medium (#489)
+D: (Rob agreed, 261224) the glass of surface 0 becomes the source medium for an object at infinity too, as for a finite object (`zmx_import_media._medium_at_infinity`). It falls back to air, with a note, when the glass is no medium RC can hold or cannot be read, or when the medium ends before the source plane.
+W: Zemax gives field angles in object space, i.e. in the object's medium, and RC defines a beam's angle in a medium the same way. Before, the import always put the object in air, so Save ZMX then Load ZMX refracted the beams differently (a 2 degree chief ray at 7.73 mm, not 10.31 mm). Zemax confirmed it (`immersion_collimated_from_water`, run of 261221). The air fallback stays because flat faces in front of the first element are left out on import, so a medium that ends there has nowhere to be held.
+
 ### 261222 Optiland 0.7.0 reads the ZMX text RayCrafter prepares (`c.zmx_optiland_text`)
 D: (Rob agreed, 261222) before Optiland's reader sees a ZMX, `for_optiland` writes RC's n_d/V_d on each GLAS line of a glass RC has, removes the pickups and removes fixed semi-diameters (DIAM ... 1); each surface then gets RC's own material of its glass. One OL workaround module (`optiland_fix.md`).
 W: 0.7.0 refuses or makes n = 1.5 of glasses its database lacks or spells differently (K50, BASF2, SILICA, GERMANIUM; evaluation#95); its pickups would point at the wrong surface once `c.zmx_unfold` renumbers them, and the file already holds the solved values; it clips at a fixed semi-diameter wherever the medium changes, where RC decides that itself (#223). Rejected: accepting 0.7.0's reading (wrong glasses, refused vendor files).
@@ -388,3 +392,36 @@ W: replaces the flat back face at the image (#178), with which nothing could foc
 ### 261222 An imported curved mirror is tagged as a catalogue part only if the file names it (#497, #534)
 D: `zmx_import_catalogue.name_catalogue_mirror`: a comment must name the part, and its focal length, conic, angle and size must be the file's.
 W: vendors sell one shape in several coatings, not all in the catalogue, so shape alone would guess.
+
+### 261223 Import: a beam source plane on a face that ends the medium goes 1e-6 mm in front of it (#552)
+D: `zmx_import_media.source_plane_off_medium_change` (Rob's choice, option 1 of #552). With beams, apertures at or in front of the source plane are kept there, as the bench clips the rays carried back (an in-front medium face only if it holds the source medium); Save ZMX marks a source plane on a surface in front of the first lens even at gap 0, with a filled stop.
+W: on the bench an aperture on the source plane is in front of it (`OpticalState.is_in_front_of_source`), so it cannot end the medium; changing that bench rule (option 2) touches the export, the optic builder and the layout. The nudge moves a 2 degree beam by < 1e-7 mm; a cube's round trip matches to 1e-9 mm. Before, such a file came back in air (3.46 mm, not 4.62 mm), and an in-front aperture was dropped, passing rays Zemax stops.
+
+### 261223 A multi-configuration ZMX: the user chooses which configuration to import (#524)
+D: (Rob decided, 261223) one configuration becomes the design: the active one by default (text untouched), else `c.zmx_configurations.with_configuration` writes that configuration's editor values into the text before anything reads it; operands it cannot write are named in a note. The GUI asks (`g.zmx_configuration_dialog`), scripts and agents pass `configuration`; a scan (PRAM tilts only) is still imported whole. Pickups stay out of scope (values as Zemax solved them).
+W: RC has one design per file, so "a design per configuration" is a choice at import. Writing into the text reuses the whole import unchanged; the active configuration is how the surfaces are saved, so the default import cannot change.
+
+### 261224 A model glass fit that misses 1e-6 at the design's wavelengths is refitted (#569, evaluation #272)
+D: (Rob decided, 261224) `zmx_media.model_glass_for` keeps the first fit (`FIT_WEIGHT` 100) where it is within `INDEX_PROMISE` (1e-6) at every wavelength: bit for bit what it was. Where not, it refits with the wavelengths weighted `REFIT_WEIGHTS` (1e3 up to 1e8) and takes the first fit that is a model glass (nd > 1, Vd > 0), keeps the 1e-6, and stays within 2e-3 of the material across F to C (or the first fit's own miss there, if larger). If none does (more than three wavelengths, or wavelengths no model glass follows), the first fit stands and, for up to three wavelengths, a `UserWarning` gives the miss.
+W: Cousa's water (0.91, 0.92, 0.93 um) was missed by -6.9e-6, -8.1e-7, +7.2e-6, which showed as slopes of 2.5e-6 in the evaluation (#272). Weight 1e3 gives nd 1.3337519, Vd 68.75, dPgF -0.2401 within 6.4e-7 (F to C: 7.3e-4, before 5.3e-4). An exact solve at three wavelengths can have Vd < 0 (-103 for Cousa). The F to C bound is needed: an exact fit at 8 to 12 um is a glass of nd 2.9, Vd 3 for diamond. Of 60 material and wavelength sets tried, 13 changed (the 0.78 to 0.82 and 0.91 to 0.93 um sets of most materials); the ten exports in evaluation with a model glass (nine water, one diamond; one wavelength, or F, d, C) are unchanged.
+N: Borofloat at 0.78 to 0.82 um cannot be met by any model glass (6.7e-6): it warns. Designs with a model glass at other wavelength sets get a new .zmx and need a new Zemax run.
+
+### 261224 Import: real aiming onto a curved front stop with an entrance pupil is reproduced (#572, evaluation #235)
+D: `zmx_import_stop.filled_front_stop_radius_mm` also fills a stop on the front of the first lens or curved mirror when the aiming is real, the aperture is an ENPD or F/# and the object is at infinity, to `marginal_ray_radius_at_stop_mm` (the real on-axis marginal height; "float by stop size" is as before). Left as it was: a flat front (same rays, the vertex plane is the stop; a flat base with aspheric terms has a sag, so it counts as curved), a pupil under `STOP_FILL_RANGE`'s least fraction of the rim (filled, it would be widened to 0.05 of the rim; the file's own pupil is exact), a finite object (ENPD or object NA on a curved front: a later decision, no file has been checked against Zemax), paraxial or no aiming, and an off-axis mirror, which is excluded in `_real_aiming_fills_curved_front` (#463). `aiming_notes` no longer says aiming "makes no difference" for a curved front stop that is not filled: it says the beams go over the vertex plane, off the surface by its sag.
+W: US02158507-1 (stop on the curved front, R 5.283 mm, ENPD 2.032, RAIM 2) was Zemax with aiming off to 7.5e-10 in slope; against Zemax's real aiming 5.0e-4 / 7.1e-4 at 7 / 10 deg (rim rays at -0.999 / +1.034 mm on the stop, Zemax's +-1.016). The real height, not the paraxial one: Zemax's real aiming on US08964096-2 (interior stop, F/#) fills 11.792 mm, where the paraxial height is 11.890. The off-axis mirror needs its own test because oap_MPD129_real_ray_aiming's real height (12.716 mm) only just exceeds its 12.7 mm rim: it stays unfilled by accident, and a smaller pupil would fill it and say "reproduced", which #463 shows is false. Landed with #573 (Seidel with a partly filled stop), or the design's Seidel row goes from Match to Fail.
+
+### 261225 Import: the curved front stop is filled for a finite object too (#572, evaluation #298)
+D: `_real_aiming_fills_curved_front` no longer needs an object at infinity: with real aiming and an ENPD or F/# a curved front stop is filled to the real marginal height for an object at any distance (object points for a real object, beams for a virtual one). An object-space NA is filled in the same way (a later Zemax run, below). The note on an unfilled curved front names what is left: a pupil wider than the rim, a very small part of it, or one that could not be worked out (an NA with the object at infinity). Flat fronts, pupils under 0.05 of the rim, paraxial/no aiming and the off-axis mirror (#463) are as before.
+W: Zemax run of 2026-12-24 (evaluation #298): US02158507-1 with its object at 300 mm and real aiming, rim rays at +-1.016334 mm on the stop at 0, 7 and 10 deg (unfilled: up to 9.4e-4 mm and 6.3e-4 in slope off); with aiming off -1.004493 / +1.028760 (7 deg) and -0.999500 / +1.034375 (10 deg), which RayCrafter still gives to 1e-8. Filled, the stop rays are within 1e-7 mm and the rim rays at the image within 1e-8 mm of Zemax's. Tested with copies of the two `system.zmx` (`tests/data/zemax`). Virtual (-300 mm), 20 mm and F/# cases agree with Optiland's real aiming to 1e-7 mm, but have no Zemax run. The other apertures and the flat front: Zemax runs of 2026-12-25 (evaluation#326, singlets with a finite object, real aiming), rim rays on the stop the same at every field: `front_stop_curved_object_na` (NA 0.3) +-13.605438 mm, the real height (paraxial 12.5794; unfilled -14.0210 / +13.2400 at 4 mm); `front_stop_curved_f_number` (F/2) +-7.746530; `front_stop_flat_finite_object` +-5.000000, so a flat front needs no fill.
+
+### 261225 Configurations: curvature, conic, glass and semi-diameter pickups are followed (#585, evaluation #5)
+D: `zmx_configurations._follow_surface_pickups` gives each such value picked up from a surface the chosen configuration changes its new value, and pickups of those in turn. A row of its own wins. A pickup is followed only where the saved values obey it as read (`CURV v 4 surface scale column`, `PKUP surface scale column`, column 0; `GLAS name 2 surface`, `DIAM v 2 surface`); else a note says the result may be wrong.
+W: a double-pass file whose CRVT rows change the sign of six curvatures kept the saved configuration's on the way back: the return lenses were bent the wrong way, 11.79 mm at the image instead of 1.86. The check on the saved values is there because the format is not documented: an unknown form is named, not guessed.
+X: 261223 (#524) "Pickups stay out of scope".
+N: `_blocks_rays` (the note on an imported aperture) now has the trace's `RIM_TOLERANCE_MM`: a beam that just fills its aperture was said to be blocked, by 2e-16 mm.
+
+### 261225 Review of #589: what a ZMX import refuses, warns of, or now keeps
+D: refused: a length unit other than mm, and a curved face from a medium into air with no lens. Warned: FNUM type 1 and object-space telecentric (finite object), angles kept when beams leave a medium, pickups of another configuration column. A flat bare face where a medium ends is an aperture of air. A Gaussian wider than the stop keeps its width.
+W: each loaded wrongly with no note. Refusing beats scaling lengths: no file in inches was at hand to check every scaled value.
+D: `project_elements` writes `rectangle_mm` only where there is one.
+W: 0.1.7 refuses an unknown key, so it refused every project with an aperture or window.

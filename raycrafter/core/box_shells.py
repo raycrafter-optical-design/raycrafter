@@ -8,7 +8,7 @@ It takes no part in tracing. A box with no outline here is drawn as a plain tape
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -45,7 +45,7 @@ _COUSA = (
     Section(70.4, 78.64, 28.9, 20.65),  # 45 degree chamfer to the front face
 )
 
-# The Thorlabs scan lenses, from their STEP files (radii to 0.1 mm), thread first. The end away
+# Three Thorlabs scan lenses, from their STEP files (radii to 0.1 mm), thread first. The end away
 # from the thread is the box's output end; the optical body is then exactly the STEP body (with
 # the LSM04-BB's thread, without the others'). Colours from the maker's photographs.
 _LSM54_850 = (
@@ -76,12 +76,36 @@ _SL50_2P2 = (
     Section(48.0, 53.9, 17.5, 17.5),
 )
 
+# From its STEP file: a plain tube, exactly as long as the box's body, and an SM2 thread that
+# sticks out of the infinity (objective) side. The file does not say which side that is: Rob
+# confirmed it, 261224.
+_TL200_2P2 = (
+    Section(0.0, 3.05, 25.8, 25.8, "knurl"),
+    Section(3.05, 41.61, 27.9, 27.9),
+)
+
+# From its STEP file, whose length is the box's body: small end towards the scan mirror.
+_FTH100_1064 = (
+    Section(0.0, 5.0, 26.0, 26.0),
+    Section(5.0, 19.3, 26.0, 36.0),
+    Section(19.3, 29.0, 36.0, 36.0),
+    Section(29.0, 33.9, 41.7, 41.7),
+    Section(33.9, 39.6, 42.5, 42.5, "knurl"),  # M85 thread
+    Section(39.6, 41.5, 41.7, 41.7),
+    Section(41.5, 43.5, 45.0, 45.0, "knurl"),
+    # The red ring with the name on it. It really ends at 48.7 mm, before a slim knurled edge,
+    # which is left out: the drawing ends with the ring (Rob, 261224).
+    Section(43.5, 50.7, 44.5, 44.5, band=True),
+)
+
 # Part number -> its sections and the name of its colour (``palette.SHELL_TINTS``).
 _SHELLS = {
     "Pacific Optica Cousa": (_COUSA, "blue"),
     "Thorlabs LSM54-850": (_LSM54_850, "silver"),
     "Thorlabs LSM04-BB": (_LSM04_BB, "silver"),
     "Thorlabs SL50-2P2": (_SL50_2P2, "graphite"),
+    "Thorlabs TL200-2P2": (_TL200_2P2, "graphite"),
+    "Thorlabs FTH100-1064": (_FTH100_1064, "graphite"),
 }
 
 
@@ -127,6 +151,13 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
     def place(behind_rear_mm: np.ndarray) -> np.ndarray:
         return output_z + direction * (np.asarray(behind_rear_mm) - length)
 
+    # A housing that ends with a painted ring ends in the ring's curve, whose middle is at the
+    # true end: a flat end would leave a sliver of housing beyond the ring at the top and bottom.
+    ends_in_curve = sections[-1].band
+    if ends_in_curve:
+        rim_mm = length - BOW * sections[-1].end_radius_mm
+        sections = (*sections[:-1], replace(sections[-1], end_mm=rim_mm))
+
     top = [
         (z, radius)
         for section in sections
@@ -135,8 +166,14 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
             (section.end_mm, section.end_radius_mm),
         )
     ]
-    corners = [*top, *((z, -radius) for z, radius in reversed(top)), top[0]]
-    z, y = _inked(corners)
+    bottom = [(z, -radius) for z, radius in reversed(top)]
+    if ends_in_curve:
+        rim_z, rim_y = _bowed_edge(*top[-1])
+        front = (rim_z[::-1], rim_y[::-1])  # from the top down
+        pieces = [_inked(top), front, _inked([*bottom, top[0]])]
+        z, y = (np.concatenate(each) for each in zip(*pieces))
+    else:
+        z, y = _inked([*top, *bottom, top[0]])
     silhouette = (place(z), y)
 
     details = []

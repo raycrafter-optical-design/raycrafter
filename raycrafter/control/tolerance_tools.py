@@ -52,29 +52,30 @@ class ToleranceTools:
         without its own. lenses lists each lens's tolerances (decentre_mm, tilt_deg, gap_mm
         behind it, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg: a
         cylindrical or rectangular lens's turn about the axis, 0 for a round one) with the
-        basis of each: set for the lens, the mounting default, or its vendor's spec (``vendors``;
-        others are "assumed"). compensator_gaps are element indices whose gap behind is
-        shimmed; with none and auto_pick_gap the analysis picks one. included_tolerances
-        are the kinds of error drawn; wavelengths_nm the criterion's ([] = the largest
-        field's); strehl_drop the loss the holder spec allows. error_kinds names the build
-        errors evaluate_errors takes.
+        basis of each: set for the lens, the mounting default, or its vendor's spec (``vendors``,
+        by kind of lens: singlet, doublet, small plano-convex; others are "assumed").
+        compensator_gaps are element indices whose gap behind is shimmed; with none and
+        auto_pick_gap the analysis picks one. included_tolerances are the kinds of error
+        drawn; wavelengths_nm the criterion's ([] = the largest field's); strehl_drop the loss
+        the holder spec allows. error_kinds names the build errors evaluate_errors takes.
         """
         return {
             **tolerance_set_summary(self.model.state),
             "vendors": {
                 vendor: {
-                    "focal_length_percent": spec.focal_length_percent,
-                    "singlet_centre_thickness_mm": spec.singlet_centre_thickness_mm,
-                    "doublet_centre_thickness_mm": spec.doublet_centre_thickness_mm,
-                    "wedge_deg": spec.wedge_deg,
-                    "basis": {
-                        "focal_length_percent": spec.focal_length_basis,
-                        "singlet_centre_thickness_mm": spec.singlet_thickness_basis,
-                        "doublet_centre_thickness_mm": spec.doublet_thickness_basis,
-                        "wedge_deg": spec.wedge_basis,
-                    },
+                    kind: {
+                        "focal_length_percent": spec.focal_length_percent,
+                        "centre_thickness_mm": spec.centre_thickness_mm,
+                        "wedge_deg": spec.wedge_deg,
+                        "basis": {
+                            "focal_length_percent": spec.focal_length_basis,
+                            "centre_thickness_mm": spec.thickness_basis,
+                            "wedge_deg": spec.wedge_basis,
+                        },
+                    }
+                    for kind, spec in by_kind.items()
                 }
-                for vendor, spec in VENDOR_TOLERANCES.items()
+                for vendor, by_kind in VENDOR_TOLERANCES.items()
             },
             "error_kinds": list(ERROR_KINDS),
         }

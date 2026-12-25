@@ -43,7 +43,7 @@ def test_file_menu_new_save_open_import_and_export(
     ]
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
-        "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
+        "New", "Open...", "Open Recent", "Save", "Save As...",
         "Save Without Original ZMX...", "Import ZMX...", "Re-import Original ZMX...",
         "Insert custom optics...",
         "Export",
@@ -179,13 +179,11 @@ def test_opening_a_project_with_lock_focus_on_leaves_nothing_unsaved(
     window.close()
 
 
-def test_new_from_example_opens_the_microscope_with_its_readouts(application):
+def test_an_example_opens_the_microscope_with_its_readouts(application):
     window = MainWindow(act508_model())
     window.show()
-    file_menu = window.menuBar().actions()[1].menu()
-    examples_menu = next(
-        action.menu() for action in file_menu.actions() if action.text() == "New from Example"
-    )
+    help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
+    examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
     next(a for a in examples_menu.actions() if a.text() == "Basic microscope").trigger()
     window.recompute_and_redraw()
     window.update_slow_plots()
@@ -737,4 +735,49 @@ def test_insert_from_file_places_the_files_lenses(application, tmp_path, monkeyp
     QTest.qWait(50)  # the window records the edit after the click
     window.model.undo()  # one step
     assert len(window.model.state.elements) == count
+    window.close()
+
+
+ZEMAX_DATA = Path(__file__).parents[2] / "data" / "zemax"
+
+
+def test_import_zmx_asks_which_configuration_of_a_zoom_lens(
+    application, discard_unsaved_changes, monkeypatch
+):
+    """A file of several configurations asks which to import, the saved one first chosen
+    (#524); a file of one, or a scan, does not ask."""
+    from raycrafter.gui import zmx_configuration_dialog
+    from raycrafter.gui.zmx_configuration_dialog import ConfigurationDialog
+
+    window = MainWindow(act508_model())
+    monkeypatch.setattr(QMessageBox, "information", lambda *_args: None)
+    asked = []
+
+    def choose(dialog_class, answer):
+        def exec_dialog(dialog):
+            asked.append([dialog.choice.itemText(i) for i in range(dialog.choice.count())])
+            assert dialog.configuration() == 1  # the saved one, to start with
+            if answer is None:
+                return ConfigurationDialog.DialogCode.Rejected
+            dialog.choice.setCurrentIndex(answer - 1)
+            return ConfigurationDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(dialog_class, "exec", exec_dialog)
+
+    zoom = ZEMAX_DATA / "US05899585-1_zoom_lens.zmx"
+    choose(zmx_configuration_dialog.ConfigurationDialog, None)
+    before = window.model.state
+    window.files._load_zmx(str(zoom))
+    assert window.model.state is before  # cancelled: nothing imported
+    assert asked == [["Configuration 1 (as saved)", "Configuration 2", "Configuration 3"]]
+
+    choose(zmx_configuration_dialog.ConfigurationDialog, 3)
+    window.files._load_zmx(str(zoom))
+    assert window.model.state.imported_from.configuration == 3
+
+    asked.clear()
+    for path in (ZEMAX_DATA / "achromat.zmx", ZEMAX_DATA / "twinkle_scan_lens.zmx"):
+        window.files._load_zmx(str(path))
+        assert window.model.state.imported_from.file_name == path.name
+    assert asked == []
     window.close()

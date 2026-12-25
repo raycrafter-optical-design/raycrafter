@@ -45,13 +45,15 @@ marker. What each case becomes is in ``zmx_import``'s loop over the surfaces; in
 - after a flat surface with air or another medium in front and no lens of its own (a chamber's
   wall, a dummy surface in the fluid) it needs an element to hold ``medium_after``: an
   aperture at that plane (``MediumFace``). An open aperture has no surface (``media``), but a
-  set one is a flat surface, so the aperture is given the file's own size there, or else the
-  larger of the drawn semi-diameter and where the file's rays reach (``face_semi_diameter_mm``);
+  set one is a flat surface, so the aperture is given the file's own size there (round or
+  rectangular, #23), or else the larger of the drawn semi-diameter and where the file's rays
+  reach (``aperture_for_face``);
 - after a curved surface with no lens of its own, up to the image, its curve needs a lens: a
   thin one of the same glass, whose flat back face in that medium bends no ray
   (``zmx_import_media.curved_front_thickness_mm``, #200);
 - the object's glass is the source medium of an object point (``object_medium``);
-- a flat plate of a window material, with nothing else in it, becomes a window.
+- a flat plate of a window material, round or rectangular, with nothing else in it, becomes a
+  window.
 
 It has no Qt code.
 """
@@ -60,7 +62,9 @@ from __future__ import annotations
 
 import functools
 import math
+import warnings
 
+import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.materials import (
@@ -72,10 +76,10 @@ from raycrafter.core.materials import (
     check_medium,
 )
 from raycrafter.core.media import medium_index
-from raycrafter.core.model_glass import fit_model_glass
+from raycrafter.core.model_glass import fit_model_glass, model_glass_index
 from raycrafter.core.optic_builder import _medium_behind, glass
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.windows import make_window
 from raycrafter.core.zmx_import_lenses import DEFAULT_SEMI_APERTURE_MM, lens_semi_aperture
 from raycrafter.core.zmx_import_surfaces import ClearAperture, MediumFace, SurfaceExtras
@@ -87,6 +91,18 @@ SAME_ABBE_TOLERANCE = 1e-4  # (files of before #241, which carry no material mar
 FIT_WEIGHT = (
     100.0  # how much more the design's wavelengths count in a model glass fit than the F to C grid
 )
+INDEX_PROMISE = (
+    1e-6  # a model glass is this close to the material's index at up to three wavelengths
+)
+EXACT_WAVELENGTHS = 3  # (it has three numbers)
+# Weights tried, in turn, where the first fit misses the promise (#569). Large enough to be exact at
+# three wavelengths for any glass; the first that is a glass, keeps the promise and keeps the bound
+# below is used.
+REFIT_WEIGHTS = (1e3, 3e3, 1e4, 3e4, 1e5, 1e6, 1e7, 1e8)
+# The bound: a refit may be no further from the material across F to C than this, or than the first
+# fit was (a far infrared design's first fit is already further). Without it an exact solve for
+# 8 to 12 um is a glass of nd 2.9 and Vd 3 that is nothing like diamond in the visible.
+REFIT_F_TO_C_MISS = 2e-3
 FACE_SIZE_MARGIN_MM = 1e-4  # a medium face sized to the file's rays is this much wider than them
 ZEMAX_WATER_NAMES = ("WATER", "H2O")  # names of water in Zemax's catalogues
 
@@ -132,17 +148,20 @@ def d_line_numbers(medium: str) -> tuple[float, float]:
     return index_d, (index_d - 1.0) / spread
 
 
-def medium_surface_numbers(state: OpticalState) -> list[int]:
+def medium_surface_numbers(state: OpticalState, source_medium: str | None = None) -> list[int]:
     """The numbers (in the optic ``optic_builder`` builds, which the file follows) of the surfaces
     behind which a medium begins: the object surface if the object is in a medium, and the last
     surface of each element whose gap holds one.
 
     ``state`` is the bench without its fold mirrors (``zmx_fold_export.without_fold_mirrors``).
+    ``source_medium``, if given, is the medium the object is in instead of the one ``state``
+    gives (a cage cube's entry face on the source plane, ``zmx_export._put_object_in``, #549).
     """
     surfaced = [element for element in state.elements if element.surface_count]
     if not surfaced:
         return []  # the file has one flat dummy surface: nothing to say a medium starts at
-    numbers = [0] if state.medium_at_source() != AIR else []
+    object_medium = state.medium_at_source() if source_medium is None else source_medium
+    numbers = [0] if object_medium != AIR else []
     last_surface = 0
     for element in surfaced:
         last_surface += element.surface_count
@@ -185,22 +204,80 @@ def named_materials(optic: Optic) -> dict[int, str]:
     }
 
 
-def model_glass_for(material: str, wavelengths_um: list[float]) -> tuple[float, float, float]:
-    """The (nd, Vd, dPgF) of the model glass whose index is nearest ``material``'s (a name
-    ``optic_builder.glass`` loads) at the wavelengths (um): exact at up to three, and across
-    F to C (``fit_model_glass``). Where the fit is no glass (a negative Vd, from a design only in
-    the far infrared), the d-line numbers with no dPgF.
-    """
-    numbers = fit_model_glass(
+def _is_a_glass(numbers: tuple[float, float, float]) -> bool:
+    """True if (nd, Vd, dPgF) is a model glass Zemax takes: finite, nd above 1, Vd above 0."""
+    index_d, abbe_d, _ = numbers
+    return all(math.isfinite(x) for x in numbers) and index_d > 1.0 and abbe_d > 0.0
+
+
+def _fit_at(material: str, wavelengths_um: list[float], weight: float):
+    return fit_model_glass(
         lambda wavelength: glass(material).n(wavelength),
         wavelengths_um,
         (F_LINE_NM / 1000.0, C_LINE_NM / 1000.0),
-        FIT_WEIGHT,
+        weight,
     )
-    index_d, abbe_d, _ = numbers
-    if not (index_d > 1.0 and abbe_d > 0.0):
-        return (*d_line_numbers(material), 0.0)
-    return float(index_d), float(abbe_d), float(numbers[2])
+
+
+def model_glass_miss(
+    material: str, numbers: tuple[float, float, float], wavelengths_um: list[float]
+) -> float:
+    """The largest |Zemax's index of the model glass ``numbers`` minus ``material``'s| over the
+    wavelengths (um)."""
+    wavelengths = np.asarray(sorted(set(wavelengths_um)), dtype=float)
+    ours = np.ravel(np.asarray(glass(material).n(wavelengths), dtype=float))
+    return float(np.max(np.abs(model_glass_index(*numbers, wavelengths) - ours)))
+
+
+def _f_to_c_miss(material: str, numbers: tuple[float, float, float]) -> float:
+    """``model_glass_miss`` over F to C (31 wavelengths)."""
+    return model_glass_miss(
+        material, numbers, list(np.linspace(F_LINE_NM / 1000.0, C_LINE_NM / 1000.0, 31))
+    )
+
+
+def model_glass_for(material: str, wavelengths_um: list[float]) -> tuple[float, float, float]:
+    """The (nd, Vd, dPgF) of the model glass whose index is nearest ``material``'s (a name
+    ``optic_builder.glass`` loads) at the wavelengths (um).
+
+    The first fit weights the wavelengths ``FIT_WEIGHT`` times a point of the F to C grid
+    (``fit_model_glass``): close across F to C, and usually exact enough at the wavelengths.
+    Where it misses ``INDEX_PROMISE`` at one of them (water at 0.91 to 0.93 um by 7e-6, #569), the
+    wavelengths are weighted more, step by step (``REFIT_WEIGHTS``), and the first fit that keeps
+    the promise at every wavelength and is a model glass (nd above 1, Vd above 0) is used: an exact
+    solve at three wavelengths can have a negative Vd. It must also stay within
+    ``REFIT_F_TO_C_MISS`` of the material across F to C (or no further than the first fit was).
+    A fit that needed no refit is returned unchanged. Where none qualifies (more than three
+    wavelengths, or ones the glass cannot follow), the first fit stands, and for up to three
+    wavelengths a ``UserWarning`` says by how much it misses. Where the first fit is no glass (a
+    negative Vd, from a design only in the far infrared), it is the d-line numbers with no dPgF.
+    """
+    numbers = _fit_at(material, wavelengths_um, FIT_WEIGHT)
+    if _is_a_glass(numbers):
+        numbers = (float(numbers[0]), float(numbers[1]), float(numbers[2]))
+    else:
+        numbers = (*d_line_numbers(material), 0.0)
+    miss = model_glass_miss(material, numbers, wavelengths_um)
+    if miss <= INDEX_PROMISE:
+        return numbers
+    allowed_f_to_c = max(REFIT_F_TO_C_MISS, _f_to_c_miss(material, numbers))
+    for weight in REFIT_WEIGHTS:
+        refit = _fit_at(material, wavelengths_um, weight)
+        if _is_a_glass(refit):
+            refit = (float(refit[0]), float(refit[1]), float(refit[2]))
+            if (
+                model_glass_miss(material, refit, wavelengths_um) <= INDEX_PROMISE
+                and _f_to_c_miss(material, refit) <= allowed_f_to_c
+            ):
+                return refit
+    if len(set(wavelengths_um)) <= EXACT_WAVELENGTHS:
+        warnings.warn(
+            f"The model glass written for {material} misses its index by {miss:.1e} at "
+            f"{sorted(set(wavelengths_um))} um (promised {INDEX_PROMISE:g}): no model glass "
+            "follows it closer there.",
+            stacklevel=2,
+        )
+    return numbers
 
 
 def window_catalogues(state: OpticalState) -> list[str]:
@@ -304,27 +381,35 @@ def is_known_medium(glass_name: str) -> bool:
     return medium is not None and medium != AIR and medium in _named_media()
 
 
-def face_semi_diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> tuple[float, str]:
-    """How wide the aperture that holds a medium face is (semi-diameter, mm), and where that
-    comes from, in words.
+def aperture_for_face(
+    face: MediumFace, z_mm: float, ray_reach_mm: float | None
+) -> tuple[PlacedAperture, str]:
+    """The aperture at ``z_mm`` that holds a medium face's medium, and where its size comes
+    from, in words.
 
-    The file's own aperture where it has one; otherwise the larger of the surface's drawn
-    semi-diameter and the farthest the file's rays reach there (``ray_reach_mm``, None if they
-    could not be traced), rounded up so that no ray is blocked that Zemax lets through; with
-    neither, ``DEFAULT_SEMI_APERTURE_MM``. The medium must not be lost, so a face always has a size.
+    It has the file's own opening there, round or rectangular, where the file has one; otherwise
+    the larger of the surface's drawn semi-diameter and the farthest the file's rays reach there
+    (``ray_reach_mm``, None if they could not be traced), rounded up so that no ray is blocked
+    that Zemax lets through; with neither, ``DEFAULT_SEMI_APERTURE_MM``. The medium must not be
+    lost, so a face always has a size.
     """
+
+    def round_aperture(semi_diameter_mm: float) -> PlacedAperture:
+        return PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
+
     if face.aperture is not None:
         source = "the file's aperture there"
-        if face.aperture.square_half_widths_mm is not None:  # apertures are round (#416)
-            source = f"the circle inside the file's {face.aperture.describe()[2:]} there"
         if face.aperture.is_off_centre:
             source += ", centred on the axis, as RayCrafter's apertures are"
-        return face.aperture.semi_aperture_mm, source
+        rectangle_mm = face.aperture.rectangle_mm
+        if rectangle_mm is not None and min(rectangle_mm) > 0.0:  # of no size: closed, below
+            return PlacedAperture(z_mm, medium_after=face.medium, rectangle_mm=rectangle_mm), source
+        return round_aperture(face.aperture.semi_aperture_mm), source
     sizes_mm = [size for size in (face.semi_diameter_mm, ray_reach_mm) if size]
     if not sizes_mm:
-        return DEFAULT_SEMI_APERTURE_MM, "a default size, as the file gives none"
+        return round_aperture(DEFAULT_SEMI_APERTURE_MM), "a default size, as the file gives none"
     semi_diameter_mm = math.ceil((max(sizes_mm) + FACE_SIZE_MARGIN_MM) * 100.0) / 100.0
-    return semi_diameter_mm, (
+    return round_aperture(semi_diameter_mm), (
         "the file sets no aperture there, so this is its semi-diameter or the reach of the "
         "file's rays, whichever is larger, rounded up so that no ray is blocked"
     )
@@ -339,10 +424,13 @@ def window_from_plate(
     """A window, if the surfaces are just a flat plate of a window material; else None.
 
     It must have two flat faces, a thickness, a glass that is one of
-    ``materials.WINDOW_MATERIALS`` or a model glass, and nothing the window would lose: each
-    face's aperture, if the file gives one, must be round, centred, and the same as the other's
-    (a window has one diameter), and the faces must carry nothing RayCrafter cannot import.
-    The window is as wide as an imported lens of those surfaces would be (``lens_semi_aperture``).
+    ``materials.WINDOW_MATERIALS`` or a model glass, and nothing the window would lose: the
+    faces must carry nothing RayCrafter cannot import, and their apertures must be centred and
+    the same, as a window has one size. For a round window a face may have no aperture in the
+    file, and it is then as wide as an imported lens of those surfaces would be
+    (``lens_semi_aperture``). For a rectangular one (#23) both faces must have the rectangle: a
+    plate with it on one face stays a lens, whose notes say what differs
+    (``zmx_import_lenses.file_rectangle``).
     """
     if len(surfaces) != 2 or not all(surface.is_flat for surface in surfaces):
         return None
@@ -351,15 +439,24 @@ def window_from_plate(
     if material is None or not front.thickness_after > 0.0:
         return None
     given = [aperture for aperture in apertures if aperture is not None]
-    if any(
-        aperture.square_half_widths_mm is not None
-        or aperture.inner_radius_mm > 0.0
-        or aperture.is_off_centre
-        for aperture in given
-    ):
+    if any(aperture.inner_radius_mm > 0.0 or aperture.is_off_centre for aperture in given):
         return None
     if any(surface.unsupported_aperture for surface in extras):
         return None
+    rectangles = [aperture.rectangle_mm for aperture in given if aperture.rectangle_mm]
+    if rectangles:
+        if len(rectangles) != len(surfaces) or rectangles[0] != rectangles[1]:
+            return None
+        width_mm, height_mm = rectangles[0]
+        if not min(width_mm, height_mm) > 0.0:
+            return None
+        return make_window(
+            thickness_mm=front.thickness_after,
+            material=material,
+            z=front_z,
+            width_mm=width_mm,
+            height_mm=height_mm,
+        )
     if given and max(a.semi_aperture_mm for a in given) - min(a.semi_aperture_mm for a in given) > (
         0.01
     ):

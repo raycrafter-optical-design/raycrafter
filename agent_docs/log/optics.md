@@ -73,12 +73,17 @@ D: design setting, uniform by default. Edge: beam width or filled stop; the 1/e^
 PSF, Strehl, wavefront error and both MTFs use it.
 W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
 comparisons); Gaussian only with the mirror (a laser into a stop would stay uniform).
+Amended 261224 (Rob): the first scanner on the bench makes the beams Gaussian (`scanners.start_scanning`), as scanners scan a
+laser; the user may set uniform again. A part's rated beam (`passing_beam_mm`) is still traced with a sharp-edged beam.
 
 ### 261201 Surfaces are spheres, conics or even aspheres, without an r^2 term (#2)
 D: `LensSurface` holds a conic constant and even coefficients; a surface with an r^2 term is
 refused by the catalogue build, ZMX import and project loading. Rob agreed.
-W: OL 0.6.3's paraxial trace ignores the term (fixed upstream, unreleased), so focal lengths and
-pupils would be wrong; no catalogue lens has one.
+W: OL 0.6.3's paraxial trace ignores the term (fixed in 0.7.0), and RayCrafter's own code takes
+1/radius as the vertex curvature, so focal lengths and pupils would be wrong.
+Amended 261223 (#144, Rob): a flat base with an r^2 term (Edmund 68105-68156, 24 parts) is read
+as a parabola, c = 2 a_1 and k = -1, whose sag c h^2 / 2 is exact at every height
+(`prescription.flat_base_as_parabola`); a curved base with one is still refused.
 
 ### 261201 Two Optiland asphere workarounds (#2)
 D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); ZMX export writes
@@ -471,3 +476,11 @@ W: checked on three designs (scanner_off_focus, thor_cousa_scan, Scan_engine_wit
 beam: spots, power shares, telecentricity, distortion and field curvature equal; an underfilled laser's power share is 0.95-0.98 (the
 Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: relative illumination with the mirror's face as the aperture and teaching overlays drawn from
 the mirror (#134; both now have a rule for scans: analyses log, 261222 #502); the underfilled-laser mode (#208).
+
+### 261225 Black boxes report use outside the fitted range (#575)
+D: a box used beyond its fit is said first on the status line, by name, limit and numbers ("SL50-2P2 field 14.1° > fit 13.8°"),
+in full in the tooltip, report and summary; light beyond the vendor file's range but inside the fit is "extrapolated", apart from
+"outside the fit". The share is of light (pupil area x intensity), not of rays. Vendor field range kept in `whitebox.BOX_VENDOR_FIELD_DEG` (SL50-2P2 only).
+W: the hexapolar 127 rays crowd the centre, so a loss at the beam's edge (TL200-2P2, 6-12 %) read as nothing or as a few rays; a
+31 x 31 area-even grid finds it. The bench black_box_scan_system: corners (+-10, +-10) give "SL50-2P2 field 14.1° > fit 13.8°". A turned-round
+box has no numbers (approximate inverse start). Vendor ranges of the other boxes are open: not recorded in the packaged fits.

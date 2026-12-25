@@ -337,8 +337,12 @@ def write_stop_on_lens_zmx(tmp_path, stop_surface: int, floating: bool, raim: st
     return str(zmx_path)
 
 
-def test_a_stop_on_the_front_of_a_lens_is_marked_and_not_filled_by_an_entrance_pupil(tmp_path):
-    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=2, floating=False)
+@pytest.mark.parametrize("raim", ["off", "paraxial"])
+def test_a_stop_on_the_front_of_a_lens_is_marked_and_not_filled_by_an_entrance_pupil(
+    tmp_path, raim
+):
+    # With real aiming a curved front is filled (#572, ``test_zmx_front_stop_aiming``).
+    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=2, floating=False, raim=raim)
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
     lens = loaded.state.elements[0]
     assert lens.is_stop
@@ -353,8 +357,11 @@ def test_a_floating_stop_on_the_back_of_a_lens_is_marked_and_filled_by_real_aimi
     assert lens.is_stop
     assert [surface.is_own_stop for surface in lens.surfaces] == [False, True]
     assert loaded.state.fields_fill_stop
-    # Beams are aimed through it: only the note on the aiming mentions the stop.
-    assert not any("stop" in note and "ray aiming" not in note for note in loaded.notes)
+    # Zemax's floating stop is the stop surface's semi-diameter, 3 mm, not the 12.7 mm FLAP
+    # (#557): the fields fill that part of the lens's rim, and a note says so.
+    assert loaded.state.stop_fill_fraction == pytest.approx(3.0 / 12.7)
+    stop_notes = [note for note in loaded.notes if "stop" in note and "ray aiming" not in note]
+    assert len(stop_notes) == 1 and "the stop's semi-diameter in the file" in stop_notes[0]
 
 
 def test_a_stop_in_front_of_the_first_lens_is_not_made_an_element(tmp_path):
@@ -609,8 +616,10 @@ def paraxial_entrance_pupil_distance_mm(text: str, tmp_path) -> float:
 def test_a_stop_at_the_front_keeps_the_files_pupil_and_says_aiming_made_no_difference(tmp_path):
     from tests.test_unit.test_zmx_unfold import BK7, load, plain, zmx_text
 
-    stop = plain(4, 0.02, "STOP", 'DIAM 3 1 0 0 1 ""', BK7)
-    text = zmx_text([plain("INFINITY"), stop, plain(100, 0.0), plain(0)])
+    # A flat front: the vertex plane is the stop, so the aiming does make no difference. A
+    # curved front is filled (#572, ``test_zmx_front_stop_aiming``).
+    stop = plain(4, 0.0, "STOP", 'DIAM 3 1 0 0 1 ""', BK7)
+    text = zmx_text([plain("INFINITY"), stop, plain(100, -0.02), plain(0)])
     loaded = load(tmp_path, text.replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES['real']}\n"))
     assert not loaded.state.fields_fill_stop
     assert loaded.state.fields[0].diameter_mm == 4.0  # the file's ENPD
@@ -894,6 +903,25 @@ def test_apodization_that_cannot_be_held_is_left_out_with_a_note(gfac, why, tmp_
     assert loaded.state.beam_profile == "uniform"
     (note,) = apodization_notes(loaded.notes)
     assert why in note
+
+
+def test_a_gaussian_wider_than_the_stop_keeps_its_own_width(tmp_path):
+    """The file's Gaussian is over its pupil. A stop with a rim of 0.6 times that pupil cuts the
+    beam and does not narrow it: at the same height in the stop the light is as bright."""
+    zmx_path = write_rear_stop_zmx(tmp_path)
+    pupil_mm = marginal_ray_height_at_stop_mm(zmx_path)
+    text = zmx_path.read_text().replace("GCAT SCHOTT\n", "GCAT SCHOTT\nGFAC 1 1\n")
+    zmx_path.write_text(text)
+    whole = load_zmx(str(zmx_path), OpticalModel().catalog)
+    assert whole.state.gaussian_fill_factor == pytest.approx(1.0)
+
+    rim = f"  CLAP 0 {0.6 * pupil_mm!r} 0\n  DIAM 1.9"
+    zmx_path.write_text(text.replace("  DIAM 1.9", rim))
+    cut = load_zmx(str(zmx_path), OpticalModel().catalog)
+    assert cut.state.elements[1].diameter_mm == pytest.approx(1.2 * pupil_mm)
+    # exp(-2 r^2 / (F R)^2), with F R the Gaussian's 1/e^2 radius in the stop
+    assert cut.state.gaussian_fill_factor == pytest.approx(1.0 / 0.6)
+    assert any("narrower than the pupil" in note for note in cut.notes)
 
 
 def test_apodization_of_a_finite_object_is_left_out_with_a_note(tmp_path):

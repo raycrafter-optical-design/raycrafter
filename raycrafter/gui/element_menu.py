@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QInputDialog, QMenu
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.instruments import instrument_id, single_part_indices
-from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
+from raycrafter.core.state import PlacedAperture, PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
 SUGGESTED_PUPIL_DIAMETER_MM = 10.0  # what "Set pupil diameter…" starts with
@@ -143,6 +143,8 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     may_be_stop = isinstance(element, PlacedMirror) and element.is_curved
     may_be_stop = may_be_stop or not isinstance(element, (PlacedMirror, PlacedObstruction))
     may_be_stop = may_be_stop and not is_objective  # its back aperture is the limit
+    if isinstance(element, PlacedAperture) and element.rectangle_mm is not None:
+        may_be_stop = False  # a stop is round (#23)
     may_be_back_aperture = not back_aperture_problem(element)  # a lens or an aperture
     if may_be_stop or may_be_back_aperture:
         menu.addSeparator()

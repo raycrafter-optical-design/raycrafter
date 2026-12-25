@@ -12,6 +12,7 @@ from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.image_simulation import (
     BUILT_IN_PICTURES,
+    ONE_SIDED_REASON,
     WHITE_WAVELENGTHS_NM,
     ImageSimulationResult,
     _trace_radii,
@@ -371,20 +372,82 @@ def test_a_slow_beam_brought_to_a_focus_is_not_taken_for_collimated():
     assert compute_image_simulation(bench.state(), pixels=60).unavailable_reason == ""
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [dict(vergence_dioptres=-10.0), dict(), dict(vergence_dioptres=3.0)],
-)
-def test_a_distant_scene_is_lit_alike_whatever_the_beams_vergence_and_source_plane(changes):
+@pytest.mark.parametrize("vergence_dioptres", [-10.0, 3.0])
+def test_a_distant_scene_is_lit_alike_whatever_the_beams_vergence(vergence_dioptres):
     bench = paraxial_camera(diameter_mm=10.0)
     expected = compute_image_simulation(bench.state(), np.ones((8, 8)), 30.0, ONE_WAVELENGTH, 100)
 
-    bench.set_field(0, **changes)
-    bench.lock_source_gap(False)
-    bench.set_source_z(0.0)
+    bench.set_field(0, vergence_dioptres=vergence_dioptres)
     result = compute_image_simulation(bench.state(), np.ones((8, 8)), 30.0, ONE_WAVELENGTH, 100)
 
     assert result.image == pytest.approx(expected.image, abs=1e-6)
+
+
+RELAY_FOCAL_MM = 50.0
+RELAYED_Z_MM = 50.0  # the plane the relay images onto the small lens
+
+
+def relay_onto_small_lens(source_z_mm: float = RELAYED_Z_MM) -> Bench:
+    """A 4f relay of ideal 50 mm lenses (50 mm across) that images the plane z = 50 mm
+    onto a third, 4 mm across, which focuses a 2 mm beam on the image plane: a scan pivot
+    relayed into an objective's pupil, as on cousa_with_paraxial_scan_engine (#582). Beams
+    that pivot on that plane get through whole at any angle up to 7 degrees; beams that
+    pivot on the first lens miss the small lens from 3.4 degrees out. The source plane is at
+    ``source_z_mm``."""
+    bench = Bench(empty=True)
+    for distance_mm, diameter_mm in ((50.0, 50.0), (150.0, 50.0), (200.0, 4.0)):
+        bench.add_paraxial_lens(RELAY_FOCAL_MM, RELAYED_Z_MM + distance_mm, diameter_mm)
+    bench.lock_source_gap(False)
+    bench.set_source_z(source_z_mm)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=ONE_WAVELENGTH[0])
+    bench.set_image_z(RELAYED_Z_MM + 200.0 + RELAY_FOCAL_MM)
+    return bench
+
+
+@pytest.mark.parametrize("chosen_stop", [None, 0])  # none, or the first lens, not filled
+def test_a_scene_pivots_where_the_designs_beams_do_not_on_the_first_lens(chosen_stop):
+    """#582: the scene's beams used to pivot on the first lens (or on a chosen stop the fields
+    do not fill), so they walked off the small lens the relay images the source plane onto,
+    and the picture's edge went black. Pivoting on the source plane, as the design's own beams
+    and the exported Zemax file do, nothing is clipped and a white picture dims as cos^4."""
+    bench = relay_onto_small_lens()
+    if chosen_stop is not None:
+        bench.set_stop(chosen_stop)
+    state = bench.state()
+
+    lit, _notes = scene_lighting(state)
+    result = compute_image_simulation(state, np.ones((8, 8)), 12.0, ONE_WAVELENGTH, PIXELS)
+
+    assert lit.source_z == state.source_z
+    assert value_at(result, 0.0, 0.0) == pytest.approx(1.0, abs=0.01)
+    for angle_deg in (2.0, 4.0):
+        image_mm = RELAY_FOCAL_MM * np.tan(np.radians(angle_deg))
+        for x_mm, y_mm in ((0.0, image_mm), (0.0, -image_mm), (image_mm, 0.0)):
+            assert value_at(result, x_mm, y_mm) == pytest.approx(
+                np.cos(np.radians(angle_deg)) ** 4, abs=0.01
+            )
+
+
+def test_with_a_filled_stop_the_scene_pivots_there_wherever_the_source_plane_is():
+    """Beams that fill the stop are aimed through it, so the source plane makes no difference
+    (unchanged by #582)."""
+    pictures = []
+    for source_z_mm in (RELAYED_Z_MM, RELAYED_Z_MM - 40.0):
+        bench = relay_onto_small_lens(source_z_mm)
+        bench.set_stop(2)
+        bench.set_fields_fill_stop()
+        state = bench.state()
+        lit, _notes = scene_lighting(state)
+        assert lit.source_z == state.elements[2].z
+        pictures.append(
+            compute_image_simulation(state, np.ones((8, 8)), 12.0, ONE_WAVELENGTH, PIXELS)
+        )
+
+    assert pictures[1].image == pytest.approx(pictures[0].image, abs=1e-6)
+    image_mm = RELAY_FOCAL_MM * np.tan(np.radians(4.0))
+    assert value_at(pictures[0], 0.0, image_mm) == pytest.approx(
+        np.cos(np.radians(4.0)) ** 4, abs=0.01
+    )
 
 
 def test_the_built_in_photographs_are_read_by_name():
@@ -518,3 +581,21 @@ def test_the_figure_says_where_the_image_is():
     bench.evaluation_plane = 262.0
     figure = draw_image_simulation(picture_of(bench))
     assert any("evaluation plane" in text.get_text() for text in figure.texts)
+
+
+def test_a_plate_tilted_in_converging_light_has_no_picture_and_one_in_parallel_light_has():
+    """A 6 mm plate at 45 degrees behind the lens moves the image 2 mm to one side; the picture,
+    worked out along one radius and turned round the axis, showed its middle as a ring of 2 mm.
+    In front of the lens the plate moves the beams, not where they focus."""
+    pictures = {}
+    for where, front_z_mm in (("behind", 215.0), ("in front", 170.0)):
+        bench = paraxial_camera(diameter_mm=30.0)
+        plate = bench.add_window(front_z_mm, diameter_mm=12.0, thickness_mm=6.0)
+        middle = square_picture(0.0, 0.0)
+        straight = bench.image_simulation(middle, 8.0, ONE_WAVELENGTH, PIXELS)
+        assert not straight.unavailable_reason
+        bench.set_plate_tilt(plate.index, 45.0)
+        pictures[where] = bench.image_simulation(middle, 8.0, ONE_WAVELENGTH, PIXELS)
+    assert pictures["behind"].unavailable_reason == ONE_SIDED_REASON
+    assert not pictures["in front"].unavailable_reason
+    assert centroid_mm(pictures["in front"]) == pytest.approx((0.0, 0.0), abs=0.02)

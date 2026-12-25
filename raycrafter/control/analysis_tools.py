@@ -47,10 +47,23 @@ class AnalysisTools:
 
     model: OpticalModel
 
-    def get_mtf(self) -> dict:
-        """MTF of the selected field against spatial frequency, with the diffraction limits."""
-        result = self.model.compute_mtf()
-        indices = _thinning_indices(len(result.frequency))
+    def get_mtf(
+        self, geometric: bool = False, frequencies_cycles_per_mm: list[float] | None = None
+    ) -> dict:
+        """MTF of the selected field against spatial frequency, with the diffraction limits.
+
+        With geometric true, the geometric MTF: from where the rays land, times the diffraction
+        limit (too high for a lens near the diffraction limit). Where the aberrations are too
+        large for a diffraction MTF it is given anyway; geometric then says so, and notes why.
+        frequencies_cycles_per_mm (increasing): the MTF at exactly these, all of them returned
+        (0 beyond the cutoff); by default about 25 from 0 to the cutoff.
+        """
+        result = self.model.compute_mtf(geometric, frequencies_cycles_per_mm)
+        indices = (
+            np.arange(len(result.frequency))
+            if frequencies_cycles_per_mm is not None
+            else _thinning_indices(len(result.frequency))
+        )
         return {
             "field_index": self.model.state.selected_field_index,
             "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
@@ -58,6 +71,7 @@ class AnalysisTools:
             "sagittal": _thinned(result.sagittal, indices),
             "limit_tangential": _thinned(result.limit_tangential, indices),
             "limit_sagittal": _thinned(result.limit_sagittal, indices),
+            "geometric": result.geometric,
             "note": result.unavailable_reason,
             "notes": result.notes,
         }

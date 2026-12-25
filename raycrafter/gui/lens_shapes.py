@@ -45,11 +45,13 @@ from raycrafter.core.cage_cube_drawing import cut_on_bench_mm, section_cut
 from raycrafter.core.cage_cubes import NOTHING
 from raycrafter.core.cylinders import side_section
 from raycrafter.core.element_drawing import (
+    ENGRAVING_ALPHA,
     STAMP_ALPHA,
     BoxStamp,
     aperture_blade_mm,
     aperture_radius_mm,
     element_stamp,
+    engraved_trace,
     lens_outline,
     mirror_outline_mm,
     mirror_text,
@@ -66,6 +68,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.gui.ghost_shadow import GhostShadow
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
@@ -130,6 +133,7 @@ class StampLabel(pg.TextItem):
 
     The text is in screen pixels, so it is scaled to the box's drawn size each time the box
     moves or the view zooms (``fit``), and hidden while the box is too small to read it.
+    Under it goes the small ray trace that shows which side focuses (``engraved_trace``).
     """
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
@@ -141,6 +145,9 @@ class StampLabel(pg.TextItem):
         self.colour = palette.TEXT
         self.setZValue(5)  # over the box's fill, under the tags
         plot_item.addItem(self, ignoreBounds=True)
+        self.engraving = pg.PlotCurveItem(connect="finite")
+        self.engraving.setZValue(5)
+        plot_item.addItem(self.engraving, ignoreBounds=True)
         self.view_box.sigRangeChanged.connect(self.fit)
         self.view_box.sigResized.connect(self.fit)
         self.fit()
@@ -156,11 +163,18 @@ class StampLabel(pg.TextItem):
         stamp = self.stamp
         if stamp is None or not self.allowed:
             self.setVisible(False)
+            self.engraving.setVisible(False)
             return
         pixel_z, pixel_y = self.view_box.viewPixelSize()
-        size = stamp_font_px(stamp.text, stamp.width_mm / pixel_z, stamp.height_mm / pixel_y)
+        size = stamp_font_px(
+            stamp.text,
+            stamp.width_mm / pixel_z,
+            stamp.height_mm / pixel_y,
+            trace_below=stamp.focus_direction is not None,
+        )
         self.setVisible(size is not None)
         if size is None:
+            self.engraving.setVisible(False)
             return
         font = self.textItem.font()
         font.setPixelSize(max(1, round(size)))
@@ -173,11 +187,18 @@ class StampLabel(pg.TextItem):
         self.setFont(font)
         self.setText(stamp.text, color=colour_with_alpha(self.colour, round(255 * STAMP_ALPHA)))
         self.setPos(stamp.z_mm, stamp.y_mm)
+        trace = engraved_trace(stamp, font.pixelSize(), (pixel_z, pixel_y))
+        self.engraving.setVisible(bool(trace))
+        if trace:
+            self.engraving.setData(*_joined(trace))
+            ink = colour_with_alpha(self.colour, round(255 * ENGRAVING_ALPHA))
+            self.engraving.setPen(pg.mkPen(ink, width=1.2))
 
     def remove(self) -> None:
         """Stop following the view, and take the label off the plot."""
         self.view_box.sigRangeChanged.disconnect(self.fit)
         self.view_box.sigResized.disconnect(self.fit)
+        self.plot_item.removeItem(self.engraving)
         self.plot_item.removeItem(self)  # not only the view box's: the plot item lists it too
 
 
@@ -732,6 +753,7 @@ class ElementGraphics:
         self.plot_item = plot_item
         self.shape = shape_for(plot_item, element)
         self.grab_margin_mm = 0.0
+        self.drawn_element: AnyElement | None = None  # as last drawn
         self.front_offset_mm = 0.0  # from the drawn front to the element's z (an objective)
         # Not antialiased: wide antialiased lines are slow to paint, and this one is faint.
         self.glow = pg.PlotCurveItem(connect="finite", antialias=False)
@@ -772,6 +794,14 @@ class ElementGraphics:
         match."""
         self.shape.draw(element, colour)
         self._draw_glow(colour, selected)
+        self.drawn_element = element
+        self.place_drag_region()
+
+    def place_drag_region(self) -> None:
+        """Fit the drag region to the element again: the margin of a thin one is in pixels."""
+        element = self.drawn_element
+        if element is None:
+            return
         front_z, back_z = drawn_extent_z(element)
         self.front_offset_mm = element.z - front_z  # nonzero for an objective
         if element.thickness == 0.0 and not (
@@ -833,6 +863,8 @@ class Placement:
         instrument (#398).
     fits : bool
         True if the lenses fit at the ghost's current position.
+    shadow : GhostShadow or None
+        The shadow under the ghosts, which makes them look lifted off the bench.
     """
 
     elements: list[AnyElement]
@@ -840,6 +872,7 @@ class Placement:
     assembly_name: str | None = None
     instrument: Instrument | None = None
     fits: bool = False
+    shadow: GhostShadow | None = None
 
     @property
     def name(self) -> str:
@@ -865,11 +898,15 @@ class Placement:
         colour = ghost_colour(self)
         for element, ghost in zip(self.elements, self.ghosts):
             ghost.draw(element, colour, dashed=True)
+        if self.shadow is not None:
+            self.shadow.follow(self.ghosts)
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide the ghosts."""
         for ghost in self.ghosts:
             ghost.set_visible(visible)
+        if self.shadow is not None:
+            self.shadow.set_visible(visible)
 
     def is_visible(self) -> bool:
         """True if the ghosts are drawn."""
@@ -879,6 +916,8 @@ class Placement:
         """Take the ghosts off the plot."""
         for ghost in self.ghosts:
             ghost.remove()
+        if self.shadow is not None:
+            self.shadow.remove()
 
 
 def ghost_colour(placement: Placement) -> str:

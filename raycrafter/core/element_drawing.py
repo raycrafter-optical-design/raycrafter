@@ -154,6 +154,7 @@ STAMP_ALPHA = 0.25  # a black box's name is stamped across it this opaque (75% t
 STAMP_CHARACTER_WIDTH_EM = 0.65  # a character is about this wide (of the font size), capitals
 STAMP_FILL_OF_WIDTH = 0.85  # the name takes at most this fraction of the box's drawn width
 STAMP_FILL_OF_HEIGHT = 0.6  # ... and its letters this fraction of the box's drawn height
+STAMP_FILL_OF_HEIGHT_WITH_TRACE = 0.22  # ... or this, with the engraved trace under it
 STAMP_LARGEST_PX = 60.0  # however big the box is drawn
 STAMP_SMALLEST_PX = 9.0  # smaller than this the name is not legible, so it is left out
 
@@ -170,6 +171,10 @@ class BoxStamp:
         The centre of the box.
     width_mm, height_mm : float
         The box's drawn size along z and along y.
+    focus_direction : tuple of float or None
+        The direction in the drawing (along z, along y) from the box's collimated side to the
+        side it focuses to, for the ray trace engraved under the name (``engraved_trace``);
+        None for no trace.
     """
 
     text: str
@@ -177,6 +182,7 @@ class BoxStamp:
     y_mm: float
     width_mm: float
     height_mm: float
+    focus_direction: tuple[float, float] | None = None
 
 
 def black_box_short_name(lens: PlacedLens) -> str:
@@ -198,9 +204,12 @@ def black_box_facing(lens: PlacedLens) -> str | None:
 
 def black_box_side_text(lens: PlacedLens) -> str | None:
     """How a black box is placed, for a tag or a table: "back aperture side faces the light", or
-    turned round "reversed: sample side faces the light"; None for any other lens (#299)."""
+    turned round "reversed: sample side faces the light"; None for any other lens (#299). A tube
+    lens is used both ways round, so it is never called reversed."""
     facing = black_box_facing(lens)
-    return facing if facing is None or not lens.flipped else f"reversed: {facing}"
+    if facing is None or not lens.flipped or whitebox.is_tube_lens(lens.part_number):
+        return facing
+    return f"reversed: {facing}"
 
 
 def element_stamp(lens: PlacedLens) -> BoxStamp | None:
@@ -248,26 +257,114 @@ def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
     """The stamp for a lens, or None if it is not a black box.
 
     The box is drawn from its front to its output plane, as wide as its aperture
-    (``lens_outline``), so the stamp is centred on that and as big as it.
+    (``lens_outline``), so the stamp is centred on that and as big as it. A packaged box also
+    says which way it focuses: towards its output side, which is the front once flipped.
     """
     if not lens.is_black_box:
         return None
+    towards_output = (-1.0, 0.0) if lens.flipped else (1.0, 0.0)
     return BoxStamp(
         black_box_short_name(lens),
         lens.z + 0.5 * (lens.back_z - lens.z),
         0.0,
         lens.back_z - lens.z,
         2.0 * lens.semi_aperture,
+        focus_direction=towards_output if whitebox.is_packaged(lens.part_number) else None,
     )
 
 
-def stamp_font_px(text: str, box_width_px: float, box_height_px: float) -> float | None:
+def stamp_font_px(
+    text: str, box_width_px: float, box_height_px: float, trace_below: bool = False
+) -> float | None:
     """How tall (pixels, the font size) to stamp a name across a box drawn this size: as big
     as fits within the box (``STAMP_FILL_OF_WIDTH``, ``STAMP_FILL_OF_HEIGHT``) up to
-    ``STAMP_LARGEST_PX``; None if that is too small to read (``STAMP_SMALLEST_PX``)."""
+    ``STAMP_LARGEST_PX``; None if that is too small to read (``STAMP_SMALLEST_PX``).
+    ``trace_below``: leave room under it for ``engraved_trace``, unless it would then be too
+    small to read."""
     fitting_width = STAMP_FILL_OF_WIDTH * box_width_px / (STAMP_CHARACTER_WIDTH_EM * len(text))
-    size = min(fitting_width, STAMP_FILL_OF_HEIGHT * box_height_px, STAMP_LARGEST_PX)
+    fitting_height = STAMP_FILL_OF_HEIGHT * box_height_px
+    if trace_below:
+        beside_trace = STAMP_FILL_OF_HEIGHT_WITH_TRACE * box_height_px
+        fitting_height = min(fitting_height, max(beside_trace, STAMP_SMALLEST_PX))
+    size = min(fitting_width, fitting_height, STAMP_LARGEST_PX)
     return size if size >= STAMP_SMALLEST_PX else None
+
+
+ENGRAVING_ALPHA = 0.55  # thin lines, so less faint than the big letters of the name
+ENGRAVING_WIDTH_OF_BOX = 0.6  # the trace takes this much of the box's drawn width
+ENGRAVING_BOTTOM = 0.68  # and reaches this far down from the box's middle to its edge
+ENGRAVING_LARGEST_BREADTH_PX = 34.0  # the height of the lens in it
+ENGRAVING_SMALLEST_BREADTH_PX = 9.0  # smaller than this the trace is not legible: left out
+ENGRAVING_SMALLEST_LENGTH_PX = 24.0
+ENGRAVING_LONGEST_OVER_BREADTH = 5.0
+
+
+def engraved_trace(
+    stamp: BoxStamp, font_px: float, mm_per_px: tuple[float, float]
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """The small ray trace engraved under a black box's name, which shows which way round it
+    goes: an infinity sign and three parallel rays on its collimated side, a line for the
+    lens, and the rays meeting in a point on the side it focuses to. The cone is long and the
+    lens is drawn so that it does not read as an arrow along the light: light may rightly go
+    through a lens from its focus side (a tube lens after a scan lens).
+
+    It is laid out in pixels, so that the infinity sign keeps its shape where the drawing's two
+    axes have different scales.
+
+    Parameters
+    ----------
+    stamp : BoxStamp
+        The box's name and size, with its ``focus_direction``.
+    font_px : float
+        The size the name is drawn at (``stamp_font_px``): the trace goes below it.
+    mm_per_px : tuple of float
+        The drawing's scale along z and along y.
+
+    Returns
+    -------
+    list of (z, y) arrays
+        Lines in the drawing's coordinates (mm); empty if there is no trace to draw, or no
+        room for a legible one.
+    """
+    if stamp.focus_direction is None:
+        return []
+    scale_z, scale_y = mm_per_px
+    room_wide = ENGRAVING_WIDTH_OF_BOX * stamp.width_mm / scale_z
+    top = 0.75 * font_px  # clear of the name's letters
+    bottom = ENGRAVING_BOTTOM * 0.5 * stamp.height_mm / scale_y
+    room_high = bottom - top
+    along_z, along_y = stamp.focus_direction
+    lies_across = abs(along_z) > abs(along_y)  # False for a box a mirror turned by 90 degrees
+    length, breadth = (room_wide, room_high) if lies_across else (room_high, room_wide)
+    breadth = min(breadth, ENGRAVING_LARGEST_BREADTH_PX, 0.6 * length)
+    length = min(length, ENGRAVING_LONGEST_OVER_BREADTH * breadth)
+    if breadth < ENGRAVING_SMALLEST_BREADTH_PX or length < ENGRAVING_SMALLEST_LENGTH_PX:
+        return []
+
+    # Along the light from the collimated side (0) to the focus (length), and across it
+    sign_half_width = min(0.3 * breadth, 0.1 * length)
+    rays_start = 2.0 * sign_half_width + 4.0
+    lens_at = rays_start + 0.25 * (length - rays_start)
+    turn = np.linspace(0.0, 2.0 * np.pi, 41)
+    lines = [
+        (  # the infinity sign: a lemniscate
+            sign_half_width * (1.0 + np.cos(turn) / (1.0 + np.sin(turn) ** 2)),
+            1.3 * sign_half_width * np.sin(turn) * np.cos(turn) / (1.0 + np.sin(turn) ** 2),
+        )
+    ]
+    lens_half_height = 0.5 * breadth
+    lines.append((np.full(2, lens_at), np.array([lens_half_height, -lens_half_height])))
+    for height in (0.35 * breadth, 0.0, -0.35 * breadth):
+        lines.append((np.array([rays_start, lens_at, length]), np.array([height, height, 0.0])))
+
+    middle_y_px = -0.5 * (top + bottom)
+    placed = []
+    for along, across in lines:
+        from_middle = along - 0.5 * length
+        z_px = from_middle * along_z - across * along_y
+        y_px = from_middle * along_y + across * along_z + middle_y_px
+        placed.append((stamp.z_mm + z_px * scale_z, stamp.y_mm + y_px * scale_y))
+    return placed
 
 
 def _single_body_outline(lens: PlacedLens, point_count: int) -> LensOutline:
@@ -289,10 +386,14 @@ BOX_TAPER_WIDTH = 0.6  # to this fraction of its width, at its output end
 def _box_body_outline(lens: PlacedLens) -> LensOutline:
     """A black box's body: its full width from the input end to ``BOX_TAPER_START`` of its
     length, then narrowing to ``BOX_TAPER_WIDTH`` of it at the output end, with a line across
-    where the narrowing starts. The input end is the front, or turned round the back (#299)."""
+    where the narrowing starts. The input end is the front, or turned round the back (#299).
+    A tube lens is a plain tube, with no narrowing. (The side view and the report draw the real
+    housing instead: ``box_shells``.)"""
     width, length = lens.semi_aperture, lens.thickness
     along = np.array([0.0, BOX_TAPER_START, 1.0]) * length
     half_widths = np.array([1.0, 1.0, BOX_TAPER_WIDTH]) * width
+    if whitebox.is_tube_lens(lens.part_number):
+        along, half_widths = np.array([0.0, 0.0, length]), np.full(3, width)
     if lens.flipped:  # the output end is the front
         along, half_widths = length - along[::-1], half_widths[::-1]
     z = lens.z + along
@@ -497,8 +598,11 @@ def lens_label_text(lens: PlacedLens, focal_length_mm: float) -> str:
 
 
 def aperture_radius_mm(aperture: PlacedAperture, open_diameter_mm: float) -> float:
-    """The radius of the opening an aperture is drawn with: its own, or while it is open
-    that which follows the rays (``FastTrace.aperture_open_diameters_mm``)."""
+    """How far from the axis the side view draws the edge of an aperture's opening: its radius,
+    half the height of a rectangle (its y-z section), or while it is open the radius that
+    follows the rays (``FastTrace.aperture_open_diameters_mm``)."""
+    if aperture.rectangle_mm is not None:
+        return aperture.rectangle_mm[1] / 2.0
     diameter_mm = open_diameter_mm if aperture.diameter_mm is None else aperture.diameter_mm
     return diameter_mm / 2.0
 

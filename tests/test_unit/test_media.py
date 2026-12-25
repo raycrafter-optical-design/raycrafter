@@ -13,6 +13,7 @@ from raycrafter.core.field_launch import (
     pupil_points,
 )
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, gap_index_at
+from raycrafter.core.glass_catalogues import formula_range_um
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.materials import (
     CARGILLE_FF,
@@ -93,7 +94,7 @@ def test_every_medium_loads():
 
 def test_cargille_formula_files_ship_with_the_package():
     for medium in (CARGILLE_LDF, CARGILLE_FF):
-        assert glass(medium)._formula_wavelength_range == (0.4861, 0.6563)
+        assert formula_range_um(glass(medium)) == (0.4861, 0.6563)
 
 
 # ------------------------------------------------------------------------------- physics

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from raycrafter.core import analysis, availability
+from raycrafter.core import analysis, availability, focusing
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import compute_collimation
@@ -155,8 +155,19 @@ def compute_design_summary(
     chief_rays = [] if guide else evaluated_trace.chief_ray_image_points
     core_image = compute_core_image(evaluated) if guide else None
 
-    airy_radii_mm = [single_airy_radius(state, spot) for spot in spots]
-    airy_rings = [airy_ring(state, spot) for spot in spots]  # an ellipse with a cylinder (#477)
+    # Collimated light that comes to no focus has an NA of almost 0, so 0.61 lambda / NA would
+    # give a meaningless ring tens of mm wide (a beam expander's output, #562): no ring.
+    focused = [
+        not focusing.is_collimated(spot) or focusing.real_focus_z(evaluated, spot) is not None
+        for spot in spots
+    ]
+    airy_radii_mm = [
+        single_airy_radius(state, spot) if is_focused else None
+        for spot, is_focused in zip(spots, focused)
+    ]
+    airy_rings = [  # an ellipse with a cylinder (#477)
+        airy_ring(state, spot) if is_focused else None for spot, is_focused in zip(spots, focused)
+    ]
 
     def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
         return None if value is None else float(value)

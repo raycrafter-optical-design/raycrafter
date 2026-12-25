@@ -14,14 +14,7 @@ lens and the beams are centred on it, as RayCrafter's own fields are. Either way
 from the source plane is locked, so moving the first lens carries the beams with it. The
 beams are collimated, or converge to the file's virtual object (a negative object distance).
 
-Stop: where the file's stop is a surface of a lens, that lens is the aperture stop (and the
-surface its own stop, if it is not the front one). A stop in air behind the front of the
-first lens becomes an aperture that is the stop (``stop_in_air``). The file's ray aiming decides
-an interior stop (``aiming_notes``, #204): with real aiming the fields fill it; with aiming off
-or paraxial and an object at infinity each beam is the file's paraxial entrance pupil, aimed
-through its centre (``launches_at_paraxial_pupil``), and a stop in air the file gives no aperture
-blocks nothing. A stop at or in front of the first lens is not filled: the beam is the file's pupil
-as it is. A stop in front of the first lens is not made an element.
+Stop: see ``zmx_import_stop`` (which surface is the stop, and whether the fields fill it).
 
 Apodization: Zemax's Gaussian pupil apodization makes the beams Gaussian, where the edge of
 their profile is the file's pupil (``apply_apodization``). Optiland does not read it.
@@ -30,7 +23,7 @@ their profile is the file's pupil (``apply_apodization``). Optiland does not rea
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import numpy as np
 
@@ -51,7 +44,6 @@ from raycrafter.core.state import (
     BeamProfile,
     ColourRule,
     OpticalState,
-    PlacedAperture,
     VignettingFactors,
 )
 from raycrafter.core.stop import (
@@ -60,222 +52,44 @@ from raycrafter.core.stop import (
     set_stop_fill_fraction,
     stop_index,
     stop_radius_mm,
+    stop_z_mm,
 )
 from raycrafter.core.zmx_errors import ZmxImportError
-from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_object import (
     ImportedFields,
     has_finite_object,
     object_points_from_optic,
 )
+from raycrafter.core.zmx_import_stop import (
+    FRACTION_TOLERANCE,
+    marginal_ray_radius_at_stop_mm,
+    pupil_radius_words,
+    ray_aiming_kind,
+    stop_surface_is_curved,
+)
 from raycrafter.core.zmx_import_surfaces import (
     FIRST_SURFACE_Z,
-    SurfaceExtras,
-    SurfaceGrouping,
     surface_z_values,
 )
 
 DEFAULT_BEAM_DIAMETER_MM = 10.0  # used when the file's aperture is not an entrance pupil
-FRACTION_TOLERANCE = 1e-3  # a rim this close to the pupil's size is left filled whole
 # Solving a field angle for an image height (``refine_image_height_angles``)
 ANGLE_PROBE_DEG = 0.01  # the second point of the secant solve
 ANGLE_SOLVE_ITERATIONS = 12
 ANGLE_SOLVE_TOLERANCE_MM = 1e-7  # of the chief ray's height at the image
 REPORTED_ANGLE_CHANGE_DEG = 1e-4  # a smaller change is not worth a note
-STOP_MARGIN_MM = 1e-4  # a stop sized to the file's rays is at least this much wider than they
 # Zemax's types of system apodization, the second number of GFAC.
 NO_APODIZATION = 0
 GAUSSIAN_APODIZATION = 1
 
 
-def ray_aiming_kind(text: str) -> str | None:
-    """The file's ray aiming as ``"off"``, ``"paraxial"`` or ``"real"``; None with no RAIM line.
-
-    The second word of the RAIM line is 0 (off), 1 (paraxial) or 2 (real), as inferred from
-    many files.
-    """
-    words = next((line.split() for line in text.splitlines() if line.startswith("RAIM ")), [])
-    return {"0": "off", "1": "paraxial", "2": "real"}.get(words[2] if len(words) > 2 else "")
-
-
-def launches_at_paraxial_pupil(text: str, optic, fills_stop: bool) -> bool:
-    """True if an interior stop's beams are launched as Zemax's aiming off does (#204).
-
-    That is: the file's ray aiming is not real (off, paraxial, or no RAIM line), the object is at
-    infinity with collimated light, and the stop would have been filled. The beams then have the
-    file's entrance pupil diameter and each is aimed at the centre of the paraxial entrance
-    pupil (``fields_from_optic``). With real aiming the stop is filled instead. A finite or
-    virtual object keeps filling the stop: an object point's chief ray is aimed at the first
-    lens, which cannot express an aim at the pupil.
-    """
-    infinite_object = float(optic.surfaces.surfaces[0].thickness) == np.inf
-    return fills_stop and infinite_object and ray_aiming_kind(text) != "real"
-
-
-def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: list[int]) -> bool:
-    """Make the lens that holds the file's stop the aperture stop; True if it is an interior stop.
-
-    The stop is a surface of a lens (a design's own stop, if it is not the lens's front
-    surface). It is interior if it is behind the front surface of the first lens. Real aiming
-    fills an interior stop; with aiming off or paraxial the beams are aimed at the paraxial
-    pupil instead (``launches_at_paraxial_pupil``, #204). At the front surface of the first
-    lens the beam is the file's entrance pupil as it is.
-
-    A stop on a curved mirror (#380) makes it the stop in the same way. A stop in air is not on
-    any lens (see ``stop_in_air``).
-    """
-    stop_number = int(optic.surfaces.stop_index)
-    first = grouping.first_element()
-    for mirror, number in zip(grouping.curved_mirrors, grouping.curved_mirror_surface_numbers):
-        if number == stop_number:
-            mirror.is_stop = True
-            return first is not None and stop_number > first[1]
-    for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
-        if stop_number not in numbers:
-            continue
-        lens.is_stop = True
-        position = numbers.index(stop_number)
-        if position > 0 and not lens.is_paraxial:
-            # The file's surfaces run front to back; a flipped catalogue lens is stored the other way.
-            stored = len(lens.surfaces) - 1 - position if lens.flipped else position
-            lens.surfaces[stored] = replace(lens.surfaces[stored], is_own_stop=True)
-        return first is not None and stop_number > first[1]
-    return False
-
-
-def _is_floating_stop(optic) -> bool:
-    """True if the file's aperture is the stop's size (Zemax's "float by stop size")."""
-    return optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
-
-
-def marginal_ray_radius_at_stop_mm(optic) -> float | None:
-    """Height (mm) at the file's stop of the on-axis marginal ray, as Optiland traces it from
-    the file's aperture (an entrance pupil diameter, an F-number or the like): the radius of
-    the pupil that real ray aiming fills there.
-
-    It is the real ray's height, not the paraxial one: a few percent more where there is
-    spherical aberration (+2.6% to +3.1% on three photographic lenses; the stop's DIAM in
-    those files is within 0.1% to 2% of it). With RayCrafter's stop of this size, the fields
-    fill the same pupil, and the rays are Optiland's (#204).
-
-    None for a floating stop (its radius is its own size), or where Optiland cannot say.
-    """
-    if _is_floating_stop(optic):
-        return None
-    try:
-        wavelength_um = float(optic.wavelengths.primary_wavelength.value)
-        optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
-        radius_mm = abs(float(np.asarray(optic.surfaces.y)[int(optic.surfaces.stop_index)][0]))
-    except Exception:  # Optiland cannot aim every system it can read
-        return None
-    return radius_mm if math.isfinite(radius_mm) and radius_mm > 0.0 else None
-
-
-@dataclass
-class AirStop:
-    """The file's stop on a surface in air, made an aperture.
-
-    ``surface_number`` is its number in what Optiland read, ``file_number`` in the file.
-    """
-
-    aperture: PlacedAperture
-    surface_number: int
-    file_number: int
-    size_source: str  # where the diameter came from, for the user
-    from_file_aperture: bool = False  # the file has a real aperture there, which blocks light
-    holds_medium: bool = False  # the aperture also holds the medium the light is in after it
-
-
-def stop_in_air(
-    optic,
-    grouping: SurfaceGrouping,
-    surface_extras: list[SurfaceExtras],
-    ray_extent: RayExtent | None,
-    notes: list[str],
-    file_numbers: list[int],
-) -> AirStop | None:
-    """The file's stop as an aperture, if it is in air behind the front of the first lens.
-
-    In front of the first lens a stop is instead where the source plane goes (see
-    ``fields_from_optic``). The aperture's diameter is that of a round aperture the file
-    puts there; else, for a floating stop, its size, which the fields then fill; else the
-    pupil that real ray aiming fills there, twice the height of the on-axis marginal ray for the
-    file's aperture (``marginal_ray_radius_at_stop_mm``), not the drawn semi-diameter, which is often wider;
-    else the drawn semi-diameter (DIAM) or the reach of the file's rays, whichever is larger,
-    rounded up so that nothing is blocked that Zemax lets through. With none of these, no
-    aperture is made and the user is told.
-    """
-    number = int(optic.surfaces.stop_index)
-    from_file = False
-    on_a_lens = any(number in numbers for numbers in grouping.lens_surface_numbers)
-    on_a_lens = on_a_lens or number in grouping.curved_mirror_surface_numbers
-    first = grouping.first_element()
-    if on_a_lens or first is None or number <= first[1]:
-        return None
-    file_number = file_numbers[number]
-    own = next(
-        (air for air in grouping.air_apertures if air.surface_number == number and air.aperture),
-        None,
-    )
-    face = next((face for face in grouping.medium_faces if face.surface_number == number), None)
-    if own is not None and own.aperture is not None:
-        grouping.air_apertures.remove(own)  # it is imported after all
-        diameter_mm = 2.0 * own.aperture.semi_aperture_mm
-        source = "the file's aperture there"
-        from_file = True
-        if own.aperture.square_half_widths_mm is not None:
-            source = f"the circle inside {own.aperture.describe()}"
-    elif face is not None and face.aperture is not None:
-        diameter_mm = 2.0 * face.aperture.semi_aperture_mm
-        source = "the file's aperture there"
-        from_file = True
-    elif _is_floating_stop(optic):
-        diameter_mm = float(optic.aperture.value)
-        source = "the stop's size in the file"
-    elif (pupil_radius_mm := marginal_ray_radius_at_stop_mm(optic)) is not None:
-        # The pupil is set by the file's aperture (as the marginal ray carries it), not the stop's drawn size.
-        diameter_mm = 2.0 * pupil_radius_mm
-        source = (
-            "the file sets no aperture there, so this is the pupil of the file's aperture "
-            "(twice the on-axis marginal ray's height there)"
-        )
-    else:
-        radius_mm = surface_extras[number].semi_diameter_mm or 0.0
-        if ray_extent is not None:
-            radius_mm = max(radius_mm, float(ray_extent.radius[number]))
-        diameter_mm = math.ceil((2.0 * radius_mm + STOP_MARGIN_MM) * 100.0) / 100.0
-        source = (
-            "the file sets no aperture there, so this is its semi-diameter, rounded up to "
-            "block none of the file's rays; a wider beam would be clipped here"
-        )
-        if radius_mm <= 0.0:
-            diameter_mm = 0.0
-    if not diameter_mm > 0.0:
-        notes.append(
-            f"The stop (surface {file_number}) is in air and the file gives it no size, so no "
-            "element was made the aperture stop."
-        )
-        return None
-    if face is not None:
-        grouping.medium_faces.remove(face)  # the stop is the aperture that holds the medium
-    z = surface_z_values(optic.surfaces.surfaces)[number]
-    medium = AIR if face is None else face.medium
-    aperture = PlacedAperture(z=z, diameter_mm=diameter_mm, is_stop=True, medium_after=medium)
-    return AirStop(aperture, number, file_number, source, from_file, face is not None)
-
-
-def settle_stop_in_air(state: OpticalState, air_stop: AirStop, notes: list[str]) -> None:
-    """Tell the user a stop in air was imported as an aperture (the fields fill it)."""
-    aperture = air_stop.aperture
-    in_what = "air" if aperture.medium_after == AIR else "a medium"
-    notes.append(
-        f"The stop (surface {air_stop.file_number}) is in {in_what} and was imported as an "
-        f"aperture, the stop, {aperture.diameter_mm:g} mm across ({air_stop.size_source})."
-    )
-
-
 def apply_apodization(
-    text: str, optic, state: OpticalState, notes: list[str], aimed_at_pupil: bool = False
+    text: str,
+    optic,
+    state: OpticalState,
+    notes: list[str],
+    aimed_at_pupil: bool = False,
+    pupil_over_stop: float = 1.0,
 ) -> None:
     """Make the beams Gaussian if the file has Zemax's Gaussian pupil apodization.
 
@@ -298,6 +112,10 @@ def apply_apodization(
         Added to: what the user is told.
     aimed_at_pupil : bool
         True if the beams are the paraxial entrance pupil, aimed through it (``fields_from_optic``).
+    pupil_over_stop : float
+        How many times wider than the stop the fields fill the file's pupil is there
+        (``set_fill_fraction_to_the_pupil``): the file's Gaussian is over the pupil, and
+        RayCrafter's fill factor over the stop.
     """
     words = next((line.split() for line in text.splitlines() if line.startswith("GFAC ")), None)
     if words is None:
@@ -313,7 +131,7 @@ def apply_apodization(
         return
 
     low, high = FILL_FACTOR_RANGE
-    fill_factor = 1.0 / math.sqrt(factor) if factor > 0.0 else math.nan
+    fill_factor = pupil_over_stop / math.sqrt(factor) if factor > 0.0 else math.nan
     pupil_is_diameter = (
         aimed_at_pupil
         or (optic.aperture is not None and optic.aperture.ap_type == "EPD")
@@ -415,12 +233,14 @@ def fields_from_optic(
     aim_at_pupil: bool = False,
     vignetting: list[VignettingFactors] | None = None,
     real_aiming: bool = False,
+    marked_source_surface: int | None = None,
 ) -> ImportedFields:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
     A finite object gives object points (``object_points_from_optic``). Otherwise each beam
-    is described at the source plane (see ``BeamField``), which is put at the stop
-    if the stop is in air in front of the first lens, and otherwise at the first lens:
+    is described at the source plane (see ``BeamField``), which is put at the stop if the stop
+    is in air in front of the first lens, else at the first lens, unless RayCrafter marked a
+    surface in front of them as the source plane (``marked_source_surface``):
 
     - the beam's width there is the entrance pupil diameter, and its vergence that of light
       from the object (none at infinity, converging to a virtual one);
@@ -457,6 +277,9 @@ def fields_from_optic(
     real_aiming : bool
         True if the file asks for real ray aiming: the NA of a finite object is then that of the
         real ray that reaches the stop's edge (#311).
+    marked_source_surface : int or None
+        The surface ``zmx_export`` marks as the source plane of beams that fill a stop, where
+        the source plane goes (``used_source_plane_mark``: #548, #555), if any.
 
     Returns
     -------
@@ -480,6 +303,10 @@ def fields_from_optic(
     stop_z = FIRST_SURFACE_Z + sum(float(surface.thickness) for surface in surfaces[1:stop_number])
     stop_is_in_front = first_lens_surface is not None and stop_number < first_lens_surface
     source_z = stop_z if stop_is_in_front else first_lens_z
+    if marked_source_surface is not None:
+        source_z = FIRST_SURFACE_Z + sum(
+            float(surface.thickness) for surface in surfaces[1:marked_source_surface]
+        )
     aperture = optic.aperture
     if aperture is not None and aperture.ap_type == "EPD":
         diameter_mm = float(aperture.value)
@@ -762,35 +589,50 @@ def vignetting_factor_notes(text: str, state: OpticalState, field_count: int) ->
 
 def set_fill_fraction_to_the_pupil(
     optic, state: OpticalState, notes: list[str], pupil_radius_mm: float | None = None
-) -> None:
+) -> float:
     """Where the fields fill a stop whose rim is wider than the file's pupil there, fill only
     the pupil: ``stop_fill_fraction`` = h / R (#204).
 
     h is ``pupil_radius_mm`` if given (the stop disc on an off-axis parabola,
-    ``zmx_curved_mirror.stop_disc``), else the on-axis real marginal ray's height at the stop
-    for the file's aperture (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's
-    real aiming fills; R is
+    ``zmx_curved_mirror.stop_disc``, or a floated front stop's size,
+    ``filled_front_stop_radius_mm``), else the on-axis real marginal ray's height at the stop
+    for the file's aperture, or a floating stop's semi-diameter whatever its clear aperture
+    (``marginal_ray_radius_at_stop_mm``, #557), which is the radius Zemax's real aiming
+    fills; R is
     the radius of the stop RayCrafter has (a lens face's rim, or an aperture). With h at or
     above R (a pupil bigger than the rim) the fraction stays 1 and ``aiming_notes`` says the
     rim is the smaller. A fraction below the least RayCrafter holds is set to that.
+
+    Returns
+    -------
+    float
+        h / R where the pupil is the wider, for ``apply_apodization``; else 1.
     """
     index = stop_index(state)
     if pupil_radius_mm is None:
         pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
     if not state.fields_fill_stop or index is None or pupil_radius_mm is None:
-        return
+        return 1.0
     rim_radius_mm = stop_radius_mm(state.elements[index])
     if not pupil_radius_mm < rim_radius_mm * (1.0 - FRACTION_TOLERANCE):
-        return
+        return max(pupil_radius_mm / rim_radius_mm, 1.0)
     least, _ = STOP_FILL_RANGE
     fraction = max(pupil_radius_mm / rim_radius_mm, least)
     set_stop_fill_fraction(state, fraction)
     clamped = " (the least it can be; the pupil is smaller)" if fraction == least else ""
     notes.append(
         f"The stop's rim ({rim_radius_mm:.4g} mm radius) is wider than the pupil the file's "
-        f"aperture gives there ({pupil_radius_mm:.4g} mm, the marginal ray's height), so the "
+        f"aperture gives there ({pupil_radius_mm:.4g} mm, {pupil_radius_words(optic)}), so the "
         f"fields fill {fraction:.3f} of the stop{clamped}, as Zemax's aiming fills the pupil (#204)."
     )
+    return 1.0
+
+
+def _nothing_focuses_in_front_of_stop(state: OpticalState, index: int | None) -> bool:
+    """True if the stop (element ``index``) is in front of every lens and curved mirror along
+    the axis: it is then its own paraxial entrance pupil, and filling it is what any of Zemax's
+    aiming does."""
+    return index is not None and stop_z_mm(state.elements[index]) < state.first_lens_z()
 
 
 def aiming_notes(
@@ -802,7 +644,7 @@ def aiming_notes(
 ) -> list[str]:
     """Notes on how the file's ray aiming (RAIM) and pupil size were carried over (#204).
 
-    Three cases, by the file's aiming (``ray_aiming_kind``) and its stop:
+    Six cases, by the file's aiming (``ray_aiming_kind``) and its stop:
 
     - real aiming and an interior stop: each field is launched to fill the stop
       (``OpticalState.fields_fill_stop``), which is Zemax's real aiming;
@@ -810,7 +652,22 @@ def aiming_notes(
       each beam has the file's entrance pupil diameter and is aimed at the centre of the paraxial
       entrance pupil (``aimed_at_pupil``), as Zemax does with aiming off. Zemax's paraxial
       aiming is approximated by that;
-    - a stop at or in front of the first lens: the beam is the file's pupil as it is.
+    - a finite object's stop in front of the first lens along the axis, which the file floats or
+      sizes by an entrance pupil diameter (``_filled_stop_in_front``, #547, #554): filled; it is
+      its own paraxial pupil, so any aiming gives the same rays, and only real aiming is
+      mentioned;
+    - beams' stop in front of the first lens behind RayCrafter's marked source plane, which the
+      file floats (``used_source_plane_mark``, #555): filled, as the previous case;
+    - a stop on the front of the first lens or curved mirror with real aiming: filled
+      (``filled_front_stop_radius_mm``), to the file's stop size where the file floats it
+      (#550, #556), or to the real marginal ray's height where it is curved and the aperture an
+      entrance pupil diameter, an F/# or an object-space NA (#572), as real aiming;
+    - a curved front stop with real aiming that is not filled (a pupil wider than the rim or
+      under ``STOP_FILL_RANGE``'s least part of it, or one that cannot be worked out, as for an
+      object-space NA with the object at infinity, #572): the beams are launched over the
+      vertex plane, and the note says how Zemax's aiming differs (an off-axis parabola has a
+      note of its own, #463);
+    - any other stop at or in front of the first lens: the light is the file's pupil as it is.
 
     A stop whose file aims off or paraxially but could not be aimed at the pupil (a finite or
     virtual object, or a folded file) is filled and says so.
@@ -860,6 +717,16 @@ def aiming_notes(
                 "most of the light misses the mirror there. RayCrafter does not reproduce that: "
                 "the beams pivot on the mirror, where the light meets it."
             ]
+        if kind == "real" and stop is not None and stop_surface_is_curved(stop):
+            # Evaluation #235, US02158507-1: the aiming made 7e-4 of slope at 10 degrees, which
+            # the note once said it did not (#572).
+            return [
+                "The file has Zemax's real ray aiming and its stop is the curved front of the "
+                "first element, which is not filled here (its pupil is wider than the rim, a very "
+                "small part of it, or could not be worked out). Zemax aims each ray at its place on "
+                "that surface; RayCrafter launches the beams over the plane of its vertex, so the "
+                "rays near the rim are off the stop surface by its sag and differ from Zemax's (#572)."
+            ]
         if kind in ("paraxial", "real"):
             return [
                 f"The file has Zemax's ray aiming on ({kind}), which makes no difference here: the "
@@ -871,7 +738,7 @@ def aiming_notes(
         notes.append(
             "The file's real ray aiming is reproduced: each field is launched to fill the stop."
         )
-    else:
+    elif not _nothing_focuses_in_front_of_stop(state, index):  # else exactly Zemax's (#547)
         what = "no ray aiming" if kind in ("off", None) else "paraxial ray aiming"
         notes.append(
             f"The file has {what}, but its object is not at infinity or its file is folded, which "
@@ -881,11 +748,13 @@ def aiming_notes(
         )
     pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
     if pupil_radius_mm is not None and index is not None:
-        ratio = stop_radius_mm(state.elements[index]) / pupil_radius_mm
-        if ratio < 0.95:
+        rim_radius_mm = stop_radius_mm(state.elements[index])
+        if rim_radius_mm < 0.95 * pupil_radius_mm:
             notes.append(
-                f"The stop's rim is {ratio:.2f} times the radius of the pupil the file's aperture "
-                f"gives there (the marginal ray's height, {pupil_radius_mm:.4g} mm), so the beams are "
-                f"{'over' if ratio > 1 else 'under'}filled by that factor (#204)."
+                f"The stop's rim ({rim_radius_mm:.4g} mm radius) is narrower than the pupil the "
+                f"file's aperture gives there ({pupil_radius_mm:.4g} mm, {pupil_radius_words(optic)}), "
+                "and in Zemax it blocks the rays outside it. RayCrafter launches only those "
+                "inside: the light that gets through is the same, but the share of the beam that "
+                "does, and the pupil coordinate of a ray fan, are of the stop (#204)."
             )
     return notes

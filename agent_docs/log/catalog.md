@@ -2,6 +2,12 @@
 
 Decisions behind `catalog.md` (format: README "Maintaining these docs").
 
+### 261224 A black-box tube lens goes on the bench flipped
+D: `c.placement.make_lens` sets `flipped` for `l.whitebox.is_usually_flipped` (tube lenses): image side to the
+light. `c.element_drawing.black_box_side_text` never calls a tube lens "reversed".
+W: it was fitted from the objective's side, but in a scanning microscope the light comes from the scan lens. Rob's choice.
+N: files keep the way round they were saved with; replacing a black box by another keeps the old one's.
+
 ### 261130 Several vendors; ship only what can be modelled (#143)
 D: one module per vendor, listed in `l.vendors`, combined in `LensCatalog` keyed by part number
 plus optional vendor. One build script ships only lenses `c.lens_support` accepts (a `LensSurface`
@@ -169,3 +175,30 @@ them is in the new data). Mirrors with a hole through the middle left out: all 1
 part's shape cannot be edited, as an OAP's.
 W: Rob's choices (261222); the approach of #481 (entries beside the lenses, placed as a tagged `PlacedMirror`), so
 that the lens path knows nothing of mirrors.
+
+### 261223 A collimating asphere comes with its laser diode's window, as a locked assembly (#144)
+D: the 345 Thorlabs and Edmund parts whose file holds a diode window (a thin flat plate at
+either end) are placed as the lens and a window element at the file's spacing, locked as an
+assembly named after the part; the ZMX import rebuilds that assembly. The window is uncoated, in
+the file's glass, never narrower than the lens. Replacing a lens with one gives the lens alone.
+W: Rob (261223). The lenses are corrected for the window (68117 at NA 0.58: 0.12 um RMS with
+it, 2.6 um without; Airy 0.68 um), so dropping it would misrepresent them; fused into the lens it
+was not the part one buys, and exported and imported as two unknown lenses. Rejected: dropping
+the window; keeping it fused with a note.
+
+### 261225 The Edmund aspheres' VIS, NIR and UV coatings (#162)
+D: `VIS` 425-675 nm, `NIR` 600-1050 nm, `UV` 250-425 nm, R(avg) <= 1.5 % per surface, named
+"BBAR (...)" so they are not taken for VIS 0° (0.4 %), NIR I or UV-AR. 93 aspheres now suit the
+beams in range and trace at 1.5 % per surface instead of bare. #67-260 is coded VIS in the file
+but Edmund's page sells it as the 30 mm NIR asphere (600-1050 nm): corrected to NIR by part
+number; its description keeps the file's words.
+W: published limits read from search snippets quoting Edmund (as for the other codes). UV uses
+the pages' and price tables' 250-425 nm; the #33-951 and #49-693 drawings say 250-450 nm.
+
+### 261225 Discontinued lenses are offered, and say so
+D: parts a maker no longer sells are in the catalogue with `discontinued`, shown as the word
+"Discontinued", usable as any other; no replacement is suggested for one. Suggestions (search,
+replacement, ZMX match) list parts still sold first, but a search that starts their part number
+does not put them last, where `search_lenses`' limit would drop them.
+W: the operator's users have them. The ACT508 lenses are other designs, so none is named as a
+substitute. Ordinary browsing keeps its order by focal length.

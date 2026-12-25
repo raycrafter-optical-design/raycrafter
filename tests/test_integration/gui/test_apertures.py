@@ -244,3 +244,96 @@ def test_opening_an_aperture_that_holds_two_media_apart_says_why(application):
     assert aperture_of(window).diameter_mm == 5.0
     assert "cannot be opened" in window.statusBar().currentMessage()
     window.close()
+
+
+# ------------------------------------------------------------------- rectangles (#23)
+
+
+def choose_shape(settings, shape: str) -> None:
+    """Pick a shape in the drop-down, as the mouse does."""
+    settings.shape_box.setCurrentIndex(settings.shape_box.findData(shape))
+    settings.shape_box.activated.emit(settings.shape_box.currentIndex())
+
+
+def test_an_aperture_is_made_rectangular_and_round_again_in_the_bar(application):
+    window = window_with_a_placed_aperture(application)
+    settings = window.context_bar.aperture_settings
+    settings.slider.box.setValue(8.0)
+    window.recompute_and_redraw()
+
+    choose_shape(settings, "rectangle")
+    window.recompute_and_redraw()
+    assert aperture_of(window).rectangle_mm == (8.0, 8.0)  # as wide as it was
+    assert (settings.width_box.value(), settings.height_box.value()) == (8.0, 8.0)
+    settings.width_box.setValue(12.5)
+    window.recompute_and_redraw()
+    assert aperture_of(window).rectangle_mm == (12.5, 8.0)
+
+    choose_shape(settings, "round")
+    window.recompute_and_redraw()
+    assert aperture_of(window).diameter_mm == 8.0  # the circle inside
+    assert settings.slider.value() == 8.0
+    window.close()
+
+
+def test_an_open_aperture_becomes_the_square_about_its_light(application):
+    window = window_with_a_placed_aperture(application)
+    choose_shape(window.context_bar.aperture_settings, "rectangle")
+    assert aperture_of(window).rectangle_mm == (11.0, 11.0)  # 10 % wider than the 10 mm beam
+    window.close()
+
+
+def test_choosing_the_shape_an_aperture_already_has_keeps_its_size(application):
+    """Qt reports a choice in a drop-down also when it is the one already chosen."""
+    window = window_with_a_placed_aperture(application)
+    settings = window.context_bar.aperture_settings
+    choose_shape(settings, "round")
+    assert aperture_of(window).is_open
+
+    settings.slider.box.setValue(8.0)
+    window.recompute_and_redraw()
+    choose_shape(settings, "round")
+    assert aperture_of(window).diameter_mm == 8.0
+
+    choose_shape(settings, "rectangle")
+    window.recompute_and_redraw()
+    settings.width_box.setValue(12.5)
+    window.recompute_and_redraw()
+    choose_shape(settings, "rectangle")
+    assert aperture_of(window).rectangle_mm == (12.5, 8.0)
+    window.close()
+
+
+def test_changing_the_shape_of_an_aperture_resizes_nothing(application):
+    window = window_with_a_placed_aperture(application)
+    settings = window.context_bar.aperture_settings
+    application.processEvents()
+    before = settings.shape_box.geometry(), settings.size_slot.geometry(), settings.width()
+    choose_shape(settings, "rectangle")
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert settings.size_slot.currentIndex() == 1
+    after = settings.shape_box.geometry(), settings.size_slot.geometry(), settings.width()
+    assert after == before
+    window.close()
+
+
+def test_the_stop_stays_round_and_a_rectangle_is_not_offered_as_the_stop(application):
+    window = window_with_a_placed_aperture(application)
+    settings = window.context_bar.aperture_settings
+    settings.slider.box.setValue(5.0)
+    window.set_stop(0)
+    window.recompute_and_redraw()
+    choose_shape(settings, "rectangle")
+    assert "must be round" in window.statusBar().currentMessage()
+    window.recompute_and_redraw()
+    assert aperture_of(window).diameter_mm == 5.0
+    assert settings.shape_box.currentData() == "round"  # shown as it is again
+
+    window.set_stop(None)
+    window.recompute_and_redraw()
+    element_menu_action(window, 0, "Aperture stop")  # offered while it is round
+    window.model.set_aperture_rectangle(0, 5.0, 4.0)
+    with pytest.raises(AssertionError):
+        element_menu_action(window, 0, "Aperture stop")
+    window.close()

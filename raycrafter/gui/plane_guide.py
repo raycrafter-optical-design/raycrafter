@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView
 
 SNAP_DISTANCE_PX = 8
-MARK_HEIGHT_FRACTION = 0.3  # of the y range above the axis: how far a mark reaches up and down
+MARK_HEIGHT_FRACTION = 0.3  # of half the y range: how far a mark reaches up and down
 MARK_Z_VALUE = 25  # above the rays, below the captions
 PLANE_ANCHOR = [Anchor(0.0, "it")]  # of the source, image or evaluation plane
 
@@ -77,6 +77,7 @@ class PlaneGuide:
         self.view = view
         self.moving: _Moving | None = None
         self.shown: list[KeyPlane] = []  # the planes marked now
+        self.measured: list[KeyPlane] = []  # those tagged with their distance from the glass
         self.curve = pg.PlotCurveItem(
             pen=pg.mkPen(palette.KEY_PLANE, width=1, style=Qt.PenStyle.DashLine), connect="finite"
         )
@@ -224,14 +225,27 @@ class PlaneGuide:
 
     def _draw(self, planes: list[KeyPlane], measured: list[KeyPlane]) -> None:
         """Mark the planes, tagging those in ``measured`` with their distance from the glass."""
-        (z_min, z_max), (y_min, y_max) = self.view.getPlotItem().vb.viewRange()
-        reach = MARK_HEIGHT_FRACTION * y_max
+        self.shown, self.measured = list(planes), list(measured)
+        self.place()
+
+    def _mark_ends_mm(self) -> tuple[float, float]:
+        """The heights the marks run between: about the middle of the view, so that they show
+        wherever it is panned to."""
+        y_min, y_max = self.view.shown_y_range
+        middle, reach = 0.5 * (y_min + y_max), MARK_HEIGHT_FRACTION * 0.5 * (y_max - y_min)
+        return middle - reach, middle + reach
+
+    def place(self) -> None:
+        """Put the marks and tags of the planes marked now where they go in the view, without
+        working the planes out again."""
+        planes, measured = self.shown, self.measured
+        z_min, z_max = self.view.getPlotItem().vb.viewRange()[0]
+        mark_bottom, mark_top = self._mark_ends_mm()
         z_points, y_points = [], []
         for plane in planes:
             z_points += [plane.z_mm, plane.z_mm, float("nan")]
-            y_points += [-reach, reach, float("nan")]
+            y_points += [mark_bottom, mark_top, float("nan")]
         self.curve.setData(z_points, y_points)
-        self.shown = list(planes)
 
         while len(self.tags) < len(planes):
             self.tags.append(self._new_tag())
@@ -247,7 +261,7 @@ class PlaneGuide:
                 text = f"\u2190 {text}"
             tag.setText(text)
             width = tag.boundingRect().width()
-            centre = self._to_pixels(min(max(plane.z_mm, z_min), z_max), -reach)
+            centre = self._to_pixels(min(max(plane.z_mm, z_min), z_max), mark_bottom)
             plot_left = self._to_pixels(z_min, 0.0).x()
             plot_right = self._to_pixels(z_max, 0.0).x()
             left = min(max(centre.x() - width / 2, plot_left), plot_right - width)
@@ -269,11 +283,9 @@ class PlaneGuide:
             tag.hide()
 
     def _draw_snap(self, z_mm: float, text: str) -> None:
-        _y_min, y_max = self.view.getPlotItem().vb.viewRange()[1]
-        reach = MARK_HEIGHT_FRACTION * y_max
-        self.snap_curve.setData([z_mm, z_mm], [-y_max, y_max])
+        self.snap_curve.setData([z_mm, z_mm], list(self.view.shown_y_range))
         self.snap_tag.setText(text)
-        above = self._to_pixels(z_mm, reach)
+        above = self._to_pixels(z_mm, self._mark_ends_mm()[1])
         half_width = self.snap_tag.boundingRect().width() / 2
         view_range = self.view.getPlotItem().vb.viewRange()[0]
         left, right = (self._to_pixels(edge, 0.0).x() for edge in view_range)

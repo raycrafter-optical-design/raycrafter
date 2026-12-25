@@ -19,6 +19,7 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import fold_mirrors, off_axis_parabola, pupil_fit, zmx_off_axis_mirror
 from raycrafter.core.analysis import SPOT_RINGS, spot_pupil, trace_fast
+from raycrafter.core.examples import make_paraxial_lens
 from raycrafter.core.field_launch import (
     pupil_points,
     transmitted,
@@ -40,6 +41,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedMirror,
 )
+from raycrafter.core.stop import set_stop
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
@@ -553,6 +555,21 @@ def test_a_smaller_oap_stop_disc_is_read_as_part_filled(tmp_path, collimates):
     assert back.fields_fill_stop and back.stop_fill_fraction == pytest.approx(0.8)
 
 
+@pytest.mark.parametrize("collimates", [False, True])
+def test_part_of_an_oap_stop_the_fields_fill_survives_a_round_trip(tmp_path, collimates):
+    """#557: the stop disc is written with the radius the fields fill (Zemax fills the stop's
+    semi-diameter), so a fraction of 0.6 comes back 0.6, not 1."""
+    state = filled_oap_bench(collimates, 90.0)
+    state.stop_fill_fraction = 0.6
+    path = tmp_path / "part_filled.zmx"
+    save_zmx(state, path)
+    (stop,) = [surface for surface in _parsed_zmx(path)[0] if surface["stop"]]
+    radius = off_axis_parabola.stop_radius_mm(state.elements[0])
+    assert stop["diam"] == pytest.approx(0.6 * radius)
+    back = load_zmx(path, CATALOG).state
+    assert back.fields_fill_stop and back.stop_fill_fraction == pytest.approx(0.6)
+
+
 @pytest.mark.parametrize("turn_deg", [0.0, 90.0, 270.0])
 @pytest.mark.parametrize("collimates", [False, True])
 def test_a_drag_keeps_the_pattern_of_a_filled_oap_stop(collimates, turn_deg):
@@ -616,6 +633,69 @@ def test_optiland_traces_a_filled_focusing_oap_stop_as_the_bench(tmp_path):
         assert rms_radius_um(points[both]) == pytest.approx(
             rms_radius_um(bench), rel=1e-6, abs=1e-9
         )
+
+
+def points_before_oap_and_lens(collimates: bool) -> OpticalState:
+    """Object points (on the axis and 0.5 mm off it) in front of an OAP (RFL 50.8 mm, 90
+    degrees), on its focus if it collimates, else 100 mm from it; a 50 mm paraxial lens 70 mm
+    behind it. No stop: the points' rays are aimed at the mirror, the first element that
+    focuses (``OpticalState.first_lens_z``)."""
+    mirror_z = 50.8 if collimates else 100.0
+    model = OpticalModel(empty=True)
+    model.insert_elements([oap(50.8, 90.0, 270.0, z=mirror_z, collimates=collimates)])
+    model.insert_elements([make_paraxial_lens(50.0, z=mirror_z + 70.0)])
+    state = model.state
+    state.source_z, state.image_z, state.source_gap_locked = 0.0, mirror_z + 130.0, False
+    state.fields = [
+        ObjectPoint(height_y_mm=height, numerical_aperture=0.1, wavelength_nm=550.0)
+        for height in (0.0, 0.5)
+    ]
+    return state
+
+
+@pytest.mark.parametrize("collimates", [False, True])
+@pytest.mark.parametrize("stop_index", [None, 0, 1])
+def test_object_points_in_front_of_an_oap_come_back_with_the_same_rays(
+    tmp_path, collimates, stop_index
+):
+    """The file's stop is a flat surface where the path meets the mirror, with ray aiming off:
+    Zemax's paraxial pupil, nothing being in front of it, where the bench aims the points. Until
+    #547 the stop was written on the lens behind the mirror, and read back as a stop the fields
+    fill: the off-axis point's rays landed up to 0.11 mm away (2.9 mm in the 0.1.6 review)."""
+    state = points_before_oap_and_lens(collimates)
+    if stop_index is not None:  # a stop the fields do not fill changes none of the points' rays
+        set_stop(state, stop_index)
+        state.fields_fill_stop = False
+    path = tmp_path / "points.zmx"
+    save_zmx(state, path)
+    loaded = load_zmx(path, CATALOG)
+    back = loaded.state
+    assert loaded.notes == []
+    assert not back.fields_fill_stop
+    for written, read in zip(state.fields, back.fields, strict=True):
+        expected, got = traced(state, written), traced(back, read)
+        assert np.array_equal(np.asarray(got.i) > 0, np.asarray(expected.i) > 0)
+        assert image_points(got) == pytest.approx(image_points(expected), abs=1e-9)
+
+
+def test_optiland_traces_object_points_in_front_of_a_focusing_oap_as_the_bench(tmp_path):
+    """Optiland's own reader of the file of ``points_before_oap_and_lens``: its paraxial
+    aiming at the stop where the path meets the mirror gives the bench's rays (#547)."""
+    state = points_before_oap_and_lens(collimates=False)
+    path = tmp_path / "points.zmx"
+    save_zmx(state, path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # first-order results ignore the decentre
+        optic = load_zemax_file(str(path))
+        for field_y, light in zip((0.0, 1.0), state.fields, strict=True):
+            optic.trace(0.0, field_y, 0.55, RINGS, "hexapolar")
+            image = optic.image_surface
+            assert np.all(np.asarray(image.intensity) > 0)
+            # Optiland gives the hits in global axes: the spread is measured in 3D.
+            points = np.column_stack([np.asarray(getattr(image, name)) for name in "xyz"])
+            bench = image_points(traced(state, light))
+            assert len(bench) == len(points)
+            assert rms_radius_um(points) == pytest.approx(rms_radius_um(bench), rel=1e-9)
 
 
 # ------------------------------------------------------- scanners behind an OAP (#367)

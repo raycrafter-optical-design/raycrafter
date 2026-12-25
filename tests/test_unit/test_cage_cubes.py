@@ -4,9 +4,11 @@ cube's bores do, holding a fold mirror, a dichroic or nothing."""
 import copy
 import dataclasses
 import math
+import warnings
 
 import numpy as np
 import pytest
+from optiland.fileio import load_zemax_file
 
 from raycrafter.api import Bench
 from raycrafter.core import cage_cubes, instruments
@@ -18,6 +20,7 @@ from raycrafter.core.cage_cubes import (
     NOTHING,
 )
 from raycrafter.core.field_launch import transmitted
+from raycrafter.core.materials import AIR
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, load_project, save_project
@@ -32,6 +35,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.windows import DICHROIC_COATING, coating_of
+from raycrafter.core.zmx_import_media import SOURCE_PLANE_NUDGE_MM
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.optomech import EMPTY, FACES, OPTIC, load_part, part_numbers
 
@@ -514,6 +518,167 @@ def test_water_round_a_cube_ends_at_its_faces_in_a_zmx_file(tmp_path, insert):
         return np.array([rays.x, rays.y])
 
     assert landing(read_back.state) == pytest.approx(landing(model.state), abs=1e-8)
+
+
+def source_in_front_of_a_cube(medium: str) -> OpticalModel:
+    """A 5 mm beam at 2 degrees, starting in ``medium``, through a DFM1/M cube at z = 10 mm and
+    an AC254-100-A behind it, with the image 95 mm behind the lens (#545, #549)."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=2.0
+    )
+    model.add_instrument(
+        KIND_NAME, {"part": "DFM1/M", "insert": NOTHING, "entry_face": "-z"}, front_z=10.0
+    )
+    model.add_lens("AC254-100-A")
+    model.set_gap_medium(-1, medium)
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    return model
+
+
+def image_height_mm(state) -> float:
+    """Where the selected field's centre ray meets the image plane (y, mm)."""
+    optic = build_optic(state)
+    launched, unaimable = launch_fields_reporting(
+        state, [state.selected_field], optic, np.zeros(1), np.zeros(1)
+    )
+    assert not unaimable
+    return float(trace_rays(optic, join_rays(launched)).y[0])
+
+
+@pytest.mark.parametrize("medium", ["water", "N-BK7"])
+def test_a_source_in_a_medium_in_front_of_a_cube_keeps_it_in_a_zmx_file(tmp_path, medium):
+    """#545: the medium the beams start in ends at the cube's entry face. It was read back in air,
+    so a beam at 2 degrees in water came back as 2 degrees in air: its image 1.16 mm off (1.80 mm
+    in N-BK7)."""
+    model = source_in_front_of_a_cube(medium)
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+    read_back = OpticalModel()
+    notes = read_back.load_zmx(str(path))
+
+    assert read_back.state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note for note in notes)
+    assert image_height_mm(read_back.state) == pytest.approx(image_height_mm(model.state), abs=1e-6)
+
+
+@pytest.mark.parametrize("medium", ["water", "N-BK7"])
+def test_a_source_in_a_medium_in_front_of_a_cube_and_a_filled_stop_keeps_it_in_a_zmx_file(
+    tmp_path, medium
+):
+    """#548: with the stop behind the lens, filled by the fields, the file's source plane was the
+    lens, with the cube in front of it: the beams came back in air and the cube's openings were
+    left out (a 2 degree beam's image 1.28 mm lower in water, 1.98 mm in N-BK7)."""
+    model = OpticalModel(empty=True)
+    model.state.fields[0] = dataclasses.replace(
+        model.state.fields[0], diameter_mm=5.0, angle_deg=2.0
+    )
+    model.add_instrument(
+        KIND_NAME, {"part": "DFM1/M", "insert": NOTHING, "entry_face": "-z"}, front_z=10.0
+    )
+    model.add_lens("AC254-100-A")
+    model.set_gap_medium(-1, medium)
+    model.add_aperture(8.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(True)
+    model.set_image_z(model.state.elements[-1].back_z + 95.0)
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+    read_back = OpticalModel()
+    notes = read_back.load_zmx(str(path))
+
+    state = read_back.state
+    assert state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note or "left out" in note for note in notes)
+    assert state.fields_fill_stop
+    assert state.elements[0].z - state.source_z == pytest.approx(10.0)
+    # The cube's seven openings, the lens and the stop.
+    assert [type(element).__name__ for element in state.elements] == [
+        *["PlacedAperture"] * 7,
+        "PlacedLens",
+        "PlacedAperture",
+    ]
+
+    def landing_mm(state) -> np.ndarray:
+        optic = build_optic(state)
+        launched, unaimable = launch_fields_reporting(
+            state,
+            [state.selected_field],
+            optic,
+            np.array([0.0, 0.0, 0.7]),
+            np.array([0.0, 0.7, 0.0]),
+        )
+        assert not unaimable
+        rays = trace_rays(optic, join_rays(launched))
+        return np.array([rays.x, rays.y])
+
+    assert landing_mm(state) == pytest.approx(landing_mm(model.state), abs=1e-6)
+
+
+@pytest.mark.parametrize("medium", ["water", "N-BK7"])
+def test_a_source_plane_on_a_cubes_entry_face_is_written_in_its_medium(tmp_path, medium):
+    """#549: on the bench the cube is behind a source plane on its entry face, so the beams start
+    in the medium and are bent at the face, then clipped by the openings behind it. The file had
+    the object in air and the stop on the lens: a 2 degree beam in water imaged at 3.42 mm, not
+    4.62 mm, and the import put the source plane at the lens, leaving the cube out."""
+    model = source_in_front_of_a_cube(medium)
+    model.set_source_z(10.0)
+    assert model.state.medium_at_source() == model.state.source_medium
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+
+    # The file holds the bench: Optiland's own reading of it images the beam where RayCrafter
+    # does (to 1e-4 mm in water, which is written as the model glass nearest to it).
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    assert optic.surfaces.stop_index == 1  # a surface of its own at the source plane
+    assert optic.surfaces.surfaces[1].thickness == pytest.approx(0.0)
+    beam = model.state.selected_field
+    chief_ray = optic.trace_generic(0.0, 1.0, 0.0, 0.0, beam.wavelength_um)
+    assert float(chief_ray.y[0]) == pytest.approx(image_height_mm(model.state), abs=1e-4)
+
+    # #552: RayCrafter reads it back in the medium, the source plane a hair in front of the entry
+    # face, which ends the medium behind it. It was read back in air: 3.46 mm, not 4.62 mm.
+    read_back = OpticalModel()
+    notes = read_back.load_zmx(str(path))
+    state = read_back.state
+    assert state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note for note in notes)
+    entry_face, *openings = [e for e in state.elements if isinstance(e, PlacedAperture)]
+    assert entry_face.z - state.source_z == pytest.approx(SOURCE_PLANE_NUDGE_MM, abs=1e-9)
+    assert entry_face.medium_after == AIR and not state.is_in_front_of_source(entry_face)
+    assert len(openings) == 6
+    assert image_height_mm(state) == pytest.approx(image_height_mm(model.state), abs=1e-6)
+
+
+@pytest.mark.parametrize("medium", ["water", "N-BK7"])
+def test_a_source_plane_on_a_cubes_entry_face_with_a_filled_stop_loads_back(tmp_path, medium):
+    """#552: with the stop behind the lens, filled by the fields, and the source plane on the
+    cube's entry face, the file marked no source plane (#548 marks one only for a gap): the
+    import put it at the lens, in air, and left the cube's openings out (1.28 mm off in water)."""
+    model = source_in_front_of_a_cube(medium)
+    model.add_aperture(8.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(True)
+    model.set_source_z(10.0)
+    path = tmp_path / "cube.zmx"
+    model.save_zmx(str(path))
+    read_back = OpticalModel()
+    notes = read_back.load_zmx(str(path))
+
+    state = read_back.state
+    assert state.source_medium == model.state.source_medium
+    assert not any("put it in air" in note or "left out" in note for note in notes)
+    assert state.fields_fill_stop
+    assert state.elements[0].z - state.source_z == pytest.approx(SOURCE_PLANE_NUDGE_MM, abs=1e-9)
+    # The entry face, the cube's six other openings, the lens and the stop.
+    assert [type(element).__name__ for element in state.elements] == [
+        *["PlacedAperture"] * 7,
+        "PlacedLens",
+        "PlacedAperture",
+    ]
+    assert image_height_mm(state) == pytest.approx(image_height_mm(model.state), abs=1e-6)
 
 
 def test_a_cube_mirror_rolled_half_a_turn_turns_the_light_by_less_than_360_degrees():

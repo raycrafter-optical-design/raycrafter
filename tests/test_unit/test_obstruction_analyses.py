@@ -33,12 +33,14 @@ from scipy.integrate import quad
 from scipy.optimize import brentq
 from scipy.special import j0, j1
 
+from raycrafter import Bench
 from raycrafter.control.tool_names import READ_ONLY_TOOL_NAMES
 from raycrafter.core import (
     encircled_energy,
     image_simulation,
     mtf,
     obstructions,
+    sct,
     vignetting,
     wavefront,
     wavefront_results,
@@ -46,6 +48,7 @@ from raycrafter.core import (
 from raycrafter.core.analysis import compute_f_number, trace_fast
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.focus_curves import compute_field_curvature
+from raycrafter.core.objective_design import D_LINE_NM
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.state import BeamField, LensAberrations, OpticalState
 
@@ -64,7 +67,10 @@ CUTOFF_PER_MM = BEAM_MM / (WAVELENGTH_NM * 1e-6 * FOCAL_MM)  # 1 / (lambda F#)
 
 
 def perfect_lens(
-    eps: float = 0.0, aberrations: LensAberrations | None = None, **obstruction
+    eps: float = 0.0,
+    aberrations: LensAberrations | None = None,
+    lens_diameter_mm: float | None = None,
+    **obstruction,
 ) -> OpticalState:
     """The ideal lens at z = 20 mm, its focus on the image plane, an obstruction at z = 10 mm
     with a body eps of the beam across (and no vanes unless given)."""
@@ -74,6 +80,7 @@ def perfect_lens(
     state.source_gap_locked = False
     # Wider than the beam, unless it has aberrations, which are given at its rim.
     diameter_mm = BEAM_MM * 1.0001 if aberrations else 25.4
+    diameter_mm = lens_diameter_mm or diameter_mm
     state.elements.append(make_paraxial_lens(FOCAL_MM, 20.0, diameter_mm, aberrations))
     if eps or obstruction:
         settings = {"diameter_mm": eps * BEAM_MM, "vane_count": 0, **obstruction}
@@ -184,16 +191,52 @@ def test_the_mtf_does_not_depend_on_where_the_pupils_edge_falls_among_the_rays(e
     assert max(worst) - min(worst) < 0.001
 
 
-def test_only_a_pupil_no_rim_cuts_is_given_rays_on_its_edge():
-    """A rim's edge is not the pupil's: a wave with rays stopped keeps its grid's edge."""
+def test_a_pupil_no_rim_cuts_is_given_rays_round_its_edge():
+    """#480: the uncut pupil's edge rays lie on the pupil's own edge, ``EDGE_RAYS_PER_SAMPLE``
+    for each ray across."""
     state = perfect_lens(0.3)
-    whole, cut = (
-        wavefront.trace_wavefronts(state, state.fields, 65, vane_shares=True)[0] for _ in range(2)
-    )
-    cut.rays_stopped = True
-    mtf.with_pupil_edge(state, state.fields * 2, [whole, cut], 65)
-    assert whole.edge is not None and whole.edge.phase_mm.size == mtf.EDGE_RAYS_PER_SAMPLE * 65
-    assert cut.edge is None
+    (wave,) = wavefront.trace_wavefronts(state, state.fields, 65, vane_shares=True)
+    mtf.with_pupil_edge(state, state.fields, [wave], 65)
+    assert wave.edge is not None and wave.edge.phase_mm.size == mtf.EDGE_RAYS_PER_SAMPLE * 65
+    assert np.hypot(wave.edge.pupil_x, wave.edge.pupil_y) == pytest.approx(1.0, abs=1e-6)
+
+
+RIM_MM = 8.0  # the lens's diameter where its rim cuts the 10 mm beam
+
+
+@pytest.mark.parametrize("eps, worst", [(0.0, 0.0005), (0.3, 0.002)])
+def test_a_pupil_a_rim_cuts_is_given_rays_on_the_rim_not_on_the_obstruction(eps, worst):
+    """#579: the lens's rim cuts the beam to 8 mm, so the pupil is an annulus of radii 1.5 and
+    4 mm (eps 0.375). Its edge rays lie on the rim (0.8 of the beam's pupil), where the light is
+    stopped, and none on the obstruction's edge: the cells it covers are weighed in already
+    (#395). The MTF is the annulus's to 0.0002 (eps 0) and 0.0015 (0.3); with the pupil ending
+    at the grid's outer rays it was 0.0027 and 0.0028 off."""
+    state = perfect_lens(eps, lens_diameter_mm=RIM_MM)
+    (wave,) = mtf.trace_mtf_waves(state, state.fields)
+    assert wave.rays_stopped and wave.edge is not None
+    rim = RIM_MM / BEAM_MM
+    assert np.hypot(wave.edge.pupil_x, wave.edge.pupil_y) == pytest.approx(rim, abs=5e-4)
+
+    result = mtf.compute_mtf(state)
+    sine = 0.5 * RIM_MM / math.hypot(0.5 * RIM_MM, FOCAL_MM)  # the ideal lens's marginal ray
+    expected = annular_mtf(result.frequency / (2.0 * sine / (WAVELENGTH_NM * 1e-6)), eps / rim)
+    for curve in (result.tangential, result.sagittal, result.limit_tangential):
+        assert curve == pytest.approx(expected, abs=worst)
+
+
+def test_an_scts_rim_rays_are_on_its_rim_not_on_the_secondarys_shadow():
+    """#579: off axis the SCT's mirrors cut the beam, and the edge of its light is found on the
+    lattice of its grid. That lattice also meets the secondary's shadow (an obstruction, about
+    0.3 of the pupil), whose cells the MTF weighs in (#395): no edge ray goes there."""
+    bench = Bench(empty=True)
+    bench.add_instrument(sct.KIND.name)
+    bench.set_field_wavelengths([D_LINE_NM])
+    bench.set_field(0, angle_deg=0.25)
+    state = bench.state()
+    assert obstructions.has_obstructions(state)
+    (wave,) = mtf.trace_mtf_waves(state, [state.fields[0]])
+    assert wave.rays_stopped and wave.edge is not None
+    assert np.hypot(wave.edge.pupil_x, wave.edge.pupil_y).min() > 0.99
 
 
 def test_the_light_width_is_a_discs_radius_and_an_annulus_width():

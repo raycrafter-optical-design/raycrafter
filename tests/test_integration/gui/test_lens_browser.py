@@ -5,6 +5,7 @@ import dataclasses
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtTest import QTest
 
+from raycrafter import palette
 from raycrafter.core import OpticalModel
 from raycrafter.gui.lens_browser import (
     ALL_COATINGS,
@@ -19,9 +20,10 @@ from raycrafter.gui.lens_browser import (
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.tool_palette import Tool
-from raycrafter.lenscatalog import other, thorlabs
+from raycrafter.lenscatalog import other, thorlabs, whitebox
 from raycrafter.lenscatalog.catalog import CAMERA_LENSES, UNCOATED, LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
+from tests.act508 import act508_model
 
 
 def test_lens_browser_filters_and_selects(application):
@@ -276,3 +278,71 @@ def test_no_type_is_shown_with_brackets():
     """#454: series numbers and other asides are left out of the "Type" column."""
     shown = {TYPE_NAMES.get(entry.family, entry.family) for entry in load_catalog().values()}
     assert not [name for name in shown if "(" in name]
+
+
+def box_rows(browser: LensBrowser) -> dict:
+    browser.search_box.setText("whitebox")
+    return {row.data(0, LENS_ROLE).part_number: row for row in browser._lens_items()}
+
+
+def test_every_black_box_is_listed_and_those_the_beams_cannot_use_are_faded(application):
+    browser = LensBrowser(load_catalog())
+    browser.set_design_wavelengths([920.0])
+    rows = box_rows(browser)
+    assert set(rows) == set(whitebox.load_lenses())
+    scan, f_theta = rows["Thorlabs SL50-2P2"], rows["Thorlabs FTH100-1064"]
+    assert scan.flags() & Qt.ItemFlag.ItemIsSelectable
+    assert not f_theta.flags() & (Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+    assert f_theta.foreground(0).color().name() == palette.TEXT_DISABLED
+    assert f_theta.text(3) == "needs 1062, 1064, 1066 nm"
+    assert not browser.select_part_number("Thorlabs FTH100-1064")
+    assert browser.selected_lens() is None
+
+    # "All coatings" lists every other lens too, but a box still cannot be used
+    choose(browser.filter_controls.coating_combo, ALL_COATINGS)
+    faded = box_rows(browser)["Thorlabs FTH100-1064"]
+    assert not faded.flags() & Qt.ItemFlag.ItemIsSelectable
+
+    browser.set_design_wavelengths([1064.0])
+    assert browser.select_part_number("Thorlabs FTH100-1064")
+    browser.set_design_wavelengths([1063.0])  # between two wavelengths of its file
+    assert browser.selected_lens() is None
+
+
+def test_the_open_list_follows_a_changed_wavelength_and_drops_the_ghost(application):
+    window = MainWindow(act508_model())
+    window.show()
+    window.model.set_field_value(0, "wavelength_nm", 1064.0)
+    window.tools.choose_tool(Tool.ADD_CATALOGUE_LENS)
+    browser = window.lens_browser
+    browser.search_box.setText("FTH100")
+    assert browser.select_part_number("Thorlabs FTH100-1064")
+    window.model.set_field_value(0, "wavelength_nm", 555.0)
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert browser.selected_lens() is None
+    assert not browser._lens_items()[0].flags() & Qt.ItemFlag.ItemIsSelectable
+    window.close()
+
+
+def test_a_discontinued_lens_says_so_and_can_be_chosen(application):
+    browser = LensBrowser(load_catalog())
+    chosen = []
+    browser.lens_selected.connect(chosen.append)
+
+    browser.search_box.setText("AC508-300-C")
+    assert browser.select_part_number("AC508-300-C")
+
+    [row] = browser._lens_items()
+    assert row.text(3) == "Discontinued · Achromatic doublets"
+    assert "Discontinued: Thorlabs no longer sells it." in row.toolTip(0)
+    assert chosen[-1].part_number == "AC508-300-C"
+
+    browser.search_box.setText("AC508-150-C")
+    [row] = browser._lens_items()
+    assert "Discontinued" not in row.text(3) + row.toolTip(0)
+
+    browser.search_box.setText("AC508-200")
+    rows = {row.text(0): row.text(3) for row in browser._lens_items()}
+    assert set(rows) == {"AC508-200-A", "AC508-200-B", "AC508-200-C"}
+    assert all(text.startswith("Discontinued") for text in rows.values())

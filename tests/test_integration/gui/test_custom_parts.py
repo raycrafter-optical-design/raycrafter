@@ -90,7 +90,6 @@ def test_a_mirror_is_made_in_the_drawer_listed_apart_from_the_lenses_and_placed(
         "Add custom lens (U)",
         "Add custom mirror",
         "Add saved assembly",
-        "Add objective (datasheet) (O)",
     ]
     palette.custom_family_menu.actions()[1].trigger()
     assert window.tools.tool == Tool.ADD_CUSTOM_MIRROR
@@ -137,7 +136,7 @@ def test_each_form_fits_the_drawer_of_a_small_window(application, tmp_path):
     window.resize(NARROW_SCREEN_PX, 800)
     window.show()
     panel = window.custom_parts_panel
-    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_OBJECTIVE):
+    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR):
         window.tool_palette.tool_actions[tool].trigger()
         drawer = window.custom_drawer
         drawer.slide.stop()
@@ -159,7 +158,7 @@ def test_the_drawer_fits_its_content_without_scrolling_or_squeezing(application,
     window.show()
     panel = window.custom_parts_panel
     drawer = window.custom_drawer
-    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_OBJECTIVE):
+    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR):
         window.tool_palette.tool_actions[tool].trigger()
         drawer.slide.stop()
         drawer.slide.setCurrentTime(drawer.slide.duration())  # fully in
@@ -170,20 +169,20 @@ def test_the_drawer_fits_its_content_without_scrolling_or_squeezing(application,
     window.close()
 
 
-def test_the_drawer_narrows_when_a_narrower_form_is_shown_in_it(application, tmp_path):
+def test_the_drawer_narrows_for_the_assemblies_which_have_no_form(application, tmp_path):
     window = MainWindow(act508_model())
     window.model.parts_folder = tmp_path
     window.resize(1440, 900)
     window.show()
     panel = window.custom_parts_panel
     widths = {}
-    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_OBJECTIVE):
+    for tool in (Tool.ADD_CUSTOM_LENS, Tool.ADD_ASSEMBLY):
         window.tool_palette.tool_actions[tool].trigger()
         window.custom_drawer.slide.stop()
         window.custom_drawer.slide.setCurrentTime(window.custom_drawer.slide.duration())
         application.processEvents()
         widths[tool] = panel.width()
-    assert widths[Tool.ADD_OBJECTIVE] < widths[Tool.ADD_CUSTOM_LENS] / 2  # no list, short form
+    assert widths[Tool.ADD_ASSEMBLY] < widths[Tool.ADD_CUSTOM_LENS] / 2
     window.close()
 
 

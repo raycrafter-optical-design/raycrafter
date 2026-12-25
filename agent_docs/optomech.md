@@ -110,7 +110,9 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   removes it whole, `labels.set_label` names the cube (`instruments.rename_single_part`), and
   refusals never suggest Detach.
 - ZMX files hold each opening as the largest round aperture inside it (`with_round_openings`, #471);
-  they come back as plain apertures. STEP files leave cube bodies out, as planned (mounts come from the vendor's file in CAD;
+  they come back as plain apertures. A source plane on the entry face (the cube behind it, the
+  beams bent at the face) is written exactly, but comes back in air: an aperture on the source
+  plane is in front of it on the bench, so no medium can end there (#549). STEP files leave cube bodies out, as planned (mounts come from the vendor's file in CAD;
   the CAD decision log). Both say so.
 
 ## Log

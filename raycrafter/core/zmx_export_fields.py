@@ -9,7 +9,7 @@ two sides differ across its tilt, and an obstruction off the axis, or some spide
 
 Object points on a bench that is round about the axis are written at their distance from it, in
 y; on any other, with their x and y (a point off the axis in x sees another section of a
-cylindrical lens than one in y).
+cylindrical lens, or another side of a rectangular aperture, than one in y).
 
 This module has no Qt code and does not use Optiland.
 """
@@ -21,15 +21,14 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from raycrafter.core.cylinders import is_shaped
+from raycrafter.core.cylinders import has_shaped_openings
 from raycrafter.core.image_surface import image_shape
-from raycrafter.core.obstructions import vane_angles_deg
+from raycrafter.core.obstructions import all_round_about_axis, vane_angles_deg
 from raycrafter.core.state import (
     AnyElement,
     BeamField,
     MirrorShape,
     ObjectPoint,
-    ObstructionShape,
     OpticalState,
     PlacedLens,
     PlacedMirror,
@@ -87,13 +86,8 @@ def is_round_about_axis(state: OpticalState) -> bool:
         return False
     if not image_shape(state).is_round:
         return False
-    for element in state.elements:
-        if isinstance(element, PlacedLens) and is_shaped(element):
-            return False
-        if isinstance(element, PlacedObstruction) and not element.blocks_nothing:
-            if element.has_vanes or element.shape != ObstructionShape.ROUND:
-                return False
-    return True
+    # A cylinder, a rectangular lens or aperture (#23), and any obstruction but a centred disc.
+    return not has_shaped_openings(state) and all_round_about_axis(state)
 
 
 def exported_tilts(state: OpticalState) -> list[Pair]:

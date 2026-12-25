@@ -1,6 +1,7 @@
 """Tests of windows: flat glass plates with a material and coating (#185), and the materials
 and custom (model) glasses they may be made of."""
 
+import json
 import warnings
 
 import numpy as np
@@ -223,3 +224,83 @@ def test_a_design_with_a_window_is_written_as_zmx(tmp_path):
         warnings.simplefilter("ignore")
         save_zmx(model.state, str(path))
     assert "GLAS N-BK7" in path.read_text(encoding="utf-8")
+
+
+# ----------------------------------------------------------------- rectangular ones (#23)
+
+
+def test_a_rectangular_window_is_a_rectangular_lens_of_two_flat_faces():
+    window = make_window(width_mm=20.0, height_mm=10.0, thickness_mm=3.0, z=20.0)
+    assert (window.rectangle_mm, window.semi_aperture) == ((20.0, 10.0), 5.0)
+    assert window.name == "Window N-BK7 20 × 10 × 3 mm"
+    assert make_window().rectangle_mm is None  # round unless asked for
+
+
+@pytest.mark.parametrize(
+    "settings, message",
+    [
+        ({"width_mm": 5.0}, "both a width and a height"),
+        ({"width_mm": 5.0, "height_mm": 0.0}, "greater than 0 mm"),
+        ({"width_mm": 5.0, "height_mm": 5.0, "diameter_mm": 5.0}, "not both"),
+    ],
+)
+def test_impossible_rectangular_windows_are_refused(settings, message):
+    with pytest.raises(ValueError, match=message):
+        make_window(**settings)
+
+
+def test_a_window_is_made_rectangular_and_round_again_in_its_place():
+    model = bench_with_paraxial_lens()
+    window = model.make_window(20.0, 4.0, "SILICA", "Thorlabs A", z=50.0)
+    window.tilt_x_deg = 10.0
+    model.insert_element(window)
+
+    model.set_window(1, width_mm=30.0, height_mm=12.0)
+    changed = model.state.elements[1]
+    assert changed.rectangle_mm == (30.0, 12.0) and changed.window == window.window
+    assert (changed.z, changed.tilt_x_deg, changed.element_id) == (50.0, 10.0, window.element_id)
+    model.set_window(1, height_mm=14.0, thickness_mm=2.0)  # the width is kept
+    assert model.state.elements[1].rectangle_mm == (30.0, 14.0)
+    model.set_window(1, coating="Thorlabs B")  # and both are
+    assert model.state.elements[1].rectangle_mm == (30.0, 14.0)
+    model.set_window(1, diameter_mm=25.0)
+    assert model.state.elements[1].rectangle_mm is None
+    assert model.state.elements[1].semi_aperture == 12.5
+    with pytest.raises(ValueError, match="both a width and a height"):
+        model.set_window(1, width_mm=5.0)
+
+
+def test_a_rectangular_window_is_not_turned_but_resized():
+    model = bench_with_paraxial_lens()
+    model.insert_element(model.make_window(width_mm=20.0, height_mm=10.0, z=50.0))
+    with pytest.raises(ValueError, match="swap its width and height"):
+        model.set_lens_rotation(1, 90.0)
+    assert model.state.elements[1].rotation_deg == 0.0
+
+
+def test_a_rectangular_window_is_kept_in_files(tmp_path):
+    model = bench_with_paraxial_lens()
+    window = model.make_window(width_mm=20.0, height_mm=10.0, z=50.0)
+    model.insert_element(window)
+    path = tmp_path / "plate.raycrafter"
+    save_project(model.state, path)
+    assert load_project(path).elements == model.state.elements
+    saved = save_part(UserPart(name="Plate", elements=[window]), tmp_path)
+    assert load_part(saved).elements[0].rectangle_mm == (20.0, 10.0)
+
+
+def test_a_round_window_loads_with_and_without_the_rectangle_key(tmp_path):
+    """A round window is saved without ``rectangle_mm``, as before there were rectangles (0.1.7
+    refuses the key); development versions wrote it as null."""
+    model = bench_with_paraxial_lens()
+    model.insert_element(model.make_window(18.0, z=50.0))
+    path = tmp_path / "round.raycrafter"
+    save_project(model.state, path)
+    text = path.read_text(encoding="utf-8")
+    assert "rectangle_mm" not in text
+    assert load_project(path).elements == model.state.elements
+
+    with_null = json.loads(text)
+    with_null["elements"][-1]["rectangle_mm"] = None
+    path.write_text(json.dumps(with_null), encoding="utf-8")
+    assert load_project(path).elements == model.state.elements

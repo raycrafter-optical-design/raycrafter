@@ -4,6 +4,8 @@ import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.gui.gap_dimensions import place_labels
 from raycrafter.gui.gap_optimiser import Choice
 from raycrafter.gui.main_window import MainWindow
 from tests.act508 import act508_model
@@ -333,4 +335,123 @@ def test_autofocus_on_a_4f_system_says_where_the_image_plane_went(application):
     application.processEvents()
     assert window.model.state.image_z == pytest.approx(350.0 + 200.0)
     assert "image of the source plane" in window.statusBar().currentMessage()
+    window.close()
+
+
+def _settle(application, times: int = 5) -> None:
+    """Run the queued redraws and the gap box opened just after them."""
+    for _ in range(times):
+        application.processEvents()
+
+
+def test_labels_are_placed_inside_the_view_and_beside_each_other_when_rows_run_out():
+    view_left_px, view_right_px = 0.0, 500.0
+    # One gap far off the left edge, one whose middle is just inside it, one off the right.
+    places = place_labels([-100.0, 3.0, 640.0], [60.0, 60.0, 60.0], view_left_px, view_right_px)
+    for centre_px, _row in places:
+        assert view_left_px <= centre_px - 30.0 and centre_px + 30.0 <= view_right_px
+
+    # Five tiny gaps together: three rows, then each further label moved along beside one.
+    places = place_labels([50.0 + gap for gap in range(5)], [40.0] * 5, 0.0, 500.0)
+    spans = {}
+    for centre_px, row in places:
+        spans.setdefault(row, []).append((centre_px - 20.0, centre_px + 20.0))
+    for row_spans in spans.values():
+        for (_, right), (left, _) in zip(sorted(row_spans), sorted(row_spans)[1:]):
+            assert left >= right  # no two labels in a row on top of each other
+
+
+def test_a_gap_label_by_the_edge_of_the_view_stays_inside_it(application):
+    # #303: a 1 mm gap from the source plane at z = 0 and a 0.5 mm gap behind the first lens.
+    model = act508_model()
+    model.add_lens("ACT508-200-A")
+    model.set_source_gap_locked(False)
+    model.set_source_z(0.0)
+    model.move_element(0, 1.0)
+    model.set_gap(0, 0.5)
+    window = MainWindow(model)
+    window.resize(1200, 800)
+    window.show()
+    window.side_view.rebuild_element_graphics()
+    window.request_update()
+    _settle(application)
+
+    side_view = window.side_view
+    view_box = side_view.getPlotItem().vb
+    view_rect = view_box.sceneBoundingRect()
+    dimensions = side_view.gap_dimensions
+    assert dimensions.gaps[0].from_source
+    assert dimensions.gaps[0].start_z - view_box.viewRange()[0][0] < 2.0  # at the left edge
+    labels = [label for label in dimensions.labels[: len(dimensions.gaps)]]
+    for label in labels:
+        rect = label.sceneBoundingRect()
+        assert view_rect.left() <= rect.left() and rect.right() <= view_rect.right()
+    first, second = (label.sceneBoundingRect() for label in labels[:2])
+    assert not first.intersects(second)
+    # The moved label can still be clicked to type its gap.
+    click_gap_label(window, SOURCE_GAP_INDEX)
+    assert side_view.gap_editor is not None
+    assert side_view.gap_editor.element_index == SOURCE_GAP_INDEX
+    side_view.close_gap_editor()
+    window.close()
+
+
+def test_tab_and_shift_tab_step_through_the_gaps_along_the_axis(application):
+    model = act508_model()
+    model.add_lens("ACT508-200-A")
+    model.set_source_gap_locked(False)
+    model.set_source_z(80.0)
+    window = MainWindow(model)
+    window.show()
+    window.activateWindow()
+    window.side_view.rebuild_element_graphics()
+    window.request_update()
+    _settle(application)
+    side_view = window.side_view
+    order = [gap.element_index for gap in side_view.gap_dimensions.gaps]
+    assert order == [SOURCE_GAP_INDEX, 0, 1]  # source gap, between the lenses, to the image
+
+    click_gap_label(window, SOURCE_GAP_INDEX)
+    editor = side_view.gap_editor
+    editor.selectAll()
+    QTest.keyClicks(editor, "15")
+    QTest.keyClick(editor, Qt.Key.Key_Tab)
+    _settle(application)
+    assert window.model.source_gap().width_mm == pytest.approx(15.0)  # Tab accepts the value
+    assert side_view.gap_editor is not None and side_view.gap_editor.element_index == 0
+
+    editor = side_view.gap_editor
+    editor.selectAll()
+    QTest.keyClicks(editor, "30")
+    QTest.keyClick(editor, Qt.Key.Key_Tab)
+    _settle(application)
+    assert window.model.air_gaps()[0].width_mm == pytest.approx(30.0)
+    assert side_view.gap_editor is not None and side_view.gap_editor.element_index == 1
+
+    QTest.keyClick(side_view.gap_editor, Qt.Key.Key_Backtab)  # Shift+Tab: back along the axis
+    _settle(application)
+    assert side_view.gap_editor is not None and side_view.gap_editor.element_index == 0
+    QTest.keyClick(side_view.gap_editor, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+    _settle(application)
+    assert side_view.gap_editor.element_index == SOURCE_GAP_INDEX
+    QTest.keyClick(side_view.gap_editor, Qt.Key.Key_Backtab)  # before the first: the box goes
+    _settle(application)
+    assert side_view.gap_editor is None
+    assert window.model.air_gaps()[0].width_mm == pytest.approx(30.0)
+    window.close()
+
+
+def test_tab_skips_a_gap_that_cannot_be_typed(application):
+    window = MainWindow(act508_model())
+    window.show()
+    window.model.add_lens("ACT508-200-A")
+    window.model.set_gap_locked(1, True)  # the gap to the image plane
+    window.side_view.rebuild_element_graphics()
+    window.request_update()
+    _settle(application)
+
+    click_gap_label(window, 0)
+    QTest.keyClick(window.side_view.gap_editor, Qt.Key.Key_Tab)
+    _settle(application)
+    assert window.side_view.gap_editor is None  # gap 1 is locked and is the last
     window.close()

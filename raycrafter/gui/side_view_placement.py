@@ -16,6 +16,7 @@ from raycrafter.core.state import (
     AnyElement,
     Instrument,
 )
+from raycrafter.gui.ghost_shadow import GhostShadow
 from raycrafter.gui.lens_shapes import (
     Placement,
     shape_for,
@@ -57,6 +58,7 @@ class SideViewPlacement(_SideViewPart):
             ghost = shape_for(self.getPlotItem(), element)
             ghost.set_z_value(GHOST_Z_VALUE)
             placement.ghosts.append(ghost)
+        placement.shadow = GhostShadow(self.getPlotItem(), GHOST_Z_VALUE - 1)
         placement.set_visible(False)  # shown once the pointer is over the plot
         self.placement = placement
         # Before the ghost is seen, so that nothing changes size when it is put down.

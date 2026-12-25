@@ -55,7 +55,6 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QColorDialog,
     QDoubleSpinBox,
     QFormLayout,
@@ -131,7 +130,7 @@ from raycrafter.gui.field_table import (
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.phantom_editor import PhantomEditor
 from raycrafter.gui.scaled_slider import ScaledSlider
-from raycrafter.gui.style import section_label
+from raycrafter.gui.style import check_box, section_label
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
 
@@ -396,7 +395,7 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         self.form.addRow(self.vignetting_label)
         # These are in the settings, under the checkboxes: "Round across the beam" and
         # "Fill ... % of the stop".
-        self.round_box = QCheckBox("Round across the beam")
+        self.round_box = check_box("Round across the beam")
         self.round_box.toggled.connect(self.set_round_across_beam)
         # Laid out by its own outline, as the number boxes are: macOS's room round a native
         # checkbox would push the box out of the bottom of its row.
@@ -654,7 +653,7 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         grid.addLayout(colour_row, 0, 0, 1, 3)
         grid.addWidget(QLabel("Rays per field"), 2, 0)
         grid.addWidget(self.rays_box, 2, 1, left)
-        self.fill_stop_box = QCheckBox("Fields fill the stop")
+        self.fill_stop_box = check_box("Fields fill the stop")
         self.fill_stop_box.toggled.connect(self.set_fields_fill_stop)
         # Laid out by its own outline, like "Round across the beam", so that the two line up
         # with each other and with the labels above them.

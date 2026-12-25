@@ -67,6 +67,7 @@ PSF_RING = "#792e71"
 # Context-bar medallions and selection.
 MEDALLION = "#f6ebd3"  # the disc behind a tool's drawing
 TOOL_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool
+TOOL_MARKER = "#2f7fc4"  # bright blue: the mark at the window's edge beside the chosen tool
 MEDALLION_RING = "#9a7f55"  # brass-brown ring round it
 
 # The bench and the plots: muted inks, dark enough to read on PAPER.

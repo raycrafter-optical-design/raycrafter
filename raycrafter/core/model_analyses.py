@@ -174,9 +174,11 @@ class ModelAnalyses:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
         return analysis.compute_ray_fan(self.evaluated_state())
 
-    def compute_mtf(self) -> mtf.MtfResult:
-        """The MTF of the selected field (see ``mtf.compute_mtf``)."""
-        return mtf.compute_mtf(self.evaluated_state())
+    def compute_mtf(
+        self, geometric: bool = False, frequencies: Sequence[float] | None = None
+    ) -> mtf.MtfResult:
+        """The MTF of the selected field, or its geometric MTF (see ``mtf.compute_mtf``)."""
+        return mtf.compute_mtf(self.evaluated_state(), geometric=geometric, frequencies=frequencies)
 
     def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
         """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""
@@ -297,10 +299,12 @@ class ModelAnalyses:
         return polychromatic.compute_polychromatic_spot(self.evaluated_state(), field_index)
 
     def compute_polychromatic_mtf(
-        self, field_index: int | None = None
+        self, field_index: int | None = None, geometric: bool = False
     ) -> polychromatic.PolychromaticMtfResult:
         """The MTF for all wavelengths (``polychromatic.compute_polychromatic_mtf``)."""
-        return polychromatic.compute_polychromatic_mtf(self.evaluated_state(), field_index)
+        return polychromatic.compute_polychromatic_mtf(
+            self.evaluated_state(), field_index, geometric
+        )
 
     def compute_focal_shift(
         self, field_index: int | None = None, points: int = polychromatic.FOCAL_SHIFT_POINTS

@@ -26,13 +26,13 @@ from raycrafter.core.materials import (
     WATER,
 )
 from raycrafter.core.media import medium_index, set_gap_medium
-from raycrafter.core.model_glass import model_glass_index
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.model_glass import fit_model_glass, model_glass_index
+from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.ray_launch import launch_fields_reporting, trace_rays
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
 from raycrafter.core.windows import make_window
-from raycrafter.core.zmx_errors import read_zmx_text
+from raycrafter.core.zmx_errors import ZmxImportError, read_zmx_text
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import _read_optic, load_zmx
 from raycrafter.core.zmx_import_surfaces import MediumFace
@@ -41,8 +41,9 @@ from raycrafter.core.zmx_media import (
     C_LINE_NM,
     D_LINE_NM,
     F_LINE_NM,
+    FIT_WEIGHT,
+    aperture_for_face,
     d_line_numbers,
-    face_semi_diameter_mm,
     medium_for_glass,
     model_glass_for,
 )
@@ -220,6 +221,27 @@ def test_a_wall_into_a_medium_before_a_window_is_an_aperture_that_holds_it(tmp_p
     assert loaded.state.medium_behind(1) == WATER and loaded.state.medium_behind(0) == "air"
 
 
+def test_a_rectangular_wall_into_a_medium_is_a_rectangular_aperture_there_and_back(tmp_path):
+    """#23: a tank's rectangular face; it was the circle inside it. Saved and loaded again it is
+    the same rectangle, still holding the medium."""
+    wall = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  GLAS WATER 0 0 1.33 55\n  SQAP 10 4 0\n"
+    loaded = load(write_zmx(tmp_path, LENS_FRONT, LENS_BACK_AIR, wall, WINDOW_FRONT, WINDOW_BACK))
+    _lens, aperture, _window = loaded.state.elements
+    assert isinstance(aperture, PlacedAperture) and aperture.medium_after == WATER
+    assert aperture.rectangle_mm == pytest.approx((20.0, 8.0)) and aperture.diameter_mm is None
+    assert any(
+        "imported as a 20 x 8 mm rectangular aperture (the file's aperture there) that holds"
+        in note
+        for note in loaded.notes
+    )
+
+    path = tmp_path / "again.zmx"
+    save_zmx(loaded.state, str(path))
+    again = load(str(path)).state.elements[1]
+    assert isinstance(again, PlacedAperture) and again.medium_after == WATER
+    assert again.rectangle_mm == pytest.approx((20.0, 8.0))
+
+
 def test_the_stop_on_a_wall_is_the_aperture_that_holds_the_medium(tmp_path):
     wall = (
         "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  GLAS WATER 0 0 1.33 55\n  CLAP 0 5 0\n"
@@ -375,6 +397,64 @@ def test_a_plate_whose_faces_have_different_apertures_stays_an_imported_lens(tmp
     assert lens.window is None and lens.part_number == "Imported lens 1"
 
 
+RECTANGULAR_PLATE = (
+    "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 3\n"
+    "  GLAS {glass} 0 0 1.5 64 0 0 0 0 0 0\n  SQAP 18 12.5 0\n"
+)
+PLATE_BACK = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 50\n  {aperture}\n"
+
+
+def test_a_rectangular_plate_of_a_window_material_is_a_rectangular_window(tmp_path):
+    """#23: it was an imported lens, as a window could only be round."""
+    front = RECTANGULAR_PLATE.format(glass="N-BK7")
+    loaded = load(write_zmx(tmp_path, front, PLATE_BACK.format(aperture="SQAP 18 12.5 0")))
+    (window,) = loaded.state.elements
+    assert window.window is not None and window.window.material == "N-BK7"
+    assert window.window.thickness_mm == pytest.approx(3.0)
+    assert window.rectangle_mm == pytest.approx((36.0, 25.0))
+    assert not any("Imported lens" in note for note in loaded.notes)
+
+
+@pytest.mark.parametrize(
+    ("glass", "back_aperture"),
+    [
+        ("N-SF1", "SQAP 18 12.5 0"),  # not a window's glass (the SMOD4.5 cube's)
+        ("N-BK7", "SQAP 18 10 0"),
+        ("N-BK7", "CLAP 0 12.5 0"),
+        ("N-BK7", "SQAP 18 12.5 0\n  OBDC 0 2"),
+        ("N-BK7", "COMM no aperture"),
+    ],
+)
+def test_a_rectangular_plate_a_window_cannot_hold_stays_a_rectangular_lens(
+    tmp_path, glass, back_aperture
+):
+    front = RECTANGULAR_PLATE.format(glass=glass)
+    loaded = load(write_zmx(tmp_path, front, PLATE_BACK.format(aperture=back_aperture)))
+    (lens,) = loaded.state.elements
+    assert lens.window is None and lens.part_number == "Imported lens 1"
+    assert lens.rectangle_mm is not None
+
+
+@pytest.mark.parametrize("tilt_y_deg", [0.0, 45.0])
+def test_a_rectangular_window_survives_save_and_load_with_its_tilt(tmp_path, tilt_y_deg):
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A")
+    window_z = model.state.elements[0].back_z + 40.0
+    window = make_window(thickness_mm=3.0, width_mm=36.0, height_mm=25.0, z=window_z)
+    model.state.elements.append(window)
+    model.set_image_z(model.state.elements[-1].back_z + 60.0)
+    if tilt_y_deg:
+        model.set_plate_tilt(1, 0.0, tilt_y_deg)
+    path = tmp_path / "window.zmx"
+    save_zmx(model.state, str(path))
+    lens, window = load(str(path)).state.elements
+    assert window.window is not None and window.window.material == "N-BK7"
+    assert window.rectangle_mm == pytest.approx((36.0, 25.0))
+    assert window.tilt_y_deg == pytest.approx(tilt_y_deg) and window.tilt_x_deg == 0.0
+    before = model.state.elements
+    assert window.z - lens.z == pytest.approx(before[1].z - before[0].z)
+
+
 # --------------------------------------------------------------------- what is a medium
 
 
@@ -395,21 +475,27 @@ def test_a_model_glass_with_a_built_in_media_numbers_is_that_medium(medium):
 
 def test_a_medium_face_is_as_wide_as_its_aperture_or_else_the_rays_need():
     face = MediumFace(3, 3, "", WATER, semi_diameter_mm=15.0)
-    assert face_semi_diameter_mm(MediumFace(3, 3, "", WATER), None)[0] == 12.7
-    assert face_semi_diameter_mm(face, None)[0] == 15.01  # rounded up
-    assert face_semi_diameter_mm(face, 20.001)[0] == 20.01  # up, so that no ray is blocked
+
+    def diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> float | None:
+        return aperture_for_face(face, 40.0, ray_reach_mm)[0].diameter_mm
+
+    assert diameter_mm(MediumFace(3, 3, "", WATER), None) == 2 * 12.7
+    assert diameter_mm(face, None) == 2 * 15.01  # rounded up
+    assert diameter_mm(face, 20.001) == 2 * 20.01  # up, so that no ray is blocked
     # ``ClearAperture`` radius, when the file has one
     from raycrafter.core.zmx_import_surfaces import ClearAperture
 
     sized = MediumFace(3, 3, "", WATER, aperture=ClearAperture(7.5), semi_diameter_mm=15.0)
-    assert face_semi_diameter_mm(sized, 20.0)[0] == 7.5
-    # A rectangle, decentred, is the circle inside it on the axis, and says so (#416).
+    assert diameter_mm(sized, 20.0) == 15.0
+    # A rectangle stays one (#23); one that is decentred goes on the axis, and says so (#416).
     rectangle = ClearAperture(3.0, (3.0, 5.0), is_off_centre=True)
-    size_mm, source = face_semi_diameter_mm(MediumFace(3, 3, "", WATER, aperture=rectangle), None)
-    assert size_mm == 3.0
+    aperture, source = aperture_for_face(
+        MediumFace(3, 3, "", WATER, aperture=rectangle), 40.0, None
+    )
+    assert aperture.rectangle_mm == (6.0, 10.0) and aperture.diameter_mm is None
+    assert (aperture.z, aperture.medium_after) == (40.0, WATER)
     assert source == (
-        "the circle inside the file's 6 x 10 mm rectangular aperture there, centred on the "
-        "axis, as RayCrafter's apertures are"
+        "the file's aperture there, centred on the axis, as RayCrafter's apertures are"
     )
 
 
@@ -493,8 +579,88 @@ def test_what_is_written_for_water_and_diamond_comes_back_as_them(wavelengths_nm
 
 
 def test_a_far_infrared_design_falls_back_to_the_d_line_numbers_if_the_fit_is_no_glass(tmp_path):
-    numbers = model_glass_for(DIAMOND, [8.0, 10.0, 12.0])
+    with pytest.warns(UserWarning, match="misses its index"):
+        numbers = model_glass_for(DIAMOND, [8.0, 10.0, 12.0])
     assert numbers[0] > 1.0 and numbers[1] > 0.0
+
+
+def first_fit(material, wavelengths_um):
+    """What ``model_glass_for`` gave before #569: the weighted fit, as floats."""
+    numbers = fit_model_glass(
+        lambda wavelength: glass(material).n(wavelength),
+        wavelengths_um,
+        (F_LINE_NM / 1000.0, C_LINE_NM / 1000.0),
+        FIT_WEIGHT,
+    )
+    return tuple(float(x) for x in numbers)
+
+
+def miss_at(material, numbers, wavelengths_um):
+    return [
+        float(model_glass_index(*numbers, um)) - float(np.ravel(glass(material).n(um))[0])
+        for um in wavelengths_um
+    ]
+
+
+COUSA_UM = [0.91, 0.92, 0.93]  # evaluation's Cousa and Cousa_wide_field: water behind a coverslip
+
+
+def test_cousas_water_is_within_the_promised_1e6_at_each_of_its_wavelengths():
+    """#569: the first fit missed by -6.90e-6, -8.1e-7 and +7.19e-6 (evaluation #272)."""
+    numbers = model_glass_for(WATER, COUSA_UM)
+    assert max(abs(x) for x in miss_at(WATER, numbers, COUSA_UM)) <= 1e-6
+    assert numbers[0] > 1.0 and numbers[1] > 0.0  # a model glass, not Vd = -103
+
+
+@pytest.mark.parametrize("material", [WATER, GLYCEROL, CARGILLE_LDF, DIAMOND])
+@pytest.mark.parametrize("wavelengths_um", [[0.55], [0.486, 0.5876, 0.656], [0.55, 0.92]])
+def test_a_fit_that_already_keeps_the_promise_is_returned_unchanged(material, wavelengths_um):
+    before = first_fit(material, wavelengths_um)
+    assert max(abs(x) for x in miss_at(material, before, wavelengths_um)) <= 1e-6
+    assert model_glass_for(material, wavelengths_um) == before  # bit for bit
+
+
+@pytest.mark.parametrize(
+    "material", [WATER, GLYCEROL, CARGILLE_LDF, CARGILLE_FF, DIAMOND, "BOROFLOAT33"]
+)
+@pytest.mark.parametrize(
+    "wavelengths_um",
+    [[0.55], [0.633], COUSA_UM, [0.488, 0.532, 0.633], [0.4, 0.8, 1.03]],
+)
+def test_model_glass_for_keeps_its_promise_of_1e6_at_up_to_three_wavelengths(
+    material, wavelengths_um
+):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no warning: the promise is kept
+        numbers = model_glass_for(material, wavelengths_um)
+    assert max(abs(x) for x in miss_at(material, numbers, wavelengths_um)) <= 1e-6
+    assert numbers[0] > 1.0 and numbers[1] > 0.0
+    for nm in (F_LINE_NM, D_LINE_NM, C_LINE_NM):  # still the material across F to C
+        um = nm / 1000.0
+        assert abs(miss_at(material, numbers, [um])[0]) < 2e-3
+
+
+def test_a_miss_that_no_model_glass_can_avoid_is_warned_of_and_the_first_fit_stands():
+    """Borofloat's data near 0.8 um is not one an exact Zemax model glass follows."""
+    wavelengths_um = [0.78, 0.8, 0.82]
+    with pytest.warns(UserWarning, match="misses its index by 6.7e-06"):
+        numbers = model_glass_for("BOROFLOAT33", wavelengths_um)
+    assert numbers == first_fit("BOROFLOAT33", wavelengths_um)
+
+
+def test_more_than_three_wavelengths_keep_the_first_fit_and_do_not_warn():
+    wavelengths_um = [0.45, 0.55, 0.65, 0.92]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert model_glass_for(WATER, wavelengths_um) == first_fit(WATER, wavelengths_um)
+
+
+def test_a_refit_that_would_be_no_use_across_f_to_c_is_not_taken():
+    """A far infrared design: an exact fit at 8 to 12 um is a glass of nd 2.9 for diamond, so the
+    first fit stands, and the miss is said."""
+    with pytest.warns(UserWarning, match="misses its index"):
+        numbers = model_glass_for(DIAMOND, [8.0, 10.0, 12.0])
+    assert numbers == first_fit(DIAMOND, [8.0, 10.0, 12.0])
 
 
 def test_a_custom_medium_keeps_its_own_numbers(tmp_path):
@@ -699,6 +865,53 @@ def _object_in(tmp_path: Path, object_glass: str, *surfaces: str) -> str:
     return path
 
 
+def test_an_object_in_a_medium_that_ends_at_a_flat_face_is_not_in_it_as_far_as_the_lens(tmp_path):
+    """Physics check: a point in water 80 mm behind a flat face, and a lens of no power 30 mm
+    further on. Snell's law at the face gives where the marginal ray lands."""
+    no_power = (
+        "  STOP\n  TYPE PARAXIAL\n  CURV 0.0\n  DISZ 10\n  DIAM 12.7 1 0 0 1\n"
+        "  PARM 1 1e12\n  PARM 2 1\n"
+    )
+    path = _object_in(
+        tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0",
+        "  TYPE STANDARD\n  CURV 0.0\n  DISZ 30\n", no_power,
+    )  # fmt: skip
+    text = Path(path).read_text().replace("DISZ INFINITY", "DISZ 80").replace("FTYP 0", "FTYP 1")
+    Path(path).write_text(text)
+
+    loaded = load(path)
+
+    state = loaded.state
+    face = state.elements[0]
+    assert isinstance(face, PlacedAperture) and face.medium_after == AIR
+    assert any("Surface 1 is a flat face with air behind it" in note for note in loaded.notes)
+    (point,) = state.fields
+    index = medium_index(state.source_medium, point.wavelength_nm)
+    in_water = math.asin(point.numerical_aperture / index)
+    in_air = math.asin(point.numerical_aperture)
+    optic = build_optic(state)
+    launched, _ = launch_fields_reporting(state, [point], optic, np.array([0.0]), np.array([1.0]))
+    ray = trace_rays(optic, launched[0])
+    expected_mm = 80.0 * math.tan(in_water) + 40.0 * math.tan(in_air)
+    assert float(np.hypot(ray.x, ray.y)[0]) == pytest.approx(expected_mm, rel=1e-6)
+
+
+@pytest.mark.parametrize("behind_a_lens", [True, False])
+def test_a_medium_that_ends_at_a_curved_face_with_no_lens_is_refused(tmp_path, behind_a_lens):
+    """The face bends the light, and there is no element for it: it was ignored, as "curved but
+    with air on both sides"."""
+    way_out = "  TYPE STANDARD\n  CURV 0.03\n  DISZ 10\n"
+    if behind_a_lens:
+        water = LENS_BACK_WATER.replace("  TYPE", "  COMM RayCrafter medium\n  TYPE")
+        path = write_zmx(tmp_path, LENS_FRONT, water, way_out)
+    else:
+        path = _object_in(
+            tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0", way_out, LENS_FRONT, LENS_BACK_AIR
+        )
+    with pytest.raises(ZmxImportError, match="is a curved face from .* into air with no lens"):
+        load(path)
+
+
 def test_beams_from_infinity_in_a_medium_that_ends_before_the_lens_start_in_air(tmp_path):
     """A flat face out of the medium in front of the first lens is left out, so the beams
     cannot start in the medium: they start in air, with a note, as before #489 (its review)."""
@@ -709,6 +922,41 @@ def test_beams_from_infinity_in_a_medium_that_ends_before_the_lens_start_in_air(
 
     assert loaded.state.source_medium == AIR
     assert any("which ends at surface 1, in front of the first element" in n for n in loaded.notes)
+    # The angles are not refracted into the air, and the note says what that means.
+    assert any(
+        "may be wrong off the axis" in n and "is 14.1 degrees in air" in n for n in loaded.notes
+    )
+
+
+@pytest.mark.parametrize("has_aperture", [True, False])
+def test_beams_from_infinity_keep_a_medium_that_ends_at_an_element_behind_the_source_plane(
+    tmp_path, has_aperture
+):
+    """#545: with the stop (the source plane) in the medium, the medium may end at a flat face
+    behind it if the face becomes an element, an aperture in air; with no aperture the face would
+    be left out and the medium run on to the lens, so the beams start in air, with a note."""
+    stop_in_medium = (  # marked as a medium, as RayCrafter writes it (else a window of the glass)
+        "  COMM RayCrafter medium\n  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n"
+        "  GLAS ___BLANK 1 0 1.4 60\n"
+    )
+    wall_out = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n" + ("  FLAP 0 12 0\n" * has_aperture)
+    lens_front = LENS_FRONT.replace("  STOP\n", "")
+    path = _object_in(
+        tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0", stop_in_medium, wall_out, lens_front,
+        LENS_BACK_AIR,
+    )  # fmt: skip
+
+    loaded = load(path)
+
+    if has_aperture:
+        assert loaded.state.source_medium != AIR
+        assert isinstance(loaded.state.elements[0], PlacedAperture)
+        assert loaded.state.elements[0].medium_after == AIR
+        assert not any("put it in air" in note for note in loaded.notes)
+    else:
+        assert loaded.state.source_medium == AIR
+        assert any("has no element to end it" in note for note in loaded.notes)
+        assert not any("the object is in" in note for note in loaded.notes)
 
 
 @pytest.mark.parametrize(

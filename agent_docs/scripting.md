@@ -79,6 +79,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
   `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
   `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
+  Rectangles (#23): `add_window`, `set_window`, `add_aperture`, `set_aperture` take `width_mm`, `height_mm` instead of
+  `diameter_mm` (both kinds refused; one side alone keeps the other; `set_aperture` with no size opens). `get_design` gives
+  `rectangle_mm` (an aperture also `is_open`), `ElementInfo` `shape` "rectangle", `width_mm`, `height_mm` as on the bench.
 - Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox") with
   `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294; `reversed` and `facing`: which way round, #299); its refusals
   (beam wavelength, media beside it, Plossl) are the core's `ValueError`s. Rays outside its
@@ -135,7 +138,11 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (0 = none; `get_design` has `image_semi_aperture_mm`; `Bench.set_image_semi_aperture`). A beam's
   vignetting factors are in `get_design`'s fields and `get_ray_fan` has `sagittal_pupil_position`.
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
-  field curvature, distortion); `json_number`. With a light guide every getter of an analysis
+  field curvature, distortion); `json_number`. `get_mtf(geometric)` / `get_polychromatic_mtf(geometric)` and
+  `Bench.mtf(geometric=)` / `polychromatic_mtf(geometric=)` give the geometric MTF (#551; `geometric` in the result);
+  `Bench.mtf(frequencies=)` / `get_mtf(frequencies_cycles_per_mm=)` give it at those frequencies, worked out at each (#578;
+  `get_mtf` then returns all of them, unthinned);
+  `get_psf` and `get_wavefront_vs_field` give `strehl_bound` where too aberrated. With a light guide every getter of an analysis
   of one fld gives empty lists and `note` = `LIGHT_GUIDE_REASON`, and `Bench`'s methods results
   with that `unavailable_reason`: the rule is in `c` (#331, analyses.md). `get_summary` then
   gives `core_image` and no `spots`; `Bench.summary` empty per-field lists and

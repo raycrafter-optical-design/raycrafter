@@ -27,11 +27,13 @@ from raycrafter.report.report_header import (
     ideal_lenses_only,
     worst_spot,
     worst_strehl,
+    worst_strehl_text,
 )
 
 LOWER, HIGHER = "lower", "higher"  # which way is better; None for neither
 LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, #301
 TRANSMISSION = "Glass and coating transmission (central ray)"
+STREHL = "Worst Strehl ratio over the field"
 # Not a row: in a design's numbers if its transmission leaves out a microscope objective (#527).
 OBJECTIVE_LEFT_OUT = "Objective not counted in the transmission"
 
@@ -60,7 +62,7 @@ ROWS = (
     MetricRow("f-number", "", None, 2),
     MetricRow("RMS spot radius (worst field)", "µm", LOWER, 2),
     MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
-    MetricRow("Worst Strehl ratio over the field", "", HIGHER, 3),
+    MetricRow(STREHL, "", HIGHER, 3),
     MetricRow(LIGHT_DELIVERED, "%", HIGHER, 1),
     MetricRow(TRANSMISSION, "%", HIGHER, 1),
 )
@@ -101,7 +103,7 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
     worst = worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
     if worst is not None and math.isfinite(worst[0]):
-        values["Worst Strehl ratio over the field"] = worst[0]
+        values[STREHL] = worst[0]
     # Without a microscope objective's own losses, as the design report has it (#429).
     objective = objective_to_leave_out(at_image.state)
     transmission = at_image.compute_transmission(objective)
@@ -143,16 +145,25 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]]) -> str
         values: list[float | None] = [each.get(row.name) for each in metrics]
         if all(value is None for value in values):
             continue
-        best = best_columns(row, values)
+        # A worst Strehl ratio of 0 is one only known to be about 0 (#551): shown so, never best.
+        about_zero = {
+            index for index, value in enumerate(values) if row.name == STREHL and value == 0.0
+        }
+        best = best_columns(
+            row, [None if index in about_zero else value for index, value in enumerate(values)]
+        )
         cells = []
         for index, value in enumerate(values):
             if value is None:
                 cells.append('<td class="none">–</td>')
                 continue
+            if index in about_zero:
+                cells.append(f"<td><b>{html.escape(worst_strehl_text(value))}</b></td>")
+                continue
             number = f"{value:.{row.decimals}f}" + (f" {row.unit}" if row.unit else "")
             delta = ""
             first = values[0]
-            if index > 0 and first is not None:
+            if index > 0 and first is not None and 0 not in about_zero:
                 delta = f'<span class="delta">{html.escape(delta_text(row, value, first))}</span>'
             mark = (
                 '<span class="best-mark" title="the best of this row">best</span>'

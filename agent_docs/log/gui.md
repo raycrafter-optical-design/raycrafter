@@ -29,6 +29,19 @@ W: the toolbar is for placing parts.
 D: Rob chose a schematic brass housing, hatched glass, emitter matching the bench ray colour and a separate property block.
 W: match the toolbar drawings and keep numerical labels legible against the tissue stippling.
 
+### 261224 The lens list shows every black box, faded where the beams cannot use it
+D: a black box with no data at the beams' wavelengths stays in the list, faded and not selectable, with the wavelengths it
+needs. Other lenses are still left out by coating. Rob's request.
+W: they are few and precious; left out, a user would not know they exist.
+
+### 261224 A black box is engraved with a small ray trace
+D: under its name each packaged black box carries an infinity sign and three parallel rays, a lens line, and the rays meeting on
+the side it focuses to (`c.element_drawing.engraved_trace`); it turns with the lens. Window and report.
+W: a backwards tube lens could be told only from the taper, which nothing explains. Rob chose it, 261224;
+a warning when the light disagrees was proposed with it and not taken up.
+N: a long cone and a lens line, because a short cone read as an arrow, which on a rightly placed tube lens
+points against the light. Laid out in pixels (the axes' scales differ); left out below 9 px. A user's own box has none.
+
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
 short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as
@@ -472,7 +485,7 @@ D: the inside y-axis name reads bottom to top (`angle=90`, anchored at its end a
 view's chief-ray grid is `palette.FOOTPRINT_GRID`, `FAINT` 10% darker (Rob 261213). The fields' chief-ray rings stay for now.
 
 ### 261213 The datasheet objective's GUI (#355)
-D: one set of boxes (the bar's for a selected objective; for placing one, the custom parts drawer's since 261220, #368) and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
+D: its settings are in a drawer of its own (261225, #587, below; at first boxes in the bar and a "Limits…" dialog). The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
 D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.
 W: Flip, Aberrations, Replace, Plossl, Save as user part and Aperture stop are left out of its menu, as the core refuses them; F says why in the status bar.
 Tests: `test_objective_gui.py`.
@@ -510,10 +523,9 @@ W: on the bar they were cut to a few words and hidden by Detach. All results abo
 much text (Rejected, Rob 261219); also rejected: a Summary-tab section, a "Results…" pill.
 
 ### 261220 A Custom button and its drawer; Window and Immersion buttons of their own (#368)
-D: "My parts" became "Add custom lens" (U) on a Custom button with "Add custom mirror" (no key)
-and the datasheet objective (O). Their controls live in a drawer over Analysis, like the
-catalogue's: saved parts, Rename, delete, then the design form; the objective's settings for
-placing (a selected one's stay on the bar). Window (W) and Immersion (I) are buttons, before the
+D: "My parts" became "Add custom lens" (U) on a Custom button with "Add custom mirror" (no key).
+(The datasheet objective was there too until #587.) Their controls live in a drawer over Analysis, like the
+catalogue's: saved parts, Rename, delete, then the design form. Window (W) and Immersion (I) are buttons, before the
 Aperture. Saved assemblies (and live instruments) have a tool of their own in the same menu,
 "Add saved assembly" (no key), whose drawer has the list and no form (Rob, 261220: at first a
 heading in the custom lens list, then "sort out"). The custom mirror form starts with a sphere,
@@ -528,7 +540,7 @@ D: the custom parts drawer is laid out as the cage cube drawer is, from shared c
 at its natural width, the drawer as wide as that (no wider). Name and Save part end each form.
 Two drawers and two tools stay. Rob's decision.
 W: the stacked layout (a fixed-height list over the form) scrolled the lens form for a few
-pixels and left the mirror's and objective's drawers mostly empty.
+pixels and left the mirror's drawer mostly empty.
 
 ### 261222 Focus guides on the side view (#495)
 D: (Rob, 261221-22) View > Focus guides, on by default: dotted `palette.KEY_PLANE` rays from each
@@ -557,3 +569,25 @@ W: Lock focus refocused straight after, so the agent's image plane was lost with
 D: Rob: as File > Open does, but nothing is asked; the reply's notes say so. The user's own design, set aside for the
 lesson, is replaced too; the call is refused if that has unsaved changes, unless `discard_unsaved` (the rule outside lessons).
 W: the bench left the lesson, but its bar, page and "Lock focus" stayed as if it were on.
+
+### 261224 The tool palette floats over the window's edge, with an edge marker for the chosen tool
+D: (Rob, from mock-ups) the palette reaches 10 px into the context bar and stops 6 px above the bottom, over the footer, with rounded right-hand corners and a faint shadow (`palette_frame`). The chosen tool: an inset tan tile and a bright blue marker (`TOOL_MARKER`) at the window's edge; slate blue (`ACCENT`) at 3 px was too faint (Rob). The lens and parts drawers that slide out of it have the same corners and shadow, so they read as one piece with it.
+W: the palette ended abruptly under the context bar; the old full-width blue-grey highlight ran to the palette's edges. Rejected: an inset tint, an outline ring, a raised paper key, a pressed-in tile.
+
+### 261224 A ghost casts a shadow until it is placed
+D: (Rob) a soft shadow under the ghost, offset down-right, makes it look lifted above the bench (`ghost_shadow`). Blurred by shrinking and enlarging a small picture in screen pixels: about 0.3 ms per pointer move.
+W: Qt's `QGraphicsBlurEffect` blurs in the item's units (mm, scaled differently in z and y): it smeared into a dark box.
+
+### 261225 Gap labels kept on screen; Tab between gap boxes (#303)
+D: (Rob's plan on #303, items 3-4) a label is moved in from the view's edge rather than cut off; when its rows are full it goes beside another with a dotted leader. Tab / Shift+Tab step through the gap boxes along the axis, skipping fixed gaps.
+W: small gaps at the left edge had their labels cut off, and a run of small distances needed a click each. Zoom (items 1-2) waits for a hand test on a trackpad and a Windows mouse.
+
+### 261225 Zooming into the bench (#303)
+D: (Rob's plan on #303, items 1-2) zoom about the pointer, z and y alike, the whole view the furthest out; panning only while zoomed. An edit leaves the view where it is, even if what was looked at has moved away. Labels, tags and captions of what is out of a zoomed view are hidden rather than held at its edge. The Fit pill is left of Fold's room, so there is a space between it and y/z without fold mirrors: no pill moves another.
+W: thin layers (a 0.17 mm coverslip) were under 1 px wide. A scroll that coasts on after a zoom is dropped, or letting go of Cmd turned it into a pan. The y axis keeps its width while zoomed: narrower numbers shifted the picture 11 px under the pointer. Rejected (on the issue): a nonlinear axis, a magnifier inset.
+
+### 261225 The datasheet objective has its own button and a drawer with a live diagram (#587)
+D: a button directly under the paraxial lens (both are ideal lenses), no longer in the Custom menu; one wide drawer for the one being placed and for a selected one; no dialog and no row in the bar. Every input redraws a section drawn from the `AplanaticObjective`'s own trace, light from left to right as on the bench, both axes at one scale; what cannot be to scale is named in it.
+D: a number is drawn while typed but applied when finished, as everywhere else (one undo step, no trace per key). A refused value stays in its box with the reason and is tried again with the next change, so NA 1.0 then Water works in either order. A field limit is shown as one curve on its side, the light collected against the distance from the axis, with 0 mm on the section's axis and a scale of its own. Rejected: the section's scale (the plot was too small to read well); a column of cones at five heights, each with its share (unusual, and harder to read than a curve).
+D: an undo or an agent's edit keeps the objective selected and its drawer open (by `element_id`), only for the objective: other elements are deselected by a rebuild, as before.
+W: half of the limits were behind a dialog, and nothing showed what a value meant. Rejected: putting a refused value back at once (the user could not see what was refused, nor change NA before the medium); clipping the field at a front aperture's own edge (a small back aperture may stop the light much nearer the axis).

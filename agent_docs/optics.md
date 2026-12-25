@@ -169,7 +169,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
-- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`, `read_catalogue`; no Qt.
+- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`, `read_catalogue`; `has_formula` and
+  `formula_range_um` of a material; `silence_missing_absorption` and `rows_in_order` (OL workarounds, `optiland_fix.md`); no Qt.
+  A table with a row twice or out of place is put in order; one with two values at a wavelength is not (VC78_MOLD, #535):
+  choose in the data, with a reason, as `SECOND_TRANSMITTANCE_KEPT` of `scripts/make_zemax_glass_data.py` does for L-LAH85.
 - `c.model_glass`: Zemax's model glass (nd, Vd, dPgF -> index at any wavelength:
   `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`; the
   other way, `fit_model_glass`: the three numbers nearest a material's index, #241). The
@@ -208,12 +211,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
   fields traced (`moved_light`: a beam's offset/angle, an object point's position).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
-  toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `_InclusiveRectangle` (#365); `glass` (cached,
-  shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
+  toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `RectangularOpening` (#365; `rectangles_seen_through`: traced as if none cut, to find whether one does); `glass` (cached,
+  shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris (round or rectangular, #23) is a flat surface,
   an open one has none; an obstruction (#374) is a flat surface whose aperture is
   `ObstructionAperture` (clips what `c.obstructions.blocked` says; none if it blocks nothing);
-  the OL stop is the first lens surface, or the element the flds fill
-  (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
+  the OL stop is the first lens surface (`unfilled_stop_element`), or the element the flds fill
+  (`filled_stop`; its aperture is the part the flds fill, `filled_radius_mm`, `_set_pupil`, #573); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
   `c.zmx_export`, and `c.seidel`).
@@ -224,7 +227,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
 - `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
   `launch_from_point`, `pupil_points`), `transmitted`, `local_z`; `beam_at_first_lens` carries a
-  beam from SP to the first lens (ZMX export).
+  beam from SP to the first lens (ZMX export, Seidel #539).
 - `c.stop_aiming`: `Aim`, the fields aimed at a filled stop (below). `c.aim_memory`: what it
   starts from (`AimMemory`, `ChiefMemory`).
   Reference rays (chief rays, field curvature's and distortion's rays, the f-number's probes,
@@ -297,7 +300,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `rz` in radians), 0 or 90 deg only (#403, Rob: `checked_rotation_deg`, any multiple of 90 kept as
   0/90, else `ValueError`; used by `set_lens_rotation` and the project file) and
   `PlacedLens.rectangle_mm` (width, height in its own x, y; `semi_aperture` = half the height).
-  `is_shaped` (cylindrical or rectangular: may be turned), `is_quarter_turned`, `power_axis` ("y"
+  `is_shaped` (cylindrical or rectangular: may be turned), `has_shaped_openings` (one on the bench, or a
+  rectangular aperture: the design is not the same all round the axis), `is_quarter_turned`, `power_axis` ("y"
   at 0, "x" at 90, for a cylinder made with its power in its own y), `power_angle_deg` (90 or 0).
   `side_section` (the y-z section as a lens of revolution: a cylinder's curve or a flat; what the
   SV, the report and the gap media draw). `set_lens_rotation` (OM wrapper; refused for a round
@@ -421,7 +425,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   end (`c.element_drawing._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
   `l.whitebox.facing_text` / `side_names` (objective: back aperture / sample; scan lens: scan mirror /
   focus; else input / output) through `c.element_drawing.black_box_facing` ("sample side faces the
-  light") and `black_box_side_text` ("reversed: ..." when turned round, else the facing). Used by the hover tag, status line
+  light") and `black_box_side_text` ("reversed: ..." when turned round, except a tube lens, else the facing). Used by the hover tag, status line
   after a flip, flip menu tooltip, bench viewer, report names and table, `ElementInfo.reversed` /
   `.facing`, MCP `get_design` elements (`reversed`, `facing`).
 - `c.black_box_inverse` (#302): `solve_input_ray(transfer, targets, clipping)` (the inverse of a
@@ -433,10 +437,19 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   not halve the residual. About 2 evaluations of `F` per ray let through (was ~30); ~3x the forward
   map's time (4x for tiny batches). `c.black_box` evaluates through `polynomial_values` (256 rays at
   a time, terms as rows: 2-3x quicker than `basis @ coefficients`, forwards too).
-- `c.black_box_notes`: `black_box_warnings(state)`: per field, the share of rays outside the
-  fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
-  status line (worked out at each change, kept through drags), HTML report and MCP
-  `get_summary["warnings"]`. One trace per field, only with a box.
+- `c.black_box_notes` (#266, #575): `black_box_notes(state)` -> `BoxNote(short, full)` per field and box whose
+  light goes beyond a box's fit; `black_box_warnings` is their `full`. Names the limit and the numbers: "SL50-2P2
+  field 14.1° beyond the fitted 13.8°; 100 % of its light ..." (field = ray angle on the input plane; aperture =
+  radius, only for lost rays not already too steep; a box turned round has no numbers, its solved start is
+  approximate). The share is of the **light**: 31x31 rays evenly over the pupil's area (`pupil_points("uniform")`),
+  each weighted by the intensity arriving, not a count of a hexapolar pattern (127 rays missed the TL200-2P2's
+  6-12 % loss). Below `LIGHT_SHARE_MIN` (0.5 %) no note. `Surrogate.vendor_field_deg`
+  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit widened to 1.2x = 13.8): light beyond the vendor
+  file but inside the fit is "extrapolated", a separate note (traced, unlike outside the fit); the other boxes'
+  vendor ranges are not recorded. A wavelength beyond a box is refused where set, so never a note. Status line:
+  `short` of the worst field per box and limit goes FIRST in the line (it cuts off the end), the `full`
+  sentences go in the tooltip; the report and MCP `get_summary["warnings"]` take `full`. Worked out at each
+  change, kept through drags; one trace per field, only with a box.
 - `c.interaction_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
   interaction models (evaluation#119). `use_interaction_paraxial(optic)` gives a system with a
   surface whose model has a `paraxial_matrix(wavelength_um)` (a black box, a datasheet objective)
@@ -447,7 +460,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the
   flds (angle/position if one wavelength and several angles, else wavelength; both several: wavelength,
   off for good; `start_automatic_rule` for imports/examples keeps their rule then); with scanners the angle
-  rule adds the fast scanner's angle (`_ruled_values`), so colours follow the scan, not the typed angle;
+  rule adds the angle of the scanner that scans nearest y, the side view's axis (`scanners.drawn_number`; the fast one if equal;
+  a pair's fast mirror scans in x), so colours follow the scan, not the typed angle;
   `set_colour_rule(state, "auto")` (`AUTOMATIC`) turns it back on. Palette and hue
   picking: `raycrafter.palette` (gui.md).
 
@@ -465,7 +479,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`
   (not `isinf(radius)`: a flat base may carry aspheric terms) and `reach_mm`, and compare
   shapes with conic and coefficients too. 1/radius is still the vertex curvature, as an h^2
-  term is refused.
+  term is refused (on a flat base it is read as a parabola, c = 2 a_1, k = -1: exact).
 - Every sphere or conic lens surface is a `_ConicNearestVertexPlane` (`c.optic_builder`, #226): a ray
   that left the surface in front of it just beyond it (rims that touch or overlap) meets it a short way
   back, not on the sphere's far side, as in Zemax; OL's own geometry loses it. Do not replace the

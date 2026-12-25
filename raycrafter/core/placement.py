@@ -47,7 +47,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import assemblies, gaps, scanners
+from raycrafter.core import assemblies, diode_windows, gaps, scanners
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.fields import source_plane_is_placeless
@@ -85,7 +85,34 @@ Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding
 
 
 def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLens:
-    """A catalogue lens at the given front-vertex z, not yet on the bench."""
+    """A catalogue lens at the given front-vertex z, not yet on the bench: the lens alone, without
+    the diode window its vendor's file may include (``diode_windows``). A black-box tube lens
+    comes flipped, its image side to the light (``whitebox.is_usually_flipped``)."""
+    lens = _lens_from_file(entry, front_z)
+    window = diode_windows.diode_window(entry)
+    return lens if window is None else diode_windows.lens_without_window(lens, window)
+
+
+def make_catalogue_elements(
+    entry: CatalogEntry, front_z: float = INITIAL_LENS_Z
+) -> tuple[list[AnyElement], str | None]:
+    """What a catalogue lens is on the bench, not yet placed, the first one's front at
+    ``front_z``, and the name of the assembly they make (None for one element).
+
+    Usually the lens alone (``make_lens``). A collimating asphere whose vendor's file holds a
+    laser diode's window is the lens and that window, at the vendor's spacing, as an assembly
+    named after the part (``diode_windows``, #144).
+    """
+    window = diode_windows.diode_window(entry)
+    if window is None:
+        return [make_lens(entry, front_z)], None
+    lens = diode_windows.lens_without_window(_lens_from_file(entry, front_z), window)
+    elements: list[AnyElement] = list(diode_windows.catalogue_elements(lens, window))
+    return elements, entry.part_number
+
+
+def _lens_from_file(entry: CatalogEntry, front_z: float) -> PlacedLens:
+    """A catalogue lens with every surface of its file."""
     is_black_box = entry.vendor == whitebox.VENDOR_NAME
     return PlacedLens(
         part_number=entry.part_number,
@@ -100,6 +127,7 @@ def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLen
         vendor=entry.vendor,
         mount_type=entry.mount_type,
         black_box=entry.part_number if is_black_box else None,
+        flipped=is_black_box and whitebox.is_usually_flipped(entry.part_number),
         rectangle_mm=entry.rectangle_mm,
     )
 
@@ -544,9 +572,38 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     _refuse_scanner_if_not_allowed(state, [new_element])
     had_scanners = scanners.has_scanners(state)
     _append_element(state, new_element)
-    scanners.start_scanning_cheaply(state, had_scanners)
+    scanners.start_scanning(state, had_scanners)
     scanners.sync_fields(state)
     _fit_beams_to_scanners(state, [new_element])
+
+
+def place_run(
+    state: OpticalState,
+    new_elements: list[AnyElement],
+    front_z: float | None = None,
+    assembly_name: str | None = None,
+) -> list[int]:
+    """Put a run of elements (a catalogue lens with its diode window, say) on the bench as one
+    block, its front as near ``front_z`` as it fits; with no ``front_z``, just behind the
+    last element (as ``append_element`` puts one). Two or more become an assembly called
+    ``assembly_name`` (``insert_elements``). Returns the new elements' indices.
+
+    Raises
+    ------
+    ValueError
+        If there is no room, or as ``insert_elements``; with no ``front_z``, also if the gap to
+        the image plane is locked. Nothing is changed then.
+    """
+    if front_z is None:
+        refuse_if_image_gap_locked(state, "add an element behind the last one")
+        front_z = INITIAL_LENS_Z if not state.elements else state.elements[-1].back_z + LENS_GAP_MM
+    free_z = free_front_z(state, new_elements, front_z, into_locked_gaps=False)
+    if free_z is None:
+        raise ValueError("There is no room for it on the bench")
+    shift_mm = free_z - new_elements[0].z
+    for element in new_elements:
+        element.z += shift_mm
+    return insert_elements(state, new_elements, assembly_name=assembly_name)
 
 
 def _refuse_scanner_if_not_allowed(state: OpticalState, new_elements: list[AnyElement]) -> None:
@@ -555,7 +612,7 @@ def _refuse_scanner_if_not_allowed(state: OpticalState, new_elements: list[AnyEl
     if any(isinstance(element, PlacedMirror) and element.scan for element in new_elements):
         scanners.check_design_may_scan(state)
         with_new = replace(state, elements=[*state.elements, *new_elements])
-        scanners.start_scanning_cheaply(with_new, scanners.has_scanners(state))
+        scanners.start_scanning(with_new, scanners.has_scanners(state))
         scanners.check_field_count(with_new)
 
 
@@ -735,7 +792,7 @@ def insert_elements(
     _refuse_scanner_if_not_allowed(state, new_elements)
     had_scanners = scanners.has_scanners(state)
     new_indices = _insert_elements(state, new_elements, max_image_z, assembly_name)
-    scanners.start_scanning_cheaply(state, had_scanners)
+    scanners.start_scanning(state, had_scanners)
     scanners.sync_fields(state)
     _fit_beams_to_scanners(state, new_elements)
     return new_indices

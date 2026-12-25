@@ -33,6 +33,7 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, LensAberrations, ObjectPoint
 
 sys.path.insert(0, str(Path(__file__).parent))
+from test_image_simulation import RELAYED_Z_MM, relay_onto_small_lens  # noqa: E402
 from test_obstruction_analyses import (  # noqa: E402
     BEAM_MM,
     FOCAL_MM,
@@ -91,6 +92,24 @@ def test_a_perfect_lens_images_every_star_to_a_point_where_it_should():
     tangent = np.hypot(
         *(np.tan(np.radians(each)) for each in (stars.angle_x_deg, stars.angle_y_deg))
     )
+    np.testing.assert_allclose(result.light, 1.0 / np.sqrt(1.0 + tangent**2), rtol=2e-3)
+
+
+def test_the_stars_beams_pivot_where_the_designs_beams_do():
+    """#582: beams that pivot (``pivot_z_mm``) on the plane a relay images onto a small lens,
+    as on virtual_stop_US08964096-2, get through whole at every star. The stars' beams used to
+    be swung about the first lens, ignoring the pivot, and those far out missed the lens."""
+    state = relay_onto_small_lens(source_z_mm=RELAYED_Z_MM - 30.0).state()
+    state.fields = [replace(state.fields[0], pivot_z_mm=RELAYED_Z_MM)]
+    stars = star_field.synthetic_stars(4.0, count=12)
+
+    result = star_field.compute_star_field(state, width_deg=8.0, stars=stars, magnification=1.0)
+
+    assert not result.unavailable_reason
+    tangent = np.hypot(
+        *(np.tan(np.radians(each)) for each in (stars.angle_x_deg, stars.angle_y_deg))
+    )
+    assert tangent.max() > np.tan(np.radians(5.0))  # the corners: they missed the lens
     np.testing.assert_allclose(result.light, 1.0 / np.sqrt(1.0 + tangent**2), rtol=2e-3)
 
 

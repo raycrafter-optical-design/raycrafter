@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from raycrafter.core.zmx_import_fields import ray_aiming_kind
+from raycrafter.core.zmx_import_stop import ray_aiming_kind
 
 # A solved thickness this close to the file's is the file's: it is then kept to the last digit.
 SAME_THICKNESS_MM = 1e-6
@@ -322,6 +322,16 @@ def _thickness(surface: _Surface) -> float:
 def _curvature(surface: _Surface) -> float:
     """The curvature in the file (1/mm); 0 if there is none."""
     return float(surface.words.get("CURV", ["", "0"])[1])
+
+
+def with_thickness(text: str, number: int, thickness_mm: float) -> str | None:
+    """The text with the thickness after surface ``number`` set, and those that pick it up
+    (``PZUP``); None if the file has no such surface or thickness. Used by
+    ``zmx_configurations`` too (#524)."""
+    try:
+        return _with_thickness(text, number, thickness_mm)
+    except (_CannotSolve, KeyError):
+        return None
 
 
 def _with_thickness(text: str, number: int, thickness_mm: float) -> str:

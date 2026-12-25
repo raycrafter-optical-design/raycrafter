@@ -4,6 +4,66 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+**New**
+
+- **The datasheet objective** has its own button (O), under the paraxial lens, and a wide drawer with all its settings beside a diagram that redraws as you type. Select an objective on the bench to change it there ([#587](https://github.com/raycrafter-optical-design/raycrafter/issues/587)).
+- **Thorlabs' discontinued Ø2" achromats** (AC508-200 to -500, A, B and C coatings) are in the catalogue, marked *Discontinued* (also in `search_lenses`); ZMX import names them, and lenses still sold are offered first. AC508-400-B and -C are listed at 397.0 and 402.7 mm, as on Thorlabs' drawings.
+- **Rectangular apertures and windows** ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)): choose the shape in the bar, or give `width_mm` and `height_mm` in a script. A rectangular aperture cannot be the aperture stop.
+- **A geometric MTF** ([#551](https://github.com/raycrafter-optical-design/raycrafter/issues/551)), from where the rays land: choose *Geometric* in the MTF panel. It is shown by itself where the aberrations are too large for the diffraction MTF.
+- **Collimating aspheres come with their laser diode's window**, locked to them as one assembly; 345 lenses had the window fused into the glass. 24 more Edmund aspheres (68105-68156) are offered ([#144](https://github.com/raycrafter-optical-design/raycrafter/issues/144)).
+- **Eleven glasses** whose data list a wavelength twice or out of order made every analysis of a lens fail: Ohara L-BAL35P and L-LAH85, Hikari NICF-A, -U, -V and NIFS-A, -S, -U, -V, LZOS CTK8 and OF1. They can be used now.
+- **Optiland JSON files** with a rectangular aperture can be inserted; only round ones were read before ([#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479)).
+
+**Results that change**
+
+- **The MTF, PSF and Strehl ratio** of an aberrated beam with a small or nearby exit pupil are more accurate: a test design's MTF moved by 0.008, to within 0.0004 of the exact one ([#580](https://github.com/raycrafter-optical-design/raycrafter/issues/580)).
+- **Far from focus** the diffraction MTF's frequencies follow the exit pupil's distance to the image: an f/50 test was 0.037 out, now 0.0005. It is still not right where the pupil is a millimetre or two from the image ([#558](https://github.com/raycrafter-optical-design/raycrafter/issues/558)).
+- **The MTF of a cut pupil** is more accurate. It now ends at the rim that cuts it (0.004 on a test design, [#579](https://github.com/raycrafter-optical-design/raycrafter/issues/579)). A straight edge was up to 0.0045 out, now 0.0005; other pupils move by less than 0.001 from this.
+- **On a curved image** the MTF, PSF, Airy radius and encircled energy are worked out on the surface's tangent plane ([#570](https://github.com/raycrafter-optical-design/raycrafter/issues/570), [#574](https://github.com/raycrafter-optical-design/raycrafter/issues/574)). Two test lenses' tangential MTFs were up to 0.01 from Zemax's, now 0.004 at most.
+- **The encircled-energy limit** is a perfect lens's own curve, vignetting included ([#577](https://github.com/raycrafter-optical-design/raycrafter/issues/577)). Off axis it is lower, by 0.03 at 17° and 0.10 at 30° on a test lens; the other curves move by up to 0.004.
+- **Strehl ratio against field** is more accurate: a test telescope's went from 0.204 to 0.208 ([#571](https://github.com/raycrafter-optical-design/raycrafter/issues/571)). Where the aberrations are too large to work it out, it is given as "≈ 0 (< 0.01)" if the rays show that ([#551](https://github.com/raycrafter-optical-design/raycrafter/issues/551)).
+- **Spots** of a cut beam give the same Airy radius as the PSF; they were up to 7 % apart ([#546](https://github.com/raycrafter-optical-design/raycrafter/issues/546)). An RMS spot where a rim cuts only a sliver of the beam was up to 0.36 % low ([#568](https://github.com/raycrafter-optical-design/raycrafter/issues/568)).
+- **Seidel coefficients** are right for a converging or diverging beam that starts in front of the first lens (S1 was 2.5 times too large in one case, [#539](https://github.com/raycrafter-optical-design/raycrafter/issues/539)), and follow the stop fill fraction (4.7 times in another, [#573](https://github.com/raycrafter-optical-design/raycrafter/issues/573)).
+- **Image simulation and star pictures** no longer clip the corners of scanned and similar designs: a test chessboard's corner was 0.03 as bright as its centre, now 0.98; Zemax gives 0.99 ([#582](https://github.com/raycrafter-optical-design/raycrafter/issues/582)).
+- **Where a rectangle cuts the beam**, the f-number is that of the circle of equal area, not of the height alone, and image simulation and the star pictures blur to a rectangle, not a circle ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)).
+- **Tolerances** now follow each vendor's figures by kind of lens ([#162](https://github.com/raycrafter-optical-design/raycrafter/issues/162), [#259](https://github.com/raycrafter-optical-design/raycrafter/issues/259)). Edmund achromats have ±2 % on focal length, not ±1 %, and Edmund lenses 1′ centring, not 3′, so saved designs with them give other results. Thorlabs' Ø2-3 mm plano-convex lenses get ±0.03 mm on thickness and 5′ centring.
+- **93 Edmund aspheres** have their coatings' range and reflectance: each surface now loses 1.5 %, where they were traced uncoated ([#162](https://github.com/raycrafter-optical-design/raycrafter/issues/162)).
+- **Tolerances** for a design with a tilted plate, an off-axis mirror or an off-centre obstruction give x and y limits of their own ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)).
+- **The first scanner on a bench** makes the beams Gaussian, as a laser is; designs already saved keep theirs.
+- **Image simulation** is refused where a tilted plate in converging light moves the image to one side: it showed the middle of the picture as a ring.
+
+**ZMX files**
+
+- **Import ZMX**, real ray aiming onto a curved front stop: with an entrance pupil, f-number or object-space NA, each field now fills the surface itself ([#572](https://github.com/raycrafter-optical-design/raycrafter/issues/572)). Rim rays were up to 0.4 mm off on an NA 0.3 test lens.
+- **Import ZMX** fills a "float by stop size" stop to the file's semi-diameter, as Zemax does, not to its clear aperture or the lens rim ([#557](https://github.com/raycrafter-optical-design/raycrafter/issues/557)). Import such files again.
+- **Save ZMX on Windows** wrote a blank line after every line, and left a second stop in some files ([#584](https://github.com/raycrafter-optical-design/raycrafter/issues/584)). Export such files again.
+- **Import ZMX**: a surface whose material Zemax picks up from a surface in air was read as glass of index 1.5, with no note, or the file was refused ([#585](https://github.com/raycrafter-optical-design/raycrafter/issues/585)). Import such files again.
+- **Import ZMX**: a configuration other than the saved one now updates picked-up curvatures, conics, glasses and semi-diameters too ([#585](https://github.com/raycrafter-optical-design/raycrafter/issues/585)). A lens passed twice could be bent the wrong way on the way back. Import such files again.
+- **Import ZMX** keeps an aperture in front of where the beams start, which clips their rays as in Zemax ([#552](https://github.com/raycrafter-optical-design/raycrafter/issues/552)).
+- **A source plane on a face where the medium ends**, such as a cage cube's, comes back in that medium, not air: a 2° beam in water imaged at 3.46 mm, not 4.62 mm ([#549](https://github.com/raycrafter-optical-design/raycrafter/issues/549), [#552](https://github.com/raycrafter-optical-design/raycrafter/issues/552)). Export or import again.
+- **A design saved as ZMX comes back as it was** in more cases: a source in water or glass, filled stops, object points and apertures in front of the source plane ([#545](https://github.com/raycrafter-optical-design/raycrafter/issues/545), [#547](https://github.com/raycrafter-optical-design/raycrafter/issues/547), [#548](https://github.com/raycrafter-optical-design/raycrafter/issues/548), [#550](https://github.com/raycrafter-optical-design/raycrafter/issues/550), [#553](https://github.com/raycrafter-optical-design/raycrafter/issues/553), [#554](https://github.com/raycrafter-optical-design/raycrafter/issues/554), [#555](https://github.com/raycrafter-optical-design/raycrafter/issues/555), [#556](https://github.com/raycrafter-optical-design/raycrafter/issues/556), [#561](https://github.com/raycrafter-optical-design/raycrafter/issues/561)). Rays were up to 2.9 mm off. Export and import such files again.
+- **A scanned Gaussian beam** came back from a ZMX file 1.5 times too wide. Import such files again.
+- **ZMX files with several configurations** (a zoom lens's positions, say): choose which one to import; scripts and agents pass `configuration` to `load_zmx` ([#524](https://github.com/raycrafter-optical-design/raycrafter/issues/524)).
+- **Rectangular apertures** are kept in ZMX files both ways; a rectangle in air was read as the circle inside it ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)). Save ZMX wrote an off-axis object point's x as y when one was on the bench.
+- **Import ZMX** refuses a file whose lengths are in inches, cm or metres, which was read as mm with no note, and says so where it does not follow a file's paraxial working f-number or telecentric object space.
+- **Import ZMX**: water or another medium that ends at a flat face of its own ended only at the next lens, with no note; a curved face of this kind was ignored and is now refused. A Gaussian beam wider than the stop was narrowed to it. Import such files again.
+
+**Window and agents**
+
+- **Zoom into the bench** with a pinch, or Cmd/Ctrl and scroll; scroll or drag empty space to pan; *Fit* or Cmd/Ctrl+0 shows it all. Gap labels stay in view, and Tab moves to the next gap box ([#303](https://github.com/raycrafter-optical-design/raycrafter/issues/303)).
+- **The tool palette and its drawers** have a new look, floating over the window's left edge. An element being placed casts a soft shadow on the bench until it is put down.
+- **Black-box lenses** show which way round they go, with a small ray trace under the name. The TL200-2P2 tube lens is placed image side to the light, also by `add_lens`, and it and the FTH100-1064 have their real housings.
+- **Black-box lenses in the list** are all shown; those the beams' wavelengths cannot use are faded. One used beyond its fitted range says which limit and by how much ([#575](https://github.com/raycrafter-optical-design/raycrafter/issues/575)).
+- **Dragging** is several times faster on a bench that scans many beams: only the selected field's clipped spot is measured until you let go.
+- **Smaller changes:** scan beams take the side view's colours, the plane captions are faint until pointed at, and *File > New from Example* is gone (use *Help > Examples*). *Re-import Original ZMX* asks before dropping coatings and other edits ([#544](https://github.com/raycrafter-optical-design/raycrafter/issues/544)).
+- **Scripts and agents, MTF and Strehl** ([#551](https://github.com/raycrafter-optical-design/raycrafter/issues/551), [#578](https://github.com/raycrafter-optical-design/raycrafter/issues/578)): `mtf` / `get_mtf` give a geometric MTF (`geometric` true) where they gave only a reason, and take a list of frequencies. A Strehl ratio "about 0" is 0, not NaN, with `strehl_bound`.
+- **Scripts and agents, elements:** `add_lens` / `insert_lens` of a collimating asphere add two elements, and `new_element_index` is the lens's ([#144](https://github.com/raycrafter-optical-design/raycrafter/issues/144)). A rectangular aperture's `diameter_mm` is null. 93 Edmund coating names changed, e.g. "UV coating" is "BBAR (250-425 nm)".
+- **Scripts and agents, other results:** `get_tolerances` lists vendors by kind of lens; `singlet_centre_thickness_mm` and `doublet_centre_thickness_mm` are gone ([#259](https://github.com/raycrafter-optical-design/raycrafter/issues/259)). Collimated output with no focus has no Airy radius in the summary ([#562](https://github.com/raycrafter-optical-design/raycrafter/issues/562)). `reimport_original_zmx` now refuses to drop coatings or labels without `discard_changes` ([#544](https://github.com/raycrafter-optical-design/raycrafter/issues/544)).
+- **Agents (MCP)**: importing a ZMX or Optiland file with a glass that has no absorption data, such as CaF2, printed a warning into the channel agents use ([evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14)).
+
+
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)
 
 - **Optiland 0.7.1** is the version RayCrafter installs and is tested with. Designs with cylindrical lenses or obstructions are saved to ZMX with it ([#543](https://github.com/raycrafter-optical-design/raycrafter/issues/543)).

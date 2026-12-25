@@ -3,6 +3,7 @@ of every field, so they are worked out when a change is made, never during a dra
 
 from __future__ import annotations
 
+from raycrafter.core.black_box_notes import BoxNote
 from raycrafter.gui import status_readouts
 from raycrafter.gui.status_readouts import StatusReadouts
 from tests.act508 import act508_model
@@ -17,8 +18,10 @@ def test_black_box_warnings_are_not_worked_out_during_a_drag(application, monkey
     calls = []
     monkeypatch.setattr(
         status_readouts,
-        "black_box_warnings",
-        lambda state: calls.append(state) or ["the box's warning"],
+        "black_box_notes",
+        lambda state: (
+            calls.append(state) or [BoxNote("the box's warning", "the box's warning in full")]
+        ),
     )
     readouts = StatusReadouts()
 

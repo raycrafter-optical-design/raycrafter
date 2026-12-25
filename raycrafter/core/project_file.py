@@ -167,8 +167,12 @@ SOURCE_KEYS = [
     "imported_by",
     "notes",
     "imported_design",
+    "configuration",
     "content_base64",
 ]
+# Source keys added without a new format version (as ``ADDED_DESIGN_KEYS``): key -> its value in
+# a file that lacks it. Never change a value here.
+ADDED_SOURCE_KEYS: dict[str, object] = {"configuration": None}  # the ZMX configuration (#524)
 
 
 @dataclass
@@ -325,15 +329,19 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
 def _source_to_dict(source: ImportedSource | None) -> dict | None:
     if source is None:
         return None
-    return {
+    data: dict = {
         "format": source.file_format,
         "file_name": source.file_name,
         "sha256": source.sha256,
         "imported_by": source.imported_by,
         "notes": list(source.notes),
         "imported_design": _design_to_dict(source.imported_design),
-        "content_base64": source.content_base64,  # last, as it is long
     }
+    if source.configuration is not None:
+        # Only when one was chosen, so that RayCrafter 0.1.7 opens ordinary imports (#524).
+        data["configuration"] = source.configuration
+    data["content_base64"] = source.content_base64  # last, as it is long
+    return data
 
 
 # ----------------------------------------------------------------------------- loading
@@ -579,7 +587,7 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
     for index, element in enumerate(state.elements):
-        if isinstance(element, PlacedAperture) and element.diameter_mm is None:
+        if isinstance(element, PlacedAperture) and element.is_open:
             problem = media.open_aperture_problem(state, index)
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")
@@ -861,6 +869,7 @@ def _source_from_dict(data: object) -> ImportedSource | None:
     where = "imported_from"
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_SOURCE_KEYS, **data}
     check_keys(data, SOURCE_KEYS, where)
     design_data = data["imported_design"]
     if not isinstance(design_data, dict):
@@ -875,6 +884,11 @@ def _source_from_dict(data: object) -> ImportedSource | None:
         imported_design=_design_from_dict(design_data, prefix="imported "),
         notes=tuple(
             read_text(note, f"{where} note") for note in read_list(data["notes"], f"{where} notes")
+        ),
+        configuration=(
+            None
+            if data["configuration"] is None
+            else read_integer(data["configuration"], f"{where} configuration")
         ),
     )
     # A damaged copy is refused rather than kept, as it could not be imported again.

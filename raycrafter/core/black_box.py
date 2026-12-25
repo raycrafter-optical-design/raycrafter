@@ -323,6 +323,10 @@ class Surrogate:
         The vendor file's own stop on the input plane (mm), if it has one: a ray farther from
         the axis than this is stopped. The fit was made with that stop widened, so the file
         does not hold it; ``lenscatalog.whitebox`` supplies it for the packaged boxes (#294).
+    vendor_field_deg : float or None
+        The largest field angle (degrees) of the vendor's own file, if the fit goes beyond it
+        (the SL50-2P2's fit was widened to 1.2 times the vendor's 11.5 degrees): the fit is
+        extrapolated between the two (``black_box_notes``, #575). None where it is not known.
     bands : tuple of Band or None
         The separate runs of wavelengths the file is interpolated in (format version 2: Cousa's
         visible and infrared, which meet at 0.78 um), each with its own powers. None: one band of
@@ -339,6 +343,7 @@ class Surrogate:
     image_z_mm: float
     wavelengths: tuple[SurrogateWavelength, ...]
     input_stop_radius_mm: float | None = None
+    vendor_field_deg: float | None = None
     bands: tuple[Band, ...] | None = None
     _interpolated: dict[float, SurrogateWavelength] = field(
         default_factory=dict, compare=False, repr=False

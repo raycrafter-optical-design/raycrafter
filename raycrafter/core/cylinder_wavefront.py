@@ -9,8 +9,9 @@ in y, with the image plane on its line focus, has the whole defocus of the x sec
 over the beam (Zemax's RMS 64.0146 waves on ``cylinder_pcx`` of the evaluation, RayCrafter's
 the same to 1e-4).
 
-**The pupil on the sphere.** Elsewhere the pupil is laid out in the rays' own direction cosines
-(``PupilWave.cosine_l``, ``cosine_m``). Across a section that does not focus on the image plane
+**The pupil on the sphere.** Elsewhere the wavefront's pupil is laid out in the rays' own direction
+cosines (``PupilWave.cosine_l``, ``cosine_m``; the MTF's on the sphere where it can be,
+``PupilWave.mtf_cosines``, #558). Across a section that does not focus on the image plane
 they are no measure of the pupil: behind a lone cylinder every ray has the same cosine along x,
 so the pupil has no width there. With a cylindrical lens the pupil is laid out instead on the
 reference sphere, in the cosines of the lines from each ray's point on it to the sphere's centre
@@ -209,9 +210,20 @@ def resolved_shift_count(
             return len(shifts)  # shifted clean off: nothing more to sum
         difference = along_phase[shift:] - along_phase[: size - shift]
         lit = along_inside[shift:] & along_inside[: size - shift]
-        difference = np.where(lit, difference, np.nan)
-        for step_axis in (0, 1):
-            steps = np.nan_to_num(np.abs(np.diff(difference, axis=step_axis)), nan=0.0)
-            if steps.max(initial=0.0) > largest_step_waves:
-                return count
+        if not is_product_resolved(difference, lit, largest_step_waves):
+            return count
     return len(shifts)
+
+
+def is_product_resolved(
+    difference_waves: np.ndarray, lit: np.ndarray, largest_step_waves: float
+) -> bool:
+    """True if the phase of a pupil times its shifted self, ``difference_waves`` on an even
+    grid, changes by no more than ``largest_step_waves`` between neighbouring samples where
+    both pupils are lit (``lit``)."""
+    difference = np.where(lit, difference_waves, np.nan)
+    for step_axis in (0, 1):
+        steps = np.nan_to_num(np.abs(np.diff(difference, axis=step_axis)), nan=0.0)
+        if steps.max(initial=0.0) > largest_step_waves:
+            return False
+    return True

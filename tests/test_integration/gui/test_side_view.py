@@ -293,6 +293,36 @@ def test_plane_labels_stop_at_the_plot_edges(application):
     window.close()
 
 
+def test_plane_labels_rest_under_the_rays_and_come_forward_on_hover(application):
+    # #537: the "image" caption hid the rays that crossed it.
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    label = side_view.image_label
+    ray_z = min(curve.zValue() for curve in side_view.ray_curves)
+    assert label.zValue() < ray_z
+    assert label.zValue() > side_view.image_line.zValue()  # the line cannot cross its text
+    assert label.box_colour.alphaF() < 1.0
+    assert label.opacity() == 1.0  # only the box is see-through: the text stays easy to read
+
+    view_box = side_view.getPlotItem().vb
+    on_line = view_box.mapViewToScene(QPointF(side_view.image_line.value(), 0.0))
+    side_view.on_hover(on_line)
+    assert label.zValue() > ray_z
+    assert label.box_colour.alphaF() == 1.0
+    assert side_view.source_label.box_colour.alphaF() < 1.0  # only the hovered plane's caption
+
+    far_away = view_box.mapViewToScene(QPointF(0.5 * side_view.image_line.value(), 0.0))
+    side_view.on_hover(far_away)
+    assert label.zValue() < ray_z
+    assert label.box_colour.alphaF() < 1.0
+
+    side_view.on_hover(label.sceneBoundingRect().center())  # over the caption itself
+    assert label.box_colour.alphaF() == 1.0
+    window.close()
+
+
 def test_the_object_label_is_readable_with_the_object_plane_at_zero(application):
     window = MainWindow(act508_model())
     window.resize(1450, 900)  # wider than the test screen, so that it can be narrowed below

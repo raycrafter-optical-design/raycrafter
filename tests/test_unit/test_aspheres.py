@@ -10,10 +10,12 @@ from optiland.rays import RealRays
 
 from raycrafter.api import Bench
 from raycrafter.core import gaps
+from raycrafter.core.lens_support import unsupported_feature
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import (
     LensSurface,
+    flat_base_as_parabola,
     flipped_prescription,
     surface_sag,
     unsupported_asphere_reason,
@@ -25,6 +27,7 @@ from raycrafter.core.project_file import (
 )
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from raycrafter.core.zmx_import_catalogue import _catalogue_curvature_key, _curvature_key
 
 # Thorlabs' 25 mm, f = 50 mm precision asphere; a conic condenser; and an Edmund f/0.75 lens
 # whose higher terms are large.
@@ -32,6 +35,7 @@ PRECISION = "AL2550G-A"
 CONDENSER = "ACL2520U-A"
 FAST = "67248"
 ASPHERES = [PRECISION, CONDENSER, FAST]
+R_SQUARED = "68117"  # Edmund AC-260: a flat base whose vertex power is all in its h^2 term
 
 
 def bench_with(part_number: str, flipped: bool = False) -> OpticalModel:
@@ -242,6 +246,45 @@ def test_which_coefficients_can_be_modelled():
     assert unsupported_asphere_reason((0.0,) + (1e-9,) * 7) is None
     assert "r^2" in unsupported_asphere_reason((1e-3,))
     assert "r^16" in unsupported_asphere_reason((0.0,) * 8 + (1e-30,))
+
+
+def test_a_flat_base_with_an_r_squared_term_is_the_same_surface_as_a_parabola():
+    """#144: a_1 h^2 + a_2 h^4 + ... on a flat base is a parabola of curvature 2 a_1 plus a_2 h^4."""
+    coefficients = (0.1489523758891, 0.001516328572903, 1.724207725678e-05, -9.007578939741e-07)
+    radius, conic, rewritten = flat_base_as_parabola(math.inf, 0.3, coefficients)
+    assert (conic, rewritten) == (-1.0, (0.0,) + coefficients[1:])
+    assert unsupported_asphere_reason(rewritten) is None
+
+    heights = np.linspace(0.0, 2.45, 50)
+    polynomial = sum(a * heights ** (2 * (i + 1)) for i, a in enumerate(coefficients))
+    parabola = LensSurface(radius, 1.0, "N-BK7", conic=conic, aspheric_coefficients=rewritten)
+    assert surface_sag(parabola, heights) == pytest.approx(polynomial, rel=1e-12, abs=1e-15)
+
+    # A curved base is left as it is, to be refused, by the catalogue build too.
+    assert flat_base_as_parabola(10.0, 0.0, (1e-3,)) == (10.0, 0.0, (1e-3,))
+    flat_text = "SURF 1\n  TYPE EVENASPH\n  CURV 0.0\n  PARM 1 0.1\nSURF 2\n"
+    assert unsupported_feature(flat_text) is None
+    assert "r^2" in unsupported_feature(flat_text.replace("CURV 0.0", "CURV 0.05"))
+
+
+def test_edmunds_flat_based_aspheres_focus_as_their_vendor_says():
+    """68117 (AC-260): f = 4.6 mm, NA 0.53, written as a flat base with an h^2 term (#144)."""
+    model = bench_with(R_SQUARED)
+    model.state.selected_field.wavelength_nm = 655.0
+    assert model.trace_fast().summary.effective_focal_length == pytest.approx(4.6, rel=0.001)
+
+    bench = Bench(empty=True)
+    bench.add_lens(R_SQUARED, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=4.6, wavelength_nm=655.0)
+    bench.autofocus()
+    spot = bench.spots()[0]
+    assert spot.rms_radius < 0.1 * airy_radius_mm(spot)
+
+    # A ZMX import finds such a lens among the catalogue's by its curvatures, read from its file.
+    other = bench_with("68105")
+    lens = next(e for e in other.state.elements if e.part_number == "68105")  # not its window
+    radii = [surface.radius for surface in lens.surfaces]
+    assert _catalogue_curvature_key(other.catalog["68105"].zmx_text) == _curvature_key(radii)
 
 
 # -------------------------------------------------------------------- Zemax files

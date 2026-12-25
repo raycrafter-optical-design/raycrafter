@@ -143,7 +143,7 @@ def take_up_own_stop(state: OpticalState, added: Sequence[AnyElement]) -> None:
 def stop_radius_mm(element: AnyElement) -> float:
     """How far from the axis (mm) light gets through an element that is the stop."""
     if isinstance(element, PlacedAperture):
-        assert element.diameter_mm is not None  # a stop aperture is never open
+        assert element.diameter_mm is not None  # a stop aperture is round, never open
         return 0.5 * element.diameter_mm
     if isinstance(element, PlacedMirror):  # only a curved one is ever the stop
         if element.is_off_axis:
@@ -181,8 +181,8 @@ def set_stop(
     IndexError
         If there is no such element.
     ValueError
-        If the element is a (flat) fold mirror or an obstruction, or an open aperture and no
-        diameter is given for it.
+        If the element is a (flat) fold mirror, an obstruction or a rectangular aperture, or an
+        open aperture and no diameter is given for it.
         Nothing is changed then.
     """
     element = None
@@ -199,6 +199,10 @@ def set_stop(
             raise ValueError("A cage cube cannot be the aperture stop")
         if isinstance(element, PlacedLens) and element.is_objective:
             raise ValueError("An objective's stop is its back aperture, not a stop to set")
+        if isinstance(element, PlacedAperture) and element.rectangle_mm is not None:
+            raise ValueError(
+                "A rectangular aperture cannot be the aperture stop: give it a diameter first"
+            )
         if isinstance(element, PlacedAperture) and element.is_open:
             if open_diameter_mm is None:
                 raise ValueError("The stop needs a set diameter: set the aperture's first")

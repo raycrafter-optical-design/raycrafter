@@ -350,10 +350,12 @@ class ModelFiles:
         """Export the bench as an SVG drawing (``svg_export.save_svg``)."""
         return svg_export.save_svg(self.state, file_path)
 
-    def load_zmx(self, file_path: str) -> list[str]:
+    def load_zmx(self, file_path: str, configuration: int | None = None) -> list[str]:
         """Replace the bench with the system in a Zemax .zmx file, clearing the undo history.
 
         The imported design counts as saved, and has no project file until it is saved.
+        ``configuration`` picks one of the file's configurations (from 1; default the active
+        one, ``zmx_configurations``).
 
         Returns
         -------
@@ -366,7 +368,7 @@ class ModelFiles:
             If the file cannot be read or describes something RayCrafter cannot show. The
             bench is then left as it was.
         """
-        imported = zmx_import.load_zmx(file_path, self.catalog)
+        imported = zmx_import.load_zmx(file_path, self.catalog, configuration)
         self.state = imported.state
         self.project_path = None
         self.named_designs = []
@@ -379,6 +381,10 @@ class ModelFiles:
     def can_reimport_original_zmx(self) -> bool:
         """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
         return zmx_reimport.why_cannot_reimport(self.state) is None
+
+    def reimport_would_lose_edits(self) -> bool:
+        """Whether re-importing would lose any edit, optical or not (``zmx_reimport``)."""
+        return zmx_reimport.reimport_would_lose_edits(self.state)
 
     def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
         """Replace only the bench with a fresh import of its embedded ZMX file; undoable.

@@ -15,20 +15,25 @@ aperture type, so that Zemax's meanings of them are not rewritten here:
   n the index of the medium the object is in: so it is right for an object-space NA, an entrance
   pupil diameter, an F/# or a floating stop alike. Optiland traces the object in the glass of
   surface 0 (checked in #189), so the ray's angle is already the angle in the medium. The ray
-  is aimed for real at the stop's edge where the file asks for real ray aiming (#311).
+  is aimed for real at the stop's edge where the file asks for real ray aiming (#311); a
+  floating stop's edge is its semi-diameter, as in Zemax, not its clear aperture (#557).
 - The object is in the medium the file's surface 0 holds (``source_medium``, from
   ``zmx_import``; a glass that cannot be a medium refuses the file there).
 - Each point is at the primary wavelength, and each other wavelength is an on-axis point.
 
 RayCrafter aims an object point's chief ray at the centre of the first lens, or through the
 stop where the fields fill it (``OpticalState.fields_fill_stop``, set for every stop behind the
-front of the first lens, #204). With the stop in front of the first lens (or not made an
-element), the chief ray misses the stop's centre, as Zemax's does not; the importer measures by
-how much and says so.
+front of the first lens, #204, for a stop between the object and the first lens that the file
+floats, #547, or sizes by an entrance pupil diameter, #554, and with real aiming for a stop on
+the front of the first lens or curved mirror that the file floats, #550, or that is curved,
+#572). With any other stop in front of the first lens (or one not made an element), the chief
+ray misses the stop's centre, as Zemax's does not; the importer measures by how much and says so.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
@@ -121,6 +126,15 @@ def object_points_from_optic(
             f"{misses_mm:.3g} mm from the centre, as the stop is elsewhere (surface "
             f"{file_numbers[int(optic.surfaces.stop_index)]}), in front of it."
         )
+    elif first_lens_surface is not None and not fields_fill_stop:
+        bent_mm = _bent_from_lens_centre_mm(optic, first_lens_surface, starts)
+        if bent_mm > MISSED_STOP_CENTRE_NOTE_MM:
+            notes.append(
+                "The chief rays of an object point are launched straight at the centre of the "
+                f"first lens (surface {file_numbers[first_lens_surface]}), but the medium changes "
+                f"on the way there and bends them: they cross the lens up to {bent_mm:.3g} mm from "
+                "its centre, and in the file at it."
+            )
 
     def point(height_x_mm: float, height_y_mm: float, wavelength_um: float) -> ObjectPoint:
         return ObjectPoint(
@@ -146,6 +160,23 @@ def object_points_from_optic(
         colour_rule=ColourRule.ANGLE if len(starts) > 1 else ColourRule.WAVELENGTH,
         source_gap_locked=False,
     )
+
+
+def _bent_from_lens_centre_mm(
+    optic, first_lens_surface: int, starts: list[tuple[float, float]]
+) -> float:
+    """How far from the first lens's centre (mm, paraxially) a ray launched straight at it from
+    the farthest object point crosses it, bent at the flat faces between them."""
+    surfaces = optic.surfaces.surfaces
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    gaps_mm = np.diff(surface_z_values(surfaces)[: first_lens_surface + 1])
+    indices = [
+        float(np.ravel(surfaces[number].material_post.n(wavelength_um))[0])
+        for number in range(first_lens_surface)
+    ]
+    reached = sum(gap * indices[0] / index for gap, index in zip(gaps_mm, indices, strict=True))
+    farthest_mm = max(float(np.hypot(*start)) for start in starts)
+    return farthest_mm * abs(1.0 - reached / float(np.sum(gaps_mm)))
 
 
 def _numerical_aperture(
@@ -190,7 +221,8 @@ def _marginal_ray_sine(optic, wavelength_um: float, aiming: str) -> float:
     previous = dict(tracer.ray_aiming_config)
     try:
         tracer.set_aiming(aiming)
-        optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
+        with _aimed_at_floating_stop_semi_diameter(optic):
+            optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
         direction_x = float(np.asarray(optic.surfaces.L)[0][0])
         direction_y = float(np.asarray(optic.surfaces.M)[0][0])
         return float(np.hypot(direction_x, direction_y))
@@ -198,6 +230,41 @@ def _marginal_ray_sine(optic, wavelength_um: float, aiming: str) -> float:
         return float("nan")
     finally:
         tracer.ray_aiming_config = previous
+
+
+# ---------------------------------------------------------------- Optiland workaround (#557)
+# Optiland 0.7.1 aims real rays at a floating stop's clear aperture; Zemax fills its
+# semi-diameter. See optiland_fix.md ("A floating stop's real aiming fills its clear aperture")
+# and evaluation#244 (Zemax's result); the upstream draft is evaluation#259
+# (https://github.com/raycrafter-optical-design/evaluation/issues/259). Remove once Optiland's
+# FloatByStopStrategy uses the semi-diameter. An elliptical or rectangular aperture on the stop
+# is taken off too: what Zemax fills there was not checked.
+
+
+@contextmanager
+def _aimed_at_floating_stop_semi_diameter(optic) -> Iterator[None]:
+    """Optiland's real (iterative) aiming, while this runs, fills a floating stop's
+    semi-diameter, as Zemax does, not its clear aperture (#557).
+
+    With "float by stop size" Zemax fills the stop surface's semi-diameter (DIAM): its rays
+    reach it, and a smaller clear aperture (CLAP) there then blocks the outer ones (evaluation
+    ``floating_stop_diam12p7_clap5``: 408 of 469 rays). Optiland's ``FloatByStopStrategy``
+    takes the radius from the stop's physical aperture where it has one, and only otherwise
+    from the semi-diameter (half its aperture value, ``optic.aperture.value``, which its
+    paraxial pupil uses too). So the stop's physical aperture is taken off for the trace and
+    put back after it: the rays are aimed as Zemax's, and nothing blocks them at the stop,
+    which does not change the ray (the marginal ray's start is all that is read). Any other
+    aperture type is left alone.
+    """
+    stop = optic.surfaces.surfaces[int(optic.surfaces.stop_index)]
+    floating = optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
+    saved = stop.aperture
+    if floating:
+        stop.aperture = None
+    try:
+        yield
+    finally:
+        stop.aperture = saved
 
 
 def _chief_ray_starts(

@@ -44,7 +44,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core.back_aperture import clear_radius_mm
+from raycrafter.core.back_aperture import clear_radius_mm, clear_rectangle_half_sides_mm
 from raycrafter.core.collection import objective_element_index
 from raycrafter.core.scattered_collection import (
     PHOTONS,
@@ -418,6 +418,11 @@ def _notes(
         notes.append(
             "theta_f uses the clear radius of the objective's last surface, not its pupil's "
             "radius: give oba_radius_mm_override for the pupil's"
+        )
+    if given is None and clear_rectangle_half_sides_mm(state.elements[last]) is not None:
+        notes.append(
+            f"The back aperture is rectangular: theta_f takes it as a circle of radius "
+            f"{radius_of_oba:g} mm"
         )
     if radius_of_oba is None:
         notes.append(

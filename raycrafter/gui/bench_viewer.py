@@ -56,7 +56,8 @@ from raycrafter.core.state import (
 from raycrafter.gui.field_controls import colour_swatch
 from raycrafter.gui.style import section_label, serif_family
 from raycrafter.gui.tool_icons import delete_icon
-from raycrafter.lenscatalog import whitebox
+from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog.catalog import DISCONTINUED
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
 ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
@@ -70,14 +71,12 @@ INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0
 
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
-    """A lens as a part: vendor and mount (if known), clear diameter and focal length; an
-    aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out;
-    an obstruction's body and vanes.
+    """A lens as a part: vendor and mount (if known), clear diameter and focal length, and
+    whether it is discontinued; an aperture's opening; a fold mirror's shape, size and what the
+    unfolded drawing leaves out; an obstruction's body and vanes.
     ``focal_length_mm`` is None for an aperture or a mirror."""
     if isinstance(element, PlacedAperture):
-        if element.is_open:
-            return ["open"]
-        return [f"Ø{element.diameter_mm:g} mm"]
+        return [element.size_text]
     if isinstance(element, PlacedObstruction):
         return [obstructions.description(element)]
     if isinstance(element, PlacedCubeSection):
@@ -107,6 +106,8 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
             *([f"offset {element.offset_mm:.3g} mm"] if element.offset_mm != 0.0 else []),
         ]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
+    if vendors.is_discontinued(element.part_number, element.vendor):
+        details.insert(1, DISCONTINUED)
     if element.is_black_box:
         details.append("black box")
         stop_mm = whitebox.input_stop_diameter_mm(element.black_box)
