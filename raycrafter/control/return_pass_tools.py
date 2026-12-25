@@ -61,9 +61,9 @@ class ReturnPassTools:
         Fold mirrors, tilted plates, ideal lenses, black boxes, apertures and a stop may be
         passed twice (the stop stays on the first pass). Refused: a second return pass, scanning and curved
         mirrors, datasheet objectives, paraxial lenses with aberrations, cage cubes and live
-        instruments (``detach_instrument`` first). A tolerance analysis of a design
-        with a return pass is refused, as it would give each lens separate errors on its two
-        passes. ``release_return_pass`` ends it. Returns get_design (``return_passes``).
+        instruments (``detach_instrument`` first). A tolerance analysis gives
+        each part one set of errors, met on both passes. ``release_return_pass`` ends it.
+        Returns get_design (``return_passes``).
         """
         first_index = None if first_element is None else self._element_index(first_element)
         self.model.send_light_back(self._element_index(mirror), first_index)

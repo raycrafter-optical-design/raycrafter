@@ -50,6 +50,7 @@ from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
+from raycrafter.core.return_pass import layout, return_of
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, is_fold_mirror
 from raycrafter.core.tolerance_set import (
     ERRORS_OF_TOLERANCE,
@@ -81,6 +82,11 @@ PARTIAL_EVERY_BUILDS = 100
 EVALUATION_PLANE_NOTE = (
     "Every build is judged at the evaluation plane (z = {z_mm:.1f} mm), not at the image plane, "
     "and it is the evaluation plane that is refocused: lenses behind it change nothing"
+)
+RETURN_PASS_NOTE = (
+    "The light is sent back through the same lenses: each has one set of errors, met on both "
+    "passes. The mirror that sends it back is taken as square to the axis: a tilt of it is not "
+    "included"
 )
 UNCONVERGED_NOTE = (
     "The refocus did not converge for {count} of the {total} builds judged (the plane is too "
@@ -383,10 +389,18 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
             if name == "gap_mm" and (index in compensator_gaps or _inside_one_part(state, index)):
                 continue
             for error in ERRORS_OF_TOLERANCE[name]:
+                name_of_lens = build_name(state, index)
                 terms.append(
-                    ErrorTerm(index, error, tolerance, f"{element.name}: {ERROR_WORDS[error]}")
+                    ErrorTerm(index, error, tolerance, f"{name_of_lens}: {ERROR_WORDS[error]}")
                 )
     return terms
+
+
+def build_name(state: OpticalState, index: int) -> str:
+    """What an element is called in the analysis: one met again on the way back of a return pass
+    (#588) says so, as it is the same part as one in front."""
+    name = state.elements[index].name
+    return name if return_of(state, index) is None else f"{name} (way back)"
 
 
 def _inside_one_part(state: OpticalState, element_index: int) -> bool:
@@ -530,6 +544,8 @@ def run_tolerance_analysis(
     notes = []
     if not is_round(state, grid):
         notes.append("The design is not round, so errors in x and y were searched separately")
+    if state.return_passes:
+        notes.append(RETURN_PASS_NOTE)
     evaluation_z_mm = evaluation_z(state)
     if evaluation_z_mm is not None:
         notes.append(EVALUATION_PLANE_NOTE.format(z_mm=evaluation_z_mm))
@@ -552,7 +568,7 @@ def run_tolerance_analysis(
             count += mc.unconverged_builds
             total += mc.builds * (2 if gaps else 1)
         return ToleranceResult(
-            element_names=[element.name for element in state.elements],
+            element_names=[build_name(state, index) for index in range(len(state.elements))],
             grid=grid,
             tolerance_set=tolerance_set_summary(state),
             compensator_gaps=gaps,
@@ -680,9 +696,12 @@ def _pick_gap(state, grid, terms, refocus_only, nominal) -> tuple[list[int], dic
     ]
     before = min(strehl for strehl, _term in focal)
     scores = {}
+    places = layout(state)
     for gap_index in range(len(state.elements) - 1):
         if _inside_one_part(state, gap_index):
             continue  # a gap inside a cage cube cannot be shimmed
+        if places is not None and places.first_pass_gap(gap_index) != gap_index:
+            continue  # a gap the light has passed before
         scores[gap_index] = min(
             _worst(_evaluate(state, grid, term.errors(sign * term.tolerance), [gap_index]))
             for term in costliest

@@ -38,6 +38,9 @@ design, so they are applied to the fields traced (``moved_light``): a beam's off
 or an object point's position (its tilt changes nothing: its rays fill the pupil whatever way
 it faces). A tilt turns the light about where it crosses the source plane.
 
+**Light sent back through the same lenses** (#588): a lens met twice has one set of errors, given for
+its first pass, and the way back is made from the first pass as built (``return_pass_errors``).
+
 Only lenses and the source take errors; apertures and fold mirrors are left as they are. It
 has no Qt code.
 """
@@ -55,6 +58,7 @@ from raycrafter.core.plate_tilt import own_turn, place_turned, rotation_xy, rota
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     ON_PLANE_TOLERANCE_MM,
+    AnyElement,
     AnyField,
     BeamField,
     EvaluatedState,
@@ -159,7 +163,8 @@ def errors_from_plain(data: Mapping[Any, Mapping[str, float]]) -> dict[int, Elem
 
 @dataclass(frozen=True)
 class Misalignment:
-    """Where one lens's surfaces are moved and turned to (see the module docstring)."""
+    """Where one lens's surfaces are moved and turned to (see the module docstring).
+    ``wedge_is_in_front`` is for a lens met again from behind: its wedged surface comes first."""
 
     decentre_x_mm: float = 0.0
     decentre_y_mm: float = 0.0
@@ -168,6 +173,7 @@ class Misalignment:
     wedge_x_deg: float = 0.0
     wedge_y_deg: float = 0.0
     turn_deg: float = 0.0
+    wedge_is_in_front: bool = False
 
 
 @dataclass
@@ -207,6 +213,12 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
         moved that much further from the first lens); its decentre and tilt are applied to the
         light (``moved_light``).
 
+    Raises
+    ------
+    ValueError
+        If a lens is left with no glass, or an error is given for the way back of a return pass
+        that belongs to the first pass (``return_pass_errors.misplaced_error``).
+
     Returns
     -------
     OpticalState
@@ -214,13 +226,30 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
         errors are shared with ``state``, not copied: the result is for analyses, which do not
         change it.
     """
-    elements = []
+    # Imported here: it needs the media, whose module needs ``optic_builder``, which needs this one
+    from raycrafter.core import return_pass_errors
+    from raycrafter.core.return_pass import layout
+
+    if problem := return_pass_errors.misplaced_error(state, errors):
+        raise ValueError(problem)
+    places = layout(state)
+    elements: list[AnyElement] = []
     misalignments: dict[str, Misalignment] = {}
     shift_mm = 0.0  # how far the elements from here on have moved along the axis
     front_shift_mm = []  # how far the front of each element has moved along the axis
     back_shift_mm = []  # and its back
     for index, element in enumerate(state.elements):
         element_errors = errors.get(index, ElementErrors())
+        if places is not None and places.is_return(index):
+            if index == places.mirror + 1:
+                elements += return_pass_errors.way_back(state, elements, misalignments)
+            made = elements[index]
+            front_shift_mm.append(made.z - element.z)
+            back_shift_mm.append(made.back_z - element.back_z)
+            if index == places.last:
+                shift_mm = return_pass_errors.shift_behind_mm(state, elements, back_shift_mm)
+                shift_mm += element_errors.gap_mm
+            continue
         moved = element if shift_mm == 0.0 else replace(element, z=element.z + shift_mm)
         front_shift_mm.append(shift_mm)
         if isinstance(moved, PlacedLens) and not element_errors.is_zero:
@@ -340,7 +369,11 @@ def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:
 def _misalignment(errors: ElementErrors) -> Misalignment | None:
     """The misalignment part of a set of errors; None if there is none."""
     misalignment = Misalignment(
-        **{each.name: getattr(errors, each.name) for each in fields(Misalignment)}
+        **{
+            each.name: getattr(errors, each.name)
+            for each in fields(Misalignment)
+            if each.name in ERROR_KINDS
+        }
     )
     return None if misalignment == Misalignment() else misalignment
 
@@ -371,5 +404,6 @@ def misalign(optic: Optic, state: OpticalState) -> None:
             @ placed
             @ rotation_z(misalignment.turn_deg),
             offset=np.array([misalignment.decentre_x_mm, misalignment.decentre_y_mm, 0.0]),
-            back_turn=rotation_xy(misalignment.wedge_x_deg, misalignment.wedge_y_deg),
+            wedge=rotation_xy(misalignment.wedge_x_deg, misalignment.wedge_y_deg),
+            wedge_is_in_front=misalignment.wedge_is_in_front,
         )

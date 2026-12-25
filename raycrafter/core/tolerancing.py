@@ -77,7 +77,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core import gaps, scanners
+from raycrafter.core import gaps, return_pass, scanners
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
@@ -314,13 +314,6 @@ def tolerancing_unavailable_reason(state: OpticalState) -> str:
     """Why a design cannot be toleranced, from the design alone ("" if it may be)."""
     if not state.focusing_elements:
         return "No tolerance analysis: there is no lens on the bench"
-    if state.return_passes:
-        # One lens has one error, met twice; drawing one for each pass would be wrong (#588).
-        return (
-            "No tolerance analysis: the light is sent back through the same lenses, and an "
-            "analysis would give each lens separate errors on its two passes. Release the "
-            "return pass to treat them as separate parts"
-        )
     reason = why_no_sweep(state)
     if reason:
         return f"No tolerance analysis: {reason.lower()}, so it cannot be swung to the field grid"
@@ -463,7 +456,12 @@ def _set_gap(
     gap_mm = present.elements[gap_index + 1].z - present.elements[gap_index].back_z
     touching_mm = gaps.touching_gap_mm(present.elements[gap_index], present.elements[gap_index + 1])
     nominal_mm = state.elements[gap_index + 1].z - state.elements[gap_index].back_z
-    lowest = max(touching_mm + MIN_COMPENSATOR_GAP_MM, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
+    shortest_mm = max(
+        touching_mm + MIN_COMPENSATOR_GAP_MM,
+        # Shortening the gap in front of a return pass brings what is behind closer to it (#588)
+        return_pass.shortest_gap_mm(present, gap_index),
+    )
+    lowest = max(shortest_mm, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
     highest = nominal_mm + GAP_SEARCH_SPAN_MM - gap_mm
     lowest = min(lowest, 0.0)  # a build already closer than allowed is left as it is
     tried: dict[float, float] = {}

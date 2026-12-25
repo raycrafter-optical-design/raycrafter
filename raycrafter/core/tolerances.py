@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 
 from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.perturbation import SOURCE_INDEX
+from raycrafter.core.return_pass import layout, part_index
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_set import (
     DEFAULT_DECENTRE_MM,
@@ -170,6 +171,7 @@ OBJECT_TILT_BASIS = "an object point fills the pupil whatever its tilt"
 SOURCE_ON_LENS_BASIS = "the source plane is on the first lens"
 TURN_BASIS = "assumed: its axis set to 30′ (by eye, or against its holder's flat)"
 ROUND_TURN_BASIS = "a round lens: turning it changes nothing"
+MET_AGAIN_BASIS = "the same lens on the way back: its errors are those of its first pass"
 NOT_A_LENS_BASIS = ""  # the source has no focal length, thickness or wedge: no footnote
 # The bases of a source tolerance that means nothing for the design.
 NOT_APPLICABLE_BASES = (STOP_FILLED_BASIS, OBJECT_TILT_BASIS, SOURCE_ON_LENS_BASIS)
@@ -229,6 +231,11 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     ------
     ValueError
         If the element is not a lens.
+
+    Notes
+    -----
+    A lens met again on the way back of a return pass (#588) has none of its own: only the gap
+    behind the last return element is not one of the first pass.
     """
     lens = _lens(state, element_index)
     tolerances = state.tolerances
@@ -264,6 +271,11 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         values[name], basis[name] = defaults[name] if own_value is None else (own_value, OWN_BASIS)
     if element_index == len(state.elements) - 1:
         values["gap_mm"], basis["gap_mm"] = 0.0, "the gap to the image plane is refocused"
+    places = layout(state)
+    if places is not None and places.is_return(element_index):
+        for name in TOLERANCE_NAMES:
+            if name != "gap_mm" or element_index != places.last:
+                values[name], basis[name] = 0.0, MET_AGAIN_BASIS
     return LensTolerances(**values, basis=basis)
 
 
@@ -407,7 +419,7 @@ def set_element_tolerances(
         If the element is not a lens, a name is unknown or a value is negative, or a black box
         is given its own non-zero ``BLACK_BOX_FIXED`` tolerance.
     """
-    lens = _lens(state, element_index)
+    lens = _lens(state, part_index(state, element_index))  # one lens met twice has one set
     unknown = [name for name in values if name not in TOLERANCE_NAMES]
     if unknown:
         raise ValueError(
@@ -500,7 +512,7 @@ def tolerance_set_summary(state: OpticalState) -> dict:
         "lenses": [
             {"element": index, "name": element.name, **lens_tolerances(state, index).to_dict()}
             for index, element in enumerate(state.elements)
-            if isinstance(element, PlacedLens)
+            if isinstance(element, PlacedLens) and part_index(state, index) == index
         ],
     }
 
@@ -535,5 +547,6 @@ def _checked_gaps(state: OpticalState, indices: list[int]) -> list[int]:
             raise ValueError(
                 "The gap behind the last element is the image plane's, which is always refocused"
             )
-        checked.append(int(index))
+        places = layout(state)
+        checked.append(int(index) if places is None else places.first_pass_gap(int(index)))
     return sorted(set(checked))

@@ -40,6 +40,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
+from raycrafter.core import return_pass
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
@@ -148,7 +149,10 @@ class ToleranceDialog(QDialog):
         self.shim.addItem("Pick the best gap", AUTO_PICK)
         self.shim.addItem("Refocus only", REFOCUS_ONLY)
         state = model.state
+        places = return_pass.layout(state)
         for index in range(len(state.elements) - 1):
+            if places is not None and places.first_pass_gap(index) != index:
+                continue  # a gap the light has passed before (#588): it is listed already
             names = f"{state.elements[index].name} → {state.elements[index + 1].name}"
             self.shim.addItem(f"Shim {names}", index)
         chosen = compensator_gap_indices(state)

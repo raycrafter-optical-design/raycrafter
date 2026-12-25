@@ -1,5 +1,5 @@
 """A design with a return pass (#588) kept, copied and handed on: project files, the JSON form for
-other processes, undo, named designs, ZMX and the tolerance analysis; and the ``Bench`` side."""
+other processes, undo, named designs, and ZMX; and the ``Bench`` side."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from raycrafter.core import project_file, return_pass
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import state_from_dict, state_to_dict
-from raycrafter.core.tolerancing import tolerancing_unavailable_reason
 from tests.return_pass_benches import check_exact, double_pass_bench, positions, snapshot
 
 FIRST, MIRROR, FIRST_AGAIN = 1, 3, 5  # in ``double_pass_bench``
@@ -147,16 +146,6 @@ def test_named_designs_keep_their_own():
     assert len(tools.model.state.return_passes) == 1
     tools.choose_design("Released")
     assert tools.model.state.return_passes == []
-
-
-def test_a_tolerance_analysis_is_refused_with_the_way_on():
-    tools = double_pass_bench()
-    reason = tolerancing_unavailable_reason(tools.model.state)
-    assert "separate errors on its two passes" in reason and "Release the return pass" in reason
-    with pytest.raises(ValueError, match="separate errors"):
-        tools.run_tolerance_analysis()
-    tools.release_return_pass()
-    assert "two passes" not in tolerancing_unavailable_reason(tools.model.state)
 
 
 def test_a_zmx_file_has_the_light_go_back_and_says_what_it_lost(tmp_path):

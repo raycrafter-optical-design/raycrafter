@@ -63,8 +63,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   against Zemax: evaluation `cylinder_crossed_pair` `perturbed`.
   The source (#254) is "element -1" in terms and errors: never index a list with a term's
   `element_index` (-1 is the last element); `ToleranceResult.name_of`.
-- A design with a return pass (return_pass.md, #588) is refused (`tolerancing_unavailable_reason`):
-  a lens met twice has one error, seen from both sides, and `c.perturbation` would give it two.
+- A design with a return pass (return_pass.md, #588) has one set of errors per part, met
+  on both passes with the right signs (`c.return_pass_errors`): never give errors to a return element.
 
 ## Log
 In `log/tolerancing.md`: read it only before changing or reversing a decision; add new entries there.
