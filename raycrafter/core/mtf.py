@@ -8,9 +8,9 @@ optical transfer function (OTF) is the autocorrelation of its pupil in direction
 cosines are those of the wavelets from the reference sphere to the image point, as the PSF's
 (``PupilWave.mtf_cosines``): a pupil point at height h is at h / R, R being the sphere's radius
 (exit pupil to image plane), so far from focus the frequencies follow h / R, as Zemax's Huygens
-MTF does, not the rays' angles h / f' (#558). At focus the two agree. Where some ray misses the
-sphere, it is a plane (an exit pupil at infinity) or it is too near the focus for the rays to
-give the light on it, the rays' own cosines are used. On a curved image the cosines are along
+MTF does, not the rays' angles h / f' (#558). At focus the two agree. Where that
+sphere does not give the light, both are summed from another one, or a plane
+(``wavefront.summed_radius_mm``). On a curved image the cosines are along
 the axes of the image surface's tangent plane at the chief ray's point (``PupilWave.tangent``,
 #570), where a detector is: the frequencies along the tilt scale by cos(chief ray, normal) over
 cos(chief ray, z) against the plane across the axis, those across it do not. The pupil's amplitude conserves energy
@@ -208,22 +208,7 @@ def trace_mtf_waves(state: OpticalState, lights: list[AnyField]) -> list[PupilWa
     samples = _samples_for_thin_light(state, traced)
     if samples > MTF_PUPIL_SAMPLES:
         traced = trace_wavefronts(state, lights, samples, vane_shares=True)
-    return with_pupil_edge(state, lights, one_pupil_layout(traced), samples)
-
-
-def one_pupil_layout(waves: list[PupilWave]) -> list[PupilWave]:
-    """``waves`` (one field's, one for each wavelength) with their pupils all laid out the same
-    way (``PupilWave.mtf_cosines``, #558): on the reference sphere only if every wave with light
-    may be (``pupil_on_sphere``), else every one in the rays' own cosines, so that their OTFs,
-    which add as complex numbers, share one frequency scale. The waves are changed and returned."""
-    lit = [wave for wave in waves if not wave.unavailable_reason]
-    if all(wave.pupil_on_sphere for wave in lit):
-        return waves
-    for wave in lit:
-        wave.pupil_on_sphere = False
-        if wave.shaded is not None:
-            wave.shaded.pupil_on_sphere = False
-    return waves
+    return with_pupil_edge(state, lights, traced, samples)
 
 
 def _samples_for_thin_light(state: OpticalState, traced: list[PupilWave]) -> int:
@@ -296,13 +281,9 @@ def with_pupil_edge(
 
 
 def _give_edge(wave: PupilWave, edge: PupilWave) -> None:
-    """Make ``edge`` the wave's ``PupilWave.edge`` if it has light and is laid out as the grid
-    is (``PupilWave.mtf_cosines``): the rays' own cosines always can be; the sphere's only if
-    the edge rays meet it too."""
-    if not wave.pupil_on_sphere:
-        edge.pupil_on_sphere = False
-    same_kind = edge.pupil_on_sphere == wave.pupil_on_sphere
-    if not edge.unavailable_reason and edge.phase_mm.size and same_kind:
+    """Make ``edge`` the wave's ``PupilWave.edge`` if it has light and all its rays meet the
+    sphere the grid is laid out on (``PupilWave.mtf_cosines``)."""
+    if not edge.unavailable_reason and edge.phase_mm.size and not edge.misses_sphere:
         wave.edge = edge
 
 
@@ -722,7 +703,7 @@ def _is_sampled(wave: PupilWave, on_sphere: bool) -> bool:
     (``_resolved_frequencies``)."""
     if not on_sphere:
         return wave.is_resolved
-    residual = QuadraticPart(*wave.mtf_cosines, wave.phase_mm).residual()
+    residual = QuadraticPart(*wave.mtf_cosines, wave.summed_phase_mm).residual()
     curvature = largest_phase_curvature_waves(residual / wave.wavelength_mm, wave.row, wave.column)
     return curvature <= LARGEST_PHASE_CURVATURE_WAVES
 
@@ -817,7 +798,9 @@ class _PupilSurface:
             np.concatenate(each)
             for each in zip(wave.mtf_cosines, shaded.mtf_cosines, edge.mtf_cosines, strict=True)
         )
-        phase_mm = np.concatenate([wave.phase_mm, shaded.phase_mm, edge.phase_mm])
+        phase_mm = np.concatenate(
+            [wave.summed_phase_mm, shaded.summed_phase_mm, edge.summed_phase_mm]
+        )
         row = np.concatenate([wave.row, shaded.row, edge_row])
         column = np.concatenate([wave.column, shaded.column, edge_column])
         phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m

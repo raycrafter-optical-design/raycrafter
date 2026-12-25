@@ -318,8 +318,8 @@ def _frames(
     phases = []
     airy_mm = wave.airy_radius_mm
     for plane_mm in planes_mm:
-        phase_mm = wave.phase_mm + plane_mm * cosine_n
-        centre = replace(wave, phase_mm=phase_mm).psf_centre_mm()
+        phase_mm = wave.summed_phase_mm + plane_mm * cosine_n
+        centre = replace(wave, wavelet_phase_mm=phase_mm).psf_centre_mm()
         spot = landed + plane_mm * np.column_stack([wave.cosine_l / own_n, wave.cosine_m / own_n])
         blur_mm = float(np.percentile(np.hypot(*(spot - centre).T), BLUR_PERCENTILE))
         half_widths.append(

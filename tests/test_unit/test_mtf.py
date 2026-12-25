@@ -218,7 +218,8 @@ def object_under_coverslip() -> Bench:
 
 def test_an_exit_pupil_close_to_the_focus_keeps_the_rays_own_cutoff():
     """#558: the rays do not give the light on a sphere so near the focus: laid out on it, the
-    cutoff was 119 cycles/mm, beyond 2 NA / lambda (101, Zemax's FFT MTF)."""
+    cutoff was 119 cycles/mm, beyond 2 NA / lambda (101, Zemax's FFT MTF). It is laid out on
+    the sphere through the lens (``wavefront.summed_radius_mm``)."""
     result = object_under_coverslip().mtf()
 
     # The light leaves the lens at NA 0.0277 (the rays' own), whatever the sphere.
@@ -229,14 +230,16 @@ def test_moving_the_image_plane_towards_a_near_exit_pupil_keeps_the_rays_own_cut
     """#558: the sphere's Fresnel number was first measured from the image plane, theta^2 R /
     lambda, which grows as the plane nears the exit pupil: 0.75 to 2 mm beyond focus the pupil
     went on the sphere, with cutoffs of 250 to 520 cycles/mm, and the MTF at 10 cycles/mm rose
-    0.75 mm beyond focus above its value at focus. Measured from the focus it stays put."""
+    0.75 mm beyond focus above its value at focus. The sphere is the one through the lens,
+    97.7 mm from the focus, wherever the plane is: the cutoff goes as 1 over its radius."""
     bench = object_under_coverslip()
     focus_z = bench.image_z_mm
     at_10 = {}
     for defocus_mm in np.arange(-2.0, 2.01, 0.25):
         bench.set_image_z(focus_z + defocus_mm)
         result = bench.mtf()
-        assert result.frequency[-1] <= 100.7 * 1.005
+        expected = 100.7 * 97.7 / (97.7 + defocus_mm)
+        assert result.frequency[-1] == pytest.approx(expected, rel=0.005)
         at_10[round(float(defocus_mm), 2)] = float(
             np.interp(10.0, result.frequency, result.tangential)
         )
@@ -249,9 +252,9 @@ def test_moving_the_image_plane_towards_a_near_exit_pupil_keeps_the_rays_own_cut
 
 
 def test_all_the_wavelengths_of_a_field_lay_their_pupils_out_alike():
-    """#558: the light's Fresnel number on the sphere goes as 1 / lambda, so a field's
-    wavelengths could fall either side of the threshold (here 6.7 at 450 nm, 3.8 at 800 nm), and
-    OTFs on two frequency scales were added. All take the rays' own cosines then."""
+    """#558: a beam's pupils are laid out on the exit pupil's sphere at every wavelength, though
+    the light there is few Fresnel zones across (6.7 at 450 nm, 3.8 at 800 nm): where that was
+    under 5 the MTF took the rays' own cosines, 7 % off here."""
     bench = Bench(empty=True)
     bench.add_paraxial_lens(100.0, front_z_mm=100.0)
     bench.set_field(0, diameter_mm=1.1, wavelength_nm=587.6)
@@ -261,11 +264,11 @@ def test_all_the_wavelengths_of_a_field_lay_their_pupils_out_alike():
 
     waves = mtf_module.trace_mtf_waves(state, state.fields)
 
-    assert [wave.pupil_on_sphere for wave in waves] == [False, False]
-    assert all(wave.edge is not None and not wave.edge.pupil_on_sphere for wave in waves)
-    # The rays' own cutoff at 450 nm: the beam over f, over the wavelength.
+    assert [wave.chief.summed_radius_mm for wave in waves] == pytest.approx([107.0, 107.0])
+    assert all(wave.edge is not None and not wave.edge.misses_sphere for wave in waves)
+    # The cutoff at 450 nm: the beam over the pupil's distance, over the wavelength.
     assert compute_polychromatic_mtf(state).frequency[-1] == pytest.approx(
-        1.1 / 100.0 / 450e-6, rel=0.002
+        1.1 / 107.0 / 450e-6, rel=0.002
     )
 
 

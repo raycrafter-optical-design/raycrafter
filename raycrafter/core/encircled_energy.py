@@ -190,7 +190,11 @@ def _without_aberrations(wave: PupilWave, uniformly_lit: bool) -> PupilWave:
     would not do: a real lens spreads them unevenly, and its limit on the axis would be up to
     0.03 from the Airy curve at NA 0.45.)"""
     perfect = replace(
-        wave, phase_mm=np.zeros_like(wave.phase_mm), wavelet_l=np.empty(0), wavelet_m=np.empty(0)
+        wave,
+        phase_mm=np.zeros_like(wave.phase_mm),
+        wavelet_l=np.empty(0),
+        wavelet_m=np.empty(0),
+        wavelet_phase_mm=np.empty(0),
     )
     if not uniformly_lit:
         return perfect

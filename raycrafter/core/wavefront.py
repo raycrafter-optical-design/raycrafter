@@ -43,6 +43,10 @@ phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta'
   DIFFRACTION_LIMIT_STREHL (0.8) or more counts as diffraction limited. The MTF takes the same
   pupil (``mtf``).
 
+The PSF, Strehl ratio, encircled energy and MTF are summed from that same sphere, but for an object
+point whose exit pupil lies close to the focus: then from one through the last lens, with the
+phases on it (``summed_radius_mm``, #558). The wavefront error keeps the exit pupil's, as Zemax's.
+
 The PSF needs an image: for a collimated output there is none to give. An image plane far from
 any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
 large error): the reference sphere is defined wherever the plane is. The PSF and Strehl ratio are
@@ -127,7 +131,8 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.rim_quadrature import LitTriangles, lit_triangles
-from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.stop import filled_stop
 from raycrafter.core.tangent_plane import TangentPlane
 from raycrafter.core.vane_shares import (
     has_obstruction_surfaces,
@@ -174,17 +179,6 @@ TOO_ABERRATED_PSF_REASON = (
     "The aberrations are too large for a diffraction calculation: far below the diffraction "
     "limit. The spot diagram is the better guide"
 )
-# The MTF's pupil is laid out on the reference sphere (``PupilWave.mtf_cosines``, #558) only where
-# the light on the sphere is this many Fresnel zones across seen from its focus
-# (``_sphere_fresnel_number``): far enough from the focus for the rays to give the light there.
-# Against the exact scalar field (angular spectrum, 4096^2): 0.0005 at 17 (f/50 7 mm beyond
-# focus), 0.007 at 8.9 (``stopped_down_beam_focus`` of the evaluation, 0.12 in the rays' own
-# cosines). At 2.3 (an object under a coverslip whose exit pupil is 1.4 mm beyond its focus) the
-# sphere put the cutoff 18 % beyond 2 NA / lambda. One field decides once for all its wavelengths
-# (``mtf.one_pupil_layout``). Either side of the threshold the frequency scales of the two
-# layouts differ by (R - f') / R, about 2 W / N for W waves of defocus at the rim: under 0.1 for
-# a wave of defocus, so the MTF steps by little where a design crosses it.
-SPHERE_PUPIL_FRESNEL_NUMBER = 5.0
 
 
 def pupil_grid(samples_across: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -679,13 +673,32 @@ def _trace_lights(
         wave.chief_point_mm = (float(point[0]), float(point[1]))
         wave.tangent = _tangent_plane(state, point, chief_cosine)
         wave.phase_mm = (phase[1:] - reference)[through]
-        wave_directions = _directions_from_sphere(point, positions, directions, radius_mm)
+        landing = (point, positions[1:][through], directions[1:][through])
+        # The sphere the PSF and MTF sum the light from: nearly always the same one.
+        summed_mm = (
+            chief.summed_radius_mm
+            if chief
+            else summed_radius_mm(state, light, landing, pupil_mm, chief_cosine)
+        )
+        wave_directions = _directions_from_sphere(point, positions, directions, summed_mm)
+        summed_zero = chief.summed_phase_mm if chief else reference
+        summed_phase = None
+        if summed_mm != radius_mm:
+            to_summed_mm = _to_reference_sphere_mm(point, positions, directions, summed_mm)
+            summed_phase = at_start + path[own] + index * to_summed_mm
+            if not chief:
+                summed_zero = summed_phase[0] if chief_traced else summed_phase[1:][through].mean()
+            wave.wavelet_phase_mm = (summed_phase[1:] - summed_zero)[through]
+        wave.misses_sphere = np.isfinite(summed_mm) and not meets_sphere(*landing, summed_mm)
         # With a cylindrical lens the pupil is laid out on the reference sphere where every ray
         # meets it (#400); where the sphere is a plane (an exit pupil at infinity) or some miss
         # it, in the rays' own directions, all alike.
-        meets = meets_sphere(point, positions[1:][through], directions[1:][through], radius_mm)
-        laid_on_sphere = with_cylinder and meets
-        pupil_directions = wave_directions if laid_on_sphere else directions
+        laid_on_sphere = with_cylinder and meets_sphere(*landing, radius_mm)
+        pupil_directions = (
+            _directions_from_sphere(point, positions, directions, radius_mm)
+            if laid_on_sphere
+            else directions
+        )
         wave.cosine_l = index * pupil_directions[1:, 0][through]
         wave.cosine_m = index * pupil_directions[1:, 1][through]
         wave.laid_on_sphere = laid_on_sphere
@@ -693,13 +706,6 @@ def _trace_lights(
         wave.wavelet_l = index * wave_directions[1:, 0][through]
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
-        # The MTF's pupil on the sphere (#558); with a cylindrical lens, wherever it is laid there.
-        pupil_on_sphere = laid_on_sphere or (
-            meets
-            and not with_cylinder
-            and _sphere_fresnel_number(wave, radius_mm) >= SPHERE_PUPIL_FRESNEL_NUMBER
-        )
-        wave.pupil_on_sphere = pupil_on_sphere
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
         wave.amplitude = np.sqrt(brightness[through])
@@ -729,7 +735,11 @@ def _trace_lights(
                 cosine_m=index * pupil_directions[1:, 1][shaded],
                 wavelet_l=index * wave_directions[1:, 0][shaded],
                 wavelet_m=index * wave_directions[1:, 1][shaded],
-                pupil_on_sphere=pupil_on_sphere,
+                wavelet_phase_mm=(
+                    np.empty(0)
+                    if summed_phase is None
+                    else (summed_phase[1:] - summed_zero)[shaded]
+                ),
                 tangent=wave.tangent,
                 image_index=index,
                 row=row[shaded],
@@ -753,7 +763,15 @@ def _trace_lights(
             chief.plane_phase_mm if chief else None,
             chief_traced,
         )
-        wave.chief = ChiefRay(point, chief_direction, chief_cosine, reference, plane_zero_mm)
+        wave.chief = ChiefRay(
+            point,
+            chief_direction,
+            chief_cosine,
+            reference,
+            plane_zero_mm,
+            summed_mm,
+            summed_zero,
+        )
 
         on_image = positions[1:, :2][through]
         slopes = directions[1:, :2][through] / directions[1:, 2:][through]
@@ -801,6 +819,61 @@ def _exit_pupil_to_image_mm(state: OpticalState) -> float:
     there is none (telecentric) or it cannot be found."""
     distance = exit_pupil_distance_mm(state)
     return float("inf") if distance is None else distance
+
+
+def summed_radius_mm(
+    state: OpticalState,
+    light: AnyField,
+    rays: tuple[np.ndarray, np.ndarray, np.ndarray],
+    pupil_mm: float,
+    chief_cosine: float,
+) -> float:
+    """The radius (mm) of the sphere about P that the PSF and the MTF sum the light from: the
+    exit pupil's, unless the light is an object point's cone and narrower at that pupil than where
+    it leaves the last lens or curved mirror; then the one through the back of that.
+
+    Fresnel's integral from any sphere gives the field at P if the rays give the light on that
+    sphere, which near a focus they do not. The exit pupil is where the edge of a beam, or of a
+    filled stop, is sharp, so the sum from it is right however near the focus it lies: the exact
+    field agrees to 0.001 at 1.5 Fresnel zones, where a sum of plane waves puts the PSF up to 0.14
+    of its peak off (0.6 mm beam, f = 100 mm, 15 mm out of focus). The cone of an object point has
+    no edge there: it is given by its angle, and the pupil is only where the chief rays cross.
+    Where the light is narrower there than at the last lens, the pupil is the nearer of the two to
+    the focus. An AC254-050-A whose pupil is 1.4 mm from the focus had the Strehl ratio 0.011
+    where 0.257 is exact 1 mm out of focus, at 2.3 Fresnel zones (#558), and 0.106 for 0.374 in
+    focus at 7.8; from the lens it is right to 0.002. Plane waves are up to 0.015 off there: they
+    put the cone's edge at infinity.
+
+    A plane on which some ray misses its sphere is as good as on the pupil: the light there is
+    no image, and the sum is given up (``PupilWave.misses_sphere``), as it is on either side,
+    where the phases on so small a sphere are too steep for the rays. With a cylindrical lens
+    plane waves are summed there, as the pupil is then laid out (``cylinder_wavefront``).
+
+    Widths are compared, not distances to the image, so moving the image plane never changes the
+    choice. Moving an element can: where the widths are equal both spheres are as far from
+    the focus, D, and the defocus differs by at most twice the image's distance from focus
+    over D (the Strehl ratio by 0.05 at 6 mm of 200, by nothing in focus).
+
+    ``rays``: P, and the positions and directions of the rays that get through, where they meet
+    the image. ``pupil_mm`` is the exit pupil's distance along the axis, and ``chief_cosine``
+    the chief ray's direction cosine along it."""
+    exit_radius_mm = pupil_mm / abs(chief_cosine)
+    if has_cylinders(state) and not meets_sphere(*rays, exit_radius_mm):
+        return float("inf")
+    lens_mm = state.image_z - state.focusing_elements[-1].back_z
+    if (
+        not np.isfinite(pupil_mm)
+        or lens_mm <= 0.0
+        or not isinstance(light, ObjectPoint)
+        or filled_stop(state) is not None
+    ):
+        return exit_radius_mm
+    _, positions, directions = rays
+    slopes = directions[:, :2] / directions[:, 2:]
+    at_pupil, at_lens = (
+        _rms_spread(positions[:, :2] - slopes * distance) for distance in (pupil_mm, lens_mm)
+    )
+    return exit_radius_mm if at_pupil >= at_lens else lens_mm / abs(chief_cosine)
 
 
 def _to_reference_sphere_mm(
@@ -858,25 +931,6 @@ def _directions_from_sphere(
     crossing = positions + (along - np.sign(radius_mm) * root)[:, None] * directions
     toward = np.sign(radius_mm) * (point - crossing) / radius
     return np.where(inside[:, None], toward, directions)
-
-
-def _sphere_fresnel_number(wave: PupilWave, radius_mm: float) -> float:
-    """How many Fresnel zones the light spans on the reference sphere of ``radius_mm``, seen
-    from the focus of its rays: a theta_ray / lambda, the light's half-width on the sphere
-    a = theta_wavelet R (``PupilWave.wavelet_l``, ``wavelet_m``) and theta_ray the half-angle
-    of the rays' own directions (``cosine_l``, ``cosine_m``), lambda the wavelength in the
-    image's medium; the smaller of the two sections'. The focus is a / theta_ray from the sphere,
-    so this is a^2 / (lambda d) for that distance d: small where the sphere is near the focus,
-    wherever the image plane is (seen from the plane instead, theta_wavelet^2 R / lambda grew
-    without bound as the plane neared the sphere, #558)."""
-    wavelength_mm = wave.wavelength_mm / wave.image_index
-    return min(
-        0.5 * float(np.ptp(wavelets))
-        * 0.5 * float(np.ptp(rays))
-        * abs(radius_mm)
-        / (wave.image_index**2 * wavelength_mm)
-        for wavelets, rays in ((wave.wavelet_l, wave.cosine_l), (wave.wavelet_m, wave.cosine_m))
-    )  # fmt: skip
 
 
 def _on_exit_pupil(point: np.ndarray, direction: np.ndarray, pupil_mm: float) -> np.ndarray:

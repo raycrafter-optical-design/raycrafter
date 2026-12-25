@@ -69,6 +69,10 @@ class ChiefRay:
     cosine: float  # along the axis
     phase_mm: float  # of the chief ray (the mean if it cannot be traced): zero of ``phase_mm``
     plane_phase_mm: float  # the same for the phases on the plane across it
+    # The radius (mm) of the sphere the waves are summed from (``wavefront.summed_radius_mm``)
+    # and the phase of the chief ray on it.
+    summed_radius_mm: float
+    summed_phase_mm: float
 
 
 class Nodes(NamedTuple):
@@ -94,10 +98,15 @@ class PupilWave:
     # Optical direction cosines: n' times the ray's, n' being the index at the image.
     cosine_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     cosine_m: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The same for the wavelet from the ray's point on the reference sphere, which sums to the
-    # PSF (``_directions_from_sphere``); if empty, the ray's own are used.
+    # The same for the wavelet from the ray's point on the sphere the light is summed from
+    # (``wavefront.summed_radius_mm``), of the PSF and MTF; if empty, the ray's own are used.
     wavelet_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     wavelet_m: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The wavelets' optical path at P, where that sphere is not the exit pupil's, whose phases
+    # are ``phase_mm`` (#558); if empty, it is and they are the same (``summed_phase_mm``).
+    wavelet_phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # True if some ray does not meet that sphere: the light cannot be summed from it.
+    misses_sphere: bool = False
     image_index: float = 1.0  # n', of the medium the image is in
     # True if the tilt is taken out as a plane in the pupil coordinates, not in the cosines: for a
     # collimated output (``against_plane_wave``), which has no image.
@@ -105,11 +114,6 @@ class PupilWave:
     # True if ``cosine_l`` and ``cosine_m`` are the wavelets' and not the rays' own: with a
     # cylindrical lens, the pupil is laid out on the reference sphere (``cylinder_wavefront``).
     laid_on_sphere: bool = False
-    # True if the MTF's pupil is laid out in the wavelets' cosines (``mtf_cosines``, #558): every
-    # ray meets a reference sphere of finite radius, not 0 (``cylinder_wavefront.meets_sphere``),
-    # at least SPHERE_PUPIL_FRESNEL_NUMBER Fresnel zones across; with a cylindrical lens, where
-    # ``laid_on_sphere``.
-    pupil_on_sphere: bool = False
     # True for a design with a cylindrical lens (``cylinder_wavefront``): the MTF's own rules.
     has_cylinder: bool = False
     # With a cylindrical lens, the smaller of the two sections' Fresnel numbers seen from the image
@@ -216,6 +220,8 @@ class PupilWave:
             cosine_m=-self.across_mm[:, 1] / PERFECT_LENS_FOCAL_LENGTH_MM,
             wavelet_l=np.empty(0),
             wavelet_m=np.empty(0),
+            wavelet_phase_mm=np.empty(0),
+            misses_sphere=False,
             image_index=1.0,  # the perfect lens focuses in air
             tilt_in_pupil=True,
             tangent=None,  # a perfect lens focuses on the plane across its axis
@@ -234,6 +240,14 @@ class PupilWave:
         return self.tangent.cosines(cosine_l, cosine_m, self.image_index)
 
     @property
+    def summed_phase_mm(self) -> np.ndarray:
+        """The phases (optical path at P, mm) of the waves whose sum is the PSF, and that the
+        MTF lays over themselves: on the same sphere as their direction cosines
+        (``psf_cosines``). The wavefront error keeps ``phase_mm``, on the exit pupil's sphere,
+        as Zemax's."""
+        return self.wavelet_phase_mm if self.wavelet_phase_mm.size else self.phase_mm
+
+    @property
     def ray_cosines(self) -> tuple[np.ndarray, np.ndarray]:
         """The rays' own direction cosines (``cosine_l``, ``cosine_m``) along the axes of the
         tangent plane (``tangent``), where the PSF and MTF are laid out (#570)."""
@@ -250,32 +264,23 @@ class PupilWave:
 
     @property
     def mtf_cosines(self) -> tuple[np.ndarray, np.ndarray]:
-        """The direction cosines (L, M) the MTF's pupil is laid out in: the wavelets' from the
-        reference sphere where every ray meets it and it is far enough from the focus
-        (``pupil_on_sphere``), else the rays' own.
+        """The direction cosines (L, M) the MTF's pupil is laid out in: the PSF's
+        (``psf_cosines``), so that the MTF is the transform of the PSF.
 
         The sphere is centred on P and its radius R is the distance from the exit pupil to the
         image plane along the chief ray, so a point of the pupil at height h from the chief ray
         is at cosine about h / R, and the MTF's frequencies scale as h / R, as Zemax's Huygens
         MTF does (#558). The rays' own cosines span h / f' instead (f' from the pupil to the
-        focus): the same at focus, where the wavelets and the rays share their directions to
-        within the transverse aberration over R, but 7 % apart on a plane 7 mm beyond an f = 100
-        mm focus. There the plane waves along the rays sum to the field only where the
-        light's Fresnel number on the plane is large; the pupil on the sphere is laid over
-        itself exactly as Fresnel's integral from the sphere to the plane does (Zemax's Huygens
-        MTF agrees to 0.01 at f/50, the exact field to 0.0005; its FFT MTF follows h / f'). With
-        R infinite (an exit pupil at infinity) the sphere is a plane and both are the rays' own.
-        With the sphere only a few Fresnel zones across (``SPHERE_PUPIL_FRESNEL_NUMBER``, an
-        exit pupil close to a focus) the rays do not give the light on it, and their own cosines
-        are used.
+        focus): the same at focus, but 7 % apart on a plane 7 mm beyond an f = 100 mm focus. The
+        pupil on the sphere is laid over itself exactly as Fresnel's integral from the sphere to
+        the plane does (Zemax's Huygens MTF agrees to 0.01 at f/50, the exact field to 0.0005; its
+        FFT MTF follows h / f'). Where the light is summed from another sphere
+        (``wavefront.summed_radius_mm``), R is that one's.
 
-        Both are along the axes of the image surface's tangent plane at P (``tangent``, #570),
-        where a detector on a curved image is; on a flat image, along x and y. A frequency along
-        the tilt of a curved image then scales by k = cos(chief ray, normal) / cos(chief ray, z)
-        against the plane across the axis, and one across it does not."""
-        if self.pupil_on_sphere and self.wavelet_l.size:
-            return self._on_tangent_plane(self.wavelet_l, self.wavelet_m)
-        return self.ray_cosines
+        On a curved image a frequency along the image's tilt (``tangent``, #570) scales by
+        k = cos(chief ray, normal) / cos(chief ray, z) against the plane across the axis, and one
+        across it does not."""
+        return self.psf_cosines
 
     def _jacobian_of(self, cosine_l: np.ndarray, cosine_m: np.ndarray) -> np.ndarray:
         """J = |d(L, M) / d(px, py)| at each ray (``pupil_density``) of the given cosines."""
@@ -324,14 +329,12 @@ class PupilWave:
     def cosine_amplitude(self) -> np.ndarray:
         """The amplitude of the pupil per unit area of the MTF's (L, M) (``mtf_cosines``),
         times the share of its cell that the vanes leave open: the ray's amplitude times
-        (J N)^-1/2 (``pupil_density``, #236), J and N those of the same cosines. So where the PSF
-        sums them too, this is the ray's weight there (``psf_ray_weights``) over J, and the MTF is
+        (J N)^-1/2 (``pupil_density``, #236), J and N those of the same cosines. The PSF
+        sums them too: this is the ray's weight there (``psf_ray_weights``) over J, and the MTF is
         the transform of the PSF."""
-        cosines = self.mtf_cosines
-        same_as_psf = self.pupil_on_sphere or not self.wavelet_l.size
-        jacobian = self._psf_jacobian if same_as_psf else self._jacobian_of(*cosines)
-        cosine_n = cosine_along_axis(self.image_index, *cosines)
-        return self._times_open(self.amplitude * cosine_amplitude_factor(jacobian, cosine_n))
+        cosine_n = cosine_along_axis(self.image_index, *self.mtf_cosines)
+        factor = cosine_amplitude_factor(self._psf_jacobian, cosine_n)
+        return self._times_open(self.amplitude * factor)
 
     @cached_property
     def psf_total_over_peak_mm2(self) -> float:
@@ -365,7 +368,8 @@ class PupilWave:
         each counted by its weight in the PSF sum (``psf_ray_weights``): it is where the light
         goes, not a convention for the error."""
         cosine_l, cosine_m = self.psf_cosines
-        coefficients = _fit_plane(self.phase_mm, cosine_l, cosine_m, self.psf_ray_weights)[0]
+        weights = self.psf_ray_weights
+        coefficients = _fit_plane(self.summed_phase_mm, cosine_l, cosine_m, weights)[0]
         return -float(coefficients[1]), -float(coefficients[2])
 
     @property
@@ -521,10 +525,11 @@ class PupilWave:
         (``beam_profile.airy_scale``) of the light that gets through (``light_fill_factor``)."""
         return self.airy_radius_mm * airy_scale(self.light_fill_factor)
 
-    def largest_phase_step_waves(self) -> float:
-        """The most the wavefront error changes between neighbouring rays of the grid."""
+    def largest_phase_step_waves(self, error_waves: np.ndarray | None = None) -> float:
+        """The most the wavefront error (``error_waves`` if not given) changes between
+        neighbouring rays of the grid."""
         grid = np.full((self.row.max() + 1, self.column.max() + 1), np.nan)
-        grid[self.row, self.column] = self.error_waves
+        grid[self.row, self.column] = self.error_waves if error_waves is None else error_waves
         steps = np.concatenate([np.abs(np.diff(grid, axis=axis)).ravel() for axis in (0, 1)])
         steps = steps[np.isfinite(steps)]
         return float(steps.max(initial=0.0))
@@ -551,8 +556,16 @@ class PupilWave:
 
     @property
     def is_resolved(self) -> bool:
-        """True if the grid of rays is fine enough for the wavefront's slopes."""
-        return self.largest_phase_step_waves() <= LARGEST_PHASE_STEP_WAVES
+        """True if the grid of rays is fine enough for the slopes of the phases the PSF and MTF
+        sum (``summed_phase_mm``), and every ray has one."""
+        if self.misses_sphere:
+            return False
+        error = None
+        if self.wavelet_phase_mm.size:
+            weight = np.sqrt(self.amplitude)
+            left = _fit_plane(self.wavelet_phase_mm, self.wavelet_l, self.wavelet_m, weight)[1]
+            error = left / self.wavelength_mm
+        return self.largest_phase_step_waves(error) <= LARGEST_PHASE_STEP_WAVES
 
     def intensity(self, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarray:
         """The PSF at every pair of offsets from P, shape (y, x): 1 where all the waves add
@@ -562,7 +575,7 @@ class PupilWave:
         along_x = np.exp(1j * wave_number * np.outer(cosine_l, x_mm))  # rays x columns
         along_y = np.exp(1j * wave_number * np.outer(cosine_m, y_mm))  # rays x rows
         weights = self.psf_ray_weights
-        waves = weights * np.exp(1j * wave_number * self.phase_mm) / weights.sum()
+        waves = weights * np.exp(1j * wave_number * self.summed_phase_mm) / weights.sum()
         amplitude = (along_y * waves[:, None]).T @ along_x
         return np.abs(amplitude) ** 2
 
@@ -577,10 +590,11 @@ class PupilWave:
             and self.quadrature_spokes
             and not self.open_share.size
             and self.quadrature.phase_mm.size == self.quadrature_share.size
+            and not self.quadrature.misses_sphere
         ):
             return False
         nodes = self.nodes
-        error = self._error_at(nodes, nodes.phase_mm) / self.wavelength_mm
+        error = self._error_at(nodes, self.quadrature.summed_phase_mm) / self.wavelength_mm
         errors = error.reshape(-1, self.quadrature_spokes)
         round_ring = np.abs(errors - np.roll(errors, -1, axis=1)).max()
         along_spoke = np.abs(np.diff(errors, axis=0)).max(initial=0.0)
@@ -602,7 +616,7 @@ class PupilWave:
         jacobian = np.maximum(jacobian, SMALLEST_JACOBIAN_FRACTION * float(np.median(jacobian)))
         cosine_n = cosine_along_axis(points.image_index, cosine_l, cosine_m)
         weights = points.amplitude * psf_weight_factor(jacobian, cosine_n) * self.quadrature_share
-        return points.phase_mm, cosine_l, cosine_m, weights / weights.sum()
+        return points.summed_phase_mm, cosine_l, cosine_m, weights / weights.sum()
 
     def strehl(self, over_quadrature: bool = False) -> tuple[float, tuple[float, float]]:
         """The PSF's peak near the middle of the image, and where it is (offsets from P, mm).

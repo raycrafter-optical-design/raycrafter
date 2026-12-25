@@ -145,12 +145,9 @@ choose, as Zemax's plot, else -1 to 1) and
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`: a
   `_PupilSurface`, the interpolation, on its even `_PupilGrid`, filled a triangle at a time, `_by_triangles`;
   `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`): the wavelets' from the reference
-  sphere, as the PSF's (`PupilWave.mtf_cosines`, #558: h / R, R the exit pupil to the IP), where
-  `PupilWave.pupil_on_sphere` (every ray meets a finite sphere whose light is at least
-  `c.wavefront.SPHERE_PUPIL_FRESNEL_NUMBER` (5) Fresnel zones across seen from the rays' focus,
-  `_sphere_fresnel_number` = theta_wavelet theta_ray R / lambda), else the rays' own; one choice for
-  all a field's wavelengths (`one_pupil_layout`, in `trace_mtf_waves`: the rays' own unless every
-  wave may); the pupil's amplitude is `PupilWave.cosine_amplitude` (energy conserving, #236;
+  sphere, as the PSF's (`PupilWave.mtf_cosines` = `psf_cosines`, #558: h / R, R the exit pupil to the IP, or
+  the sphere `c.wavefront.summed_radius_mm` picks), with the phases on that sphere (`summed_phase_mm`);
+  the pupil's amplitude is `PupilWave.cosine_amplitude` (energy conserving, #236;
   (J N)^-1/2 of the same cosines, #580, so on the sphere the MTF is the PSF's transform); `limit_tangential` /
   `limit_sagittal` are the same pupil with no phase. `trace_mtf_waves` (also `c.polychromatic`,
   #480): `MTF_PUPIL_SAMPLES` (129) across, traced again finer where an obstruction leaves the
@@ -904,13 +901,17 @@ add `airy_radius_name`.
   beyond focus) and 0.007 (stopped_down_beam_focus, Fresnel number 8.9), the rays' own 0.037 and
   0.12; Zemax's Huygens MTF (mtf_far_from_focus_f50) 0.0093; the transform of Zemax's Huygens PSF
   of fold_periscope 2 deg within 0.003 from 10 cycles/mm (rays' own: 0.035). Zemax's FFT MTF
-  follows the rays' own (h / f'): fold_one_up 2 deg is 0.095 from it, against 0.012 before. Below
-  `SPHERE_PUPIL_FRESNEL_NUMBER` (an exit pupil 1.4 mm beyond the focus, under a coverslip: 2.3)
-  the sphere put the cutoff 18 % beyond 2 NA / lambda: the rays' own there. The number is measured
-  from the focus, not the IP: from the IP (theta_wavelet^2 R / lambda) it grew as the IP neared
-  the pupil, and dragging that design's IP 0.75 to 2 mm beyond focus gave cutoffs of 250 to 520.
-  Either side of the threshold the two layouts' frequency scales differ by about 2 W / N (W waves
-  of defocus at the rim).
+  follows the rays' own (h / f'): fold_one_up 2 deg is 0.095 from it, against 0.012 before.
+- The sphere the PSF, Strehl, MTF and EE sum from (`c.wavefront.summed_radius_mm`, #558) is the exit
+  pupil's, however near the focus: a beam's (or filled stop's) sharp edge is there. An object point's cone has
+  none there: if narrower at the pupil than leaving the last focusing element (both RMS), the sphere
+  goes through that element's back, and `PupilWave.wavelet_phase_mm` holds the phases on it (empty: they are
+  `phase_mm`; sums use `summed_phase_mm`). RMS, OPD, map and fans keep `phase_mm`, Zemax's. Cosines and phases must
+  be of the same sphere: mixing them put the MTF 0.54 off. A window just behind the object is enough to put the
+  pupil at the focus (the chief rays go through the first element's middle). Rays that miss the sphere:
+  `misses_sphere`, not `is_resolved` (geometric MTF, no PSF), as on planes beside it; cylinders: plane waves.
+  An aberrated beam under some 20 zones is right to 0.02 to 0.25 of the peak only: no choice of sphere does better.
+  `ChiefRay` carries radius and zero phase to added rays (edge, quadrature).
 - A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay
   imaging its stop on the IP) gets no sphere term at all, not the plane across it: that is
   Zemax's OPD to 0.001 waves per ray (relay_custom_spha, twinkle_collection 0-8 deg; rays that
