@@ -89,6 +89,7 @@ class ToleranceTools:
         source_tilt_deg: float | None = None,
         source_gap_mm: float | None = None,
         mount: str | None = None,
+        return_mirror_tilt_deg: float | None = None,
     ) -> dict:
         """Change the design's saved tolerance set; what is left out stays as it is.
 
@@ -99,7 +100,8 @@ class ToleranceTools:
         gap behind is shimmed at assembly ([] for none: the image plane alone is refocused,
         unless auto_pick_gap). source_decentre_mm, source_tilt_deg and source_gap_mm: the
         placing of the source (scanner, input beam or object): across the axis, turned, and
-        its distance to the first lens. included_tolerances: any of decentre_mm, tilt_deg,
+        its distance to the first lens. return_mirror_tilt_deg: the tilt of the mirror that
+        sends the light back (send_light_back), about x and y. included_tolerances: any of decentre_mm, tilt_deg,
         gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg, and source
         (its placing). monte_carlo_builds 1 to 20000.
         Returns get_tolerances.
@@ -119,6 +121,7 @@ class ToleranceTools:
             source_tilt_deg=source_tilt_deg,
             source_gap_mm=source_gap_mm,
             mount=mount,
+            return_mirror_tilt_deg=return_mirror_tilt_deg,
         )
         return self.get_tolerances()
 
@@ -138,7 +141,8 @@ class ToleranceTools:
         left out keeps what it has. reset first clears its own values, so it takes the
         defaults (mounting and vendor) for every one not given. 0 means that error is left
         out for this lens. turn_deg (about the axis) counts only for a cylindrical or
-        rectangular lens. Returns get_tolerances.
+        rectangular lens. The mirror that sends the light back (send_light_back) has tilt_deg
+        alone. Returns get_tolerances.
         """
         self.model.set_element_tolerances(
             self._element_index(element),
@@ -172,6 +176,7 @@ class ToleranceTools:
         source_tilt_deg: float | None = None,
         source_gap_mm: float | None = None,
         mount: str | None = None,
+        return_mirror_tilt_deg: float | None = None,
     ) -> dict:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
@@ -212,6 +217,7 @@ class ToleranceTools:
                 source_tilt_deg=source_tilt_deg,
                 source_gap_mm=source_gap_mm,
                 mount=mount,
+                return_mirror_tilt_deg=return_mirror_tilt_deg,
             ),
             element_tolerances,
         )

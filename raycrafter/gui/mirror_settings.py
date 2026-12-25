@@ -61,6 +61,7 @@ FACE_LABELS = {
     PARABOLA: "Parabola",
     OTHER_CONIC: "Other conic",
 }
+INCIDENCE_TIP = "Angle of incidence"
 FOLD_PAGE, CURVED_PAGE, OFF_AXIS_PAGE = 0, 1, 2  # the pages of the face's settings
 FACE_CONICS = {SPHERE: 0.0, PARABOLA: -1.0}
 # Shapes the drop-down does not offer: only parts make them (#451). Shown, not chosen.
@@ -168,7 +169,7 @@ class MirrorSettings(QWidget):
         self.incidence_box = self._spin_box(
             "incidence_deg", (0.0, INCIDENCE_RANGE_DEG[1]), "°", ANGLE_BOX_WIDTH_PX
         )  # from 0, a flat mirror at normal incidence; the core refuses 0 to 5 (#421)
-        self.incidence_box.setToolTip("Angle of incidence")
+        self.incidence_box.setToolTip(INCIDENCE_TIP)
         fold_row.addWidget(group("angle =", self.incidence_box))
 
         self.direction_box, self.direction_angle_box = self._direction_boxes()
@@ -265,8 +266,15 @@ class MirrorSettings(QWidget):
     def show_mirror(
         self,
         mirror: PlacedMirror,
+        held: str = "",
+        held_square: bool = False,
     ) -> None:
-        """Show a mirror's settings, without emitting ``settings_changed``."""
+        """Show a mirror's settings, without emitting ``settings_changed``.
+
+        ``held`` says why the mirror must stay flat and still, for one the light of a return pass
+        meets (#588); one that sends the light back is ``held_square`` too, at incidence 0.
+        """
+        self._hold(held, held_square)
         self.quick_scan.show_scan(mirror.scan)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
         # A catalogue part's shape and size are fixed, and so are any off-axis parabola's.
@@ -318,6 +326,16 @@ class MirrorSettings(QWidget):
                 if abs((mirror.turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
                     row = direction_box.findData(angle_deg)
             direction_box.setCurrentIndex(row)
+
+    def _hold(self, reason: str, held_square: bool) -> None:
+        """Grey out what a return pass does not allow, with the reason; nothing with no reason."""
+        items = self.shape_box.model()
+        for face in FACE_LABELS:
+            items.item(self.shape_box.findData(face)).setEnabled(not reason)
+        self.quick_scan.setEnabled(not reason)
+        self.quick_scan.setToolTip(reason)
+        self.incidence_box.setEnabled(not held_square)
+        self.incidence_box.setToolTip(reason if held_square else INCIDENCE_TIP)
 
     @staticmethod
     def _set_value(box: QDoubleSpinBox, value: float) -> None:

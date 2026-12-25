@@ -653,6 +653,26 @@ class PlacedCubeSection:
         return self.z + self.thickness
 
 
+@dataclass(frozen=True)
+class ReturnPass:
+    """Light sent back by a mirror at incidence 0 through the elements in front of it (#588).
+
+    It is a rule, not elements: the elements met on the way back are ordinary ones in
+    ``OpticalState.elements``, just behind the mirror, made again as the mirror images of the
+    first pass after every edit (``raycrafter.core.return_pass``, which has the rules).
+
+    Attributes
+    ----------
+    mirror_id : str
+        The ``element_id`` of the mirror that sends the light back.
+    element_count : int
+        How many elements in front of the mirror are met again.
+    """
+
+    mirror_id: str
+    element_count: int
+
+
 class DetectorShape(StrEnum):
     """The shape of a detector's active area."""
 

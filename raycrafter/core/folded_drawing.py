@@ -45,6 +45,7 @@ from raycrafter.core.element_drawing import (
 from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_profile
 from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
+from raycrafter.core.return_pass import return_of
 from raycrafter.core.scene import MINIMUM_PLANE_RADIUS_MM, rays_in_space
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -161,6 +162,9 @@ def folded_drawing(
     elements = []
     mirrors_before = 0
     for index, element in enumerate(state.elements):
+        if return_of(state, index) is not None:  # a part met again (#588) is one part: drawn once
+            mirrors_before += isinstance(element, PlacedMirror)
+            continue
         if isinstance(element, PlacedCubeSection):
             # The real cut, not unfolded, drawn once on the front section (#450).
             cut = folded_section_cut(element)

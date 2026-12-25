@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QMenu
 
+from raycrafter.core.return_pass import part_index
 from raycrafter.core.user_parts import UserPart, copy_from_bench
 from raycrafter.gui.tool_palette import Tool
 
@@ -63,7 +64,8 @@ class ElementClipboard:
 
     def copy_element(self, element_index: int) -> None:
         """Copy one element, with the rest of its assembly or instrument."""
-        self.copied = copy_from_bench(self.window.model.state, element_index)
+        state = self.window.model.state
+        self.copied = copy_from_bench(state, part_index(state, element_index))
         paste_keys = QKeySequence(QKeySequence.StandardKey.Paste).toString(
             QKeySequence.SequenceFormat.NativeText
         )

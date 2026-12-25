@@ -12,6 +12,7 @@ from matplotlib.figure import Figure
 
 from raycrafter import palette
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.return_pass import part_index
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tolerance_analyses import ToleranceResult
 from raycrafter.report.figures import new_axes, style_axes
@@ -213,8 +214,9 @@ def draw_design(
         if isinstance(element, PlacedLens)
     ]
     for row, (index, element) in enumerate(lenses):
-        colour = STATUS_COLOURS.get(lens_status.get(index, ""), palette.TEXT)
-        weight = "bold" if index in lens_status else "normal"
+        status = lens_status.get(part_index(state, index), "")  # one lens on both passes (#588)
+        colour = STATUS_COLOURS.get(status, palette.TEXT)
+        weight = "bold" if status else "normal"
         label_y = -tallest - (0.08 + 0.13 * (row % 2)) * (high - low)
         middle = 0.5 * (element.z + element.back_z)
         axes.plot(

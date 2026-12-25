@@ -15,6 +15,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from raycrafter.core.tolerance_set import DEFAULT_RETURN_MIRROR_TILT_DEG
+
 NO_REPORT_MESSAGE = (
     "No tolerance report to read: no tolerance analysis has finished in this session, and no "
     "saved report has been reopened. In the window, the user may reopen one with Analyse > "
@@ -201,6 +203,8 @@ def _comparable(design: dict) -> dict:
     if isinstance(tolerances, dict):
         own = tolerances.get("element_tolerances") or {}
         comparable["tolerances"] = {
+            # Missing from a report made before there was one (#588)
+            "return_mirror_tilt_deg": DEFAULT_RETURN_MIRROR_TILT_DEG,
             **tolerances,
             "element_tolerances": {
                 position[element_id]: values

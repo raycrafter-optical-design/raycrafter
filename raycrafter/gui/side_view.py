@@ -45,7 +45,7 @@ from PyQt6.QtGui import QCursor, QFont, QPainter
 from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
-from raycrafter.core import moving
+from raycrafter.core import moving, return_pass, return_pass_edits
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
@@ -91,6 +91,7 @@ from raycrafter.gui.medium_graphics import MediumGraphics
 from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
+from raycrafter.gui.return_pass_marks import WayBackMark
 from raycrafter.gui.role_markers import RoleMarkers
 from raycrafter.gui.section_switch import SectionSwitch
 from raycrafter.gui.side_readouts import (
@@ -248,6 +249,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.detector = SideDetector(self)
         self.mirror = MirrorGraphics(self.getPlotItem())
         self.media = MediumGraphics(self)  # immersion media in the gaps
+        self.way_back = WayBackMark(self)  # what is met again behind a mirror (#588)
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
@@ -460,6 +462,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.detector.update()
         self.mirror.update(self.model.state)
         self.media.update()
+        self.way_back.update()
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
@@ -606,9 +609,13 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             self.place_shown_name_tag()
             self.role_markers.update()
             self.guide.place()
+        self.way_back.update()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
+        places = return_pass.layout(self.model.state)
+        if places is not None and not gap.from_source:  # one on the way back is the first pass's
+            gap = self.model.air_gaps()[places.first_pass_gap(gap.element_index)]
         if gap.in_assembly:
             return fixed_in_assembly_reason(self.model.state, gap.element_index)
         if gap.from_source and gap.locked:
@@ -853,7 +860,10 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.guide.arrived(wanted_z, element.z)
         if new_order is None and abs(element.z - wanted_z) > 1e-6:
             # Held back: if a black box is the reason (it needs air on both sides), say so (#270)
-            reason = moving.box_move_refusal(self.model.state, index, wanted_z)
+            # or the return pass, which cannot follow (#588)
+            reason = moving.box_move_refusal(
+                self.model.state, index, wanted_z
+            ) or return_pass_edits.drag_refusal(self.model.state, index, wanted_z)
             if reason is not None:
                 self.message_requested.emit(reason)
         if new_order is not None:
