@@ -4,6 +4,7 @@ default curves to the last bit."""
 
 import dataclasses
 import math
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -182,33 +183,41 @@ def default_step(state) -> float:
     return float(mtf.compute_mtf(state).frequency[1])
 
 
-@pytest.fixture
-def samples_at_once(monkeypatch) -> list[int]:
-    """How many places the pupil is interpolated at, for each time it is: what the MTF's arrays
-    are the size of (some 140 to 200 bytes a place in all)."""
-    sizes = []
-
-    class CountedInterpolator(mtf.LinearNDInterpolator):
-        def __call__(self, grid_l, grid_m):
-            sizes.append(grid_l.size)
-            return super().__call__(grid_l, grid_m)
-
-    monkeypatch.setattr(mtf, "LinearNDInterpolator", CountedInterpolator)
-    return sizes
-
-
 @pytest.mark.parametrize("geometric", [False, True])
-def test_a_low_frequency_takes_no_more_memory_than_a_strip(samples_at_once, geometric):
-    """A grid for a tenth of the default step has 4 million samples, and one for a thousandth
-    would have 4e10 (#440): never more than a strip at once, and few enough in all."""
+def test_a_low_frequency_takes_no_more_memory_than_a_strip(geometric):
+    """A grid for a tenth of the default step has 4 million samples, which took 1.7 GB at once,
+    and one for a thousandth would have 4e10 (#440)."""
     bench = defocused_lens(202.0)
     step = default_step(bench.state())
-    for part, most_in_all in ((0.1, 5e6), (0.001, 15e6)):
-        samples_at_once.clear()
-        bench.mtf(geometric=geometric, frequencies=[part * step])
-        # A strip (STRIP_SAMPLES, 1e6), with the few rows its shifted self reaches further.
-        assert max(samples_at_once) <= 1.05e6
-        assert sum(samples_at_once) <= most_in_all
+    for part in (0.1, 0.001):
+        tracemalloc.start()
+        try:
+            bench.mtf(geometric=geometric, frequencies=[part * step])
+            peak_mb = tracemalloc.get_traced_memory()[1] / 1e6
+        finally:
+            tracemalloc.stop()
+        assert peak_mb < 200.0
+
+
+@pytest.mark.parametrize("make_state", [telescope, cylinder_pcx], ids=["vanes", "cylinder"])
+def test_the_pupil_by_triangles_is_the_interpolators(make_state):
+    """Each quantity, gone through triangle by triangle, is what the interpolator finds place by
+    place; and the diffraction limit is the same with the pupil's phase and without."""
+    state = make_state()
+    waves = mtf.trace_mtf_waves(state, [state.fields[0]])
+    surface = mtf._PupilSurface(waves[0], waves[0].chief_point_mm)
+    step = 0.7 * default_step(state)
+    grid = surface.grid(step)
+    expected = surface.interpolate(*np.meshgrid(grid.along_l, grid.along_m))
+    found = np.stack(grid._by_triangles(grid.along_m, [0, 1, 2, 3]), axis=-1)
+    in_both = np.isfinite(found[..., 0]) & np.isfinite(expected[..., 0])
+    # They may differ only on the outline itself, where ``rows`` asks the interpolator.
+    assert np.count_nonzero(in_both) >= np.count_nonzero(np.isfinite(expected[..., 0])) - 1000
+    np.testing.assert_allclose(found[in_both], expected[in_both], rtol=1e-9, atol=1e-11)
+    whole = mtf._at_frequencies(waves, np.array([step]), False)
+    limit = mtf._at_frequencies(waves, np.array([step]), False, limit_only=True)
+    for axis in (0, 1):
+        np.testing.assert_allclose(limit[axis].limit, whole[axis].limit, atol=1e-13)
 
 
 @pytest.mark.parametrize("part", [0.23, 1.0, 2.6])

@@ -143,7 +143,8 @@ choose, as Zemax's plot, else -1 to 1) and
   equals z = 20's to 0.005, Strehl an independent trace's to 5%, EE limit a stretched Airy's.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`: a
-  `_PupilSurface`, the interpolation, on its even grid; `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`): the wavelets' from the reference
+  `_PupilSurface`, the interpolation, on its even `_PupilGrid`, filled a triangle at a time, `_by_triangles`;
+  `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`): the wavelets' from the reference
   sphere, as the PSF's (`PupilWave.mtf_cosines`, #558: h / R, R the exit pupil to the IP), where
   `PupilWave.pupil_on_sphere` (every ray meets a finite sphere whose light is at least
   `c.wavefront.SPHERE_PUPIL_FRESNEL_NUMBER` (5) Fresnel zones across seen from the rays' focus,
@@ -174,7 +175,7 @@ choose, as Zemax's plot, else -1 to 1) and
   place (`MtfResult.geometric`, `instead_of_diffraction`, a note), times the same pupil's limit; `compute_mtf(geometric=True)`
   (and `compute_polychromatic_mtf`, `Bench.mtf`, `get_mtf`) asks for it anywhere (#551).
   A cell of the resampled grid that the outline of the rays cuts (#312 of evaluation) keeps the whole
-  amplitude and has the share of it inside (`ResampledPupil.share`, `_share_inside`: the convex hull,
+  amplitude and has the share of it inside (`PupilSamples.share`, `_share_inside`: the convex hull,
   exact along m, `SHARE_COLUMNS` places across); where its centre is outside, its values are continued
   in a straight line from inside (`_continue_outward`). `_transfer` counts each product by the smaller
   of the two cells' shares or, where the edge cuts both, by the part of the cell inside both the outline
@@ -189,11 +190,13 @@ choose, as Zemax's plot, else -1 to 1) and
   the pupil resampled on a grid whose step makes it a whole number of steps (`_frequency_grids`: the default grid for a default
   frequency, so these give the default curves bit for bit; else step f / ceil(f / default step), no coarser). f below the
   default step makes (default step / f)^2 x 40 000 samples: summed in strips of rows (`_grid_transfers`, `STRIP_SAMPLES`), never
-  the grid in one piece (#440: 140 bytes a sample; strips are alike to 1e-15). Below 1 / `FINEST_GRID` (50) of the step, where
-  one f would take > 25 s: a shift by part of a step on a grid `PART_STEP_GRID` (10) x finer than the default (within 2e-5 of the
-  strips; on the default grid itself 4e-4 off, so not for higher f). The diffraction
+  the grid in one piece (#440: that took some 430 bytes a sample, 26 GB for one array on a slow lens; now < 200 MB; alike to 1e-13).
+  Most cells are whole in both pupils: `_strip_products` sums all as whole, then corrects those the outline cuts. A geometric MTF
+  asks for the limit alone (`limit_only`: no phase). Below 1 / `FINEST_GRID` (50) of the step, where one f is 10^8 samples or more:
+  a shift by part of a step on a grid `PART_STEP_GRID` (10) x finer than the default (within 5e-6 of the
+  strips; on the default grid itself 2e-4 off, so not for higher f). The diffraction
   limit likewise (also under a geometric MTF, `_geometric_at`, where the default reads it off its own grid: 0.0003 apart);
-  0 beyond the cutoff; on the sphere NaN from the first unresolved one (`_diffraction_at`). Default path untouched.
+  0 beyond the cutoff; on the sphere NaN from the first unresolved one (`_diffraction_at`).
 - `c.geometric_mtf` (#551): the geometric MTF, |sum of ray_light exp(-2 pi i f y)| over the rays of `trace_mtf_waves`
   (no histogram of the LSF; wavelengths equal power, each ray where it lands). `c.mtf._geometric_result` multiplies it by
   the diffraction limit (Zemax's "Multiply by diffraction limit"; its manual: "should always be used"),
