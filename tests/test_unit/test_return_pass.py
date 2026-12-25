@@ -373,7 +373,7 @@ def test_there_is_no_room_in_front_of_the_mirror():
 )
 def test_the_mirror_must_go_on_sending_the_light_back(settings):
     tools = double_pass_bench()
-    refused(tools, "Release the return pass first", "set_mirror", MIRROR, **settings)
+    refused(tools, "Delete the return mirror first", "set_mirror", MIRROR, **settings)
     tools.set_mirror(MIRROR, diameter_mm=30.0)  # its size is free
     tools.release_return_pass()
     tools.set_mirror(MIRROR, **settings)
@@ -753,5 +753,5 @@ def test_tilting_the_return_mirror_is_refused_without_calling_it_tilted():
         tools.set_mirror(3, incidence_deg=30.0)
     assert str(refusal.value) == (
         f"{name} sends the light back through the lenses, so it must stay flat and still, "
-        "at 0 degrees. Release the return pass first"
+        "at 0 degrees. Delete the return mirror first (the way back goes with it)"
     )

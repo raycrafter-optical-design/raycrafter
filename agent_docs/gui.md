@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -204,6 +204,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   a fold mirror; its room is kept; left of that room, "Fit", only while zoomed in, #303; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
   after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
   `InstrumentActions.add` call `folded.show_folded()`.
+- `folded_tags` (#588): `FoldedTags` (tags "image", "return mirror") and `MirrorBack` (hatching), drawn by `folded_view`.
 - `folded_view`: View > Folded side view (#156; the action is made in `FoldedViewSwitch.__init__`). `FoldedViewSwitch` (`MW.folded`) holds the
   item (enabled only with fold mirrors, unticked when the last goes) and a stack in the SV's
   place; `FoldedSideView` draws `c.folded_drawing` read-only, equal scales, in the SV's element

@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 STATUS_MESSAGE_MS = 8000
 TITLE = "Send the light back"
-RELEASE = "Release the return pass"
 CHOICE_WIDTH_PX = 330
 NO_MIRROR = (
     "There is no mirror that can send the light back. Put a flat mirror behind the lenses and set its "
@@ -264,31 +263,23 @@ class ReturnPassActions:
         self.window = window
 
     def add_menu_actions(self, menu: QMenu) -> None:
-        """The two commands of the Edit menu. They can always be chosen, and say why where they
+        """The command of the Edit menu. It can always be chosen, and says why where it
         cannot be carried out: a menu bar shows no tooltips on macOS."""
         menu.addSeparator()
         self.send_action = menu.addAction(f"{TITLE}\u2026")
         self.send_action.triggered.connect(lambda _checked=False: self.ask())
-        self.release_action = menu.addAction(RELEASE)
-        self.release_action.triggered.connect(lambda _checked=False: self.release())
-        menu.aboutToShow.connect(
-            lambda: self.release_action.setEnabled(bool(self._state.return_passes))
-        )
 
     def add_mirror_entries(self, menu: QMenu, mirror_index: int) -> None:
-        """A mirror's own entry: to send the light back, greyed with the reason where it cannot; or
-        to release the way back, for the mirror that sends it."""
+        """A mirror's own entry, to send the light back, greyed with the reason where it cannot.
+        The mirror that already does has none: deleting it, or undo, ends the return pass."""
         places = return_pass.layout(self._state)
         if places is not None and places.mirror == mirror_index:
-            action = menu.addAction(RELEASE)
-            action.setToolTip("Make its parts ordinary ones, which no longer follow")
-            action.triggered.connect(lambda _checked=False: self.release())
-        else:
-            action = menu.addAction(f"{TITLE}\u2026")
-            problem = return_pass.send_back_problem(self._state, mirror_index)
-            action.setEnabled(problem is None)
-            action.setToolTip(problem or "Through the same lenses, from this mirror")
-            action.triggered.connect(lambda _checked=False: self.ask(mirror_index))
+            return
+        action = menu.addAction(f"{TITLE}\u2026")
+        problem = return_pass.send_back_problem(self._state, mirror_index)
+        action.setEnabled(problem is None)
+        action.setToolTip(problem or "Through the same lenses, from this mirror")
+        action.triggered.connect(lambda _checked=False: self.ask(mirror_index))
         menu.setToolTipsVisible(True)
 
     def add_way_back_heading(self, menu: QMenu, element: AnyElement, element_index: int) -> None:
@@ -356,17 +347,6 @@ class ReturnPassActions:
         self._redraw(
             f"The light goes back through {parts_text(places.count)}: change one on either side of the "
             "mirror, and the other follows"
-        )
-
-    def release(self) -> None:
-        """Make the parts of the way back ordinary ones, as one undo step."""
-        places = return_pass.layout(self._state)
-        if places is None:
-            return
-        self.window.model.release_return_pass()
-        self._redraw(
-            f"The way back is now {parts_text(places.count)} of its own: they no longer follow the "
-            "others"
         )
 
     def _redraw(self, message: str) -> None:

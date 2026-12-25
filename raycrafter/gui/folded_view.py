@@ -6,7 +6,8 @@ button, #498).
 ``FoldedSideView`` shows a design with fold mirrors as it would sit on the table: the path
 turns at each mirror. The geometry is ``raycrafter.core.folded_drawing``'s. It draws what the
 straight side view draws (lenses, apertures, mirrors, rays, axis, source and image planes,
-detector) in the same colours, taken from the side view so the two always agree, but nothing
+detector) in the same colours, taken from the side view so the two always agree; it hatches the
+back of each mirror and tags the image plane and a return mirror (``folded_tags``). Nothing
 in it can be dragged or clicked: the bench is edited in the straight view, and the window
 switches back to it when an editing tool is chosen (``ToolActions.choose_tool``).
 
@@ -28,6 +29,7 @@ from raycrafter.core.analysis import FastTrace
 from raycrafter.core.fold_path import is_folded
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
 from raycrafter.gui.focus_guide_lines import FocusGuideLines
+from raycrafter.gui.folded_tags import IMAGE_TAG_FALLBACK, FoldedTags, MirrorBack
 from raycrafter.gui.lens_shapes import (
     APERTURE_LINE_WIDTH_PX,
     LENS_FILL_ALPHA,
@@ -113,6 +115,7 @@ class FoldedSideView(pg.PlotWidget):
         self.note.setWordWrap(True)
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.hide()
+        self.tags = FoldedTags(self)
 
     def resizeEvent(self, event) -> None:
         """Keep the out-of-plane note across the middle of the view."""
@@ -154,12 +157,19 @@ class FoldedSideView(pg.PlotWidget):
                 _set_pieces(curve, [])
             for curve in self.ray_curves:
                 _set_pieces(curve, [])
+            self.tags.clear()
             return
 
         for element in drawing.elements:
             self._draw_element(
                 element.kind, element.bodies, element.lines, side_view, element.index
             )
+            if element.back is not None and element.lines:
+                hatching = MirrorBack(
+                    element.lines[0], element.back, side_view.element_colour(element.index)
+                )
+                plot.addItem(hatching, ignoreBounds=True)
+                self.element_items.append(hatching)
             if element.thin_lines:
                 # A mirror's thin lines are its swing as it scans, an obstruction's its vanes.
                 thin_kind = "swing" if element.kind == "mirror" else "vanes"
@@ -175,6 +185,12 @@ class FoldedSideView(pg.PlotWidget):
         _set_pieces(self.detector_curve, _present(drawing.detector))
         if fit:
             self.fit_to(drawing)
+        mirror = drawing.return_mirror
+        self.tags.show(
+            drawing,
+            side_view.image_label.toPlainText() or IMAGE_TAG_FALLBACK,
+            palette.FOLD_MIRROR if mirror is None else side_view.element_colour(mirror),
+        )
 
     def _draw_element(self, kind: str, bodies, lines, side_view, index: int) -> None:
         """One element in the side view's colour for it."""
