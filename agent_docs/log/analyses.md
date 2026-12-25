@@ -86,7 +86,8 @@ axis. Transforming a computed PSF rejected: cutting it off biases the low freque
 
 ### 261129 Image simulation: geometric, from one traced radius (#125)
 D: one radius of a flat scene traced per colour and rotated, light added up picture to image;
-shading from a filled aperture, as relative illumination, plus what blocks the fld's own rays;
+shading from the aperture the scene fills (a filled stop, as relative illumination; a beam's own
+otherwise, 261225 #582), plus what blocks the fld's own rays;
 white = C, d, F unless the design is not visible; pupil places do not turn with the radius. Rob agreed.
 W: fast, and enough for a symmetric design. Rejected: shading from the fld's own cone (a fixed NA
 does not dim as cos^4); places turning (rings far from focus) or random per cell (grain).
@@ -706,7 +707,7 @@ W: exact scalar field 0.0005 (f/50 7 mm beyond focus, N 17), 0.007 (stopped_down
 ### 261223 The f-number and pictures through a rectangle (#23)
 D: a beam a rectangle cuts has the f-number of the circle of equal area, as one a fold mirror cuts (`_probe_transmitted_beam`); with a cylinder on the bench each section keeps its own width. Image simulation traces past the rectangle and cuts each ray after the turn round the axis (`c.image_shadows`). Rob agreed.
 W: one fan along y gave 6 mm for a 12 x 6 mm window and 12 mm for it turned; now 9.50 for both (exact 9.575: 36 spokes of 201 rays read about 1 % low, 2.3 % for 3 x 3 mm in a wide beam). A defocused point came out round.
-N: `c.image_simulation` went 1016 -> 1036 lines: finding whether a rectangle cuts the light belongs with the same question for mirrors.
+N: `c.image_simulation` went 1016 -> 1036 lines: finding whether a rectangle cuts the light belongs with the same question for mirrors. Then 1066 with #582 (where the scene's beams pivot, and their weight, belong with `scene_lighting`).
 
 ### 261224 A rim that cuts only a sliver of the pupil: a polar rule, not the plain grid (#568)
 D: where a drawn ray is stopped but no quadrature ray and no obstruction, and the lit pupil's grid sees no cut, `spots._polar_grid_spot` measures the spot (`POLAR_GRID`): 24 x 72 `polar_nodes` over the whole pupil. Other fallbacks keep the plain grid.
@@ -739,3 +740,8 @@ N (review): the limit on the plane is lit uniformly (`_without_aberrations(unifo
 ### 261225 The MTF of a cut pupil reaches the rim (#579)
 D: `mtf.with_pupil_edge` gives a pupil a rim or an aperture cuts the edge rays of `c.wavefront.trace_rim_edges`: the lattice edge of `with_edge_rays` (#261), without its `is_smooth_between_rays` test, found with the obstructions seen through, so an obstruction's edge (weighed into the cells, #395) gets none. Uncut pupils unchanged (#480). Reviewed (evaluation #263); the operator's standing approval for reviewed fixes.
 W: the pupil ended at the grid's convex hull inside the rim: cut_cone_object_point 129 vs 257 across 0.0041, 0.0061 from Zemax's Huygens MTF (now 0.0002 and 0.0039); a 14 x 12 mm rectangle 0.0059 / 0.0078 off its triangle (now 0.0048 / 0.0029). Rejected: bisecting the rim per angle (~31,000 traces a field, against ~8 traces of ~900 rays); the plain locator, which put ~200 rays on an SCT's secondary shadow at 0.2 to 0.3 of the pupil.
+
+### 261225 A scene's beams pivot where the design's beams do (#582, evaluation #194)
+D: `image_simulation.scene_lighting` keeps the design's SP and the beam's `pivot_z_mm` unless the fields fill a stop (then the SP goes to the stop, as before); it no longer pivots on the first lens or an unfilled chosen stop. That is the design's entrance pupil and the export's (`zmx_export.file_pivot_z_mm`). `_illumination` weighs a beam that fills no stop by its own light (`light_from_scene` of the lit bench, x cos^3), not the first lens filled; `star_field.trace_stars` keeps the pivot (`fields.pivoted`), as `star_test` does (#490). From evaluation #194's investigation and review; the operator has not been asked.
+W: swung about the first lens the beams walked off the pupil a relay images onto a later lens: chessboard corner / centre 0.27 against Zemax 1.00 (cousa_with_paraxial_scan_engine), 0.03 / 0.99 (SL50-2P2); the first-lens weight was held at 0.80 from 11 deg out on FTH100-1064 (cos^4 0.93). Now 0.99, 0.98, 0.88 (Zemax 0.87); the picture moved by 0.001 or more on 16 of the 44 chessboards with a Zemax run, all nearer Zemax (SMOD4.5, twinkle_scan_lens 0.00 -> 1.01, 0.99) but paraxial_excitation_chamber (0.988 -> 0.985, Zemax 1.000) and Cousa (1.002 -> 1.006, Zemax 1.004). Rejected: RayCrafter's computed entrance pupil (the first-lens stand-in, same failure); the image of the limiting aperture (right only when the scene overfills the lenses, which `_with_limiting_aperture_filled` already handles); moving the SP to `pivot_z_mm` (lenses would then stand in front of the SP, which changes their media).
+N: with no stop filled, where the SP is now matters, as it does for the design's own off-axis beams (apodization_uniform corner 0.957 -> 1.018, no Zemax run). The scene pivot equals `file_pivot_z_mm` on all 83 evaluation beam designs where that is defined.

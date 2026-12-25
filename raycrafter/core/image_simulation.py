@@ -24,18 +24,22 @@ Then the light is added up on the image plane:
   interpolated between the grid's rings and spokes around that place and between the two
   traced radii either side of its start, then rotated. Rays that are blocked carry
   nothing, so vignetting shows.
-- Each ray is also weighted by how much light the scene sends into the system from there,
-  taken, as for relative illumination, for a filled aperture (the stop if one is chosen,
-  else the front of the first lens; ``vignetting.light_from_scene``), and for a distant
-  scene by the cube of the cosine of the angle, for the flat chart's even brightness. So
-  the image dims towards its edge (cos^4 for a thin lens at the stop), and further where
-  the field's own rays are blocked.
+- Each ray is also weighted by how much light the scene sends into the system from there
+  (``vignetting.light_from_scene``), for the aperture the scene's light fills: the filled
+  stop, else the field's own beam; and for a distant scene by the cube of the cosine of the
+  angle, for the flat chart's even brightness. So the image dims towards its edge (cos^4 for
+  a thin lens at the stop), and further where the field's own rays are blocked.
 - Where the field is wider than the aperture already on the axis, it is imaged with the
   aperture filled instead: the aperture's own dimming off the axis is then counted once, not
   both in that weight and in the rays it blocks. Only a round aperture can be filled so: a
   rectangle narrower than the field cuts it as it is.
-- A distant scene sends parallel light, whatever the field's vergence, and where the source
-  plane is makes no difference: beams pivot at the stop, or at the first surface.
+- A distant scene sends parallel light, whatever the field's vergence. Its beams pivot where
+  the design's own beams do (#582): at the stop they fill, else where the field's beam pivots
+  (``BeamField.pivot_z_mm``), else on the source plane. That is the design's entrance pupil,
+  and where the exported Zemax file pivots its beams too (``zmx_export.file_pivot_z_mm``,
+  where every beam pivots in one place). Swung about the first lens instead, they walked off
+  the pupil a relay images onto a later lens, and were clipped there. So where the source
+  plane is matters, unless a stop is filled.
 
 While the evaluation plane is separate (#249) the picture is imaged there, as the plane's other
 analyses are (``evaluation_plane.evaluated_state``): the light is added up on that plane, behind
@@ -104,7 +108,13 @@ from raycrafter.core.state import (
     VignettingFactors,
     is_fold_mirror,
 )
-from raycrafter.core.stop import fill_stop_at, stop_holder, stop_index, with_stop_filled
+from raycrafter.core.stop import (
+    fill_stop_at,
+    filled_stop,
+    stop_holder,
+    stop_index,
+    with_stop_filled,
+)
 from raycrafter.core.vignetting import light_from_scene
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
@@ -527,10 +537,15 @@ def _stop_of(state: OpticalState) -> tuple[OpticalState, int | None]:
 
 def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     """A copy of the bench whose one field is the selected field's light on the axis, as a
-    distant scene (or an object point) sends it: centred, with no vergence, beams pivoting at
-    the stop (or the first surface), and filling the aperture that limits it if the field is
-    wider. Also the notes that say what of the field is not used. For the image simulation and
-    the star pictures (``star_field``, ``star_test``)."""
+    distant scene (or an object point) sends it: centred, with no vergence, and filling the
+    aperture that limits it if the field is wider. Also the notes that say what of the field is
+    not used. For the image simulation and the star pictures (``star_field``, ``star_test``,
+    ``eyepiece_view``).
+
+    Beams swung to the scene's angles pivot where the design's own beams do: at the stop while
+    the fields fill it (the source plane is put there), else where the field's beam pivots
+    (its ``pivot_z_mm``, kept: a caller that turns the beam itself keeps it with
+    ``fields.pivoted``), else on the design's source plane (#582)."""
     light = state.selected_field
     notes = []
     centred: AnyField
@@ -552,12 +567,15 @@ def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
             round_across_beam=False,
             vignetting=VignettingFactors(),
         )
-        # Beams swung to the scene's angles pivot on the source plane: put it at the stop, or
-        # with none at the first surface that is not a fold (a mirror in front changes nothing).
+        # Beams swung to the scene's angles pivot on the source plane, or at their pivot: put
+        # the source plane at a stop they fill. Otherwise leave both where the design has them:
+        # the design's beams, and Zemax's file, pivot there (#582). Not on the first lens: a
+        # relay images the source plane onto a later lens, and beams swung about the first
+        # lens walk off it and are clipped there.
         holder, stop = _stop_of(state)
-        source_z = (
-            state.first_surface_z_ignoring_mirrors() if stop is None else holder.elements[stop].z
-        )
+        if _fills_stop(state):
+            assert stop is not None  # a filled stop is a chosen one
+            source_z = holder.elements[stop].z
     else:
         centred = replace(light, height_x_mm=0.0, height_y_mm=0.0)
     # A picture's light comes from the scene: uniform.
@@ -575,6 +593,12 @@ def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
             "filled"
         )
     return lit, notes
+
+
+def _fills_stop(state: OpticalState) -> bool:
+    """True if the fields fill the stop (``stop.filled_stop``), the stop perhaps behind the
+    evaluation plane (in the whole design, ``stop_holder``)."""
+    return filled_stop(stop_holder(state)) is not None
 
 
 def _share_through_on_axis(state: OpticalState) -> float:
@@ -867,10 +891,16 @@ def _illumination(
     state: OpticalState, angles_deg: np.ndarray, wavelengths: tuple[float, ...]
 ) -> np.ndarray:
     """The weight of a ray from each radius, for each channel: the light a unit area of the
-    picture sends into the filled aperture from there, relative to the middle. All 1 if the
-    aperture cannot be filled on the axis."""
+    picture sends into the aperture the scene's light fills from there, relative to the
+    middle. That is the filled stop; for a beam that fills none, the beam itself, pivoting
+    where the scene's beams do (``scene_lighting``, #582): the first lens filled sends light
+    in off the axis that the beam need not (on FTH100-1064 it was held at 0.80 from 11 deg
+    out, where cos^4 is 0.93); for an object point that fills none, the stop or the first lens
+    filled (``with_stop_filled``). All 1 if the aperture cannot be filled on the axis."""
     middle = replace(state.selected_field, wavelength_nm=wavelengths[len(wavelengths) // 2])
-    filled = with_stop_filled(_replaced(state, fields=[middle]))
+    single = _replaced(state, fields=[middle])
+    own = isinstance(middle, BeamField) and not _fills_stop(single)
+    filled = single if own else with_stop_filled(single)
     light = light_from_scene(filled, build_optic(filled), angles_deg, count_blocked=True)
     if not state.has_finite_object:
         # A unit area of the flat chart fills a solid angle of cos^3 at its angle.
