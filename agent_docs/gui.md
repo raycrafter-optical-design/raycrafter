@@ -513,7 +513,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `choice_changed` makes MW recompute. Rule (#288): its plot has vertical size
   policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
-  typed-gap box (`GapEditor`).
+  typed-gap box (`GapEditor`). Labels stay inside the view; once the 3 rows are full a label goes
+  beside another, with a dotted leader back to its gap (`place_labels`, #303). Tab / Shift+Tab in
+  the box accept it and open the next / previous typeable gap's box along the axis, none past the
+  ends (`SV.open_next_gap_editor`). No bench zoom yet (#303).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
   `run_part_guarded` wraps each readout and plot of the slow path (and the live plots of the fast one), so one

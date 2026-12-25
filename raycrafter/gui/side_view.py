@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor, QFont, QPainter
 from PyQt6.QtWidgets import QWidget
 
@@ -551,6 +551,8 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             shown_gaps = [source_gap, *shown_gaps]
         notes = gap_notes(self.model.state, self.point_out_off_focus)
         self.gap_dimensions.update(shown_gaps, self.gap_label_style, notes)
+        if self.gap_editor is not None and self.gap_editor.is_open:  # its label may have moved
+            self.gap_editor.move_to(self._gap_label_centre(self.gap_editor.element_index))
 
     def set_point_out_off_focus(self, point_out: bool) -> None:
         """Whether gap labels say that a plane is close to a focal point but not on it (see
@@ -605,6 +607,29 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.gap_editor = GapEditor(gap, centre, parent=self.viewport())
         self.gap_editor.accepted.connect(self.set_gap)
         self.gap_editor.closed.connect(self.on_gap_editor_closed)
+        self.gap_editor.step_requested.connect(self.on_gap_step_requested)
+
+    def on_gap_step_requested(self, element_index: int, step: int) -> None:
+        """Tab or Shift+Tab in a gap box: open the box of the next (or previous) gap along the
+        axis that can be typed, after the value just accepted has been drawn. Past the last
+        (or first) such gap, no box opens (#303)."""
+        QTimer.singleShot(0, lambda: self.open_next_gap_editor(element_index, step))
+
+    def open_next_gap_editor(self, element_index: int, step: int) -> None:
+        """Open the box of the first gap after (``step`` 1) or before (-1) the gap behind this
+        lens, in the order of the labels, that can be typed."""
+        if self.gap_editor is not None:  # another box was opened meanwhile
+            return
+        shown = self.gap_dimensions.gaps
+        indices = [gap.element_index for gap in shown]
+        if element_index not in indices:
+            return
+        position = indices.index(element_index) + step
+        while 0 <= position < len(shown):
+            if self.why_gap_is_fixed(shown[position]) is None:
+                self.open_gap_editor(shown[position])
+                return
+            position += step
 
     def _gap_label_centre(self, element_index: int) -> QPointF:
         """Where a gap's label is in the view (pixels), for the gap box laid over it."""

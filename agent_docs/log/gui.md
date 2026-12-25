@@ -578,3 +578,7 @@ W: the palette ended abruptly under the context bar; the old full-width blue-gre
 ### 261224 A ghost casts a shadow until it is placed
 D: (Rob) a soft shadow under the ghost, offset down-right, makes it look lifted above the bench (`ghost_shadow`). Blurred by shrinking and enlarging a small picture in screen pixels: about 0.3 ms per pointer move.
 W: Qt's `QGraphicsBlurEffect` blurs in the item's units (mm, scaled differently in z and y): it smeared into a dark box.
+
+### 261225 Gap labels kept on screen; Tab between gap boxes (#303)
+D: (Rob's plan on #303, items 3-4) a label is moved in from the view's edge rather than cut off; when its rows are full it goes beside another with a dotted leader. Tab / Shift+Tab step through the gap boxes along the axis, skipping fixed gaps.
+W: small gaps at the left edge had their labels cut off, and a run of small distances needed a click each. Zoom (items 1-2) waits for a hand test on a trackpad and a Windows mouse.
