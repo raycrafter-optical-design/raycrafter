@@ -446,13 +446,16 @@ class PupilWave:
             return self._on_tangent_plane(self.wavelet_l, self.wavelet_m)
         return self.ray_cosines
 
-    def _cosine_jacobian(self, wavelets: bool) -> np.ndarray:
-        """J = |d(L, M) / d(px, py)| at each ray (``pupil_density``), of the rays' own cosines
-        or of the wavelets' (``psf_cosines``)."""
-        cosine_l, cosine_m = self.psf_cosines if wavelets else self.ray_cosines
+    def _jacobian_of(self, cosine_l: np.ndarray, cosine_m: np.ndarray) -> np.ndarray:
+        """J = |d(L, M) / d(px, py)| at each ray (``pupil_density``) of the given cosines."""
         return cosine_jacobian(
             self.row, self.column, self.pupil_x, self.pupil_y, cosine_l, cosine_m
         )
+
+    @cached_property
+    def _psf_jacobian(self) -> np.ndarray:
+        """J of the cosines the PSF sums (``psf_cosines``): the wavelets' where there are some."""
+        return self._jacobian_of(*self.psf_cosines)
 
     def _times_open(self, values: np.ndarray) -> np.ndarray:
         """``values`` (one for each ray) times the share of the ray's cell that the vanes leave
@@ -468,48 +471,50 @@ class PupilWave:
     @cached_property
     def _whole_cell_weights(self) -> np.ndarray:
         """``psf_ray_weights`` of whole cells, with no vane in them."""
-        cosine_n = cosine_along_axis(self.image_index, *self.ray_cosines)
-        return self.amplitude * psf_weight_factor(self._cosine_jacobian(False), cosine_n)
+        cosine_n = cosine_along_axis(self.image_index, *self.psf_cosines)
+        return self.amplitude * psf_weight_factor(self._psf_jacobian, cosine_n)
 
     @property
     def psf_ray_weights(self) -> np.ndarray:
         """The factor on each ray's wave in the PSF sum: its amplitude (sqrt of its brightness)
         times sqrt(J / N), which makes the sum conserve energy where the rays spread unevenly
         over direction cosine (``pupil_density``, #236), times the share of its cell that the
-        vanes leave open (``open_share``, #413). J and N are those of the ray itself:
-        its tube of light. (The wavelets' cosines differ by the transverse aberration over the
-        pupil distance, which is already in the phases: their J gave a Strehl ratio 0.006 below
-        Zemax's for the clipped fold relay, whose rays' J is even to 2 %.)"""
+        vanes leave open (``open_share``, #413).
+
+        J and N are those of the cosines the PSF sums (``psf_cosines``). For the wavelets from
+        the reference sphere they are the sphere's own (#580): the light of a pupil cell crosses
+        the sphere over an area R^2 J / N of it, so the irradiance there goes as N / J. The J of
+        the rays' own directions, used before, differs from it by the transverse aberration over
+        the pupil distance: it gave the light through each cell a factor J_rays / J_sphere. At
+        0.977 to 1.043 that put an MTF 0.009 from the exact one (evaluation #266)."""
         return self._times_open(self._whole_cell_weights)
 
     @cached_property
     def cosine_amplitude(self) -> np.ndarray:
         """The amplitude of the pupil per unit area of the MTF's (L, M) (``mtf_cosines``),
-        times the share of its cell that the vanes leave open. In the rays' own cosines it is
-        the ray's amplitude times (J N)^-1/2 (``pupil_density``, #236). In the wavelets' it
-        is the ray's weight in the PSF sum over the wavelets' J (``psf_ray_weights``), so that
-        the MTF is the transform of the PSF; the two J differ by the transverse aberration
-        over the pupil distance."""
-        if self.pupil_on_sphere and self.wavelet_l.size:
-            return self._times_open(self._whole_cell_weights / self._cosine_jacobian(True))
-        cosine_n = cosine_along_axis(self.image_index, *self.ray_cosines)
-        return self._times_open(
-            self.amplitude * cosine_amplitude_factor(self._cosine_jacobian(False), cosine_n)
-        )
+        times the share of its cell that the vanes leave open: the ray's amplitude times
+        (J N)^-1/2 (``pupil_density``, #236), J and N those of the same cosines. So where the PSF
+        sums them too, this is the ray's weight there (``psf_ray_weights``) over J, and the MTF is
+        the transform of the PSF."""
+        cosines = self.mtf_cosines
+        same_as_psf = self.pupil_on_sphere or not self.wavelet_l.size
+        jacobian = self._psf_jacobian if same_as_psf else self._jacobian_of(*cosines)
+        cosine_n = cosine_along_axis(self.image_index, *cosines)
+        return self._times_open(self.amplitude * cosine_amplitude_factor(jacobian, cosine_n))
 
     @cached_property
     def psf_total_over_peak_mm2(self) -> float:
         """The PSF summed over the whole image plane, in mm^2 (1 at the peak of a perfect
         wavefront), by Parseval: each ray's plane wave stands for the area of (L, M) its cell
-        covers, J times the cell's own area (J of the wavelets' cosines, which are what the PSF
-        sums), and the squares of its weight over that area add: lambda^2 sum(w^2 / (J cell))
-        over the square of the sum of the weights. A cell the vanes cover in part (#413) adds
+        covers, J times the cell's own area (J of the cosines the PSF sums, ``psf_cosines``), and
+        the squares of its weight over that area add: lambda^2 sum(w^2 / (J cell)) over the
+        square of the sum of the weights. A cell the vanes cover in part (#413) adds
         its whole cell's w^2 times the share left open: the light through it, all of which
         reaches the plane somewhere (some far out, in the vanes' spikes)."""
         cell = pupil_cell_area(self.row, self.column, self.pupil_x, self.pupil_y)
         return float(
             self.wavelength_mm**2
-            * np.sum(self._times_open(self._whole_cell_weights**2) / self._cosine_jacobian(True))
+            * np.sum(self._times_open(self._whole_cell_weights**2) / self._psf_jacobian)
             / (cell * np.sum(self.psf_ray_weights) ** 2)
         )
 
@@ -755,18 +760,17 @@ class PupilWave:
         cosines of the waves (as ``psf_cosines``) and the weights, which add up to 1. Each point
         counts as a ray of the grid does (``psf_ray_weights``): its amplitude times sqrt(J / N)
         (#236), J found from the points (``pupil_quadrature.polar_jacobian``), and for its share of
-        the pupil. J and N are of the rays' own cosines on the image's tangent plane
-        (``ray_cosines``, #570), as the grid's are."""
+        the pupil. J and N are of the cosines summed (``psf_cosines``: the wavelets', #580, on the
+        image's tangent plane, #570), as the grid's are."""
         points = self.quadrature
         assert points is not None  # ``can_sum_strehl_over_quadrature``
-        ray_l, ray_m = points.ray_cosines
+        cosine_l, cosine_m = points.psf_cosines
         jacobian = polar_jacobian(
-            points.pupil_x, points.pupil_y, ray_l, ray_m, self.quadrature_spokes
+            points.pupil_x, points.pupil_y, cosine_l, cosine_m, self.quadrature_spokes
         )
         jacobian = np.maximum(jacobian, SMALLEST_JACOBIAN_FRACTION * float(np.median(jacobian)))
-        cosine_n = cosine_along_axis(points.image_index, ray_l, ray_m)
+        cosine_n = cosine_along_axis(points.image_index, cosine_l, cosine_m)
         weights = points.amplitude * psf_weight_factor(jacobian, cosine_n) * self.quadrature_share
-        cosine_l, cosine_m = points.psf_cosines
         return points.phase_mm, cosine_l, cosine_m, weights / weights.sum()
 
     def strehl(self, over_quadrature: bool = False) -> tuple[float, tuple[float, float]]:

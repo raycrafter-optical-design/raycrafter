@@ -7,6 +7,10 @@ cosine (l, m) by the Jacobian J = |d(l, m) / d(px, py)|: the same light falls on
 a paraxial (ideal) lens follows the tangent law, and at NA 0.64 its J varies 2.7 times across
 the pupil.
 
+(l, m) are the cosines the pupil is laid out in, and J is always theirs: on the reference sphere
+(the PSF, and the MTF where it is laid out there) those of the sphere's points, not of the rays,
+which differ by the transverse aberration over the pupil distance (#580).
+
 Energy conservation fixes the amplitude per unit area of (l, m) as ``J^-1/2`` times a power
 of the obliquity N (the cosine along the axis, ``sqrt(n'^2 - l^2 - m^2)``): ``(J N^e)^-1/2``,
 and for the ray of one cell, whose area in (l, m) is J times the cell's, ``sqrt(J / N^e)``.
