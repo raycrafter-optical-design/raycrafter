@@ -12,7 +12,9 @@ traced, at one wavelength for each colour channel; every other point follows by 
 obstruction with vanes, off the axis or not round is an exception, and so are the tilted outline
 of a fold mirror and the edges of a rectangular lens, window or aperture (#23) that cut some of
 the light: the rays are traced past them, and what they stop is worked out for each ray after
-the rotation (``image_shadows``, #392).
+the rotation (``image_shadows``, #392). What moves the light itself to one side, a plate tilted
+in converging light or an off-axis parabola, has no picture (``ONE_SIDED_REASON``): turned round
+the axis, the shift would open the middle of the picture into a ring.
 Then the light is added up on the image plane:
 
 - The picture is divided into small cells, each with its colour. Each cell sends rays from
@@ -92,6 +94,7 @@ from raycrafter.core.image_shadows import Shadow, open_share_of_all, shadows_rec
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_apertures import obstructions_seen_through, rectangles_seen_through
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
@@ -104,6 +107,7 @@ from raycrafter.core.state import (
     EvaluatedState,
     OpticalState,
     PlacedCubeSection,
+    PlacedMirror,
     PlacedObstruction,
     VignettingFactors,
     is_fold_mirror,
@@ -129,6 +133,9 @@ RADII = 65  # traced points from the middle of the picture to just beyond its co
 RADII_MARGIN = 1.05
 PROBE_RAYS = 100  # at each, to size the image and the blur
 MIRROR_PROBE_AZIMUTHS = 16  # directions round the axis in which a fold mirror's clipping is sought
+# The furthest a central ray, turned back round the axis, may land from where the one in y does,
+# as a share of the image's width.
+MOST_ONE_SIDED_SHARE = 0.01
 # The polar grid of pupil places traced at each radius, from which the rays are taken.
 PUPIL_RINGS = 24  # from the centre of the pupil to its rim
 PUPIL_SPOKES = 128  # round the pupil
@@ -150,6 +157,10 @@ LUMINANCE = np.array([0.2126, 0.7152, 0.0722])  # of red, green and blue, for on
 LARGEST_PICTURE_SIDE = 2 * PIXEL_RANGE[1]
 MOST_TALL = 8  # the picture's height over its width, at most
 NO_LIGHT_IN_THE_MIDDLE = "No light reaches the image plane from the middle of the picture"
+ONE_SIDED_REASON = (
+    "Not for this design: a tilted plate or an off-axis mirror moves the light to one side, and "
+    "the picture is worked out as if the design were the same all round its axis"
+)
 EXIF_ORIENTATION = 274  # the tag by which a camera says which way up a photograph is
 
 
@@ -466,6 +477,11 @@ def prepare_image_simulation(
     frame = _frame(probe, radii, half_x, half_y, pixels)
     if isinstance(frame, str):
         return ImagePlan(replace(result, unavailable_reason=frame))
+    # The middle, half way out and the corners, in every direction round the axis.
+    some_angles_deg = angles_deg[[0, RADII // 2, -1]]
+    one_sided_mm = _one_sided_shift_mm(lit, some_angles_deg, wavelengths[len(wavelengths) // 2])
+    if one_sided_mm > MOST_ONE_SIDED_SHARE * frame.columns * frame.pixel_mm:
+        return ImagePlan(replace(result, unavailable_reason=ONE_SIDED_REASON))
     rays = int(np.clip(RAYS_PER_BLUR_PIXEL * frame.blur_pixels**2, FEWEST_RAYS, MOST_RAYS))
     traced = _trace_radii(lit, optic, angles_deg, wavelengths, _pupil_grid(), past)
 
@@ -661,6 +677,30 @@ def _rectangles_cut_light(
     lights = _scene_lights(state, angles_deg, wavelength_nm)
     uncut = _arrived(state, lights, past_rectangles=True)
     return bool(np.any(_arrived(state, lights) != uncut))
+
+
+def _one_sided_shift_mm(state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float) -> float:
+    """How far from being the same all round the axis the picture's image is (mm): the most that
+    a central ray, from any direction round the axis and turned back by it, lands from where the
+    one from above does. 0 for a bench without a tilted plate or an off-axis parabola. A plate
+    tilted in parallel light moves the beams but not where they focus, and gives next to
+    nothing."""
+    if not tilted_plates(state) and not any(
+        isinstance(element, PlacedMirror) and element.is_off_axis for element in state.elements
+    ):
+        return 0.0
+    optic, centre = build_optic(state), np.zeros(1)
+    lights = _scene_lights(state, angles_deg, wavelength_nm)
+    launched, _unaimable = launch_fields_reporting(state, lights, optic, centre, centre)
+    rays = trace_rays(optic, join_rays(launched))
+    x, y = (
+        np.asarray(getattr(rays, name), dtype=float).reshape(angles_deg.size, -1) for name in "xy"
+    )
+    azimuth = np.linspace(0.0, 2.0 * np.pi, MIRROR_PROBE_AZIMUTHS, endpoint=False)
+    outwards = x * np.sin(azimuth) + y * np.cos(azimuth)
+    across = x * np.cos(azimuth) - y * np.sin(azimuth)
+    apart = np.hypot(outwards - outwards[:, :1], across - across[:, :1])
+    return float(np.max(apart, initial=0.0, where=np.isfinite(apart)))
 
 
 def _without_mirrors(state: OpticalState) -> OpticalState:

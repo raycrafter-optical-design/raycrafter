@@ -8,9 +8,8 @@ A corner triangle marks a button with a menu: clicking the triangle (or right-cl
 button) opens it beside the palette.
 
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
-Custom button holds a custom lens (designed, or saved by the user), a custom mirror, a saved
-assembly and a datasheet objective (``CUSTOM_FAMILY``, #368); the Aperture button holds an
-aperture and an obstruction
+Custom button holds a custom lens (designed, or saved by the user), a custom mirror and a saved
+assembly (``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
 (``APERTURE_FAMILY``). The button's menu chooses which tool it shows and starts it; each tool
 keeps its own shortcut and icon.
 
@@ -81,11 +80,11 @@ class Tool(Enum):
 
     MOVE = "move"
     ADD_PARAXIAL_LENS = "add paraxial lens"
+    ADD_OBJECTIVE = "add objective"
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_CUSTOM_LENS = "add custom lens"
     ADD_CUSTOM_MIRROR = "add custom mirror"
     ADD_ASSEMBLY = "add saved assembly"
-    ADD_OBJECTIVE = "add objective"
     ADD_WINDOW = "add window"
     ADD_MEDIUM = "immersion medium"
     ADD_APERTURE = "add aperture"
@@ -102,6 +101,7 @@ class Tool(Enum):
 TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.MOVE: (move_icon, "Move", "Move", "V"),
     Tool.ADD_PARAXIAL_LENS: (paraxial_lens_icon, "Paraxial", "Add paraxial lens", "P"),
+    Tool.ADD_OBJECTIVE: (objective_icon, "Objective", "Add datasheet objective", "O"),
     Tool.ADD_CATALOGUE_LENS: (catalogue_lens_icon, "Lens", "Add catalogue lens", "L"),
     Tool.ADD_CUSTOM_LENS: (
         lambda: user_part_icon(with_menu_mark=True),
@@ -120,12 +120,6 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Custom",
         "Add saved assembly",
         "",
-    ),
-    Tool.ADD_OBJECTIVE: (
-        lambda: objective_icon(with_menu_mark=True),
-        "Objective",
-        "Add objective (datasheet)",
-        "O",
     ),
     Tool.ADD_WINDOW: (window_icon, "Window", "Add window", "W"),
     Tool.ADD_MEDIUM: (immersion_icon, "Immersion", "Immersion medium", "I"),
@@ -153,7 +147,6 @@ CUSTOM_FAMILY = (
     Tool.ADD_CUSTOM_LENS,
     Tool.ADD_CUSTOM_MIRROR,
     Tool.ADD_ASSEMBLY,
-    Tool.ADD_OBJECTIVE,
 )
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
 TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY)
@@ -162,7 +155,6 @@ FAMILY_MENU_ICONS = {
     Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
     Tool.ADD_ASSEMBLY: saved_assembly_icon,
-    Tool.ADD_OBJECTIVE: objective_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,
 }

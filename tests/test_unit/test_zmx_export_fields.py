@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from optiland.fileio import load_zemax_file
 
+from raycrafter.core.apertures import make_aperture
 from raycrafter.core.fold_mirrors import make_mirror, off_axis_settings
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.oap_parts import make_catalogue_mirror
@@ -180,7 +181,23 @@ def test_object_points_are_distances_from_the_axis_only_on_a_round_bench():
     assert exported_heights(cylinder) == [(0.0, 3.0), (3.0, 0.0)]
     slab = PlacedObstruction(z=0.0, shape=ObstructionShape.RECTANGLE, vane_count=0)
     assert not is_round_about_axis(bench(slab, fields=points))
+    # Nor is a rectangular aperture the same to both (#23).
+    slit = make_aperture(0.0, rectangle_mm=(12.0, 3.0))
+    assert not is_round_about_axis(bench(slit, fields=points))
+    assert exported_heights(bench(slit, fields=points)) == [(0.0, 3.0), (3.0, 0.0)]
     assert np.isclose(exported_heights(lens)[0][0], 3.0)
+
+
+def test_an_object_point_keeps_its_light_through_a_rectangular_aperture(tmp_path):
+    """Written at its distance from the axis in y, a point at x = 3 mm met the short side of a
+    rectangular aperture (#23) where it had met the long one."""
+    point = ObjectPoint(height_x_mm=3.0, numerical_aperture=0.05)
+    state = bench(make_aperture(0.0, rectangle_mm=(12.0, 3.0)), fields=[point])
+    state.source_z, state.source_gap_locked = -50.0, False
+    back = reloaded(state, tmp_path)
+    assert spot_mm(back) == pytest.approx(spot_mm(state), abs=1e-9)
+    in_y = replace(state, fields=[replace(point, height_x_mm=0.0, height_y_mm=3.0)])
+    assert spot_mm(in_y)[0] != pytest.approx(spot_mm(state)[0], rel=0.01)
 
 
 def spot_mm(state: OpticalState) -> tuple[float, float, float]:

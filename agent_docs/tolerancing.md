@@ -30,7 +30,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
   (`SensitivityRow`, x/y twins of a round design computed once, `is_round`: never with a
-  cylindrical or rectangular lens), auto-pick of a
+  fold, else by the one rule `c.zmx_export_fields.is_round_about_axis`: tilted plate, OAP, obstruction,
+  cylinder, rectangle), auto-pick of a
   gap to shim (`AUTO_PICK_GAIN`), holder spec / inverse sensitivity (`HolderLimit`: the size
   at which the worst Strehl drops by `strehl_drop`, log-log bracket search to
   `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
