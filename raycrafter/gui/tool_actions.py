@@ -30,10 +30,9 @@ Choosing a tool shows its settings in the context bar and starts it:
   and leaves the catalogue open for another choice. Escape or V returns to Move.
 - Add window: the same as a mirror, for a window of the diameter, thickness, material and
   coating in the context bar (``window_settings``).
-- Add objective (from the Custom button's menu): a datasheet objective (#355) of the values
-  in the custom parts drawer (``objective_settings``, #368): otherwise the same as a window.
-  Its principal plane is where the click is; the body is drawn out in front of it to the
-  object's working distance.
+- Add objective: a datasheet objective (#355) of the values in its own drawer, which opens
+  again for a selected one (``objective_actions``, #587). Its principal plane is where the click
+  is; the body is drawn out in front of it to the object's working distance.
 - Immersion: the gap under the pointer is outlined in the colour of the medium chosen in the
   context bar, and a click fills it with that medium
   (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
@@ -57,7 +56,6 @@ settings can be changed at once.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from raycrafter.core import cage_cubes, instruments
@@ -67,7 +65,6 @@ from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_in_text, material_label
-from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.plate_tilt import is_flat_plate, tilt_angles_deg
@@ -82,9 +79,10 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.windows import is_window
 from raycrafter.gui.custom_part_actions import CustomPartActions
-from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR, OBJECTIVE
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR
 from raycrafter.gui.lens_coating_actions import LensCoatingActions
 from raycrafter.gui.medium_settings import FILLING_MEDIA
+from raycrafter.gui.objective_actions import ObjectiveActions, is_objective
 from raycrafter.gui.scanner_actions import ScannerActions
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from raycrafter.gui.window_settings import changed_window_settings, window_settings_of
@@ -135,12 +133,11 @@ class ToolActions:
         self.next_obstruction_settings = obstruction_settings(window.model.make_obstruction(0.0))
         # The diameter, thickness, material and coating of the next window.
         self.next_window_settings = window_settings_of(window.model.make_window())
-        # The values of the next datasheet objective: a 20x, NA 0.8 objective of a 180 mm tube lens.
-        self.next_objective = AplanaticObjective(9.0, 0.8, working_distance_mm=0.6)
 
         # The Custom button's part tools and their drawer (#368).
         self.custom_parts = CustomPartActions(self)
         self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
+        self.objectives = ObjectiveActions(self)  # the Objective tool and its drawer (#587)
         self.lens_coating: LensCoatingActions = LensCoatingActions(
             self
         )  # a selected lens's coating (#316)
@@ -160,8 +157,6 @@ class ToolActions:
         self.bar.plate_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.rectangle_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.window_settings.tilt.tilt_changed.connect(self.on_plate_tilt_changed)
-        self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
-        window.drawer_objective_settings.settings_changed.connect(self.on_objective_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
         window.side_view.media.gap_clicked.connect(self.fill_gap)
         window.side_view.media.medium_selected.connect(self.on_medium_selected)
@@ -196,6 +191,7 @@ class ToolActions:
         if tool not in (Tool.MOVE, Tool.ADD_FIELD):
             # The folded view is for looking only; these tools work on the straight one (#156).
             window.folded.show_straight()
+        self.objectives.selected_id = None  # or an undo would select it again, with any tool
         side_view.set_selected_element(None)  # selecting is for the Move tool
         side_view.detector.set_selected(False)
         side_view.image_surface.set_selected(False)
@@ -204,8 +200,8 @@ class ToolActions:
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         # The paraxial lens's ghost has no settings to show: the bar is empty until it is
-        # placed. The Custom button's tools have theirs in its drawer (#368).
-        if tool in (Tool.ADD_PARAXIAL_LENS, *CUSTOM_FAMILY):
+        # placed. The Custom button's tools and the objective have theirs in a drawer.
+        if tool in (Tool.ADD_PARAXIAL_LENS, Tool.ADD_OBJECTIVE, *CUSTOM_FAMILY):
             self.bar.show_empty_page()
         else:
             self.bar.show_page(tool)
@@ -215,8 +211,11 @@ class ToolActions:
             Tool.ADD_CAGE_CUBE: window.optomech_browser,
             Tool.ADD_SCANNER: window.scanner_browser,
             **dict.fromkeys(CUSTOM_FAMILY, window.custom_parts_panel),
+            Tool.ADD_OBJECTIVE: window.objective_panel,
             Tool.ADD_FIELD: window.field_editor,
         }
+        if tool == Tool.MOVE and just_placed and is_objective(just_placed[0]):
+            panels[Tool.MOVE] = window.objective_panel  # stays open: it is about to be selected
         window.show_in_bottom_right(panels.get(tool, window.right_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:
@@ -240,7 +239,7 @@ class ToolActions:
         elif tool == Tool.ADD_WINDOW:
             self.start_window_placement()
         elif tool == Tool.ADD_OBJECTIVE:
-            self.start_objective_placement()
+            self.objectives.start_placement()
         elif tool == Tool.ADD_MEDIUM:
             self.start_medium_picking()
         elif tool == Tool.ADD_DETECTOR:
@@ -323,6 +322,7 @@ class ToolActions:
             self.window.side_view.media.set_selected_gap(None)
             self.window.side_view.image_surface.set_selected(False)
         self.window.instruments.show_cube_in_drawer(element_index)
+        self.objectives.follow_selection()
         if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
             return
         coating_shown = self.lens_coating.show_for(element)
@@ -343,9 +343,8 @@ class ToolActions:
             self.bar.window_settings.show_window(element)
             self.bar.window_settings.tilt.show_plate(element)
             self.bar.window_settings.tilt.setVisible(True)
-        elif isinstance(element, PlacedLens) and element.is_objective:
-            self.bar.show_page(Tool.ADD_OBJECTIVE)  # the same controls edit the selected one
-            self.bar.objective_settings.show_objective(element)
+        elif is_objective(element):
+            self.bar.show_empty_page()  # its settings are in its drawer
         elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
@@ -659,65 +658,6 @@ class ToolActions:
         if not isinstance(shown, PlacedLens):
             shown = model.make_window(**self.next_window_settings)
         self.bar.window_settings.show_window(shown)
-
-    # ------------------------------------------------------------------ datasheet objectives
-
-    def start_objective_placement(self) -> None:
-        """A ghost of an objective with the drawer's values follows the pointer."""
-        self.window.custom_parts_panel.show_kind(OBJECTIVE)
-        new_objective = self.window.model.make_objective(self.next_objective)
-        self.window.drawer_objective_settings.show_objective(new_objective)
-        self._replace_placement([new_objective])
-
-    def selected_objective_index(self) -> int | None:
-        """The index of the selected element if it is a datasheet objective, else None."""
-        index = self.window.side_view.selected_index
-        elements = self.window.model.state.elements
-        if index is None or index >= len(elements):
-            return None
-        element = elements[index]
-        return index if isinstance(element, PlacedLens) and element.is_objective else None
-
-    def on_objective_changed(self, settings: dict) -> None:
-        """The drawer's values: change the objective being placed; or the context bar's: the
-        selected one.
-        A refused value is explained in the status bar and not applied."""
-        side_view = self.window.side_view
-        model = self.window.model
-        index = None
-        try:
-            if self.tool == Tool.ADD_OBJECTIVE:
-                wanted = replace(self.next_objective, **settings)
-                ghost = side_view.placement
-                new_objective = model.make_objective(wanted, ghost.elements[0].z if ghost else 0.0)
-                self.next_objective = wanted  # only now it is known to be valid
-                # e.g. the index of a medium
-                self.window.drawer_objective_settings.show_objective(wanted)
-                if ghost is not None:
-                    side_view.update_ghost_elements([new_objective])  # cheap: no new placement
-                return
-            index = self.selected_objective_index()
-            if index is None:
-                return
-            lens = model.state.elements[index]
-            assert isinstance(lens, PlacedLens) and lens.objective is not None
-            model.set_objective(index, replace(lens.objective, **settings))
-            self.bar.objective_settings.show_objective(lens)
-        except ValueError as error:
-            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
-            self._restore_objective_settings(index)
-            return
-        # A run of small steps (arrow presses) in one box is one undo step.
-        self.window.request_update(undo_merge_key=("objective", index, *settings))
-
-    def _restore_objective_settings(self, index: int | None) -> None:
-        """Show again what the objective being placed or selected really has."""
-        elements = self.window.model.state.elements
-        shown = None if index is None else elements[index]
-        if isinstance(shown, PlacedLens) and shown.objective is not None:
-            self.bar.objective_settings.show_objective(shown)
-        else:
-            self.window.drawer_objective_settings.show_objective(self.next_objective)
 
     # ------------------------------------------------------------------ immersion media
 

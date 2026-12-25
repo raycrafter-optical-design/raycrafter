@@ -56,7 +56,10 @@ class ElementCommands(_MainWindowPart):
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
         self.side_view.start_placement(new_lenses, assembly_name, instrument)
-        name = assembly_name or new_lenses[0].name
+        self.show_placement_hint(assembly_name or new_lenses[0].name)
+
+    def show_placement_hint(self, name: str) -> None:
+        """Say in the status bar how to place what follows the pointer."""
         self.statusBar().showMessage(
             f"Click on the axis to place {name}. Esc or right-click to cancel."
         )
