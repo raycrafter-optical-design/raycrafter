@@ -69,7 +69,7 @@ class ChiefRay:
     cosine: float  # along the axis
     phase_mm: float  # of the chief ray (the mean if it cannot be traced): zero of ``phase_mm``
     plane_phase_mm: float  # the same for the phases on the plane across it
-    # The radius (mm) of the sphere the waves are summed from (``wavefront.summed_radius_mm``)
+    # The radius (mm) of the sphere the waves are summed from (``summed_sphere.summed_radius_mm``)
     # and the phase of the chief ray on it.
     summed_radius_mm: float
     summed_phase_mm: float
@@ -99,7 +99,7 @@ class PupilWave:
     cosine_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     cosine_m: np.ndarray = field(default_factory=lambda: np.empty(0))
     # The same for the wavelet from the ray's point on the sphere the light is summed from
-    # (``wavefront.summed_radius_mm``), of the PSF and MTF; if empty, the ray's own are used.
+    # (``summed_sphere.summed_radius_mm``), of the PSF and MTF; if empty, the ray's own are used.
     wavelet_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     wavelet_m: np.ndarray = field(default_factory=lambda: np.empty(0))
     # The wavelets' optical path at P, where that sphere is not the exit pupil's, whose phases
@@ -280,7 +280,7 @@ class PupilWave:
         pupil on the sphere is laid over itself exactly as Fresnel's integral from the sphere to
         the plane does (Zemax's Huygens MTF agrees to 0.01 at f/50, the exact field to 0.0005; its
         FFT MTF follows h / f'). Where the light is summed from another sphere
-        (``wavefront.summed_radius_mm``), R is that one's.
+        (``summed_sphere.summed_radius_mm``), R is that one's.
 
         On a curved image a frequency along the image's tilt (``tangent``, #570) scales by
         k = cos(chief ray, normal) / cos(chief ray, z) against the plane across the axis, and one

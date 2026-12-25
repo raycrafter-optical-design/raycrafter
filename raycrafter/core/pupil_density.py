@@ -95,7 +95,10 @@ def cosine_jacobian(
 
 
 def side_shares(
-    row: np.ndarray, column: np.ndarray, samples_across: int, beyond: float = 0.0
+    row: np.ndarray,
+    column: np.ndarray,
+    samples_across: int,
+    beyond: tuple[float, float] | np.ndarray = (0.0, 0.0),
 ) -> np.ndarray:
     """The share of its cell each ray of a grid over the light's box counts for, given that the
     grid's outer lines lie on the light's edge, not at random among it (#591): 1 inside, less on
@@ -113,15 +116,16 @@ def side_shares(
     slope, gives 1/2 + ((n1 / n0)^2 - 1) / 24: half on a straight side, and 1 (its cap) on a round
     rim, where the box's margin makes n0 a quarter of n1 (the exact sum there: 0.95).
 
-    ``beyond`` is how far the edge is outside the outer lines, in steps: that strip counts too."""
+    ``beyond`` is how far the edge is outside the outer lines along x and y, in steps: that strip
+    counts too."""
     share = np.ones(row.size)
-    for index in (row, column):
+    for index, outside in ((column, beyond[0]), (row, beyond[1])):
         count = np.bincount(index, minlength=samples_across)
         last = samples_across - 1
         for outer, inner in ((0, 1), (last, last - 1)):
             if count[outer]:
                 growth = max((count[inner] / count[outer]) ** 2 - 1.0, 0.0)
-                share[index == outer] *= min(1.0, 0.5 + beyond + growth / 24.0)
+                share[index == outer] *= min(1.0, 0.5 + outside + growth / 24.0)
     return share
 
 

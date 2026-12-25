@@ -10,7 +10,7 @@ cosines are those of the wavelets from the reference sphere to the image point, 
 (exit pupil to image plane), so far from focus the frequencies follow h / R, as Zemax's Huygens
 MTF does, not the rays' angles h / f' (#558). At focus the two agree. Where that
 sphere does not give the light, both are summed from another one, or a plane
-(``wavefront.summed_radius_mm``). On a curved image the cosines are along
+(``summed_sphere.summed_radius_mm``). On a curved image the cosines are along
 the axes of the image surface's tangent plane at the chief ray's point (``PupilWave.tangent``,
 #570), where a detector is: the frequencies along the tilt scale by cos(chief ray, normal) over
 cos(chief ray, z) against the plane across the axis, those across it do not. The pupil's amplitude conserves energy

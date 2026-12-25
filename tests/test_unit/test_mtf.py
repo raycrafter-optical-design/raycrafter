@@ -219,7 +219,7 @@ def object_under_coverslip() -> Bench:
 def test_an_exit_pupil_close_to_the_focus_keeps_the_rays_own_cutoff():
     """#558: the rays do not give the light on a sphere so near the focus: laid out on it, the
     cutoff was 119 cycles/mm, beyond 2 NA / lambda (101, Zemax's FFT MTF). It is laid out on
-    the sphere through the lens (``wavefront.summed_radius_mm``)."""
+    the sphere through the lens (``summed_sphere.summed_radius_mm``)."""
     result = object_under_coverslip().mtf()
 
     # The light leaves the lens at NA 0.0277 (the rays' own), whatever the sphere.

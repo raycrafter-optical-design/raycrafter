@@ -45,7 +45,7 @@ phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta'
 
 The PSF, Strehl ratio, encircled energy and MTF are summed from that same sphere, but for an object
 point whose exit pupil lies close to the focus: then from one through the last lens, with the
-phases on it (``summed_radius_mm``, #558). The wavefront error keeps the exit pupil's, as Zemax's.
+phases on it (``summed_sphere``, #558). The wavefront error keeps the exit pupil's, as Zemax's.
 
 The PSF needs an image: for a collimated output there is none to give. An image plane far from
 any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
@@ -118,7 +118,6 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.pupil_density import side_shares
 from raycrafter.core.pupil_fit import (
-    FIT_MARGIN,
     LOCATE_HALF_STEP,
     LightBox,
     edge_locator,
@@ -133,8 +132,13 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.rim_quadrature import LitTriangles, lit_triangles
-from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
-from raycrafter.core.stop import filled_stop
+from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.summed_sphere import (
+    first_lens_cuts,
+    first_lens_landing,
+    rms_spread,
+    summed_radius_mm,
+)
 from raycrafter.core.tangent_plane import TangentPlane
 from raycrafter.core.vane_shares import (
     has_obstruction_surfaces,
@@ -275,8 +279,8 @@ def trace_wavefronts(
         if fitted.unavailable_reason:
             continue
         fitted.light_box, fitted.samples_across = box, samples_across
-        # The box is drawn in from the light's edge by FIT_MARGIN: that strip, in cells.
-        beyond = 0.5 * (samples_across - 1) * FIT_MARGIN / (1.0 - FIT_MARGIN)
+        # The box ends a little inside the light's edge: that strip, in cells.
+        beyond = 0.5 * (samples_across - 1) * box.left_outside / box.half_width
         fitted.side_share = side_shares(fitted.row, fitted.column, samples_across, beyond)
         # The light through, as the area of pupil each ray stands for times its brightness,
         # over that of the whole unit disc (pi times the mean brightness).
@@ -612,6 +616,7 @@ def _trace_lights(
     weigh_cells = vane_shares and has_obstruction_surfaces(optic)
     with obstructions_recorded(optic) if weigh_cells else contextlib.nullcontext([]) as crossings:
         trace_rays(optic, rays)
+    at_first_lens = first_lens_landing(state, optic)
     arrived = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
     end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
@@ -683,7 +688,14 @@ def _trace_lights(
         summed_mm = (
             chief.summed_radius_mm
             if chief
-            else summed_radius_mm(state, light, landing, pupil_mm, chief_cosine)
+            else summed_radius_mm(
+                state,
+                light,
+                landing,
+                pupil_mm,
+                chief_cosine,
+                first_lens_cuts(at_first_lens, np.arange(own.start + 1, own.stop)[through]),
+            )
         )
         wave_directions = _directions_from_sphere(point, positions, directions, summed_mm)
         summed_zero = chief.summed_phase_mm if chief else reference
@@ -782,8 +794,8 @@ def _trace_lights(
         slopes = directions[1:, :2][through] / directions[1:, 2:][through]
         at_last = on_image + slopes * to_last_mm
         wave.image_mm = on_image
-        wave.spot_rms_mm = _rms_spread(on_image)
-        wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
+        wave.spot_rms_mm = rms_spread(on_image)
+        wave.focus_ratio = wave.spot_rms_mm / max(rms_spread(at_last), 1e-12)
         if with_cylinder:  # a line focus is an image too (#400)
             wave.focus_ratio = min(wave.focus_ratio, narrowest_ratio(on_image, at_last))
             wave.fresnel_number = fresnel_number(
@@ -824,61 +836,6 @@ def _exit_pupil_to_image_mm(state: OpticalState) -> float:
     there is none (telecentric) or it cannot be found."""
     distance = exit_pupil_distance_mm(state)
     return float("inf") if distance is None else distance
-
-
-def summed_radius_mm(
-    state: OpticalState,
-    light: AnyField,
-    rays: tuple[np.ndarray, np.ndarray, np.ndarray],
-    pupil_mm: float,
-    chief_cosine: float,
-) -> float:
-    """The radius (mm) of the sphere about P that the PSF and the MTF sum the light from: the
-    exit pupil's, unless the light is an object point's cone and narrower at that pupil than where
-    it leaves the last lens or curved mirror; then the one through the back of that.
-
-    Fresnel's integral from any sphere gives the field at P if the rays give the light on that
-    sphere, which near a focus they do not. The exit pupil is where the edge of a beam, or of a
-    filled stop, is sharp, so the sum from it is right however near the focus it lies: the exact
-    field agrees to 0.001 at 1.5 Fresnel zones, where a sum of plane waves puts the PSF up to 0.14
-    of its peak off (0.6 mm beam, f = 100 mm, 15 mm out of focus). The cone of an object point has
-    no edge there: it is given by its angle, and the pupil is only where the chief rays cross.
-    Where the light is narrower there than at the last lens, the pupil is the nearer of the two to
-    the focus. An AC254-050-A whose pupil is 1.4 mm from the focus had the Strehl ratio 0.011
-    where 0.257 is exact 1 mm out of focus, at 2.3 Fresnel zones (#558), and 0.106 for 0.374 in
-    focus at 7.8; from the lens it is right to 0.002. Plane waves are up to 0.015 off there: they
-    put the cone's edge at infinity.
-
-    A plane on which some ray misses its sphere is as good as on the pupil: the light there is
-    no image, and the sum is given up (``PupilWave.misses_sphere``), as it is on either side,
-    where the phases on so small a sphere are too steep for the rays. With a cylindrical lens
-    plane waves are summed there, as the pupil is then laid out (``cylinder_wavefront``).
-
-    Widths are compared, not distances to the image, so moving the image plane never changes the
-    choice. Moving an element can: where the widths are equal both spheres are as far from
-    the focus, D, and the defocus differs by at most twice the image's distance from focus
-    over D (the Strehl ratio by 0.05 at 6 mm of 200, by nothing in focus).
-
-    ``rays``: P, and the positions and directions of the rays that get through, where they meet
-    the image. ``pupil_mm`` is the exit pupil's distance along the axis, and ``chief_cosine``
-    the chief ray's direction cosine along it."""
-    exit_radius_mm = pupil_mm / abs(chief_cosine)
-    if has_cylinders(state) and not meets_sphere(*rays, exit_radius_mm):
-        return float("inf")
-    lens_mm = state.image_z - state.focusing_elements[-1].back_z
-    if (
-        not np.isfinite(pupil_mm)
-        or lens_mm <= 0.0
-        or not isinstance(light, ObjectPoint)
-        or filled_stop(state) is not None
-    ):
-        return exit_radius_mm
-    _, positions, directions = rays
-    slopes = directions[:, :2] / directions[:, 2:]
-    at_pupil, at_lens = (
-        _rms_spread(positions[:, :2] - slopes * distance) for distance in (pupil_mm, lens_mm)
-    )
-    return exit_radius_mm if at_pupil >= at_lens else lens_mm / abs(chief_cosine)
 
 
 def _to_reference_sphere_mm(
@@ -985,11 +942,6 @@ def _on_plane_across_chief_ray(
         zero_mm = phase[0] if chief_traced else phase[1:][through].mean()
     phase = phase[1:][through]
     return phase - zero_mm, from_point[1:][through] @ axes, float(zero_mm)
-
-
-def _rms_spread(points: np.ndarray) -> float:
-    """The RMS distance of points (n x 2) from their middle."""
-    return float(np.sqrt(np.mean(np.sum((points - points.mean(axis=0)) ** 2, axis=1))))
 
 
 def path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:

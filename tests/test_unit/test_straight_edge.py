@@ -68,18 +68,22 @@ def test_the_psf_behind_a_rectangle_is_sinc_squared_and_the_light_through_its_ar
     assert along_x == pytest.approx(np.sinc(width_mm * scaled) ** 2, abs=0.002)
     assert along_y == pytest.approx(np.sinc(height_mm * scaled) ** 2, abs=0.002)
     area = width_mm * height_mm / (np.pi * (BEAM_MM / 2.0) ** 2)
-    assert wave.fraction_through == pytest.approx(area, rel=0.003)
+    # Without the half step of the search for the edge (``LightBox.left_outside``) it was 0.997.
+    assert wave.fraction_through == pytest.approx(area, rel=0.002)
 
 
-@pytest.mark.parametrize("samples", [SWEEP_PUPIL_SAMPLES, PSF_PUPIL_SAMPLES])
+@pytest.mark.parametrize(
+    ("samples", "tolerance"), [(SWEEP_PUPIL_SAMPLES, 0.004), (PSF_PUPIL_SAMPLES, 0.0015)]
+)
 @pytest.mark.parametrize(("width_mm", "height_mm"), [(8.0, 4.0), (6.0, 6.0)])
-def test_the_strehl_ratio_behind_a_rectangle_is_fresnels(width_mm, height_mm, samples):
-    """0.4 mm out of focus. The 33 rays of the sweep and of tolerancing gave 0.272 for 0.311."""
+def test_the_strehl_ratio_behind_a_rectangle_is_fresnels(width_mm, height_mm, samples, tolerance):
+    """0.4 mm out of focus. The 33 rays of the sweep and of tolerancing gave 0.272 for 0.311, and
+    65 rays 0.314 while the strip the search for the edge leaves out was not counted."""
     wave = traced(bench_behind_a_rectangle(width_mm, height_mm, 0.4), samples)
 
     middle = wave.intensity(np.zeros(1), np.zeros(1))[0, 0]
 
-    assert middle == pytest.approx(light_in_the_middle(width_mm, height_mm, 0.4), abs=0.003)
+    assert middle == pytest.approx(light_in_the_middle(width_mm, height_mm, 0.4), abs=tolerance)
 
 
 def test_the_encircled_energy_behind_a_rectangle_is_that_of_sinc_squared():
@@ -103,7 +107,8 @@ def test_the_encircled_energy_behind_a_rectangle_is_that_of_sinc_squared():
 def test_the_mtf_is_not_corrected_twice():
     """Its pupil has the rectangle's own edge already (evaluation #312): a triangle."""
     wave = traced(bench_behind_a_rectangle(8.0, 4.0))
-    assert wave.ray_light.min() == pytest.approx(0.25 * wave.ray_light.max(), rel=0.3)  # a corner
+    # A corner: a quarter of a cell, and the strips beyond the grid's outer lines.
+    assert 0.25 < wave.ray_light.min() / wave.ray_light.max() < 0.45
     assert np.ptp(wave.cosine_amplitude) < 0.01 * wave.cosine_amplitude.max()
 
     frequencies = np.array([20.0, 40.0, 60.0])

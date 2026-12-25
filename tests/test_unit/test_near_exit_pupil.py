@@ -180,3 +180,43 @@ def test_with_the_image_on_a_beams_pupil_there_is_no_psf_as_beside_it():
     for defocus_mm in (19.0, 19.9, 20.0, 20.1, 21.0):
         result = compute_psf(beam_started_far_in_front(defocus_mm).state())
         assert result.unavailable_reason and np.isfinite(result.rms_wavefront_waves)
+
+
+def test_a_window_in_front_of_the_image_is_not_the_lens_the_light_is_summed_from():
+    """As a detector's: the Strehl ratio was 0.84 for 0.41, from a sphere 11 mm across."""
+    bench = cone_behind_a_window(6.0)
+    bench.add_window(front_z_mm=495.0, diameter_mm=20.0, thickness_mm=0.001)
+
+    assert traced(bench).chief.summed_radius_mm == pytest.approx(206.0, abs=0.01)
+    assert compute_psf(bench.state()).strehl == pytest.approx(
+        disc_strehl(2.0, 200.0, 206.0), abs=0.003
+    )
+
+
+def relay_from_a_small_lens(diameter_mm: float) -> Bench:
+    """An object point at the focus of an ideal f = 20 mm lens; 500 mm behind that an ideal
+    f = 100 mm lens, and the plane 2 mm beyond its focus. The exit pupil is the image of the first
+    lens, 25 mm beyond the focus."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(20.0, front_z_mm=120.0, diameter_mm=diameter_mm)
+    bench.add_paraxial_lens(FOCAL_LENGTH_MM, front_z_mm=620.0, diameter_mm=60.0)
+    bench.set_finite_object()
+    bench.lock_source_gap(False)
+    bench.set_source_z(100.0)
+    bench.set_field(0, height_y_mm=0.0, numerical_aperture=0.08, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(722.0)
+    return bench
+
+
+def test_a_cone_that_the_first_lens_cuts_is_summed_from_the_image_of_its_rim():
+    """The rim is a sharp edge, 2 mm across, and its image the exit pupil, 0.5 mm across. From the
+    last lens the PSF was up to 0.09 of its peak off."""
+    wave = traced(relay_from_a_small_lens(2.0))
+    x_mm = np.linspace(0.0, 3.0 * wave.airy_radius_mm, 40)
+
+    psf = wave.intensity(x_mm, np.zeros(1))[0]
+
+    assert psf == pytest.approx(disc_psf(0.25, -25.0, -23.0, x_mm), abs=0.004)
+    # With room to spare the first lens cuts nothing, and the last one's sphere is used.
+    whole = traced(relay_from_a_small_lens(20.0))
+    assert whole.chief.summed_radius_mm == pytest.approx(102.0, abs=0.01)
