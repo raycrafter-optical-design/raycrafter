@@ -15,6 +15,7 @@ from raycrafter.core.optic_builder import build_optic_for_beam
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.wavefront import PupilWave
 from raycrafter.core.windows import make_window
 from raycrafter.report import build_report_html, figures
 from tests.act508 import act508_bench, act508_model
@@ -61,6 +62,46 @@ def test_each_cell_of_the_grid_has_the_share_of_it_inside_the_outline():
     assert share.max() == 1.0 and share.min() == 0.0
     assert share[20, 30] == 1.0  # well inside
     assert share[0, 0] == pytest.approx(0.25, abs=0.02)  # a corner: a quarter of its cell
+
+
+@pytest.mark.parametrize("turn_deg", [0.0, 10.0, 45.0])
+def test_a_narrow_pupil_turned_to_the_shift_counts_only_the_light_in_both(turn_deg):
+    """A rectangle 1 by 0.06, 11 cells across its narrow side, laid over itself. Where opposite
+    sides cut the two cells of a product, less light is in both than the smaller of the two
+    shares: counted by that share, the curve lay up to 0.013 (10 deg) and 0.010 (45 deg) too
+    high."""
+    long_side, short_side, wavelength_nm = 1.0, 0.06, 500.0
+    sine, cosine = math.sin(math.radians(turn_deg)), math.cos(math.radians(turn_deg))
+    v, u = np.meshgrid(
+        np.linspace(-0.5, 0.5, 41) * short_side, np.linspace(-0.5, 0.5, 201) * long_side
+    )
+    row, column = (index.ravel() for index in np.indices(u.shape))
+    pupil_x, pupil_y = (u * cosine - v * sine).ravel(), (u * sine + v * cosine).ravel()
+    wave = PupilWave(
+        wavelength_nm,
+        chief_point_mm=(0.0, 0.0),
+        phase_mm=np.zeros(u.size),
+        cosine_l=0.05 * pupil_x,
+        cosine_m=0.05 * pupil_y,
+        row=row,
+        column=column,
+        pupil_x=pupil_x,
+        pupil_y=pupil_y,
+        amplitude=np.ones(u.size),
+        focus_ratio=0.0,
+    )
+
+    result = mtf_module.mtf_of_waves([wave])
+
+    shift = result.frequency * wavelength_nm * 1e-6 / 0.05  # in the rectangle's units
+    for curve, along_long, along_short in (
+        (result.sagittal, cosine, sine),
+        (result.tangential, sine, cosine),
+    ):
+        overlap = np.clip(1.0 - shift * along_long / long_side, 0.0, None) * np.clip(
+            1.0 - shift * along_short / short_side, 0.0, None
+        )
+        assert curve == pytest.approx(overlap, abs=0.002)
 
 
 def at_quarter_cutoff(result: mtf_module.MtfResult, name: str) -> float:

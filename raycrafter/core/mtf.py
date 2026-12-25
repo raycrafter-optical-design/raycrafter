@@ -617,6 +617,9 @@ class ResampledPupil(NamedTuple):
     # How many cells wide the outline is along the rows (m) and the columns (l): a shift of as
     # many or more leaves nothing over itself.
     width: tuple[float, float]
+    # Where the outline's two sides lie along the rows (m) and along the columns (l), for the
+    # cells opposite sides cut (``_transfer``): ``_outline_sides``, each in cells of its axis.
+    sides: tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
     # Samples per PUPIL_OVERSAMPLING along the rows (m) and the columns (l): 1, or more where
     # the grid is made finer across a narrow pupil (``FEWEST_SAMPLES_ACROSS``).
     finer: tuple[int, int] = (1, 1)
@@ -717,8 +720,13 @@ def _resampled_pupil(
         light = wave.amplitude**2
         power *= np.sum(light * wave.open_share) / np.sum(light * wave.open_share**2)
     width = (np.ptp(cosine_m) * finer_m / spacing, np.ptp(cosine_l) * finer_l / spacing)
+    width_l, width_m = spacing / finer_l, spacing / finer_m
+    sides = (
+        _outline_sides(points, along_l, along_m, width_l, width_m),
+        _outline_sides(points[:, ::-1], along_m, along_l, width_m, width_l),
+    )
     return ResampledPupil(
-        phasor, float(power), phase_waves, inside, share, width, (finer_m, finer_l)
+        phasor, float(power), phase_waves, inside, share, width, sides, (finer_m, finer_l)
     )
 
 
@@ -728,23 +736,37 @@ def _share_inside(
     """The share of each cell of a grid (``width_l`` by ``width_m`` about each place of
     ``along_l`` and ``along_m``; rows along m) inside the convex outline of ``points``
     (n x 2: l, m). Exact along m, and sampled at ``SHARE_COLUMNS`` places across the cell in l."""
+    low, high = _outline_sides(points, along_l, along_m, width_l, width_m)
+    place = np.arange(along_m.size)[:, None, None]
+    share = np.clip(np.minimum(high, place + 0.5) - np.maximum(low, place - 0.5), 0.0, None)
+    share = share.mean(axis=2)
+    share[share > 1.0 - 1e-9] = 1.0  # whole cells, exactly
+    return share
+
+
+def _outline_sides(
+    points: np.ndarray,
+    across: np.ndarray,
+    along: np.ndarray,
+    width_across: float,
+    width_along: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The two sides of the convex outline of ``points`` (n x 2: across, along) at SHARE_COLUMNS
+    places across each cell of ``across`` (``width_across`` wide): the lowest and the highest place
+    along the other axis there, in cells of ``along`` (``width_along``) from its first. Beyond the
+    outline's ends the highest is minus infinity: nothing is inside."""
     corners = points[ConvexHull(points).vertices]  # anticlockwise
     corners = np.roll(corners, -int(np.argmin(corners[:, 0])), axis=0)
     rightmost = int(np.argmax(corners[:, 0]))
     lower = corners[: rightmost + 1]  # the outline's two sides, each from left to right
     upper = np.vstack([corners[rightmost:], corners[:1]])[::-1]
-    bottom = (along_m - 0.5 * width_m)[:, None]
-    top = bottom + width_m
-    covered = np.zeros((along_m.size, along_l.size))
-    for offset in (np.arange(SHARE_COLUMNS) + 0.5) / SHARE_COLUMNS - 0.5:
-        across = along_l + offset * width_l
-        low = np.interp(across, lower[:, 0], lower[:, 1])
-        high = np.interp(across, upper[:, 0], upper[:, 1])
-        high[(across < corners[0, 0]) | (across > corners[rightmost, 0])] = -np.inf
-        covered += np.clip(np.minimum(high, top) - np.maximum(low, bottom), 0.0, None)
-    share = covered / (SHARE_COLUMNS * width_m)
-    share[share > 1.0 - 1e-9] = 1.0  # whole cells, exactly
-    return share
+    places = (np.arange(SHARE_COLUMNS) + 0.5) / SHARE_COLUMNS - 0.5
+    at = across[:, None] + places * width_across
+    low, high = (
+        (np.interp(at, side[:, 0], side[:, 1]) - along[0]) / width_along for side in (lower, upper)
+    )
+    high[(at < corners[0, 0]) | (at > corners[rightmost, 0])] = -np.inf
+    return low, high
 
 
 def _continue_outward(values: np.ndarray, wanted: np.ndarray) -> None:
@@ -801,13 +823,17 @@ def _transfer(
     the grid's frequency step: the pupil's autocorrelation along one axis, 1 at zero frequency.
     With ``limit``, that of the same pupil with no phase (the diffraction limit).
 
-    Each product of two cells counts for the smaller of their shares inside the pupil's edge:
-    the light in both, where the edge runs along the shift (both cut alike) or across it (one
-    cell's part inside the other's). The share is not in the amplitude, or a cell cut alike in
-    both would count by the share squared."""
+    Each product of two cells counts for the light in both. Where the edge cuts at most one of
+    them, that is the smaller of their shares inside the edge. Where it cuts both, it is the part
+    of the cell inside both the outline and the outline shifted (``ResampledPupil.sides``): the
+    smaller share where one side cuts both, but less where opposite sides do, as at the ends of
+    the overlap and all along a narrow pupil turned to the shift. The share is not in the
+    amplitude, or a cell cut alike in both would count by the share squared."""
     phasor = np.abs(pupil.phasor) if limit else pupil.phasor
     along = np.moveaxis(phasor, axis, 0)
     share = np.moveaxis(pupil.share, axis, 0)
+    cut = (share > 0.0) & (share < 1.0)
+    low, high = pupil.sides[axis]
     steps = range(MTF_FREQUENCIES) if steps is None else steps
     zero = np.complex128(pupil.power)
     values = np.zeros(len(steps), dtype=complex)
@@ -820,5 +846,11 @@ def _transfer(
         elif shift < pupil.width[axis] - 1e-6:
             kept = along.shape[0] - shift
             both = np.minimum(share[shift:], share[:kept])
+            place, column = np.nonzero(cut[shift:] & cut[:kept])
+            if place.size:
+                bottom = np.maximum(low[column], place[:, None] - 0.5)
+                top = np.minimum(high[column] - shift, place[:, None] + 0.5)
+                in_both = np.clip(top - bottom, 0.0, None).mean(axis=1)
+                both[place, column] = np.minimum(both[place, column], in_both)
             values[index] = np.sum(along[shift:] * np.conj(along[:kept]) * both)
     return values / zero

@@ -96,9 +96,7 @@ def test_the_mtf_of_a_rectangular_pupil_is_a_triangle_each_way():
 def test_the_mtf_of_a_rectangular_pupil_counts_each_cell_its_edge_cuts_by_its_share(height_mm):
     """The pupil is resampled on a grid, 200 cells across the wider side and here 155.4 or
     171.4 across the other. With each cell on the edge counted whole or not at all, by where its
-    centre lay, the triangle was 0.0046 off (0.0021 for the square). By the share of the cell
-    inside, it is 0.0013 off at most, next to the cutoff, where two opposite sides share a
-    cell."""
+    centre lay, the triangle was 0.0046 off (0.0021 for the square)."""
     width_mm = 4.0
     bench = bench_with((width_mm, height_mm))
     result = bench.compute_mtf()
@@ -108,7 +106,7 @@ def test_the_mtf_of_a_rectangular_pupil_counts_each_cell_its_edge_cuts_by_its_sh
         sine = math.sin(math.atan(0.5 * size_mm / FOCAL_LENGTH_MM))
         cutoff = 2.0 * sine / wavelength_mm
         expected = np.clip(1.0 - np.asarray(result.frequency) / cutoff, 0.0, None)
-        np.testing.assert_allclose(mtf, expected, atol=0.0015)
+        np.testing.assert_allclose(mtf, expected, atol=0.0005)
 
     # Past the cutoff nothing of the pupil lies over itself, though the grid's two outer rows of
     # cells each count a share.

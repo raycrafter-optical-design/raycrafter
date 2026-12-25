@@ -177,12 +177,13 @@ choose, as Zemax's plot, else -1 to 1) and
   amplitude and has the share of it inside (`ResampledPupil.share`, `_share_inside`: the convex hull,
   exact along m, `SHARE_COLUMNS` places across); where its centre is outside, its values are continued
   in a straight line from inside (`_continue_outward`). `_transfer` counts each product by the smaller
-  of the two cells' shares (never in the amplitude: a side along the shift would count share^2), so zero
+  of the two cells' shares or, where the edge cuts both, by the part of the cell inside both the outline
+  and the outline shifted (`ResampledPupil.sides`, `_outline_sides`; never in the amplitude: a side along the shift would count share^2), so zero
   shift is `power`, sum of share x |amplitude|^2 (with vanes, their light). A shift of the outline's
   width or more gives 0 (`ResampledPupil.width`). Holes and vanes as before.
   Counted whole by their centres, a straight side moved up to half a cell: rectangles 0.0045 off their
-  triangle at 129 rays, now 0.0013 (two opposite sides in one cell, next to the cutoff). ~3 ms a
-  resample and ~10 ms of the autocorrelations.
+  triangle at 129 rays, now under 0.0005. The smaller share alone was 0.0023 off next to the cutoff, and
+  0.013 for a narrow pupil turned to the shift, where opposite sides cut both cells.
   `compute_mtf(frequencies=)` / `mtf_of_waves(frequencies=)` (#578; `Bench.mtf`, `get_mtf`; not the colour MTF): the curves at the
   caller's frequencies (`checked_frequencies`: increasing, >= 0, else ValueError), each worked out there (`_at_frequencies`):
   the pupil resampled on a grid whose step makes it a whole number of steps (`_frequency_grids`: the default grid for a default
