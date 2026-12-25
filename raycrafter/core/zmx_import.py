@@ -109,7 +109,7 @@ from raycrafter.core.zmx_curved_mirror import (
     size_curved_mirrors,
     stop_disc,
 )
-from raycrafter.core.zmx_errors import decode_zmx
+from raycrafter.core.zmx_errors import decode_zmx, without_air_pickups
 from raycrafter.core.zmx_folds import (
     in_path_order,
     mirror_faces,
@@ -240,6 +240,7 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         configuration = None
     # The chosen configuration's values, written into the text before anything reads it (#524).
     text, configuration_notes = with_configuration(text, configuration)
+    text = without_air_pickups(text)
     # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
     text, virtual_stop_mm = take_out_virtual_stop(text)
     # Optiland warns about catalogue and glass details that do not matter here, also later

@@ -270,9 +270,11 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
         cylinder with its power in x), or a model glass that is no glass.
     """
     # Imported here: zmx_toroid needs core.state, which needs this module.
+    from raycrafter.core.zmx_errors import without_air_pickups
     from raycrafter.core.zmx_optiland_text import for_optiland
     from raycrafter.core.zmx_toroid import take_out_lens_toroids
 
+    zmx_text = without_air_pickups(zmx_text)
     optiland_text, toroids = take_out_lens_toroids(zmx_text)
     if any(toroid.power_along_x for toroid in toroids.values()):
         # A lens file's lens has no turn: it would be one of 90 degrees (``PlacedLens``).
