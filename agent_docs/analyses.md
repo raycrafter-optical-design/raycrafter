@@ -501,10 +501,13 @@ choose, as Zemax's plot, else -1 to 1) and
     apertures add nothing, so fold-mirror invariance holds).
   - `c.encircled_energy`: `compute_encircled_energy`: diffraction (PSF on a square grid,
     ring-averaged, integrated 2 pi r I dr, over the whole PSF by Parseval, `PupilWave.psf_total_over_peak_mm2`),
-    geometric (same rays' landing points, `PupilWave.image_mm`), perfect lens 1 - J0^2 - J1^2
-    (on a curved image off its vertex, a hole or a cylinder: the same pupil unaberrated, #574;
-    on the curved image lit uniformly).
-    Within 0.006 of the perfect lens: the grid's stepped rim adds light to the rings.
+    geometric (same rays' landing points, `PupilWave.image_mm`), limit = the same pupil
+    unaberrated, summed the same way on every image, on and off the axis (`_diffraction_limit`, #577): uniform over
+    direction cosine (ray weight J), so the Airy curve on the axis (0.002) and an elliptical one off it; as lit for a hole
+    or a cylinder; past `widest_without_aliasing_mm` what is outside falls as 1 / r; the Airy curve only for rays
+    lost inside the pupil with no obstruction (TIR). Zemax's "Diff. Limit" is the axis's at every field.
+    Rings through a cubic spline, and the far square adds only what lies beyond the near one: 0.002 from closed
+    forms (0.006, and 0.03 at 20 Airy radii, before). Report and plots only, never while dragging: +50 ms a flat field (45 -> 90), 0.4 s where too steep (129 rays across).
   - `c.telecentricity`: `compute_incident_angles` -> `IncidentAngleResult`: selected fld swung
     0 to max (`swung_to_angle`), chief and pupil y = +-1 rays, angle to the image surface's
     normal in the meridional plane, against chief ray image height.
@@ -792,10 +795,9 @@ add `airy_radius_name`.
   every result is then untouched, bit for bit. `numerical_aperture` / the Airy radius are the larger spread of
   `ray_cosines` on the plane (#574): a round cone of half angle theta spans n' sin(theta) across the tilt and
   n' sin(theta) cos(beta) along it (beta: chief ray to normal), so it is the across one, as before, unless the beam
-  is wider along the tilt. The encircled-energy limit there is the same pupil unaberrated, summed on the plane (as
-  for a cylinder or a hole), not the Airy curve of one NA: the perfect lens's spot is an ellipse (0.16 below the
-  Airy curve at 17 deg on a 60 mm bowl). It is lit uniformly, as the Airy curve is (unless a hole or a cylinder takes
-  the pupil as lit): a Gaussian beam's limit must not change its meaning when a flat image is curved slightly.
+  is wider along the tilt. The encircled-energy limit is the same pupil unaberrated, summed on the plane, as on a
+  flat image (#577), not the Airy curve of one NA: the perfect lens's spot is an ellipse (0.16 below the Airy curve
+  at 17 deg on a 60 mm bowl, 0.03 on a flat image).
   Not on it, deliberately: `without_tilt` and the RMS (a plane fit,
   unchanged by it), and `star_test` (frames on planes across the axis, defocused along z: it drops `tangent`). Where the rays land (`image_mm`, x and y on the
   surface) goes onto the plane with `tangent_plane.on_plane_mm` (distances along the tilt 1 / n_z longer: 0.1 % for a

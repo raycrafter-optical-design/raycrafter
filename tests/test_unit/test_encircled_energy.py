@@ -19,12 +19,38 @@ def perfect_lens() -> OpticalState:
 
 
 def test_a_perfect_lens_puts_84_percent_within_the_airy_radius():
-    # 1 - J0^2 - J1^2 = 0.838 at the first dark ring. The PSF is summed from a 65 x 65 grid of
-    # rays, whose stepped rim puts about 0.5 % more light into the rings than a round pupil.
+    # 1 - J0^2 - J1^2 = 0.838 at the first dark ring. The sum over pixels is 0.002 out.
     result = compute_encircled_energy(perfect_lens())
     at_airy = np.interp(result.airy_radius_um, result.radius_um, result.diffraction)
-    assert at_airy == pytest.approx(0.838, abs=0.006)
-    np.testing.assert_allclose(result.diffraction, result.limit, atol=0.008)
+    assert at_airy == pytest.approx(0.838, abs=0.003)
+    np.testing.assert_allclose(result.diffraction, result.limit, atol=0.001)
+
+
+def airy_share(radius_um: np.ndarray, airy_radius_um: float) -> np.ndarray:
+    v = 3.8317059702 * radius_um / airy_radius_um  # the first dark ring is at J1(v) = 0
+    return 1.0 - j0(v) ** 2 - j1(v) ** 2
+
+
+def test_the_limit_on_the_axis_is_the_airy_curve():
+    """#577: it is summed over the pupil, as off the axis, and must still be the Airy curve of a
+    round pupil. At NA 0.45 an ideal lens spreads equal rays unevenly over direction cosine:
+    counted as equal they would be 0.03 out. The singlet's spot is some 50 Airy radii across and
+    its wavefront too steep for the rays, so the curve runs far beyond where the sum repeats
+    itself."""
+    fast = OpticalState(elements=[make_paraxial_lens(100.0, 10.0)], image_z=110.0)
+    fast.fields[0].diameter_mm = 10.0
+    steep = Bench(empty=True)
+    steep.add_lens("LA1509-A", front_z_mm=20.0)
+    steep.flip_lens(0)
+    steep.set_field(0, diameter_mm=24.0, wavelength_nm=587.6)
+    steep.autofocus()
+    for state in (perfect_lens(), fast, steep.state()):
+        result = compute_encircled_energy(state)
+        expected = airy_share(result.radius_um, result.airy_radius_um)
+        np.testing.assert_allclose(result.limit, expected, atol=0.004)
+        assert np.max(result.limit) <= 1.0
+    assert result.diffraction.size == 0  # the last is too steep ...
+    assert result.radius_um[-1] > 50.0 * result.airy_radius_um  # ... and shown far out
 
 
 def test_the_rays_of_a_perfect_lens_all_land_at_the_centre():
@@ -73,4 +99,4 @@ def test_the_perfect_lens_radii_are_right_when_the_spot_is_many_airy_radii_acros
             lambda value, share=share: 1.0 - j0(value) ** 2 - j1(value) ** 2 - share, 0.1, 5.0
         )
         expected_um = v / first_zero * result.airy_radius_um
-        assert result.radius_for_share_um(share, "limit") == pytest.approx(expected_um, rel=0.001)
+        assert result.radius_for_share_um(share, "limit") == pytest.approx(expected_um, rel=0.002)
