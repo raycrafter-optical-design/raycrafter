@@ -150,7 +150,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `_sphere_fresnel_number` = theta_wavelet theta_ray R / lambda), else the rays' own; one choice for
   all a field's wavelengths (`one_pupil_layout`, in `trace_mtf_waves`: the rays' own unless every
   wave may); the pupil's amplitude is `PupilWave.cosine_amplitude` (energy conserving, #236;
-  on the sphere the PSF weight over the wavelets' J, so the MTF is the PSF's transform); `limit_tangential` /
+  (J N)^-1/2 of the same cosines, #580, so on the sphere the MTF is the PSF's transform); `limit_tangential` /
   `limit_sagittal` are the same pupil with no phase. `trace_mtf_waves` (also `c.polychromatic`,
   #480): `MTF_PUPIL_SAMPLES` (129) across, traced again finer where an obstruction leaves the
   light under `FEWEST_SAMPLES_ACROSS_LIGHT` (40) samples wide (`light_width_samples`: 2 area /
@@ -193,9 +193,9 @@ choose, as Zemax's plot, else -1 to 1) and
   pattern's radius); `fan_points_by_class` reads the fan's lines at those heights; `colour_by_height_reason`.
 - `c.pupil_density` (#236): `cosine_jacobian` J = |d(l, m) / d(px, py)| of a wave's rays by
   finite differences on their grid (holes allowed); `psf_weight_factor` sqrt(J / N^e) (the factor on
-  each ray in `PupilWave.intensity`, via `PupilWave.psf_ray_weights`), `cosine_amplitude_factor`
-  (J N^e)^-1/2 (the MTF's pupil in the rays' own cosines, `PupilWave.cosine_amplitude`; on the
-  sphere, #558, sqrt(J / N^e) / J of the wavelets); `OBLIQUITY_EXPONENT` is e (0).
+  each ray in `PupilWave.intensity`, via `PupilWave.psf_ray_weights`: J of `psf_cosines`),
+  `cosine_amplitude_factor` (J N^e)^-1/2 (the MTF's pupil, `PupilWave.cosine_amplitude`: J of
+  `mtf_cosines`); on the reference sphere both are the sphere's own J (#580); `OBLIQUITY_EXPONENT` is e (0).
   `PupilWave.psf_total_over_peak_mm2` is the Parseval integral `c.encircled_energy` divides by.
   `grid_holes` (#374): grid nodes with no light but light on both sides in their row or column (an
   obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
@@ -849,7 +849,7 @@ add `airy_radius_name`.
   edge's staircase falls off only about as 1/N) and on the evaluation's designs by 0.002 to 0.011 at Strehl 0.2 to 1; the 432 points give 0.2080,
   within 5.5e-4 of the 513 grid on 8 of 9 designs checked at 5 angles (asphere_ACL2520U 1.4e-3 at one angle, where a 24 x 72 sum agrees with the 12 x 36 to 2e-4). The first (coarse) look for the peak keeps the grid, the closer looks sum the points, so the peak
   is found as before. Each point's weight is its amplitude x sqrt(J / N) x its share of the area, as a ray of the grid (`psf_ray_weights`,
-  #236; J and N of the cosines on a curved image's tangent plane, `ray_cosines`, as the grid's since #570), J from the points alone (`pupil_quadrature.polar_jacobian`: the polynomial through a diameter's 2 x 12 points (a spoke and its
+  #236; J and N of `psf_cosines`, the wavelets' (#580) on a curved image's tangent plane (#570), as the grid's), J from the points alone (`pupil_quadrature.polar_jacobian`: the polynomial through a diameter's 2 x 12 points (a spoke and its
   opposite, Chebyshev-like: noise x hundreds; through one side's 12 it was x 1e5 and nonsense beyond 16 rings), Fourier series round the ring; exact to 1e-13 on a smooth map). Only where `PupilWave.can_sum_strehl_over_quadrature`: polar points there, no vane weighed in
   (`open_share`), and the wavefront (tilt out) changes by at most `LARGEST_QUADRATURE_STEP_WAVES` (0.4) between neighbouring points of a
   ring or a spoke: a sum over so few points aliases from half a wave (0.0021 off at 0.49, 0.01 to 0.1 beyond, 0.5 = pi per point),
@@ -968,7 +968,10 @@ add `airy_radius_name`.
 - The pupil's amplitude conserves energy (#236): the rays of the grid carry equal light, so
   per unit (l, m) the amplitude is J^-1/2 (J = |d(l, m) / d(px, py)|), and the PSF sums the
   rays with sqrt(J) while the MTF lays the pupil J^-1/2 on an even (l, m) grid: the same pupil,
-  so MTF = |FT(PSF)| (`test_pupil_density`). It matters only where J varies: an ideal (tangent
+  so MTF = |FT(PSF)| (`test_pupil_density`). J is that of the cosines the pupil is laid out in: on the
+  reference sphere the sphere's own, never the rays' (#580: the light per cell then goes as
+  J_rays / J_sphere; a lens with 1.5 waves of W040 over 68 Fresnel zones had its MTF 0.04 too low,
+  `test_sphere_pupil_weight`). It matters only where J varies: an ideal (tangent
   law) lens at NA 0.64 (J over 2.8x), not a sine-condition lens or low NA. Do not give the rays
   equal amplitude again (that is 1 / J in (l, m), Zemax's Huygens) nor the pupil an even
   brightness (Zemax's FFT MTF): neither conserves energy. Neither Zemax MTF is then a reference
