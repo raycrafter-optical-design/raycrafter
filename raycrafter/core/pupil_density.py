@@ -94,6 +94,37 @@ def cosine_jacobian(
     return np.maximum(jacobian, SMALLEST_JACOBIAN_FRACTION * float(np.median(jacobian)))
 
 
+def side_shares(
+    row: np.ndarray, column: np.ndarray, samples_across: int, beyond: float = 0.0
+) -> np.ndarray:
+    """The share of its cell each ray of a grid over the light's box counts for, given that the
+    grid's outer lines lie on the light's edge, not at random among it (#591): 1 inside, less on
+    the outer rows and columns, and the product of the two at a corner.
+
+    Each ray stands for a cell reaching half a step beyond it. At an edge that falls anywhere among
+    the rays that is right on average, but half the cells of a line on a *straight* edge are dark.
+    Counted whole they made a rectangle one step too wide: 1.1 % too narrow a PSF at 65 rays.
+    A round rim touches the box at a point: its outer line is short, and whole cells there make up
+    for what the next lines, longer by a fraction of a step each, lose.
+
+    Between the two the share follows the widths n0 and n1 of the outer line and the next. A
+    rim's width squared grows evenly with depth (a conic), n^2 = n0^2 + (n1^2 - n0^2) t, and by
+    Euler and Maclaurin's formula the trapezium rule's half, corrected by a twelfth of the width's
+    slope, gives 1/2 + ((n1 / n0)^2 - 1) / 24: half on a straight side, and 1 (its cap) on a round
+    rim, where the box's margin makes n0 a quarter of n1 (the exact sum there: 0.95).
+
+    ``beyond`` is how far the edge is outside the outer lines, in steps: that strip counts too."""
+    share = np.ones(row.size)
+    for index in (row, column):
+        count = np.bincount(index, minlength=samples_across)
+        last = samples_across - 1
+        for outer, inner in ((0, 1), (last, last - 1)):
+            if count[outer]:
+                growth = max((count[inner] / count[outer]) ** 2 - 1.0, 0.0)
+                share[index == outer] *= min(1.0, 0.5 + beyond + growth / 24.0)
+    return share
+
+
 def pupil_cell_area(
     row: np.ndarray, column: np.ndarray, pupil_x: np.ndarray, pupil_y: np.ndarray
 ) -> float:

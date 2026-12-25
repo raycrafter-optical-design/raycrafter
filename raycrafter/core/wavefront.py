@@ -116,7 +116,9 @@ from raycrafter.core.image_surface import image_normal, image_shape
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
+from raycrafter.core.pupil_density import side_shares
 from raycrafter.core.pupil_fit import (
+    FIT_MARGIN,
     LOCATE_HALF_STEP,
     LightBox,
     edge_locator,
@@ -273,6 +275,9 @@ def trace_wavefronts(
         if fitted.unavailable_reason:
             continue
         fitted.light_box, fitted.samples_across = box, samples_across
+        # The box is drawn in from the light's edge by FIT_MARGIN: that strip, in cells.
+        beyond = 0.5 * (samples_across - 1) * FIT_MARGIN / (1.0 - FIT_MARGIN)
+        fitted.side_share = side_shares(fitted.row, fitted.column, samples_across, beyond)
         # The light through, as the area of pupil each ray stands for times its brightness,
         # over that of the whole unit disc (pi times the mean brightness).
         cell_area = float(np.prod(2.0 * box.half_width / (samples_across - 1)))

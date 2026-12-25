@@ -136,6 +136,11 @@ class PupilWave:
     # The share of its cell of the pupil that obstructions leave open (``vane_shares``, #413),
     # where the grid was traced with the vanes weighed that way; empty: every cell is whole.
     open_share: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The share of its cell inside the light, for the rays on a side of ``light_box``, which lies
+    # on the light's own edge (``pupil_density.side_shares``, #591): half a cell on a straight
+    # side. Empty: whole cells. The MTF, whose pupil has its own edge, does not take it
+    # (``cosine_amplitude``).
+    side_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     fraction_through: float = 0.0  # of the light launched
     # Of Gaussian light: the beam's 1/e^2 radius over the radius of the light that gets through
     # (``beam_profile.light_fill_factor``, #506); None for uniform light.
@@ -298,11 +303,21 @@ class PupilWave:
         open (``open_share``), where there is one."""
         return values * self.open_share if self.open_share.size else values
 
+    def _times_lit(self, values: np.ndarray) -> np.ndarray:
+        """``values`` (one for each ray) times the share of the ray's cell that is lit: what
+        the vanes leave open (``open_share``) or, on a side of the light, what is inside it
+        (``side_share``). The smaller: at an obstruction's edge both tell of the same cut."""
+        if not self.side_share.size:
+            return self._times_open(values)
+        if not self.open_share.size:
+            return values * self.side_share
+        return values * np.minimum(self.open_share, self.side_share)
+
     @property
     def ray_light(self) -> np.ndarray:
         """The light each ray stands for: its brightness (``amplitude`` squared) times the
-        share of its cell that the vanes leave open."""
-        return self._times_open(self.amplitude**2)
+        share of its cell that is lit."""
+        return self._times_lit(self.amplitude**2)
 
     @cached_property
     def _whole_cell_weights(self) -> np.ndarray:
@@ -314,8 +329,8 @@ class PupilWave:
     def psf_ray_weights(self) -> np.ndarray:
         """The factor on each ray's wave in the PSF sum: its amplitude (sqrt of its brightness)
         times sqrt(J / N), which makes the sum conserve energy where the rays spread unevenly
-        over direction cosine (``pupil_density``, #236), times the share of its cell that the
-        vanes leave open (``open_share``, #413).
+        over direction cosine (``pupil_density``, #236), times the share of its cell that is lit
+        (``open_share``, #413; ``side_share``, #591).
 
         J and N are those of the cosines the PSF sums (``psf_cosines``). For the wavelets from
         the reference sphere they are the sphere's own (#580): the light of a pupil cell crosses
@@ -323,7 +338,7 @@ class PupilWave:
         the rays' own directions, used before, differs from it by the transverse aberration over
         the pupil distance: it gave the light through each cell a factor J_rays / J_sphere. At
         0.977 to 1.043 that put an MTF 0.009 from the exact one (evaluation #266)."""
-        return self._times_open(self._whole_cell_weights)
+        return self._times_lit(self._whole_cell_weights)
 
     @cached_property
     def cosine_amplitude(self) -> np.ndarray:
@@ -348,7 +363,7 @@ class PupilWave:
         cell = pupil_cell_area(self.row, self.column, self.pupil_x, self.pupil_y)
         return float(
             self.wavelength_mm**2
-            * np.sum(self._times_open(self._whole_cell_weights**2) / self._psf_jacobian)
+            * np.sum(self._times_lit(self._whole_cell_weights**2) / self._psf_jacobian)
             / (cell * np.sum(self.psf_ray_weights) ** 2)
         )
 

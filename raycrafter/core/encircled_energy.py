@@ -199,7 +199,8 @@ def _without_aberrations(wave: PupilWave, uniformly_lit: bool) -> PupilWave:
     if not uniformly_lit:
         return perfect
     area = cosine_jacobian(wave.row, wave.column, wave.pupil_x, wave.pupil_y, *perfect.psf_cosines)
-    evenly_lit = replace(perfect, amplitude=np.ones_like(wave.amplitude))
+    # Of whole cells: a side's share of a cell (``side_share``) stays in the result's weights.
+    evenly_lit = replace(perfect, amplitude=np.ones_like(wave.amplitude), side_share=np.empty(0))
     lit = wave.amplitude > 0.0
     return replace(perfect, amplitude=lit * area / evenly_lit.psf_ray_weights)
 

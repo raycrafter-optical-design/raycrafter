@@ -211,6 +211,11 @@ choose, as Zemax's plot, else -1 to 1) and
   each ray in `PupilWave.intensity`, via `PupilWave.psf_ray_weights`: J of `psf_cosines`),
   `cosine_amplitude_factor` (J N^e)^-1/2 (the MTF's pupil, `PupilWave.cosine_amplitude`: J of
   `mtf_cosines`); on the reference sphere both are the sphere's own J (#580); `OBLIQUITY_EXPONENT` is e (0).
+  `side_shares` (#591): a cut field's grid lies on the light's edge (`light_box`), so a ray of an outer line
+  counts half a cell on a straight side, a whole one on a round rim, in between by the widths of the outer two
+  lines. `PupilWave.side_share`, in `ray_light`, `psf_ray_weights`, the Parseval total and `fraction_through` (so PSF,
+  Strehl, EE, geometric MTF, star test, tolerancing); NOT in `cosine_amplitude` (the diffraction MTF gives its edge
+  cells their share itself, `mtf._share_inside`) nor in `nodes` (RMS). 8 x 4 mm, 33 rays: Strehl 0.272 -> 0.312 (0.311).
   `PupilWave.psf_total_over_peak_mm2` is the Parseval integral `c.encircled_energy` divides by.
   `grid_holes` (#374): grid nodes with no light but light on both sides in their row or column (an
   obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
