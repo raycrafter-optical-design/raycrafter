@@ -1,11 +1,11 @@
 """The window's side of Analyse > Tolerance analysis (#252).
 
-A small dialog shows the design's tolerance set (the mounting tolerances, which gap to shim,
-how many builds to simulate) and runs the analysis. The analysis takes minutes, so it runs in
-a worker process (``raycrafter.report.tolerance_process``) on a copy of the design, driven
-from a Python thread that only waits for it; its progress comes back to the window through a
-Qt signal, to a progress dialog that can cancel it. The tolerance set is part of the design,
-so changes made in the dialog are saved with it and can be undone.
+A small dialog shows the design's tolerance set (the mounting tolerances, by hand or by kind of
+mount, which gap to shim, how many builds to simulate) and runs the analysis. The analysis
+takes minutes, so it runs in a worker process (``raycrafter.report.tolerance_process``) on a
+copy of the design, driven from a Python thread that only waits for it; its progress comes back
+to the window through a Qt signal, to a progress dialog that can cancel it. The tolerance set
+is part of the design, so changes made in the dialog are saved with it and can be undone.
 
 **The report.** It is saved beside the design file as ``<design>_tolerance_YYMMDD_HHMM.html``
 (the time the run started; ``report_path``), or in a temporary folder for a design never
@@ -40,6 +40,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
+from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
@@ -60,6 +61,8 @@ if TYPE_CHECKING:
 
 BOX_WIDTH_PX = 96
 SHIM_WIDTH_PX = 300
+MOUNT_WIDTH_PX = 200
+OWN_MOUNT_TEXT = "Your own values."  # beside "Custom", where a mount says what its numbers rest on
 # The compensator drop-down's data: these two, or the element index of the gap to shim.
 AUTO_PICK = "auto"
 REFOCUS_ONLY = "refocus"
@@ -104,11 +107,19 @@ class ToleranceDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Tolerance analysis")
         tolerances = model.state.tolerances
+        # The kind of mount (#259) fills the three boxes below it; it shows "Custom" (data None)
+        # whenever their values are no mount's.
+        self.mount = drop_down(MOUNT_WIDTH_PX)
+        for preset in MOUNT_PRESETS.values():
+            self.mount.addItem(preset.name, preset.key)
+        self.mount.addItem("Custom", None)
+        self.mount.setToolTip("How the lenses are held")
+        self.mount_support = QLabel()
+        self.mount_support.setObjectName("hintLabel")
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
         self.decentre.setValue(tolerances.decentre_mm * 1000.0)
         self.decentre.setToolTip(
-            "The most each lens may sit off the axis in its holder, either way. 50 µm: a "
-            "Thorlabs lens (diameter +0/−0.10 mm) in a bore of its nominal size"
+            "The most each lens may sit off the axis in its holder, either way"
         )
         self.tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
         self.tilt.setValue(tolerances.tilt_deg * 60.0)
@@ -122,6 +133,10 @@ class ToleranceDialog(QDialog):
             "The most each spacing between lenses may differ from the design, either way "
             "(spacer tubes, retaining rings)"
         )
+        self._show_matching_mount()
+        self.mount.currentIndexChanged.connect(self._fill_in_mount)
+        for box in (self.decentre, self.tilt, self.gap):
+            box.valueChanged.connect(self._show_matching_mount)
         # The source's placing (#254); a box whose tolerance means nothing here is disabled,
         # with the reason as its tooltip (``tolerances.source_tolerances``).
         source = source_name(model.state)
@@ -179,9 +194,9 @@ class ToleranceDialog(QDialog):
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
         intro = QLabel(
-            "How precisely the build will be made. The defaults suit Thorlabs lenses in standard "
-            "lens tubes and mounts, and a source (scanner, beam or object) placed by hand on a "
-            "post or in a cage: you can just press Run."
+            "How precisely the build will be made. The defaults are for lenses in a machined "
+            "bore, and a source (scanner, beam or object) placed by hand on a post or in a "
+            "cage: you can just press Run. For a lens tube or a cage, choose the mount."
         )
         intro.setWordWrap(True)
         note = QLabel(
@@ -200,6 +215,8 @@ class ToleranceDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout = QFormLayout(self)
         layout.addRow(intro)
+        layout.addRow("Mount", self.mount)
+        layout.addRow("", self.mount_support)
         layout.addRow("Max decentre", self.decentre)
         layout.addRow("Max tilt", self.tilt)
         layout.addRow("Max gap error", self.gap)
@@ -212,13 +229,44 @@ class ToleranceDialog(QDialog):
         layout.addRow(note)
         layout.addRow(buttons)
 
+    def _mounting_values(self) -> tuple[float, float, float]:
+        """The decentre (mm), tilt (degrees) and gap (mm) in the boxes."""
+        return self.decentre.value() / 1000.0, self.tilt.value() / 60.0, self.gap.value()
+
+    def _show_matching_mount(self) -> None:
+        """Show the mount whose values are in the boxes, or "Custom"."""
+        preset = matching_mount(*self._mounting_values())
+        self.mount.blockSignals(True)  # shown, not chosen: the boxes stay as they are
+        self.mount.setCurrentIndex(
+            self.mount.count() - 1 if preset is None else self.mount.findData(preset.key)
+        )
+        self.mount.blockSignals(False)
+        self.mount_support.setText(OWN_MOUNT_TEXT if preset is None else preset.support_summary)
+
+    def _fill_in_mount(self) -> None:
+        """Put the chosen mount's values in the boxes; "Custom" leaves them as they are."""
+        preset = MOUNT_PRESETS.get(self.mount.currentData())
+        if preset is None:
+            self.mount_support.setText(OWN_MOUNT_TEXT)
+            return
+        for box, value in (
+            (self.decentre, preset.decentre_mm * 1000.0),
+            (self.tilt, preset.tilt_deg * 60.0),
+            (self.gap, preset.gap_mm),
+        ):
+            box.blockSignals(True)  # the three together are the mount's, one by one they are not
+            box.setValue(value)
+            box.blockSignals(False)
+        self.mount_support.setText(preset.support_summary)
+
     def settings(self) -> dict:
         """The tolerance set chosen, as keywords of ``OpticalModel.set_tolerances``."""
         shim = self.shim.currentData()
+        decentre_mm, tilt_deg, gap_mm = self._mounting_values()
         return dict(
-            decentre_mm=self.decentre.value() / 1000.0,
-            tilt_deg=self.tilt.value() / 60.0,
-            gap_mm=self.gap.value(),
+            decentre_mm=decentre_mm,
+            tilt_deg=tilt_deg,
+            gap_mm=gap_mm,
             source_decentre_mm=self.source_decentre.value() / 1000.0,
             source_tilt_deg=self.source_tilt.value() / 60.0,
             source_gap_mm=self.source_gap.value(),

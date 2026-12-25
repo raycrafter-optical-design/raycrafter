@@ -1,10 +1,12 @@
 """A design's tolerance set: defaults, editing, project files and copies (#252)."""
 
 import json
+import math
 
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.mount_presets import MOUNT_PRESETS, SUPPORT_KINDS, matching_mount
 from raycrafter.core.project_file import (
     ProjectFileError,
     load_project,
@@ -16,6 +18,7 @@ from raycrafter.core.tolerance_set import (
     DEFAULT_DECENTRE_MM,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_TILT_DEG,
+    MOUNTING_TOLERANCE_NAMES,
 )
 from raycrafter.core.tolerances import (
     OBJECT_TILT_BASIS,
@@ -28,6 +31,7 @@ from raycrafter.core.tolerances import (
     source_tolerances,
     tolerance_set_summary,
 )
+from raycrafter.lenscatalog.vendors import load_catalog
 
 
 def two_lens_state():
@@ -80,7 +84,13 @@ def test_each_vendor_and_kind_of_lens_gets_its_own_stated_figures():
         (lens.focal_length_percent, lens.centre_thickness_mm, round(lens.wedge_deg * 60.0, 6))
         for lens in found
     ]
-    assert stated == [(1.0, 0.2, 3.0), (1.0, 0.03, 5.0), (2.0, 0.2, 1.0), (1.0, 0.1, 1.0)]
+    # Edmund's 1' is of the light: 1' / (n - 1) of the last glass (N-SF5, N-BK7) is the wedge
+    assert stated == [
+        (1.0, 0.2, 3.0),
+        (1.0, 0.03, 5.0),
+        (2.0, 0.2, pytest.approx(1.0 / 0.6727, abs=1e-3)),
+        (1.0, 0.1, pytest.approx(1.0 / 0.5168, abs=1e-3)),
+    ]
     for lens, maker in zip(found, ("Thorlabs", "Thorlabs", "Edmund", "Edmund"), strict=True):
         manufacturing = [lens.basis[name] for name in ("focal_length_percent", "wedge_deg")]
         manufacturing.append(lens.basis["centre_thickness_mm"])
@@ -92,7 +102,77 @@ def test_the_mounting_defaults_say_what_they_assume():
     assert "machined bore" in lens_tolerances(state, 0).basis["decentre_mm"]
     set_tolerances(state, decentre_mm=0.15)
     assert lens_tolerances(state, 0).basis["decentre_mm"] == "the design's mounting tolerance"
-    assert lens_tolerances(state, 0).basis["tilt_deg"].startswith("assumed")
+    assert lens_tolerances(state, 0).basis["tilt_deg"].startswith("derived")
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+@pytest.mark.parametrize("part_number", ["32325", "45127"])  # an achromat, a plano-convex
+def test_an_edmund_lens_wedged_by_its_tolerance_turns_the_light_by_one_arcminute(
+    part_number, flipped
+):
+    """#259: Edmund's drawings give the centring as beam deviation. Read as the wedge of the
+    glass, it turned the light by only n - 1 times that (0.52' for N-BK7)."""
+    bench = Bench(empty=True)
+    bench.add_lens(part_number, vendor="Edmund Optics")
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=587.6)
+    if flipped:
+        bench.flip_lens(0)
+    bench.autofocus()
+    state = bench.state()
+    tolerances = lens_tolerances(state, 0)
+    assert "beam deviation" in tolerances.basis["wedge_deg"]
+    build = bench.what_if({0: {"wedge_x_deg": tolerances.wedge_deg}})
+    back_focus_mm = state.image_z - state.elements[0].back_z
+    deviation_rad = build["axis_image_shift_um"] / 1000.0 / back_focus_mm
+    assert math.degrees(deviation_rad) * 60.0 == pytest.approx(1.0, rel=0.01)
+
+
+def test_a_glass_dark_at_587_nm_takes_the_index_where_its_data_begin():
+    """Germanium has no index at the d line (Optiland gives nan there)."""
+    bench = Bench(empty=True)
+    lens = next(e for e in load_catalog().values() if _is_edmund_germanium(e))
+    bench.add_lens(lens.part_number, vendor="Edmund Optics")
+    wedge_arcmin = lens_tolerances(bench.state(), 0).wedge_deg * 60.0
+    assert wedge_arcmin == pytest.approx(1.0 / 3.1, abs=0.01)  # n is about 4.1 at 2 um
+
+
+def _is_edmund_germanium(entry) -> bool:
+    return entry.vendor == "Edmund Optics" and "GERMANIUM" in entry.zmx_text
+
+
+def test_the_default_mount_is_the_machined_bore_with_the_values_there_were():
+    state = two_lens_state()
+    summary = tolerance_set_summary(state)
+    assert summary["mount"] == "machined_bore"
+    assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.05)
+    before = state.tolerances
+    set_tolerances(state, mount="machined_bore")
+    assert state.tolerances == before
+
+
+def test_a_mount_sets_the_mounting_tolerances_and_says_what_they_rest_on():
+    state = two_lens_state()
+    set_tolerances(state, mount="sm_lens_tube")
+    lens = lens_tolerances(state, 0)
+    assert (lens.decentre_mm, lens.tilt_deg * 60.0, lens.gap_mm) == pytest.approx((0.15, 10, 0.1))
+    assert lens.basis["decentre_mm"].startswith("derived")
+    assert lens.basis["gap_mm"].startswith("judged")
+    assert lens.wedge_deg == pytest.approx(3.0 / 60.0)  # the vendor's, whatever the mount
+    set_tolerances(state, mount="cage_plates", gap_mm=0.2)  # a value given too replaces it
+    assert state.tolerances.gap_mm == 0.2 and state.tolerances.decentre_mm == 0.15
+    assert tolerance_set_summary(state)["mount"] is None
+    with pytest.raises(ValueError, match="sm_lens_tube"):
+        set_tolerances(state, mount="glue")
+    assert state.tolerances.gap_mm == 0.2  # nothing changed
+
+
+def test_every_mount_can_be_told_from_the_others_and_supports_every_number():
+    for key, preset in MOUNT_PRESETS.items():
+        assert preset.key == key
+        assert matching_mount(preset.decentre_mm, preset.tilt_deg, preset.gap_mm) is preset
+        assert set(preset.support) == set(MOUNTING_TOLERANCE_NAMES)
+        assert {kind for kind, _reason in preset.support.values()} <= set(SUPPORT_KINDS)
+    assert MOUNT_PRESETS["sm_lens_tube"].support_summary == "Derived: decentre, tilt. Judged: gap."
 
 
 def test_a_lens_may_have_its_own_tolerances_and_lose_them_again():

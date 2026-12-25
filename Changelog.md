@@ -26,6 +26,8 @@ Each release also has a release message on
 - **The MTF of a pupil with a straight edge**, as behind a rectangular aperture, is more accurate: up to 0.0045 out before, 0.0005 at most now. MTFs of other pupils move by less than 0.001.
 - **Agents (MCP)**: importing a ZMX or Optiland file with a glass that has no absorption data, such as CaF2, printed a warning into the channel agents use ([evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14)).
 - **Eleven glasses** whose data list a wavelength twice or out of order made every analysis of a lens fail: Ohara L-BAL35P and L-LAH85, Hikari NICF-A, -U, -V and NIFS-A, -S, -U, -V, LZOS CTK8 and OF1. They can be used now.
+- **Tolerance analysis by kind of mount** ([#259](https://github.com/raycrafter-optical-design/raycrafter/issues/259)): choose a machined bore (the default, as before), an SM lens tube, cage plates or a cage with an adjusted XY mount, and see which of its numbers are stated, derived or judged. Scripts and agents pass `mount` to `set_tolerances`.
+- **Edmund lenses in a tolerance analysis** have the wedge their drawings mean: the 1′ is how far the light is turned, not the angle of the glass, which is 1.9′ for N-BK7. It was read as the glass, about half too little ([#259](https://github.com/raycrafter-optical-design/raycrafter/issues/259)).
 
 
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)

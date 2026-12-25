@@ -162,7 +162,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
 - `ct.tolerance_tools` (#252): `DesignTools` mixin: `get_tolerances`, `set_tolerances` and
-  `set_element_tolerances` (editing: the saved set), `run_tolerance_analysis` (any input changed
+  `set_element_tolerances` (editing: the saved set; `mount=` a key of `c.mount_presets`, #259, also in the runs), `run_tolerance_analysis` (any input changed
   for one run, `c.tolerances.with_tolerances`; `c.tolerance_advice.result_and_advice`, every
   build's values only with `include_builds`), `evaluate_errors` (what-if, element keys as text,
   `c.perturbation.errors_from_plain`), `write_tolerance_report`. The last three are background

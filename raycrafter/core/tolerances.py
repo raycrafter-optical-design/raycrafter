@@ -3,11 +3,17 @@
 The tolerance set itself (``tolerance_set.ToleranceSet``, ``OpticalState.tolerances``) holds
 only what the user has chosen. ``lens_tolerances`` fills in the rest: the mounting defaults of
 the set, and the manufacturing tolerances of the lens's vendor (``vendor_tolerances``). Each
-value comes with its basis, which the report quotes. ``source_tolerances`` does the same for
-the placing of the source (#254), and says which of its tolerances mean nothing for the design.
+value comes with its basis, which the report quotes. The mounting tolerances may be set by kind
+of mount (``mount_presets``). ``source_tolerances`` does the same for the placing of the source
+(#254), and says which of its tolerances mean nothing for the design.
 
 The editing rules (``set_tolerances``, ``set_element_tolerances``) check every value and raise
 ``ValueError`` with a reason; ``OpticalModel`` wraps them. It has no Qt code.
+
+**Centring** (#259). A lens's wedge is the angle its back surface is turned by
+(``perturbation``). A vendor may give its centring as that, or as the deviation of the light,
+which is (n - 1) times smaller; ``_wedge`` turns a deviation into the wedge with the lens's own
+glass.
 """
 
 from __future__ import annotations
@@ -17,19 +23,22 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 from raycrafter.core.cylinders import is_shaped
+from raycrafter.core.glass_path import dispersion_range_nm, refractive_index
+from raycrafter.core.model_glass import D_LINE_UM
+from raycrafter.core.mount_presets import DEFAULT_MOUNT, matching_mount, mount_preset
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_set import (
-    DEFAULT_DECENTRE_MM,
-    DEFAULT_GAP_MM,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_SOURCE_GAP_MM,
     DEFAULT_SOURCE_TILT_DEG,
-    DEFAULT_TILT_DEG,
     DEFAULT_TURN_DEG,
     INCLUDED_NAMES,
     MAX_MONTE_CARLO_BUILDS,
+    MOUNTING_TOLERANCE_NAMES,
     SOURCE_TOLERANCE_OF,
     TOLERANCE_NAMES,
     ElementTolerances,
@@ -50,14 +59,34 @@ SMALL_LENS_MAX_DIAMETER_MM = 3.0
 @dataclass(frozen=True)
 class VendorTolerances:
     """A vendor's manufacturing tolerances for one kind of lens, and where each comes from
-    (the ``*_basis`` text, quoted by the report beside the value)."""
+    (the ``*_basis`` text, quoted by the report beside the value).
+
+    Its centring is either ``wedge_deg``, the angle of the glass, or ``beam_deviation_deg``, the
+    angle it turns the light by (module docstring); the other is None.
+    """
 
     focal_length_percent: float
     centre_thickness_mm: float
-    wedge_deg: float
+    wedge_deg: float | None
     focal_length_basis: str
     thickness_basis: str
     wedge_basis: str
+    beam_deviation_deg: float | None = None
+
+    def to_dict(self) -> dict:
+        """The figures and their bases, for scripts and agents; the centring under the name of
+        what it is."""
+        centring = "wedge_deg" if self.beam_deviation_deg is None else "beam_deviation_deg"
+        return {
+            "focal_length_percent": self.focal_length_percent,
+            "centre_thickness_mm": self.centre_thickness_mm,
+            centring: getattr(self, centring),
+            "basis": {
+                "focal_length_percent": self.focal_length_basis,
+                "centre_thickness_mm": self.thickness_basis,
+                centring: self.wedge_basis,
+            },
+        }
 
 
 # The vendors' stated tolerances by kind of lens (#259). Sources:
@@ -66,9 +95,12 @@ class VendorTolerances:
 #   +-0.03 mm but centration <= 5'. AC achromats (120): f +-1 %, < 3', and the AC127-050-A
 #   drawing CT +-0.20 mm. Read from 2024 Wayback copies, since thorlabs.com serves no plain
 #   HTML. Thorlabs states no centre thickness for its best-form lenses or aspheres: they take
-#   the singlets' figure, and the basis says whose it is.
+#   the singlets' figure, and the basis says whose it is. No page of Thorlabs' was found that
+#   says what the angle of its centration is of: it is taken as the wedge of the glass.
 # - Edmund Optics: #2366 plano-convex, f +-1 %, CT +-0.10 mm, centring < 1'; #9763 VIS-NIR
-#   achromat, f +-2 %, CT +-0.2 mm, centring < 1' (edmundoptics.com product pages).
+#   achromat, f +-2 %, CT +-0.2 mm, centring < 1' (edmundoptics.com product pages). Its
+#   drawings (49321 achromat; 18253, 87929 plano-convex) say the 1' is the beam deviation (half
+#   angle) at 587.6 nm, not the wedge.
 VENDOR_TOLERANCES: dict[str, dict[str, VendorTolerances]] = {
     THORLABS: {
         SINGLET: VendorTolerances(
@@ -77,7 +109,7 @@ VENDOR_TOLERANCES: dict[str, dict[str, VendorTolerances]] = {
             wedge_deg=3.0 * ARCMIN_DEG,
             focal_length_basis="Thorlabs spec: focal length ±1%",
             thickness_basis="Thorlabs spec (LA1, LB1, LE1 singlets): centre thickness ±0.1 mm",
-            wedge_basis="Thorlabs spec: centration < 3′",
+            wedge_basis="Thorlabs spec: centration < 3′ (taken as the wedge of the glass)",
         ),
         SMALL_PLANO_CONVEX: VendorTolerances(
             focal_length_percent=1.0,
@@ -85,7 +117,10 @@ VENDOR_TOLERANCES: dict[str, dict[str, VendorTolerances]] = {
             wedge_deg=5.0 * ARCMIN_DEG,
             focal_length_basis="Thorlabs spec: focal length ±1%",
             thickness_basis="Thorlabs spec (Ø2-3 mm LA1 lenses): centre thickness ±0.03 mm",
-            wedge_basis="Thorlabs spec (Ø2-3 mm LA1 lenses): centration ≤ 5′",
+            wedge_basis=(
+                "Thorlabs spec (Ø2-3 mm LA1 lenses): centration ≤ 5′ (taken as the wedge of the "
+                "glass)"
+            ),
         ),
         DOUBLET: VendorTolerances(
             focal_length_percent=1.0,
@@ -93,25 +128,27 @@ VENDOR_TOLERANCES: dict[str, dict[str, VendorTolerances]] = {
             wedge_deg=3.0 * ARCMIN_DEG,
             focal_length_basis="Thorlabs spec: focal length ±1%",
             thickness_basis="Thorlabs drawing (AC127-050-A): doublet centre thickness ±0.2 mm",
-            wedge_basis="Thorlabs spec: centration < 3′",
+            wedge_basis="Thorlabs spec: centration < 3′ (taken as the wedge of the glass)",
         ),
     },
     EDMUND: {
         SINGLET: VendorTolerances(
             focal_length_percent=1.0,
             centre_thickness_mm=0.1,
-            wedge_deg=1.0 * ARCMIN_DEG,
+            wedge_deg=None,
+            beam_deviation_deg=1.0 * ARCMIN_DEG,
             focal_length_basis="Edmund spec (plano-convex lenses): focal length ±1%",
             thickness_basis="Edmund spec (plano-convex lenses): centre thickness ±0.1 mm",
-            wedge_basis="Edmund spec (plano-convex lenses): centring < 1′",
+            wedge_basis="Edmund spec (plano-convex lenses): beam deviation < 1′",
         ),
         DOUBLET: VendorTolerances(
             focal_length_percent=2.0,
             centre_thickness_mm=0.2,
-            wedge_deg=1.0 * ARCMIN_DEG,
+            wedge_deg=None,
+            beam_deviation_deg=1.0 * ARCMIN_DEG,
             focal_length_basis="Edmund spec (achromats): focal length ±2%",
             thickness_basis="Edmund spec (achromats): centre thickness ±0.2 mm",
-            wedge_basis="Edmund spec (achromats): centring < 1′",
+            wedge_basis="Edmund spec (achromats): beam deviation < 1′",
         ),
     },
 }
@@ -138,12 +175,6 @@ TYPICAL_TOLERANCES = {
 IDEAL_BASIS = "an ideal lens has no glass"
 FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
-# The mounting defaults' assumptions (``tolerance_set``), quoted while the design keeps them.
-DEFAULT_MOUNTING_BASIS = {
-    "decentre_mm": "assumed: a lens in a machined bore of its nominal size (±50 µm)",
-    "tilt_deg": "assumed: a lens tilted up to 3′ in its holder (no vendor states one)",
-    "gap_mm": "assumed: the spacing between lenses held to ±50 µm (no vendor states one)",
-}
 OWN_BASIS = "set for this lens"
 BLACK_BOX_BASIS = "a black box is known only as fitted"
 # What a black box's own errors would change, which its surrogate cannot: always 0
@@ -153,11 +184,6 @@ SOURCE_BASIS = {
     "decentre_mm": "assumed: the source placed across the axis to 0.1 mm (on a post or in a cage)",
     "tilt_deg": "assumed: the source aligned to 1.5 mrad (5′), as through two irises 200 mm apart",
     "gap_mm": "assumed: the source's distance to the first lens measured to 0.5 mm",
-}
-MOUNTING_DEFAULTS = {
-    "decentre_mm": DEFAULT_DECENTRE_MM,
-    "tilt_deg": DEFAULT_TILT_DEG,
-    "gap_mm": DEFAULT_GAP_MM,
 }
 SOURCE_DEFAULTS = {
     "decentre_mm": DEFAULT_SOURCE_DECENTRE_MM,
@@ -217,6 +243,30 @@ def vendor_tolerances(lens: PlacedLens) -> VendorTolerances:
     return by_kind.get(kind) or by_kind[SINGLET]
 
 
+def _wedge(lens: PlacedLens, vendor: VendorTolerances) -> tuple[float, str]:
+    """A lens's wedge and its basis. A beam deviation is divided by n - 1 of the glass behind
+    which the back surface is turned (the last the light meets; the whole of a singlet)."""
+    if vendor.beam_deviation_deg is None:
+        assert vendor.wedge_deg is not None  # it is one or the other
+        return vendor.wedge_deg, vendor.wedge_basis
+    index = _centring_index(lens.surfaces_in_use()[-2].material_after)
+    wedge_deg = vendor.beam_deviation_deg / (index - 1.0)
+    return wedge_deg, (
+        f"{vendor.wedge_basis}, so a wedge of {wedge_deg / ARCMIN_DEG:.1f}′ in glass of index "
+        f"{index:.3f}"
+    )
+
+
+def _centring_index(material: str) -> float:
+    """The index a centring is stated at: that of the d line (587.6 nm), or of the nearest
+    wavelength the glass has data for (germanium and silicon pass no visible light)."""
+    wavelength_nm = D_LINE_UM * 1000.0
+    limits_nm = dispersion_range_nm(material)
+    if limits_nm is not None:
+        wavelength_nm = float(np.clip(wavelength_nm, *limits_nm))
+    return float(refractive_index(material, wavelength_nm)[0])
+
+
 def glass_count(lens: PlacedLens) -> int:
     """How many glasses a lens is made of: 1 for a singlet, 2 for a doublet; 0 if ideal."""
     return sum(surface.material_after != "air" for surface in lens.surfaces[:-1])
@@ -241,7 +291,7 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     thickness = (vendor.centre_thickness_mm, vendor.thickness_basis)
     defaults = {
         name: (getattr(tolerances, name), _mounting_basis(tolerances, name))
-        for name in ("decentre_mm", "tilt_deg", "gap_mm")
+        for name in MOUNTING_TOLERANCE_NAMES
     } | {
         "focal_length_percent": (
             fixed
@@ -251,7 +301,7 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
             else (0.0, FLAT_BASIS)
         ),
         "centre_thickness_mm": fixed if ideal else thickness,
-        "wedge_deg": fixed if ideal else (vendor.wedge_deg, vendor.wedge_basis),
+        "wedge_deg": fixed if ideal else _wedge(lens, vendor),
         "turn_deg": (DEFAULT_TURN_DEG, TURN_BASIS) if is_shaped(lens) else (0.0, ROUND_TURN_BASIS),
     }
     values, basis = {}, {}
@@ -268,10 +318,12 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
 
 
 def _mounting_basis(tolerances: ToleranceSet, name: str) -> str:
-    """The basis of a mounting tolerance: its assumption while the design keeps the default."""
-    if math.isclose(getattr(tolerances, name), MOUNTING_DEFAULTS[name]):
-        return DEFAULT_MOUNTING_BASIS[name]
-    return MOUNTING_BASIS
+    """The basis of a mounting tolerance: that of the mount whose values the design has, else
+    the default mount's for a value left at its default, else the user's own."""
+    mount = matching_mount(tolerances.decentre_mm, tolerances.tilt_deg, tolerances.gap_mm)
+    if mount is None and math.isclose(getattr(tolerances, name), getattr(DEFAULT_MOUNT, name)):
+        mount = DEFAULT_MOUNT
+    return MOUNTING_BASIS if mount is None else mount.basis(name)
 
 
 def source_name(state: OpticalState) -> str:
@@ -320,6 +372,7 @@ def set_tolerances(
     source_decentre_mm: float | None = None,
     source_tilt_deg: float | None = None,
     source_gap_mm: float | None = None,
+    mount: str | None = None,
 ) -> None:
     """Change the design's tolerance set; each value left as None stays as it is.
 
@@ -347,13 +400,20 @@ def set_tolerances(
     source_decentre_mm, source_tilt_deg, source_gap_mm : float, optional
         The placing of the source (± each, >= 0): across the axis, turned, and its distance to
         the first lens (``source_tolerances``).
+    mount : str, optional
+        A kind of mount (a key of ``mount_presets.MOUNT_PRESETS``): sets decentre, tilt and gap
+        to its values, but for any of them given too.
 
     Raises
     ------
     ValueError
-        For a value out of range; nothing is changed then.
+        For a value out of range or an unknown mount; nothing is changed then.
     """
     tolerances = replace(state.tolerances)
+    if mount is not None:
+        preset = mount_preset(mount)
+        for name in MOUNTING_TOLERANCE_NAMES:
+            setattr(tolerances, name, getattr(preset, name))
     for name, value in (
         ("decentre_mm", decentre_mm),
         ("tilt_deg", tilt_deg),
@@ -481,7 +541,9 @@ def tolerance_set_summary(state: OpticalState) -> dict:
     """The whole tolerance set in plain numbers, every lens's tolerances resolved, for scripts
     and agents (and the report's assumptions)."""
     tolerances = state.tolerances
+    mount = matching_mount(tolerances.decentre_mm, tolerances.tilt_deg, tolerances.gap_mm)
     return {
+        "mount": None if mount is None else mount.key,
         "decentre_mm": tolerances.decentre_mm,
         "tilt_deg": tolerances.tilt_deg,
         "gap_mm": tolerances.gap_mm,

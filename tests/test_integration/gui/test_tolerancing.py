@@ -9,11 +9,12 @@ from pathlib import Path
 
 import anyio
 import pytest
-from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
 
 from raycrafter.control.link import LinkClient
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mount_presets import MOUNT_PRESETS
 from raycrafter.gui import tolerance_actions
 from raycrafter.gui.agent_link import AgentLink
 from raycrafter.gui.main_window import MainWindow
@@ -57,6 +58,37 @@ def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
     dialog.source_tilt.setValue(10.0)
     assert dialog.settings()["source_tilt_deg"] == pytest.approx(10.0 / 60.0)
     assert dialog.source_decentre.isEnabled() and not dialog.source_gap.isEnabled()
+
+
+def test_a_mount_fills_the_boxes_and_a_value_of_ones_own_makes_it_custom(application):
+    """#259. Nothing in the dialog moves as the mount and the line under it change."""
+    window = MainWindow(act508_model())
+    dialog = ToleranceDialog(window, window.model)
+    dialog.show()
+    application.processEvents()
+
+    def geometry() -> list:
+        return [w.geometry() for w in dialog.findChildren(QWidget) if w.isVisible()]
+
+    placed, size = geometry(), dialog.size()
+    before = dialog.settings()
+    assert dialog.mount.currentText() == "Machined bore"
+    for key, preset in MOUNT_PRESETS.items():
+        dialog.mount.setCurrentIndex(dialog.mount.findData(key))
+        settings = dialog.settings()
+        for name in ("decentre_mm", "tilt_deg", "gap_mm"):
+            assert settings[name] == pytest.approx(getattr(preset, name))
+        assert dialog.mount.currentData() == key
+        assert dialog.mount_support.text() == preset.support_summary
+        application.processEvents()
+        assert geometry() == placed and dialog.size() == size
+    dialog.gap.setValue(0.2)
+    assert dialog.mount.currentText() == "Custom" and dialog.decentre.value() == 50.0
+    application.processEvents()
+    assert geometry() == placed and dialog.size() == size
+    dialog.mount.setCurrentIndex(dialog.mount.findData("machined_bore"))
+    assert dialog.settings() == before  # the design's own set again, so nothing to save
+    dialog.close()
 
 
 def test_a_run_changes_the_set_and_opens_the_report(application, monkeypatch):

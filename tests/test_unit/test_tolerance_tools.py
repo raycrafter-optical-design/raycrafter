@@ -54,6 +54,24 @@ def test_an_agent_reads_and_changes_the_saved_tolerance_set():
         tools.set_element_tolerances(0, decentre_mm=-1)
 
 
+def test_an_agent_picks_a_mount_for_the_design_or_for_one_run():
+    tools = DesignTools(pair_model())
+    first = tools.get_tolerances()
+    assert first["mount"] == "machined_bore"
+    kinds = {
+        text.split(":")[0] for each in first["mounts"].values() for text in each["basis"].values()
+    }
+    assert kinds == {"stated", "derived", "judged"}
+    edmund = first["vendors"]["Edmund Optics"]["singlet"]
+    assert "beam_deviation_deg" in edmund and "wedge_deg" not in edmund
+    data = tools.run_tolerance_analysis(
+        monte_carlo=False, included_tolerances=["gap_mm"], mount="sm_lens_tube"
+    )
+    assert data["tolerance_set"]["mount"] == "sm_lens_tube"
+    assert tools.get_tolerances()["mount"] == "machined_bore"  # the saved set is as it was
+    assert tools.set_tolerances(mount="cage_plates")["gap_mm"] == 0.5
+
+
 def test_a_run_may_change_its_inputs_without_changing_the_saved_set():
     tools = DesignTools(pair_model())
     saved = tools.model.state.tolerances
@@ -103,6 +121,7 @@ def test_a_bench_runs_the_analysis_and_what_if(tmp_path):
     bench._tools.model.state = pair_model().state  # the pair, headless
     bench.set_element_tolerances(0, tilt_deg=0.3)
     assert bench.tolerances()["lenses"][0]["tilt_deg"] == 0.3
+    assert bench.set_tolerances(mount="cage_xy_mount")["mount"] == "cage_xy_mount"
     result = bench.tolerance_analysis(monte_carlo=False, included_tolerances=["tilt_deg"])
     assert result.ranked()[0].term.element_index in (0, 1)
     assert bench.tolerance_advice(result).from_monte_carlo is False

@@ -3,7 +3,7 @@
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
+`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
@@ -238,16 +238,22 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
-  each: set for this lens, the mounting default (quoting its assumption while unchanged,
-  `DEFAULT_MOUNTING_BASIS`), or the vendor's figure from `VENDOR_TOLERANCES` by catalogue
+  each: set for this lens, the mounting value (`_mounting_basis`: the mount preset's while the
+  design has its values), or the vendor's figure from `VENDOR_TOLERANCES` by catalogue
   vendor and `lens_kind` (singlet, doublet = more than one glass, Thorlabs' Ø ≤ 3 mm LA1; #259:
   Thorlabs and Edmund, sources in the comment), else `TYPICAL_TOLERANCES` marked "assumed";
   one basis text per figure, so a singlet's names no doublet; an ideal lens has no
-  thickness or wedge, a flat element no focal length, the last element no gap);
+  thickness or wedge, a flat element no focal length, the last element no gap). `_wedge`: a centring given as
+  `beam_deviation_deg` (Edmund's drawings) / (n - 1) of the last glass the light meets, n at the d line (or the
+  nearest wavelength with data); Thorlabs' centration, defined nowhere we found, is taken as the wedge;
   `source_name` ("Scanner" / "Object" / "Input beam") and `source_tolerances` (a
   `LensTolerances`; 0 with the reason as basis where meaningless, `NOT_APPLICABLE_BASES`);
-  `set_tolerances`, `set_element_tolerances` (validated, all or nothing),
+  `set_tolerances` (`mount=` a preset), `set_element_tolerances` (validated, all or nothing),
   `compensator_gap_indices`, `tolerance_set_summary` (for Bench/MCP).
+- `c.mount_presets` (#259): decentre, tilt and gap by kind of mount: `MOUNT_PRESETS` (machined_bore = the
+  defaults, sm_lens_tube, cage_plates, cage_xy_mount), each number `STATED`, `DERIVED` or `JUDGED` with its reason
+  (`MountPreset.basis`, `support_summary`). The design keeps only the values; `matching_mount` finds the preset.
+  A new preset needs values no other has.
 - `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the
   label, else the part number or usual name). `assemblies.rename_assembly` names an asm. Names
   change no optics (`OS.modified_since_import` ignores them); saved in project files and parts. A name
