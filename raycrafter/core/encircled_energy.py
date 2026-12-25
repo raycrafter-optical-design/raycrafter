@@ -16,9 +16,13 @@ Three curves, for the selected field at its wavelength:
 - **Diffraction limit**: a perfect lens of the same NA with a uniform pupil,
   1 - J0(v)^2 - J1(v)^2 with v = 2 pi NA r / lambda (Born and Wolf, 8.5). Where the light has
   a hole in it (an obstruction and its vanes, #374), or a cylindrical lens may make the pupil
-  an ellipse (#400, ``cylinder_wavefront``), it is instead the curve of the same pupil with no
-  aberrations, worked out as the diffraction curve is. Where a cylinder's light is not focused
-  across a section (``cylinder_wavefront.NOT_FOCUSED_REASON``) there is none (an empty array).
+  an ellipse (#400, ``cylinder_wavefront``), or the image is curved and the PSF lies on its
+  tilted tangent plane (#570, where a perfect lens's spot is an ellipse, #574), it is instead the
+  curve of the same pupil with no aberrations, worked out as the diffraction curve is (on the
+  tangent plane uniformly lit, as the Airy curve is, unless a hole or cylinder asks for the
+  pupil as it is lit). Where a
+  cylinder's light is not focused across a section (``cylinder_wavefront.NOT_FOCUSED_REASON``)
+  there is none (an empty array).
 
 A collimated output has no image, so none. Where the wavefront is too steep for the sum over
 the rays (``wavefront.TOO_ABERRATED_PSF_REASON``) only the geometric curve is given, which is
@@ -135,8 +139,19 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     # A pupil on the reference sphere (a cylindrical lens, #400) may be an ellipse: the two
     # sections' NAs differ, and the Airy curve of the larger would be no limit.
     anamorphic = wave.has_cylinder and diffracts
+    # On a curved image the PSF is on the tangent plane at P (#570), where a perfect lens's spot
+    # is an ellipse: its local NA is n' sin(theta) cos(beta) along the tilt (beta the chief ray's
+    # angle to the normal) and n' sin(theta) across it, and the Airy curve of either is no limit
+    # (#574). The same pupil with no aberrations, summed on that plane, is.
+    # It is lit uniformly, as the Airy curve is: with Gaussian light the limit would otherwise
+    # change its meaning (and its 80 % radius by 7 %) between a flat image and one curved by
+    # almost nothing.
+    on_tangent_plane = wave.tangent is not None and diffracts
     if (obstructions.has_obstructions(state) and holes) or anamorphic:
         result.limit = _from_psf_near_and_far(_without_aberrations(wave), radius_mm, near_mm)
+    elif on_tangent_plane:
+        perfect = _without_aberrations(wave, uniformly_lit=True)
+        result.limit = _from_psf_near_and_far(perfect, radius_mm, near_mm)
     if unfocused:  # no lens of its NA would be a limit: not drawn
         result.limit = np.empty(0)
         why = NOT_FOCUSED_REASON.split(". ")[0]
@@ -159,10 +174,17 @@ def _perfect_lens(radius_mm: np.ndarray, wave: PupilWave) -> np.ndarray:
     return 1.0 - j0(v) ** 2 - j1(v) ** 2
 
 
-def _without_aberrations(wave: PupilWave) -> PupilWave:
-    """The same pupil, lit the same way, with every wave in step at P: a perfect lens's."""
+def _without_aberrations(wave: PupilWave, uniformly_lit: bool = False) -> PupilWave:
+    """The same pupil, lit the same way, with every wave in step at P: a perfect lens's. With
+    ``uniformly_lit`` every ray that carries light carries the same: a uniform pupil of the
+    same shape (a Gaussian beam's limit on a flat image is the Airy curve of a uniform one)."""
+    amplitude = (wave.amplitude > 0.0).astype(float) if uniformly_lit else wave.amplitude
     return replace(
-        wave, phase_mm=np.zeros_like(wave.phase_mm), wavelet_l=np.empty(0), wavelet_m=np.empty(0)
+        wave,
+        phase_mm=np.zeros_like(wave.phase_mm),
+        wavelet_l=np.empty(0),
+        wavelet_m=np.empty(0),
+        amplitude=amplitude,
     )
 
 
