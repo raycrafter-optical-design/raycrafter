@@ -172,7 +172,7 @@ def join_gap_media(state: OpticalState) -> None:
 
     Edits that reorder or remove elements (a move past a lens, deleting the lens in front of a
     curved mirror in water) can leave two such gaps with different media, which the build
-    refuses; ``model._keeps_instruments`` runs this after every edit of the elements.
+    refuses; ``model_guards.keeps_instruments`` runs this after every edit of the elements.
     """
     for index in range(len(state.elements)):
         if _joins_gaps(state, index):

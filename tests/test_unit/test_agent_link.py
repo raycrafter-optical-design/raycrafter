@@ -1,6 +1,7 @@
 """The link between a RayCrafter window and the MCP server (no Qt needed to test it)."""
 
 import json
+import sys
 
 import anyio
 import pytest
@@ -64,9 +65,20 @@ def test_a_bug_in_the_handler_is_reported_not_hidden(endpoint_path):
         server.stop()
 
 
-def test_the_endpoint_file_is_private_and_removed_on_stop(endpoint_path):
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has no POSIX mode bits: the home folder's access list keeps the file private",
+)
+def test_the_endpoint_file_is_private(endpoint_path):
     server = make_server(lambda tool_name, arguments: {}, endpoint_path)
-    assert endpoint_path.stat().st_mode & 0o077 == 0  # no access for group or others
+    try:
+        assert endpoint_path.stat().st_mode & 0o077 == 0  # no access for group or others
+    finally:
+        server.stop()
+
+
+def test_the_endpoint_file_holds_the_token_and_is_removed_on_stop(endpoint_path):
+    server = make_server(lambda tool_name, arguments: {}, endpoint_path)
     assert json.loads(endpoint_path.read_text())["token"] == server.token
     server.stop()
     assert not endpoint_path.exists()

@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
@@ -37,6 +37,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `fill` (default False for both: only the lens changes) fits the beams to the lens
   (`c.aberrated_lens_fit`, optics.md; "Fill this lens"); the reply has `filled`.
   Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
+- `ct.return_pass_tools` (#588, return_pass.md): `DesignTools` mixin: `send_light_back`,
+  `release_return_pass`; `return_pass_properties` = `get_design`'s `return_passes`, and each element has
+  `return_of`. Bench side: `raycrafter.return_pass_methods` (`ReturnPassInfo`, `ElementInfo.return_of`).
 - `insert_from_file(file_path, front_z_mm)` (#479, `ct.user_part_tools`): a ZMX or Optiland file's lenses
   into the design (`c.zmx_insert`, files.md). Bench side: `raycrafter.assembly_methods`, returns
   (elements, notes).
@@ -140,6 +143,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`. `get_mtf(geometric)` / `get_polychromatic_mtf(geometric)` and
   `Bench.mtf(geometric=)` / `polychromatic_mtf(geometric=)` give the geometric MTF (#551; `geometric` in the result);
+  `Bench.mtf(frequencies=)` / `get_mtf(frequencies_cycles_per_mm=)` give it at those frequencies, worked out at each (#578;
+  `get_mtf` then returns all of them, unthinned);
   `get_psf` and `get_wavefront_vs_field` give `strehl_bound` where too aberrated. With a light guide every getter of an analysis
   of one fld gives empty lists and `note` = `LIGHT_GUIDE_REASON`, and `Bench`'s methods results
   with that `unavailable_reason`: the rule is in `c` (#331, analyses.md). `get_summary` then
@@ -160,7 +165,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
 - `ct.tolerance_tools` (#252): `DesignTools` mixin: `get_tolerances`, `set_tolerances` and
-  `set_element_tolerances` (editing: the saved set), `run_tolerance_analysis` (any input changed
+  `set_element_tolerances` (editing: the saved set; `mount=` a key of `c.mount_presets`, #259, also in the runs), `run_tolerance_analysis` (any input changed
   for one run, `c.tolerances.with_tolerances`; `c.tolerance_advice.result_and_advice`, every
   build's values only with `include_builds`), `evaluate_errors` (what-if, element keys as text,
   `c.perturbation.errors_from_plain`), `write_tolerance_report`. The last three are background

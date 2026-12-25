@@ -6,15 +6,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from raycrafter import Bench
 from raycrafter.core import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project, save_project
-from raycrafter.core.state import PlacedAperture
+from raycrafter.core.state import PlacedAperture, PlacedLens
 from raycrafter.core.zmx_configurations import (
     read_configurations,
     with_configuration,
 )
-from raycrafter.core.zmx_errors import read_zmx_text
+from raycrafter.core.zmx_errors import read_zmx_text, without_air_pickups
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 from raycrafter.core.zmx_reimport import reimport_original_zmx
 
@@ -162,7 +163,7 @@ def test_each_operand_is_written_into_the_text():
     assert _surface_line(text, 1, "DIAM")[1] == "9.000000000000E+00"
     assert _surface_line(text, 2, "PARM", "1")[2] == "2.500000000000E-01"
     assert _surface_line(text, 7, "PARM", "1")[2] == "-0.25"  # it picks up break 2's, times -1
-    assert _surface_line(text, 6, "CURV")[1] == "-0.01"  # a curvature pickup is not followed
+    assert _surface_line(text, 6, "CURV")[1] == "-0.02"  # it picks up surface 3's curvature
     assert _system_line(text, "ENPD")[1] == "8.000000000000E+00"
     assert _system_line(text, "YFLN")[3] == "7.000000000000E+00"
     assert [line for line in text.splitlines() if line.startswith("WAVM 2")] == [
@@ -175,10 +176,133 @@ def test_each_operand_is_written_into_the_text():
         "saved in configuration 1).",
         "Configuration 2 also changes FVCX 2, which RayCrafter cannot set; these are as in "
         "configuration 1.",
-        "Some values are picked up from surfaces that configuration 2 changes (the curvature of "
-        "surface 6); RayCrafter does not follow those pickups, so these keep configuration 1's "
-        "values.",
     ]
+
+
+# Surfaces 1 and 2 are a lens; 3 to 7 pick up its values: 3 surface 1's (the curvature turned
+# over), 4 surface 3's, 5 surface 2's glass (air), 6 surface 1's curvature from another column of
+# the editor, 7 surface 1's, but its curvature has a row of its own. Surface 1's conic is on a line
+# in the file; surface 2 has none.
+PICKUP_FILE = """MODE SEQ
+ENPD 10
+SURF 0
+  CURV 0 0 0 0 0
+SURF 1
+  CURV 0.02 0 0 0 0
+  CONI -0.5
+  GLAS N-BK7 0 0 1.5168 64.17 0 0 0 0 0 0
+  DIAM 12 1 0 0 1 ""
+SURF 2
+  CURV -0.01 0 0 0 0
+SURF 3
+  CURV -0.02 4 1 -1 0 ""
+  CONI -0.5
+  PKUP 1 1 0
+  GLAS N-BK7 2 1 1.5168 64.17 0 0 0 0 0 0
+  DIAM 12 2 1 0 1 ""
+SURF 4
+  CURV -0.04 4 3 2 0 ""
+  CONI -0.5
+  PKUP 3 1 0
+  GLAS N-BK7 2 3 1.5168 64.17 0 0 0 0 0 0
+  DIAM 12 2 3 0 1 ""
+SURF 5
+  CURV 0 0 0 0 0
+  GLAS ___BLANK 2 2 1.5 40 0 0 0 0 0 0
+SURF 6
+  CURV 0.02 4 1 1 2 ""
+SURF 7
+  CURV 0.02 4 1 1 0 ""
+MNUM 2 1
+CRVT 1 1 0.02 0 0 0 1 1 0 0.0 "" 0
+CRVT 1 2 -0.03 0 0 0 1 1 0 0.0 "" 0
+CRVT 7 1 0.02 0 0 0 1 1 0 0.0 "" 0
+CRVT 7 2 0.05 0 0 0 1 1 0 0.0 "" 0
+CONN 1 1 -0.5 0 0 0 1 1 0 0.0 "" 0
+CONN 1 2 -1 0 0 0 1 1 0 0.0 "" 0
+GLSS 1 1 "N-BK7" 0 0 0 1 1 0 0.0 "" 0
+GLSS 1 2 "" 0 0 0 1 1 0 0.0 "" 0
+GLSS 2 1 "" 0 0 0 1 1 0 0.0 "" 0
+GLSS 2 2 "N-SF5" 0 0 0 1 1 0 0.0 "" 0
+SDIA 1 1 12 0 0 0 1 1 0 0.0 "" 0
+SDIA 1 2 9 0 0 0 1 1 0 0.0 "" 0
+"""
+
+
+def test_pickups_follow_the_surface_a_configuration_changes():
+    """Curvature, conic constant, glass and semi-diameter, and the pickup of a pickup (#585)."""
+    text, notes = with_configuration(PICKUP_FILE, 2)
+    text = without_air_pickups(text)
+
+    for surface, curvature in ((3, 0.03), (4, 0.06), (7, 0.05)):
+        assert float(_surface_line(text, surface, "CURV")[1]) == pytest.approx(curvature)
+    for surface in (3, 4):
+        assert float(_surface_line(text, surface, "CONI")[1]) == -1.0
+        assert float(_surface_line(text, surface, "DIAM")[1]) == 9.0
+        with pytest.raises(AssertionError):
+            _surface_line(text, surface, "GLAS")  # now air
+    assert _surface_line(text, 5, "GLAS")[1] == "N-SF5"  # was air
+    # A pickup of another form is left alone, and the user is warned.
+    assert _surface_line(text, 6, "CURV")[1] == "0.02"
+    assert notes[1:] == [
+        "The result may be wrong: configuration 2 changes surfaces that others pick up values "
+        "from, and RayCrafter could not follow the curvature of surface 6. These are as in "
+        "configuration 1; compare them with Zemax."
+    ]
+
+
+def test_a_pickup_the_saved_values_do_not_obey_is_not_followed():
+    """Its line is then of a form that is not known, and a guess could be wrong."""
+    text, notes = with_configuration(PICKUP_FILE.replace("CURV -0.04 4 3", "CURV -0.05 4 3"), 2)
+    assert _surface_line(text, 4, "CURV")[1] == "-0.05"
+    assert "the curvature of surface 4" in notes[1]
+
+
+def _double_pass(tmp_path, configuration: int) -> Bench:
+    """A lens whose curvatures the configurations turn over, a flat mirror behind it, and the
+    lens again as pickups for the light on its way back."""
+    front, back = 0.02, -0.01
+    rows = "".join(
+        f'CRVT {surface} {number} {sign * value} 0 0 0 1 1 0 0.0 "" 0\n'
+        for surface, value in ((2, front), (3, back))
+        for number, sign in ((1, 1), (2, -1))
+    )
+    lens = "GLAS N-BK7 {} 1.5168 64.17 0 0 0 0 0 0"
+    path = tmp_path / "double_pass.zmx"
+    path.write_text(
+        "VERS 190513 80 123457 L123457\nMODE SEQ\nUNIT MM X W X CM MR CPMM\nENPD 4\n"
+        "GCAT SCHOTT\nFTYP 0 0 1 1 0 0 0\nXFLN 0\nYFLN 0\nWAVM 1 0.55 1\nPWAV 1\n"
+        "SURF 0\n  TYPE STANDARD\n  CURV 0 0 0 0 0\n  DISZ INFINITY\n"
+        "SURF 1\n  STOP\n  TYPE STANDARD\n  CURV 0 0 0 0 0\n  DISZ 5\n  DIAM 2 1 0 0 1\n"
+        f"SURF 2\n  TYPE STANDARD\n  CURV {front} 0 0 0 0\n  DISZ 4\n  {lens.format('0 0')}\n"
+        "  DIAM 12 1 0 0 1\n"
+        f"SURF 3\n  TYPE STANDARD\n  CURV {back} 0 0 0 0\n  DISZ 30\n  DIAM 12 1 0 0 1\n"
+        "SURF 4\n  TYPE STANDARD\n  CURV 0 0 0 0 0\n  DISZ -30\n  GLAS MIRROR 0 0 1.5 40\n"
+        "  DIAM 12 1 0 0 1\n"
+        f"SURF 5\n  TYPE STANDARD\n  CURV {back} 4 3 1 0\n  DISZ -4\n  {lens.format('2 2')}\n"
+        "  DIAM 12 1 0 0 1\n"
+        f"SURF 6\n  TYPE STANDARD\n  CURV {front} 4 2 1 0\n  DISZ -20\n  DIAM 12 1 0 0 1\n"
+        "SURF 7\n  TYPE STANDARD\n  CURV 0 0 0 0 0\n  DISZ 0\n  DIAM 12 1 0 0 1\n"
+        f"MNUM 2 1\n{rows}",
+        encoding="utf-16",
+    )
+    bench = Bench(empty=True)
+    bench.load_zmx(str(path), configuration=configuration)
+    return bench
+
+
+@pytest.mark.parametrize("configuration, sign", [(1, 1), (2, -1)])
+def test_a_double_pass_lens_is_the_same_lens_on_the_way_back(tmp_path, configuration, sign):
+    """Physics check: the light meets the lens's curvatures in reverse order and turned over."""
+    outward, returning = [
+        element
+        for element in _double_pass(tmp_path, configuration).state().elements
+        if isinstance(element, PlacedLens)
+    ]
+    assert outward.surfaces[0].radius == pytest.approx(sign * 50.0)
+    assert [surface.radius for surface in returning.surfaces] == pytest.approx(
+        [-surface.radius for surface in reversed(outward.surfaces)]
+    )
 
 
 def test_unused_rows_do_not_stop_a_scan_being_one():
@@ -188,6 +312,42 @@ def test_unused_rows_do_not_stop_a_scan_being_one():
     configurations = read_configurations(text)
     assert configurations.rows[0].operand == "MOFF"
     assert configurations.is_scan
+
+
+def _row(operand: str, number: int, configuration: int, value: str, parameter: int = 0) -> str:
+    """A row of the multi-configuration editor."""
+    return f'{operand} {number} {configuration} {value} 0 {parameter} 0 1 1 1.0 0.0 0 "" 0\n'
+
+
+@pytest.mark.parametrize("surface, what", [(1, "TYPE EVENASPH"), (2, "TYPE COORDBRK")])
+def test_a_changed_asphere_or_a_turned_plate_is_not_a_scan(surface, what):
+    """``PRAM 3`` is an asphere's r^6 coefficient, or a break's tilt; only a break beside a
+    mirror is a scan. Taken for one, the user could not choose the other configurations."""
+    text = (
+        "SURF 0\n  TYPE STANDARD\n  DISZ INFINITY\n"
+        "SURF 1\n  TYPE EVENASPH\n  PARM 3 1e-7\n  DISZ 4\n  GLAS N-BK7 0 0 1.5 64\n"
+        "SURF 2\n  TYPE COORDBRK\n  PARM 3 10\n  DISZ 0\n"
+        "SURF 3\n  TYPE STANDARD\n  DISZ 5\n  GLAS N-BK7 0 0 1.5 64\n"
+        "SURF 4\n  TYPE STANDARD\n  DISZ 0\n"
+        "MNUM 2 1\n" + _row("PRAM", surface, 1, "10", 3) + _row("PRAM", surface, 2, "25", 3)
+    )
+    assert f"SURF {surface}\n  {what}" in text
+    assert read_configurations(text).can_choose
+    changed, _notes = with_configuration(text, 2)
+    assert _surface_line(changed, surface, "PARM")[2] == "25"
+
+    # The same break in front of a mirror is a scan.
+    folded = text.replace("GLAS N-BK7", "GLAS MIRROR")
+    assert read_configurations(folded).is_scan == (surface == 2)
+
+
+def test_a_pickup_of_another_column_is_named_not_passed_over():
+    """A thickness, or a break's parameter, that picks up another column of a changed surface."""
+    text = SMALL_FILE.replace("PZUP 4 1 0 0", "PZUP 4 1 0 2")
+    _changed, notes = with_configuration(text, 2)
+    assert any("could not follow the thickness after surface 5" in note for note in notes)
+    _changed, notes = with_configuration(SMALL_FILE, 2)
+    assert not any("could not follow" in note for note in notes)
 
 
 def test_a_configuration_the_file_does_not_have_is_refused():

@@ -84,7 +84,12 @@ GAUSSIAN_APODIZATION = 1
 
 
 def apply_apodization(
-    text: str, optic, state: OpticalState, notes: list[str], aimed_at_pupil: bool = False
+    text: str,
+    optic,
+    state: OpticalState,
+    notes: list[str],
+    aimed_at_pupil: bool = False,
+    pupil_over_stop: float = 1.0,
 ) -> None:
     """Make the beams Gaussian if the file has Zemax's Gaussian pupil apodization.
 
@@ -107,6 +112,10 @@ def apply_apodization(
         Added to: what the user is told.
     aimed_at_pupil : bool
         True if the beams are the paraxial entrance pupil, aimed through it (``fields_from_optic``).
+    pupil_over_stop : float
+        How many times wider than the stop the fields fill the file's pupil is there
+        (``set_fill_fraction_to_the_pupil``): the file's Gaussian is over the pupil, and
+        RayCrafter's fill factor over the stop.
     """
     words = next((line.split() for line in text.splitlines() if line.startswith("GFAC ")), None)
     if words is None:
@@ -122,7 +131,7 @@ def apply_apodization(
         return
 
     low, high = FILL_FACTOR_RANGE
-    fill_factor = 1.0 / math.sqrt(factor) if factor > 0.0 else math.nan
+    fill_factor = pupil_over_stop / math.sqrt(factor) if factor > 0.0 else math.nan
     pupil_is_diameter = (
         aimed_at_pupil
         or (optic.aperture is not None and optic.aperture.ap_type == "EPD")
@@ -580,7 +589,7 @@ def vignetting_factor_notes(text: str, state: OpticalState, field_count: int) ->
 
 def set_fill_fraction_to_the_pupil(
     optic, state: OpticalState, notes: list[str], pupil_radius_mm: float | None = None
-) -> None:
+) -> float:
     """Where the fields fill a stop whose rim is wider than the file's pupil there, fill only
     the pupil: ``stop_fill_fraction`` = h / R (#204).
 
@@ -593,15 +602,20 @@ def set_fill_fraction_to_the_pupil(
     the radius of the stop RayCrafter has (a lens face's rim, or an aperture). With h at or
     above R (a pupil bigger than the rim) the fraction stays 1 and ``aiming_notes`` says the
     rim is the smaller. A fraction below the least RayCrafter holds is set to that.
+
+    Returns
+    -------
+    float
+        h / R where the pupil is the wider, for ``apply_apodization``; else 1.
     """
     index = stop_index(state)
     if pupil_radius_mm is None:
         pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
     if not state.fields_fill_stop or index is None or pupil_radius_mm is None:
-        return
+        return 1.0
     rim_radius_mm = stop_radius_mm(state.elements[index])
     if not pupil_radius_mm < rim_radius_mm * (1.0 - FRACTION_TOLERANCE):
-        return
+        return max(pupil_radius_mm / rim_radius_mm, 1.0)
     least, _ = STOP_FILL_RANGE
     fraction = max(pupil_radius_mm / rim_radius_mm, least)
     set_stop_fill_fraction(state, fraction)
@@ -611,6 +625,7 @@ def set_fill_fraction_to_the_pupil(
         f"aperture gives there ({pupil_radius_mm:.4g} mm, {pupil_radius_words(optic)}), so the "
         f"fields fill {fraction:.3f} of the stop{clamped}, as Zemax's aiming fills the pupil (#204)."
     )
+    return 1.0
 
 
 def _nothing_focuses_in_front_of_stop(state: OpticalState, index: int | None) -> bool:
@@ -645,12 +660,13 @@ def aiming_notes(
       file floats (``used_source_plane_mark``, #555): filled, as the previous case;
     - a stop on the front of the first lens or curved mirror with real aiming: filled
       (``filled_front_stop_radius_mm``), to the file's stop size where the file floats it
-      (#550, #556), or to the real marginal ray's height where it is curved, the object at
-      infinity and the aperture an entrance pupil diameter or an F/# (#572), as real aiming;
-    - a curved front stop with real aiming that is not filled (a finite object, or a pupil
-      wider than the rim or under ``STOP_FILL_RANGE``'s least part of it, #572): the beams are
-      launched over the vertex plane, and the note says how Zemax's aiming differs (an
-      off-axis parabola has a note of its own, #463);
+      (#550, #556), or to the real marginal ray's height where it is curved and the aperture an
+      entrance pupil diameter, an F/# or an object-space NA (#572), as real aiming;
+    - a curved front stop with real aiming that is not filled (a pupil wider than the rim or
+      under ``STOP_FILL_RANGE``'s least part of it, or one that cannot be worked out, as for an
+      object-space NA with the object at infinity, #572): the beams are launched over the
+      vertex plane, and the note says how Zemax's aiming differs (an off-axis parabola has a
+      note of its own, #463);
     - any other stop at or in front of the first lens: the light is the file's pupil as it is.
 
     A stop whose file aims off or paraxially but could not be aimed at the pupil (a finite or
@@ -706,10 +722,10 @@ def aiming_notes(
             # the note once said it did not (#572).
             return [
                 "The file has Zemax's real ray aiming and its stop is the curved front of the "
-                "first element, which is not filled here (a finite object, or a pupil wider than "
-                "the rim or a very small part of it). Zemax aims each ray at its place on that "
-                "surface; RayCrafter launches the beams over the plane of its vertex, so the rays "
-                "near the rim are off the stop surface by its sag and differ from Zemax's (#572)."
+                "first element, which is not filled here (its pupil is wider than the rim, a very "
+                "small part of it, or could not be worked out). Zemax aims each ray at its place on "
+                "that surface; RayCrafter launches the beams over the plane of its vertex, so the "
+                "rays near the rim are off the stop surface by its sag and differ from Zemax's (#572)."
             ]
         if kind in ("paraxial", "real"):
             return [
@@ -732,11 +748,13 @@ def aiming_notes(
         )
     pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
     if pupil_radius_mm is not None and index is not None:
-        ratio = stop_radius_mm(state.elements[index]) / pupil_radius_mm
-        if ratio < 0.95:
+        rim_radius_mm = stop_radius_mm(state.elements[index])
+        if rim_radius_mm < 0.95 * pupil_radius_mm:
             notes.append(
-                f"The stop's rim is {ratio:.2f} times the radius of the pupil the file's aperture "
-                f"gives there ({pupil_radius_words(optic)}, {pupil_radius_mm:.4g} mm), so the beams are "
-                f"{'over' if ratio > 1 else 'under'}filled by that factor (#204)."
+                f"The stop's rim ({rim_radius_mm:.4g} mm radius) is narrower than the pupil the "
+                f"file's aperture gives there ({pupil_radius_mm:.4g} mm, {pupil_radius_words(optic)}), "
+                "and in Zemax it blocks the rays outside it. RayCrafter launches only those "
+                "inside: the light that gets through is the same, but the share of the beam that "
+                "does, and the pupil coordinate of a ray fan, are of the stop (#204)."
             )
     return notes

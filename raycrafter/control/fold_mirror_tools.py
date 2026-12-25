@@ -42,6 +42,7 @@ class FoldMirrorTools:
         radius_mm: float | None = None,
         conic: float | None = None,
         collimates: bool | None = None,
+        tilt_deg: float | None = None,
         part_number: str | None = None,
         vendor: str | None = None,
     ) -> dict:
@@ -56,7 +57,11 @@ class FoldMirrorTools:
         ``incidence_deg`` is the angle between the light's direction and the mirror's normal,
         from 5 to 85 (default 45: the light turns by 90 degrees; the path turns by 180 minus
         twice this), or exactly 0: a flat mirror at normal incidence sends the light straight
-        back (it is round, centred and cannot scan, and ``turn_deg`` has no effect).
+        back (it is round, centred and cannot scan). Only such a mirror takes ``tilt_deg``, 0 to 5:
+        turned that far from square to the axis, towards ``turn_deg``, it sends the light back at
+        twice the tilt, while the axis and the lenses the light goes back through stay where they
+        are. Use it on the mirror of ``send_light_back`` to part the returning beam from the one
+        going in; a fold mirror's ``incidence_deg`` takes the whole path along instead.
         ``turn_deg`` is the direction the light turns towards, seen along the
         light just in front of the mirror: 0 is +x, 90 is up (+y, the side view's up, the
         default), 180 is -x, 270 is down. After a mirror, x, y and z mean the new direction's
@@ -105,6 +110,7 @@ class FoldMirrorTools:
             radius_mm=radius_mm,
             conic=conic,
             collimates=collimates,
+            tilt_deg=tilt_deg,
         )
         self.model.add_mirror(part_number, vendor, **settings)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
@@ -122,6 +128,7 @@ class FoldMirrorTools:
         radius_mm: float | None = None,
         conic: float | None = None,
         collimates: bool | None = None,
+        tilt_deg: float | None = None,
         part_number: str | None = None,
         vendor: str | None = None,
     ) -> dict:
@@ -145,6 +152,7 @@ class FoldMirrorTools:
             radius_mm=radius_mm,
             conic=conic,
             collimates=collimates,
+            tilt_deg=tilt_deg,
         )
         new_mirror = self.model.make_mirror(z_mm, part_number, vendor, **settings)
         return self._place(new_mirror, float(z_mm), "A fold mirror does not fit anywhere")
@@ -162,6 +170,7 @@ class FoldMirrorTools:
         radius_mm: float | None = None,
         conic: float | None = None,
         collimates: bool | None = None,
+        tilt_deg: float | None = None,
     ) -> dict:
         """Change a fold mirror's settings; the ones left out (null) stay as they are.
 
@@ -188,6 +197,7 @@ class FoldMirrorTools:
             radius_mm=radius_mm,
             conic=conic,
             collimates=collimates,
+            tilt_deg=tilt_deg,
         )
         if settings.get("radius_mm") == 0.0:
             settings["radius_mm"] = None  # flat

@@ -753,6 +753,7 @@ class ElementGraphics:
         self.plot_item = plot_item
         self.shape = shape_for(plot_item, element)
         self.grab_margin_mm = 0.0
+        self.drawn_element: AnyElement | None = None  # as last drawn
         self.front_offset_mm = 0.0  # from the drawn front to the element's z (an objective)
         # Not antialiased: wide antialiased lines are slow to paint, and this one is faint.
         self.glow = pg.PlotCurveItem(connect="finite", antialias=False)
@@ -788,11 +789,23 @@ class ElementGraphics:
         for edge_line in self.region.lines:
             edge_line.setMovable(False)
 
-    def update(self, element: AnyElement, colour: str, selected: bool = False) -> None:
+    def update(
+        self, element: AnyElement, colour: str, selected: bool = False, met_again: bool = False
+    ) -> None:
         """Redraw the element, with a glow if it is selected, and move its drag region to
-        match."""
-        self.shape.draw(element, colour)
+        match. One the light meets again on its way back (#588) is dashed, but
+        for the thick strokes of apertures and mirrors, which dashes break up."""
+        dashed = met_again and isinstance(element, (PlacedLens, PlacedCubeSection))
+        self.shape.draw(element, colour, dashed=dashed)
         self._draw_glow(colour, selected)
+        self.drawn_element = element
+        self.place_drag_region()
+
+    def place_drag_region(self) -> None:
+        """Fit the drag region to the element again: the margin of a thin one is in pixels."""
+        element = self.drawn_element
+        if element is None:
+            return
         front_z, back_z = drawn_extent_z(element)
         self.front_offset_mm = element.z - front_z  # nonzero for an objective
         if element.thickness == 0.0 and not (
@@ -854,6 +867,11 @@ class Placement:
         instrument (#398).
     fits : bool
         True if the lenses fit at the ghost's current position.
+    met_again : list of ElementShape
+        The outlines of the same elements on the way back of a return pass (#588), in the order the
+        light meets them; not drawn where they are met once.
+    note : str
+        What the name tag adds: that they are met twice, or why they cannot go there.
     shadow : GhostShadow or None
         The shadow under the ghosts, which makes them look lifted off the bench.
     """
@@ -863,15 +881,20 @@ class Placement:
     assembly_name: str | None = None
     instrument: Instrument | None = None
     fits: bool = False
+    met_again: list[ElementShape] = field(default_factory=list)
+    note: str = ""
     shadow: GhostShadow | None = None
 
     @property
     def name(self) -> str:
-        """What the name tag shows: the part's name, or the element's."""
+        """What the name tag shows: the part's name, or the element's; or why it cannot go there."""
+        if self.note and not self.fits:
+            return self.note
         first = self.elements[0]
-        return self.assembly_name or (
+        name = self.assembly_name or (
             mirror_text(first) if isinstance(first, PlacedMirror) else first.name
         )
+        return f"{name} \u00b7 {self.note}" if self.note else name
 
     @property
     def length_mm(self) -> float:
@@ -892,10 +915,20 @@ class Placement:
         if self.shadow is not None:
             self.shadow.follow(self.ghosts)
 
+    def draw_met_again(self, twins: list[AnyElement]) -> None:
+        """Draw the same elements where the light would meet them again; none if it would not."""
+        for shape in self.met_again:
+            shape.set_visible(bool(twins))
+        for element, shape in zip(twins, self.met_again):
+            shape.draw(element, ghost_colour(self), dashed=True)
+
     def set_visible(self, visible: bool) -> None:
-        """Show or hide the ghosts."""
+        """Show or hide the ghosts (those on the way back are shown by ``draw_met_again``)."""
         for ghost in self.ghosts:
             ghost.set_visible(visible)
+        if not visible:
+            for shape in self.met_again:
+                shape.set_visible(False)
         if self.shadow is not None:
             self.shadow.set_visible(visible)
 
@@ -905,7 +938,7 @@ class Placement:
 
     def remove(self) -> None:
         """Take the ghosts off the plot."""
-        for ghost in self.ghosts:
+        for ghost in (*self.ghosts, *self.met_again):
             ghost.remove()
         if self.shadow is not None:
             self.shadow.remove()

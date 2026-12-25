@@ -174,9 +174,11 @@ class ModelAnalyses:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
         return analysis.compute_ray_fan(self.evaluated_state())
 
-    def compute_mtf(self, geometric: bool = False) -> mtf.MtfResult:
+    def compute_mtf(
+        self, geometric: bool = False, frequencies: Sequence[float] | None = None
+    ) -> mtf.MtfResult:
         """The MTF of the selected field, or its geometric MTF (see ``mtf.compute_mtf``)."""
-        return mtf.compute_mtf(self.evaluated_state(), geometric=geometric)
+        return mtf.compute_mtf(self.evaluated_state(), geometric=geometric, frequencies=frequencies)
 
     def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
         """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""

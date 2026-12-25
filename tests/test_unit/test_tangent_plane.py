@@ -1,15 +1,20 @@
 """The PSF and MTF of a curved image are laid out on its tangent plane at the chief ray's
-point, not on the plane across the axis (#570, found by evaluation #264)."""
+point, not on the plane across the axis (#570, found by evaluation #264), and so are its NA and
+encircled-energy limit (#574). The limit off the axis of a flat image is tested here too (#577)."""
 
 import math
 
 import numpy as np
 import pytest
+from scipy.special import j0, j1
 
 from raycrafter import Bench
+from raycrafter.core import encircled_energy
+from raycrafter.core.encircled_energy import compute_encircled_energy
 from raycrafter.core.image_surface import ImageShape, image_normal, image_shape
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.tangent_plane import TangentPlane, on_plane_mm
-from raycrafter.core.wavefront import trace_wavefronts
+from raycrafter.core.wavefront import PSF_PUPIL_SAMPLES, pupil_grid, trace_wavefronts
 
 WAVELENGTH_NM = 587.6
 FIELD_ANGLE_DEG = 10.0
@@ -174,4 +179,173 @@ def test_the_geometric_mtf_of_a_curved_image_is_on_the_same_plane_as_the_diffrac
         curved_result.sagittal,
         np.interp(frequency, flat_result.frequency, flat_result.sagittal),
         atol=0.002,
+    )
+
+
+def elliptical_airy_share(radius_mm, across_na, along_na, wavelength_mm, angles=4000):
+    """The share of a perfect lens's light within each radius on a plane where its pupil is an
+    ellipse of these NAs (along the plane's two axes): the PSF is the Airy pattern of NA 1 at
+    (across x, along y) (2 pi / lambda), and a circle of radius r there is an ellipse of half
+    axes across r and along r. The light within a region round the centre is the mean over the
+    polar angle of the Airy share within its radius at that angle (Born and Wolf 8.5)."""
+    polar = (np.arange(angles) + 0.5) * 2.0 * np.pi / angles
+    reach = (
+        np.asarray(radius_mm)[:, None]
+        * across_na
+        * along_na
+        / np.hypot(along_na * np.cos(polar), across_na * np.sin(polar))
+    )
+    v = 2.0 * np.pi * reach / wavelength_mm
+    return np.mean(1.0 - j0(v) ** 2 - j1(v) ** 2, axis=1)
+
+
+def local_numerical_apertures(bench: Bench, lens_radius_mm: float) -> tuple[float, float]:
+    """The NAs of the perfect lens's cone on the image's tangent plane at P, from its rim rays
+    alone: half the spread of their directions along the plane's axes, across the tilt (x) and
+    along it. The lens is at z = 100 and P is f beyond it, at the chief ray's height."""
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.selected_field], 33)
+    point = np.array([*wave.chief_point_mm, FOCAL_LENGTH_MM])
+    normal = image_normal(image_shape(state), *wave.chief_point_mm)
+    if normal is None:  # a flat image
+        normal = np.array([0.0, 0.0, 1.0])
+    across, along = TangentPlane.at(normal).axes
+
+    def direction(x_mm, y_mm):
+        towards = point - np.array([x_mm, y_mm, 0.0])
+        return towards / np.linalg.norm(towards)
+
+    rim = lens_radius_mm
+    across_na = 0.5 * abs((direction(-rim, 0.0) - direction(rim, 0.0)) @ across)
+    along_na = 0.5 * abs((direction(0.0, -rim) - direction(0.0, rim)) @ along)
+    return float(across_na), float(along_na)
+
+
+@pytest.mark.parametrize("radius_mm", [None, RADIUS_MM])
+@pytest.mark.parametrize("angle_deg", [10.0, 17.0])
+def test_the_encircled_energy_limit_off_the_axis_is_the_perfect_lens_on_the_image(
+    angle_deg, radius_mm
+):
+    """Off the axis a perfect lens's spot is an ellipse. On a flat image (#577) its local NA
+    along the field's meridian is about cos^2 of the field's angle times that across it (the
+    pupil is seen obliquely and the image is tilted to the beam); on the tangent plane of a
+    curved one (#574) it is less by the image's tilt too. So the limit is the elliptical Airy
+    pattern's share, not the Airy curve of the larger NA, which lies above what this perfect
+    lens gives: by 0.010 / 0.031 at 10 / 17 degrees on the flat image, 0.046 / 0.16 on the bowl."""
+    bench = ideal_lens_image(radius_mm)
+    bench.set_field(0, angle_deg=angle_deg)
+    if radius_mm is not None:
+        height = FOCAL_LENGTH_MM * math.tan(math.radians(angle_deg))
+        sag = height**2 / (radius_mm * (1.0 + math.sqrt(1.0 - height**2 / radius_mm**2)))
+        bench.set_image_z(100.0 + FOCAL_LENGTH_MM - sag)
+    result = compute_encircled_energy(bench.state())
+    across_na, along_na = local_numerical_apertures(bench, 5.0)
+    if radius_mm is None:
+        obliquity = math.cos(math.radians(angle_deg)) ** 2
+        assert along_na / across_na == pytest.approx(obliquity, abs=1e-3)
+
+    wavelength_mm = WAVELENGTH_NM * 1e-6
+    shown_mm = result.radius_um * 1e-3
+    expected = elliptical_airy_share(shown_mm, across_na, along_na, wavelength_mm)
+    np.testing.assert_allclose(result.limit, expected, atol=0.003)
+    v = 2.0 * np.pi * across_na * shown_mm / wavelength_mm
+    old_limit = 1.0 - j0(v) ** 2 - j1(v) ** 2
+    assert np.max(old_limit - expected) > 0.009  # the test must have an ellipse to find
+
+    # The perfect lens reaches its limit, and is nowhere above it.
+    np.testing.assert_allclose(result.diffraction, result.limit, atol=0.001)
+    assert np.max(result.diffraction - result.limit) < 2e-4
+    # The Airy radius is that of the larger local NA, across the tilt, as before.
+    assert result.airy_radius_um == pytest.approx(0.61 * WAVELENGTH_NM * 1e-3 / across_na, rel=2e-3)
+
+
+def test_the_encircled_energy_limit_does_not_depend_on_which_way_the_field_is_off_the_axis():
+    """A field off both x and y: the ellipse is turned, and neither NA lies along x or y (#577)."""
+    along_y = ideal_lens_image(None)
+    along_y.set_field(0, angle_deg=17.0)
+    # The same angle to the axis, half way between x and y.
+    each_deg = math.degrees(math.atan(math.tan(math.radians(17.0)) / math.sqrt(2.0)))
+    diagonal = ideal_lens_image(None)
+    diagonal.set_field(0, angle_deg=each_deg, angle_x_deg=each_deg)
+    expected = compute_encircled_energy(along_y.state())
+    result = compute_encircled_energy(diagonal.state())
+    limit = np.interp(expected.radius_um, result.radius_um, result.limit)
+    within = expected.radius_um <= result.radius_um[-1]
+    np.testing.assert_allclose(limit[within], expected.limit[within], atol=0.002)
+
+
+@pytest.mark.parametrize("ratio", [0.7, 0.4])
+def test_the_limit_of_an_elliptical_pupil_is_the_closed_form(ratio):
+    """An ellipse of NA 0.05 by ``ratio`` times that, straight from its direction cosines: no
+    lens, field or image tilt. Its rays are lit as unevenly as you like (the limit is uniform)."""
+    x, y, row, column = pupil_grid(PSF_PUPIL_SAMPLES)
+    wave = PupilWave(
+        WAVELENGTH_NM,
+        phase_mm=1e-4 * x**3,
+        cosine_l=0.05 * x,
+        cosine_m=0.05 * ratio * y,
+        pupil_x=x,
+        pupil_y=y,
+        row=row,
+        column=column,
+        amplitude=np.exp(-(x**2) - y**2),
+    )
+    state = ideal_lens_image(None).state()
+    shown_mm = np.linspace(0.0, 10.0 * wave.airy_radius_mm, 400)
+    limit = encircled_energy._diffraction_limit(state, wave, shown_mm, shown_mm[-1])
+    expected = elliptical_airy_share(shown_mm, 0.05, 0.05 * ratio, wave.wavelength_mm)
+    np.testing.assert_allclose(limit, expected, atol=0.003)
+
+
+def test_the_numerical_aperture_of_a_curved_image_is_measured_on_its_tangent_plane():
+    """A meridional fan of half angle theta about a chief ray at gamma to z, on a plane whose
+    normal is at alpha: along the plane it spans sin(gamma - alpha +- theta), so its local NA
+    is sin(theta) cos(beta), beta = gamma - alpha, not sin(theta) cos(gamma) as along y (#574).
+    The fan is twice as wide along the tilt as across, so that NA is the wave's."""
+    gamma, alpha, theta = np.radians(30.0), np.radians(20.0), np.radians(3.0)
+    along = np.linspace(-theta, theta, 41)
+    across = 0.5 * np.linspace(-theta, theta, 41)
+    angle_along, angle_across = (each.ravel() for each in np.meshgrid(along, across))
+    direction = np.column_stack(
+        [np.sin(angle_across), np.sin(gamma + angle_along), np.cos(gamma + angle_along)]
+    )
+    direction /= np.linalg.norm(direction, axis=1)[:, None]
+    normal = np.array([0.0, np.sin(alpha), np.cos(alpha)])
+    wave = PupilWave(
+        WAVELENGTH_NM,
+        phase_mm=np.zeros(len(direction)),
+        cosine_l=direction[:, 0],
+        cosine_m=direction[:, 1],
+        tangent=TangentPlane.at(normal),
+    )
+    expected = np.sin(theta) * np.cos(gamma - alpha)
+    assert wave.numerical_aperture == pytest.approx(expected, rel=1e-3)
+    flat = PupilWave(
+        WAVELENGTH_NM, phase_mm=wave.phase_mm, cosine_l=wave.cosine_l, cosine_m=wave.cosine_m
+    )
+    assert flat.numerical_aperture == pytest.approx(np.sin(theta) * np.cos(gamma), rel=2e-3)
+
+
+def test_the_encircled_energy_limit_is_lit_uniformly_on_flat_and_curved_images():
+    """#574 review: a Gaussian beam's limit is that of the same pupil lit uniformly. Lit as the beam is, it
+    would change its meaning between a flat image and one curved by almost nothing: there the
+    80 % radius was 4.96 um against the flat image's 5.36 um."""
+
+    def limits(radius_mm):
+        bench = ideal_lens_image(radius_mm)
+        uniform = compute_encircled_energy(bench.state())
+        bench.set_beam_profile("gaussian", 1.0)
+        gaussian = compute_encircled_energy(bench.state())
+        assert gaussian.diffraction[-1] > 0.9  # the Gaussian light is there, and differs
+        assert np.max(np.abs(gaussian.diffraction - uniform.diffraction)) > 0.02
+        return uniform, gaussian
+
+    flat_uniform, flat_gaussian = limits(None)
+    np.testing.assert_allclose(flat_gaussian.limit, flat_uniform.limit, rtol=0, atol=1e-12)
+    for radius_mm in (1e5, RADIUS_MM):
+        uniform, gaussian = limits(radius_mm)
+        np.testing.assert_allclose(gaussian.limit, uniform.limit, rtol=0, atol=1e-12)
+    nearly_flat, _ = limits(1e5)
+    assert nearly_flat.radius_for_share_um(0.8, "limit") == pytest.approx(
+        flat_uniform.radius_for_share_um(0.8, "limit"), rel=0.02
     )

@@ -274,6 +274,18 @@ class UnfoldedOffAxisModel(UnfoldedMirrorModel):
         return init_data
 
 
+def give_tilted_mirror(surface: Any) -> None:
+    """Make an Optiland surface turn the light as a tilted flat mirror does that sends it back (#588).
+
+    The surface's own axes say how far it is turned from square to the axis: the mirror's own
+    ``tilt_deg``, a build error (``perturbation``), or both. The light reflects at the tilted face,
+    and is then mirrored through the plane square to the axis, as the way back is drawn unfolded.
+    So it turns by twice the tilt, and everything behind stays where it is.
+    """
+    axis_in_face = surface.geometry.cs.get_rotation_matrix().T @ np.array([0.0, 0.0, 1.0])
+    surface.interaction_model = UnfoldedOffAxisModel(surface, np.inf, axis_in_face)
+
+
 def give_off_axis_parabola(
     surface: Any, mirror: Any, rim_tolerance_mm: float, medium_index: float = 1.0
 ) -> None:

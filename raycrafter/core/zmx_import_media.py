@@ -4,6 +4,8 @@ gap's (#189, #489). How media are written and read back is described in ``zmx_me
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from optiland.optic import Optic
 
@@ -95,7 +97,7 @@ def _medium_at_infinity(
     object_index = _index_behind(optic, 0)
     if abs(object_index - 1.0) <= 1e-6:
         return AIR
-    in_air = "RayCrafter put it in air: the angles of its beams are angles in air."
+    in_air = _put_in_air_note(object_index)
     try:
         glass = material_name(surfaces[0], extras, file_numbers[0], [], catalogues)
     except ZmxImportError:
@@ -124,6 +126,16 @@ def _medium_at_infinity(
     return medium
 
 
+def _put_in_air_note(object_index: float) -> str:
+    """What it means that beams the file starts in a medium of this index start in air."""
+    in_air_deg = math.degrees(math.asin(min(object_index * math.sin(math.radians(10.0)), 1.0)))
+    return (
+        "The result may be wrong off the axis: RayCrafter put it in air and kept the file's "
+        "field angles, which in Zemax are angles in the medium, refracted where it ends (10 "
+        f"degrees in it is {in_air_deg:.1f} degrees in air)."
+    )
+
+
 def source_medium_kept(
     optic: Optic,
     source_medium: str,
@@ -150,8 +162,8 @@ def source_medium_kept(
             notes.append(
                 f"The object (surface 0) is at infinity in {material_in_text(source_medium)}, "
                 f"which ends at surface {file_numbers[number]}, in front of the first element, "
-                "where RayCrafter has no element to end it. RayCrafter put it in air: the angles "
-                "of its beams are angles in air."
+                "where RayCrafter has no element to end it. "
+                + _put_in_air_note(_index_behind(optic, 0))
             )
             return AIR
     return source_medium

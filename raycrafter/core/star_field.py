@@ -11,7 +11,8 @@ image simulation, ``image_simulation.default_wavelengths_nm``). Unlike the image
 which traces one radius of the scene and turns it round the axis, nothing is assumed about
 symmetry: spider vanes, an obstruction or a diagonal off the axis, folds that cut the light
 and cylindrical lenses all count as they are. The light is lit as the image simulation lights
-a scene (``image_simulation.scene_lighting``): centred, filling the aperture that limits it.
+a scene (``image_simulation.scene_lighting``): centred, filling the aperture that limits it,
+and pivoting where the design's beams do.
 
 A star's light is the area of its beam across its direction that gets through, so the field
 dims where it is vignetted (and by the cosine of the angle for a stop across the axis). Its
@@ -41,7 +42,7 @@ from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
-from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.fields import chief_ray_angle_deg, pivoted
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.image_simulation import (
@@ -370,12 +371,17 @@ def trace_stars(
     ``pupil`` (x, y in the unit pupil) if given."""
     base = lit.selected_field
     assert isinstance(base, BeamField)
+    # Each star's beam keeps the pivot the scene's beam has (``fields.pivoted``, #582), as the
+    # image simulation's and the star test's do.
     lights: list[AnyField] = [
-        replace(
-            base,
-            angle_deg=float(-angle_y),
-            angle_x_deg=float(-angle_x),
-            wavelength_nm=wavelength,
+        pivoted(
+            lit,
+            replace(
+                base,
+                angle_deg=float(-angle_y),
+                angle_x_deg=float(-angle_x),
+                wavelength_nm=wavelength,
+            ),
         )
         for wavelength in wavelengths
         for angle_x, angle_y in zip(stars.angle_x_deg, stars.angle_y_deg)

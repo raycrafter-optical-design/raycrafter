@@ -1,9 +1,9 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
+`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
@@ -22,7 +22,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   ids and the `Detector` are in `c.state_elements`; the fld types, `BeamProfile`, `ColourRule`
   and the light guide in `c.state_fields`; `c.state` re-exports them all (import from there).
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
-  one-line wrappers naming their `c.<topic>` function. Field edits carry `_edits_fields`, which
+  one-line wrappers naming their `c.<topic>` function. The decorators that guard them are in
+  `c.model_guards` (with a return pass: return_pass.md). Field edits carry `edits_fields`, which
   runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT. Mixins:
   `c.model_analyses` (`ModelAnalyses`: the read-only analysis wrappers, `trace_fast`,
   `compute_*`) and `c.model_files` (`ModelFiles`: named designs, undo, project/ZMX/STEP/SVG
@@ -37,7 +38,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
   `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round, centred; None flat again).
   A flat mirror's incidence is 5 to 85 (`INCIDENCE_RANGE_DEG`) or exactly 0 (#421: `is_normal_incidence`,
-  name "Flat mirror"; round, centred, no scan, `turn_deg` ignored; `_check_normal_incidence`; made flat
+  name "Flat mirror"; round, centred, no scan, `turn_deg` ignored unless tilted: `tilt_deg`, 0 to 5 (`TILT_RANGE_DEG`), #588, return_pass.md: turns the light, not the axis; `is_tilted`, `face_angle_deg` = incidence or tilt; `c.state.is_plain_fold` = a flat mirror that may be left out of a trace; `_check_normal_incidence`; made flat
   at 0 it defaults round and centred; the light goes straight back, as after a curved mirror),
   `offset_mm` (#369: a flat face's centre moved back along the tilt, a Newtonian's diagonal; 0 for a
   curved or scanning mirror; less than half the face's length; clipped in `optic_apertures.face_outline`,
@@ -131,7 +132,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   material, a model glass, any catalogue glass, #200; a plain string in the project file): `set_gap_medium` (with `joined_gaps` across open
   apertures, obstructions and mirrors, #432), `open_aperture_problem`, `mirror_problem`,
   `edge_mirror_problem` (a mirror at an instrument's edge between two media is refused: by
-  `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` or `_edits_instruments` edit of OM: joined gaps take the
+  `set_gap_medium`, placing and moving), `join_gap_media` (after every `keeps_instruments` or `edits_instruments` edit of OM: joined gaps take the
   medium of the gap in front, so moves and deletions never leave them two media; nothing joins
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
@@ -221,7 +222,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   element id (None = default), compensator gaps, `auto_pick_gap`, `included_tolerances`
   (`INCLUDED_NAMES`: `TOLERANCE_NAMES` and `SOURCE_KIND`), Monte Carlo count and seed,
   criterion wavelengths, `strehl_drop`; the source's placing (`source_decentre_mm`,
-  `source_tilt_deg`, `source_gap_mm`, #254; saved in the file).
+  `source_tilt_deg`, `source_gap_mm`, #254; saved in the file); `return_mirror_tilt_deg` (#588, return_pass.md).
   File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
   Changes no optics (`OS.modified_since_import` ignores it).
 - `c.phantom_settings` (2p_tissue_phantom #13 #14): the design's tissue phantom and emitter
@@ -238,14 +239,22 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
-  each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
-  (one basis text per figure, so a singlet's names no doublet)
-  by catalogue vendor, else `TYPICAL_TOLERANCES` marked "assumed"; an ideal lens has no
-  thickness or wedge, a flat element no focal length, the last element no gap);
+  each: set for this lens, the mounting value (`_mounting_basis`: the mount preset's with that value,
+  each number by itself), or the vendor's figure from `VENDOR_TOLERANCES` by catalogue
+  vendor and `lens_kind` (singlet, doublet = more than one glass, Thorlabs' Ø ≤ 3 mm LA1; #259:
+  Thorlabs and Edmund, sources in the comment), else `TYPICAL_TOLERANCES` marked "assumed";
+  one basis text per figure, so a singlet's names no doublet; an ideal lens has no
+  thickness or wedge, a flat element no focal length, the last element no gap). `_wedge`: a centring given as
+  `beam_deviation_deg` (Edmund's drawings) / (n - 1) of the last glass the light meets, n at the d line (or the
+  nearest wavelength with data); Thorlabs' centration, defined nowhere we found, is taken as the wedge;
   `source_name` ("Scanner" / "Object" / "Input beam") and `source_tolerances` (a
   `LensTolerances`; 0 with the reason as basis where meaningless, `NOT_APPLICABLE_BASES`);
-  `set_tolerances`, `set_element_tolerances` (validated, all or nothing),
+  `set_tolerances` (`mount=` a preset), `set_element_tolerances` (validated, all or nothing),
   `compensator_gap_indices`, `tolerance_set_summary` (for Bench/MCP).
+- `c.mount_presets` (#259): decentre, tilt and gap by kind of mount: `MOUNT_PRESETS` (thorlabs_parts = the
+  defaults, custom_machined), each number `STATED`, `DERIVED` or `JUDGED` with its reason
+  (`MountPreset.basis`, `support_summary`). The design keeps only the values; `matching_mount` finds the preset.
+  A new preset needs values no other has.
 - `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the
   label, else the part number or usual name). `assemblies.rename_assembly` names an asm. Names
   change no optics (`OS.modified_since_import` ignores them); saved in project files and parts. A name
@@ -507,12 +516,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   the first scanner on the path that is not the fast one (the 2D grids' second axis). Scanners are
   named by element name everywhere (`scan_label`, get_design `fast_scanner`).
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
-  can change elements carry `_keeps_instruments` (model.py): with an instrument on the bench they
+  can change elements carry `keeps_instruments` (`c.model_guards`): with an instrument on the bench they
   deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`
   if `instruments.edit_problem` objects (the elements compared relative to the first; z, names, stop/back-aperture marks and the
   gap behind are free). A new OM method that edits elements needs the decorator, or a place with
   its reason in `test_instruments.UNGUARDED_METHODS` (the test fails until it has one). The OM
-  methods that add, rebuild, detach or remove an instrument carry `_edits_instruments` instead
+  methods that add, rebuild, detach or remove an instrument carry `edits_instruments` instead
   (joins the gap media, refuses a mirror left between two). Moving the whole
   instrument is allowed; a rebuild keeps its front, moves what is behind by its change in length,
   and hands ids, names and marks on by position; an EP inside it keeps its fraction of the length. Opening a file does not rebuild.

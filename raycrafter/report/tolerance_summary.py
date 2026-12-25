@@ -14,6 +14,7 @@ import math
 
 import numpy as np
 
+from raycrafter.core.mount_presets import MOUNT_PRESETS
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_advice import (
@@ -56,7 +57,7 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     The finding comes first, e.g. "9 in 10 real builds will have a Strehl ratio of at least
     0.86 everywhere in the ±5° field". The second part gives the perfect design's ratio and
     the diffraction limit, then the assumptions: e.g. "The perfect design: 0.95;
-    diffraction-limited: 0.8. Assumes lenses held to ±50 µm and the detector refocused after
+    diffraction-limited: 0.8. Assumes lenses held to ±150 µm (Thorlabs parts) and the detector refocused after
     assembly." (Rob chose this wording: the result first, the conditions after.)
     """
     field = (
@@ -79,7 +80,11 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     settings = result.tolerance_set
     assumed = []
     if settings.get("decentre_mm") and "decentre_mm" in settings["included_tolerances"]:
-        assumed.append(f"lenses held to ±{settings['decentre_mm'] * 1000:.0f} µm")
+        held = f"lenses held to ±{settings['decentre_mm'] * 1000:.0f} µm"
+        # The kind of mount (#259); None for the user's own values, and a report made before
+        # there was a choice does not say
+        mount = settings.get("mount")
+        assumed.append(f"{held} ({MOUNT_PRESETS[mount].name})" if mount in MOUNT_PRESETS else held)
     assumed.append(
         "the detector refocused after assembly"
         if result.evaluation_z_mm is None

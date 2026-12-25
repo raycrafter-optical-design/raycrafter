@@ -118,6 +118,14 @@ BOX_TRANSMISSION = {
 BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 
 
+# The largest field angle (degrees) of the vendor's own file, where the fit was widened beyond it
+# (``Surrogate.vendor_field_deg``, #575): between it and the fit's own the box is extrapolated. Not
+# in the packaged surrogates, which hold only the field they were sampled to.
+# - SL50-2P2: 11.5 degrees; the fit was sampled to 1.2 times that, 13.8.
+# The other boxes' vendor ranges are not recorded here.
+BOX_VENDOR_FIELD_DEG = {"Thorlabs SL50-2P2": 11.5}
+
+
 @dataclass(frozen=True)
 class InputStop:
     """A black box's stop on its input plane: its semi-diameter (mm) and how far the plane is
@@ -328,7 +336,10 @@ def surrogate(part_number: str) -> Surrogate:
 
     fitted = surrogate_from_dict(_record(part_number)["surrogate"])
     return dataclasses.replace(
-        fitted, name=part_number, input_stop_radius_mm=BOX_INPUT_STOP_MM.get(part_number)
+        fitted,
+        name=part_number,
+        input_stop_radius_mm=BOX_INPUT_STOP_MM.get(part_number),
+        vendor_field_deg=BOX_VENDOR_FIELD_DEG.get(part_number),
     )
 
 

@@ -11,11 +11,11 @@ in the evaluation repository's
 and when to remove it.
 
 Each entry names its tracking issue in the evaluation repository (label `Upstream`), which
-says what is patched and why, and what to do upstream. The follow-up checklist is
-[evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
+says what is patched and why, and what to do upstream. What to do at an Optiland release is in
+evaluation's [`upstream/FILING.md`](https://github.com/raycrafter-optical-design/evaluation/blob/main/upstream/FILING.md).
 
-Pinned version: **0.7.1** exactly (`pyproject.toml`). Last checked for a newer release: 2026-12-23
-(0.7.1, released 2026-12-22, is the latest). It retires no entry: entries that say "still 0.7.0"
+Pinned version: **0.7.1** exactly (`pyproject.toml`). Last checked for a newer release: 2026-12-25
+(0.7.1, released 2026-12-22, is the latest). Entries that say "still 0.7.0"
 hold for 0.7.1 too (the four "still needs" tests and every `upstream/repro_*.py` of the evaluation
 repo were run on it; for the other entries its code was checked).
 
@@ -44,18 +44,18 @@ entry to "Retired".
   passes with Optiland's own `EvenAsphere`.
 
 
-### Zemax reader (0.7.0): glasses, pickups and fixed semi-diameters
-- **Tracked in:** [evaluation#95](https://github.com/raycrafter-optical-design/evaluation/issues/95)
-  (glasses); the pickups and fixed semi-diameters are Optiland reading more of a file than
-  0.6.3 did, not bugs.
+### Zemax reader: glasses Optiland lacks, pickups and fixed semi-diameters
+- **Tracked in:** this entry only: none of it is an Optiland bug. The lookup is strict by design (as
+  Zemax's is), and the pickups and fixed semi-diameters are Optiland reading more of a file than
+  0.6.3 did. The bug once tracked with it (evaluation#95) is fixed: see "Zemax reader takes the
+  placeholder nd/vd for the glass's own" under Retired.
 - **Where:** `raycrafter/core/zmx_optiland_text.py` (`for_optiland`, `raycrafter_glasses`),
   used by `zmx_import._read_optic` and `prescription.prescription_from_zmx_text`.
 - **Problem (0.7.0):** the reader looks a catalogue glass up by its exact name in the file's
   `GCAT` catalogues, but its database lacks many of Zemax's glasses (SILICA, LightPath's BD2 and
   VIG06, GERMANIUM, Schott's old K50 and BASF2). With no n_d and V_d on the `GLAS` line, as in
-  the vendors' files, it refuses the file; with OpticStudio's placeholder (1.5, 40) it makes a
-  model glass of n_d 1.5 (K50, BASF2: evaluation#95, worse than 0.6.3's nearest name). It also
-  now applies pickups, which point at the file's surface numbers (RayCrafter's unfolding
+  the vendors' files, or with OpticStudio's placeholder (1.5, 40) there (from 0.7.1), it refuses
+  the file. It also applies pickups, which point at the file's surface numbers (RayCrafter's unfolding
   renumbers the surfaces), and gives any fixed `DIAM` between two different media a round
   aperture (a wall into water too, where RayCrafter decides itself, #223).
 - **Workaround:** before Optiland reads the text, each `GLAS` line of a glass RayCrafter has gets
@@ -66,12 +66,10 @@ entry to "Retired".
 - **0.7.1:** a glass Optiland lacks beside the placeholder (1.5, 40) refuses the file. For one
   RayCrafter lacks too, V_d is written as 40.001 (`_without_placeholder`), so that RayCrafter's own
   refusal names the glass, and an unknown medium in front of the object still only gets a note.
-- **Upstream status:** the placeholder nd/vd (1.5, 40) taken as data: filed as
-  [optiland#1428](https://github.com/optiland/optiland/issues/1428), our fix
-  [PR #1429](https://github.com/optiland/optiland/pull/1429), released in 0.7.1. It makes such
-  glasses refused instead of n = 1.5; it does not give Optiland the missing glasses, so the
-  workaround stays. Glass data:
-  not reported (by design: the strict lookup, with `agf_dirs` for Zemax's own files).
+  It is for the message only (2026-12-25): without it, one test of the glass, ZMX and immersion
+  tests fails, `test_a_glass_no_catalogue_has_is_not_supported`, on Optiland's wording.
+- **Upstream status:** nothing to report (by design: the strict lookup, with `agf_dirs` for
+  Zemax's own glass files).
 - **Remove when:** the reader takes Zemax's glasses by name (it has their data, or reads a
   file's AGF), after which `with_glass_numbers` can go; the pickup and semi-diameter steps stay
   while RayCrafter unfolds files and decides floating apertures itself.
@@ -102,31 +100,6 @@ entry to "Retired".
   `test_a_floating_stop_over_a_smaller_clear_aperture_sends_rays_to_its_semi_diameter`
   (`test_zmx_import_object.py`) passes without it.
 
-
-### The Zemax writer silently loses non-round apertures
-- **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479);
-  [evaluation#218](https://github.com/raycrafter-optical-design/evaluation/issues/218) (entry 49
-  of its `upstream/optiland_issues_found.md`).
-- **Where:** `raycrafter/core/optiland_json.py`, `WRITTEN_APERTURES`.
-- **Problem (0.6.3):** `save_zemax_file` writes a rectangular aperture as a circle of radius
-  `x_max`, and leaves out elliptical, polygon and combined apertures, with no error or warning.
-- **Workaround:** an Optiland JSON file with any aperture but a round one is refused before it
-  is written as ZMX.
-- **Upstream status:** rectangular and elliptical are fixed
-  ([#954](https://github.com/optiland/optiland/pull/954), released in 0.7.0). Polygon and combined
-  apertures raise an error from 0.7.1 (ours: #1418, PR #1419).
-- **Remove when:** on upgrading past #954, accept rectangular and elliptical apertures (and check
-  the importer reads them back); keep refusing the rest until the writer writes them or says it
-  cannot.
-- **0.7.0 (2026-12-22):** #954 is released (the writer has `SQAP` and `ELAP`), but RayCrafter
-  still refuses them: accepting them is a RayCrafter change (the import of an `ELAP` aperture and
-  of a rectangle on any surface to be checked), not made in the move to 0.7.0.
-- **0.7.1 (2026-12-23):** our [PR #1419](https://github.com/optiland/optiland/pull/1419) is released:
-  the writer raises `NotImplementedError` for an aperture it cannot write. JSON files are still
-  refused here first, with a clearer message. Save ZMX met it too (#543): RayCrafter writes its
-  rectangles and obstructions into the text itself, so `take_off_own_outlines`
-  (`optic_apertures.py`) takes them off the export's system first; it stays while these are
-  RayCrafter's own aperture classes.
 
 ### The paraxial trace of a cylinder (toroid) uses its sphere seed
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
@@ -176,8 +149,8 @@ entry to "Retired".
 - **0.7.0:** SQAP, ELAP, OBSC, SPID and every DIAM are read (#954, #929/#1017); `COMM` is still
   dropped (our issue [#1249](https://github.com/optiland/optiland/issues/1249), open). The parser
   stays: besides COMM, RayCrafter needs whether a semi-diameter is fixed, which Optiland turns
-  into an aperture of its own wherever the media differ (taken out first, see "Zemax reader
-  (0.7.0): glasses, pickups and fixed semi-diameters"), and reads every aperture the same way
+  into an aperture of its own wherever the media differ (taken out first, see "Zemax reader:
+  glasses Optiland lacks, pickups and fixed semi-diameters"), and reads every aperture the same way
   for folded and straight files. The import's results on 157 ZMX files (RayCrafter's tests and
   the evaluation's designs) are the same as on 0.6.3 but for the changes explained in the move.
 - **Remove when:** a release keeps `COMM`; then only the COMM part of the parser could go
@@ -219,8 +192,8 @@ entry to "Retired".
   exact one (SF3 becomes LASF35, n_d 2.02 for 1.74; SK55 n_d 1.589 for Schott's 1.620), and its
   database lacks many old Schott, Sumita and Hoya names. (0.7.0 fixed its B270, which was a table
   of eight indices to four digits, evaluation#80.) Optiland's own ZMX reader looks names up
-  exactly from 0.7.0, but lacks many glasses: see "Zemax reader (0.7.0): glasses, pickups and
-  fixed semi-diameters".
+  exactly from 0.7.0, but lacks many glasses: see "Zemax reader: glasses Optiland lacks,
+  pickups and fixed semi-diameters".
 - **Workaround:** glasses are found by exact name in the catalogues a file lists (`GCAT`), as
   Zemax does, and refused when no catalogue has the name. Data are Optiland's database where its
   entry equals Zemax's (to 1e-9, checked), else Zemax's AGF coefficients shipped by RayCrafter
@@ -231,41 +204,48 @@ entry to "Retired".
   `test_optiland_still_needs_the_glass_lookup_workaround` then fails.
 
 
-### Looking a glass up by name is slow
-- **Tracked in:** [evaluation#13](https://github.com/raycrafter-optical-design/evaluation/issues/13).
-- **Where:** `raycrafter/core/optic_builder.py`, `glass` (and `_load_glass`); the material is
-  made by `glass_catalogues`, which does no search.
-- **Problem (0.6.3):** `Material(name)` searches the glass database and reads the glass's YAML
-  file every time, about 4 ms for each glass surface. We load each glass once and pass the
-  object to `surfaces.add`. A shared material's index cache then grows with every new set of
-  wavelengths, and there is no public way to empty it, so we replace the private `_n_cache` and
-  `_k_cache` by empty ones (not clear them: another thread may be tracing with the material, #519).
-- **0.7.0:** the lookup is cached (`Material("N-BK7")` again: 0.2 ms), but RayCrafter makes its
-  catalogue glasses itself (`glass_catalogues`) and still shares each one between systems; the
-  index caches are still unbounded and private (same names, checked 2026-12-22). A subclass
-  without a `_cache_state` of its own, as our catalogue glasses are, is no longer cached at all
-  (a trace is as quick); model glasses and media are.
-- **Upstream status:** lookup fixed in 0.7.0 ([#1250](https://github.com/optiland/optiland/issues/1250)).
-- **Remove when:** a release bounds a material's index cache or offers a public way to empty
-  it; then the emptying in `glass` can go.
+### Glass tables with a row twice or out of its place
+- **Tracked in:** this entry only (no upstream report).
+- **Where:** `raycrafter/core/glass_catalogues.py`, `rows_in_order`, for every catalogue glass.
+- **Problem (0.7.1):** a table whose wavelengths do not increase is refused when the glass is asked
+  for its n or k ("Sample wavelengths must remain distinct and increasing"), and ten glasses of
+  Optiland's own database have one: k of L-BAL35P, NICF-A, -U, -V and NIFS-A, -S, -U, -V (the row at
+  0.37 um twice) and n of LZOS's CTK8 and OF1 (one row out of its place).
+- **Workaround:** a repeated row is dropped and the rows are sorted. A table with two values at one
+  wavelength is left as it is, and so refused (VC78_MOLD, RayCrafter's own data, #535).
+- **Upstream status:** not reported.
+- **Remove when:** a release reads these tables: `test_optiland_still_needs_the_glass_table_workaround`
+  (`tests/test_unit/test_glass_names.py`) then fails.
 
 
-### No public way to ask what data a glass has
+### A shared glass's index cache grows without limit
+- **Tracked in:** this entry only (no upstream report; not evaluation#13, which was the slow lookup).
+- **Where:** `raycrafter/core/optic_builder.py`, `glass`.
+- **Problem (0.7.1):** a material remembers its index for every set of wavelengths it is asked for,
+  with no limit and no public way to empty it. RayCrafter shares one material per glass between all
+  systems (the ZMX export knows a surface's glass by that: `zmx_media.named_model_glasses`), so it
+  would grow for as long as wavelengths are changed. Only model glasses and media are concerned:
+  Optiland caches nothing for our catalogue glasses, a subclass with no `_cache_state` of its own.
+- **Workaround:** the private `_n_cache` and `_k_cache` are replaced by empty ones now and then
+  (not cleared: another thread may be tracing with the material, #519).
+- **Remove when:** a release bounds the cache or offers a public way to empty it.
+
+
+### A missing k is printed to standard output
 - **Tracked in:** [evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14).
-- **Where:** `raycrafter/core/glass_path.py`, `absorption_range_nm`, `dispersion_range_nm` and
-  `has_dispersion_formula`;
-  `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
-  printed (`_k_warning_printed`).
-- **Problem (0.6.3, still 0.7.0):** nothing public says what data a material has, and asking a material
-  without absorption data for `k`, as every trace does, prints to standard output, which the
-  MCP server talks to agents on: evaluation issue 11. We read the private `_k`,
-  `_k_wavelength`, `_formula_wavelength_range` and `_n_formula`.
-- **Upstream status:** not filed yet (searched 2026-11-29); drafted for Rob to file.
-- **Remove when:** a release offers these publicly.
+- **Where:** `raycrafter/core/glass_catalogues.py`, `silence_missing_absorption`, used for every glass
+  RayCrafter makes: the bench's (`optic_builder.glass`) and those a ZMX file is read with (`material_of`).
+- **Problem (0.7.1):** asking a material without absorption data for `k`, as every trace does, prints
+  a warning to standard output, which the MCP server talks to agents on: evaluation issue 11.
+- **Workaround:** the private `_k_warning_printed` is set, so the warning counts as already printed.
+- **Not a workaround:** what data a glass has is asked publicly (`spectral_range`, `coefficients`).
+- **Upstream status:** not filed yet; the issue and pull request are ready in evaluation#14.
+- **Remove when:** a release gives a Python warning instead; then ignore `OptilandMaterialWarning`
+  where it is a nuisance.
 
 
-### Zemax writer: semi-diameters, glass catalogues, apodization
-- **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
+### Zemax writer: semi-diameters, apodization
+- **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18).
 - **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote;
   `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
   and mirror surfaces), as Optiland's writer has no way to write a fold.
@@ -273,16 +253,13 @@ entry to "Retired".
   - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
     `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
     in Zemax). (0.6.3 also wrote a filled stop's diameter there; 0.7.0 writes its radius.)
-  - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference or loaded
-    from Optiland's database; RayCrafter's are neither.
   - `set_gaussian_apodization`: no apodization line (`GFAC`), whatever the optic's
     `apodization` (#140; OpticStudio reads the syntax written). The reader reads `GFAC` from
     0.7.0; `zmx_import_fields.apply_apodization` still reads it from the text (#199), as the
     import takes the beam itself.
-- **0.7.0 fixed:** `PARM 2 1` on a `PARAXIAL` surface (`set_paraxial_opd_mode` deleted; the
-  export test checks it is written once), and the catalogue of a glass loaded by name alone
-  from Optiland's database (`optiland_json._name_glass_catalogues` deleted; the reverse
-  telephoto example and the JSON insert test pass without it).
+- **Not a workaround:** `set_glass_catalogues`, in the same place, names the catalogues of
+  RayCrafter's own glasses, which Optiland's writer cannot know (see "Zemax writer names no glass
+  catalogue" under Retired).
 - **Upstream status:** the missing `DIAM` flag is not filed (drafted for Rob). `GFAC` writing:
   not drafted.
 - **Remove when:** per function, a release writes the same.
@@ -318,21 +295,6 @@ entry to "Retired".
 ## Waiting for a release
 
 Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits for).
-
-### Paraxial trace ignores an asphere's r^2 term
-- **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
-- **Where:** `raycrafter/core/prescription.py`, `unsupported_asphere_reason`, which refuses a
-  surface with a non-zero r^2 coefficient on a curved base. On a flat base the term is rewritten
-  exactly as a parabola (`flat_base_as_parabola`: Edmund 68105-68156), so no catalogue lens is
-  refused for it.
-- **Problem (0.6.3):** the paraxial trace uses only the base radius, so focal lengths and
-  principal planes would ignore the term.
-- **Upstream status:** released in 0.7.0 (PR [#1131](https://github.com/optiland/optiland/pull/1131));
-  its Seidel sums count the term too. RayCrafter still refuses it (2026-12-22).
-- **Allow when:** RayCrafter's own uses of 1 / radius as the vertex curvature (sags, gaps, the
-  curved-mirror and Seidel rows of its own) take the term too: a RayCrafter change, not yet
-  planned (no catalogue lens has an r^2 term on a curved base).
-
 
 ### Zemax reader turns coordinate breaks in the wrong order (tests of OAP files only)
 - **Tracked in:** [evaluation#202](https://github.com/raycrafter-optical-design/evaluation/issues/202);
@@ -376,6 +338,56 @@ Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits f
 
 
 ## Retired
+
+### The Zemax writer silently loses non-round apertures
+- **Retired 2026-12-25**, Optiland 0.7.0 and 0.7.1: the writer keeps rectangles and ellipses
+  ([#954](https://github.com/optiland/optiland/pull/954)) and raises an error for an aperture it cannot
+  write (ours: #1418, [PR #1419](https://github.com/optiland/optiland/pull/1419)). A rectangle in an
+  Optiland JSON file is now read, as from a ZMX file
+  (`test_a_rectangular_aperture_is_read_at_its_size`).
+- **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479);
+  [evaluation#218](https://github.com/raycrafter-optical-design/evaluation/issues/218) (entry 49
+  of its `upstream/optiland_issues_found.md`).
+- **Problem (0.6.3):** `save_zemax_file` wrote a rectangular aperture as a circle of radius
+  `x_max`, and left out elliptical, polygon and combined apertures, with no error or warning.
+- **What stays is RayCrafter's own:** a JSON file with an ellipse or another shape is refused
+  (`optiland_json.READABLE_APERTURES`), as RayCrafter has no such aperture, and
+  `take_off_own_outlines` (`optic_apertures.py`, #543) takes RayCrafter's own aperture classes off the
+  system it exports, as it writes their lines itself.
+
+### Paraxial trace ignores an asphere's r^2 term
+- **Retired 2026-12-25**, Optiland 0.7.0 ([#1131](https://github.com/optiland/optiland/pull/1131)): the
+  paraxial trace and the Seidel sums count the term. RayCrafter never worked around it.
+- **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
+- **What stays is RayCrafter's own:** `prescription.unsupported_asphere_reason` refuses an r^2
+  term on a curved base, because RayCrafter takes 1 / radius as the vertex curvature itself
+  (`lens_support.py`, `prescription.py`, `seidel.py`). No catalogue lens has one; on a flat base the
+  term is rewritten exactly as a parabola (`flat_base_as_parabola`: Edmund 68105-68156).
+
+### Looking a glass up by name is slow
+- **Retired 2026-12-25**, Optiland 0.7.0 ([#1250](https://github.com/optiland/optiland/issues/1250)):
+  `Material("N-BK7")` takes 0.18 ms, not 4. RayCrafter no longer calls that lookup: it makes its
+  catalogue glasses itself (`glass_catalogues`, 0.04 ms), and shares each one for reasons of its
+  own (see "A shared glass's index cache grows without limit").
+- **Tracked in:** [evaluation#13](https://github.com/raycrafter-optical-design/evaluation/issues/13).
+
+### Zemax writer names no glass catalogue, and no `PARM 2` for an ideal lens
+- **Retired 2026-12-22**, Optiland 0.7.0 ([#942](https://github.com/optiland/optiland/pull/942), and our
+  [#1382](https://github.com/optiland/optiland/pull/1382)): `set_paraxial_opd_mode` and
+  `optiland_json._name_glass_catalogues` are deleted.
+- **Tracked in:** [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
+- **What stays is RayCrafter's own:** `zmx_export.set_glass_catalogues`. Optiland names the
+  catalogue of a glass of its own database or an AGF file; RayCrafter's glasses are its own class,
+  so it writes their `GCAT` line itself, with the catalogues old glass names need.
+
+### Zemax reader takes the placeholder nd/vd for the glass's own
+- **Retired 2026-12-25**, Optiland 0.7.1 (ours: [#1428](https://github.com/optiland/optiland/issues/1428),
+  [PR #1429](https://github.com/optiland/optiland/pull/1429)): OpticStudio's placeholder (1.5, 40) counts
+  as no data, so `BK7` is Schott's and a glass Optiland lacks is refused, not made n = 1.5.
+- **Tracked in:** [evaluation#95](https://github.com/raycrafter-optical-design/evaluation/issues/95).
+- **What stays is RayCrafter's own:** `with_glass_numbers` gives Optiland the numbers of glasses
+  its database lacks (see "Zemax reader: glasses Optiland lacks, pickups and fixed semi-diameters").
+
 
 ### Zemax reader traces ignored surfaces
 - **Retired 2026-12-22**, Optiland 0.7.0: the reader leaves them out. Nothing to remove: `zmx_unfold` drops them itself before Optiland reads the text, as it needs the file's surface numbers (#182).

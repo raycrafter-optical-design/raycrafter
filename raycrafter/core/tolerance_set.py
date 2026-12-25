@@ -21,6 +21,9 @@ taken to fall (uniformly, in the Monte Carlo):
   beam or the object. Its decentre (in x and y), tilt (about x and y) and its distance to the
   first lens, one value each for the design (``ToleranceSet.source_decentre_mm`` ...). They
   are one kind, ``SOURCE_KIND``, in ``included_tolerances``.
+- **The mirror that sends the light back** (#588): its tilt (about x and about y),
+  ``ToleranceSet.return_mirror_tilt_deg``, of the kind ``tilt_deg``. It means nothing for a design
+  without a return pass.
 
 A lens's own values (``ElementTolerances``) are kept by its element id, which is not saved:
 the file keeps them by element index. Only this module knows the file's form of them.
@@ -33,11 +36,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-# The defaults of the mounting tolerances (#252): a lens of diameter +0/-0.10 mm (Thorlabs) in a
-# bore of the nominal size can sit 50 um off centre; 3' of tilt and 50 um of spacer are assumed.
-DEFAULT_DECENTRE_MM = 0.05
-DEFAULT_TILT_DEG = 3.0 / 60.0
-DEFAULT_GAP_MM = 0.05
+# The defaults of the mounting tolerances: lenses in Thorlabs' SM lens tubes, which is how
+# most people mount them (#259). What each rests on, and the values for custom machined holders,
+# are in ``mount_presets``.
+DEFAULT_DECENTRE_MM = 0.15
+DEFAULT_TILT_DEG = 10.0 / 60.0
+DEFAULT_GAP_MM = 0.10
 DEFAULT_MONTE_CARLO_BUILDS = 500
 MAX_MONTE_CARLO_BUILDS = 20000
 DEFAULT_SEED = 1
@@ -52,6 +56,10 @@ DEFAULT_SOURCE_GAP_MM = 0.5
 # A cylindrical or rectangular lens's turn about the axis (#402): its axis set by eye, or against
 # the flat of its holder, to 0.5 deg (30'): no vendor states it (Rob agreed, 2026-12-20).
 DEFAULT_TURN_DEG = 0.5
+
+# The tilt of the mirror that sends the light back (#588): the operator's figure for a part in a
+# Thorlabs mount (#259), 10'.
+DEFAULT_RETURN_MIRROR_TILT_DEG = 10.0 / 60.0
 
 # The kinds of tolerance, as each lens's are named (``ElementTolerances``), and the errors of
 # ``perturbation.ElementErrors`` each one draws (a decentre is one in x and one in y).
@@ -141,6 +149,8 @@ class ToleranceSet:
         How far the source may be off the axis (in x and in y) and turned (about x and y).
     source_gap_mm : float
         How far its distance to the first lens may be off.
+    return_mirror_tilt_deg : float
+        How far the mirror that sends the light back may be turned, about x and about y each.
     included_tolerances : list of str
         The kinds of tolerance (``INCLUDED_NAMES``: ``TOLERANCE_NAMES`` and ``SOURCE_KIND``) the
         analysis draws errors from.
@@ -169,6 +179,7 @@ class ToleranceSet:
     source_decentre_mm: float = DEFAULT_SOURCE_DECENTRE_MM
     source_tilt_deg: float = DEFAULT_SOURCE_TILT_DEG
     source_gap_mm: float = DEFAULT_SOURCE_GAP_MM
+    return_mirror_tilt_deg: float = DEFAULT_RETURN_MIRROR_TILT_DEG
 
 
 def tolerance_set_from_dict(data: dict) -> ToleranceSet:
@@ -197,14 +208,19 @@ FILE_KEYS = [
 ]
 # The source's tolerances (#254).
 SOURCE_FILE_KEYS = ["source_decentre_mm", "source_tilt_deg", "source_gap_mm"]
+# Written only when it says something, so that other designs' files are as they were (#588).
+RETURN_MIRROR_FILE_KEY = "return_mirror_tilt_deg"
 ELEMENT_FILE_KEYS = ["element", *TOLERANCE_NAMES]
 OPTIONAL_ELEMENT_FILE_KEYS = ("turn_deg",)  # added in #402
 
 
-def tolerances_to_file(tolerances: ToleranceSet, element_ids: list[str]) -> dict:
+def tolerances_to_file(
+    tolerances: ToleranceSet, element_ids: list[str], has_return_pass: bool = False
+) -> dict:
     """The tolerance set as the project file holds it, elements by index (``element_ids`` are
     those of the design's elements in order). Entries of elements no longer on the bench are
-    left out."""
+    left out; the return mirror's tilt is written if the design has a return pass or it is not
+    the default."""
     numbers = {element_id: number for number, element_id in enumerate(element_ids)}
     own = [
         {
@@ -214,6 +230,8 @@ def tolerances_to_file(tolerances: ToleranceSet, element_ids: list[str]) -> dict
         for element_id, values in tolerances.element_tolerances.items()
         if element_id in numbers and not values.is_empty
     ]
+    mirror_tilt_deg = tolerances.return_mirror_tilt_deg
+    says_something = has_return_pass or mirror_tilt_deg != DEFAULT_RETURN_MIRROR_TILT_DEG
     return {
         "decentre_mm": tolerances.decentre_mm,
         "tilt_deg": tolerances.tilt_deg,
@@ -231,6 +249,7 @@ def tolerances_to_file(tolerances: ToleranceSet, element_ids: list[str]) -> dict
         "wavelengths_nm": list(tolerances.wavelengths_nm),
         "strehl_drop": tolerances.strehl_drop,
         **{key: getattr(tolerances, key) for key in SOURCE_FILE_KEYS},
+        **({RETURN_MIRROR_FILE_KEY: mirror_tilt_deg} if says_something else {}),
     }
 
 
@@ -244,7 +263,12 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     """
     if data is None:
         return ToleranceSet()
-    entries = _object(data, where, [*FILE_KEYS, *SOURCE_FILE_KEYS])
+    entries = _object(
+        data,
+        where,
+        [*FILE_KEYS, *SOURCE_FILE_KEYS, RETURN_MIRROR_FILE_KEY],
+        optional=(RETURN_MIRROR_FILE_KEY,),
+    )
     tolerances = ToleranceSet(
         decentre_mm=_tolerance(entries["decentre_mm"], f"{where} decentre_mm"),
         tilt_deg=_tolerance(entries["tilt_deg"], f"{where} tilt_deg"),
@@ -256,6 +280,10 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     )
     for key in SOURCE_FILE_KEYS:
         setattr(tolerances, key, _tolerance(entries[key], f"{where} {key}"))
+    if RETURN_MIRROR_FILE_KEY in entries:
+        tolerances.return_mirror_tilt_deg = _tolerance(
+            entries[RETURN_MIRROR_FILE_KEY], f"{where} {RETURN_MIRROR_FILE_KEY}"
+        )
     for number, entry in enumerate(_list(entries["elements"], f"{where} elements")):
         here = f"{where} elements {number}"
         # A file from before the turn tolerance (#402) has none: the lens takes the default

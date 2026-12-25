@@ -130,6 +130,7 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.report_actions import ReportActions
+from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
@@ -221,12 +222,14 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.settled_trace: tuple[OpticalState, FastTrace] | None = None
         self._build_widgets()
         self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
+        self.return_pass = ReturnPassActions(self)  # light sent back by a mirror (#588)
         self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)
         self.optomech_drawer.dismissed.connect(self.tools.escape)
         self.scanner_drawer.dismissed.connect(self.tools.escape)
         self.custom_drawer.dismissed.connect(self.tools.escape)
+        self.objective_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
         self._connect_signals()
 
@@ -361,7 +364,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # placement must not select it.
         self.side_view.last_placed_elements = []
         self.side_view.cancel_placement()
-        self.side_view.rebuild_element_graphics()
+        with self.tools.objectives.keeping_selection():
+            self.side_view.rebuild_element_graphics()
         self.design_bar.refresh()
         self.field_editor.refresh()
         self.status_label.forget()
@@ -577,7 +581,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             # mouse; a design dragged beyond the view is brought into view on release.
             self.side_view.fit_to_design()
             # The end view shows the same height as the side view (#454).
-            self.field_editor.field_sketch.set_side_view_half_height(self.side_view.y_range[1])
+            self.field_editor.field_sketch.set_side_view_half_height(
+                self.side_view.fitted_y_range[1]
+            )
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.colour_by_height = by_height
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
@@ -601,6 +607,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.field_editor.field_list.show_stop_values(fast_trace.stop_values)
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
+        self.tools.objectives.show_selected()
         self.docked.refresh_bench()
         self.draw_live_plots()
         self.evaluation_bar.show_model(self.model)
@@ -832,6 +839,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.optomech_drawer.set_open(widget is self.optomech_browser)
         self.scanner_drawer.set_open(widget is self.scanner_browser)
         self.custom_drawer.set_open(widget is self.custom_parts_panel)
+        self.objective_drawer.set_open(widget is self.objective_panel)
         self.source_button.button.setChecked(widget is self.field_editor)
         # drawers over the plots
         if widget in (
@@ -839,6 +847,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.optomech_browser,
             self.scanner_browser,
             self.custom_parts_panel,
+            self.objective_panel,
         ):
             widget = self.right_tabs
         if widget is self.field_editor:

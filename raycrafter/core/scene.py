@@ -90,6 +90,7 @@ from raycrafter.core.prescription import (
     surface_sag_xy,
     surfaces_in_air,
 )
+from raycrafter.core.return_pass import return_of
 from raycrafter.core.state import (
     AXIS_START_Z,
     Detector,
@@ -792,12 +793,13 @@ def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: Ra
     ]
     rows = np.arange(paths.z.shape[0])
     leg_of_row = np.searchsorted(mirror_surfaces, rows, side="left")
-    # A curved mirror's rows are recorded unfolded, on the mirror image of its face: seen from
-    # the leg after the mirror they are on the real face.
+    # The rows of a curved mirror, and of a flat one that sends the light back tilted (#588), are
+    # recorded unfolded, on the mirror image of the face: seen from the leg after the mirror they
+    # are on the real face.
     curved_rows = [
         state.surface_range(index)[0]
         for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror) and element.is_curved
+        if isinstance(element, PlacedMirror) and (element.is_curved or element.is_tilted)
     ]
     leg_of_row = leg_of_row + np.isin(rows, curved_rows)
     X, Y, Z = fold_path.to_space(legs_list, paths.x, paths.y, paths.z, leg=leg_of_row[:, None])
@@ -904,6 +906,9 @@ def build_scene(state: OpticalState) -> Scene:
     objects = []
     mirrors_before = 0  # an element is on the leg after the mirrors in front of it in the order
     for index, element in enumerate(state.elements):
+        if return_of(state, index) is not None:  # a part met again (#588) is one part: drawn once
+            mirrors_before += isinstance(element, PlacedMirror)
+            continue
         if isinstance(element, PlacedMirror):
             # The face, which both legs of the mirror agree on, is drawn on the leg in front.
             hole_mm = hole_radius_mm(state, element)

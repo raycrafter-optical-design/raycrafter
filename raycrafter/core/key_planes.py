@@ -43,7 +43,14 @@ from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
-from raycrafter.core import evaluation_plane, eyepieces, gaps, moving, placement
+from raycrafter.core import (
+    evaluation_plane,
+    eyepieces,
+    gaps,
+    moving,
+    placement,
+    return_pass,
+)
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.cylinders import has_cylinders, x_section_state
@@ -500,8 +507,9 @@ def nearest_focus_z(state: OpticalState) -> float:
 
 
 def moving_with(state: OpticalState, element_index: int) -> tuple[int, ...]:
-    """The elements that move when this one is dragged: its block."""
-    return tuple(gaps.block_indices(state, element_index))
+    """The elements that move when this one is dragged: its block, and what a return pass moves
+    with it (``return_pass.moves_with``)."""
+    return tuple(return_pass.moves_with(state, gaps.block_indices(state, element_index)))
 
 
 def anchors(state: OpticalState, element_index: int) -> list[Anchor]:

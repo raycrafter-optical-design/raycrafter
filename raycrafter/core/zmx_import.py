@@ -11,7 +11,7 @@ surface's own clear aperture from the file (``zmx_import_lenses``). A flat plate
 
 Media (#189, #181, #200): a glass that fills a gap (a model glass, water or a catalogue glass:
 ``zmx_media``) is not a lens, if the surface in front of it says so: our own
-export marks it with a comment (``zmx_media.MEDIUM_MARKER``); without one, only Zemax's water, a
+export marks it with a comment (``zmx_import_surfaces.MEDIUM_MARKER``); without one, only Zemax's water, a
 built-in medium's numbers, glass that runs to the image, and an object's glass count
 (``medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
 of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
@@ -109,7 +109,7 @@ from raycrafter.core.zmx_curved_mirror import (
     size_curved_mirrors,
     stop_disc,
 )
-from raycrafter.core.zmx_errors import decode_zmx
+from raycrafter.core.zmx_errors import decode_zmx, without_air_pickups
 from raycrafter.core.zmx_folds import (
     in_path_order,
     mirror_faces,
@@ -166,6 +166,7 @@ from raycrafter.core.zmx_obstructions import obstructions_from_air
 from raycrafter.core.zmx_optiland_text import for_optiland, raycrafter_glasses
 from raycrafter.core.zmx_plate import ZmxTiltedPlate, tilt_imported_plates
 from raycrafter.core.zmx_scanner import apply_scanners
+from raycrafter.core.zmx_system_lines import refuse_other_units, system_notes
 from raycrafter.core.zmx_thickness_solves import StraightSystem, solve_thicknesses
 from raycrafter.core.zmx_toroid import (
     ImageToroid,
@@ -235,11 +236,13 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
     except OSError as error:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = decode_zmx(content)
+    refuse_other_units(text)
     # The configuration the design records: None for the saved one, however it was chosen.
     if configuration == read_configurations(text).active:
         configuration = None
     # The chosen configuration's values, written into the text before anything reads it (#524).
     text, configuration_notes = with_configuration(text, configuration)
+    text = without_air_pickups(text)
     # A virtual stop's path back is taken out, and its pivot given to the beams last (#433).
     text, virtual_stop_mm = take_out_virtual_stop(text)
     # Optiland warns about catalogue and glass details that do not matter here, also later
@@ -267,6 +270,7 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         took_all = bool(scanning) or (scan is not None and len(scan.tilts_deg) > 1)
         notes: list[str] = [] if took_all else configuration_notes
         notes += solve_notes
+        notes += system_notes(text)
         notes += _pickup_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
@@ -520,10 +524,11 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
             notes += pivot_at_virtual_stop(state, virtual_stop_mm)
         else:
             notes += virtual_stop_not_used(virtual_stop_mm)
+    pupil_over_stop = 1.0
     if scan is None:
         pupil_radius_mm = disc[1] if disc else front_pupil_mm
-        set_fill_fraction_to_the_pupil(optic, state, notes, pupil_radius_mm)
-    apply_apodization(text, optic, state, notes, aim_at_pupil)
+        pupil_over_stop = set_fill_fraction_to_the_pupil(optic, state, notes, pupil_radius_mm)
+    apply_apodization(text, optic, state, notes, aim_at_pupil, pupil_over_stop)
     if scan is None:
         refine_image_height_angles(optic, state, notes)
     make_room_for_image(state, notes)

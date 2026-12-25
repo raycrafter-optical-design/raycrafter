@@ -21,6 +21,7 @@ from raycrafter.control.tolerance_report_view import (
     without_builds,
 )
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mount_presets import MOUNT_PRESETS
 from raycrafter.core.perturbation import ERROR_KINDS, SOURCE_KEY, errors_from_plain
 from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.core.tolerance_advice import advise, result_and_advice
@@ -49,33 +50,26 @@ class ToleranceTools:
         """The design's tolerance set, saved with it, every lens's tolerances resolved.
 
         decentre_mm, tilt_deg and gap_mm are the mounting tolerances (± each) of every lens
-        without its own. lenses lists each lens's tolerances (decentre_mm, tilt_deg, gap_mm
+        without its own; mount is the kind of mount with those values (null: the design's own)
+        and mounts lists every kind, its basis saying which numbers are stated, derived or
+        judged. lenses lists each lens's tolerances (decentre_mm, tilt_deg, gap_mm
         behind it, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg: a
         cylindrical or rectangular lens's turn about the axis, 0 for a round one) with the
-        basis of each: set for the lens, the mounting default, or its vendor's spec (``vendors``;
-        others are "assumed"). compensator_gaps are element indices whose gap behind is
-        shimmed; with none and auto_pick_gap the analysis picks one. included_tolerances
-        are the kinds of error drawn; wavelengths_nm the criterion's ([] = the largest
-        field's); strehl_drop the loss the holder spec allows. error_kinds names the build
-        errors evaluate_errors takes.
+        basis of each: set for the lens, the mounting default, or its vendor's spec (``vendors``,
+        by kind of lens: singlet, doublet, small plano-convex; others are "assumed"; a
+        beam_deviation_deg there is that of the light, turned into each lens's wedge).
+        compensator_gaps are element indices whose gap behind is shimmed; with none and
+        auto_pick_gap the analysis picks one. included_tolerances are the kinds of error
+        drawn; wavelengths_nm the criterion's ([] = the largest field's); strehl_drop the loss
+        the holder spec allows. error_kinds names the build errors evaluate_errors takes.
         """
         return {
             **tolerance_set_summary(self.model.state),
             "vendors": {
-                vendor: {
-                    "focal_length_percent": spec.focal_length_percent,
-                    "singlet_centre_thickness_mm": spec.singlet_centre_thickness_mm,
-                    "doublet_centre_thickness_mm": spec.doublet_centre_thickness_mm,
-                    "wedge_deg": spec.wedge_deg,
-                    "basis": {
-                        "focal_length_percent": spec.focal_length_basis,
-                        "singlet_centre_thickness_mm": spec.singlet_thickness_basis,
-                        "doublet_centre_thickness_mm": spec.doublet_thickness_basis,
-                        "wedge_deg": spec.wedge_basis,
-                    },
-                }
-                for vendor, spec in VENDOR_TOLERANCES.items()
+                vendor: {kind: spec.to_dict() for kind, spec in by_kind.items()}
+                for vendor, by_kind in VENDOR_TOLERANCES.items()
             },
+            "mounts": {key: preset.to_dict() for key, preset in MOUNT_PRESETS.items()},
             "error_kinds": list(ERROR_KINDS),
         }
 
@@ -94,15 +88,20 @@ class ToleranceTools:
         source_decentre_mm: float | None = None,
         source_tilt_deg: float | None = None,
         source_gap_mm: float | None = None,
+        mount: str | None = None,
+        return_mirror_tilt_deg: float | None = None,
     ) -> dict:
         """Change the design's saved tolerance set; what is left out stays as it is.
 
         decentre_mm, tilt_deg (degrees: 3 arcminutes is 0.05) and gap_mm are the mounting
-        tolerances of every lens without its own. compensator_gaps: element indices whose
+        tolerances of every lens without its own. mount sets those three by kind of mount:
+        thorlabs_parts (the default: SM lens tubes; in a cage give gap_mm 0.5 too) or
+        custom_machined (bores and holders); one given too replaces the mount's. compensator_gaps: element indices whose
         gap behind is shimmed at assembly ([] for none: the image plane alone is refocused,
         unless auto_pick_gap). source_decentre_mm, source_tilt_deg and source_gap_mm: the
         placing of the source (scanner, input beam or object): across the axis, turned, and
-        its distance to the first lens. included_tolerances: any of decentre_mm, tilt_deg,
+        its distance to the first lens. return_mirror_tilt_deg: the tilt of the mirror that
+        sends the light back (send_light_back), about x and y. included_tolerances: any of decentre_mm, tilt_deg,
         gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg, and source
         (its placing). monte_carlo_builds 1 to 20000.
         Returns get_tolerances.
@@ -121,6 +120,8 @@ class ToleranceTools:
             source_decentre_mm=source_decentre_mm,
             source_tilt_deg=source_tilt_deg,
             source_gap_mm=source_gap_mm,
+            mount=mount,
+            return_mirror_tilt_deg=return_mirror_tilt_deg,
         )
         return self.get_tolerances()
 
@@ -140,7 +141,8 @@ class ToleranceTools:
         left out keeps what it has. reset first clears its own values, so it takes the
         defaults (mounting and vendor) for every one not given. 0 means that error is left
         out for this lens. turn_deg (about the axis) counts only for a cylindrical or
-        rectangular lens. Returns get_tolerances.
+        rectangular lens. The mirror that sends the light back (send_light_back) has tilt_deg
+        alone. Returns get_tolerances.
         """
         self.model.set_element_tolerances(
             self._element_index(element),
@@ -173,6 +175,8 @@ class ToleranceTools:
         source_decentre_mm: float | None = None,
         source_tilt_deg: float | None = None,
         source_gap_mm: float | None = None,
+        mount: str | None = None,
+        return_mirror_tilt_deg: float | None = None,
     ) -> dict:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
@@ -212,6 +216,8 @@ class ToleranceTools:
                 source_decentre_mm=source_decentre_mm,
                 source_tilt_deg=source_tilt_deg,
                 source_gap_mm=source_gap_mm,
+                mount=mount,
+                return_mirror_tilt_deg=return_mirror_tilt_deg,
             ),
             element_tolerances,
         )

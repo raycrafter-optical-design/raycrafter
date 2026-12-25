@@ -8,6 +8,7 @@ and on one connected to a RayCrafter window.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from matplotlib.figure import Figure
@@ -101,7 +102,12 @@ class AnalysisMethods:
         state = self._evaluated(field_index)
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
-    def mtf(self, field_index: int | None = None, geometric: bool = False) -> MtfResult:
+    def mtf(
+        self,
+        field_index: int | None = None,
+        geometric: bool = False,
+        frequencies: Sequence[float] | None = None,
+    ) -> MtfResult:
         """MTF of one field (default: selected) at its own wavelength, at the evaluation plane
         (the image plane unless it is separate).
 
@@ -117,6 +123,12 @@ class AnalysisMethods:
         lens a curve may stop short (NaN beyond), where the wavefront changes too fast across
         the pupil for it, e.g. across a line focus; ``notes`` then say so.
 
+        ``frequencies`` (cycles/mm, increasing, 0 or more): give the curves at these, each
+        worked out at that frequency (not interpolated), e.g. to compare with another
+        program's MTF. Beyond the cutoff the MTF is 0. By default they run from 0 to the
+        cutoff (the geometric MTF's stop sooner for a large spot). ValueError if they are not
+        increasing frequencies of 0 or more.
+
         Example
         -------
         >>> bench = Bench()
@@ -125,7 +137,9 @@ class AnalysisMethods:
         >>> round(float(mtf.tangential[0]), 6)  # 1 at zero frequency
         1.0
         """
-        return compute_mtf(self._evaluated(field_index), geometric=geometric)
+        return compute_mtf(
+            self._evaluated(field_index), geometric=geometric, frequencies=frequencies
+        )
 
     def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
         """Transverse ray aberration of one field (default: selected).

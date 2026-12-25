@@ -7,14 +7,20 @@ cosine (l, m) by the Jacobian J = |d(l, m) / d(px, py)|: the same light falls on
 a paraxial (ideal) lens follows the tangent law, and at NA 0.64 its J varies 2.7 times across
 the pupil.
 
+(l, m) are the cosines the pupil is laid out in, and J is always theirs: on the reference sphere
+(the PSF, and the MTF where it is laid out there) those of the sphere's points, not of the rays,
+which differ by the transverse aberration over the pupil distance (#580).
+
 Energy conservation fixes the amplitude per unit area of (l, m) as ``J^-1/2`` times a power
 of the obliquity N (the cosine along the axis, ``sqrt(n'^2 - l^2 - m^2)``): ``(J N^e)^-1/2``,
 and for the ray of one cell, whose area in (l, m) is J times the cell's, ``sqrt(J / N^e)``.
 The scalar Debye integral has e = 1 (the power through a plane is |A|^2 N per unit (l, m)); a
 thin phase screen has e = 0. ``OBLIQUITY_EXPONENT`` is that e, 0: the two Zemax MTFs both
 leave the obliquity out, and e = 1 moves the fast aspheres on axis 0.01 away from both
-(asphere_Edmund67248: 0.001 to 0.011) for an effect of the same size as their remaining gap,
-so it is not adopted until it is measured. Two weights follow:
+(asphere_Edmund67248: 0.001 to 0.011). e = 1 is exact for a scalar wave, but light is a vector
+wave: at the focus only (1 + N) / 2 of each ray's field adds up, which nearly cancels the
+N^-1/2. So e = 0 is nearer the Strehl ratio of real light (within 0.0003 on five designs of NA
+0.14 to 0.60), and nearer the light through a circle (#583). Two weights follow:
 
 - ``psf_weight_factor``: the factor on each ray's wave in the PSF sum (``PupilWave.intensity``).
 - ``cosine_amplitude_factor``: the amplitude of the pupil on an even grid of (l, m), whose
@@ -86,6 +92,41 @@ def cosine_jacobian(
         nearest = cKDTree(places[known]).query(places[~known])[1]
         jacobian[~known] = jacobian[known][nearest]
     return np.maximum(jacobian, SMALLEST_JACOBIAN_FRACTION * float(np.median(jacobian)))
+
+
+def side_shares(
+    row: np.ndarray,
+    column: np.ndarray,
+    samples_across: int,
+    beyond: tuple[float, float] | np.ndarray = (0.0, 0.0),
+) -> np.ndarray:
+    """The share of its cell each ray of a grid over the light's box counts for, given that the
+    grid's outer lines lie on the light's edge, not at random among it (#591): 1 inside, less on
+    the outer rows and columns, and the product of the two at a corner.
+
+    Each ray stands for a cell reaching half a step beyond it. At an edge that falls anywhere among
+    the rays that is right on average, but half the cells of a line on a *straight* edge are dark.
+    Counted whole they made a rectangle one step too wide: 1.1 % too narrow a PSF at 65 rays.
+    A round rim touches the box at a point: its outer line is short, and whole cells there make up
+    for what the next lines, longer by a fraction of a step each, lose.
+
+    Between the two the share follows the widths n0 and n1 of the outer line and the next. A
+    rim's width squared grows evenly with depth (a conic), n^2 = n0^2 + (n1^2 - n0^2) t, and by
+    Euler and Maclaurin's formula the trapezium rule's half, corrected by a twelfth of the width's
+    slope, gives 1/2 + ((n1 / n0)^2 - 1) / 24: half on a straight side, and 1 (its cap) on a round
+    rim, where the box's margin makes n0 a quarter of n1 (the exact sum there: 0.95).
+
+    ``beyond`` is how far the edge is outside the outer lines along x and y, in steps: that strip
+    counts too."""
+    share = np.ones(row.size)
+    for index, outside in ((column, beyond[0]), (row, beyond[1])):
+        count = np.bincount(index, minlength=samples_across)
+        last = samples_across - 1
+        for outer, inner in ((0, 1), (last, last - 1)):
+            if count[outer]:
+                growth = max((count[inner] / count[outer]) ** 2 - 1.0, 0.0)
+                share[index == outer] *= min(1.0, 0.5 + outside + growth / 24.0)
+    return share
 
 
 def pupil_cell_area(

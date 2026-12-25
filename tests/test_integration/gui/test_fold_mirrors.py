@@ -249,7 +249,7 @@ def test_a_mirror_is_drawn_at_its_true_angle_and_size_on_a_straight_path(applica
     mirror.diameter_mm = 400.0  # taller than the view
     assert axis_ranges(window.model.state)[1][1] > 200.0
     window.recompute_and_redraw()
-    assert side_view.y_range[1] > 200.0
+    assert side_view.fitted_y_range[1] > 200.0
     window.close()
 
 
@@ -624,4 +624,40 @@ def test_redrawing_the_folded_view_is_quick(application):
         window.folded.update(fast_trace, fit=False)
     per_update_ms = (time.perf_counter() - start) * 1000 / repeats
     assert per_update_ms < 15.0  # about 1 ms on a 2023 Mac
+    window.close()
+
+
+def test_a_mirror_being_placed_takes_incidence_zero_and_the_boxes_of_its_shape(application):
+    window = MainWindow(act508_model())
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
+    settings = window.context_bar.mirror_settings
+
+    def ghost() -> PlacedMirror:
+        return window.side_view.placement.elements[0]
+
+    def shown_sizes() -> list[str]:
+        return [
+            settings.size_labels[key].text()
+            for key, group in settings.size_groups.items()
+            if not group.isHidden()
+        ]
+
+    # From Elliptical and from Rectangular, 0 degrees makes it round, as a selected one
+    for shape, sizes in (("ellipse", ["minor ⌀ ="]), ("rectangle", ["width =", "length ="])):
+        settings.incidence_box.setValue(45.0)
+        settings.shape_box.setCurrentIndex(settings.shape_box.findData(MirrorShape(shape)))
+        settings.shape_box.activated.emit(settings.shape_box.currentIndex())
+        assert shown_sizes() == sizes
+        settings.incidence_box.setValue(0.0)
+        assert (ghost().incidence_deg, ghost().shape) == (0.0, MirrorShape.ROUND)
+        assert settings.incidence_box.value() == 0.0
+        assert settings.shape_box.currentData() == MirrorShape.ROUND
+        assert shown_sizes() == ["⌀ ="]
+        assert "place Flat mirror" in window.statusBar().currentMessage()
+
+    settings.incidence_box.setValue(30.0)  # tilted again: still round
+    assert (ghost().incidence_deg, ghost().shape) == (30.0, MirrorShape.ROUND)
+    assert shown_sizes() == ["⌀ ="]
+    assert "place Fold mirror" in window.statusBar().currentMessage()
     window.close()

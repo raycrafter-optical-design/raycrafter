@@ -640,7 +640,8 @@ def mirror_outline_mm(
     if hole_radius_mm > 0.0:  # a flat mirror at normal incidence, seen edge on
         upper = np.array([hole_radius_mm, mirror.half_width_mm])
         heights = np.concatenate([-upper[::-1], [np.nan], upper])
-        return np.full(heights.size, mirror.z), heights
+        lean = math.tan(math.radians(mirror.tilt_deg)) * math.sin(math.radians(mirror.turn_deg))
+        return mirror.z + heights * lean, heights
     return rim[:, 2], rim[:, 1]
 
 
@@ -686,6 +687,15 @@ def mirror_turn_text(turn_deg: float) -> str:
     return f"{turn_deg % 360.0:g}\u00b0 from +x"
 
 
+def normal_mirror_text(mirror: PlacedMirror) -> str:
+    """What a flat mirror at normal incidence does: "0\u00b0, sends light back", or "tilted 2\u00b0 to +y,
+    sends light back" (#588)."""
+    stands = "0\u00b0"
+    if mirror.is_tilted:
+        stands = f"tilted {mirror.tilt_deg:g}\u00b0 to {mirror_turn_text(mirror.turn_deg)}"
+    return f"{stands}, sends light back"
+
+
 def mirror_size_text(mirror: PlacedMirror) -> str:
     """A fold mirror's size: "\u00d825.4 mm", the minor diameter of an ellipse "\u00d825.4 mm minor",
     a rectangle's "25.4 x 36 mm" (across the tilt by along it), a free ellipse's "25.4 x 36 mm
@@ -704,7 +714,8 @@ def mirror_size_text(mirror: PlacedMirror) -> str:
 def mirror_text(mirror: PlacedMirror) -> str:
     """A mirror's name and what the unfolded drawing leaves out, e.g.
     "Fold mirror: 45\u00b0, turns light to +y" (with ", offset 2.73 mm" for a face off centre; a flat
-    mirror at normal incidence "Flat mirror: 0\u00b0, sends light back"),
+    mirror at normal incidence "Flat mirror: 0\u00b0, sends light back", or
+    "Flat mirror: tilted 2\u00b0 to +y, sends light back"),
     or for a curved one "Concave mirror f 100 mm: R 200 mm, sends light back", or for an
     off-axis parabola "Off-axis parabola 90\u00b0 RFL 50.8 mm: parent f 25.4 mm, turns light
     to -y"."""
@@ -719,7 +730,7 @@ def mirror_text(mirror: PlacedMirror) -> str:
         conic = f", K {mirror.conic:g}" if mirror.conic != 0.0 else ""
         return f"{mirror.name}: R {mirror.radius_mm:g} mm{conic}, sends light back"
     if mirror.is_normal_incidence:
-        return f"{mirror.name}: 0\u00b0, sends light back"
+        return f"{mirror.name}: {normal_mirror_text(mirror)}"
     offset = f", offset {mirror.offset_mm:.3g} mm" if mirror.offset_mm != 0.0 else ""
     turns = mirror_turn_text(mirror.turn_deg)
     return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light to {turns}{offset}"
@@ -747,12 +758,13 @@ def scanner_hover_text(mirror: PlacedMirror) -> str:
 
 def mirror_tag_text(mirror: PlacedMirror) -> str:
     """The short tag the side view puts by a mirror to say that the path is drawn straight past
-    it, e.g. "fold, to +y", or "mirror, light back" for a curved one ("OAP, to +y" for an
-    off-axis parabola). A scanning mirror's says how it scans (``scanner_hover_text``)."""
+    it, e.g. "fold, to +y", or "mirror, light back" for a curved one or a flat one at normal
+    incidence ("OAP, to +y" for an off-axis parabola). A scanning mirror's says how it scans
+    (``scanner_hover_text``)."""
     if mirror.scan is not None:
         return scanner_hover_text(mirror)
     if mirror.is_off_axis:
         return f"OAP, to {mirror_turn_text(mirror.turn_deg)}"
-    if mirror.is_curved:
+    if mirror.is_curved or mirror.is_normal_incidence:
         return "mirror, light back"
     return f"fold, to {mirror_turn_text(mirror.turn_deg)}"

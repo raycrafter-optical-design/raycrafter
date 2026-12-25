@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -201,9 +201,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `view_buttons` (#498): `ViewButtons` (`MW.view_buttons`), over the stack of the SV and the folded
   view, bottom-right of the data area: the y/z pill (anchored, never moves, greyed while folded)
   and, to its left, "Fold"/"Unfold" (shown only while View > Folded side view is enabled, i.e. with
-  a fold mirror; its room is kept; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
+  a fold mirror; its room is kept; left of that room, "Fit", only while zoomed in, #303; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
   after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
   `InstrumentActions.add` call `folded.show_folded()`.
+- `folded_tags` (#588): `FoldedTags` (tags "image", "return mirror") and `MirrorBack` (hatching), drawn by `folded_view`.
 - `folded_view`: View > Folded side view (#156; the action is made in `FoldedViewSwitch.__init__`). `FoldedViewSwitch` (`MW.folded`) holds the
   item (enabled only with fold mirrors, unticked when the last goes) and a stack in the SV's
   place; `FoldedSideView` draws `c.folded_drawing` read-only, equal scales, in the SV's element
@@ -244,14 +245,24 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
   `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
   whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
-- `objective_settings`: the settings of a datasheet objective (#355;
-  `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
-  aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
-  distance and the field limit). A size of 0 is "not given" (None). Two of them: the context
-  bar's for a selected objective, and `MW.drawer_objective_settings` (`in_drawer`, rows) in the
-  custom parts drawer for the one being placed (#368). Tool `ADD_OBJECTIVE`
-  (key O, Custom button's menu); `ToolActions.on_objective_changed` applies either with
-  `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
+- `objective_panel` (#355, #587): `ObjectivePanel` (a `DrawerPage` with no list), the datasheet
+  objective's drawer (`MW.objective_drawer`, a `CatalogueDrawer` at `DRAWER_SHARE`): every value and
+  limit (f, NA, WD, medium and index, back aperture size and distance, field limit: a front aperture or
+  a fall-off table, each in the same room) and the diagram beside them. A size of 0 is "not given"
+  (None). A number is drawn while typed (`_draw_typed`) and applied when finished; a refused one stays
+  in its box with the reason below and is tried again with the next change (`pending`), the
+  objective and diagram staying as they were. `objective_sketch`: `ObjectiveSketch`, the diagram, from the
+  `AplanaticObjective` itself (its geometry and its own `trace`): `objective_drawing` lays out the
+  section (one scale; what is not to it is in `not_to_scale` and named in the diagram), `field_curve`
+  the light collected across the field when there is a field limit, plotted on its side about the
+  section's axis (on a scale of its own, as tall for any field).
+  `objective_actions`: `ObjectiveActions`
+  (`ToolActions.objectives`): the tool (`ADD_OBJECTIVE`, key O, a button of its own under the paraxial
+  lens), the drawer opening for a selected objective (`follow_selection`), kept up to date on each
+  redraw (`show_selected`), and the selection kept over an undo or an agent's edit
+  (`keeping_selection`, round `MW.show_new_design`'s rebuild, by `element_id`). The bar is empty meanwhile.
+  The diagram measures its text: no serif is shipped, so Linux may draw it in the much wider DejaVu Serif,
+  which `test_objective_sketch` tries too. Tests `test_objective_gui`, `test_objective_sketch`. The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
   moving the principal plane). It is not an ideal thin lens (`is_ideal_thin_lens`): no
@@ -367,8 +378,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   only; slow path, `MW.update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
-- `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
-  compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
+- `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances, `mount` drop-down
+  that fills them from `c.mount_presets` or shows "Your own values", #259, compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
   undoable), then `ToleranceActions.start`: `r.tolerance_process` on a thread that only waits,
   progress by Qt signal to a cancellable `QProgressDialog`. The report is saved beside the
   design file as `<stem>_tolerance_YYMMDD_HHMM.html` (`report_path`; a temp folder if never
@@ -477,8 +488,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   list (`show_kind`: lenses, mirrors, or saved assemblies and instruments with no form), Rename
   and a red cross under it, and the kind's design form on the right at its natural width,
   scrolling only on a short screen; `grid_form` lays a form out two pairs to a row, Name and
-  `save_row` (Save part, at the right) last. The objective has no list, only its settings
-  (`OBJECTIVE`). `width_changed` -> the drawer's `refit`, so an open drawer fits each form. `mirror_form`: `MirrorForm`, the
+  `save_row` (Save part, at the right) last. `width_changed` -> the drawer's `refit`, so an open drawer fits each form. `mirror_form`: `MirrorForm`, the
   custom mirror's form (`c.mirror_design`; K enabled only for "other conic"; no off-axis parabola face, #481).
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
   (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs;
@@ -513,7 +523,18 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `choice_changed` makes MW recompute. Rule (#288): its plot has vertical size
   policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
-  typed-gap box (`GapEditor`).
+  typed-gap box (`GapEditor`). Labels stay inside the view; once the 3 rows are full a label goes
+  beside another, with a dotted leader back to its gap (`place_labels`, #303). Tab / Shift+Tab in
+  the box accept it and open the next / previous typeable gap's box along the axis, none past the
+  ends (`SV.open_next_gap_editor`); zoomed in, a gap out of view is panned to first.
+- `bench_zoom` (#303): `BenchZoom` (`SV.zoom`): pinch or Cmd/Ctrl + scroll zooms about the pointer, same
+  factor in z and y, never further out than the whole view; scroll, or a drag of empty space (middle
+  button: of anything), pans while zoomed. Way back: "Fit" pill, View > Zoom to fit (Ctrl+0), or zooming
+  out. RULES: `SV.fitted_z_range`/`fitted_y_range` = what fits the design (limits of dragging and placing,
+  `image_max_z`); `shown_z_range`/`shown_y_range` = on screen (`zoom.ranges`, None = whole view). Never set
+  the plot's range yourself: `apply_shown_ranges`. An edit or undo leaves a zoomed view alone; a new, opened
+  or lesson design calls `zoom.fit()`. Anything placed or sized in pixels must be moved in
+  `SV.place_screen_items`, which redraws only (no optics, no model calculation; a test checks it).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
   `run_part_guarded` wraps each readout and plot of the slow path (and the live plots of the fast one), so one
@@ -572,21 +593,22 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
-  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys), objective;
+  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys);
   #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Window and Immersion have
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Objective (#587), Window and Immersion have
   buttons of their own (Rob 261220); chosen by corner click or right-click,
-  one tool shown at a time (`show_in_button`), family shortcuts (U O, A B) as `QShortcut`s since a
+  one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 40 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
-  parts (#368) have no context bar page: their controls are in their drawer (`custom_parts_panel`).
+  parts (#368) and the objective (#587) have no context bar page: their controls are in their drawers.
 - `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
+- `return_pass_actions`, `return_pass_marks` (#588): return_pass.md, "Window".
 - `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
   time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is
   not in the grid: it lies over the covered widgets (`place_over`: middle pane, `editor_rule`,
@@ -733,7 +755,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - SV refits its axes only when nothing is held, so they never move under the mouse.
 - A new draggable control: give it `is_dragging`, `end_drag` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
-- Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
+- Tests run headless (`QT_QPA_PLATFORM=offscreen`; on Windows conftest also sets `QT_QPA_FONTDIR`, else Qt finds no fonts). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:

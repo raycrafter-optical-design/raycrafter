@@ -66,6 +66,12 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
             if len(state.instruments) == 1
             else "the instruments' recipes (their inputs: they come back as plain elements)"
         )
+    if state.return_passes:  # (#588) the way back is written as plain surfaces
+        left_out.append(
+            "the link between the two passes of the return pass (the lenses on the way back ARE "
+            "in the file, as separate surfaces with no pickups: moving one no longer moves the "
+            "other)"
+        )
     if any(isinstance(element, PlacedCubeSection) for element in state.elements):
         # (#471) An opening's outline is a radius at each angle; Zemax takes such an aperture
         # only from a .uda file, which is not written.

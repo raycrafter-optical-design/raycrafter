@@ -24,10 +24,10 @@ aperture type, so that Zemax's meanings of them are not rewritten here:
 RayCrafter aims an object point's chief ray at the centre of the first lens, or through the
 stop where the fields fill it (``OpticalState.fields_fill_stop``, set for every stop behind the
 front of the first lens, #204, for a stop between the object and the first lens that the file
-floats, #547, or sizes by an entrance pupil diameter, #554, and for a floated stop on the front
-of the first lens or curved mirror with real aiming, #550). With any other stop in front of the
-first lens (or one not made an element), the chief ray misses the stop's centre, as Zemax's
-does not; the importer measures by how much and says so.
+floats, #547, or sizes by an entrance pupil diameter, #554, and with real aiming for a stop on
+the front of the first lens or curved mirror that the file floats, #550, or that is curved,
+#572). With any other stop in front of the first lens (or one not made an element), the chief
+ray misses the stop's centre, as Zemax's does not; the importer measures by how much and says so.
 """
 
 from __future__ import annotations
@@ -126,6 +126,15 @@ def object_points_from_optic(
             f"{misses_mm:.3g} mm from the centre, as the stop is elsewhere (surface "
             f"{file_numbers[int(optic.surfaces.stop_index)]}), in front of it."
         )
+    elif first_lens_surface is not None and not fields_fill_stop:
+        bent_mm = _bent_from_lens_centre_mm(optic, first_lens_surface, starts)
+        if bent_mm > MISSED_STOP_CENTRE_NOTE_MM:
+            notes.append(
+                "The chief rays of an object point are launched straight at the centre of the "
+                f"first lens (surface {file_numbers[first_lens_surface]}), but the medium changes "
+                f"on the way there and bends them: they cross the lens up to {bent_mm:.3g} mm from "
+                "its centre, and in the file at it."
+            )
 
     def point(height_x_mm: float, height_y_mm: float, wavelength_um: float) -> ObjectPoint:
         return ObjectPoint(
@@ -151,6 +160,23 @@ def object_points_from_optic(
         colour_rule=ColourRule.ANGLE if len(starts) > 1 else ColourRule.WAVELENGTH,
         source_gap_locked=False,
     )
+
+
+def _bent_from_lens_centre_mm(
+    optic, first_lens_surface: int, starts: list[tuple[float, float]]
+) -> float:
+    """How far from the first lens's centre (mm, paraxially) a ray launched straight at it from
+    the farthest object point crosses it, bent at the flat faces between them."""
+    surfaces = optic.surfaces.surfaces
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    gaps_mm = np.diff(surface_z_values(surfaces)[: first_lens_surface + 1])
+    indices = [
+        float(np.ravel(surfaces[number].material_post.n(wavelength_um))[0])
+        for number in range(first_lens_surface)
+    ]
+    reached = sum(gap * indices[0] / index for gap, index in zip(gaps_mm, indices, strict=True))
+    farthest_mm = max(float(np.hypot(*start)) for start in starts)
+    return farthest_mm * abs(1.0 - reached / float(np.sum(gaps_mm)))
 
 
 def _numerical_aperture(

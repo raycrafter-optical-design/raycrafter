@@ -184,7 +184,8 @@ def match_catalogue(
     """The catalogue lens with this prescription, in either orientation, or None.
 
     Of several (coated variants of one lens), it is the one a surface's comment names
-    (``comments``, front to back), else the first in the catalogue. A part a comment names
+    (``comments``, front to back), else the first in the catalogue still sold, else the first
+    discontinued one. A part a comment names
     whose prescription is another is not used.
 
     Only entries with the same curvatures (read cheaply from their ZMX text) are parsed and
@@ -196,7 +197,8 @@ def match_catalogue(
     """
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
-    for part_number, entry in [*_named_entries(comments, catalog), *catalog.items()]:
+    still_sold_first = sorted(catalog.items(), key=lambda item: item[1].discontinued)
+    for part_number, entry in [*_named_entries(comments, catalog), *still_sold_first]:
         if not entry.zmx_text:
             continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
         if not _same_rectangle(entry.rectangle_mm, rectangle_mm):

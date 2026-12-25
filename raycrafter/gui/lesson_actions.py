@@ -160,6 +160,7 @@ class LessonActions(QObject):
         window.lock_focus_button.setChecked(False)  # a step shows as the lesson gives it
         window.lock_focus_released = False  # nor is it to come back during the lesson
         window.docked.frame_next_scene()  # the step's design, not the one before
+        window.side_view.zoom.fit()
         window.show_replaced_design(counts_as_saved=True)
         show_plots(window, step.step.plots)
         window.set_teaching_groups(set(step.step.overlays))
@@ -227,6 +228,7 @@ class LessonActions(QObject):
         self.session.end(window.model, bring_back_design)
         self.bar.hide()
         window.docked.frame_next_scene()  # not the lesson's design any more
+        window.side_view.zoom.fit()
         window.show_replaced_design()
         if self._mode_before is not None:
             window.set_analysis_mode(self._mode_before)

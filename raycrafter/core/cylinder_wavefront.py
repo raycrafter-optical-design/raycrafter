@@ -40,7 +40,7 @@ refused within 0.5 mm of that. The light's profile across a line focus, a light 
 ``light_sheet``'s (#439).
 
 **An image.** A line focus is an image: the light has narrowed across it to less than
-``wavefront.FOCUS_SHRINK`` of its width leaving the last element (``narrowest_ratio``), though
+``pupil_wave.FOCUS_SHRINK`` of its width leaving the last element (``narrowest_ratio``), though
 its RMS radius has shrunk only to 1/sqrt(2).
 
 **Sampling.** The other section's defocus is many waves (255 at the rim of ``cylinder_pcx``),
@@ -50,7 +50,7 @@ within a few hundredths of a wave (``largest_phase_curvature_waves``); what need
 the sum over the pupil. The MTF along one direction sums the pupil times itself shifted along
 it, whose phase is the difference of the two: the defocus across that direction cancels in it.
 So the MTF is worked out frequency by frequency, and stops (NaN) at the first frequency whose
-product's phase changes by more than ``wavefront.LARGEST_PHASE_STEP_WAVES`` between neighbouring
+product's phase changes by more than ``pupil_wave.LARGEST_PHASE_STEP_WAVES`` between neighbouring
 samples (``resolved_shift_count``). Across a line focus that is near zero frequency; along it,
 nowhere below the cutoff. Near a telecentric section the pupil seen from the image is far
 narrower one way than the other (1.2 mrad in x against 0.1 in y on ``cylinder_pcx`` 0.6 mm
@@ -108,7 +108,7 @@ def fresnel_number(wave, radius_mm: float, at_last: np.ndarray) -> float:
     beam). On the reference sphere of radius R, a = theta R, so it is theta^2 R / lambda; on
     a plane (an exit pupil at infinity, ``radius_mm`` infinite) a is the half-width of the
     light at the last element, ``at_last`` (n x 2, mm), and theta that of the rays' own
-    directions. ``wave`` is the ``wavefront.PupilWave`` whose cosines lay out its pupil.
+    directions. ``wave`` is the ``pupil_wave.PupilWave`` whose cosines lay out its pupil.
 
     Behind a lone cylinder whose y section's exit pupil is at infinity, theta along x is 0 and
     so is the number; with the pupil 83 mm away (``cylinder_pcx``) it is 510 along x."""
@@ -210,9 +210,20 @@ def resolved_shift_count(
             return len(shifts)  # shifted clean off: nothing more to sum
         difference = along_phase[shift:] - along_phase[: size - shift]
         lit = along_inside[shift:] & along_inside[: size - shift]
-        difference = np.where(lit, difference, np.nan)
-        for step_axis in (0, 1):
-            steps = np.nan_to_num(np.abs(np.diff(difference, axis=step_axis)), nan=0.0)
-            if steps.max(initial=0.0) > largest_step_waves:
-                return count
+        if not is_product_resolved(difference, lit, largest_step_waves):
+            return count
     return len(shifts)
+
+
+def is_product_resolved(
+    difference_waves: np.ndarray, lit: np.ndarray, largest_step_waves: float
+) -> bool:
+    """True if the phase of a pupil times its shifted self, ``difference_waves`` on an even
+    grid, changes by no more than ``largest_step_waves`` between neighbouring samples where
+    both pupils are lit (``lit``)."""
+    difference = np.where(lit, difference_waves, np.nan)
+    for step_axis in (0, 1):
+        steps = np.nan_to_num(np.abs(np.diff(difference, axis=step_axis)), nan=0.0)
+        if steps.max(initial=0.0) > largest_step_waves:
+            return False
+    return True

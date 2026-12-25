@@ -169,7 +169,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
-- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`, `read_catalogue`; no Qt.
+- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`, `read_catalogue`; `has_formula` and
+  `formula_range_um` of a material; `silence_missing_absorption` and `rows_in_order` (OL workarounds, `optiland_fix.md`); no Qt.
+  A table with a row twice or out of place is put in order; one with two values at a wavelength is not (VC78_MOLD, #535):
+  choose in the data, with a reason, as `SECOND_TRANSMITTANCE_KEPT` of `scripts/make_zemax_glass_data.py` does for L-LAH85.
 - `c.model_glass`: Zemax's model glass (nd, Vd, dPgF -> index at any wavelength:
   `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`; the
   other way, `fit_model_glass`: the three numbers nearest a material's index, #241). The
@@ -224,7 +227,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
 - `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
   `launch_from_point`, `pupil_points`), `transmitted`, `local_z`; `beam_at_first_lens` carries a
-  beam from SP to the first lens (ZMX export).
+  beam from SP to the first lens (ZMX export, Seidel #539).
 - `c.stop_aiming`: `Aim`, the fields aimed at a filled stop (below). `c.aim_memory`: what it
   starts from (`AimMemory`, `ChiefMemory`).
   Reference rays (chief rays, field curvature's and distortion's rays, the f-number's probes,
@@ -359,7 +362,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   what a collimated output does, `c.focusing`); `source_plane_is_placeless` (collimated, one angle, no
   scanner: the SP has no position, so the source gap's lock may tie it to a lens yet to come, #300),
   `has_angled_beams`, `diverging_point_distance_mm` (the point source's distance in front of SP);
-  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `_edits_fields`).
+  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `edits_fields`).
 - `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
   it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
   (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
@@ -434,10 +437,19 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   not halve the residual. About 2 evaluations of `F` per ray let through (was ~30); ~3x the forward
   map's time (4x for tiny batches). `c.black_box` evaluates through `polynomial_values` (256 rays at
   a time, terms as rows: 2-3x quicker than `basis @ coefficients`, forwards too).
-- `c.black_box_notes`: `black_box_warnings(state)`: per field, the share of rays outside the
-  fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
-  status line (worked out at each change, kept through drags), HTML report and MCP
-  `get_summary["warnings"]`. One trace per field, only with a box.
+- `c.black_box_notes` (#266, #575): `black_box_notes(state)` -> `BoxNote(short, full)` per field and box whose
+  light goes beyond a box's fit; `black_box_warnings` is their `full`. Names the limit and the numbers: "SL50-2P2
+  field 14.1° beyond the fitted 13.8°; 100 % of its light ..." (field = ray angle on the input plane; aperture =
+  radius, only for lost rays not already too steep; a box turned round has no numbers, its solved start is
+  approximate). The share is of the **light**: 31x31 rays evenly over the pupil's area (`pupil_points("uniform")`),
+  each weighted by the intensity arriving, not a count of a hexapolar pattern (127 rays missed the TL200-2P2's
+  6-12 % loss). Below `LIGHT_SHARE_MIN` (0.5 %) no note. `Surrogate.vendor_field_deg`
+  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit widened to 1.2x = 13.8): light beyond the vendor
+  file but inside the fit is "extrapolated", a separate note (traced, unlike outside the fit); the other boxes'
+  vendor ranges are not recorded. A wavelength beyond a box is refused where set, so never a note. Status line:
+  `short` of the worst field per box and limit goes FIRST in the line (it cuts off the end), the `full`
+  sentences go in the tooltip; the report and MCP `get_summary["warnings"]` take `full`. Worked out at each
+  change, kept through drags; one trace per field, only with a box.
 - `c.interaction_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
   interaction models (evaluation#119). `use_interaction_paraxial(optic)` gives a system with a
   surface whose model has a `paraxial_matrix(wavelength_um)` (a black box, a datasheet objective)

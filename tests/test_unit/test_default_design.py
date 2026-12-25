@@ -7,6 +7,8 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.tolerance_set import ToleranceSet
+from raycrafter.core.tolerances import tolerance_set_summary
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.mcp_server.server import build_server
 
@@ -21,6 +23,12 @@ def test_a_new_model_starts_with_the_default_design_untitled_and_unmodified():
     assert model.project_path is None
     assert not model.has_unsaved_changes()
     assert not model.history.can_undo
+
+
+def test_the_default_design_has_the_default_tolerances():
+    """Its file holds numbers of its own: with 0.1.7's, a new window started in the wrong mount."""
+    assert OpticalModel().state.tolerances == ToleranceSet()
+    assert tolerance_set_summary(OpticalModel().state)["mount"] == "thorlabs_parts"
 
 
 def test_each_model_has_a_design_of_its_own():

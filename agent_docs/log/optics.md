@@ -476,3 +476,11 @@ W: checked on three designs (scanner_off_focus, thor_cousa_scan, Scan_engine_wit
 beam: spots, power shares, telecentricity, distortion and field curvature equal; an underfilled laser's power share is 0.95-0.98 (the
 Gaussian tail is cut by the face, not at the laser's 1/e^2 radius). Dropped, not moved: relative illumination with the mirror's face as the aperture and teaching overlays drawn from
 the mirror (#134; both now have a rule for scans: analyses log, 261222 #502); the underfilled-laser mode (#208).
+
+### 261225 Black boxes report use outside the fitted range (#575)
+D: a box used beyond its fit is said first on the status line, by name, limit and numbers ("SL50-2P2 field 14.1° > fit 13.8°"),
+in full in the tooltip, report and summary; light beyond the vendor file's range but inside the fit is "extrapolated", apart from
+"outside the fit". The share is of light (pupil area x intensity), not of rays. Vendor field range kept in `whitebox.BOX_VENDOR_FIELD_DEG` (SL50-2P2 only).
+W: the hexapolar 127 rays crowd the centre, so a loss at the beam's edge (TL200-2P2, 6-12 %) read as nothing or as a few rays; a
+31 x 31 area-even grid finds it. The bench black_box_scan_system: corners (+-10, +-10) give "SL50-2P2 field 14.1° > fit 13.8°". A turned-round
+box has no numbers (approximate inverse start). Vendor ranges of the other boxes are open: not recorded in the packaged fits.

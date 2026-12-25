@@ -4,16 +4,16 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
-`c.zmx_virtual_stop` `c.zmx_thickness_solves`
+`c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_system_lines`
 `c.zmx_plate_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object` `test_zmx_front_stop_aiming`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations`
+`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations` `test_zmx_system_lines`
 `test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
@@ -28,7 +28,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `part_from_file` runs the ordinary `load_zmx` and returns its elements as a `UserPart` (not
   saved), named after the file; fields, SP and IP are dropped, scanning mirrors refused. An
   Optiland JSON file goes through `c.optiland_json` (Optiland writes it as a ZMX first), which
-  refuses what that writer loses or cannot name.
+  refuses what that writer cannot name and apertures RC has none of (round and rectangular are read).
 - `c.optiland_json`: `read_optiland_json` (file -> `Optic`), `write_zmx_from_optic`,
   `import_optic` (an `Optic` -> `ZmxImport` by a temp ZMX; also `c.examples`' Optiland samples),
   `ray_semi_apertures_mm` (each surface's reach of the rim rays of every fld and wavelength, as
@@ -75,26 +75,36 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   design, detector, scanners, stop/lock/assembly checks and the imported source, and
   re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes): reading the file, then the bench.
+- `c.zmx_system_lines` (review of #589): system lines OL's reader misses. `UNIT` other than MM is
+  refused (`refuse_other_units`, first thing in `load_zmx`); `system_notes` warns of a paraxial
+  working F/# (`FNUM v 1`) and a telecentric object space (`FTYP`), both for a finite object only.
 - `c.zmx_configurations` (#524): the multi-configuration editor (`read_configurations` ->
   `ZmxConfigurations`: count, active, `ConfigurationRow`s; `configuration_rows`, the tuples
   `zmx_galvo` and `zmx_scanner` read a scan from). `with_configuration` (first thing `load_zmx`
   does): the active one (default) leaves the text as it is; another gets its THIC CRVT CONN GLSS
   MIND MABB SDIA PRAM APER XFIE YFIE WAVE values written into the text and `MNUM` naming it;
   other operands that differ are named in a note. Pickups: PZUP (`zmx_thickness_solves.with_thickness`)
-  and PPAR follow; a curvature, glass or conic picked up from a changed surface keeps the saved value,
-  with a note. `is_scan` (only PRAM tilts): imported whole
+  and PPAR follow, and (#585, `_follow_surface_pickups`) a curvature, conic, glass or semi-diameter
+  picked up from a changed surface, chains too; only if the saved values obey the pickup as it is read
+  (scale, column 0), else a "The result may be wrong" note names it (as it does a PZUP or PPAR of
+  another column). `is_scan` (only PRAM tilts of breaks beside a mirror): imported whole
   as a scan, another configuration refused; `can_choose` tells the GUI
   (`g.zmx_configuration_dialog`) to ask. The choice is `ImportedSource.configuration`
   (None for the saved one; the project file key is written only when set, for 0.1.7, and is in
   `ADDED_SOURCE_KEYS`), which `zmx_reimport` passes back.
 - `c.zmx_import_grouping` (split from `zmx_import`, #555): `lenses_from_surfaces` groups the
   surfaces into lenses (catalogue, window, imported, paraxial), curved mirrors, `MediumFace`s and air apertures.
+  A flat face where a medium ends in air is a `MediumFace` of air (not that of beams from infinity in
+  front of the SP: `object_medium`'s note); a curved one with no lens is refused.
   OL reads the UNFOLDED text (`_read_optic`, a temporary UTF-16 file, the text as
   `c.zmx_optiland_text.for_optiland` makes it; then each surface gets RC's material of its glass
   and the rays are aimed paraxially, RC aiming them itself), so `read_surface_extras` and every
   surface index are the unfolded text's; messages to the user use the file's numbers
   (`file_numbers`). `ImportedSource` keeps the original bytes. `c.zmx_errors.decode_zmx` /
   `read_zmx_text`: a file's text, UTF-16 (BOM; OL's writer from 0.7.0, OpticStudio) or UTF-8.
+  Lines always end in `\n` (OL on Windows and Zemax write `\r\n`; a `\r` hid lines from whole-line edits,
+  #584); Save ZMX writes `\n` on every system.
+  `without_air_pickups`: drops `GLAS ___BLANK 2 <surface> 1.5 40`, a material picked up from air (#585).
 - `c.zmx_optiland_text` (OL workaround, 0.7.0; `optiland_fix.md`): the text OL reads
   (`for_optiland`): `with_glass_numbers` (each GLAS line of a glass RC has gets RC's n_d and V_d:
   OL's database lacks SILICA, BD2, K50, ...; a glass whose data miss the visible gets its index
@@ -151,7 +161,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   beams' source medium, behind `keep_in_front_from_z`, #552) and `make_room_for_image`. `zmx_import` gives every aperture in
   front of the SP `medium_after` = the source medium.
 - `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
-  1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
+  1/sqrt(G), times h/R where the pupil h is wider than the filled stop's rim R; a note where it cannot be held (not Gaussian, object points, edge not the pupil).
 - `c.zmx_import_stop`: the stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`, `ray_aiming_kind`).
 - `c.zmx_import_fields`: aiming (`aiming_notes`) and fields
   (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
@@ -160,8 +170,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `has_finite_object`): SP at the object, gap unlocked; heights = where OL's chief ray of each
   field starts on the object; NA = sin of OL's on-axis marginal ray (OL workaround #557: iterative aiming at a floating
   stop's DIAM, not its CLAP, `_aimed_at_floating_stop_semi_diameter`; paraxial-aimed, or iterative
-  = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311) (air only; a glass on
-  surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre (not
+  = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311); the
+  object's medium is surface 0's glass (`c.zmx_import_media.object_medium`). Notes: chief ray misses the first lens centre (not
   for a stop in front that the file floats or gives ENPD: an aperture the flds fill, #547, #554). Its
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.
@@ -254,6 +264,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   file's planes, and the elements behind up by `t - through_mm`; refused as `tilt_problem` refuses), the
   note (`plate_shift_mm`, `shift_left_over_mm`: where the file's own axis went, 0 when recentred; a
   decentre is left out). `astigmatism_waves` is the third-order formula the tests check tracing by.
+- `c.zmx_return_tilt` (#588): a flat mirror at incidence 0 with a `tilt_deg`: break(a, b) / MIRROR /
+  break(-a, -b, order flag 1), the second undoing the first (a fold's two are equal), any direction.
+  Angles both ways, and `read_tilted_mirror` (what counts as one; up to 5 deg). `zmx_fold_export._folds`
+  writes it, `zmx_unfold._tilted_flat_mirror` reads it. Project file: `tilt_deg` of a mirror, written only if not 0.
 - `c.zmx_plate_export` (#425): the file is written with the plates untilted (`untilted_plates`), each
   front face marked (`mark_plates`, `MARKER`); after `insert_folds`, `write_plate_tilts` puts a
   COORDBRK of the tilt in front (thickness 0, the surface in front shortened so the front vertex is where
@@ -349,11 +363,12 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   dispersion is estimated and that coatings (windows', and those given to lenses, #316) are not kept.
 - `c.zmx_import_stop.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only with real aiming and
-  FLOA, or (#572, evaluation #235: US02158507-1) a curved front, an ENPD or F/# and an object at infinity, filled to the
-  real on-axis marginal height (`marginal_ray_radius_at_stop_mm`, not the paraxial one); never an off-axis
+  FLOA, or (#572, evaluation #235: US02158507-1, also with its object at 300 mm) a curved front, an ENPD or F/# and an
+  object at any distance (a virtual one too, not run in Zemax) or an object-space NA (evaluation
+  front_stop_curved_object_na; not with the object at infinity: no cone), filled to the real on-axis marginal height (`marginal_ray_radius_at_stop_mm`, not the paraxial one); never an off-axis
   mirror (#463: `_real_aiming_fills_curved_front`, explicit, its real height 12.716 mm only just passes its 12.7 mm
   rim), a flat front (the vertex plane is the stop; a flat-based asphere is curved), a pupil under
-  `STOP_FILL_RANGE`'s least fraction (it would be widened) or a finite object (undecided, no Zemax run);
+  `STOP_FILL_RANGE`'s least fraction (it would be widened);
   not filled and curved: `aiming_notes` says the beams go over the vertex plane
   (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider
@@ -521,10 +536,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Zemax says whether a file is right.
 - Exports are UTF-8, which Zemax reads as a single-byte encoding: keep them ASCII (or move to
   UTF-16 with a byte order mark before writing any other text).
+- `return_passes` (#588, return_pass.md) is written only when the design has one, so that an older
+  RaCr opens every other file; it refuses this one as made by a later version.
 - File format versions (#341). A new key does not change `FORMAT_VERSION`: add it to
   `ADDED_DESIGN_KEYS` (or a table like it for other objects) with its value when missing, and
   never change that value. Unknown keys, element types and values are still refused, so an
-  older RaCr never drops data silently. Bump `FORMAT_VERSION` only for a rename, a restructure
+  older RaCr never drops data silently. Write a new key only where it is set, if that is easy, so that
+  the last release still opens designs that do not use it (`_rectangle_if_set`, `configuration`). Bump `FORMAT_VERSION` only for a rename, a restructure
   or a changed meaning, at most once per release, with one upgrade step that lasts until the
   next release; re-save every file we hold (this repo, the evaluation, tissue phantom and
   lens vault repos, the project folder's examples) and drop the step after it. Never reset the number to 1.

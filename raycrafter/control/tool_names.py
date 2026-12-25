@@ -109,6 +109,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_instrument_inputs",
     "detach_instrument",
     "remove_instrument",
+    "send_light_back",
+    "release_return_pass",
     "set_label",
     "save_user_part",
     "insert_user_part",

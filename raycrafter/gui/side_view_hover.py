@@ -12,7 +12,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
-from raycrafter.core import instruments, obstructions
+from raycrafter.core import instruments, obstructions, return_pass
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.element_drawing import (
@@ -41,6 +41,8 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
 )
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel
+from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog.catalog import DISCONTINUED
 
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
@@ -64,6 +66,7 @@ class SideViewHover(_SideViewPart):
 
     hovered_index: int | None  # set by ``SideView.__init__``, as are the others
     selected_index: int | None
+    name_tag_extent: tuple[float, float, float]  # front z, back z and top y of what is named
 
     def element_index_at(self, view_point: QPointF) -> int | None:
         """Index of the (frontmost) element whose outline contains the point, or None.
@@ -107,17 +110,26 @@ class SideViewHover(_SideViewPart):
 
     def element_colour(self, index: int) -> str:
         """Blue for a lens (purple in an assembly, as is a mirror in one), grey for an aperture
-        (paler while open), steel for a fold mirror, near black for an obstruction; darker when
+        (paler while open), steel for a fold mirror, near black for an obstruction, brown
+        for one met again on the way back; darker when
         it, or an element joined to it by locked gaps, is under the pointer or highlighted in the
         bench viewer. Selection is shown by a glow instead."""
         element = self.model.state.elements[index]
         # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
+        places = return_pass.layout(self.model.state)
         for marked_index in (self.hovered_index, self.highlighted_element_index):
             if marked_index is not None and marked_index < len(self.model.state.elements):
-                darkened += self.model.block_indices(marked_index)
+                block = self.model.block_indices(marked_index)
+                darkened += block
+                if places is not None:  # a part met twice is one part (#588)
+                    darkened += [
+                        places.twin(each) for each in block if places.first <= each <= places.last
+                    ]
         if has_no_size(element):
             normal, hover = palette.BACK_APERTURE, palette.BACK_APERTURE_HOVER
+        elif places is not None and places.is_return(index):
+            normal, hover = palette.WAY_BACK_LINE, palette.LENS_HOVER
         elif isinstance(element, PlacedAperture):
             normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
@@ -134,6 +146,7 @@ class SideViewHover(_SideViewPart):
     def refresh_element_colours(self) -> None:
         """Redraw the elements in their current colours (no re-trace needed), and the name
         tag."""
+        places = return_pass.layout(self.drawn_state)
         for index, (element, graphics) in enumerate(
             zip(self.drawn_state.elements, self.element_graphics)
         ):
@@ -146,12 +159,24 @@ class SideViewHover(_SideViewPart):
             if isinstance(graphics.shape, MirrorShapeOnPlot):
                 assert isinstance(element, PlacedMirror)
                 graphics.shape.hole_mm = hole_radius_mm(self.model.state, element)
-            selected = index == self.selected_index
-            graphics.update(element, self.element_colour(index), selected)
+            is_return = places is not None and places.is_return(index)
+            part = places.twin(index) if places is not None and is_return else index
+            selected = part == self.selected_index
+            graphics.update(element, self.element_colour(index), selected, met_again=is_return)
         self.place_name_tag()
 
     def set_selected_element(self, element_index: int | None) -> None:
-        """Select a lens (None: no lens), redraw the colours and emit ``element_selected``."""
+        """Select a lens (None: no lens), redraw the colours and emit ``element_selected``. For one
+        met again on the way back of a return pass (#588) that is the part itself, on the first
+        pass, whose settings are then shown."""
+        if element_index is not None:
+            part_index = return_pass.part_index(self.model.state, element_index)
+            if part_index != element_index:
+                self.message_requested.emit(
+                    f"{self.model.state.elements[part_index].name} is met twice: what you change "
+                    "here is the lens itself, on both passes"
+                )
+            element_index = part_index
         if element_index == self.selected_index:
             return
         self.selected_index = element_index
@@ -238,8 +263,14 @@ class SideViewHover(_SideViewPart):
         if isinstance(element, PlacedMirror) and element.scan is not None:
             name, assembly_name = scanner_hover_text(element), None  # short, so not clipped
         text = name if assembly_name is None else f"{name} · {assembly_name}"
+        if isinstance(element, PlacedLens) and vendors.is_discontinued(
+            element.part_number, element.vendor
+        ):
+            text += f" · {DISCONTINUED}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
             text += f" · {black_box_side_text(element)}"
+        if return_pass.return_of(state, self.hovered_index) is not None:
+            text += " · again, on the way back"
         if element.is_stop:
             text += " · stop"
         if element.is_back_aperture:
@@ -258,10 +289,20 @@ class SideViewHover(_SideViewPart):
 
         Its box is a shade darker than ``element_colour``.
         """
-        plot_item = self.getPlotItem()
-        lens_top_centre = plot_item.mapFromScene(
-            plot_item.vb.mapViewToScene(QPointF(0.5 * (front_z + back_z), top_y))
-        )
+        self.name_tag.setText(text)
+        self.name_tag.box_colour = QColor(element_colour).darker(125)
+        self.name_tag.show()
+        self.name_tag_extent = (front_z, back_z, top_y)
+        self.place_shown_name_tag()
+
+    def place_shown_name_tag(self) -> None:
+        """Put the name tag, if shown, above what it names, which may have moved on screen."""
+        if not self.name_tag.isVisible():
+            return
+        lens_top_centre = self.tag_point(*self.name_tag_extent)
+        if lens_top_centre is None:
+            self.name_tag.hide()
+            return
 
         # The drawn box is TAG_TRIM_PX inside the text item at top and bottom, so allow
         # for that when leaving the gap above the lens; never let it poke out of the plot top.
@@ -270,11 +311,21 @@ class SideViewHover(_SideViewPart):
             lens_top_centre.y() - LENS_NAME_GAP_PX + TAG_TRIM_PX,
             tag_height - TAG_TRIM_PX + 2.0,
         )
-
-        self.name_tag.setText(text)
-        self.name_tag.box_colour = QColor(element_colour).darker(125)
         self.name_tag.setPos(lens_top_centre.x(), tag_bottom)
-        self.name_tag.show()
+
+    def tag_point(self, front_z: float, back_z: float, top_y: float) -> QPointF | None:
+        """Where a tag goes for what runs from ``front_z`` to ``back_z`` (mm) and up to
+        ``top_y``: the middle of its top, in the plot item's pixels. While zoomed in, the middle
+        of what shows of it, or None if it is out of view."""
+        if self.zoom.is_zoomed:
+            z_min, z_max = self.shown_z_range
+            if back_z < z_min or front_z > z_max or top_y < self.shown_y_range[0]:
+                return None
+            front_z, back_z = max(front_z, z_min), min(back_z, z_max)
+        plot_item = self.getPlotItem()
+        return plot_item.mapFromScene(
+            plot_item.vb.mapViewToScene(QPointF(0.5 * (front_z + back_z), top_y))
+        )
 
     def is_over_image_line(self, scene_position: QPointF) -> bool:
         """True if the pointer is within a few pixels of the image line and it can be dragged."""

@@ -905,6 +905,25 @@ def test_apodization_that_cannot_be_held_is_left_out_with_a_note(gfac, why, tmp_
     assert why in note
 
 
+def test_a_gaussian_wider_than_the_stop_keeps_its_own_width(tmp_path):
+    """The file's Gaussian is over its pupil. A stop with a rim of 0.6 times that pupil cuts the
+    beam and does not narrow it: at the same height in the stop the light is as bright."""
+    zmx_path = write_rear_stop_zmx(tmp_path)
+    pupil_mm = marginal_ray_height_at_stop_mm(zmx_path)
+    text = zmx_path.read_text().replace("GCAT SCHOTT\n", "GCAT SCHOTT\nGFAC 1 1\n")
+    zmx_path.write_text(text)
+    whole = load_zmx(str(zmx_path), OpticalModel().catalog)
+    assert whole.state.gaussian_fill_factor == pytest.approx(1.0)
+
+    rim = f"  CLAP 0 {0.6 * pupil_mm!r} 0\n  DIAM 1.9"
+    zmx_path.write_text(text.replace("  DIAM 1.9", rim))
+    cut = load_zmx(str(zmx_path), OpticalModel().catalog)
+    assert cut.state.elements[1].diameter_mm == pytest.approx(1.2 * pupil_mm)
+    # exp(-2 r^2 / (F R)^2), with F R the Gaussian's 1/e^2 radius in the stop
+    assert cut.state.gaussian_fill_factor == pytest.approx(1.0 / 0.6)
+    assert any("narrower than the pupil" in note for note in cut.notes)
+
+
 def test_apodization_of_a_finite_object_is_left_out_with_a_note(tmp_path):
     model = OpticalModel()
     model.state = basic_microscope()

@@ -88,7 +88,7 @@ class WavefrontTools:
         """The Seidel (third-order) aberration coefficients of each lens surface and their
         sums, for the selected field's pupil and wavelength and the design's largest field.
         The stop is where that field's beam crosses the axis, or the stop the fields fill;
-        field_notes says what of a beam's offset is left out.
+        field_notes says what of a beam's offset, or of a mirror's tilt, is left out.
 
         Each surface (and the sums) gives S1 spherical, S2 coma, S3 astigmatism, S4 field
         curvature, S5 distortion, CL axial colour and CT lateral colour in mm (Zemax's

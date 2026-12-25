@@ -9,9 +9,14 @@ from optiland.mtf import FFTMTF
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf as mtf_module
+from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import gaussian_diffraction_limit
 from raycrafter.core.optic_builder import build_optic_for_beam
+from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.windows import make_window
 from raycrafter.report import build_report_html, figures
 from tests.act508 import act508_bench, act508_model
 
@@ -22,6 +27,81 @@ def ideal_curve(frequency: np.ndarray, cutoff: float) -> np.ndarray:
     """The MTF of an aberration-free circular pupil."""
     ratio = np.clip(frequency / cutoff, 0.0, 1.0)
     return (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
+
+
+def test_a_uniform_circular_pupil_keeps_its_curve_on_a_coarse_grid(monkeypatch):
+    """The cells the pupil's edge cuts count for the share of them inside. A quarter as many
+    frequencies make the resampled grid's cells four times as wide (50 across the pupil), so the
+    edge's cells matter more: a perfect lens's MTF is then 0.0017 from the circle's exact one,
+    and was 0.0041 with each cell counted whole or not at all."""
+    monkeypatch.setattr(mtf_module, "MTF_FREQUENCIES", 26)
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 20.0, diameter_mm=25.4)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.set_image_z(120.0)
+    state = bench.state()
+
+    result = mtf_module.compute_mtf(state)
+
+    cutoff = 2.0 * math.sin(math.atan(5.0 / 100.0)) / (state.fields[0].wavelength_nm * 1e-6)
+    for curve in (result.tangential, result.sagittal):
+        assert curve == pytest.approx(ideal_curve(result.frequency, cutoff), abs=0.0025)
+
+
+def test_each_cell_of_the_grid_has_the_share_of_it_inside_the_outline():
+    """A six-sided outline with two sides along m and two along l: cells wholly inside have 1,
+    those outside 0, and the shares add up to its area."""
+    outline = np.array([[0.0, 0.0], [0.7, 0.0], [1.0, 0.3], [1.0, 0.8], [0.3, 0.8], [0.0, 0.5]])
+    area = 0.8 - 2 * 0.5 * 0.3 * 0.3
+    spacing = 0.0137
+    along_l, along_m = (np.arange(0.0, top + 0.5 * spacing, spacing) for top in (1.0, 0.8))
+
+    share = mtf_module._share_inside(outline, along_l, along_m, spacing, spacing)
+
+    assert np.sum(share) * spacing**2 == pytest.approx(area, rel=1e-4)
+    assert share.max() == 1.0 and share.min() == 0.0
+    assert share[20, 30] == 1.0  # well inside
+    assert share[0, 0] == pytest.approx(0.25, abs=0.02)  # a corner: a quarter of its cell
+
+
+@pytest.mark.parametrize("turn_deg", [0.0, 10.0, 45.0])
+def test_a_narrow_pupil_turned_to_the_shift_counts_only_the_light_in_both(turn_deg):
+    """A rectangle 1 by 0.06, 11 cells across its narrow side, laid over itself. Where opposite
+    sides cut the two cells of a product, less light is in both than the smaller of the two
+    shares: counted by that share, the curve lay up to 0.013 (10 deg) and 0.010 (45 deg) too
+    high."""
+    long_side, short_side, wavelength_nm = 1.0, 0.06, 500.0
+    sine, cosine = math.sin(math.radians(turn_deg)), math.cos(math.radians(turn_deg))
+    v, u = np.meshgrid(
+        np.linspace(-0.5, 0.5, 41) * short_side, np.linspace(-0.5, 0.5, 201) * long_side
+    )
+    row, column = (index.ravel() for index in np.indices(u.shape))
+    pupil_x, pupil_y = (u * cosine - v * sine).ravel(), (u * sine + v * cosine).ravel()
+    wave = PupilWave(
+        wavelength_nm,
+        chief_point_mm=(0.0, 0.0),
+        phase_mm=np.zeros(u.size),
+        cosine_l=0.05 * pupil_x,
+        cosine_m=0.05 * pupil_y,
+        row=row,
+        column=column,
+        pupil_x=pupil_x,
+        pupil_y=pupil_y,
+        amplitude=np.ones(u.size),
+        focus_ratio=0.0,
+    )
+
+    result = mtf_module.mtf_of_waves([wave])
+
+    shift = result.frequency * wavelength_nm * 1e-6 / 0.05  # in the rectangle's units
+    for curve, along_long, along_short in (
+        (result.sagittal, cosine, sine),
+        (result.tangential, sine, cosine),
+    ):
+        overlap = np.clip(1.0 - shift * along_long / long_side, 0.0, None) * np.clip(
+            1.0 - shift * along_short / short_side, 0.0, None
+        )
+        assert curve == pytest.approx(overlap, abs=0.002)
 
 
 def at_quarter_cutoff(result: mtf_module.MtfResult, name: str) -> float:
@@ -138,7 +218,8 @@ def object_under_coverslip() -> Bench:
 
 def test_an_exit_pupil_close_to_the_focus_keeps_the_rays_own_cutoff():
     """#558: the rays do not give the light on a sphere so near the focus: laid out on it, the
-    cutoff was 119 cycles/mm, beyond 2 NA / lambda (101, Zemax's FFT MTF)."""
+    cutoff was 119 cycles/mm, beyond 2 NA / lambda (101, Zemax's FFT MTF). It is laid out on
+    the sphere through the lens (``summed_sphere.summed_radius_mm``)."""
     result = object_under_coverslip().mtf()
 
     # The light leaves the lens at NA 0.0277 (the rays' own), whatever the sphere.
@@ -149,14 +230,16 @@ def test_moving_the_image_plane_towards_a_near_exit_pupil_keeps_the_rays_own_cut
     """#558: the sphere's Fresnel number was first measured from the image plane, theta^2 R /
     lambda, which grows as the plane nears the exit pupil: 0.75 to 2 mm beyond focus the pupil
     went on the sphere, with cutoffs of 250 to 520 cycles/mm, and the MTF at 10 cycles/mm rose
-    0.75 mm beyond focus above its value at focus. Measured from the focus it stays put."""
+    0.75 mm beyond focus above its value at focus. The sphere is the one through the lens,
+    97.7 mm from the focus, wherever the plane is: the cutoff goes as 1 over its radius."""
     bench = object_under_coverslip()
     focus_z = bench.image_z_mm
     at_10 = {}
     for defocus_mm in np.arange(-2.0, 2.01, 0.25):
         bench.set_image_z(focus_z + defocus_mm)
         result = bench.mtf()
-        assert result.frequency[-1] <= 100.7 * 1.005
+        expected = 100.7 * 97.7 / (97.7 + defocus_mm)
+        assert result.frequency[-1] == pytest.approx(expected, rel=0.005)
         at_10[round(float(defocus_mm), 2)] = float(
             np.interp(10.0, result.frequency, result.tangential)
         )
@@ -169,9 +252,9 @@ def test_moving_the_image_plane_towards_a_near_exit_pupil_keeps_the_rays_own_cut
 
 
 def test_all_the_wavelengths_of_a_field_lay_their_pupils_out_alike():
-    """#558: the light's Fresnel number on the sphere goes as 1 / lambda, so a field's
-    wavelengths could fall either side of the threshold (here 6.7 at 450 nm, 3.8 at 800 nm), and
-    OTFs on two frequency scales were added. All take the rays' own cosines then."""
+    """#558: a beam's pupils are laid out on the exit pupil's sphere at every wavelength, though
+    the light there is few Fresnel zones across (6.7 at 450 nm, 3.8 at 800 nm): where that was
+    under 5 the MTF took the rays' own cosines, 7 % off here."""
     bench = Bench(empty=True)
     bench.add_paraxial_lens(100.0, front_z_mm=100.0)
     bench.set_field(0, diameter_mm=1.1, wavelength_nm=587.6)
@@ -181,11 +264,11 @@ def test_all_the_wavelengths_of_a_field_lay_their_pupils_out_alike():
 
     waves = mtf_module.trace_mtf_waves(state, state.fields)
 
-    assert [wave.pupil_on_sphere for wave in waves] == [False, False]
-    assert all(wave.edge is not None and not wave.edge.pupil_on_sphere for wave in waves)
-    # The rays' own cutoff at 450 nm: the beam over f, over the wavelength.
+    assert [wave.chief.summed_radius_mm for wave in waves] == pytest.approx([107.0, 107.0])
+    assert all(wave.edge is not None and not wave.edge.misses_sphere for wave in waves)
+    # The cutoff at 450 nm: the beam over the pupil's distance, over the wavelength.
     assert compute_polychromatic_mtf(state).frequency[-1] == pytest.approx(
-        1.1 / 100.0 / 450e-6, rel=0.002
+        1.1 / 107.0 / 450e-6, rel=0.002
     )
 
 
@@ -255,6 +338,47 @@ def test_the_cutoff_does_not_depend_on_how_much_of_the_cone_the_rim_discards(hei
     assert cutoffs[1] == pytest.approx(cutoffs[0], rel=0.005)
     # Zemax's FFT MTF of this design (evaluation PR #56): 347.8 on axis, 346.2 at 1 mm.
     assert cutoffs[0] == pytest.approx(347.0, rel=0.01)
+
+
+@pytest.mark.parametrize("height_y_mm", [0.0, 1.0])
+def test_a_cut_pupils_mtf_does_not_depend_on_the_grid(height_y_mm, monkeypatch):
+    """#579: where the lens's rim cuts the cone, rays traced on the rim take the interpolated
+    pupil out to it. Without them it ended at the grid's outer rays, up to a cell inside: 129
+    and 257 rays across differed by 0.0041 (0 mm) and 0.0034 (1 mm), and the curve lay 0.006
+    from Zemax's Huygens MTF (evaluation #263); with them, by 0.0002."""
+    state = cut_cone(0.04, height_y_mm).state()
+    results = []
+    for samples in (129, 257):
+        monkeypatch.setattr(mtf_module, "MTF_PUPIL_SAMPLES", samples)
+        results.append(mtf_module.compute_mtf(state))
+    coarse, fine = results
+    for name in ("tangential", "sagittal"):
+        on_fine = np.interp(coarse.frequency, fine.frequency, getattr(fine, name))
+        assert np.max(np.abs(getattr(coarse, name) - on_fine)) <= 4e-4
+
+
+def test_a_rectangular_opening_has_the_mtf_of_a_rectangle():
+    """The evaluation design rectangular_aperture_and_block on axis: a 30 mm beam through a
+    20 x 12 mm aperture and a 14 x 25 mm glass block (a plane plate in collimated light: no
+    aberration), focused by an ideal lens. The light is a 14 x 12 mm rectangle, whose MTF along
+    each axis is 1 - f / f_c. With rays on the edge of the light (#579) 0.0048 / 0.0029 off
+    (tangential / sagittal), where it was 0.0059 / 0.0078 ending at the grid's outer rays; most
+    of the rest is the resampled pupil's cells counted whole."""
+    state = OpticalState(elements=[], fields=[BeamField(diameter_mm=30.0, wavelength_nm=587.6)])
+    state.source_gap_locked = False
+    state.elements.append(make_aperture(20.0, rectangle_mm=(20.0, 12.0)))
+    state.elements.append(
+        make_window(thickness_mm=25.0, material="N-BK7", z=60.0, width_mm=14.0, height_mm=25.0)
+    )
+    state.elements.append(make_paraxial_lens(100.0, 100.0, 50.0))
+    state.image_z = 200.0
+
+    result = mtf_module.compute_mtf(state)
+
+    for name, half_mm, worst in (("tangential", 6.0, 0.0053), ("sagittal", 7.0, 0.0035)):
+        cutoff = 2.0 * half_mm / math.hypot(half_mm, 100.0) / (587.6e-6)  # 2 sin / wavelength
+        expected = np.clip(1.0 - result.frequency / cutoff, 0.0, 1.0)
+        assert np.max(np.abs(getattr(result, name) - expected)) < worst
 
 
 def test_a_mirror_that_clips_one_way_swaps_tangential_and_sagittal_with_its_turn():

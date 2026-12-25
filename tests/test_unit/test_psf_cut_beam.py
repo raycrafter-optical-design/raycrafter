@@ -2,9 +2,9 @@
 
 evaluation's ``fold_clipping_mirror`` at 2 degrees: Zemax's Wavefront Map and FFT PSF give a Strehl
 ratio of 0.209 and 0.211, its Huygens PSF 0.157, and RayCrafter's sum over the reference sphere
-0.238. These tests say why RayCrafter's is not the one to change (see ``agent_docs/analyses.md``):
-its sum is the Huygens integral, which Zemax's map and FFT PSF (pupil index linear in the
-direction cosines) approximate.
+0.242 (0.238 if every ray counts the same, as in Zemax's Huygens PSF, #580). These tests say why
+RayCrafter's is not the one to change (see ``agent_docs/analyses.md``): its sum is the Huygens
+integral, which Zemax's map and FFT PSF (pupil index linear in the direction cosines) approximate.
 """
 
 import numpy as np
@@ -13,10 +13,11 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core import wavefront
 from raycrafter.core.overlays import exit_pupil_distance_mm
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.wavefront import trace_wavefronts
 
 ZEMAX_HUYGENS_STREHL = 0.157  # 4 um pixels, the exit pupil position reported as +39.06 mm
-RIGHT_SPHERE_STREHL = 0.238  # what the sum gives with the sphere the optics have
+RIGHT_SPHERE_STREHL = 0.242  # what the sum gives with the sphere the optics have
 
 
 def clipped_fold_relay() -> Bench:
@@ -46,9 +47,10 @@ def test_a_cut_beams_strehl_ratio_is_what_the_sum_over_the_reference_sphere_give
 
 def test_the_cut_beams_psf_is_zemaxs_huygens_psf_with_the_sphere_zemax_uses(monkeypatch):
     """Zemax's Huygens PSF sums over the sphere of the opposite sign where it reports a positive
-    exit pupil position (evaluation #84). With that sign RayCrafter's Strehl ratio on Zemax's
-    grid is 0.158 (0.157), and Zemax's 128 x 128 grid is matched to 0.006; the sum over the rays'
-    own directions gave 0.180 and a grid 0.08 away."""
+    exit pupil position (evaluation #84), and counts every ray the same (#236). With that sign
+    and those weights RayCrafter's Strehl ratio on Zemax's grid is 0.158 (0.157); the sum over the
+    rays' own directions gave 0.180. (With its own weights, which conserve energy, 0.151.)"""
+    monkeypatch.setattr(PupilWave, "_whole_cell_weights", property(lambda wave: wave.amplitude))
     bench = clipped_fold_relay()
     to_image_mm = exit_pupil_distance_mm(bench.state())
     monkeypatch.setattr(wavefront, "_exit_pupil_to_image_mm", lambda state: -to_image_mm)
@@ -74,11 +76,12 @@ def test_the_psf_of_a_cut_beam_is_the_huygens_integral_over_the_spheres_points()
     cosine_z = np.sqrt(1.0 - np.sum(cosines**2, axis=1))
     radius_mm = exit_pupil_distance_mm(state) / cosine_z.mean()
     points = -radius_mm * np.column_stack([cosines, cosine_z])
+    weights = wave.psf_ray_weights
 
     def exact(x_mm: float, y_mm: float) -> float:
         distance = np.linalg.norm(points - np.array([x_mm, y_mm, 0.0]), axis=1)
-        waves = wave.amplitude * np.exp(1j * wave_number * (wave.phase_mm + distance - radius_mm))
-        return abs(np.sum(waves * radius_mm / distance)) ** 2 / wave.amplitude.sum() ** 2
+        waves = weights * np.exp(1j * wave_number * (wave.phase_mm + distance - radius_mm))
+        return abs(np.sum(waves * radius_mm / distance)) ** 2 / weights.sum() ** 2
 
     assert exact(x_mm, y_mm) == pytest.approx(strehl, abs=0.002)
     assert exact(x_mm, y_mm + 0.02) == pytest.approx(

@@ -11,6 +11,7 @@ from raycrafter.core.glass_catalogues import (
     catalogue_glasses,
     file_catalogues,
     find_glass,
+    has_formula,
     material_of,
 )
 from raycrafter.core.model import OpticalModel
@@ -51,7 +52,7 @@ def test_a_glass_has_the_index_zemax_gives_it(name, wavelength_um, design):
 
 def test_b270_is_zemaxs_formula_not_the_four_digit_table_of_a_datasheet():
     """#216: Optiland's B270 is a table of eight indices to four digits, 8e-5 from Zemax's."""
-    assert glass("B270")._n_formula.startswith("formula")
+    assert has_formula(glass("B270"))
     assert catalogue_glasses("SCHOTT")["B270"].record is not None  # RayCrafter's own copy
 
 
@@ -395,3 +396,118 @@ def test_glasses_optiland_has_with_other_data_are_zemaxs(catalogue, name, index_
     )
     assert n_d == pytest.approx(index_d, abs=5e-6)
     assert (n_d - 1.0) / (n_f - n_c) == pytest.approx(abbe_number, abs=0.04)
+
+
+# ------------------------------------------------------------ tables Optiland would refuse
+
+# Glasses with a table that cannot be read, and why.
+UNREADABLE_TABLES = {
+    # k: two tables joined, with different values at 0.6, 0.7 and 0.8 um (#535, not planned).
+    ("RPO", "VC78_MOLD"): "k",
+}
+
+# Glasses whose table is put in order. A new one here must be looked at: is the row really only
+# written twice, or only in the wrong place?
+TABLES_PUT_IN_ORDER = {
+    # k: the row at 0.37 um is written twice.
+    ("OHARA", "L-BAL35P"),
+    *(("HIKARI", name) for name in ("NICF-A", "NICF-U", "NICF-V")),
+    *(("HIKARI", name) for name in ("NIFS-A", "NIFS-S", "NIFS-U", "NIFS-V")),
+    # n: one row out of its place. Its value is right for its wavelength: see the test below.
+    ("LZOS", "CTK8"),
+    ("LZOS", "OF1"),
+}
+
+
+def test_every_catalogue_glass_can_be_asked_its_index_and_absorption(monkeypatch):
+    """A lens failed as soon as it was analysed if a table of its glass had a wavelength twice or
+    out of order. Every glass gives an n, and a k where it has a table, but those named above."""
+    put_in_order = set()
+    original = glass_catalogues.rows_in_order
+
+    def recorded(table):
+        ordered = original(table)
+        if ordered != table:
+            put_in_order.add((entry.catalogue, entry.name.upper()))
+        return ordered
+
+    monkeypatch.setattr(glass_catalogues, "rows_in_order", recorded)
+    unreadable = {}
+
+    for catalogue in glass_catalogues.known_catalogues():
+        for name, entry in catalogue_glasses(catalogue).items():
+            material = material_of(entry)
+            for quantity in ("n", "k"):
+                range_um = material.spectral_range(quantity)
+                if range_um is None:
+                    assert quantity == "k", f"{name} ({catalogue}) has no index"
+                    continue
+                try:
+                    value = getattr(material, quantity)(sum(range_um) / 2.0)
+                except ValueError:
+                    unreadable[(catalogue, name)] = quantity
+                    continue
+                assert np.all(np.isfinite(value)), f"{quantity} of {name} ({catalogue})"
+
+    assert unreadable == UNREADABLE_TABLES
+    assert put_in_order == TABLES_PUT_IN_ORDER
+
+
+def test_a_table_is_put_in_order_only_where_nothing_is_guessed():
+    in_order = "0.4 1.52\n0.5 1.51\n0.6 1.50\n"
+    rows_in_order = glass_catalogues.rows_in_order
+    assert rows_in_order(in_order) is in_order
+    assert (
+        rows_in_order("0.4 1.52\n0.5 1.51\n0.50 1.510\n0.6 1.50\n")
+        == "0.4 1.52\n0.5 1.51\n0.6 1.5\n"
+    )
+    assert rows_in_order("0.4 1.52\n0.6 1.50\n0.5 1.51\n") == "0.4 1.52\n0.5 1.51\n0.6 1.5\n"
+    two_values = "0.4 1.52\n0.5 1.51\n0.5 1.49\n0.6 1.50\n"
+    assert rows_in_order(two_values) is two_values
+
+
+@pytest.mark.parametrize(
+    ("name", "wavelength_um", "coefficients"),
+    [  # the row out of its place, and the glass's coefficients in Zemax's LZOS.agf (LZ_CTK8, LZ_OF1)
+        (
+            "CTK8",
+            1.0600,
+            (2.84102463, -0.013753593, 0.0206432357, 0.000529280078, -8.75604019e-06,
+             1.29178159e-06, 0.00220188778, -0.000467902049),
+        ),
+        (
+            "OF1",
+            0.5682,
+            (2.30073716, -0.00936385477, 0.0138267403, 0.000178973045, 1.37320476e-05,
+             -2.10965254e-07, -0.000227743993, -2.43553077e-05),
+        ),
+    ],
+)  # fmt: skip
+def test_a_row_out_of_its_place_has_the_index_of_its_wavelength(name, wavelength_um, coefficients):
+    """The maker's formula (AGF formula 12) gives the row's index at the row's wavelength, so the
+    row is only in the wrong place."""
+    powers = (0, 2, -2, -4, -6, -8, 4, 6)
+    squared = sum(c * wavelength_um**power for c, power in zip(coefficients, powers))
+    glass_of_name = material_of(find_glass(name))
+    assert index(glass_of_name, wavelength_um) == pytest.approx(np.sqrt(squared), abs=5e-6)
+
+
+def test_l_lah85_absorbs_as_the_glass_its_index_is_of():
+    """Ohara's entry of L-LAH85 holds two transmittance curves. The second is L-LAH85V's, whose
+    coefficients the entry has too, so it is the one kept."""
+    kept, successor = (material_of(find_glass(name)) for name in ("L-LAH85", "L-LAH85V"))
+    for wavelength_um in (0.36, 0.45, 0.55, 1.0, 1.7, 2.2):
+        assert index(kept, wavelength_um) == pytest.approx(
+            index(successor, wavelength_um), abs=1e-9
+        )
+        absorption, expected = (float(np.ravel(m.k(wavelength_um))[0]) for m in (kept, successor))
+        assert absorption == pytest.approx(expected, rel=2e-4)
+
+
+def test_optiland_still_needs_the_glass_table_workaround():
+    """Optiland refuses its own table of L-BAL35P (optiland_fix.md, "Glass tables with a row twice
+    or out of its place"). When this fails, see whether ``rows_in_order`` can go."""
+    from optiland.materials import Material
+
+    with pytest.raises(ValueError, match="distinct and increasing"):
+        Material("L-BAL35P").k(0.55)

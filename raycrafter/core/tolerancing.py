@@ -77,12 +77,13 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core import gaps, scanners
+from raycrafter.core import gaps, return_pass, scanners
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import (
     ON_PLANE_TOLERANCE_MM,
     AnyField,
@@ -90,12 +91,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
 )
-from raycrafter.core.wavefront import (
-    FINE_PUPIL_SAMPLES,
-    SWEEP_PUPIL_SAMPLES,
-    PupilWave,
-    trace_wavefronts,
-)
+from raycrafter.core.wavefront import FINE_PUPIL_SAMPLES, SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 # The grid of fields, as (x, y) fractions of the largest field angle (``field_grid``).
 _DIAGONAL = 1.0 / math.sqrt(2.0)
@@ -456,7 +452,12 @@ def _set_gap(
     gap_mm = present.elements[gap_index + 1].z - present.elements[gap_index].back_z
     touching_mm = gaps.touching_gap_mm(present.elements[gap_index], present.elements[gap_index + 1])
     nominal_mm = state.elements[gap_index + 1].z - state.elements[gap_index].back_z
-    lowest = max(touching_mm + MIN_COMPENSATOR_GAP_MM, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
+    shortest_mm = max(
+        touching_mm + MIN_COMPENSATOR_GAP_MM,
+        # Shortening the gap in front of a return pass brings what is behind closer to it (#588)
+        return_pass.shortest_gap_mm(present, gap_index),
+    )
+    lowest = max(shortest_mm, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
     highest = nominal_mm + GAP_SEARCH_SPAN_MM - gap_mm
     lowest = min(lowest, 0.0)  # a build already closer than allowed is left as it is
     tried: dict[float, float] = {}

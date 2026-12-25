@@ -20,6 +20,10 @@ from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_R
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
+
+# ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
+# there (``test_pupil_quadrature``) still takes effect here.
+from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_bound import (
     bound_note,
@@ -27,9 +31,6 @@ from raycrafter.core.strehl_bound import (
     reported_strehl,
     strehl_upper_bound,
 )
-
-# ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
-# there (``test_pupil_quadrature``) still takes effect here.
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     OUT_OF_FOCUS_NOTE,
@@ -43,10 +44,8 @@ from raycrafter.core.wavefront import (
     TOO_ABERRATED_PSF_REASON,
     VANES_PSF_NOTE,
     WAVEFRONT_POINTS,
-    PupilWave,
     no_image_reason,
     trace_wavefronts,
-    widest_without_aliasing_mm,
     with_edge_rays,
 )
 

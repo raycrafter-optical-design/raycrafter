@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import QLabel, QPushButton
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.beam_profile import airy_name, airy_note
-from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.black_box_notes import BoxNote, black_box_notes
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.cylinders import has_cylinders
@@ -155,7 +155,7 @@ class StatusReadouts(QLabel):
         self._f_number: str | None = None
         self._output: CollimationResult | None = None
         self._stop_clipped_by: int | None = None
-        self._black_box_warnings: list[str] = []
+        self._black_box_notes: list[BoxNote] = []  # a box used beyond its fit (#575)
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._scanner_warnings: list[str] = []  # two fast scanners (#451)
         self._measured = False  # whether the f-number and output have been computed
@@ -190,7 +190,7 @@ class StatusReadouts(QLabel):
             if not self._measured:  # a new design: there is nothing earlier to keep showing
                 self._measure(model)
             self._stop_clipped_by = model.stop_clipped_by()
-            self._black_box_warnings = black_box_warnings(model.state)
+            self._black_box_notes = black_box_notes(model.state)
             self._immersion_warnings = immersion_warnings(model.state)
             self._scanner_warnings = scanner_warnings(model.state)
         elif not fast_trace.stop_values:
@@ -236,18 +236,23 @@ class StatusReadouts(QLabel):
         output = self._output
         collimated = output is not None and output.is_collimated
 
-        readouts: list[str] = []  # not the image plane's z: the ruler's zero is arbitrary (#454)
+        # A box used beyond its fit comes first: the line cuts off its end, and this says what
+        # no other readout can (#575). The sentences in full are in the tooltip.
+        readouts: list[str] = [note.short for note in self._black_box_notes if note.short]
+        # (not the image plane's z: the ruler's zero is arbitrary, #454)
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
         else:
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
-        readouts += self._black_box_warnings + self._immersion_warnings + self._scanner_warnings
+        readouts += self._immersion_warnings + self._scanner_warnings
         self.setText(READOUT_SEPARATOR.join(readouts))
         if collimated:
-            self.setToolTip(COLLIMATED_TOOLTIP)
+            tip = COLLIMATED_TOOLTIP
         else:
-            self.setToolTip(F_NUMBER_HELP if self._f_number is not None else "")
+            tip = F_NUMBER_HELP if self._f_number is not None else ""
+        box_lines = [note.full for note in self._black_box_notes]
+        self.setToolTip("\n".join(box_lines + ([tip] if tip else [])))
 
     def _image_readouts(self, model: OpticalModel, fast_trace: FastTrace) -> list[str]:
         """The readouts of the image: RMS spot radius, first-order properties, Airy radius.

@@ -19,13 +19,14 @@ else reads the text. It writes these operands:
 
 ====== ==============================================================
 THIC   a surface's thickness (``DISZ``), and those that pick it up
-CRVT   its curvature (``CURV``)
-CONN   its conic constant (``CONI``)
-GLSS   its glass (``GLAS``; no name is air)
+CRVT   its curvature (``CURV``), and those that pick it up
+CONN   its conic constant (``CONI``), and those that pick it up
+GLSS   its glass (``GLAS``; no name is air), and those that pick it up
 MIND   the index of its model glass (``GLAS ___BLANK``)
 MABB   the Abbe number of its model glass
-SDIA   its semi-diameter (``DIAM``)
-PRAM   one of its parameters (``PARM``: a coordinate break's decentre or tilt)
+SDIA   its semi-diameter (``DIAM``), and those that pick it up
+PRAM   one of its parameters (``PARM``: a coordinate break's decentre or tilt), and those
+       that pick it up
 APER   the system aperture's value (``ENPD``, ``FNUM`` or ``OBNA``)
 XFIE   a field's x value (``XFLN``)
 YFIE   a field's y value (``YFLN``)
@@ -35,9 +36,10 @@ WAVE   a wavelength (``WAVM``)
 Any other operand whose value differs from the active configuration's is left as the active
 configuration has it, and a note names it. ``MOFF`` rows (an unused row) are skipped.
 
-A file whose configurations do nothing but turn coordinate breaks (``PRAM`` tilts) is a scan:
-RayCrafter imports all of it as a scanning mirror's angles (``zmx_galvo``, ``zmx_scanner``), so
-no single configuration can be chosen (``ZmxConfigurations.is_scan``).
+A file whose configurations do nothing but turn the coordinate breaks beside a mirror (``PRAM``
+tilts) is a scan: RayCrafter imports all of it as a scanning mirror's angles (``zmx_galvo``,
+``zmx_scanner``), so no single configuration can be chosen (``ZmxConfigurations.is_scan``). A
+turned plate or lens, or a coefficient of an asphere (also ``PRAM``), is not one.
 
 Text in, text out: no Qt, no Optiland.
 """
@@ -129,20 +131,26 @@ class ZmxConfigurations:
         The one the file's surfaces are saved in (from 1).
     rows : tuple of ConfigurationRow
         The editor's rows.
+    mirror_breaks : frozenset of int
+        The surface numbers of the coordinate breaks beside a mirror.
     """
 
     count: int
     active: int
     rows: tuple[ConfigurationRow, ...]
+    mirror_breaks: frozenset[int] = frozenset()
 
     @property
     def is_scan(self) -> bool:
-        """True if the configurations only turn coordinate breaks: a scanning mirror's angles,
-        which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``). Unused rows
-        (``MOFF``) do not count."""
+        """True if the configurations only turn coordinate breaks beside a mirror: a scanning
+        mirror's angles, which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``).
+        Unused rows (``MOFF``) do not count."""
         used = [row for row in self.rows if row.operand != _UNUSED_ROW]
         return bool(used) and all(
-            row.operand == "PRAM" and row.second_number in _TILT_PARAMETERS for row in used
+            row.operand == "PRAM"
+            and row.second_number in _TILT_PARAMETERS
+            and row.first_number in self.mirror_breaks
+            for row in used
         )
 
     @property
@@ -194,7 +202,35 @@ def read_configurations(text: str) -> ZmxConfigurations:
                 second_number=second,
             )
         )
-    return ZmxConfigurations(max(count, 1), active, tuple(rows))
+    return ZmxConfigurations(max(count, 1), active, tuple(rows), _breaks_beside_mirrors(text))
+
+
+def _breaks_beside_mirrors(text: str) -> frozenset[int]:
+    """The coordinate breaks whose nearest glass or mirror, before or after, is a mirror.
+
+    Surfaces without a material (other breaks, dummy surfaces, a lens's back face) are passed
+    over on the way to it.
+    """
+    kinds: list[tuple[int, str]] = []  # each surface's number and "break", its glass or ""
+    for line in text.splitlines():
+        words = line.split()
+        if words[:1] == ["SURF"] and words[1:2] and words[1].isdigit():
+            kinds.append((int(words[1]), ""))
+        elif kinds and words[:2] == ["TYPE", "COORDBRK"]:
+            kinds[-1] = (kinds[-1][0], "break")
+        elif kinds and words[:1] == ["GLAS"] and len(words) > 1:
+            kinds[-1] = (kinds[-1][0], words[1])
+
+    beside = set()
+    for ordered in (kinds, kinds[::-1]):
+        nearest = ""
+        for number, kind in ordered:
+            if kind == "break":
+                if nearest == "MIRROR":
+                    beside.add(number)
+            elif kind:
+                nearest = kind
+    return frozenset(beside)
 
 
 def configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float, int]]]:
@@ -276,6 +312,7 @@ def with_configuration(text: str, configuration: int | None) -> tuple[str, list[
                 text = changed
                 written_thicknesses.add(target)
     lines = text.splitlines()
+    saved_lines = list(lines)
     active_values = configurations.values_of(configurations.active)
     left_as_saved: list[str] = []
     changed_rows: list[ConfigurationRow] = []
@@ -289,6 +326,10 @@ def with_configuration(text: str, configuration: int | None) -> tuple[str, list[
             left_as_saved.append(_row_name(row))
         elif written and differs:
             changed_rows.append(row)
+    not_followed = _follow_surface_pickups(
+        lines, saved_lines, changed_rows, list(chosen_rows.values())
+    )
+    not_followed += _pickups_of_another_column(lines, changed_rows)
     # A coordinate break that picks up a parameter (PPAR), such as the break that undoes a fold's
     # tilt, follows it as a thickness does.
     for row in changed_rows:
@@ -300,7 +341,7 @@ def with_configuration(text: str, configuration: int | None) -> tuple[str, list[
             f"Configuration {chosen} also changes {', '.join(left_as_saved)}, which RayCrafter "
             f"cannot set; these are as in configuration {configurations.active}."
         )
-    notes += _stale_pickup_notes(lines, changed_rows, chosen, configurations.active)
+    notes += _not_followed_notes(not_followed, chosen, configurations.active)
     ending = "\n" if text.endswith("\n") else ""
     return "\n".join(lines) + ending, notes
 
@@ -313,7 +354,14 @@ _PICKUPS_OF = {
     "MIND": ("GLAS", "2", "glass"),
     "MABB": ("GLAS", "2", "glass"),
     "CONN": ("PKUP", "", "conic constant"),
+    "SDIA": ("DIAM", "2", "semi-diameter"),
 }
+
+# The operands whose first argument is a surface.
+_SETS_A_SURFACE = {*_SURFACE_OPERANDS, *_MODEL_GLASS_WORDS, "GLSS", "PRAM"}
+
+# How closely the saved values must obey a pickup before it is followed (relative).
+_PICKUP_AGREEMENT = 1e-9
 
 
 def _follow_parameter(lines: list[str], surface: int, parameter: int, value: float) -> None:
@@ -354,35 +402,181 @@ def _follow_parameter(lines: list[str], surface: int, parameter: int, value: flo
             waiting.append((current, picked))
 
 
-def _stale_pickup_notes(
-    lines: list[str], changed_rows: list[ConfigurationRow], chosen: int, active: int
-) -> list[str]:
-    """A note naming the values picked up from a surface this configuration changes, which
-    keep the saved configuration's value (only thicknesses and parameters follow)."""
-    stale = []
-    for row in changed_rows:
-        if row.operand not in _PICKUPS_OF:
+def _pickups_of_another_column(lines: list[str], changed_rows: list[ConfigurationRow]) -> list[str]:
+    """The thicknesses and parameters that pick up another column of a surface this configuration
+    changes (``PZUP`` and ``PPAR`` whose last word is not 0), as the note names them: they are not
+    followed, and which value they take is not known here."""
+    changed = {str(row.first_number) for row in changed_rows if row.operand in _SETS_A_SURFACE}
+    found = []
+    current = None
+    for line in lines:
+        words = line.split()
+        if words[:1] == ["SURF"] and not line[:1].isspace():
+            current = words[1] if len(words) > 1 else None
+        elif current is None:
             continue
-        keyword, solve, name = _PICKUPS_OF[row.operand]
-        current = None
-        for line in lines:
-            words = line.split()
-            if words[:1] == ["SURF"] and not line[:1].isspace():
-                current = words[1] if len(words) > 1 else None
+        elif words[:1] == ["PZUP"] and words[1:2] and words[1] in changed:
+            if words[4:5] not in ([], ["0"]):
+                found.append(f"the thickness after surface {current}")
+        elif words[:1] == ["PPAR"] and words[2:3] and words[2] in changed:
+            if words[5:6] not in ([], ["0"]):
+                found.append(f"parameter {words[1]} of surface {current}")
+    return found
+
+
+def _follow_surface_pickups(
+    lines: list[str],
+    saved_lines: list[str],
+    changed_rows: list[ConfigurationRow],
+    chosen_rows: list[ConfigurationRow],
+) -> list[str]:
+    """Give each curvature, conic constant, glass and semi-diameter picked up from a surface
+    this configuration changes that surface's new value, and those that pick those up, in turn
+    (#585).
+
+    A pickup is followed only if the saved values obey it as it is read here, so that one of
+    another form is left alone and named, never set wrongly. A value the configuration sets
+    itself keeps its row's value.
+
+    Returns
+    -------
+    list of str
+        The values that were not followed, as the note names them, e.g. ``"the glass of
+        surface 6"``.
+    """
+    set_by_a_row = {
+        (_PICKUPS_OF[row.operand][2], row.first_number)
+        for row in chosen_rows
+        if row.operand in _PICKUPS_OF
+    }
+    not_followed: list[str] = []
+    done: set[tuple[str, int]] = set()
+    waiting = [
+        (row.operand, row.first_number) for row in changed_rows if row.operand in _PICKUPS_OF
+    ]
+    while waiting:
+        operand, source = waiting.pop(0)
+        name = _PICKUPS_OF[operand][2]
+        for surface in _surfaces_picking_up(lines, operand, source):
+            if (name, surface) in done or (name, surface) in set_by_a_row:
                 continue
-            if solve:
-                picks_up = words[:1] == [keyword] and words[2:4] == [solve, str(row.first_number)]
+            done.add((name, surface))
+            if _picked_up(lines, saved_lines, operand, surface, source):
+                waiting.append((operand, surface))
             else:
-                picks_up = words[:2] == [keyword, str(row.first_number)]
-            text = f"the {name} of surface {current}"
-            if picks_up and current is not None and text not in stale:
-                stale.append(text)
-    if not stale:
+                not_followed.append(f"the {name} of surface {surface}")
+    return not_followed
+
+
+def _surfaces_picking_up(lines: list[str], operand: str, source: int) -> list[int]:
+    """The surfaces that pick up from ``source`` what this operand sets."""
+    keyword, solve, _ = _PICKUPS_OF[operand]
+    surfaces: list[int] = []
+    current = None
+    for line in lines:
+        words = line.split()
+        if words[:1] == ["SURF"] and not line[:1].isspace():
+            current = int(words[1]) if len(words) > 1 and words[1].isdigit() else None
+            continue
+        if solve:
+            picks_up = words[:1] == [keyword] and words[2:4] == [solve, str(source)]
+        else:
+            picks_up = words[:2] == [keyword, str(source)]
+        if picks_up and current is not None and current not in surfaces:
+            surfaces.append(current)
+    return surfaces
+
+
+def _picked_up(
+    lines: list[str], saved_lines: list[str], operand: str, surface: int, source: int
+) -> bool:
+    """Write into ``surface`` what it picks up from ``source``; False if it was left alone.
+
+    ``CURV <value> 4 <surface> <scale> <column>`` and ``PKUP <surface> <scale> <column>`` (a
+    conic constant's) are the scale times the other surface's own value (column 0).
+    ``DIAM <value> 2 <surface> ...`` and ``GLAS <name> 2 <surface> ...`` are its value and glass.
+    """
+    if _PICKUPS_OF[operand][0] == "GLAS":
+        if _glass_name(saved_lines, surface) != _glass_name(saved_lines, source):
+            return False
+        return _copy_glass(lines, surface, source)
+
+    if operand == "CONN":
+        keyword = "CONI"
+        scale_words = (_surface_words(lines, surface, "PKUP") or [])[2:4]
+    elif operand == "CRVT":
+        keyword = "CURV"
+        scale_words = (_surface_words(lines, surface, "CURV") or [])[4:6]
+    else:
+        keyword, scale_words = "DIAM", ["1", "0"]
+    try:
+        scale, column = float(scale_words[0]), float(scale_words[1])
+        saved = _surface_number(saved_lines, surface, keyword)
+        expected = scale * _surface_number(saved_lines, source, keyword)
+        value = scale * _surface_number(lines, source, keyword)
+    except (IndexError, ValueError):
+        return False
+    if column != 0 or not math.isclose(saved, expected, rel_tol=_PICKUP_AGREEMENT, abs_tol=1e-15):
+        return False
+    return _write_surface_word(lines, surface, keyword, 1, repr(value), f"{keyword} {value!r}")
+
+
+def _surface_words(lines: list[str], surface: int, keyword: str) -> list[str] | None:
+    """The words of a surface's first line with this keyword, or None."""
+    start, end = _surface_block(lines, surface) or (0, 0)
+    for line in lines[start:end]:
+        words = line.split()
+        if words[:1] == [keyword]:
+            return words
+    return None
+
+
+def _surface_number(lines: list[str], surface: int, keyword: str) -> float:
+    """The first number on a surface's line; 0 without one, as for a sphere's conic constant."""
+    words = _surface_words(lines, surface, keyword)
+    return 0.0 if words is None else float(words[1])
+
+
+def _glass_name(lines: list[str], surface: int) -> str:
+    """A surface's glass, empty for air: a line that picks up air holds Zemax's placeholder
+    glass (``zmx_errors.without_air_pickups``), so it is followed to the surface it is from."""
+    seen: set[int] = set()
+    while surface not in seen:
+        seen.add(surface)
+        words = _surface_words(lines, surface, "GLAS")
+        if words is None or len(words) < 2:
+            return ""
+        if words[1] != _MODEL_GLASS:
+            return words[1]
+        if words[2:3] != ["2"] or not words[3:4] or not words[3].isdigit():
+            return " ".join(words[1:2] + words[4:6])
+        surface = int(words[3])
+    return _MODEL_GLASS
+
+
+def _copy_glass(lines: list[str], surface: int, source: int) -> bool:
+    """Give a surface the glass of the one it picks up, and keep the pickup. For air that is
+    the placeholder glass Zemax writes, which ``without_air_pickups`` then takes out."""
+    block = _surface_block(lines, surface)
+    if block is None:
+        return False
+    words = _surface_words(lines, source, "GLAS") or ["GLAS", _MODEL_GLASS, "", "", "1.5", "40"]
+    for index in range(*block):
+        if lines[index].split()[:1] == ["GLAS"]:
+            lines[index] = " ".join([f"  GLAS {words[1]} 2 {source}", *words[4:]])
+            return True
+    return False
+
+
+def _not_followed_notes(not_followed: list[str], chosen: int, active: int) -> list[str]:
+    """A warning naming the values that should have followed a surface this configuration
+    changes, and have not."""
+    if not not_followed:
         return []
     return [
-        f"Some values are picked up from surfaces that configuration {chosen} changes "
-        f"({', '.join(stale)}); RayCrafter does not follow those pickups, so these keep "
-        f"configuration {active}'s values."
+        f"The result may be wrong: configuration {chosen} changes surfaces that others pick up "
+        f"values from, and RayCrafter could not follow {', '.join(not_followed)}. These are as "
+        f"in configuration {active}; compare them with Zemax."
     ]
 
 

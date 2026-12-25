@@ -59,6 +59,8 @@ from raycrafter.core import (
     gaps,
     optic_builder,
     placement,
+    return_pass,
+    return_pass_edits,
 )
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import weighted_mean
@@ -239,7 +241,7 @@ def apply_gap(state: OpticalState, element_index: int, goal: str, gap_mm: float)
     if element_index == gaps.SOURCE_GAP_INDEX:
         gaps.set_source_gap(state, gap_mm)
     else:
-        placement.set_gap(state, element_index, gap_mm)
+        return_pass_edits.set_gap(state, element_index, gap_mm)  # what comes back follows (#588)
     if goal == FOCUS:
         state.image_z = image_z
 
@@ -324,11 +326,15 @@ def gap_limits_mm(state: OpticalState, element_index: int, goal: str) -> tuple[f
     if element_index == gaps.SOURCE_GAP_INDEX:
         shortest_mm = placement.shortest_source_gap_mm(state)
     else:
-        shortest_mm = gaps.minimum_gap_mm(state, element_index)
+        shortest_mm = max(
+            gaps.minimum_gap_mm(state, element_index),
+            return_pass.shortest_gap_mm(state, element_index),
+        )
     if goal == FOCUS:
         # The lenses behind the gap move towards the image plane, which stays put.
         room_mm = state.image_z - gaps.MIN_IMAGE_GAP_MM - state.last_back_z()
-        longest_mm = current_gap_mm(state, element_index) + room_mm
+        moves_by = return_pass.last_element_moves_by(state, element_index)
+        longest_mm = current_gap_mm(state, element_index) + room_mm / moves_by
     else:
         longest_mm = MAX_GAP_MM
     return shortest_mm, max(shortest_mm, longest_mm)
@@ -346,6 +352,7 @@ def _bench_up_to(state: OpticalState, last_element_index: int) -> OpticalState:
     shortened.elements[-1].locked_to_next = False
     shortened.image_z = shortened.last_back_z() + MEASUREMENT_IMAGE_GAP_MM
     shortened.image_gap_locked = False
+    shortened.return_passes = []  # it may end part of the way back
     return shortened
 
 
@@ -378,6 +385,9 @@ class _GapTrials:
             self.state = copy.deepcopy(replace(state, imported_from=None))  # the record is large
         else:
             self.state = _bench_up_to(state, measure_after_element_index)
+        # A return pass (#588) needs all of the bench to follow the gap, before it is cut short.
+        self.whole = state if state.return_passes else None
+        self.measure_after_element_index = measure_after_element_index
         self.element_index = element_index
         self.goal = goal
         self.optic = optic_builder.build_optic(self.state)
@@ -393,8 +403,14 @@ class _GapTrials:
 
     def evaluate(self, gap_mm: float) -> _Trial:
         """The merit and the light through, with the gap set to ``gap_mm``."""
-        trial = copy.deepcopy(self.state)
-        apply_gap(trial, self.element_index, self.goal, gap_mm)
+        if self.whole is None:
+            trial = copy.deepcopy(self.state)
+            apply_gap(trial, self.element_index, self.goal, gap_mm)
+        else:
+            trial = copy.deepcopy(replace(self.whole, imported_from=None))
+            apply_gap(trial, self.element_index, self.goal, gap_mm)
+            if self.measure_after_element_index is not None:
+                trial = _bench_up_to(trial, self.measure_after_element_index)
         _set_air_thicknesses(self.optic, trial)
         # Moving the source plane needs no change to the system: the rays are launched
         # further from (or nearer to) the first surface instead, by ``launch_rays``.
@@ -487,6 +503,9 @@ def optimise_gap(
         If the gap cannot be optimised (``check_can_optimise``), or no light gets through
         at any gap in the allowed range.
     """
+    places = return_pass.layout(state)
+    if places is not None:  # a gap the light meets on its way back is one of the first pass
+        element_index = places.first_pass_gap(element_index)
     check_can_optimise(state, element_index, goal, measure_after_element_index)
     if goal == COLLIMATE and measure_after_element_index is None:
         measure_after_element_index = len(state.elements) - 1
@@ -568,6 +587,9 @@ def flippable_neighbours(state: OpticalState, element_index: int) -> list[int]:
         neighbours = [state.elements.index(state.focusing_elements[0])]
     else:
         neighbours = [element_index, element_index + 1]
+    places = return_pass.layout(state)
+    if places is not None:  # one met on the way back is turned round on its first pass
+        neighbours = [index for index in neighbours if not places.is_return(index)]
     return [index for index in neighbours if _can_turn_alone(state.elements[index])]
 
 
@@ -600,6 +622,7 @@ def suggest_flip(state: OpticalState, result: GapOptimisation) -> GapOptimisatio
         turned = flipped.elements[index]
         assert isinstance(turned, PlacedLens)  # only lenses are flippable
         turned.flipped = not turned.flipped
+        return_pass.renew(flipped)
         try:
             trial = optimise_gap(
                 flipped,

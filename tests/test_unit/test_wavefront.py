@@ -10,6 +10,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.overlays import compute_annotations, exit_pupil_distance_mm
 from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     _directions_from_sphere,
@@ -469,34 +470,27 @@ def folded_relay(angle_deg: float) -> Bench:
     return bench
 
 
-def test_a_fold_relay_at_two_degrees_has_the_wavefront_and_mtf_zemax_gives():
+def test_a_fold_relay_at_two_degrees_has_zemaxs_wavefront_and_the_exact_mtf():
     """#199: the 2 degree field of evaluation's ``fold_one_up`` (a lens rim cuts the pupil, the
     spot is 50 um across): Zemax's RMS wavefront from its Wavefront Map is 0.347 waves. With plane
     waves at the image point (no exit pupil sphere) RayCrafter gave 0.392.
 
-    The MTF is the transform of Zemax's Huygens PSF of the same relay with two mirrors
-    (``fold_periscope``; with one, Zemax's Huygens PSF takes the sphere's sign the wrong way,
-    #198): 0.122 / 0.023 / 0.025 tangentially and 0.322 / 0.058 / 0.027 sagittally at 10, 20 and
-    40 cycles/mm, the pupil laid out on the reference sphere (#558). Zemax's FFT MTF follows the
-    rays' own angles (0.0835 / 0.0390 / 0.0145 and 0.352 / 0.052 / 0.026), as RayCrafter's did."""
+    The MTF is an exact scalar one (#580; evaluation #266's review): the field rebuilt on the
+    exit pupil's plane from Zemax's rays of the same relay with two mirrors (``fold_periscope``),
+    cut there by the lens rim, propagated to the image by its plane-wave spectrum. It has no
+    reference sphere and no weight per ray. Zemax's Huygens PSF, which counts every ray the same,
+    transforms to 0.122 / 0.023 / 0.025 tangentially and 0.322 / 0.058 / 0.027 sagittally, up to
+    0.010 from it; its FFT MTF follows the rays' own angles (0.0835 / 0.0390 / 0.0145 and
+    0.352 / 0.052 / 0.026), as RayCrafter's did before #558. (The rim's own diffraction, 180 mm
+    before the image, is in none of these.)"""
     bench = folded_relay(2.0)
 
-    mtf = bench.mtf()
+    mtf = bench.mtf(frequencies=[10.0, 20.0, 40.0])
     rms_waves = bench.psf().rms_wavefront_waves
 
     assert rms_waves == pytest.approx(0.347, abs=0.01)
-    for frequency, tangential, sagittal in (
-        (10, 0.1223, 0.3217),
-        (20, 0.0234, 0.0582),
-        (40, 0.0249, 0.0274),
-    ):
-        assert np.interp(frequency, mtf.frequency, mtf.tangential) == pytest.approx(
-            tangential, abs=0.004
-        )
-        assert np.interp(frequency, mtf.frequency, mtf.sagittal) == pytest.approx(
-            sagittal,
-            abs=0.015,  # 0.013 at 10 cycles/mm, where the PSF's 0.5 mm window tells
-        )
+    assert mtf.tangential == pytest.approx([0.1304, 0.0163, 0.0251], abs=0.003)
+    assert mtf.sagittal == pytest.approx([0.3259, 0.0677, 0.0295], abs=0.003)
 
 
 def test_the_wavelets_of_the_psf_go_from_the_spheres_points_to_the_chief_rays_image():
@@ -531,13 +525,21 @@ def test_the_wavelets_of_the_psf_go_from_the_spheres_points_to_the_chief_rays_im
     assert _directions_from_sphere(point, positions, directions, -0.0) == pytest.approx(directions)
 
 
-def test_the_psf_of_a_fold_relay_at_two_degrees_is_zemaxs_huygens_psf():
+def test_the_psf_of_a_fold_relay_at_two_degrees_is_zemaxs_with_its_even_weights(monkeypatch):
     """#198: Zemax's Huygens PSF of the 2 degree field of evaluation's ``fold_periscope`` and
     ``fold_out_of_plane`` (an even number of mirrors: after one mirror its pupil sphere has the
     wrong sign, so ``fold_one_up`` is not a fair test), 4 um apart along the line through its
     peak, 32 to 88 um from the chief ray's image. Strehl 0.0887 on its grid. The image of the
-    sum over the rays' own directions peaked 8 um too near the axis and 0.025 lower there."""
+    sum over the rays' own directions peaked 8 um too near the axis and 0.025 lower there.
+
+    Zemax counts every ray the same, so this test does too: it checks the waves. With the
+    weights that conserve energy (#580) the Strehl ratio is 0.095, where the exact field of
+    the test above, cut the same way, gives 0.0961."""
     bench = folded_relay(2.0)
+    assert bench.psf().strehl == pytest.approx(0.0961, abs=0.0015)
+    assert bench.psf().peak_um[1] == pytest.approx(68.0, abs=4.0)
+
+    monkeypatch.setattr(PupilWave, "_whole_cell_weights", property(lambda wave: wave.amplitude))
     state = bench.state()
     (wave,) = trace_wavefronts(state, [state.selected_field], 65)
     zemax = np.array(
@@ -547,9 +549,8 @@ def test_the_psf_of_a_fold_relay_at_two_degrees_is_zemaxs_huygens_psf():
 
     ours = wave.intensity(np.array([0.0]), np.arange(8, 23) * 4e-3)[:, 0]
 
-    assert ours == pytest.approx(zemax, abs=0.005)
-    assert bench.psf().strehl == pytest.approx(0.0887, abs=0.004)
-    assert bench.psf().peak_um[1] == pytest.approx(68.0, abs=4.0)
+    assert ours == pytest.approx(zemax, abs=0.004)
+    assert ours.max() == pytest.approx(0.0887, abs=0.003)
 
 
 def test_a_psf_on_a_grid_reads_its_strehl_ratio_from_the_pixels_as_zemaxs_huygens_psf_does():

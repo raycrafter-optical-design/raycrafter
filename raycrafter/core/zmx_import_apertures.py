@@ -31,7 +31,8 @@ from raycrafter.core.field_launch import (
     pupil_points,
 )
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
-from raycrafter.core.materials import material_in_text
+from raycrafter.core.materials import AIR, material_in_text
+from raycrafter.core.optic_apertures import RIM_TOLERANCE_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import (
     AnyField,
@@ -658,9 +659,10 @@ def elements_for_media(
                     "that holds the medium."
                 )
             else:
+                role = "ends the medium" if face.medium == AIR else "holds the medium"
                 notes.append(
                     f"{name} {what} and no lens of its own; it was imported as "
-                    f"{_in_words(element)} ({size_source}) that holds the medium."
+                    f"{_in_words(element)} ({size_source}) that {role}."
                 )
             continue
         notes.append(
@@ -733,10 +735,13 @@ def make_room_for_image(state: OpticalState, notes: list[str]) -> None:
 
 
 def _blocks_rays(aperture: ClearAperture, ray_extent: RayExtent, surface_number: int) -> bool:
-    """True if some traced ray reaches the surface outside the aperture."""
+    """True if some traced ray reaches the surface outside the aperture (a ray on its rim passes,
+    to ``RIM_TOLERANCE_MM``, as in the trace)."""
+    slack = RIM_TOLERANCE_MM
     if aperture.square_half_widths_mm is None:
-        return bool(ray_extent.radius[surface_number] > aperture.semi_aperture_mm)
+        return bool(ray_extent.radius[surface_number] > aperture.semi_aperture_mm + slack)
     half_x, half_y = aperture.square_half_widths_mm
     return bool(
-        ray_extent.abs_x[surface_number] > half_x or ray_extent.abs_y[surface_number] > half_y
+        ray_extent.abs_x[surface_number] > half_x + slack
+        or ray_extent.abs_y[surface_number] > half_y + slack
     )

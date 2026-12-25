@@ -1,6 +1,6 @@
 """The geometric MTF of a field: from where its rays land, not from its wavefront (#551).
 
-Where the wavefront changes by more than ``wavefront.LARGEST_PHASE_STEP_WAVES`` from ray to ray,
+Where the wavefront changes by more than ``pupil_wave.LARGEST_PHASE_STEP_WAVES`` from ray to ray,
 the diffraction MTF (``mtf``) cannot be worked out from the grid of rays. The aberrations are
 then many waves, and geometrical optics is a good guide to the image: a line is imaged as the
 spot's rays projected across it (the line-spread function), and the MTF is the modulus of the
@@ -35,8 +35,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.core.pupil_wave import LARGEST_PHASE_STEP_WAVES, PupilWave
 from raycrafter.core.tangent_plane import on_plane_mm
-from raycrafter.core.wavefront import LARGEST_PHASE_STEP_WAVES, PupilWave
 
 # The most the phase f y may change between neighbouring rays (cycles), as for the wavefront.
 LARGEST_STEP_CYCLES = LARGEST_PHASE_STEP_WAVES

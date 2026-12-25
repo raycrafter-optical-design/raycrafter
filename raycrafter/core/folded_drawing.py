@@ -42,9 +42,10 @@ from raycrafter.core.element_drawing import (
     mirror_swing_outlines_mm,
     obstruction_lines_mm,
 )
-from raycrafter.core.fold_mirrors import hole_radius_mm
+from raycrafter.core.fold_mirrors import face_axes, hole_radius_mm
 from raycrafter.core.image_surface import image_profile
 from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
+from raycrafter.core.return_pass import layout, return_of
 from raycrafter.core.scene import MINIMUM_PLANE_RADIUS_MM, rays_in_space
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -96,6 +97,7 @@ class ElementDrawing:
     lines: list[Polyline] = field(default_factory=list)
     stamp: BoxStamp | None = None
     thin_lines: list[Polyline] = field(default_factory=list)
+    back: tuple[float, float] | None = None
 
 
 @dataclass
@@ -120,6 +122,8 @@ class FoldedDrawing:
         The image surface.
     detector : Polyline or None
         The detector's bar, on the image surface.
+    return_mirror : int or None
+        The index of the mirror that sends the light back (#588), None without a return pass.
     """
 
     in_side_plane: bool
@@ -129,6 +133,7 @@ class FoldedDrawing:
     source: list[Polyline] = field(default_factory=list)
     image: Polyline | None = None
     detector: Polyline | None = None
+    return_mirror: int | None = None
 
 
 def folded_drawing(
@@ -161,6 +166,9 @@ def folded_drawing(
     elements = []
     mirrors_before = 0
     for index, element in enumerate(state.elements):
+        if return_of(state, index) is not None:  # a part met again (#588) is one part: drawn once
+            mirrors_before += isinstance(element, PlacedMirror)
+            continue
         if isinstance(element, PlacedCubeSection):
             # The real cut, not unfolded, drawn once on the front section (#450).
             cut = folded_section_cut(element)
@@ -192,6 +200,8 @@ def folded_drawing(
         drawn.thin_lines = [_placed(legs_list, piece, leg) for piece in drawn.thin_lines]
         if drawn.stamp is not None and straight_body is not None:
             drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
+        if isinstance(element, PlacedMirror):
+            drawn.back = _back_of_mirror(legs_list, mirrors_before, element)
         elements.append(drawn)
         if isinstance(element, PlacedMirror):
             mirrors_before += 1
@@ -231,7 +241,23 @@ def folded_drawing(
         source=source,
         image=image,
         detector=detector,
+        return_mirror=None if (places := layout(state)) is None else places.mirror,
     )
+
+
+def _back_of_mirror(
+    legs_list: list[fold_path.Leg], mirror_number: int, mirror: PlacedMirror
+) -> tuple[float, float]:
+    """The direction in the drawing from a mirror's face to its back. The face turns the light
+    from one leg's direction into the next one's, so its back lies along their difference; a tilted mirror's
+    (``PlacedMirror.tilt_deg``), which leaves the legs alone, is behind its own face."""
+    before, after = legs_list[mirror_number], legs_list[mirror_number + 1]
+    back = before.frame[:, 2] - after.frame[:, 2]
+    if mirror.is_tilted:
+        back = before.frame @ face_axes(mirror)[:, 2]
+    _x, up, along = back
+    length = float(np.hypot(along, up))
+    return float(along / length), float(up / length)
 
 
 def _element_drawing(

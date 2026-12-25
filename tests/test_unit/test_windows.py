@@ -1,7 +1,7 @@
 """Tests of windows: flat glass plates with a material and coating (#185), and the materials
 and custom (model) glasses they may be made of."""
 
-import re
+import json
 import warnings
 
 import numpy as np
@@ -289,13 +289,18 @@ def test_a_rectangular_window_is_kept_in_files(tmp_path):
     assert load_part(saved).elements[0].rectangle_mm == (20.0, 10.0)
 
 
-def test_a_window_file_from_before_rectangles_loads_unchanged(tmp_path):
+def test_a_round_window_loads_with_and_without_the_rectangle_key(tmp_path):
+    """A round window is saved without ``rectangle_mm``, as before there were rectangles (0.1.7
+    refuses the key); development versions wrote it as null."""
     model = bench_with_paraxial_lens()
     model.insert_element(model.make_window(18.0, z=50.0))
-    path = tmp_path / "old.raycrafter"
+    path = tmp_path / "round.raycrafter"
     save_project(model.state, path)
     text = path.read_text(encoding="utf-8")
-    without = re.sub(r',\s*"rectangle_mm": null', "", text)
-    assert without != text
-    path.write_text(without, encoding="utf-8")
+    assert "rectangle_mm" not in text
+    assert load_project(path).elements == model.state.elements
+
+    with_null = json.loads(text)
+    with_null["elements"][-1]["rectangle_mm"] = None
+    path.write_text(json.dumps(with_null), encoding="utf-8")
     assert load_project(path).elements == model.state.elements

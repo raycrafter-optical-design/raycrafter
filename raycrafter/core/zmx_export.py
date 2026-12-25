@@ -251,7 +251,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         source_surface_z = straight.first_surface_z() - gap_mm
         lines = put_stop_at_pivot(lines, source_surface_z - pivot_z)
     lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
-    Path(file_path).write_text("\n".join(lines), encoding="utf-8")
+    # The same bytes on every system: text mode would end lines in "\r\n" on Windows (#584).
+    Path(file_path).write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 def name_parts(lines: list[str], state: OpticalState) -> list[str]:

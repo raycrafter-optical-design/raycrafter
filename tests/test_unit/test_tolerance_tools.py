@@ -43,7 +43,7 @@ def test_the_tools_are_offered_where_they_belong():
 def test_an_agent_reads_and_changes_the_saved_tolerance_set():
     tools = DesignTools(pair_model())
     first = tools.get_tolerances()
-    assert first["decentre_mm"] == 0.05 and "Thorlabs" in first["vendors"]
+    assert first["decentre_mm"] == 0.15 and "Thorlabs" in first["vendors"]
     assert "decentre_y_mm" in first["error_kinds"]
     changed = tools.set_tolerances(tilt_deg=0.1, compensator_gaps=[0])
     assert changed["tilt_deg"] == 0.1 and changed["compensator_gaps"] == [0]
@@ -52,6 +52,24 @@ def test_an_agent_reads_and_changes_the_saved_tolerance_set():
     assert own["lenses"][1]["wedge_deg"] == 0.2
     with pytest.raises(ValueError, match="at least 0"):
         tools.set_element_tolerances(0, decentre_mm=-1)
+
+
+def test_an_agent_picks_a_mount_for_the_design_or_for_one_run():
+    tools = DesignTools(pair_model())
+    first = tools.get_tolerances()
+    assert first["mount"] == "thorlabs_parts"
+    kinds = {
+        text.split(":")[0] for each in first["mounts"].values() for text in each["basis"].values()
+    }
+    assert kinds == {"stated", "derived", "judged"}
+    edmund = first["vendors"]["Edmund Optics"]["singlet"]
+    assert "beam_deviation_deg" in edmund and "wedge_deg" not in edmund
+    data = tools.run_tolerance_analysis(
+        monte_carlo=False, included_tolerances=["gap_mm"], mount="custom_machined"
+    )
+    assert data["tolerance_set"]["mount"] == "custom_machined"
+    assert tools.get_tolerances()["mount"] == "thorlabs_parts"  # the saved set is as it was
+    assert tools.set_tolerances(mount="custom_machined")["gap_mm"] == 0.05
 
 
 def test_a_run_may_change_its_inputs_without_changing_the_saved_set():
@@ -94,7 +112,7 @@ def test_the_report_is_written_where_asked(tmp_path):
         tools.write_tolerance_report(str(tmp_path / "report.pdf"))
     tools.set_tolerances(included_tolerances=["tilt_deg"])
     written = tools.write_tolerance_report(str(tmp_path / "report.html"), "Pair", False)
-    assert (tmp_path / "report.html").read_text().startswith("<!DOCTYPE html>")
+    assert (tmp_path / "report.html").read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
     assert written["advice"]["quality"] in ("excellent", "good", "fair", "poor")
 
 
@@ -103,12 +121,13 @@ def test_a_bench_runs_the_analysis_and_what_if(tmp_path):
     bench._tools.model.state = pair_model().state  # the pair, headless
     bench.set_element_tolerances(0, tilt_deg=0.3)
     assert bench.tolerances()["lenses"][0]["tilt_deg"] == 0.3
+    assert bench.set_tolerances(mount="custom_machined")["mount"] == "custom_machined"
     result = bench.tolerance_analysis(monte_carlo=False, included_tolerances=["tilt_deg"])
     assert result.ranked()[0].term.element_index in (0, 1)
     assert bench.tolerance_advice(result).from_monte_carlo is False
     assert bench.what_if({1: {"decentre_x_mm": 0.1}})["build"]["worst_strehl"] > 0.0
     path = bench.write_tolerance_report(tmp_path / "pair.html", result, "Pair")
-    assert "Pair" in path.read_text()
+    assert "Pair" in path.read_text(encoding="utf-8")
 
 
 def test_a_connected_bench_changes_the_windows_tolerance_set(tmp_path):

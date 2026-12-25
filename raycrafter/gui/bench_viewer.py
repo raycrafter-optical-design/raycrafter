@@ -33,12 +33,13 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import cage_cubes, instruments, obstructions
+from raycrafter.core import cage_cubes, instruments, obstructions, return_pass
 from raycrafter.core.element_drawing import (
     black_box_side_text,
     focal_length_label,
     mirror_size_text,
     mirror_turn_text,
+    normal_mirror_text,
 )
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
@@ -56,7 +57,8 @@ from raycrafter.core.state import (
 from raycrafter.gui.field_controls import colour_swatch
 from raycrafter.gui.style import section_label, serif_family
 from raycrafter.gui.tool_icons import delete_icon
-from raycrafter.lenscatalog import whitebox
+from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog.catalog import DISCONTINUED
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
 ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
@@ -70,9 +72,9 @@ INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0
 
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
-    """A lens as a part: vendor and mount (if known), clear diameter and focal length; an
-    aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out;
-    an obstruction's body and vanes.
+    """A lens as a part: vendor and mount (if known), clear diameter and focal length, and
+    whether it is discontinued; an aperture's opening; a fold mirror's shape, size and what the
+    unfolded drawing leaves out; an obstruction's body and vanes.
     ``focal_length_mm`` is None for an aperture or a mirror."""
     if isinstance(element, PlacedAperture):
         return [element.size_text]
@@ -95,7 +97,7 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         ]
     if isinstance(element, PlacedMirror):
         turns = (
-            "0\u00b0, sends light back"
+            normal_mirror_text(element)
             if element.is_normal_incidence
             else f"{element.incidence_deg:g}\u00b0, turns light to {mirror_turn_text(element.turn_deg)}"
         )
@@ -105,6 +107,8 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
             *([f"offset {element.offset_mm:.3g} mm"] if element.offset_mm != 0.0 else []),
         ]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
+    if vendors.is_discontinued(element.part_number, element.vendor):
+        details.insert(1, DISCONTINUED)
     if element.is_black_box:
         details.append("black box")
         stop_mm = whitebox.input_stop_diameter_mm(element.black_box)
@@ -144,13 +148,19 @@ def element_rows(
     ``focal_lengths_mm`` gives each lens's focal length by element index.
     """
     rows = []
+    places = return_pass.layout(state)
     for index, element in enumerate(state.elements):
         cube = instruments.single_part_indices(state, index)
         if cube is not None:  # a cage cube: one row, from its first element
             if index == cube[0]:
                 rows.append((ELEMENT, index, single_part_row(state, index, cube)))
             continue
-        details = part_details(element, focal_lengths_mm.get(index))
+        if places is not None and places.is_return(index):  # the part's own row has the rest (#588)
+            details = [f"{places.twin(index)} again, on the way back"]
+        else:
+            details = part_details(element, focal_lengths_mm.get(index))
+        if places is not None and index == places.mirror:
+            details.append(f"through {places.first}\u2013{places.mirror - 1} again")
         if element.is_stop:
             details.append("aperture stop")
         if element.is_back_aperture:
@@ -158,6 +168,8 @@ def element_rows(
         if isinstance(element, PlacedLens) and element.is_black_box:
             # which way round a box faces matters more than that it is "flipped" (#299)
             details.append(black_box_side_text(element) or "")
+        elif places is not None and places.is_return(index):
+            pass  # that it is met from behind is said
         elif isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
         if element.assembly_id is not None:

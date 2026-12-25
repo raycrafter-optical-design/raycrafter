@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import QPointF
-
 from raycrafter import palette
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.element_drawing import back_aperture_tag_text
@@ -97,12 +95,10 @@ class RoleMarkers:
             tag.hide()
             return
         element = view.model.state.elements[index]
-        plot_item = view.getPlotItem()
-        top = plot_item.mapFromScene(
-            plot_item.vb.mapViewToScene(
-                QPointF(0.5 * (element.z + element.back_z), view.drawn_half_height_mm(index))
-            )
-        )
+        top = view.tag_point(element.z, element.back_z, view.drawn_half_height_mm(index))
+        if top is None:  # zoomed in on something else
+            tag.hide()
+            return
         height = tag.boundingRect().height()
         lowest = height - TAG_TRIM_PX + 2.0 + raise_px  # kept inside the top of the plot
         bottom = max(top.y() - TAG_GAP_PX + TAG_TRIM_PX - raise_px, lowest - raise_px)

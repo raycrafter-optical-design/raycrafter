@@ -56,7 +56,9 @@ surface's block. Only the ``SURF`` lines are renumbered.
 
 A flat mirror at normal incidence (``incidence_deg`` 0, #421) is a single flat ``MIRROR``
 surface with no breaks (the light goes straight back), carrying the thickness behind it, which
-is reversed as after any mirror; ``turn_deg`` does not matter.
+is reversed as after any mirror; ``turn_deg`` does not matter. One that is tilted (``tilt_deg``,
+#588) stands between two breaks, the second of which undoes the first (``zmx_return_tilt``), so
+that what is behind stays on the axis; it may be tilted in any direction.
 
 Of a tilted fold only the directions up, down, towards and away (``turn_deg`` 0, 90, 180 and
 270) can be written: the break tilts about x or y only. Anything else is refused with ``ValueError`` before
@@ -97,6 +99,7 @@ from raycrafter.core.zmx_off_axis_mirror import (
     off_axis_blocks,
     stop_on_the_face,
 )
+from raycrafter.core.zmx_return_tilt import break_tilts_deg
 
 DIRECTIONS_DEG = (0.0, 90.0, 180.0, 270.0)  # the turns that can be written
 ANGLE_TOLERANCE_DEG = 1e-9
@@ -298,6 +301,19 @@ def _folds(
         else:
             next_z_mm = surface.z_mm + surface.thickness_mm
         after_mm = _distance(next_z_mm - mirror.z, surface, mirror)
+        if mirror.is_tilted:
+            tilts = break_tilts_deg(mirror, mirrors_passed)
+            mirrors_passed += 1
+            blocks += [
+                break_block((*tilts, 0.0), 0.0),
+                _mirror_block(mirror, "x"),
+                break_block(
+                    (-tilts[0], -tilts[1], 0.0),
+                    _flipped(after_mm, mirrors_passed),
+                    tilts_before_decentres=True,
+                ),
+            ]
+            continue
         if mirror.is_normal_incidence:
             # No tilt: the mirror alone, as Zemax users write it, carrying the thickness.
             mirrors_passed += 1
@@ -535,6 +551,14 @@ def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[s
     """The lines of a coordinate break that tilts about x, y or z, as Zemax writes one (about z
     only for a spider's turn, ``zmx_obstructions.turn_spiders``)."""
     tilts = {"x": (tilt_deg, 0.0, 0.0), "y": (0.0, tilt_deg, 0.0), "z": (0.0, 0.0, tilt_deg)}[axis]
+    return break_block(tilts, thickness_mm)
+
+
+def break_block(
+    tilts_deg: tuple[float, float, float], thickness_mm: float, tilts_before_decentres: bool = False
+) -> list[str]:
+    """The lines of a coordinate break with these tilts about x, y and z. Zemax tilts about x, then y,
+    then z; with its order flag (``PARM 6`` 1, ``tilts_before_decentres``) about z, then y, then x."""
     return [
         "SURF 0",
         "  TYPE COORDBRK",
@@ -542,10 +566,10 @@ def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[s
         *BREAK_COMMENT_LINES,
         "  PARM 1 0",
         "  PARM 2 0",
-        f"  PARM 3 {_number(tilts[0])}",
-        f"  PARM 4 {_number(tilts[1])}",
-        f"  PARM 5 {_number(tilts[2])}",
-        "  PARM 6 0",
+        f"  PARM 3 {_number(tilts_deg[0])}",
+        f"  PARM 4 {_number(tilts_deg[1])}",
+        f"  PARM 5 {_number(tilts_deg[2])}",
+        f"  PARM 6 {int(tilts_before_decentres)}",
         f"  DISZ {_number(thickness_mm)}",
         '  DIAM 0 0 0 0 1 ""',
         '  MEMA 0 0 0 0 1 ""',

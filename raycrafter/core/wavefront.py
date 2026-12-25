@@ -43,6 +43,10 @@ phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta'
   DIFFRACTION_LIMIT_STREHL (0.8) or more counts as diffraction limited. The MTF takes the same
   pupil (``mtf``).
 
+The PSF, Strehl ratio, encircled energy and MTF are summed from that same sphere, but for an object
+point whose exit pupil lies close to the focus: then from one through the last lens, with the
+phases on it (``summed_sphere``, #558). The wavefront error keeps the exit pupil's, as Zemax's.
+
 The PSF needs an image: for a collimated output there is none to give. An image plane far from
 any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
 large error): the reference sphere is defined wherever the plane is. The PSF and Strehl ratio are
@@ -80,9 +84,7 @@ It has no Qt code.
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass, field, replace
-from functools import cached_property
-from typing import NamedTuple
+from dataclasses import replace
 
 import numpy as np
 from optiland.optic import Optic
@@ -92,14 +94,13 @@ from raycrafter.core.aim_memory import (
 )
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
-    airy_scale,
     gaussian_radii,
     has_gaussian_profile,
     light_fill_factor,
     ray_weights,
     share,
 )
-from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
+from raycrafter.core.collimation import rms_divergence_urad
 from raycrafter.core.cylinder_wavefront import (
     MIN_FRESNEL_NUMBER,
     NOT_FOCUSED_REASON,
@@ -115,30 +116,29 @@ from raycrafter.core.image_surface import image_normal, image_shape
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
-from raycrafter.core.pupil_density import (
-    SMALLEST_JACOBIAN_FRACTION,
-    cosine_along_axis,
-    cosine_amplitude_factor,
-    cosine_jacobian,
-    psf_weight_factor,
-    pupil_cell_area,
-)
+from raycrafter.core.pupil_density import side_shares
 from raycrafter.core.pupil_fit import (
     LOCATE_HALF_STEP,
-    REACHES_RIM,
     LightBox,
     edge_locator,
     find_light_box,
     get_through,
 )
-from raycrafter.core.pupil_quadrature import polar_jacobian, polar_nodes
+from raycrafter.core.pupil_quadrature import polar_nodes
+from raycrafter.core.pupil_wave import ChiefRay, PupilWave
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
     trace_rays,
 )
-from raycrafter.core.rim_quadrature import lit_triangles
+from raycrafter.core.rim_quadrature import LitTriangles, lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.summed_sphere import (
+    first_lens_cuts,
+    first_lens_landing,
+    rms_spread,
+    summed_radius_mm,
+)
 from raycrafter.core.tangent_plane import TangentPlane
 from raycrafter.core.vane_shares import (
     has_obstruction_surfaces,
@@ -151,32 +151,10 @@ DIFFRACTION_LIMIT_STREHL = 0.8
 PSF_PUPIL_SAMPLES = 65  # rays across the pupil for the PSF
 SWEEP_PUPIL_SAMPLES = 33  # ... and for the sweep over field angle ...
 FINE_PUPIL_SAMPLES = 129  # ... or this many where the wavefront is too steep for those
-# The share of a lit triangle's area counted at its corners, the rest at its centre: the exact
-# integral of the product of two linear functions (``PupilWave.nodes``).
-CORNER_SHARE = 0.25
-# ``PupilWave.is_smooth_between_rays``: the largest step between neighbouring rays, in RMSs.
-EDGE_RAYS_LARGEST_STEP_RMS = 2.0
-# ``PupilWave.has_no_jumps``, for the quadrature points, which do not interpolate between rays:
-# a smooth wavefront of 33 rays across steps up to 2.7 RMSs at the edge of an asphere's pupil; one
-# that jumps (twinkle_collection, 4f_scan_system: rays missing the reference sphere) 5 or more.
-QUADRATURE_LARGEST_STEP_RMS = 4.0
-# Steps up to this many waves are never jumps: a perfect wavefront's RMS is rounding (1e-10
-# waves), and its steps are rounding of the same size, which the ratio above would refuse.
-LARGEST_SMOOTH_STEP_WAVES = 1e-6
 PSF_PIXELS = 128  # along each side of the PSF picture
 PSF_HALF_WIDTH_AIRY = 5.0  # the picture reaches at least this many Airy radii from its centre
 PSF_SPOT_MARGIN = 2.5  # ... and this many RMS radii of the geometric spot
 WAVEFRONT_POINTS = 11  # field angles from 0 to the largest
-# There is an image only where the rays have narrowed to less than this much of what leaves
-# the last element.
-FOCUS_SHRINK = 0.5
-# The most the phase may change between neighbouring rays (waves) for their sum to be right.
-LARGEST_PHASE_STEP_WAVES = 0.5
-# The Strehl ratio is summed over the polar quadrature points (``PupilWave.strehl``) only where the
-# wavefront changes by no more than this between neighbouring points: at half a wave a sum over
-# points starts to alias (0.0021 off at 0.49, 0.01 to 0.1 off beyond 0.5 in the evaluation's
-# designs), and the points are further apart than the grid's near the rim (#571).
-LARGEST_QUADRATURE_STEP_WAVES = 0.4
 CANNOT_FILL_STOP = "The field cannot fill the stop"
 NO_IMAGE_REASON = (
     "No diffraction image: the image plane is far from any focus, or the output is collimated"
@@ -203,621 +181,10 @@ VANES_PSF_NOTE = "Spider vanes' diffraction spikes lie beyond this picture: see 
 # A beam with less vergence than this is launched as a plane wave: its common point is too far
 # away to be found reliably, and it makes no difference to the wavefront.
 PLANE_BEAM_VERGENCE_DIOPTRES = 1e-6
-# The Strehl search first looks this many Airy radii (and RMS spot radii) around where the
-# wavefront's tilt puts the image, in steps of this fraction of an Airy radius.
-PEAK_SEARCH_AIRY_RADII = 4.0
-PEAK_SEARCH_SPOT_RADII = 2.0
-PEAK_SEARCH_STEP_AIRY_RADII = 0.25
-PEAK_SEARCH_MOST_PIXELS = 129
 TOO_ABERRATED_PSF_REASON = (
     "The aberrations are too large for a diffraction calculation: far below the diffraction "
     "limit. The spot diagram is the better guide"
 )
-# The perfect lens of ``PupilWave.against_plane_wave``; any focal length gives the same numbers.
-PERFECT_LENS_FOCAL_LENGTH_MM = 1000.0
-# The MTF's pupil is laid out on the reference sphere (``PupilWave.mtf_cosines``, #558) only where
-# the light on the sphere is this many Fresnel zones across seen from its focus
-# (``_sphere_fresnel_number``): far enough from the focus for the rays to give the light there.
-# Against the exact scalar field (angular spectrum, 4096^2): 0.0005 at 17 (f/50 7 mm beyond
-# focus), 0.007 at 8.9 (``stopped_down_beam_focus`` of the evaluation, 0.12 in the rays' own
-# cosines). At 2.3 (an object under a coverslip whose exit pupil is 1.4 mm beyond its focus) the
-# sphere put the cutoff 18 % beyond 2 NA / lambda. One field decides once for all its wavelengths
-# (``mtf.one_pupil_layout``). Either side of the threshold the frequency scales of the two
-# layouts differ by (R - f') / R, about 2 W / N for W waves of defocus at the rim: under 0.1 for
-# a wave of defocus, so the MTF steps by little where a design crosses it.
-SPHERE_PUPIL_FRESNEL_NUMBER = 5.0
-
-
-@dataclass
-class ChiefRay:
-    """What a wave's phases are measured from, kept so that more rays can be traced to the
-    same reference (``with_edge_rays``)."""
-
-    point: np.ndarray  # P (x, y, z): the reference sphere's centre
-    direction: np.ndarray  # of the chief ray (the mean of the rays if it cannot be traced)
-    cosine: float  # along the axis
-    phase_mm: float  # of the chief ray (the mean if it cannot be traced): zero of ``phase_mm``
-    plane_phase_mm: float  # the same for the phases on the plane across it
-
-
-class Nodes(NamedTuple):
-    """The samples of a wave's integrals over the pupil: its rays, and where it has them the
-    rays on the edge of the light (``PupilWave.nodes``)."""
-
-    phase_mm: np.ndarray
-    cosine_l: np.ndarray
-    cosine_m: np.ndarray
-    pupil_x: np.ndarray
-    pupil_y: np.ndarray
-    weight: np.ndarray  # what each counts for in the RMS: amplitude times area
-
-
-@dataclass
-class PupilWave:
-    """The plane waves arriving from one field's pupil, at the point P on the image plane."""
-
-    wavelength_nm: float
-    chief_point_mm: tuple[float, float] = (float("nan"), float("nan"))  # P: x, y
-    # One value for each ray that gets through:
-    phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))  # optical path at P
-    # Optical direction cosines: n' times the ray's, n' being the index at the image.
-    cosine_l: np.ndarray = field(default_factory=lambda: np.empty(0))
-    cosine_m: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The same for the wavelet from the ray's point on the reference sphere, which sums to the
-    # PSF (``_directions_from_sphere``); if empty, the ray's own are used.
-    wavelet_l: np.ndarray = field(default_factory=lambda: np.empty(0))
-    wavelet_m: np.ndarray = field(default_factory=lambda: np.empty(0))
-    image_index: float = 1.0  # n', of the medium the image is in
-    # True if the tilt is taken out as a plane in the pupil coordinates, not in the cosines: for a
-    # collimated output (``against_plane_wave``), which has no image.
-    tilt_in_pupil: bool = False
-    # True if ``cosine_l`` and ``cosine_m`` are the wavelets' and not the rays' own: with a
-    # cylindrical lens, the pupil is laid out on the reference sphere (``cylinder_wavefront``).
-    laid_on_sphere: bool = False
-    # True if the MTF's pupil is laid out in the wavelets' cosines (``mtf_cosines``, #558): every
-    # ray meets a reference sphere of finite radius, not 0 (``cylinder_wavefront.meets_sphere``),
-    # at least SPHERE_PUPIL_FRESNEL_NUMBER Fresnel zones across; with a cylindrical lens, where
-    # ``laid_on_sphere``.
-    pupil_on_sphere: bool = False
-    # True for a design with a cylindrical lens (``cylinder_wavefront``): the MTF's own rules.
-    has_cylinder: bool = False
-    # With a cylindrical lens, the smaller of the two sections' Fresnel numbers seen from the image
-    # (``cylinder_wavefront.fresnel_number``); infinite otherwise.
-    fresnel_number: float = float("inf")
-    # Its place in the grid across the pupil.
-    row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
-    column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
-    # Its place in the entrance pupil, as a fraction of its radius (x, y).
-    pupil_x: np.ndarray = field(default_factory=lambda: np.empty(0))
-    pupil_y: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The image surface's tangent plane at P, where the PSF and MTF are laid out (#570): the
-    # ``psf_cosines``, ``mtf_cosines`` and the PSF's offsets from P (``intensity``) are along its
-    # axes. None for a flat image: the plane across the axis, as the cosines (L, M) are.
-    tangent: TangentPlane | None = None
-    # Where it meets the image plane (x, y in mm; n x 2).
-    image_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
-    # Of its wave: the square root of the ray's brightness (``beam_profile.ray_weights``).
-    amplitude: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The share of its cell of the pupil that obstructions leave open (``vane_shares``, #413),
-    # where the grid was traced with the vanes weighed that way; empty: every cell is whole.
-    open_share: np.ndarray = field(default_factory=lambda: np.empty(0))
-    fraction_through: float = 0.0  # of the light launched
-    # Of Gaussian light: the beam's 1/e^2 radius over the radius of the light that gets through
-    # (``beam_profile.light_fill_factor``, #506); None for uniform light.
-    light_fill_factor: float | None = None
-    # Where the light is cut by a rim (``rim_quadrature``): the extra rays traced on the edge of
-    # the light, and the triangles the lit part is cut into (corners: numbers of rays, this
-    # wave's and then ``rim``'s; areas in cells of the grid). They are for the integrals of
-    # the wavefront (``nodes``: RMS, map); the PSF and MTF use the grid alone. Empty / None:
-    # every ray stands for one cell.
-    rim: PupilWave | None = None
-    # Where obstructions are weighed into the cells (``open_share``): the rays whose cells they
-    # cover whole, next to a lit one (phase_mm, cosines, row and column only), so that the MTF's
-    # resampled pupil falls to nothing across a cell at a body's edge, not at a step (#395).
-    # None: no such ray.
-    shaded: PupilWave | None = None
-    # For the MTF of a pupil no rim cuts: the same field traced on the pupil's edge
-    # (``mtf.with_pupil_edge``), so that the MTF's resampled pupil reaches the edge and does not
-    # stop at the grid's outer rays (#480). None: not traced.
-    edge: PupilWave | None = None
-    # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
-    # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
-    # grid, for an RMS wavefront that does not depend on the grid's staircase (#271).
-    quadrature: PupilWave | None = None
-    quadrature_share: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The spokes to a ring of ``quadrature``, where its points are those of ``polar_nodes`` (the
-    # Strehl ratio's sum needs their layout, ``quadrature_strehl_terms``); 0 where they are not.
-    quadrature_spokes: int = 0
-    # The box of the pupil the grid was laid over and the rays across it, where it was
-    # (``with_edge_rays`` needs them).
-    light_box: LightBox | None = None
-    samples_across: int = 0
-    triangles: np.ndarray = field(default_factory=lambda: np.empty((0, 3), dtype=int))
-    triangle_areas: np.ndarray = field(default_factory=lambda: np.empty(0))
-    chief: ChiefRay | None = None
-    # True if the standard grid over the whole pupil had rays blocked (or cells covered whole by
-    # obstructions weighed in, ``open_share``): the rays are then those of a grid over the light
-    # that gets through (``trace_wavefronts``).
-    some_rays_cut: bool = False
-    # True if some of the light is cut on its way: the grid's rays blocked, but for those launched
-    # beside a scanner's face with corners, which are no part of the beam (#507).
-    light_is_cut: bool = False
-    # True if a rim or an aperture stopped some of the standard grid's rays: not only cells
-    # covered by obstructions weighed in, which stop none.
-    rays_stopped: bool = False
-    spot_rms_mm: float = float("nan")  # of the rays on the image plane (geometric)
-    focus_ratio: float = float("nan")  # their spread there over that leaving the last element
-    divergence_urad: float = float("nan")  # RMS angle of the rays to their mean direction
-    # The same rays on a plane through P across the chief ray: the optical path to it, and where
-    # each crosses it, (u, v) from P (n x 2).
-    plane_phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))
-    across_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
-    unavailable_reason: str = ""
-    # The design's axial light leaves collimated, though aberration makes this field's rays
-    # diverge by more than the limit (``_mark_collimated_off_axis``).
-    axis_collimated: bool = False
-
-    @property
-    def wavelength_mm(self) -> float:
-        """The wavelength in mm."""
-        return self.wavelength_nm * 1e-6
-
-    @property
-    def has_image(self) -> bool:
-        """True if the rays have narrowed to an image on the image plane."""
-        return self.focus_ratio < FOCUS_SHRINK
-
-    @property
-    def is_collimated(self) -> bool:
-        """True if the rays leave the lenses collimated, or are an aberrated off-axis field of
-        a design whose axial light does."""
-        return self.axis_collimated or self.divergence_urad < COLLIMATED_DIVERGENCE_URAD
-
-    def against_plane_wave(self) -> PupilWave:
-        """This wavefront compared with a plane wave: as a perfect lens on the plane would
-        bring it to a focus (see the module docstring). Its ``intensity`` is then that in the
-        lens's focal plane."""
-        return replace(
-            self,
-            phase_mm=self.plane_phase_mm,
-            cosine_l=-self.across_mm[:, 0] / PERFECT_LENS_FOCAL_LENGTH_MM,
-            cosine_m=-self.across_mm[:, 1] / PERFECT_LENS_FOCAL_LENGTH_MM,
-            wavelet_l=np.empty(0),
-            wavelet_m=np.empty(0),
-            image_index=1.0,  # the perfect lens focuses in air
-            tilt_in_pupil=True,
-            tangent=None,  # a perfect lens focuses on the plane across its axis
-            rim=None if self.rim is None else self.rim.against_plane_wave(),
-            edge=None if self.edge is None else self.edge.against_plane_wave(),
-            quadrature=None if self.quadrature is None else self.quadrature.against_plane_wave(),
-        )
-
-    def _on_tangent_plane(
-        self, cosine_l: np.ndarray, cosine_m: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Direction cosines (L, M) along x and y as they are along the axes of the image
-        surface's tangent plane (``tangent``); as they are for a flat image."""
-        if self.tangent is None:
-            return cosine_l, cosine_m
-        return self.tangent.cosines(cosine_l, cosine_m, self.image_index)
-
-    @property
-    def ray_cosines(self) -> tuple[np.ndarray, np.ndarray]:
-        """The rays' own direction cosines (``cosine_l``, ``cosine_m``) along the axes of the
-        tangent plane (``tangent``), where the PSF and MTF are laid out (#570)."""
-        return self._on_tangent_plane(self.cosine_l, self.cosine_m)
-
-    @property
-    def psf_cosines(self) -> tuple[np.ndarray, np.ndarray]:
-        """The direction cosines (L, M) of the waves whose sum is the PSF (#198): those of the
-        wavelets from the reference sphere if there are some, else the rays' own. Along the axes
-        of the image surface's tangent plane at P (``tangent``, #570); on a flat image, x and y."""
-        if self.wavelet_l.size:
-            return self._on_tangent_plane(self.wavelet_l, self.wavelet_m)
-        return self.ray_cosines
-
-    @property
-    def mtf_cosines(self) -> tuple[np.ndarray, np.ndarray]:
-        """The direction cosines (L, M) the MTF's pupil is laid out in: the wavelets' from the
-        reference sphere where every ray meets it and it is far enough from the focus
-        (``pupil_on_sphere``), else the rays' own.
-
-        The sphere is centred on P and its radius R is the distance from the exit pupil to the
-        image plane along the chief ray, so a point of the pupil at height h from the chief ray
-        is at cosine about h / R, and the MTF's frequencies scale as h / R, as Zemax's Huygens
-        MTF does (#558). The rays' own cosines span h / f' instead (f' from the pupil to the
-        focus): the same at focus, where the wavelets and the rays share their directions to
-        within the transverse aberration over R, but 7 % apart on a plane 7 mm beyond an f = 100
-        mm focus. There the plane waves along the rays sum to the field only where the
-        light's Fresnel number on the plane is large; the pupil on the sphere is laid over
-        itself exactly as Fresnel's integral from the sphere to the plane does (Zemax's Huygens
-        MTF agrees to 0.01 at f/50, the exact field to 0.0005; its FFT MTF follows h / f'). With
-        R infinite (an exit pupil at infinity) the sphere is a plane and both are the rays' own.
-        With the sphere only a few Fresnel zones across (``SPHERE_PUPIL_FRESNEL_NUMBER``, an
-        exit pupil close to a focus) the rays do not give the light on it, and their own cosines
-        are used.
-
-        Both are along the axes of the image surface's tangent plane at P (``tangent``, #570),
-        where a detector on a curved image is; on a flat image, along x and y. A frequency along
-        the tilt of a curved image then scales by k = cos(chief ray, normal) / cos(chief ray, z)
-        against the plane across the axis, and one across it does not."""
-        if self.pupil_on_sphere and self.wavelet_l.size:
-            return self._on_tangent_plane(self.wavelet_l, self.wavelet_m)
-        return self.ray_cosines
-
-    def _cosine_jacobian(self, wavelets: bool) -> np.ndarray:
-        """J = |d(L, M) / d(px, py)| at each ray (``pupil_density``), of the rays' own cosines
-        or of the wavelets' (``psf_cosines``)."""
-        cosine_l, cosine_m = self.psf_cosines if wavelets else self.ray_cosines
-        return cosine_jacobian(
-            self.row, self.column, self.pupil_x, self.pupil_y, cosine_l, cosine_m
-        )
-
-    def _times_open(self, values: np.ndarray) -> np.ndarray:
-        """``values`` (one for each ray) times the share of the ray's cell that the vanes leave
-        open (``open_share``), where there is one."""
-        return values * self.open_share if self.open_share.size else values
-
-    @property
-    def ray_light(self) -> np.ndarray:
-        """The light each ray stands for: its brightness (``amplitude`` squared) times the
-        share of its cell that the vanes leave open."""
-        return self._times_open(self.amplitude**2)
-
-    @cached_property
-    def _whole_cell_weights(self) -> np.ndarray:
-        """``psf_ray_weights`` of whole cells, with no vane in them."""
-        cosine_n = cosine_along_axis(self.image_index, *self.ray_cosines)
-        return self.amplitude * psf_weight_factor(self._cosine_jacobian(False), cosine_n)
-
-    @property
-    def psf_ray_weights(self) -> np.ndarray:
-        """The factor on each ray's wave in the PSF sum: its amplitude (sqrt of its brightness)
-        times sqrt(J / N), which makes the sum conserve energy where the rays spread unevenly
-        over direction cosine (``pupil_density``, #236), times the share of its cell that the
-        vanes leave open (``open_share``, #413). J and N are those of the ray itself:
-        its tube of light. (The wavelets' cosines differ by the transverse aberration over the
-        pupil distance, which is already in the phases: their J gave a Strehl ratio 0.006 below
-        Zemax's for the clipped fold relay, whose rays' J is even to 2 %.)"""
-        return self._times_open(self._whole_cell_weights)
-
-    @cached_property
-    def cosine_amplitude(self) -> np.ndarray:
-        """The amplitude of the pupil per unit area of the MTF's (L, M) (``mtf_cosines``),
-        times the share of its cell that the vanes leave open. In the rays' own cosines it is
-        the ray's amplitude times (J N)^-1/2 (``pupil_density``, #236). In the wavelets' it
-        is the ray's weight in the PSF sum over the wavelets' J (``psf_ray_weights``), so that
-        the MTF is the transform of the PSF; the two J differ by the transverse aberration
-        over the pupil distance."""
-        if self.pupil_on_sphere and self.wavelet_l.size:
-            return self._times_open(self._whole_cell_weights / self._cosine_jacobian(True))
-        cosine_n = cosine_along_axis(self.image_index, *self.ray_cosines)
-        return self._times_open(
-            self.amplitude * cosine_amplitude_factor(self._cosine_jacobian(False), cosine_n)
-        )
-
-    @cached_property
-    def psf_total_over_peak_mm2(self) -> float:
-        """The PSF summed over the whole image plane, in mm^2 (1 at the peak of a perfect
-        wavefront), by Parseval: each ray's plane wave stands for the area of (L, M) its cell
-        covers, J times the cell's own area (J of the wavelets' cosines, which are what the PSF
-        sums), and the squares of its weight over that area add: lambda^2 sum(w^2 / (J cell))
-        over the square of the sum of the weights. A cell the vanes cover in part (#413) adds
-        its whole cell's w^2 times the share left open: the light through it, all of which
-        reaches the plane somewhere (some far out, in the vanes' spikes)."""
-        cell = pupil_cell_area(self.row, self.column, self.pupil_x, self.pupil_y)
-        return float(
-            self.wavelength_mm**2
-            * np.sum(self._times_open(self._whole_cell_weights**2) / self._cosine_jacobian(True))
-            / (cell * np.sum(self.psf_ray_weights) ** 2)
-        )
-
-    def without_tilt(self, values: np.ndarray) -> np.ndarray:
-        """``values`` (one for each ray) less their least-squares plane (piston and tilt), each
-        ray counted by its amplitude, as Zemax's RMS wavefront does (#244). The plane is in the
-        rays' direction cosines where there is an image, and in their normalised pupil
-        coordinates for a collimated output (``tilt_in_pupil``): as Zemax's RMS wavefront
-        (centroid) does, see the module docstring."""
-        if self.tilt_in_pupil:
-            return _fit_plane(values, self.pupil_x, self.pupil_y, np.sqrt(self.amplitude))[1]
-        return _fit_plane(values, self.cosine_l, self.cosine_m, np.sqrt(self.amplitude))[1]
-
-    def psf_centre_mm(self) -> tuple[float, float]:
-        """Where the tilt of the wavefront puts the image: the centroid of the PSF (offsets
-        from P, mm). The plane is fitted in the wavelets' direction cosines (``psf_cosines``),
-        each counted by its weight in the PSF sum (``psf_ray_weights``): it is where the light
-        goes, not a convention for the error."""
-        cosine_l, cosine_m = self.psf_cosines
-        coefficients = _fit_plane(self.phase_mm, cosine_l, cosine_m, self.psf_ray_weights)[0]
-        return -float(coefficients[1]), -float(coefficients[2])
-
-    @property
-    def error_waves(self) -> np.ndarray:
-        """Each ray's wavefront error in waves, with the mean and tilt taken away."""
-        return self.without_tilt(self.phase_mm) / self.wavelength_mm
-
-    @property
-    def nodes(self) -> Nodes:
-        """The samples the wavefront is integrated over (RMS, map): the rays, each standing for a
-        cell of the grid. Where a rim cuts the light (``triangles``) the wavefront is taken as
-        piecewise linear over the triangles of the lit part, and integrated exactly: a triangle's
-        area counts ``CORNER_SHARE`` (a quarter) at its corners, a third each, and the rest at
-        its centre, at the mean of its corners' values. That is exact for the product of two
-        linear functions, so for the RMS and the plane fitted out of it.
-
-        Where the pupil is uncut and the wavefront smooth (``with_quadrature``) the samples are
-        instead the rays traced at the polar Gauss-Legendre points, each standing for its share of
-        the pupil's area."""
-        if self.quadrature is not None:
-            each = self.quadrature
-            return Nodes(
-                each.phase_mm,
-                each.cosine_l,
-                each.cosine_m,
-                each.pupil_x,
-                each.pupil_y,
-                each.amplitude * self.quadrature_share,
-            )
-        weight = self._times_open(self.amplitude)
-        if self.rim is None or not self.triangles.size:
-            return Nodes(
-                self.phase_mm, self.cosine_l, self.cosine_m, self.pupil_x, self.pupil_y, weight
-            )
-        edge = self.rim
-        values = [
-            np.concatenate([own, extra])
-            for own, extra in (
-                (self.phase_mm, edge.phase_mm),
-                (self.cosine_l, edge.cosine_l),
-                (self.cosine_m, edge.cosine_m),
-                (self.pupil_x, edge.pupil_x),
-                (self.pupil_y, edge.pupil_y),
-                (weight, edge.amplitude),
-            )
-        ]
-        *quantities, amplitude = values
-        light = self.triangle_areas * amplitude[self.triangles].mean(axis=1)
-        at_corners = np.bincount(
-            self.triangles.ravel(), weights=np.repeat(light / 3.0, 3), minlength=amplitude.size
-        )
-        at_centres = [quantity[self.triangles].mean(axis=1) for quantity in quantities]
-        weights = np.concatenate([CORNER_SHARE * at_corners, (1.0 - CORNER_SHARE) * light])
-        phase, cosine_l, cosine_m, pupil_x, pupil_y = (
-            np.concatenate([each, centre]) for each, centre in zip(quantities, at_centres)
-        )
-        return Nodes(phase, cosine_l, cosine_m, pupil_x, pupil_y, weights)
-
-    def _error_at(self, nodes: Nodes, values: np.ndarray) -> np.ndarray:
-        """``values`` at the ``nodes`` less their weighted least-squares plane (piston and tilt),
-        in the coordinates ``without_tilt`` fits in. Each node counts by the square root of its
-        weight, as ``without_tilt`` counts a ray by its amplitude."""
-        first, second = (
-            (nodes.pupil_x, nodes.pupil_y)
-            if self.tilt_in_pupil
-            else (nodes.cosine_l, nodes.cosine_m)
-        )
-        return _fit_plane(values, first, second, np.sqrt(nodes.weight))[1]
-
-    @property
-    def rms_waves(self) -> float:
-        """The RMS wavefront error in waves, over the light that gets through (``nodes``), with
-        piston and tilt taken away as ``without_tilt`` does; NaN with no light."""
-        if not self.phase_mm.size:
-            return float("nan")
-        nodes = self.nodes
-        error = self._error_at(nodes, nodes.phase_mm)
-        return float(np.sqrt(np.average((error / self.wavelength_mm) ** 2, weights=nodes.weight)))
-
-    def focus_parabola(self) -> tuple[float, float, float]:
-        """The wavefront variance (waves^2) with the image plane moved by t mm along the axis:
-        a + 2 b t + c t^2, returned as (a, b, c).
-
-        Moving the plane by t carries P along the axis, which adds t N to the phase of a ray
-        with optical direction cosine N (n' times the ray's); a sideways move of P adds only
-        tilt, which is taken away. So with e the error now and f what is left of N without its
-        mean and tilt, the error is e + t f, exactly: nothing is traced again. The variance is
-        taken over the same ``nodes`` as ``rms_waves``, so a is its square, and each counts by
-        its amplitude (#244). That is also the variance in Marechal's estimate of the Strehl
-        ratio of an apodised pupil, whose PSF sums the amplitudes. NaNs for no light."""
-        if not self.phase_mm.size:
-            return (float("nan"),) * 3
-        nodes = self.nodes
-        cosine_n = np.sqrt(self.image_index**2 - nodes.cosine_l**2 - nodes.cosine_m**2)
-        error = self._error_at(nodes, nodes.phase_mm) / self.wavelength_mm
-        defocus = self._error_at(nodes, cosine_n) / self.wavelength_mm
-        weight = nodes.weight / nodes.weight.sum()
-        return (
-            float(np.sum(weight * error**2)),
-            float(np.sum(weight * error * defocus)),
-            float(np.sum(weight * defocus**2)),
-        )
-
-    def best_focus_offset_mm(self) -> float:
-        """How far behind the image plane (mm) the RMS wavefront error is smallest: the lowest
-        point of ``focus_parabola``, over the same ``nodes`` as ``rms_waves`` (so, for an uncut
-        pupil after ``with_quadrature``, the quadrature points, #275). NaN for parallel rays or
-        no light."""
-        _a, cross, curvature = self.focus_parabola()
-        return -cross / curvature if curvature > 0.0 else float("nan")
-
-    @property
-    def numerical_aperture(self) -> float:
-        """Half the widest spread of the optical direction cosines: n' sin(theta').
-
-        On a grid over the light's box (``light_box``), drawn in from its sides by
-        ``pupil_fit.FIT_MARGIN``, and with the light's corners between the grid's rays, each
-        spread is scaled by the box's width over the rays' spread across the pupil, as a spot's
-        is (``spots._apertures_out_to``, #546). Where only obstructions cut the light (no rim
-        stopped a ray, ``rays_stopped``), a side of the box beyond ``pupil_fit.REACHES_RIM`` of the
-        pupil's radius is the rim's: vanes stopping its probes put it 0.5 % short (a Newtonian's
-        spider along x and y), though the light reaches the rim beside them."""
-        if not self.phase_mm.size:
-            return 0.0
-        spreads = [float(np.ptp(self.cosine_l)), float(np.ptp(self.cosine_m))]
-        if self.light_box is not None:
-            low, high = self.light_box.low.copy(), self.light_box.high.copy()
-            if not self.rays_stopped:
-                low[low <= -REACHES_RIM], high[high >= REACHES_RIM] = -1.0, 1.0
-            widths = high - low
-            for axis, points in enumerate((self.pupil_x, self.pupil_y)):
-                points_spread = float(np.ptp(points))
-                if points_spread > 0.0:
-                    spreads[axis] *= float(widths[axis]) / points_spread
-        return 0.5 * max(spreads)
-
-    @property
-    def airy_radius_mm(self) -> float:
-        """0.61 wavelength (in vacuum) / NA; NaN for parallel rays."""
-        na = self.numerical_aperture
-        return 0.61 * self.wavelength_mm / na if na > 0.0 else float("nan")
-
-    @property
-    def shown_airy_radius_mm(self) -> float:
-        """The Airy radius to show: ``airy_radius_mm``, or with Gaussian light the equivalent one
-        (``beam_profile.airy_scale``) of the light that gets through (``light_fill_factor``)."""
-        return self.airy_radius_mm * airy_scale(self.light_fill_factor)
-
-    def largest_phase_step_waves(self) -> float:
-        """The most the wavefront error changes between neighbouring rays of the grid."""
-        grid = np.full((self.row.max() + 1, self.column.max() + 1), np.nan)
-        grid[self.row, self.column] = self.error_waves
-        steps = np.concatenate([np.abs(np.diff(grid, axis=axis)).ravel() for axis in (0, 1)])
-        steps = steps[np.isfinite(steps)]
-        return float(steps.max(initial=0.0))
-
-    @property
-    def is_smooth_between_rays(self) -> bool:
-        """True if the wavefront can be taken as linear between neighbouring rays, for integrating
-        it over a cut pupil (``nodes``): no step from one ray to the next of the grid is larger than
-        ``EDGE_RAYS_LARGEST_STEP_RMS`` times the RMS. A wavefront that jumps from ray to ray
-        (twinkle_collection, thousands of waves, however fine the grid) fails this."""
-        return self.largest_phase_step_waves() <= EDGE_RAYS_LARGEST_STEP_RMS * self.rms_waves
-
-    @property
-    def has_no_jumps(self) -> bool:
-        """True if the wavefront is smooth enough to be integrated over the quadrature points
-        (``with_quadrature``): no step from one ray to the next of the grid is larger than
-        ``QUADRATURE_LARGEST_STEP_RMS`` times the RMS, nor than ``LARGEST_SMOOTH_STEP_WAVES``
-        (a perfect wavefront). A wavefront that jumps from ray to ray would be sampled by so few
-        points as noisily as by the grid, and keeps the grid."""
-        largest_smooth_waves = max(
-            QUADRATURE_LARGEST_STEP_RMS * self.rms_waves, LARGEST_SMOOTH_STEP_WAVES
-        )
-        return self.largest_phase_step_waves() <= largest_smooth_waves
-
-    @property
-    def is_resolved(self) -> bool:
-        """True if the grid of rays is fine enough for the wavefront's slopes."""
-        return self.largest_phase_step_waves() <= LARGEST_PHASE_STEP_WAVES
-
-    def intensity(self, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarray:
-        """The PSF at every pair of offsets from P, shape (y, x): 1 where all the waves add
-        in step."""
-        wave_number = 2.0 * np.pi / self.wavelength_mm
-        cosine_l, cosine_m = self.psf_cosines
-        along_x = np.exp(1j * wave_number * np.outer(cosine_l, x_mm))  # rays x columns
-        along_y = np.exp(1j * wave_number * np.outer(cosine_m, y_mm))  # rays x rows
-        weights = self.psf_ray_weights
-        waves = weights * np.exp(1j * wave_number * self.phase_mm) / weights.sum()
-        amplitude = (along_y * waves[:, None]).T @ along_x
-        return np.abs(amplitude) ** 2
-
-    @property
-    def can_sum_strehl_over_quadrature(self) -> bool:
-        """True if the Strehl ratio can be summed over the polar quadrature points (#571): they are
-        there, are those of ``polar_nodes``, no obstruction is weighed into the cells, and the
-        wavefront changes by at most ``LARGEST_QUADRATURE_STEP_WAVES`` between neighbouring points
-        of a ring or a spoke (else the sum over so few points aliases)."""
-        if not (
-            self.quadrature is not None
-            and self.quadrature_spokes
-            and not self.open_share.size
-            and self.quadrature.phase_mm.size == self.quadrature_share.size
-        ):
-            return False
-        nodes = self.nodes
-        error = self._error_at(nodes, nodes.phase_mm) / self.wavelength_mm
-        errors = error.reshape(-1, self.quadrature_spokes)
-        round_ring = np.abs(errors - np.roll(errors, -1, axis=1)).max()
-        along_spoke = np.abs(np.diff(errors, axis=0)).max(initial=0.0)
-        return bool(max(round_ring, along_spoke) <= LARGEST_QUADRATURE_STEP_WAVES)
-
-    def quadrature_strehl_terms(self) -> tuple[np.ndarray, ...]:
-        """What the PSF's sum over the quadrature points needs: the phases (mm), the direction
-        cosines of the waves (as ``psf_cosines``) and the weights, which add up to 1. Each point
-        counts as a ray of the grid does (``psf_ray_weights``): its amplitude times sqrt(J / N)
-        (#236), J found from the points (``pupil_quadrature.polar_jacobian``), and for its share of
-        the pupil. J and N are of the rays' own cosines on the image's tangent plane
-        (``ray_cosines``, #570), as the grid's are."""
-        points = self.quadrature
-        assert points is not None  # ``can_sum_strehl_over_quadrature``
-        ray_l, ray_m = points.ray_cosines
-        jacobian = polar_jacobian(
-            points.pupil_x, points.pupil_y, ray_l, ray_m, self.quadrature_spokes
-        )
-        jacobian = np.maximum(jacobian, SMALLEST_JACOBIAN_FRACTION * float(np.median(jacobian)))
-        cosine_n = cosine_along_axis(points.image_index, ray_l, ray_m)
-        weights = points.amplitude * psf_weight_factor(jacobian, cosine_n) * self.quadrature_share
-        cosine_l, cosine_m = points.psf_cosines
-        return points.phase_mm, cosine_l, cosine_m, weights / weights.sum()
-
-    def strehl(self, over_quadrature: bool = False) -> tuple[float, tuple[float, float]]:
-        """The PSF's peak near the middle of the image, and where it is (offsets from P, mm).
-
-        The search starts where the tilt of the wavefront puts the image. It first covers an
-        area wide enough to take in the secondary maxima of an aberrated image, then looks
-        ever more closely around the brightest place found.
-
-        With ``over_quadrature`` (where ``can_sum_strehl_over_quadrature``) the closer looks sum
-        over the polar quadrature points, not the grid (#571): the grid's sum is short of converged
-        by 0.0044 of a Strehl ratio of 0.208 at 33 rays across (0.0005 at 129), its edge a
-        staircase, where the quadrature is within 0.0001 of it from 432 rays. The first look,
-        which only has to find the peak, keeps the grid.
-        """
-        x, y = self.psf_centre_mm()
-        airy_mm = self.airy_radius_mm
-        half_width = max(
-            PEAK_SEARCH_AIRY_RADII * airy_mm, PEAK_SEARCH_SPOT_RADII * self.spot_rms_mm
-        )
-        half_width = min(half_width, widest_without_aliasing_mm(self))
-        pixels = PEAK_SEARCH_MOST_PIXELS
-        if np.isfinite(half_width / airy_mm):
-            wanted = 2 * int(np.ceil(half_width / (PEAK_SEARCH_STEP_AIRY_RADII * airy_mm))) + 1
-            pixels = min(wanted, pixels)
-        summed = self.intensity
-        best = 0.0
-        for closer in range(4):
-            offsets = np.linspace(-half_width, half_width, pixels)
-            values = summed(x + offsets, y + offsets)
-            row, column = np.unravel_index(np.argmax(values), values.shape)
-            x, y = x + offsets[column], y + offsets[row]
-            best = float(values[row, column])
-            half_width = offsets[1] - offsets[0]  # the next look: one step either side
-            pixels = 11
-            if closer == 0 and over_quadrature and self.can_sum_strehl_over_quadrature:
-                summed = self._quadrature_intensity
-                best = float(summed(np.array([x]), np.array([y]))[0, 0])
-        return best, (float(x), float(y))
-
-    def _quadrature_intensity(self, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarray:
-        """``intensity``, summed over the polar quadrature points (``quadrature_strehl_terms``)."""
-        phase_mm, cosine_l, cosine_m, weights = self.quadrature_strehl_terms()
-        wave_number = 2.0 * np.pi / self.wavelength_mm
-        along_x = np.exp(1j * wave_number * np.outer(cosine_l, x_mm))
-        along_y = np.exp(1j * wave_number * np.outer(cosine_m, y_mm))
-        waves = weights * np.exp(1j * wave_number * phase_mm)
-        return np.abs((along_y * waves[:, None]).T @ along_x) ** 2
-
-
-def _fit_plane(
-    values: np.ndarray, first: np.ndarray, second: np.ndarray, weights: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """The least-squares plane a + b first + c second through ``values`` (each point counted
-    by ``weights``): its coefficients (a, b, c) and what is left of the values."""
-    basis = np.column_stack([np.ones_like(first), first, second])
-    weighted = basis * weights[:, None]
-    coefficients = np.linalg.lstsq(weighted, values * weights, rcond=None)[0]
-    return coefficients, values - basis @ coefficients
 
 
 def pupil_grid(samples_across: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -912,6 +279,9 @@ def trace_wavefronts(
         if fitted.unavailable_reason:
             continue
         fitted.light_box, fitted.samples_across = box, samples_across
+        # The box ends a little inside the light's edge: that strip, in cells.
+        beyond = 0.5 * (samples_across - 1) * box.left_outside / box.half_width
+        fitted.side_share = side_shares(fitted.row, fitted.column, samples_across, beyond)
         # The light through, as the area of pupil each ray stands for times its brightness,
         # over that of the whole unit disc (pi times the mean brightness).
         cell_area = float(np.prod(2.0 * box.half_width / (samples_across - 1)))
@@ -1074,30 +444,10 @@ def _add_rim(
 ) -> None:
     """Give a wave traced on a grid over the light (``_box_grid``) the rays on the edge of the
     light and the triangles of the lit part (``rim_quadrature``)."""
-    # The lattice is the grid with one ring of points added round it: the box is drawn in a
-    # little from the light, whose edge may lie just beyond the grid's outer rays.
-    line_x, line_y = (
-        np.pad(line, 1, mode="reflect", reflect_type="odd")
-        for line in _box_lines(box, samples_across)
-    )
-    size = samples_across + 2
-    lit = np.zeros((size, size), dtype=bool)
-    lit[wave.row + 1, wave.column + 1] = True
-    ring = np.ones((size, size), dtype=bool)
-    ring[1:-1, 1:-1] = False
-    ring_row, ring_column = np.nonzero(ring)
-    chiefs = ChiefMemory()  # the field's chief ray, solved once for all these traces
-    lit[ring] = get_through(state, optic, light, line_x[ring_column], line_y[ring_row], chiefs)
-    lit_part = lit_triangles(lit, edge_locator(state, optic, light, line_x, line_y, chiefs))
+    lit, lit_part, edge_x, edge_y = _lattice_edge(state, optic, light, wave, box, samples_across)
     if not len(lit_part.edge_fraction):
         return
-    # The edge rays go to the last lit point the bisection found, in lattice rows and columns,
-    # and then pupil x and y.
-    fraction = lit_part.edge_fraction - LOCATE_HALF_STEP
-    edge_at = lit_part.edge_from + fraction[:, None] * (lit_part.edge_to - lit_part.edge_from)
-    steps = np.arange(size)
-    edge_x = np.interp(edge_at[:, 1], steps, line_x)
-    edge_y = np.interp(edge_at[:, 0], steps, line_y)
+    size = samples_across + 2
     number = np.arange(len(edge_x))
     (rim,) = _trace_lights(
         state, optic, [light], edge_x, edge_y, number, number, pupil_mm, chiefs=[wave.chief]
@@ -1112,6 +462,102 @@ def _add_rim(
     kept = (corners >= 0).all(axis=1)  # a ray that did not arrive leaves its triangles out
     wave.rim = rim
     wave.triangles, wave.triangle_areas = corners[kept], lit_part.areas[kept]
+
+
+def _lattice_edge(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    wave: PupilWave,
+    box: LightBox,
+    samples_across: int,
+    check_unlit: bool = False,
+) -> tuple[np.ndarray, LitTriangles, np.ndarray, np.ndarray]:
+    """The edge of the light of a wave traced on a grid over it (``_box_grid``), found on the
+    sides of its lattice (``rim_quadrature``, ``pupil_fit.edge_locator``): which lattice points
+    are lit, the lit part, and the pupil x and y of the last lit point found on each side that
+    crosses the edge (NaN where ``check_unlit`` found the unlit end lit after all)."""
+    # The lattice is the grid with one ring of points added round it: the box is drawn in a
+    # little from the light, whose edge may lie just beyond the grid's outer rays.
+    line_x, line_y = (
+        np.pad(line, 1, mode="reflect", reflect_type="odd")
+        for line in _box_lines(box, samples_across)
+    )
+    size = samples_across + 2
+    lit = np.zeros((size, size), dtype=bool)
+    lit[wave.row + 1, wave.column + 1] = True
+    ring = np.ones((size, size), dtype=bool)
+    ring[1:-1, 1:-1] = False
+    ring_row, ring_column = np.nonzero(ring)
+    chiefs = ChiefMemory()  # the field's chief ray, solved once for all these traces
+    lit[ring] = get_through(state, optic, light, line_x[ring_column], line_y[ring_row], chiefs)
+    locate = edge_locator(state, optic, light, line_x, line_y, chiefs, check_unlit)
+    lit_part = lit_triangles(lit, locate)
+    # The edge rays go to the last lit point the bisection found, in lattice rows and columns,
+    # and then pupil x and y.
+    fraction = lit_part.edge_fraction - LOCATE_HALF_STEP
+    edge_at = lit_part.edge_from + fraction[:, None] * (lit_part.edge_to - lit_part.edge_from)
+    steps = np.arange(size)
+    edge_x = np.interp(edge_at[:, 1], steps, line_x)
+    edge_y = np.interp(edge_at[:, 0], steps, line_y)
+    return lit, lit_part, edge_x, edge_y
+
+
+def trace_rim_edges(
+    state: OpticalState, lights: list[AnyField], waves: list[PupilWave]
+) -> list[PupilWave | None]:
+    """For the MTF of a pupil a rim or an aperture cuts (#579): each wave's field (of ``lights``)
+    traced on the edge of its light where a rim or an aperture stops it, as ``with_edge_rays``
+    finds the edge (the lattice of its grid over the light, bisected on its sides,
+    ``_lattice_edge``), with the phases measured from the wave's own chief ray. None where the
+    wave was not laid over its light (no ``light_box``) or no edge is found.
+
+    The edge is found with the obstructions seen through (``vane_shares.obstructions_recorded``):
+    the MTF weighs the cells they cover into the grid (``trace_wavefronts(vane_shares=True)``,
+    #395, #413), so the edge of a body or a vane (an SCT's secondary, at 0.2 to 0.3 of the
+    pupil) is no rim and gets no ray. A side of the lattice whose unlit end is only covered by
+    an obstruction is left out. The edge rays themselves are traced as the uncut pupil's are,
+    an obstruction stopping them.
+
+    Unlike ``with_edge_rays`` there is no test of ``is_smooth_between_rays``: only the place of
+    the edge is used, not a wavefront taken as linear between the rays, and a perfect wavefront
+    can fail that test (its RMS is next to nothing). About 900 edge rays and 8 traces a wave."""
+    optic = build_optic(state)
+    pupil_mm = _exit_pupil_to_image_mm(state)
+    seen_through = has_obstruction_surfaces(optic)
+    edges: list[PupilWave | None] = []
+    for light, wave in zip(lights, waves):
+        if wave.light_box is None or wave.chief is None or wave.unavailable_reason:
+            edges.append(None)
+            continue
+        with obstructions_recorded(optic) if seen_through else contextlib.nullcontext([]):
+            _lit, _part, edge_x, edge_y = _lattice_edge(
+                state,
+                optic,
+                light,
+                wave,
+                wave.light_box,
+                wave.samples_across,
+                check_unlit=seen_through,
+            )
+        found = np.isfinite(edge_x) & np.isfinite(edge_y)
+        if not found.any():
+            edges.append(None)
+            continue
+        number = np.arange(int(found.sum()))
+        (edge,) = _trace_lights(
+            state,
+            optic,
+            [light],
+            edge_x[found],
+            edge_y[found],
+            number,
+            number,
+            pupil_mm,
+            chiefs=[wave.chief],
+        )
+        edges.append(None if edge.unavailable_reason else edge)
+    return edges
 
 
 def _box_grid(
@@ -1170,6 +616,7 @@ def _trace_lights(
     weigh_cells = vane_shares and has_obstruction_surfaces(optic)
     with obstructions_recorded(optic) if weigh_cells else contextlib.nullcontext([]) as crossings:
         trace_rays(optic, rays)
+    at_first_lens = first_lens_landing(state, optic)
     arrived = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
     end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
@@ -1236,13 +683,39 @@ def _trace_lights(
         wave.chief_point_mm = (float(point[0]), float(point[1]))
         wave.tangent = _tangent_plane(state, point, chief_cosine)
         wave.phase_mm = (phase[1:] - reference)[through]
-        wave_directions = _directions_from_sphere(point, positions, directions, radius_mm)
+        landing = (point, positions[1:][through], directions[1:][through])
+        # The sphere the PSF and MTF sum the light from: nearly always the same one.
+        summed_mm = (
+            chief.summed_radius_mm
+            if chief
+            else summed_radius_mm(
+                state,
+                light,
+                landing,
+                pupil_mm,
+                chief_cosine,
+                first_lens_cuts(at_first_lens, np.arange(own.start + 1, own.stop)[through]),
+            )
+        )
+        wave_directions = _directions_from_sphere(point, positions, directions, summed_mm)
+        summed_zero = chief.summed_phase_mm if chief else reference
+        summed_phase = None
+        if summed_mm != radius_mm:
+            to_summed_mm = _to_reference_sphere_mm(point, positions, directions, summed_mm)
+            summed_phase = at_start + path[own] + index * to_summed_mm
+            if not chief:
+                summed_zero = summed_phase[0] if chief_traced else summed_phase[1:][through].mean()
+            wave.wavelet_phase_mm = (summed_phase[1:] - summed_zero)[through]
+        wave.misses_sphere = np.isfinite(summed_mm) and not meets_sphere(*landing, summed_mm)
         # With a cylindrical lens the pupil is laid out on the reference sphere where every ray
         # meets it (#400); where the sphere is a plane (an exit pupil at infinity) or some miss
         # it, in the rays' own directions, all alike.
-        meets = meets_sphere(point, positions[1:][through], directions[1:][through], radius_mm)
-        laid_on_sphere = with_cylinder and meets
-        pupil_directions = wave_directions if laid_on_sphere else directions
+        laid_on_sphere = with_cylinder and meets_sphere(*landing, radius_mm)
+        pupil_directions = (
+            _directions_from_sphere(point, positions, directions, radius_mm)
+            if laid_on_sphere
+            else directions
+        )
         wave.cosine_l = index * pupil_directions[1:, 0][through]
         wave.cosine_m = index * pupil_directions[1:, 1][through]
         wave.laid_on_sphere = laid_on_sphere
@@ -1250,13 +723,6 @@ def _trace_lights(
         wave.wavelet_l = index * wave_directions[1:, 0][through]
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
-        # The MTF's pupil on the sphere (#558); with a cylindrical lens, wherever it is laid there.
-        pupil_on_sphere = laid_on_sphere or (
-            meets
-            and not with_cylinder
-            and _sphere_fresnel_number(wave, radius_mm) >= SPHERE_PUPIL_FRESNEL_NUMBER
-        )
-        wave.pupil_on_sphere = pupil_on_sphere
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
         wave.amplitude = np.sqrt(brightness[through])
@@ -1286,7 +752,11 @@ def _trace_lights(
                 cosine_m=index * pupil_directions[1:, 1][shaded],
                 wavelet_l=index * wave_directions[1:, 0][shaded],
                 wavelet_m=index * wave_directions[1:, 1][shaded],
-                pupil_on_sphere=pupil_on_sphere,
+                wavelet_phase_mm=(
+                    np.empty(0)
+                    if summed_phase is None
+                    else (summed_phase[1:] - summed_zero)[shaded]
+                ),
                 tangent=wave.tangent,
                 image_index=index,
                 row=row[shaded],
@@ -1310,14 +780,22 @@ def _trace_lights(
             chief.plane_phase_mm if chief else None,
             chief_traced,
         )
-        wave.chief = ChiefRay(point, chief_direction, chief_cosine, reference, plane_zero_mm)
+        wave.chief = ChiefRay(
+            point,
+            chief_direction,
+            chief_cosine,
+            reference,
+            plane_zero_mm,
+            summed_mm,
+            summed_zero,
+        )
 
         on_image = positions[1:, :2][through]
         slopes = directions[1:, :2][through] / directions[1:, 2:][through]
         at_last = on_image + slopes * to_last_mm
         wave.image_mm = on_image
-        wave.spot_rms_mm = _rms_spread(on_image)
-        wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
+        wave.spot_rms_mm = rms_spread(on_image)
+        wave.focus_ratio = wave.spot_rms_mm / max(rms_spread(at_last), 1e-12)
         if with_cylinder:  # a line focus is an image too (#400)
             wave.focus_ratio = min(wave.focus_ratio, narrowest_ratio(on_image, at_last))
             wave.fresnel_number = fresnel_number(
@@ -1417,25 +895,6 @@ def _directions_from_sphere(
     return np.where(inside[:, None], toward, directions)
 
 
-def _sphere_fresnel_number(wave: PupilWave, radius_mm: float) -> float:
-    """How many Fresnel zones the light spans on the reference sphere of ``radius_mm``, seen
-    from the focus of its rays: a theta_ray / lambda, the light's half-width on the sphere
-    a = theta_wavelet R (``PupilWave.wavelet_l``, ``wavelet_m``) and theta_ray the half-angle
-    of the rays' own directions (``cosine_l``, ``cosine_m``), lambda the wavelength in the
-    image's medium; the smaller of the two sections'. The focus is a / theta_ray from the sphere,
-    so this is a^2 / (lambda d) for that distance d: small where the sphere is near the focus,
-    wherever the image plane is (seen from the plane instead, theta_wavelet^2 R / lambda grew
-    without bound as the plane neared the sphere, #558)."""
-    wavelength_mm = wave.wavelength_mm / wave.image_index
-    return min(
-        0.5 * float(np.ptp(wavelets))
-        * 0.5 * float(np.ptp(rays))
-        * abs(radius_mm)
-        / (wave.image_index**2 * wavelength_mm)
-        for wavelets, rays in ((wave.wavelet_l, wave.cosine_l), (wave.wavelet_m, wave.cosine_m))
-    )  # fmt: skip
-
-
 def _on_exit_pupil(point: np.ndarray, direction: np.ndarray, pupil_mm: float) -> np.ndarray:
     """Where the chief ray, which meets the image plane at ``point``, crosses the plane of the
     exit pupil, ``pupil_mm`` in front of it (behind it if negative). ``point`` itself where
@@ -1483,11 +942,6 @@ def _on_plane_across_chief_ray(
         zero_mm = phase[0] if chief_traced else phase[1:][through].mean()
     phase = phase[1:][through]
     return phase - zero_mm, from_point[1:][through] @ axes, float(zero_mm)
-
-
-def _rms_spread(points: np.ndarray) -> float:
-    """The RMS distance of points (n x 2) from their middle."""
-    return float(np.sqrt(np.mean(np.sum((points - points.mean(axis=0)) ** 2, axis=1))))
 
 
 def path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
@@ -1544,16 +998,3 @@ def no_image_reason(wave: PupilWave) -> str:
     if wave.unavailable_reason or wave.has_image:
         return wave.unavailable_reason
     return COLLIMATED_PSF_REASON if wave.is_collimated else ""
-
-
-def widest_without_aliasing_mm(wave: PupilWave) -> float:
-    """How far from the middle (mm) the sum over the rays holds: further out, the phase
-    between neighbouring rays changes too fast and the pattern repeats."""
-    grid = np.full((2, wave.row.max() + 1, wave.column.max() + 1), np.nan)
-    grid[0, wave.row, wave.column], grid[1, wave.row, wave.column] = wave.psf_cosines
-    steps = np.concatenate([np.abs(np.diff(grid, axis=axis)).ravel() for axis in (1, 2)])
-    steps = steps[np.isfinite(steps)]
-    largest = float(steps.max(initial=0.0))
-    if largest == 0.0:
-        return float("inf")
-    return 0.9 * LARGEST_PHASE_STEP_WAVES * wave.wavelength_mm / largest

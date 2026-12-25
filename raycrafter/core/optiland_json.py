@@ -2,9 +2,9 @@
 (#479).
 
 Optiland writes the ZMX file (``save_zemax_file``), so there is one importer for both kinds of
-file. What that writer leaves out without saying, or writes so that it cannot be read back, is
-refused here. The examples built from Optiland's own sample lenses (``core.examples``) come in
-the same way (``import_optic``), sized by how far their light reaches (``ray_semi_apertures_mm``).
+file. What that writer cannot write, or writes so that it cannot be read back, is refused here.
+The examples built from Optiland's own sample lenses (``core.examples``) come in the same way
+(``import_optic``), sized by how far their light reaches (``ray_semi_apertures_mm``).
 It has no Qt code.
 """
 
@@ -22,10 +22,9 @@ from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import import ZmxImport, load_zmx
 from raycrafter.lenscatalog.catalog import LensCatalog
 
-# Optiland workaround (Optiland 0.6.3): its Zemax writer wrote a rectangle as a circle, and
-# left out other apertures, with no error or warning. 0.7.0 writes rectangles and ellipses, but
-# RayCrafter's import of them from such a file is not yet checked; see optiland_fix.md.
-WRITTEN_APERTURES = ("RadialAperture", "OffsetRadialAperture")
+# The apertures the import can hold (``zmx_import_surfaces.clear_aperture``). Optiland writes an
+# ellipse too, but RayCrafter has no elliptical aperture and the import would leave it out.
+READABLE_APERTURES = ("RadialAperture", "OffsetRadialAperture", "RectangularAperture")
 # Glasses given by numbers, not by name: the writer names them "MODEL", which says nothing.
 NAMELESS_GLASSES = ("IdealMaterial", "AbbeMaterial", "AbbeMaterialE")
 EDGE_RAYS = 64  # traced round the rim of the pupil, for each field and wavelength
@@ -119,10 +118,10 @@ def ray_semi_apertures_mm(optic: Optic) -> list[tuple[float, float]]:
 def _refuse_what_would_be_lost(number: int, surface) -> None:
     """Refuse a surface whose aperture or glass would not survive the ZMX file."""
     aperture = surface.aperture
-    if aperture is not None and type(aperture).__name__ not in WRITTEN_APERTURES:
+    if aperture is not None and type(aperture).__name__ not in READABLE_APERTURES:
         raise ZmxImportError(
-            f"Surface {number} has a {type(aperture).__name__}; only round apertures can be "
-            "read from an Optiland file."
+            f"Surface {number} has a {type(aperture).__name__}; only round and rectangular "
+            "apertures can be read from an Optiland file."
         )
     material = surface.material_post
     if type(material).__name__ in NAMELESS_GLASSES:

@@ -71,6 +71,12 @@ INKED_SUFFIX = "INK"
 # It is near the diffraction limit at about 9 to 10 mm, so the thickness is taken to be wrong.
 WRONG_THICKNESS_PARTS = frozenset(f"330{number:02d}" for number in range(9, 21))
 
+# Records whose coating code in Edmund's file is wrong: part number -> the right code. #67-260
+# is coded VIS, with #67-253's description ("30mm F/0.58 VIS"), but Edmund's page for it is
+# "30mm Dia., 0.86 Numerical Aperture NIR Coated, Aspheric Lens", R(avg) <= 1.5 % over
+# 600-1050 nm, and its neighbours #67-257 to #67-262 are the NIR set (#162).
+CORRECTED_COATING_CODES = {"67260": "NIR"}
+
 V_COAT_HALF_WIDTH_NM = 5.0  # how far from its wavelength a laser-line value is taken to hold
 
 
@@ -91,8 +97,15 @@ def _around(wavelength_nm: float) -> tuple[float, float]:
 # - a laser V-coat is "below 0.25% at the design wavelength"; seen for 266, 355, 405, 532,
 #   633, 785, 1064 and 1550 nm, and assumed for 980 and 1310 nm;
 # - the near-ultraviolet achromats' UV-VIS coating is specified from 345 nm.
-# No value was found for the 2000 nm, RAR-SW and RAR-LW coatings, nor looked for for the
-# aspheres' UV, VIS and NIR coatings, so their surfaces are treated as uncoated.
+# The aspheres' VIS, NIR and UV coatings (#162) are plain broadband AR coatings, not the
+# named VIS 0°, NIR I and UV-AR: R(avg) <= 1.5 % per surface over 425-675, 600-1050 and
+# 250-425 nm. Read in December 2026 the same way, from the product pages ("less than 1.5%
+# reflection from 425 - 675nm"; #49-109 "from 600 - 1050nm"; #67-269 and #87-977 "Ravg <=1.5%
+# @ 250 - 425nm"), the drawings of #67-250 and #66-329, and the families' price tables
+# (f/PdfExport/13139 and 13433). The drawings of #33-951 and #49-693 say 250-450 nm; their
+# pages and tables say 250-425 nm, used here.
+# No value was found for the 2000 nm, RAR-SW and RAR-LW coatings, so their surfaces are
+# treated as uncoated.
 _V_COAT_REFLECTANCE = 0.0025
 _V_COAT_WAVELENGTHS_NM = (266, 355, 405, 532, 633, 785, 980, 1064, 1310, 1550)
 
@@ -143,10 +156,10 @@ COATINGS: dict[str, Coating] = {
             "8-12UM": (8000.0, 12000.0),
         }.items()
     },
-    # Coatings of the aspheres, whose files give no range.
-    "UV": ("UV coating", None, ()),
-    "VIS": ("VIS coating", None, ()),
-    "NIR": ("NIR coating", None, ()),
+    # Coatings of the aspheres, whose files give no range (#162).
+    "VIS": ("BBAR (425-675 nm)", (425.0, 675.0), (((425.0, 675.0), 0.015),)),
+    "NIR": ("BBAR (600-1050 nm)", (600.0, 1050.0), (((600.0, 1050.0), 0.015),)),
+    "UV": ("BBAR (250-425 nm)", (250.0, 425.0), (((250.0, 425.0), 0.015),)),
     **{
         f"{wavelength}NM": (
             f"{wavelength} nm V-coat",
@@ -205,6 +218,8 @@ def coating_of(lens_record: dict) -> Coating:
 
 def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
     """Make a CatalogEntry from one lens record of the Edmund catalogue."""
+    if part_number in CORRECTED_COATING_CODES:
+        lens_record = {**lens_record, "coating": CORRECTED_COATING_CODES[part_number]}
     coating_name, coating_range_nm, reflectance_bands = coating_of(lens_record)
     return CatalogEntry(
         part_number=part_number,
@@ -219,6 +234,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         reflectance_bands=reflectance_bands,
         description=lens_record["description"],
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
+        discontinued=lens_record.get("discontinued", False),  # absent means still sold
         rectangle_mm=_rectangle(lens_record),
     )
 
