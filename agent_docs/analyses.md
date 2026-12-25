@@ -489,7 +489,8 @@ choose, as Zemax's plot, else -1 to 1) and
   - `c.encircled_energy`: `compute_encircled_energy`: diffraction (PSF on a square grid,
     ring-averaged, integrated 2 pi r I dr, over the whole PSF by Parseval, `PupilWave.psf_total_over_peak_mm2`),
     geometric (same rays' landing points, `PupilWave.image_mm`), perfect lens 1 - J0^2 - J1^2
-    (on a curved image off its vertex, a hole or a cylinder: the same pupil unaberrated, #574).
+    (on a curved image off its vertex, a hole or a cylinder: the same pupil unaberrated, #574;
+    on the curved image lit uniformly).
     Within 0.006 of the perfect lens: the grid's stepped rim adds light to the rings.
   - `c.telecentricity`: `compute_incident_angles` -> `IncidentAngleResult`: selected fld swung
     0 to max (`swung_to_angle`), chief and pupil y = +-1 rays, angle to the image surface's
@@ -777,7 +778,9 @@ add `airy_radius_name`.
   n' sin(theta) cos(beta) along it (beta: chief ray to normal), so it is the across one, as before, unless the beam
   is wider along the tilt. The encircled-energy limit there is the same pupil unaberrated, summed on the plane (as
   for a cylinder or a hole), not the Airy curve of one NA: the perfect lens's spot is an ellipse (0.16 below the
-  Airy curve at 17 deg on a 60 mm bowl). Not on it, deliberately: `without_tilt` and the RMS (a plane fit,
+  Airy curve at 17 deg on a 60 mm bowl). It is lit uniformly, as the Airy curve is (unless a hole or a cylinder takes
+  the pupil as lit): a Gaussian beam's limit must not change its meaning when a flat image is curved slightly.
+  Not on it, deliberately: `without_tilt` and the RMS (a plane fit,
   unchanged by it), and `star_test` (frames on planes across the axis, defocused along z: it drops `tangent`). Where the rays land (`image_mm`, x and y on the
   surface) goes onto the plane with `tangent_plane.on_plane_mm` (distances along the tilt 1 / n_z longer: 0.1 % for a
   few degrees, 4.6 % at 17) wherever it sits beside the PSF or MTF: the geometric MTF (one plane for all wavelengths,

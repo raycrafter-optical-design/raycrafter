@@ -289,3 +289,29 @@ def test_the_numerical_aperture_of_a_curved_image_is_measured_on_its_tangent_pla
         WAVELENGTH_NM, phase_mm=wave.phase_mm, cosine_l=wave.cosine_l, cosine_m=wave.cosine_m
     )
     assert flat.numerical_aperture == pytest.approx(np.sin(theta) * np.cos(gamma), rel=2e-3)
+
+
+def test_the_encircled_energy_limit_of_a_curved_image_is_lit_uniformly_as_a_flat_images_is():
+    """#574 review: a Gaussian beam's limit is that of a uniform pupil on a flat image (the Airy
+    curve), so on a curved one it is the same pupil lit uniformly too. Lit as the beam is, it
+    would change its meaning between a flat image and one curved by almost nothing: there the
+    80 % radius was 4.96 um against the flat image's 5.36 um."""
+
+    def limits(radius_mm):
+        bench = ideal_lens_image(radius_mm)
+        uniform = compute_encircled_energy(bench.state())
+        bench.set_beam_profile("gaussian", 1.0)
+        gaussian = compute_encircled_energy(bench.state())
+        assert gaussian.diffraction[-1] > 0.9  # the Gaussian light is there, and differs
+        assert np.max(np.abs(gaussian.diffraction - uniform.diffraction)) > 0.02
+        return uniform, gaussian
+
+    flat_uniform, flat_gaussian = limits(None)
+    np.testing.assert_array_equal(flat_gaussian.limit, flat_uniform.limit)
+    for radius_mm in (1e5, RADIUS_MM):
+        uniform, gaussian = limits(radius_mm)
+        np.testing.assert_allclose(gaussian.limit, uniform.limit, rtol=0, atol=1e-12)
+    nearly_flat, _ = limits(1e5)
+    assert nearly_flat.radius_for_share_um(0.8, "limit") == pytest.approx(
+        flat_uniform.radius_for_share_um(0.8, "limit"), rel=0.02
+    )
