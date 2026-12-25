@@ -15,6 +15,8 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``assemblies``: assemblies and flipping.
 - ``plossl``: Plossl pairs.
 - ``instruments``: live instruments, which rebuild from their inputs; their guard.
+- ``return_pass``: light sent back through the same lenses; ``return_pass_edits`` runs the
+  edits of a design that has it.
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``focusing``: autofocus, and the image of the source plane.
@@ -33,7 +35,7 @@ named in each docstring, as functions of an ``OpticalState``:
 
 What stays here is what needs more than the state: the catalogue, the user parts folder,
 the undo history, and saving and opening files. What follows an edit of any kind (the colour
-rule, the guard of the instruments) is in ``model_guards``. The read-only analyses are inherited from
+rule, the guard of the instruments, the return pass) is in ``model_guards``. The read-only analyses are inherited from
 ``ModelAnalyses`` (``model_analyses``), and the named designs, undo, files and user parts from
 ``ModelFiles`` (``model_files``).
 
@@ -91,6 +93,7 @@ from raycrafter.core import (
     project_file,
     ray_export,
     replacement,
+    return_pass,
     scanner_parts,
     scanners,
     stop,
@@ -107,6 +110,7 @@ from raycrafter.core.model_files import ModelFiles
 from raycrafter.core.model_guards import (
     edits_fields,
     edits_instruments,
+    follows_return_pass,
     keeps_instruments,
 )
 from raycrafter.core.objective import AplanaticObjective
@@ -272,6 +276,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
         placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
 
+    @follows_return_pass
     def fit_beams_to_lens(self, element_index: int) -> bool:
         """Make a paraxial lens with aberrations the stop the beams fill, with the design's
         largest field as its full field (``aberrated_lens_fit.fit_beams_to_lens``)."""
@@ -646,6 +651,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
 
+    @follows_return_pass
     def put_source_on_focus(self) -> None:
         """Put the source plane or front scanner on the first lens's front focal point
         (``focal_links.put_source_on_focus``)."""
@@ -698,18 +704,22 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         """Group a run of neighbouring lenses into an assembly (see ``assemblies``)."""
         return assemblies.make_assembly(self.state, first_index, last_index, name)
 
+    @follows_return_pass
     def rename_assembly(self, element_index: int, name: str) -> None:
         """Rename this element's assembly (see ``assemblies.rename_assembly``)."""
         assemblies.rename_assembly(self.state, element_index, name)
 
+    @follows_return_pass
     def set_label(self, element_index: int, label: str) -> None:
         """Give an element the user's name, blank for its usual one (``labels.set_label``)."""
         labels.set_label(self.state, element_index, label)
 
+    @follows_return_pass
     def set_tolerances(self, **settings) -> None:
         """Change the design's tolerance set (``tolerances.set_tolerances``)."""
         tolerances.set_tolerances(self.state, **settings)
 
+    @follows_return_pass
     def set_element_tolerances(self, element_index: int, reset: bool = False, **values) -> None:
         """Give one lens its own tolerances (``tolerances.set_element_tolerances``)."""
         tolerances.set_element_tolerances(self.state, element_index, reset, **values)
@@ -732,6 +742,20 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def make_plossl(self, element_index: int) -> None:
         """Turn the lens into a Plossl pair of two copies of itself (``plossl.make_plossl``)."""
         plossl.make_plossl(self.state, element_index)
+
+    # ---------------------------------------------------------------- the return pass
+
+    @edits_fields
+    def send_light_back(
+        self, mirror_index: int, first_index: int | None = None
+    ) -> return_pass.ReturnPassLayout:
+        """Send the light back from a mirror at incidence 0 through the elements in front of it,
+        as far as ``first_index`` (``return_pass.send_light_back``)."""
+        return return_pass.send_light_back(self.state, mirror_index, first_index)
+
+    def release_return_pass(self, mirror_index: int | None = None) -> None:
+        """Make the elements of the way back ordinary ones (``return_pass.release``)."""
+        return_pass.release(self.state, mirror_index)
 
     # ---------------------------------------------------------------- instruments
 
@@ -975,11 +999,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     # ---------------------------------------------------------------- tissue phantom
 
     @edits_fields
+    @follows_return_pass
     def set_tissue_phantom(self, preset: str | None = None, **values: Any) -> list[str]:
         """Give the design a tissue phantom or change it, and return warnings
         (``phantom_settings.set_tissue_phantom``)."""
         return phantom_settings.set_tissue_phantom(self.state, preset, **values)
 
+    @follows_return_pass
     def clear_tissue_phantom(self) -> str:
         """Take the phantom and emitter away, and say what became of the source gap's medium
         (``phantom_settings.clear_tissue_phantom``)."""

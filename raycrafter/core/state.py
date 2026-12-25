@@ -37,6 +37,7 @@ from raycrafter.core.state_elements import (  # noqa: F401 (re-exported)
     PlacedCubeSection,
     PlacedMirror,
     PlacedObstruction,
+    ReturnPass,
     ScannerPart,
     ScanPattern,
     new_element_id,
@@ -595,6 +596,9 @@ class OpticalState:
     instruments : dict of int to Instrument
         The live instruments (#377), by the id of the assembly of the elements each made
         (``raycrafter.core.instruments``). An assembly that is not here is a plain one.
+    return_passes : list of ReturnPass
+        The mirrors that send the light back through elements it has passed (#588); at most
+        one for now (``raycrafter.core.return_pass``).
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -645,6 +649,7 @@ class OpticalState:
     scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS  # the cheapest (Rob, 261220)
     fast_scanner_id: str | None = None
     instruments: dict[int, Instrument] = field(default_factory=dict)
+    return_passes: list[ReturnPass] = field(default_factory=list)
 
     @property
     def selected_field(self) -> AnyField:
@@ -770,8 +775,8 @@ class OpticalState:
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
         the tissue phantom and its emitter, the names of elements and assemblies, the coatings
-        given to lenses and the instruments' recipes (not the elements they made) do not count,
-        as none of them changes the path of the light.
+        given to lenses, the instruments' recipes and the return pass's rule (not the elements
+        either made) do not count, as none of them changes the path of the light.
         """
         if self.imported_from is None:
             return None
@@ -787,6 +792,7 @@ class OpticalState:
                 ],
                 assembly_names={},
                 instruments={},  # the recipes: the elements they made are compared
+                return_passes=[],  # likewise the rule: the elements it made are compared
                 imported_from=None,
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
@@ -1002,5 +1008,6 @@ def state_from_dict(data: dict) -> OpticalState:
                 int(key): Instrument(**recipe)
                 for key, recipe in data.get("instruments", {}).items()
             },
+            "return_passes": [ReturnPass(**each) for each in data.get("return_passes", [])],
         },
     )

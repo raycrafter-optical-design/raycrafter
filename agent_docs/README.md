@@ -33,6 +33,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `tolerancing.md` | `c.tolerancing` `c.tolerance_analyses` `c.tolerance_advice` | tolerance analysis: sensitivity, holder spec, Monte Carlo |
 | `collection.md` | `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_rays_at` `c.scattered_paths` `c.phantom_footprint` | light delivered to a detector (collection paths), tissue phantoms: scattering and the light from them through the optics, ray export |
 | `bench.md` | `c.__init__` `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.phantom_settings` `c.detector` `c.image_surface` `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` | any edit to the bench: place, move, catalogue scanners on the bench (#451), gaps, locks, windows, coatings given to lenses (#316), immersion media, autofocus, planes on focal points, the evaluation plane (EP), asm, Plossl, live instruments (#377), telescope eyepieces (#419), a telescope's fields (#459), replace, optimise gap, undo, names of elements and asm, the design's tolerance set |
+| `return_pass.md` | `c.return_pass` `c.return_pass_edits` | light a mirror sends straight back through the same lenses (#588): the rule, the generated elements, and what every kind of edit does with them |
 | `catalog.md` | `l.*` `c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `scripts/make_catalogs.py` `scripts/measure_scanners.py` `scripts/make_oap_catalogue.py` `scripts/make_mirror_catalogue.py` | lens catalogue, lens selection, user parts, glass singlets and curved mirrors designed from f and diameter, scanner catalogue (#451), catalogue off-axis parabolas (#481) and mirrors (#534), collimating aspheres placed with their laser diode window (#144) |
 | `files.md` | `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_catalogue` `c.zmx_import_surfaces` `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media` `c.zmx_media` `c.zmx_unfold` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_folds` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions` `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_left_out` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order` `c.zmx_plate_export` `c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_insert` `c.optiland_json` | `.raycrafter` project files, ZMX import (with fold and curved mirrors unfolded, a galvo's angles as fields, scanning mirrors part way along the path as configurations, a tilted flat plate tilted) and export (with them folded) |
 | `optomech.md` | `raycrafter.optomech.*` `scripts/make_optomech.py` `scripts/optomech_check.py` `c.cage_cubes` `c.cage_cube_drawing` | cage cubes the light passes through (#450): their parts made from vendor STEP files, channels that clip the light, cuts and meshes for drawing |
@@ -50,7 +51,7 @@ file lists its own tests.
 
 | Task | Read |
 |---|---|
-| New bench edit (e.g. a new lock rule) | bench, then scripting (Bench/MCP wrappers), gui (menu/tool) |
+| New bench edit (e.g. a new lock rule) | bench, return_pass (its table of edits), then scripting (Bench/MCP wrappers), gui (menu/tool) |
 | New instrument kind (Instruments menu, #377) | bench ("How to add an instrument kind"), then optics |
 | New bench component or design setting | the checklist below, then bench, files, gui, scripting, report3d |
 | New analysis or metric | analyses, optics, then gui (panel), report3d (figure), scripting |
@@ -74,7 +75,9 @@ What is left unsupported and matters gets a `known problem` issue (CLAUDE.md).
 1. State (bench.md): the field or dataclass in `c.state`; `state_from_dict` (a nested dataclass
    or enum needs code there; `state_to_dict` needs none); `OS.modified_since_import` (leave out
    what changes no optics). Undo needs nothing (`UndoHistory` copies the whole OS).
-2. Rules: a function in a `c.<topic>` module; a one-line OM wrapper.
+2. Rules: a function in a `c.<topic>` module; a one-line OM wrapper, guarded (`c.model_guards`), with its
+   entry in `return_pass_edits._HANDLERS`; for a new element or property, how light coming
+   back meets it (`return_pass.mirrored`, `element_problem`).
 3. Project file (files.md): `DESIGN_KEYS`, `_design_to_dict`, `_design_from_dict`; an element
    also `element_to_dict` / `element_from_dict` (shared with `c.user_parts`); a new
    key needs a line in `ADDED_DESIGN_KEYS`, not a new `FORMAT_VERSION` (files.md Rules).

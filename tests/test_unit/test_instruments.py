@@ -441,6 +441,8 @@ UNGUARDED_METHODS = {
          "fit_beams_to_lens"],
         "free attributes",
     ),
+    # It adds or releases the elements met on the way back, never one of an instrument.
+    **dict.fromkeys(["send_light_back", "release_return_pass"], "the way back"),
     # It replaces the whole design (with its instruments), or keeps designs and parts aside.
     **dict.fromkeys(
         [

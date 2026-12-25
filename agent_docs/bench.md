@@ -23,7 +23,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   and the light guide in `c.state_fields`; `c.state` re-exports them all (import from there).
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
   one-line wrappers naming their `c.<topic>` function. The decorators that guard them are in
-  `c.model_guards`. Field edits carry `edits_fields`, which
+  `c.model_guards` (with a return pass: return_pass.md). Field edits carry `edits_fields`, which
   runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT. Mixins:
   `c.model_analyses` (`ModelAnalyses`: the read-only analysis wrappers, `trace_fast`,
   `compute_*`) and `c.model_files` (`ModelFiles`: named designs, undo, project/ZMX/STEP/SVG
