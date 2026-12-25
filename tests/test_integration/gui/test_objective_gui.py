@@ -5,7 +5,7 @@ must not offer it what it cannot do."""
 import importlib.util
 
 import pytest
-from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QDialog, QPushButton
 
@@ -449,6 +449,20 @@ def test_the_drawer_fits_the_window_and_its_form_is_never_squeezed(application, 
     form = panel.form_scroll.widget()
     assert form.sizeHint().width() <= panel.form_scroll.viewport().width()
     window.close()
+
+
+def test_the_front_apertures_boxes_line_up_with_the_back_apertures(application):
+    window = new_window(application)
+    place_objective(window)
+    panel = window.objective_panel
+    choose(panel.kind_box, "Front aperture")
+    for _ in range(3):
+        application.processEvents()
+    for front, back in (
+        (panel.front_diameter_box, panel.pupil_diameter_box),
+        (panel.front_distance_box, panel.pupil_distance_box),
+    ):
+        assert abs(front.mapTo(panel, QPoint()).x() - back.mapTo(panel, QPoint()).x()) <= 1
 
 
 def test_nothing_in_the_drawer_moves_when_a_setting_changes(application):

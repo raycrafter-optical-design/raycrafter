@@ -188,7 +188,7 @@ class ObjectivePanel(DrawerPage):
         self._build_field_limit()
 
         form = QWidget()
-        form_grid = grid_form(
+        self.form_grid = grid_form(
             form,
             [
                 [("f =", self.focal_length_box), ("NA", self.na_box)],
@@ -200,7 +200,7 @@ class ObjectivePanel(DrawerPage):
                 [("", self.limit_pages)],
             ],
         )
-        form_grid.setContentsMargins(FORM_MARGIN_PX, 0, FORM_MARGIN_PX, 0)
+        self.form_grid.setContentsMargins(FORM_MARGIN_PX, 0, FORM_MARGIN_PX, 0)
         self.form_scroll = QScrollArea()  # up and down only, on a screen too short for the form
         self.form_scroll.setWidget(form)
         self.form_scroll.setWidgetResizable(True)
@@ -237,6 +237,11 @@ class ObjectivePanel(DrawerPage):
         form = self.form_scroll.widget()
         scroll_bar = self.form_scroll.verticalScrollBar()
         assert form is not None and scroll_bar is not None  # both are there from the start
+        form.resize(form.sizeHint())
+        self.form_grid.activate()
+        for column in range(self.form_grid.columnCount()):  # its boxes line up with the form's
+            column_px = self.form_grid.cellRect(0, column).width()
+            self.front_grid.setColumnMinimumWidth(column, column_px)
         self.values.setFixedWidth(form.sizeHint().width() + scroll_bar.sizeHint().width())
         self.form_scroll.setMaximumHeight(form.sizeHint().height())
 
@@ -305,9 +310,10 @@ class ObjectivePanel(DrawerPage):
             edits=lambda value: {"field_limit": self._front_aperture(distance_mm=value)},
         )
         front_page = QWidget()
-        grid_form(
+        self.front_grid = grid_form(
             front_page, [[("⌀ =", self.front_diameter_box), ("at", self.front_distance_box)]]
-        ).setContentsMargins(0, 0, 0, 0)
+        )
+        self.front_grid.setContentsMargins(0, 0, 0, 0)
 
         self.falloff_edit = QPlainTextEdit()
         self.falloff_edit.setToolTip(
