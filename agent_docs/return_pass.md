@@ -4,7 +4,7 @@
 `c.return_pass` `c.return_pass_edits`. (The guard that calls them, `c.model_guards`, is bench.md's;
 `ct.return_pass_tools` and `raycrafter.return_pass_methods` are scripting.md's.)
 Tests: unit `test_return_pass` (each case on purpose) `test_return_pass_random_edits` (the property
-test); benches and the random
+test) `test_return_pass_files`; benches and the random
 editor in `tests/return_pass_benches.py`.
 
 ## Map

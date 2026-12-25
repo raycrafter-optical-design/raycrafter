@@ -314,6 +314,13 @@ def tolerancing_unavailable_reason(state: OpticalState) -> str:
     """Why a design cannot be toleranced, from the design alone ("" if it may be)."""
     if not state.focusing_elements:
         return "No tolerance analysis: there is no lens on the bench"
+    if state.return_passes:
+        # One lens has one error, met twice; drawing one for each pass would be wrong (#588).
+        return (
+            "No tolerance analysis: the light is sent back through the same lenses, and an "
+            "analysis would give each lens separate errors on its two passes. Release the "
+            "return pass to treat them as separate parts"
+        )
     reason = why_no_sweep(state)
     if reason:
         return f"No tolerance analysis: {reason.lower()}, so it cannot be swung to the field grid"
