@@ -977,8 +977,8 @@ add `airy_radius_name`.
   law) lens at NA 0.64 (J over 2.8x), not a sine-condition lens or low NA. Do not give the rays
   equal amplitude again (that is 1 / J in (l, m), Zemax's Huygens) nor the pupil an even
   brightness (Zemax's FFT MTF): neither conserves energy. Neither Zemax MTF is then a reference
-  for such a lens. `OBLIQUITY_EXPONENT` (0) is the open choice between that and the scalar Debye
-  integral's extra N^-1/2 (see the log).
+  for such a lens. `OBLIQUITY_EXPONENT` stays 0: the scalar Debye integral's extra N^-1/2 is nearly
+  cancelled by light being a vector wave (#583).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
   so a beam pivots where it crosses SP, or at the filled stop. A fld may tilt in x too
