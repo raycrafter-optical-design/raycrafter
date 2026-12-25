@@ -30,6 +30,7 @@ from optiland.materials.base import BaseMaterial
 
 from raycrafter.core.black_box import Surrogate
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.glass_catalogues import formula_range_um, has_formula
 from raycrafter.core.image_surface import image_sag_mm, image_shape
 from raycrafter.core.materials import absorption_source, material_label
 from raycrafter.core.optic_builder import build_optic, glass
@@ -238,39 +239,31 @@ def absorption_data(material: str) -> BaseMaterial:
 
 def absorption_range_nm(material: str) -> tuple[float, float] | None:
     """The wavelengths (nm) over which Optiland has absorption data for a glass; None if it
-    has none.
-
-    Optiland offers no public way to ask, and asking such a glass for its extinction
-    coefficient prints a warning to standard output, which agents talk to RayCrafter on
-    (see ``optiland_fix.md``).
-    """
+    has none."""
     if model_glass_numbers(material) is not None:
         return None  # two numbers say nothing about absorption
-    data = absorption_data(material)
-    if data._k is None or data._k_wavelength is None:
-        return None
-    wavelengths_um = np.asarray(data._k_wavelength, dtype=float)
-    return float(wavelengths_um.min()) * 1000.0, float(wavelengths_um.max()) * 1000.0
+    return _range_in_nm(absorption_data(material).spectral_range("k"))
 
 
 def dispersion_range_nm(material: str) -> tuple[float, float] | None:
     """The wavelengths (nm) a glass's dispersion formula was fitted over; None if its data do
-    not say. Optiland offers no public way to ask (see ``optiland_fix.md``)."""
+    not say."""
     if model_glass_numbers(material) is not None:
         return None
-    limits_um = glass(material)._formula_wavelength_range
-    if limits_um is None:
-        return None
-    return float(limits_um[0]) * 1000.0, float(limits_um[1]) * 1000.0
+    return _range_in_nm(formula_range_um(glass(material)))
+
+
+def _range_in_nm(range_um: tuple[float, float] | None) -> tuple[float, float] | None:
+    """A range of wavelengths in nm, from one in um; None stays None."""
+    return None if range_um is None else (range_um[0] * 1000.0, range_um[1] * 1000.0)
 
 
 def has_dispersion_formula(material: str) -> bool:
     """True if a glass's index follows a formula. Without one it is interpolated between
-    measured points, which gives no useful second derivative. Optiland offers no public way
-    to ask (see ``optiland_fix.md``)."""
+    measured points, which gives no useful second derivative."""
     if model_glass_numbers(material) is not None:
         return True  # a smooth estimate, said to be one by ``substitution_notes``
-    return str(glass(material)._n_formula).startswith("formula")
+    return has_formula(glass(material))
 
 
 def formula_range_notes(state: OpticalState, wavelengths_nm: list[float]) -> list[str]:
