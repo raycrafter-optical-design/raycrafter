@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- **Import ZMX** follows Zemax's real ray aiming where the stop is the curved front of the first lens and the file gives an entrance pupil, an f-number or an object-space NA: each field now fills the stop surface itself. The rays near the rim were off by the surface's sag, up to 0.4 mm on the stop of an NA 0.3 test lens ([#572](https://github.com/raycrafter-optical-design/raycrafter/issues/572)).
 - **Zoom into the bench** with a pinch, or Cmd/Ctrl and scroll; scroll or drag empty space to pan. The *Fit* button, or Cmd/Ctrl+0, shows the whole bench again ([#303](https://github.com/raycrafter-optical-design/raycrafter/issues/303)).
 - **Save ZMX on Windows** wrote a blank line after every line, and left a second stop in some files ([#584](https://github.com/raycrafter-optical-design/raycrafter/issues/584)). Export such files again.
 - **Import ZMX**: a surface whose material Zemax picks up from a surface in air was read as glass of index 1.5, with no note, or the file was refused ([#585](https://github.com/raycrafter-optical-design/raycrafter/issues/585)). Import such files again.
