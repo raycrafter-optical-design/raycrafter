@@ -485,7 +485,7 @@ D: the inside y-axis name reads bottom to top (`angle=90`, anchored at its end a
 view's chief-ray grid is `palette.FOOTPRINT_GRID`, `FAINT` 10% darker (Rob 261213). The fields' chief-ray rings stay for now.
 
 ### 261213 The datasheet objective's GUI (#355)
-D: one set of boxes (the bar's for a selected objective; for placing one, the custom parts drawer's since 261220, #368) and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
+D: its settings are in a drawer of its own (261225, #587, below; at first boxes in the bar and a "Limits…" dialog). The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
 D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.
 W: Flip, Aberrations, Replace, Plossl, Save as user part and Aperture stop are left out of its menu, as the core refuses them; F says why in the status bar.
 Tests: `test_objective_gui.py`.
@@ -523,10 +523,9 @@ W: on the bar they were cut to a few words and hidden by Detach. All results abo
 much text (Rejected, Rob 261219); also rejected: a Summary-tab section, a "Results…" pill.
 
 ### 261220 A Custom button and its drawer; Window and Immersion buttons of their own (#368)
-D: "My parts" became "Add custom lens" (U) on a Custom button with "Add custom mirror" (no key)
-and the datasheet objective (O). Their controls live in a drawer over Analysis, like the
-catalogue's: saved parts, Rename, delete, then the design form; the objective's settings for
-placing (a selected one's stay on the bar). Window (W) and Immersion (I) are buttons, before the
+D: "My parts" became "Add custom lens" (U) on a Custom button with "Add custom mirror" (no key).
+(The datasheet objective was there too until #587.) Their controls live in a drawer over Analysis, like the
+catalogue's: saved parts, Rename, delete, then the design form. Window (W) and Immersion (I) are buttons, before the
 Aperture. Saved assemblies (and live instruments) have a tool of their own in the same menu,
 "Add saved assembly" (no key), whose drawer has the list and no form (Rob, 261220: at first a
 heading in the custom lens list, then "sort out"). The custom mirror form starts with a sphere,
@@ -541,7 +540,7 @@ D: the custom parts drawer is laid out as the cage cube drawer is, from shared c
 at its natural width, the drawer as wide as that (no wider). Name and Save part end each form.
 Two drawers and two tools stay. Rob's decision.
 W: the stacked layout (a fixed-height list over the form) scrolled the lens form for a few
-pixels and left the mirror's and objective's drawers mostly empty.
+pixels and left the mirror's drawer mostly empty.
 
 ### 261222 Focus guides on the side view (#495)
 D: (Rob, 261221-22) View > Focus guides, on by default: dotted `palette.KEY_PLANE` rays from each
@@ -586,3 +585,9 @@ W: small gaps at the left edge had their labels cut off, and a run of small dist
 ### 261225 Zooming into the bench (#303)
 D: (Rob's plan on #303, items 1-2) zoom about the pointer, z and y alike, the whole view the furthest out; panning only while zoomed. An edit leaves the view where it is, even if what was looked at has moved away. Labels, tags and captions of what is out of a zoomed view are hidden rather than held at its edge. The Fit pill is left of Fold's room, so there is a space between it and y/z without fold mirrors: no pill moves another.
 W: thin layers (a 0.17 mm coverslip) were under 1 px wide. A scroll that coasts on after a zoom is dropped, or letting go of Cmd turned it into a pan. The y axis keeps its width while zoomed: narrower numbers shifted the picture 11 px under the pointer. Rejected (on the issue): a nonlinear axis, a magnifier inset.
+
+### 261225 The datasheet objective has its own button and a drawer with a live diagram (#587)
+D: a button directly under the paraxial lens (both are ideal lenses), no longer in the Custom menu; one wide drawer for the one being placed and for a selected one; no dialog and no row in the bar. Every input redraws a section drawn from the `AplanaticObjective`'s own trace, light from left to right as on the bench, both axes at one scale; what cannot be to scale is named in it.
+D: a number is drawn while typed but applied when finished, as everywhere else (one undo step, no trace per key). A refused value stays in its box with the reason and is tried again with the next change, so NA 1.0 then Water works in either order. A field limit is shown as cones at heights out to where nothing passes, with their share of the NA cone.
+D: an undo or an agent's edit keeps the objective selected and its drawer open (by `element_id`), only for the objective: other elements are deselected by a rebuild, as before.
+W: half of the limits were behind a dialog, and nothing showed what a value meant. Rejected: putting a refused value back at once (the user could not see what was refused, nor change NA before the medium); clipping the field at a front aperture's own edge (a small back aperture may stop the light much nearer the axis).

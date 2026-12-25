@@ -38,7 +38,7 @@ from raycrafter.core.objective import AplanaticObjective, TracedRays
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture, cone_directions
 from raycrafter.gui.style import serif_family
 
-MIN_WIDTH_PX, MIN_HEIGHT_PX = 420, 190
+MIN_WIDTH_PX, MIN_HEIGHT_PX = 420, 240
 ROOMY_HEIGHT_PX = 330  # from here up the text is a size larger
 MARGIN_PX = 8
 # The section leaves room for the usual texts at its sides, so that it seldom moves for them.

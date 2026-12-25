@@ -93,7 +93,7 @@ def test_there_is_no_dialog_no_row_in_the_bar_and_no_form_among_the_custom_parts
     assert set(window.custom_parts_panel.forms) == {"lens", "mirror"}
 
     place_objective(window)
-    assert bar.pages.currentWidget() is bar.empty_page
+    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
     panel = window.objective_panel
     assert not panel.findChildren(QPushButton) and not panel.findChildren(QDialog)
     window.close()
@@ -220,6 +220,23 @@ def test_a_change_made_elsewhere_shows_in_the_open_drawer(application):
     window.close()
 
 
+def test_changing_one_value_keeps_the_others_as_they_are_not_as_their_boxes_round_them(application):
+    window = new_window(application)
+    index = place_objective(window)
+    window.model.set_objective(
+        index,
+        AplanaticObjective(8.9812, 0.8, 1.0, 1.23456, None, None, FrontAperture(4.0, 1.23456)),
+    )
+    window.show_new_design()
+    panel = window.objective_panel
+    panel.na_box.setValue(0.7)
+    panel.front_diameter_box.setValue(3.0)
+    assert window.model.state.elements[index].objective == AplanaticObjective(
+        8.9812, 0.7, 1.0, 1.23456, None, None, FrontAperture(3.0, 1.23456)
+    )
+    window.close()
+
+
 def test_editing_marks_the_design_unsaved(application, discard_unsaved_changes):
     window = new_window(application)
     index = place_objective(window)
@@ -301,7 +318,7 @@ def test_the_limits_are_set_in_the_drawer(application):
     panel.pupil_distance_box.setValue(12.0)
     assert placed().pupil_distance_mm == 12.0
     panel.pupil_distance_box.setValue(0.0)
-    assert placed().pupil_distance_mm is None and panel.pupil_distance_box.text() == "at f"
+    assert placed().pupil_distance_mm is None and panel.pupil_distance_box.text() == "f"
 
     # The front aperture first offered is at the front, just wide enough for the cone.
     choose(panel.kind_box, "Front aperture")

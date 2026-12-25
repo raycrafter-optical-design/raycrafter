@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -244,14 +244,21 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
   `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
   whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
-- `objective_settings`: the settings of a datasheet objective (#355;
-  `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
-  aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
-  distance and the field limit). A size of 0 is "not given" (None). Two of them: the context
-  bar's for a selected objective, and `MW.drawer_objective_settings` (`in_drawer`, rows) in the
-  custom parts drawer for the one being placed (#368). Tool `ADD_OBJECTIVE`
-  (key O, Custom button's menu); `ToolActions.on_objective_changed` applies either with
-  `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
+- `objective_panel` (#355, #587): `ObjectivePanel` (a `DrawerPage` with no list), the datasheet
+  objective's drawer (`MW.objective_drawer`, a `CatalogueDrawer` at `DRAWER_SHARE`): every value and
+  limit (f, NA, WD, medium and index, back aperture size and distance, field limit: a front aperture or
+  a fall-off table, each in the same room) and the diagram beside them. A size of 0 is "not given"
+  (None). A number is drawn while typed (`_draw_typed`) and applied when finished; a refused one stays
+  in its box with the reason below and is tried again with the next change (`pending`), the
+  objective and diagram staying as they were. `objective_sketch`: `ObjectiveSketch`, the diagram, from the
+  `AplanaticObjective` itself (its geometry and its own `trace`): `objective_drawing` lays out the
+  section (one scale; what is not to it is in `not_to_scale` and named in the diagram), `field_cones`
+  the cones accepted off the axis when there is a field limit. `objective_actions`: `ObjectiveActions`
+  (`ToolActions.objectives`): the tool (`ADD_OBJECTIVE`, key O, a button of its own under the paraxial
+  lens), the drawer opening for a selected objective (`follow_selection`), kept up to date on each
+  redraw (`show_selected`), and the selection kept over an undo or an agent's edit
+  (`keeping_selection`, round `MW.show_new_design`'s rebuild, by `element_id`). The bar is empty meanwhile.
+  Tests `test_objective_gui`, `test_objective_sketch`. The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
   moving the principal plane). It is not an ideal thin lens (`is_ideal_thin_lens`): no
@@ -477,8 +484,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   list (`show_kind`: lenses, mirrors, or saved assemblies and instruments with no form), Rename
   and a red cross under it, and the kind's design form on the right at its natural width,
   scrolling only on a short screen; `grid_form` lays a form out two pairs to a row, Name and
-  `save_row` (Save part, at the right) last. The objective has no list, only its settings
-  (`OBJECTIVE`). `width_changed` -> the drawer's `refit`, so an open drawer fits each form. `mirror_form`: `MirrorForm`, the
+  `save_row` (Save part, at the right) last. `width_changed` -> the drawer's `refit`, so an open drawer fits each form. `mirror_form`: `MirrorForm`, the
   custom mirror's form (`c.mirror_design`; K enabled only for "other conic"; no off-axis parabola face, #481).
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
   (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs;
@@ -583,16 +589,16 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
-  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys), objective;
+  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys);
   #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Window and Immersion have
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Objective (#587), Window and Immersion have
   buttons of their own (Rob 261220); chosen by corner click or right-click,
-  one tool shown at a time (`show_in_button`), family shortcuts (U O, A B) as `QShortcut`s since a
+  one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 40 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
-  parts (#368) have no context bar page: their controls are in their drawer (`custom_parts_panel`).
+  parts (#368) and the objective (#587) have no context bar page: their controls are in their drawers.
 - `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in

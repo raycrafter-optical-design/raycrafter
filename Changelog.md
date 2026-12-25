@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- **The datasheet objective** has its own button (O), under the paraxial lens, and a wide drawer with all its settings, the limits too, beside a diagram that redraws as you type: the working distance, the cone, the principal sphere, the back aperture and any field limit. Select an objective on the bench to change it there ([#587](https://github.com/raycrafter-optical-design/raycrafter/issues/587)).
 - **Import ZMX** follows Zemax's real ray aiming where the stop is the curved front of the first lens and the file gives an entrance pupil, an f-number or an object-space NA: each field now fills the stop surface itself. The rays near the rim were off by the surface's sag, up to 0.4 mm on the stop of an NA 0.3 test lens ([#572](https://github.com/raycrafter-optical-design/raycrafter/issues/572)).
 - **Zoom into the bench** with a pinch, or Cmd/Ctrl and scroll; scroll or drag empty space to pan. The *Fit* button, or Cmd/Ctrl+0, shows the whole bench again ([#303](https://github.com/raycrafter-optical-design/raycrafter/issues/303)).
 - **Save ZMX on Windows** wrote a blank line after every line, and left a second stop in some files ([#584](https://github.com/raycrafter-optical-design/raycrafter/issues/584)). Export such files again.

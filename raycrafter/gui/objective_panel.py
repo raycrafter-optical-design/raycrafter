@@ -20,7 +20,7 @@ from dataclasses import replace
 from typing import Any
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QValidator
+from PyQt6.QtGui import QShowEvent, QValidator
 from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
@@ -44,8 +44,9 @@ DRAWER_SHARE = 0.74  # of the analysis width
 NUMBER_BOX_WIDTH_PX = 70
 SIZE_BOX_WIDTH_PX = 108  # holds "1000.00 mm", with room for Linux's wider serif
 MEDIUM_BOX_WIDTH_PX = 74
-KIND_BOX_WIDTH_PX = 150
+KIND_BOX_WIDTH_PX = 140
 LIMIT_HEIGHT_PX = 84  # the front aperture's boxes or the table, in the same room
+FORM_MARGIN_PX = 8  # left and right; the title has it too
 MESSAGE_LINES = 3  # room kept below the form, so that a message moves nothing
 
 FOCAL_LENGTH_RANGE_MM = (0.01, 1000.0)
@@ -182,12 +183,12 @@ class ObjectivePanel(DrawerPage):
             "pupil_diameter_mm", "auto", "Back aperture diameter (0: 2 f NA)"
         )
         self.pupil_distance_box = self._size_box(
-            "pupil_distance_mm", "at f", "From the principal plane (0: the back focal plane)"
+            "pupil_distance_mm", "f", "From the principal plane (0: the back focal plane)"
         )
         self._build_field_limit()
 
         form = QWidget()
-        grid_form(
+        form_grid = grid_form(
             form,
             [
                 [("f =", self.focal_length_box), ("NA", self.na_box)],
@@ -195,11 +196,11 @@ class ObjectivePanel(DrawerPage):
                 [("", QLabel()), ("n =", self.index_box)],
                 [("", _heading("Back aperture"))],
                 [("⌀ =", self.pupil_diameter_box), ("at", self.pupil_distance_box)],
-                [("", _heading("Field limit"))],
-                [("", self.kind_box)],
+                [("", _heading("Field limit")), ("", self.kind_box)],
                 [("", self.limit_pages)],
             ],
         )
+        form_grid.setContentsMargins(FORM_MARGIN_PX, 0, FORM_MARGIN_PX, 0)
         self.form_scroll = QScrollArea()  # up and down only, on a screen too short for the form
         self.form_scroll.setWidget(form)
         self.form_scroll.setWidgetResizable(True)
@@ -208,26 +209,36 @@ class ObjectivePanel(DrawerPage):
         self.form_scroll.setStyleSheet(
             "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
         )
-        scroll_bar_px = self.form_scroll.verticalScrollBar().sizeHint().width()
         self.message = QLabel()
         self.message.setWordWrap(True)
+        self.message.setContentsMargins(FORM_MARGIN_PX, 0, 0, 0)
         self.message.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.message.setStyleSheet(f"color: {palette.WARNING_TEXT};")
         self.message.setFixedHeight(MESSAGE_LINES * self.message.fontMetrics().lineSpacing())
 
-        values = QWidget()
-        values.setFixedWidth(form.sizeHint().width() + scroll_bar_px)
-        value_column = QVBoxLayout(values)
+        self.values = QWidget()  # as wide as the form needs (see ``showEvent``)
+        value_column = QVBoxLayout(self.values)
         value_column.setContentsMargins(0, 0, 0, 0)
         value_column.setSpacing(4)
         value_column.addWidget(self.form_scroll, stretch=1)
         value_column.addWidget(self.message)
+        value_column.addStretch()
         self.sketch = ObjectiveSketch()
         side_by_side = QHBoxLayout()
         side_by_side.setSpacing(8)
-        side_by_side.addWidget(values)
+        side_by_side.addWidget(self.values)
         side_by_side.addWidget(self.sketch, stretch=1)
         self.content.addLayout(side_by_side)
+
+    def showEvent(self, event: QShowEvent | None) -> None:  # noqa: N802 (Qt's name)
+        """Give the form its natural size, which its labels have once the style is theirs; the
+        message is then straight below it."""
+        super().showEvent(event)
+        form = self.form_scroll.widget()
+        scroll_bar = self.form_scroll.verticalScrollBar()
+        assert form is not None and scroll_bar is not None  # both are there from the start
+        self.values.setFixedWidth(form.sizeHint().width() + scroll_bar.sizeHint().width())
+        self.form_scroll.setMaximumHeight(form.sizeHint().height())
 
     # ------------------------------------------------------------------ building
 
@@ -282,9 +293,7 @@ class ObjectivePanel(DrawerPage):
             "Front aperture diameter",
             " mm",
             decimals=3,
-            edits=lambda value: {
-                "field_limit": FrontAperture(value, self.front_distance_box.value())
-            },
+            edits=lambda value: {"field_limit": self._front_aperture(diameter_mm=value)},
         )
         self.front_distance_box = self._value_box(
             "field_limit",
@@ -293,9 +302,7 @@ class ObjectivePanel(DrawerPage):
             "Front aperture, from the sample",
             " mm",
             decimals=3,
-            edits=lambda value: {
-                "field_limit": FrontAperture(self.front_diameter_box.value(), value)
-            },
+            edits=lambda value: {"field_limit": self._front_aperture(distance_mm=value)},
         )
         front_page = QWidget()
         grid_form(
@@ -306,7 +313,7 @@ class ObjectivePanel(DrawerPage):
         self.falloff_edit.setToolTip(
             "A row per height: the height in mm, then the share of the NA cone accepted"
         )
-        self.falloff_edit.textChanged.connect(self._on_table_edited)
+        self.falloff_edit.textChanged.connect(self._apply_limit)
         falloff_page = QWidget()
         falloff_column = QVBoxLayout(falloff_page)
         falloff_column.setContentsMargins(0, 0, 0, 0)
@@ -447,9 +454,6 @@ class ObjectivePanel(DrawerPage):
         self._show_kind(kind)
         self._apply_limit()
 
-    def _on_table_edited(self) -> None:
-        self._apply_limit()
-
     def _apply_limit(self) -> None:
         """Apply the field limit as its page has it, or say what is wrong with the table."""
         self.table_error = ""
@@ -472,16 +476,39 @@ class ObjectivePanel(DrawerPage):
         """
         kind = self.kind_box.currentData()
         if kind == FRONT_APERTURE:
-            return FrontAperture(self.front_diameter_box.value(), self.front_distance_box.value())
+            return self._front_aperture()
         if kind == FALLOFF:
             return falloff_from_text(self.falloff_edit.toPlainText())
         return None
+
+    def _front_aperture(
+        self, diameter_mm: float | None = None, distance_mm: float | None = None
+    ) -> FrontAperture:
+        """The front aperture of the two boxes, or with one of its numbers as given. A box only
+        rounds what the objective has: the other number is not changed by it."""
+        diameter_box, distance_box = self.front_diameter_box, self.front_distance_box
+        held = self.objective.field_limit if self.objective is not None else None
+        if isinstance(held, FrontAperture):
+            if diameter_mm is None and _shows(diameter_box, held.diameter_mm):
+                diameter_mm = held.diameter_mm
+            if distance_mm is None and _shows(distance_box, held.distance_mm):
+                distance_mm = held.distance_mm
+        return FrontAperture(
+            diameter_box.value() if diameter_mm is None else diameter_mm,
+            distance_box.value() if distance_mm is None else distance_mm,
+        )
+
+
+def _shows(box: QDoubleSpinBox, value: float) -> bool:
+    """Whether a box shows this value, to its number of decimals."""
+    return box.value() == round(value, box.decimals())
 
 
 def _heading(text: str) -> QLabel:
     """A small heading over a group of the form's rows."""
     heading = QLabel(text)
-    heading.setStyleSheet(f"color: {palette.ACCENT}; padding-top: 4px;")
+    heading.setStyleSheet(f"color: {palette.ACCENT};")
+    heading.setContentsMargins(0, 4, 0, 0)
     return heading
 
 
