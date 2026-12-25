@@ -27,6 +27,11 @@ Where the aberrations are too large for the rays to sample the wavefront, the ge
 given in its place (``geometric_mtf``, #551), times the same diffraction limit; it can also be
 asked for anywhere (``compute_mtf(geometric=True)``). ``MtfResult.geometric`` says which it is.
 
+By default the curves are given at ``MTF_FREQUENCIES`` frequencies from 0 to the cutoff (the
+geometric MTF's may stop sooner, ``geometric_mtf.frequencies``). A caller may give its own
+(``frequencies``, e.g. those of another program's MTF): each is then worked out at that very
+frequency, not interpolated (``_at_frequencies``, #578). Beyond the cutoff the MTF is 0.
+
 This is not in ``analysis`` because it asks ``availability``, which uses ``analysis``, whether
 there is an image. It has no Qt code.
 """
@@ -34,6 +39,7 @@ there is an image. It has no Qt code.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -125,18 +131,25 @@ class MtfResult:
 
 
 def compute_mtf(
-    state: OpticalState, field_index: int | None = None, geometric: bool = False
+    state: OpticalState,
+    field_index: int | None = None,
+    geometric: bool = False,
+    frequencies: Sequence[float] | None = None,
 ) -> MtfResult:
     """The MTF of one field (default: selected) at its own wavelength, on the current image
     plane, up to the cutoff frequency (see the module docstring). With ``geometric``, the
     geometric MTF (``geometric_mtf``); without, the diffraction MTF, or the geometric one where
-    the aberrations are too large for it.
+    the aberrations are too large for it. ``frequencies`` (cycles/mm, increasing; see
+    ``checked_frequencies``) gives the curves at those frequencies instead of the default ones.
 
     Raises
     ------
     IndexError
         If there is no such field.
+    ValueError
+        If ``frequencies`` are not increasing frequencies of 0 or more.
     """
+    frequencies = checked_frequencies(frequencies)
     field_index = checked_field(state, field_index)
     reason = light_guide_reason(state, "mtf")
     if reason:
@@ -144,7 +157,28 @@ def compute_mtf(
     (wave,) = trace_mtf_waves(state, [state.fields[field_index]])
     if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
         return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)
-    return mtf_of_waves([wave], obstructions.has_obstructions(state), geometric)
+    return mtf_of_waves([wave], obstructions.has_obstructions(state), geometric, frequencies)
+
+
+def checked_frequencies(frequencies: Sequence[float] | None) -> np.ndarray | None:
+    """``frequencies`` (cycles/mm) as an array, or None for the default ones.
+
+    Raises
+    ------
+    ValueError
+        If they are not a non-empty list of finite frequencies of 0 or more, each larger than
+        the one before.
+    """
+    if frequencies is None:
+        return None
+    values = np.asarray(frequencies, dtype=float)
+    if values.ndim != 1 or not values.size:
+        raise ValueError("Give the MTF's frequencies as a list of numbers (cycles/mm)")
+    if not np.all(np.isfinite(values)) or values[0] < 0.0:
+        raise ValueError("The MTF's frequencies must be finite and 0 or more (cycles/mm)")
+    if np.any(np.diff(values) <= 0.0):
+        raise ValueError("The MTF's frequencies must increase, each larger than the one before")
+    return values
 
 
 def trace_mtf_waves(state: OpticalState, lights: list[AnyField]) -> list[PupilWave]:
@@ -244,7 +278,10 @@ def light_width_samples(row: np.ndarray, column: np.ndarray) -> float:
 
 
 def mtf_of_waves(
-    traced: list[PupilWave], obstructed: bool = False, geometric: bool = False
+    traced: list[PupilWave],
+    obstructed: bool = False,
+    geometric: bool = False,
+    frequencies: np.ndarray | None = None,
 ) -> MtfResult:
     """The MTF of the waves of one field, one for each wavelength, together: the size of the
     mean of their OTFs. A wave with no light is left out (the result lists those included);
@@ -253,14 +290,16 @@ def mtf_of_waves(
     ``obstructed`` says the design has an obstruction (#374): only then are the holes in the
     light kept out of the resampled pupil (``_resampled_pupil``). With ``geometric``, or where
     the aberrations are too large for a diffraction MTF, it is the geometric MTF
-    (``geometric_mtf``, #551) times the diffraction limit."""
+    (``geometric_mtf``, #551) times the diffraction limit. ``frequencies`` (cycles/mm, checked by
+    ``checked_frequencies``) gives the curves at those, worked out at each; None, the default
+    ones."""
     waves = [wave for wave in traced if not wave.unavailable_reason]
     if not waves:
         return MtfResult(unavailable_reason=traced[0].unavailable_reason)
     if geometric:
         if all(wave.is_collimated and not wave.has_image for wave in waves):
             return MtfResult(unavailable_reason=NO_IMAGE_REASON)
-        return _geometric_result(waves, obstructed)
+        return _geometric_result(waves, obstructed, frequencies)
     if not any(wave.focus_ratio < FOCUS_SHRINK for wave in waves):
         return MtfResult(unavailable_reason=NO_IMAGE_REASON)
     if any(wave.fresnel_number < MIN_FRESNEL_NUMBER for wave in waves):  # a cylinder's
@@ -269,12 +308,14 @@ def mtf_of_waves(
     on_sphere = waves[0].has_cylinder
     steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not _is_sampled(wave, on_sphere)]
     if steep:
-        result = _geometric_result(waves, obstructed)
+        result = _geometric_result(waves, obstructed, frequencies)
         if not result.unavailable_reason:
             # In its place: right for so large aberrations, so the caveat is not needed.
             result.notes[0] = f"Too aberrated for a diffraction MTF ({', '.join(steep)}): geometric"
             result.instead_of_diffraction = True
         return result
+    if frequencies is not None:
+        return _diffraction_at(waves, frequencies, obstructed, on_sphere)
 
     frequency = np.linspace(0.0, _cutoff(waves), MTF_FREQUENCIES)
     try:
@@ -330,11 +371,130 @@ def _resampled_pupils(
     return [_resampled_pupil(wave, common_point, frequency_step, obstructed) for wave in waves]
 
 
-def _geometric_result(waves: list[PupilWave], obstructed: bool) -> MtfResult:
+def _diffraction_at(
+    waves: list[PupilWave], frequency: np.ndarray, obstructed: bool, on_sphere: bool
+) -> MtfResult:
+    """The diffraction MTF of the waves (as ``mtf_of_waves``) at the given frequencies, each
+    worked out there (``_at_frequencies``). On the reference sphere (a cylindrical lens) a
+    curve is NaN from the first frequency whose product's phase the grid does not resolve."""
+    try:
+        transfers = _at_frequencies(waves, frequency, obstructed, on_sphere)
+    except QhullError:  # the light left over fills no area
+        return MtfResult(unavailable_reason="Too little light")
+    result = MtfResult(frequency=frequency, wavelengths_nm=[wave.wavelength_nm for wave in waves])
+    for name, axis in (("tangential", 0), ("sagittal", 1)):
+        transfer, limit, resolved = transfers[axis]
+        modulation = np.abs(transfer)
+        if not resolved.all():
+            first = int(np.flatnonzero(~resolved)[0])
+            modulation[first:] = np.nan
+            where = (  # worded as the default curves' notes
+                "not shown"
+                if first == 0 or (first == 1 and frequency[0] == 0.0)
+                else f"beyond {frequency[first - 1]:.3g} cycles/mm not shown"
+            )
+            result.notes.append(
+                f"{name.capitalize()} MTF {where}: the wavefront changes too fast across "
+                "the pupil (a line focus or astigmatism)"
+            )
+        setattr(result, name, modulation)
+        setattr(result, f"limit_{name}", np.abs(limit))
+    return result
+
+
+class _Transfers(NamedTuple):
+    """One axis's OTF at given frequencies, averaged over the waves (``_at_frequencies``)."""
+
+    transfer: np.ndarray  # complex
+    limit: np.ndarray  # complex: the same pupils with no phase
+    resolved: np.ndarray  # True where the product's phase is resolved (always off the sphere)
+
+
+def _at_frequencies(
+    waves: list[PupilWave], frequency: np.ndarray, obstructed: bool, on_sphere: bool = False
+) -> dict[int, _Transfers]:
+    """The OTF of the waves along each pupil axis (0: rows, tangential; 1: columns, sagittal) at
+    each of the given frequencies, worked out at that very frequency rather than interpolated.
+
+    The pupil is resampled with a grid step that makes the frequency a whole number of steps
+    (``_frequency_grids``): the default grid where the frequency is one of the default ones
+    (so these give the default curves to the last bit), else a grid as fine or a little
+    finer. Past the cutoff the pupil is shifted clean off itself: 0."""
+    count = frequency.size
+    transfers = {
+        axis: _Transfers(np.zeros(count, complex), np.zeros(count, complex), np.ones(count, bool))
+        for axis in (0, 1)
+    }
+    default_step = np.linspace(0.0, _cutoff(waves), MTF_FREQUENCIES)[1]
+    for step, indices, multiples in _frequency_grids(frequency, default_step):
+        pupils = _resampled_pupils(waves, step, obstructed)
+        for axis, found in transfers.items():
+            found.transfer[indices] = np.mean(
+                [
+                    _transfer(pupil.phasor, pupil.power, axis, pupil.finer[axis], multiples)
+                    for pupil in pupils
+                ],
+                axis=0,
+            )
+            found.limit[indices] = np.mean(
+                [
+                    _transfer(np.abs(pupil.phasor), pupil.power, axis, pupil.finer[axis], multiples)
+                    for pupil in pupils
+                ],
+                axis=0,
+            )
+            if not on_sphere:
+                continue
+            for index, multiple in zip(indices, multiples):
+                found.resolved[index] = all(
+                    resolved_shift_count(
+                        pupil.phase_waves,
+                        pupil.inside,
+                        np.array([multiple * PUPIL_OVERSAMPLING * pupil.finer[axis]]),
+                        axis,
+                        LARGEST_PHASE_STEP_WAVES,
+                    )
+                    == 1
+                    for pupil in pupils
+                )
+    return transfers
+
+
+def _frequency_grids(
+    frequency: np.ndarray, default_step: float
+) -> list[tuple[float, list[int], list[int]]]:
+    """The frequencies grouped by the frequency step of the grid each is worked out on:
+    ``(step, indices into frequency, frequency / step for each)``. A frequency that is a whole
+    number of default steps (to 1e-9, so the default frequencies themselves) goes on the default
+    grid; any other on its own, of step frequency / ceil(frequency / default step), no coarser
+    than the default."""
+    default_indices: list[int] = []
+    default_multiples: list[int] = []
+    grids: list[tuple[float, list[int], list[int]]] = []
+    for index, value in enumerate(frequency):
+        ratio = value / default_step if default_step > 0.0 else 0.0
+        nearest = round(ratio)
+        if value == 0.0 or (nearest >= 1 and abs(ratio - nearest) <= 1e-9 * nearest):
+            default_indices.append(index)
+            default_multiples.append(nearest)
+        else:
+            multiple = math.ceil(ratio)
+            grids.append((value / multiple, [index], [multiple]))
+    if default_indices:
+        grids.insert(0, (default_step, default_indices, default_multiples))
+    return grids
+
+
+def _geometric_result(
+    waves: list[PupilWave], obstructed: bool, frequencies: np.ndarray | None = None
+) -> MtfResult:
     """The geometric MTF of the waves (``geometric_mtf``, #551) times the diffraction limit of
-    their pupils, as Zemax's "Multiply by diffraction limit" (see that module). The limit is
-    worked out on its own frequencies, up to the cutoff, and read off at the geometric MTF's,
-    which stop sooner for a large spot."""
+    their pupils, as Zemax's "Multiply by diffraction limit" (see that module). By default the
+    limit is worked out on its own frequencies, up to the cutoff, and read off at the geometric
+    MTF's, which stop sooner for a large spot. With ``frequencies`` both are worked out at each
+    of those (``_at_frequencies``), and beyond the cutoff the MTF is 0."""
+    if frequencies is not None:
+        return _geometric_at(waves, frequencies, obstructed)
     cutoff = _cutoff(waves)
     limit_frequency = np.linspace(0.0, cutoff, MTF_FREQUENCIES)
     try:
@@ -363,6 +523,36 @@ def _geometric_result(waves: list[PupilWave], obstructed: bool) -> MtfResult:
         )
         limit = np.interp(frequency, limit_frequency, limit)
         modulation = geometric_mtf.transfer(waves, frequency, image_axis) * limit
+        if np.isnan(modulation).any():
+            stop = frequency[np.isnan(modulation)][0]
+            result.notes.append(
+                f"{name.capitalize()} MTF from {stop:.3g} cycles/mm not shown: too few rays "
+                "for so fine a pattern"
+            )
+        setattr(result, name, modulation)
+        setattr(result, f"limit_{name}", limit)
+    return result
+
+
+def _geometric_at(waves: list[PupilWave], frequency: np.ndarray, obstructed: bool) -> MtfResult:
+    """``_geometric_result`` at the given frequencies: the geometric transfer and the diffraction
+    limit each worked out at them; 0 beyond the cutoff, where the limit is."""
+    try:
+        transfers = _at_frequencies(waves, frequency, obstructed)
+    except QhullError:  # the light left over fills no area
+        return MtfResult(unavailable_reason="Too little light")
+    result = MtfResult(
+        frequency=frequency,
+        wavelengths_nm=[wave.wavelength_nm for wave in waves],
+        notes=[GEOMETRIC_NOTE],
+        geometric=True,
+    )
+    beyond_cutoff = frequency > _cutoff(waves)
+    # Tangential frequencies shift the pupil along m (its rows) and vary along y.
+    for name, pupil_axis, image_axis in (("tangential", 0, 1), ("sagittal", 1, 0)):
+        limit = np.abs(transfers[pupil_axis].limit)
+        modulation = geometric_mtf.transfer(waves, frequency, image_axis) * limit
+        modulation[beyond_cutoff] = 0.0  # no light gets through: sampled or not
         if np.isnan(modulation).any():
             stop = frequency[np.isnan(modulation)][0]
             result.notes.append(
@@ -537,17 +727,25 @@ def _finer(width: float, spacing: float) -> int:
     return max(1, math.ceil(FEWEST_SAMPLES_ACROSS * spacing / width)) if width > 0.0 else 1
 
 
-def _transfer(pupil: np.ndarray, power: float | None, axis: int, finer: int = 1) -> np.ndarray:
-    """The optical transfer function at each of MTF_FREQUENCIES: the pupil's autocorrelation
-    along one axis, 1 at zero frequency. ``power``, if given, is the autocorrelation at zero
-    shift (``ResampledPupil.power``); ``finer``, ``ResampledPupil.finer`` along the axis."""
+def _transfer(
+    pupil: np.ndarray,
+    power: float | None,
+    axis: int,
+    finer: int = 1,
+    steps: Sequence[int] | None = None,
+) -> np.ndarray:
+    """The optical transfer function at each of MTF_FREQUENCIES, or at the given ``steps`` of
+    the grid's frequency step: the pupil's autocorrelation along one axis, 1 at zero frequency.
+    ``power``, if given, is the autocorrelation at zero shift (``ResampledPupil.power``);
+    ``finer``, ``ResampledPupil.finer`` along the axis."""
     along = np.moveaxis(pupil, axis, 0)
-    values = np.zeros(MTF_FREQUENCIES, dtype=complex)
-    for step in range(MTF_FREQUENCIES):
+    steps = range(MTF_FREQUENCIES) if steps is None else steps
+    zero = np.complex128(power if power is not None else np.sum(along * np.conj(along)))
+    values = np.zeros(len(steps), dtype=complex)
+    for index, step in enumerate(steps):
         shift = step * PUPIL_OVERSAMPLING * finer
-        if shift >= along.shape[0]:
-            break  # shifted clean off itself: this wavelength's cutoff is passed
-        values[step] = np.sum(along[shift:] * np.conj(along[: along.shape[0] - shift]))
-    if power is not None:
-        values[0] = power
-    return values / values[0]
+        if shift == 0:
+            values[index] = zero
+        elif shift < along.shape[0]:  # else shifted clean off itself: past the cutoff
+            values[index] = np.sum(along[shift:] * np.conj(along[: along.shape[0] - shift]))
+    return values / zero
