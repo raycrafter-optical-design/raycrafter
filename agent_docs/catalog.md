@@ -31,11 +31,12 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `read_packaged_catalog`; category constants (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
   `CatalogEntry.rectangle_mm` (width, height from the file's `SQAP`, written by the build; a
   rectangle's `semi_aperture` is half its height, `outer_diameter_mm` its longer side).
-  `discontinued` (lens-vault #27; absent in a record means still sold): a part its maker no longer
+  `discontinued` (absent in a record means still sold): a part its maker no longer
   sells, listed as `DISCONTINUED`; set by `l.thorlabs` and `l.edmund_optics` from the record,
   asked of a part on the bench with `l.vendors.is_discontinued`. Shown by the lens browser (Type
   column and tooltip), the bench list, the name tag, `search_lenses` / `get_lens` / `get_design`
-  and `ElementInfo`. Offered last: `search_catalog`, `group_for_tree(current_first=True)` (a
+  and `ElementInfo`. Offered last: `search_catalog` (unless the query starts its part number;
+  `search_lenses` counts them, `discontinued_matches`), `group_for_tree(current_first=True)` (a
   replacement), and the ZMX match of parts no comment names.
 - `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
   transmission load: read once and shared, so never change an entry.

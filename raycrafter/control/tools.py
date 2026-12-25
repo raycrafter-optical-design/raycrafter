@@ -419,8 +419,10 @@ class DesignTools(
         category: str | None = None,
         limit: int = DEFAULT_SEARCH_LIMIT,
     ) -> dict:
-        """Catalogue lenses matching all the given filters, shortest |focal length| first, the
-        discontinued ones (``discontinued`` true; still usable) after all the others.
+        """Catalogue lenses matching all the given filters, shortest |focal length| first. The
+        discontinued ones (``discontinued`` true; still usable) come after all the others, unless
+        ``query`` is the start of their part number; ``discontinued_matches`` counts them, as
+        ``limit`` may leave them out.
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
         vendor and description. The catalogue also has mirrors, each with ``mirror`` true:
@@ -442,6 +444,7 @@ class DesignTools(
         )
         return {
             "total_matches": len(matches),
+            "discontinued_matches": sum(entry.discontinued for entry in matches),
             "lenses": [
                 self._lens_summary(entry, full_notes=False) for entry in matches[: max(limit, 0)]
             ],

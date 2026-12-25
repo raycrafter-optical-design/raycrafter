@@ -1,4 +1,4 @@
-"""Lenses their maker no longer sells (lens-vault #27): Thorlabs' discontinued Ø2" achromats.
+"""Lenses their maker no longer sells: Thorlabs' discontinued Ø2" achromats.
 
 They are listed as "Discontinued", stay usable, and are offered after the lenses still sold.
 """
@@ -23,6 +23,8 @@ DISCONTINUED_PARTS = {
     "AC508-300-B",
     "AC508-300-C",
     "AC508-400-A",
+    "AC508-400-B",
+    "AC508-400-C",
     "AC508-500-A",
     "AC508-500-B",
     "AC508-500-C",
@@ -69,12 +71,38 @@ def test_a_record_without_the_field_is_still_sold():
 
 
 def test_search_offers_the_lenses_still_sold_first(lenses):
-    found = search_catalog(lenses.values(), "AC", 295.0, 305.0, min_diameter_mm=50.0)
+    found = search_catalog(lenses.values(), "achromat", 295.0, 305.0, min_diameter_mm=50.0)
 
     marks = [entry.discontinued for entry in found]
     assert True in marks and False in marks
     assert marks == sorted(marks)
     assert "AC508-300-C" in [entry.part_number for entry in found]
+
+
+def test_a_search_for_the_part_number_is_not_cut_short_by_the_lenses_still_sold(lenses):
+    found = search_catalog(lenses.values(), "ac508")
+    focal_lengths_mm = [entry.focal_length for entry in found]
+    assert focal_lengths_mm == sorted(focal_lengths_mm)  # the discontinued ones among the others
+
+    tools = DesignTools(OpticalModel(empty=True))
+    named = tools.search_lenses("AC508-200")
+    assert named["total_matches"] == named["discontinued_matches"] == 3
+    assert {lens["part_number"] for lens in named["lenses"]} == {
+        "AC508-200-A",
+        "AC508-200-B",
+        "AC508-200-C",
+    }
+
+    # With no part number they come last, and may be past the limit: the result says there are some.
+    offered = tools.search_lenses("achromat", 195.0, 205.0, limit=5)
+    assert not any(lens.get("discontinued") for lens in offered["lenses"])
+    assert offered["discontinued_matches"] == 3
+
+
+def test_the_400_mm_lenses_have_the_focal_length_thorlabs_states(lenses):
+    # Thorlabs' drawings 7426-E0W (at 855 nm) and 7468-E0W (at 1330 nm), not the nominal 400 mm.
+    assert lenses["AC508-400-B"].focal_length == pytest.approx(397.0)
+    assert lenses["AC508-400-C"].focal_length == pytest.approx(402.7)
 
 
 def test_replacements_still_sold_are_listed_first(lenses):

@@ -64,7 +64,7 @@ def edmund():
 
 
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
-    assert len(lenses) == 3910  # with the 13 discontinued AC508 achromats (2026-12-25)
+    assert len(lenses) == 3912  # with the 15 discontinued AC508 achromats (2026-12-25)
     assert not any(part.endswith("-Z") for part in lenses)
 
 

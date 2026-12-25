@@ -155,8 +155,8 @@ def search_catalog(
     min_diameter_mm: float | None = None,
     category: str | None = None,
 ) -> list[CatalogEntry]:
-    """The lenses that pass every given filter: those still sold, then the discontinued ones,
-    each shortest |focal length| first.
+    """The lenses that pass every given filter: those still sold, then the discontinued ones
+    (unless asked for by part number), each shortest |focal length| first.
 
     This is the search offered to scripts and AI agents (the picker uses ``LensFilter``).
 
@@ -177,7 +177,8 @@ def search_catalog(
     Returns
     -------
     list of CatalogEntry
-        Discontinued parts last; each group sorted by |focal length|, then part number.
+        Discontinued parts last, but those whose part number starts with ``query`` are with the
+        others; each group sorted by |focal length|, then part number.
 
     Example
     -------
@@ -209,11 +210,16 @@ def search_catalog(
             continue
         matches.append(entry)
 
-    # What can still be bought comes first. Lenses before mirrors of the same focal length:
-    # most searches are for a lens.
+    # What can still be bought comes first, unless the search names the part: "AC508" would else
+    # put the AC508-200 after every AC508 still sold, past the limit of a search by an agent.
+    # Lenses before mirrors of the same focal length: most searches are for a lens.
+    def is_offered_last(entry: CatalogEntry) -> bool:
+        is_named = needle != "" and entry.part_number.lower().startswith(needle)
+        return entry.discontinued and not is_named
+
     matches.sort(
         key=lambda entry: (
-            entry.discontinued,
+            is_offered_last(entry),
             abs(entry.focal_length),
             entry.is_mirror,
             entry.part_number,

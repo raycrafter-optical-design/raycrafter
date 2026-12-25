@@ -617,7 +617,7 @@ class Bench(
         """Catalogue lenses that pass every given filter, shortest |focal length| first.
 
         Discontinued parts (``entry.discontinued``), which can still be used, come after all
-        the others.
+        the others, unless ``query`` is the start of their part number.
 
         Parameters
         ----------
