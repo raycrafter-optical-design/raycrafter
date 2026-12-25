@@ -279,6 +279,28 @@ def test_changing_one_value_keeps_the_others_as_they_are_not_as_their_boxes_roun
     window.close()
 
 
+def test_an_arrow_press_changes_a_value_by_a_useful_step(application):
+    """A step of 1 took the NA from 0.8 to 1.8, which no medium allows."""
+    window = new_window(application)
+    index = place_objective(window)
+    panel = window.objective_panel
+    choose(panel.kind_box, "Front aperture")
+    panel.front_diameter_box.setValue(2.0)
+    for box in (
+        panel.na_box,
+        panel.index_box,
+        panel.working_distance_box,
+        panel.front_diameter_box,
+    ):
+        box.stepUp()
+        assert not panel.message.text()
+    placed = window.model.state.elements[index].objective
+    values = (placed.numerical_aperture, placed.object_index, placed.working_distance_mm)
+    assert values == pytest.approx((0.85, 1.01, 0.7))
+    assert placed.field_limit.diameter_mm == pytest.approx(2.1)
+    window.close()
+
+
 def test_editing_marks_the_design_unsaved(application, discard_unsaved_changes):
     window = new_window(application)
     index = place_objective(window)
