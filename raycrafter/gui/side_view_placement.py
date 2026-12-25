@@ -116,7 +116,7 @@ class SideViewPlacement(_SideViewPart):
         placement.fits = preview.front_z is not None
         placement.note = preview.problem or ("met twice" if preview.met_again else "")
         placement.move_to(requested_front_z if preview.front_z is None else preview.front_z)
-        self.guide.arrived(requested_front_z, placement.elements[0].z)
+        self.guide.arrived(requested_front_z, preview.front_z)
 
         placement.draw()
         placement.set_visible(True)

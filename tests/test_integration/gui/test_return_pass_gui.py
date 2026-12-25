@@ -295,3 +295,16 @@ def test_a_mirror_square_on_is_refused_between_the_lenses(two_ways):
     assert "send the light back" in view.placement.name
     view.on_scene_clicked(FakeClick(point))
     assert len(two_ways.model.state.elements) == 7
+
+
+def test_a_refused_part_is_not_said_to_be_on_a_focal_point_too(two_ways):
+    """The two tags would lie over each other, and the part is on nothing."""
+    two_ways.model.set_gap(1, 150.0)  # room for a focal point between the lenses
+    two_ways.recompute_and_redraw()
+    view, elements = two_ways.side_view, two_ways.model.state.elements
+    two_ways.start_element_placement([two_ways.model.make_mirror(0.0, incidence_deg=0.0)])
+    planes_z = [each.z_mm for each in view.guide.moving.planes]
+    plane_z = next(z for z in planes_z if elements[1].back_z + 20.0 < z < elements[2].z - 20.0)
+    view.move_ghost(view.placement, scene_point_on_axis(view, plane_z))
+    assert not view.placement.fits
+    assert not view.guide.snap_tag.isVisible()
