@@ -166,6 +166,7 @@ from raycrafter.core.zmx_obstructions import obstructions_from_air
 from raycrafter.core.zmx_optiland_text import for_optiland, raycrafter_glasses
 from raycrafter.core.zmx_plate import ZmxTiltedPlate, tilt_imported_plates
 from raycrafter.core.zmx_scanner import apply_scanners
+from raycrafter.core.zmx_system_lines import refuse_other_units, system_notes
 from raycrafter.core.zmx_thickness_solves import StraightSystem, solve_thicknesses
 from raycrafter.core.zmx_toroid import (
     ImageToroid,
@@ -235,6 +236,7 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
     except OSError as error:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = decode_zmx(content)
+    refuse_other_units(text)
     # The configuration the design records: None for the saved one, however it was chosen.
     if configuration == read_configurations(text).active:
         configuration = None
@@ -268,6 +270,7 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         took_all = bool(scanning) or (scan is not None and len(scan.tilts_deg) > 1)
         notes: list[str] = [] if took_all else configuration_notes
         notes += solve_notes
+        notes += system_notes(text)
         notes += _pickup_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
