@@ -17,6 +17,7 @@ Not a code topic: the modules here are owned by gui.md and report3d.md.
 | Glass hatching | `gui/lens_shapes.py`, `gui/side_view.py` | Alternate ±45° per piece, 5–13 px pitch from absolute GDD on the settled central ray, reused from `GlassReadout.refresh` |
 | Newtonian preview | `raycrafter/gui/newtonian_preview.py` | Section drawing and live values in the instrument dialog |
 | Light-guide diagram | `raycrafter/gui/fibre_sketch.py` | Hatched fibre, cone in wavelength colours and serif caption |
+| Datasheet objective diagram | `raycrafter/gui/objective_sketch.py` | Section drawing in toolbar inks and brass, from the objective's own trace |
 | Tissue phantom diagram | `raycrafter/gui/phantom_sketch.py` | Section drawing in toolbar inks, layers from the optical design |
 | Small drawn icons | `raycrafter/gui/field_editor.py` (`colour_wheel_icon`, `colour_swatch`) | |
 | HTML report page icon | `raycrafter/report/assets/favicon.png` | the same logo at 64 px: change it with the app icon |

@@ -48,7 +48,7 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar
-from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE, CustomPartsPanel
+from raycrafter.gui.custom_parts_panel import LENS, MIRROR, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.docked_views import DockedViews
@@ -75,7 +75,8 @@ from raycrafter.gui.image_surface_view import set_radius as set_image_radius
 from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.mirror_form import MirrorForm
-from raycrafter.gui.objective_settings import ObjectiveSettings
+from raycrafter.gui.objective_panel import DRAWER_SHARE as OBJECTIVE_DRAWER_SHARE
+from raycrafter.gui.objective_panel import ObjectivePanel
 from raycrafter.gui.optomech_browser import DRAWER_SHARE as OPTOMECH_DRAWER_SHARE
 from raycrafter.gui.optomech_browser import OptomechBrowser
 from raycrafter.gui.palette_frame import PaletteFrame
@@ -283,15 +284,10 @@ class WindowLayout(_MainWindowPart):
         self.mirror_form = MirrorForm(
             lambda spec, name: self.tools.custom_parts.save_mirror(spec, name)
         )
-        # The objective being placed; a selected one's settings stay in the context bar.
-        self.drawer_objective_settings = ObjectiveSettings(in_drawer=True)
         self.custom_parts_panel = CustomPartsPanel(
-            {
-                LENS: self.singlet_form,
-                MIRROR: self.mirror_form,
-                OBJECTIVE: self.drawer_objective_settings,
-            }
+            {LENS: self.singlet_form, MIRROR: self.mirror_form}
         )
+        self.objective_panel = ObjectivePanel()  # the next or the selected objective's (#587)
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
@@ -479,6 +475,9 @@ class WindowLayout(_MainWindowPart):
         )
         self.scanner_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.scanner_browser, SCANNER_DRAWER_SHARE
+        )
+        self.objective_drawer = CatalogueDrawer(
+            central, self.mode_buttons, self.objective_panel, OBJECTIVE_DRAWER_SHARE
         )
         # As wide as its list and form need (share 0), not a share of the analysis width.
         self.custom_drawer = CatalogueDrawer(

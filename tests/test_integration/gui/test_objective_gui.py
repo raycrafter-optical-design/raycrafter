@@ -1,8 +1,13 @@
-"""GUI tests: the datasheet objective (#355): its tool, its settings in the context bar, how it
-is drawn and picked, and the menus that must not offer it what it cannot do."""
+"""GUI tests: the datasheet objective (#355): its tool and drawer (#587; the diagram's own tests
+are in ``test_objective_sketch``), how it is drawn and picked on the bench, and the menus that
+must not offer it what it cannot do."""
+
+import importlib.util
 
 import pytest
-from PyQt6.QtCore import QPointF
+from PyQt6.QtCore import QPoint, QPointF, Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QDialog, QPushButton
 
 from raycrafter.core.element_drawing import element_stamp, objective_shape
 from raycrafter.core.objective import AplanaticObjective
@@ -10,12 +15,7 @@ from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
 from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.lens_shapes import LensShape, drawn_extent_z
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.objective_settings import (
-    ObjectiveLimitsDialog,
-    falloff_from_text,
-    falloff_text,
-    medium_name,
-)
+from raycrafter.gui.objective_panel import falloff_from_text, falloff_text, medium_name
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from tests.act508 import act508_model
 
@@ -46,99 +46,194 @@ def menu_texts(window: MainWindow, index: int) -> list[str]:
     return [action.text() for action in window.build_element_menu(index).actions()]
 
 
-def test_the_objective_tool_is_in_the_custom_buttons_menu(application):
+def choose(box, text: str) -> None:
+    """Choose a row of a drop-down as the user does."""
+    row = box.findText(text)
+    box.setCurrentIndex(row)
+    box.activated.emit(row)
+
+
+def type_in(box, text: str) -> None:
+    """Type a number over the one in a box, without Enter."""
+    box.selectAll()
+    QTest.keyClicks(box.lineEdit(), text)
+
+
+def test_the_objective_tool_has_its_own_button_and_drawer(application):
     window = new_window(application)
     palette = window.tool_palette
-    assert Tool.ADD_OBJECTIVE in CUSTOM_FAMILY
+    action = palette.tool_actions[Tool.ADD_OBJECTIVE]
+    assert action.isVisible() and action.toolTip() == "Add datasheet objective (O)"
+    assert Tool.ADD_OBJECTIVE not in CUSTOM_FAMILY
     texts = [action.text() for action in palette.custom_family_menu.actions()]
-    assert "Add objective (datasheet) (O)" in texts
+    assert not any("objective" in text.lower() for text in texts)
 
-    palette.custom_family_menu.actions()[texts.index("Add objective (datasheet) (O)")].trigger()
+    action.trigger()
     assert window.tools.tool == Tool.ADD_OBJECTIVE
-    shown = [tool for tool in CUSTOM_FAMILY if palette.tool_actions[tool].isVisible()]
-    assert shown == [Tool.ADD_OBJECTIVE]
-    # Its settings are in the custom parts drawer, with no list of parts (#368).
-    panel = window.custom_parts_panel
-    assert not window.custom_drawer.isHidden() and not panel.list_section.isVisible()
-    assert panel.shown_form() is window.drawer_objective_settings
-    assert window.context_bar.pages.currentWidget() is not (
-        window.context_bar.objective_page.parentWidget()
+    assert not window.objective_drawer.isHidden() and window.custom_drawer.isHidden()
+    assert "Click on the axis to place Objective f=9 mm NA 0.8" in (
+        window.statusBar().currentMessage()
     )
     placement = window.side_view.placement
     point = window.side_view.getPlotItem().vb.mapViewToScene(QPointF(200.0, 0.0))
     window.side_view.move_ghost(placement, point)  # drawn once the pointer is over the plot
     assert placement.elements[0].is_objective and placement.ghosts[0].stamp is not None
+
+    window.tools.escape()
+    assert window.objective_drawer.isHidden() and window.side_view.placement is None
+    window.close()
+
+
+def test_there_is_no_dialog_no_row_in_the_bar_and_no_form_among_the_custom_parts(application):
+    """#587 replaced each of these ways in by the one drawer."""
+    assert importlib.util.find_spec("raycrafter.gui.objective_settings") is None
+    window = new_window(application)
+    bar = window.context_bar
+    assert Tool.ADD_OBJECTIVE not in bar.page_of_tool and not hasattr(bar, "objective_settings")
+    assert set(window.custom_parts_panel.forms) == {"lens", "mirror"}
+
+    place_objective(window)
+    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    panel = window.objective_panel
+    assert not panel.findChildren(QPushButton) and not panel.findChildren(QDialog)
     window.close()
 
 
 def test_the_tool_places_an_objective_with_the_drawers_values_and_selects_it(application):
     window = new_window(application)
     window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
-    window.drawer_objective_settings.na_box.setValue(0.5)  # the next objective's
-    settings = window.context_bar.objective_settings
-    index = place_objective_after_values(window)
+    panel = window.objective_panel
+    panel.na_box.setValue(0.5)  # the next objective's
+    panel.pupil_distance_box.setValue(12.0)
+    choose(panel.kind_box, "Front aperture")
+    panel.front_diameter_box.setValue(1.5)
+    panel.front_distance_box.setValue(0.4)
+    ghost = window.side_view.placement.elements[0]
+    wanted = AplanaticObjective(9.0, 0.5, 1.0, 0.6, None, 12.0, FrontAperture(1.5, 0.4))
+    assert ghost.objective == wanted
+    assert "NA 0.5" in window.statusBar().currentMessage()  # the hint names what is placed
 
-    placed = window.model.state.elements[index]
-    assert placed.is_objective and placed.objective.numerical_aperture == 0.5
-    assert placed.provenance == "datasheet-only"
+    click_at(window, 200.0)
+    placed = window.model.state.elements[window.side_view.selected_index]
+    assert placed.objective == wanted and placed.provenance == "datasheet-only"
     assert window.tools.tool == Tool.MOVE
-    assert window.context_bar.pages.currentWidget() is (
-        window.context_bar.objective_page.parentWidget()
-    )
-    assert settings.na_box.value() == 0.5  # the bar shows the one placed
-    assert window.custom_drawer.isHidden()
+    assert not window.objective_drawer.isHidden()  # now for the one placed
+    assert panel.note_label.text() == placed.name and panel.objective == wanted
+
+    # The tool starts again from the same values, whatever the one on the bench becomes.
+    panel.na_box.setValue(0.6)
+    window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
+    assert panel.na_box.value() == 0.5 and placed.objective.numerical_aperture == 0.6
     window.close()
 
 
-def place_objective_after_values(window: MainWindow) -> int:
-    click_at(window, 200.0)
-    return window.side_view.selected_index
+def test_the_drawer_opens_for_a_selected_objective_and_closes_with_the_selection(application):
+    window = new_window(application)
+    index = place_objective(window)
+    window.side_view.set_selected_element(None)
+    assert window.objective_drawer.isHidden()
+    window.side_view.set_selected_element(index)
+    assert not window.objective_drawer.isHidden()
+    other = next(i for i in range(len(window.model.state.elements)) if i != index)
+    window.side_view.set_selected_element(other)
+    assert window.objective_drawer.isHidden()
+    window.close()
 
 
-def test_the_bar_edits_the_selected_objective_and_each_run_is_one_undo_step(application):
+def test_the_drawer_edits_the_selected_objective_and_each_run_is_one_undo_step(application):
     window = new_window(application)
     # A frozen clock: on a slow machine a redraw between two edits of a run could take longer
     # than the history's merge window, which would split the run into two undo steps.
     window.model.history._clock = lambda: 0.0
     index = place_objective(window)
-    settings = window.context_bar.objective_settings
+    panel = window.objective_panel
     placed = window.model.state.elements[index]
-    assert settings.focal_length_box.value() == 9.0
+    assert panel.focal_length_box.value() == 9.0
     assert medium_name(placed.objective.object_index) == "Air"
 
-    settings.focal_length_box.setValue(10.0)
+    panel.focal_length_box.setValue(10.0)
     application.processEvents()
-    settings.focal_length_box.setValue(12.0)  # a run in one box: one undo step
+    panel.focal_length_box.setValue(12.0)  # a run in one box: one undo step
     application.processEvents()
     assert placed.objective.focal_length_mm == 12.0
     assert placed.semi_aperture == pytest.approx(0.8 * 12.0)  # back aperture 2 f NA / 2
-    assert "f=12 mm" in placed.name
+    assert "f=12 mm" in placed.name and panel.note_label.text() == placed.name
 
-    water = settings.medium_box.findText("Water")
-    settings.medium_box.setCurrentIndex(water)
-    settings.medium_box.activated.emit(water)
+    choose(panel.medium_box, "Water")
     assert placed.objective.object_index == pytest.approx(1.333)
-    assert settings.index_box.value() == pytest.approx(1.333)
+    assert panel.index_box.value() == pytest.approx(1.333)
     application.processEvents()
-
-    settings.working_distance_box.setValue(0.0)  # "not stated"
+    panel.working_distance_box.setValue(0.0)  # "not stated"
     assert placed.objective.working_distance_mm is None
     application.processEvents()
-    settings.pupil_diameter_box.setValue(15.0)
+    panel.pupil_diameter_box.setValue(15.0)
     application.processEvents()
     assert placed.objective.pupil_diameter_mm == 15.0
 
-    objective = lambda: window.model.state.elements[index].objective  # noqa: E731
+    # Undo shows in the drawer and its diagram, with the objective still selected.
+    def objective() -> AplanaticObjective:
+        shown = window.model.state.elements[index].objective
+        assert window.side_view.selected_index == index
+        assert not window.objective_drawer.isHidden()
+        assert panel.objective == panel.sketch.objective == shown
+        return shown
+
     window.undo()  # the back aperture
-    assert objective().pupil_diameter_mm is None
+    assert objective().pupil_diameter_mm is None and panel.pupil_diameter_box.text() == "auto"
     window.undo()  # the working distance
-    assert objective().working_distance_mm == 0.6
+    assert objective().working_distance_mm == 0.6 == panel.working_distance_box.value()
     window.undo()  # the medium
-    assert objective().object_index == 1.0
+    assert objective().object_index == 1.0 and panel.medium_box.currentText() == "Air"
     window.undo()  # the whole run of focal lengths
-    assert window.model.state.elements[index].objective.focal_length_mm == 9.0
+    assert objective().focal_length_mm == 9.0 == panel.focal_length_box.value()
     window.redo()
-    assert window.model.state.elements[index].objective.focal_length_mm == 12.0
+    assert objective().focal_length_mm == 12.0
+    window.close()
+
+
+def test_undoing_the_placement_closes_the_drawer(application):
+    window = new_window(application)
+    place_objective(window)
+    window.undo()
+    assert not any(element.is_objective for element in window.model.state.elements)
+    assert window.objective_drawer.isHidden() and window.side_view.selected_index is None
+    window.close()
+
+
+def test_a_change_made_elsewhere_shows_in_the_open_drawer(application):
+    """An agent's edit redraws the whole design; the API's may only ask for an update."""
+    window = new_window(application)
+    index = place_objective(window)
+    panel = window.objective_panel
+    changed = AplanaticObjective(20.0, 0.5, 1.0, 2.0, None, None, FrontAperture(3.0, 2.0))
+    window.model.set_objective(index, changed)
+    window.show_new_design()
+    assert window.side_view.selected_index == index and not window.objective_drawer.isHidden()
+    assert panel.objective == panel.sketch.objective == changed
+    assert panel.focal_length_box.value() == 20.0 and panel.front_diameter_box.value() == 3.0
+
+    window.model.set_objective(index, AplanaticObjective(30.0, 0.5))
+    window.request_update()
+    window.recompute_and_redraw()
+    assert panel.focal_length_box.value() == 30.0 and panel.sketch.objective.focal_length_mm == 30.0
+    assert panel.kind_box.currentText() == "No field limit"
+    window.close()
+
+
+def test_changing_one_value_keeps_the_others_as_they_are_not_as_their_boxes_round_them(application):
+    window = new_window(application)
+    index = place_objective(window)
+    window.model.set_objective(
+        index,
+        AplanaticObjective(8.9812, 0.8, 1.0, 1.23456, None, None, FrontAperture(4.0, 1.23456)),
+    )
+    window.show_new_design()
+    panel = window.objective_panel
+    panel.na_box.setValue(0.7)
+    panel.front_diameter_box.setValue(3.0)
+    assert window.model.state.elements[index].objective == AplanaticObjective(
+        8.9812, 0.7, 1.0, 1.23456, None, None, FrontAperture(3.0, 1.23456)
+    )
     window.close()
 
 
@@ -147,68 +242,123 @@ def test_editing_marks_the_design_unsaved(application, discard_unsaved_changes):
     index = place_objective(window)
     window.model.mark_saved()
     assert not window.model.has_unsaved_changes()
-    window.context_bar.objective_settings.na_box.setValue(0.6)
+    window.objective_panel.na_box.setValue(0.6)
     assert window.model.has_unsaved_changes()
     assert window.model.state.elements[index].objective.numerical_aperture == 0.6
     window.close()
 
 
-def test_a_refused_value_is_explained_and_the_bar_shows_the_objective_as_it_is(application):
+def test_the_diagram_follows_a_number_while_it_is_typed(application):
     window = new_window(application)
     index = place_objective(window)
-    settings = window.context_bar.objective_settings
+    panel = window.objective_panel
     before = window.model.state.elements[index].objective
 
-    settings.na_box.setValue(1.2)  # above the index of air
-    assert window.model.state.elements[index].objective == before
-    assert settings.na_box.value() == before.numerical_aperture
-    assert "numerical aperture" in window.statusBar().currentMessage().lower()
+    type_in(panel.na_box, "0.")  # unfinished: nothing changes and nothing is said
+    assert panel.sketch.objective == before and not panel.message.text()
+    QTest.keyClicks(panel.na_box.lineEdit(), "5")
+    assert panel.sketch.objective.numerical_aperture == 0.5
+    assert window.model.state.elements[index].objective == before  # until it is finished
+    QTest.keyClick(panel.na_box.lineEdit(), Qt.Key.Key_Return)
+    assert window.model.state.elements[index].objective.numerical_aperture == 0.5
 
-    # The same in the ghost: the tool's next values stay as they were.
-    window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
-    settings = window.drawer_objective_settings
-    settings.na_box.setValue(1.2)
-    assert window.tools.next_objective.numerical_aperture == before.numerical_aperture
-    assert settings.na_box.value() == before.numerical_aperture
+    choose(panel.kind_box, "Front aperture")
+    type_in(panel.front_diameter_box, "0.4")
+    assert panel.sketch.objective.field_limit.diameter_mm == 0.4
+    type_in(panel.pupil_distance_box, "33")
+    assert panel.sketch.objective.pupil_distance_mm == 33.0
     window.close()
 
 
-def test_the_limits_dialog_gives_the_pupil_distance_and_the_field_limit(application):
+def test_a_refused_value_is_explained_and_applied_once_it_can_be(application):
+    """The diagram and the objective stay as they were; NA 1.0 and then Water is a water
+    immersion objective."""
     window = new_window(application)
     index = place_objective(window)
-    objective = window.model.state.elements[index].objective
-    dialog = ObjectiveLimitsDialog(None, objective)
-    assert dialog.settings() == {"pupil_distance_mm": None, "field_limit": None}
+    panel = window.objective_panel
+    before = window.model.state.elements[index].objective
 
-    dialog.pupil_distance_box.setValue(12.0)
-    dialog.kind_box.setCurrentIndex(dialog.kind_box.findData("front aperture"))
-    dialog.diameter_box.setValue(1.2)
-    dialog.distance_box.setValue(0.5)
-    assert dialog.settings() == {
-        "pupil_distance_mm": 12.0,
-        "field_limit": FrontAperture(1.2, 0.5),
-    }
+    type_in(panel.na_box, "1.0")
+    assert "numerical aperture must be" in panel.message.text()
+    assert panel.sketch.objective == before
+    QTest.keyClick(panel.na_box.lineEdit(), Qt.Key.Key_Return)
+    window.recompute_and_redraw()  # a redraw does not take it out of the box
+    assert panel.na_box.value() == 1.0 and "numerical aperture must be" in panel.message.text()
+    assert window.model.state.elements[index].objective == panel.sketch.objective == before
 
-    dialog.kind_box.setCurrentIndex(dialog.kind_box.findData("fall-off"))
-    dialog.falloff_edit.setPlainText("0 1\n0.5, 0.9\n1 0")
-    assert dialog.field_limit() == FieldFalloff((0.0, 0.5, 1.0), (1.0, 0.9, 0.0))
-    dialog.falloff_edit.setPlainText("0 1\n1 1.5")
-    with pytest.raises(ValueError, match="never rise|0..1"):
-        dialog.field_limit()
-    dialog.falloff_edit.setPlainText("0 1\nx")
-    dialog._accept_if_valid()  # stays open, saying what is wrong
-    assert 'not "x"' in dialog.message.text() and dialog.result() == 0
-
-    dialog.falloff_edit.setPlainText("0 1\n1 0")
-    window.context_bar.objective_settings.settings_changed.emit(dialog.settings())
+    choose(panel.medium_box, "Water")
     placed = window.model.state.elements[index].objective
-    assert placed.pupil_distance_mm == 12.0
-    assert placed.field_limit == FieldFalloff((0.0, 1.0), (1.0, 0.0))
-    # ... and the dialog opens again with what the objective has.
-    again = ObjectiveLimitsDialog(None, placed)
-    assert again.kind_box.currentData() == "fall-off"
-    assert falloff_from_text(again.falloff_edit.toPlainText()) == placed.field_limit
-    assert falloff_text(placed.field_limit) == "0  1\n1  0"
+    assert (placed.numerical_aperture, placed.object_index) == (1.0, 1.333)
+    assert not panel.message.text() and panel.sketch.objective == placed
+
+    # Selecting it again shows it as it is.
+    panel.working_distance_box.setValue(400.0)
+    assert "working distance" in panel.message.text()
+    window.side_view.set_selected_element(None)
+    window.side_view.set_selected_element(index)
+    assert panel.working_distance_box.value() == 0.6 and not panel.message.text()
+
+    # The same for the one to be placed: the tool's values stay as they were.
+    window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
+    panel.na_box.setValue(1.2)
+    assert "numerical aperture must be" in panel.message.text()
+    assert window.tools.objectives.next_objective.numerical_aperture == 0.8
+    assert window.side_view.placement.elements[0].objective.numerical_aperture == 0.8
+    window.close()
+
+
+def test_the_limits_are_set_in_the_drawer(application):
+    window = new_window(application)
+    index = place_objective(window)
+    panel = window.objective_panel
+
+    def placed() -> AplanaticObjective:
+        return window.model.state.elements[index].objective
+
+    panel.pupil_distance_box.setValue(12.0)
+    assert placed().pupil_distance_mm == 12.0
+    panel.pupil_distance_box.setValue(0.0)
+    assert placed().pupil_distance_mm is None and panel.pupil_distance_box.text() == "f"
+
+    # The front aperture first offered is at the front, just wide enough for the cone.
+    choose(panel.kind_box, "Front aperture")
+    offered = placed().field_limit
+    assert offered.distance_mm == 0.6
+    assert 1.6 < offered.diameter_mm <= 1.61  # 2 x 0.6 mm x tan(53.13 deg) = 1.6 mm
+    assert panel.sketch.curve.shares[0] == pytest.approx(1.0)
+    panel.front_diameter_box.setValue(1.2)
+    panel.front_distance_box.setValue(0.5)
+    assert placed().field_limit == FrontAperture(1.2, 0.5)
+    panel.front_distance_box.setValue(100.0)
+    assert "front aperture must lie in front" in panel.message.text()
+    assert placed().field_limit == FrontAperture(1.2, 0.5)
+
+    choose(panel.kind_box, "Fall-off table")
+    assert placed().field_limit == FieldFalloff((0.0, 0.8), (1.0, 0.0))
+    panel.falloff_edit.setPlainText("0 1\n0.5, 0.9\n1 0")
+    table = FieldFalloff((0.0, 0.5, 1.0), (1.0, 0.9, 0.0))
+    assert placed().field_limit == table and not panel.message.text()
+    for text, problem in (
+        ("0 1\n1 1.5", "never rise"),
+        ("0 1\nx", 'not "x"'),
+        ("0 1", "two rows"),
+        ("0 1\n1 a", "not two numbers"),
+        ("0.1 1\n1 0", "The table's heights must start at 0"),
+    ):
+        panel.falloff_edit.setPlainText(text)
+        assert problem in panel.message.text() and "Falloff" not in panel.message.text()
+        assert placed().field_limit == panel.sketch.objective.field_limit == table
+    panel.na_box.setValue(0.7)  # another value is still applied, and the table still wrong
+    assert placed().numerical_aperture == 0.7 and "The table's" in panel.message.text()
+
+    # Selected again, the drawer shows the table the objective has.
+    window.side_view.set_selected_element(None)
+    window.side_view.set_selected_element(index)
+    assert panel.kind_box.currentText() == "Fall-off table" and not panel.message.text()
+    assert falloff_from_text(panel.falloff_edit.toPlainText()) == table
+    assert falloff_text(FieldFalloff((0.0, 1.0), (1.0, 0.0))) == "0  1\n1  0"
+    choose(panel.kind_box, "No field limit")
+    assert placed().field_limit is None and panel.sketch.curve is None
     window.close()
 
 
@@ -280,43 +430,70 @@ def test_the_bench_list_says_what_the_objective_is(application):
     window.close()
 
 
-@pytest.mark.parametrize("width", [NARROW_SCREEN_PX, 1300])
-def test_a_narrow_window_keeps_the_objective_settings_and_focus_lock(application, width):
+@pytest.mark.parametrize("size", [(NARROW_SCREEN_PX, 650), (1440, 900)])
+def test_the_drawer_fits_the_window_and_its_form_is_never_squeezed(application, size):
     window = MainWindow(act508_model())
     window.show()
-    bar = window.context_bar
-    window.resize(width, 800)
-    place_objective(window, 150.0)  # selected: the bar shows its settings
+    window.resize(*size)
+    place_objective(window, 150.0)
+    drawer, panel = window.objective_drawer, window.objective_panel
+    drawer.slide.stop()
+    drawer.slide.setCurrentTime(drawer.slide.duration())  # fully in
     for _ in range(3):
         application.processEvents()
-    kept = [bar.pages, window.design_bar, bar.objective_settings]
-    assert all(widget.isVisible() for widget in kept)
-    assert window.width() == width
-    assert bar.objective_settings.limits_button.geometry().right() <= bar.pages.width()
+    assert window.width() == size[0]
     assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    assert drawer.geometry().right() < window.width()
+    assert panel.width() < drawer.width()  # some of the plots stay in view, to click on
+    assert panel.sketch.width() > panel.form_scroll.width()
+    form = panel.form_scroll.widget()
+    assert form.sizeHint().width() <= panel.form_scroll.viewport().width()
     window.close()
 
 
-def test_the_settings_never_move_when_the_object_medium_changes(application):
-    """The index box is always there: choosing another medium moves no other control."""
+def test_the_front_apertures_boxes_line_up_with_the_back_apertures(application):
     window = new_window(application)
     place_objective(window)
-    settings = window.context_bar.objective_settings
+    panel = window.objective_panel
+    choose(panel.kind_box, "Front aperture")
+    for _ in range(3):
+        application.processEvents()
+    for front, back in (
+        (panel.front_diameter_box, panel.pupil_diameter_box),
+        (panel.front_distance_box, panel.pupil_distance_box),
+    ):
+        assert abs(front.mapTo(panel, QPoint()).x() - back.mapTo(panel, QPoint()).x()) <= 1
+
+
+def test_nothing_in_the_drawer_moves_when_a_setting_changes(application):
+    """Another medium, a kind of field limit or a message moves no other control."""
+    window = new_window(application)
+    place_objective(window)
+    panel = window.objective_panel
     boxes = [
-        settings.focal_length_box,
-        settings.na_box,
-        settings.medium_box,
-        settings.index_box,
-        settings.working_distance_box,
-        settings.pupil_diameter_box,
-        settings.limits_button,
+        panel.focal_length_box,
+        panel.na_box,
+        panel.medium_box,
+        panel.index_box,
+        panel.working_distance_box,
+        panel.pupil_diameter_box,
+        panel.pupil_distance_box,
+        panel.kind_box,
+        panel.form_scroll,
+        panel.sketch,
     ]
     application.processEvents()
     before = [box.geometry() for box in boxes]
-    settings.medium_box.activated.emit(settings.medium_box.findText("Oil"))
-    settings.working_distance_box.setValue(0.0)
-    application.processEvents()
-    assert [box.geometry() for box in boxes] == before
+    for change in (
+        lambda: choose(panel.medium_box, "Oil"),
+        lambda: panel.working_distance_box.setValue(0.0),
+        lambda: choose(panel.kind_box, "Front aperture"),
+        lambda: choose(panel.kind_box, "Fall-off table"),
+        lambda: panel.na_box.setValue(2.0),  # refused, with a message
+    ):
+        change()
+        application.processEvents()
+        assert [box.geometry() for box in boxes] == before
     window.close()
 
 

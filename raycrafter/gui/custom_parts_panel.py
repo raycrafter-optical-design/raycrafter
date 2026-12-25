@@ -6,9 +6,8 @@ drawer is (``drawer_page``): the saved parts of the tool's kind (``show_kind``) 
 the left, custom lenses, custom mirrors or saved assemblies, with Rename and the red cross
 under it; on the right the form that designs a new part of that kind, saved into the list (an
 assembly has none: it is saved from the bench). Choosing a part makes its ghost follow the
-pointer. For the datasheet objective there is no list, only its settings
-(``objective_settings``). The drawer
-is as wide as what it shows. This module only displays; ``custom_part_actions`` does the work.
+pointer. The drawer is as wide as what it shows. This module only displays;
+``custom_part_actions`` does the work.
 """
 
 from __future__ import annotations
@@ -29,16 +28,15 @@ from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import delete_icon
 
 # What the drawer shows. An assembly is a saved part of two or more elements, or a live
-# instrument: it has a list and no form; the objective a form and no list.
-LENS, MIRROR, ASSEMBLY, OBJECTIVE = "lens", "mirror", "assembly", "objective"
+# instrument: it has no form.
+LENS, MIRROR, ASSEMBLY = "lens", "mirror", "assembly"
 TITLES = {
     LENS: "Custom lenses",
     MIRROR: "Custom mirrors",
     ASSEMBLY: "Saved assemblies",
-    OBJECTIVE: "Datasheet objective",
 }
-LIST_HEADERS = {LENS: "Saved", MIRROR: "Saved", ASSEMBLY: "Saved"}
-FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror"}  # the objective's title says it
+LIST_HEADER = "Saved"
+FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror"}
 NO_PARTS = {
     LENS: "No custom lenses yet",
     MIRROR: "No custom mirrors yet",
@@ -56,7 +54,7 @@ class CustomPartsPanel(DrawerPage):
     Parameters
     ----------
     forms : dict
-        The form of each kind that has one (``LENS``, ``MIRROR``, ``OBJECTIVE``).
+        The form of each kind that has one (``LENS``, ``MIRROR``).
 
     Signals
     -------
@@ -74,7 +72,7 @@ class CustomPartsPanel(DrawerPage):
     width_changed = pyqtSignal()
 
     def __init__(self, forms: dict[str, QWidget]) -> None:
-        super().__init__(TITLES[LENS], LIST_HEADERS[LENS], LIST_WIDTH_PX)
+        super().__init__(TITLES[LENS], LIST_HEADER, LIST_WIDTH_PX)
         self.kind = LENS
         self.forms = forms
         self.part_list.currentItemChanged.connect(lambda _now, _before: self._emit_chosen())
@@ -116,17 +114,15 @@ class CustomPartsPanel(DrawerPage):
         self.content.addWidget(form_scroll, stretch=1)
 
     def show_kind(self, kind: str) -> None:
-        """Show the saved parts and the form of this kind (``LENS`` or ``MIRROR``), the saved
-        assemblies alone (``ASSEMBLY``), or the objective's settings alone (``OBJECTIVE``)."""
+        """Show the saved parts and the form of this kind (``LENS`` or ``MIRROR``), or the
+        saved assemblies alone (``ASSEMBLY``)."""
         self.kind = kind
         self.title_label.setText(TITLES[kind])
-        self.list_section.setVisible(kind in LIST_HEADERS)
-        self.part_list.setHeaderLabels([LIST_HEADERS.get(kind, "")])
         self.form_title.setVisible(kind in FORM_TITLES)
         self.form_title.setText(FORM_TITLES.get(kind, ""))
         for form_kind, form in self.forms.items():
             form.setVisible(form_kind == kind)
-        self.note_label.setText((self.chosen_part() or "") if kind in LIST_HEADERS else "")
+        self.note_label.setText(self.chosen_part() or "")
         # The drawer is as wide as the list and the form at its natural width, so that no box
         # is squeezed (the form scrolls only up and down, on a short screen).
         self.form_scroll.setVisible(kind in self.forms)
