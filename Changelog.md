@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- **Thorlabs' discontinued Ø2" achromats** are in the catalogue: AC508-200, -250, -300 and -500 with the A, B and C coatings, and AC508-400-A. The lens list, its tooltips, the bench and `search_lenses` say *Discontinued*; they are placed and traced like any other lens, and ZMX import names them. Lenses still sold are offered first when a lens is being replaced or searched for by a script or agent. AC508-400-B and -C are not included: their files trace to 397.0 and 402.7 mm.
 - **Zoom into the bench** with a pinch, or Cmd/Ctrl and scroll; scroll or drag empty space to pan. The *Fit* button, or Cmd/Ctrl+0, shows the whole bench again ([#303](https://github.com/raycrafter-optical-design/raycrafter/issues/303)).
 - **Save ZMX on Windows** wrote a blank line after every line, and left a second stop in some files ([#584](https://github.com/raycrafter-optical-design/raycrafter/issues/584)). Export such files again.
 - **Import ZMX**: a surface whose material Zemax picks up from a surface in air was read as glass of index 1.5, with no note, or the file was refused ([#585](https://github.com/raycrafter-optical-design/raycrafter/issues/585)). Import such files again.

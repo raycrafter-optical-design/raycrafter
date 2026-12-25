@@ -41,6 +41,8 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
 )
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel
+from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog.catalog import DISCONTINUED
 
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
@@ -239,6 +241,10 @@ class SideViewHover(_SideViewPart):
         if isinstance(element, PlacedMirror) and element.scan is not None:
             name, assembly_name = scanner_hover_text(element), None  # short, so not clipped
         text = name if assembly_name is None else f"{name} · {assembly_name}"
+        if isinstance(element, PlacedLens) and vendors.is_discontinued(
+            element.part_number, element.vendor
+        ):
+            text += f" · {DISCONTINUED}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
             text += f" · {black_box_side_text(element)}"
         if element.is_stop:

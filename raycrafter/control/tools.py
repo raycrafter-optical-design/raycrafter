@@ -70,7 +70,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
-from raycrafter.lenscatalog import whitebox
+from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CYLINDRICAL_LENSES, CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.report import figures
@@ -175,6 +175,7 @@ def _element_properties(element: AnyElement) -> dict:
         "is_black_box": element.is_black_box,
         "objective": None if element.objective is None else element.objective.to_dict(),
         "provenance": element.provenance or None,
+        "discontinued": vendors.is_discontinued(element.part_number, element.vendor),
         "reversed": element.is_black_box and element.flipped,
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
@@ -418,7 +419,8 @@ class DesignTools(
         category: str | None = None,
         limit: int = DEFAULT_SEARCH_LIMIT,
     ) -> dict:
-        """Catalogue lenses matching all the given filters, nearest to the focal range first.
+        """Catalogue lenses matching all the given filters, shortest |focal length| first, the
+        discontinued ones (``discontinued`` true; still usable) after all the others.
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
         vendor and description. The catalogue also has mirrors, each with ``mirror`` true:
@@ -975,7 +977,8 @@ class DesignTools(
         ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
         on its front), ``apertures_derived`` and ``notes`` (only their first sentence
         unless ``full_notes``); other lenses do not. A design with a ``provenance`` (patent
-        objectives, black boxes) says it. A rectangular lens has ``rectangle_mm`` (width,
+        objectives, black boxes) says it. A part its maker no longer sells has ``discontinued``
+        true (it can still be placed). A rectangular lens has ``rectangle_mm`` (width,
         height), and a cylindrical one ``cylindrical`` (#365). An off-axis parabola (#481), a
         mirror, has ``mirror`` true, its ``reflected_focal_length_mm`` (the ``focal_length_mm``),
         ``parent_focal_length_mm``, ``off_axis_deg`` and ``sources``; a curved mirror used on
@@ -999,6 +1002,7 @@ class DesignTools(
             "immersion": entry.immersion,
             "apertures_derived": entry.apertures_derived,
             "provenance": entry.provenance,
+            "discontinued": entry.discontinued,
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})

@@ -7,7 +7,7 @@
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
 `c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
-Tests: unit `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
+Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
 `test_mirror_catalogue` (#534: counts per family, f = R / 2 and its sign against Edmund's stated f, every
@@ -31,6 +31,12 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `read_packaged_catalog`; category constants (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
   `CatalogEntry.rectangle_mm` (width, height from the file's `SQAP`, written by the build; a
   rectangle's `semi_aperture` is half its height, `outer_diameter_mm` its longer side).
+  `discontinued` (lens-vault #27; absent in a record means still sold): a part its maker no longer
+  sells, listed as `DISCONTINUED`; set by `l.thorlabs` and `l.edmund_optics` from the record,
+  asked of a part on the bench with `l.vendors.is_discontinued`. Shown by the lens browser (Type
+  column and tooltip), the bench list, the name tag, `search_lenses` / `get_lens` / `get_design`
+  and `ElementInfo`. Offered last: `search_catalog`, `group_for_tree(current_first=True)` (a
+  replacement), and the ZMX match of parts no comment names.
 - `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
   transmission load: read once and shared, so never change an entry.
 - `l.thorlabs`, `l.edmund_optics`: the vendor modules: records -> `CatalogEntry` (coating,
