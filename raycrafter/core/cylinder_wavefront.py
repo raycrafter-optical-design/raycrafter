@@ -210,9 +210,20 @@ def resolved_shift_count(
             return len(shifts)  # shifted clean off: nothing more to sum
         difference = along_phase[shift:] - along_phase[: size - shift]
         lit = along_inside[shift:] & along_inside[: size - shift]
-        difference = np.where(lit, difference, np.nan)
-        for step_axis in (0, 1):
-            steps = np.nan_to_num(np.abs(np.diff(difference, axis=step_axis)), nan=0.0)
-            if steps.max(initial=0.0) > largest_step_waves:
-                return count
+        if not is_product_resolved(difference, lit, largest_step_waves):
+            return count
     return len(shifts)
+
+
+def is_product_resolved(
+    difference_waves: np.ndarray, lit: np.ndarray, largest_step_waves: float
+) -> bool:
+    """True if the phase of a pupil times its shifted self, ``difference_waves`` on an even
+    grid, changes by no more than ``largest_step_waves`` between neighbouring samples where
+    both pupils are lit (``lit``)."""
+    difference = np.where(lit, difference_waves, np.nan)
+    for step_axis in (0, 1):
+        steps = np.nan_to_num(np.abs(np.diff(difference, axis=step_axis)), nan=0.0)
+        if steps.max(initial=0.0) > largest_step_waves:
+            return False
+    return True

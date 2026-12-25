@@ -20,6 +20,7 @@ from tests.test_unit.test_cylinder_wavefront import (
     pcx_on_its_line_focus,
 )
 from tests.test_unit.test_mtf import defocused_circular_pupil
+from tests.test_unit.test_vane_shares import telescope
 
 WAVELENGTH_NM = 587.6
 CURVES = ("tangential", "sagittal", "limit_tangential", "limit_sagittal")
@@ -172,3 +173,70 @@ def test_agents_get_every_frequency_they_ask_for():
     assert len(found["frequency_cycles_per_mm"]) == 40
     assert found["tangential"] == pytest.approx(expected.tangential, abs=1e-5)
     assert len(tools.get_mtf()["frequency_cycles_per_mm"]) <= 25  # by default, thinned
+
+
+# ------------------------------------------------- far below the default step: the memory
+
+
+def default_step(state) -> float:
+    return float(mtf.compute_mtf(state).frequency[1])
+
+
+@pytest.fixture
+def samples_at_once(monkeypatch) -> list[int]:
+    """How many places the pupil is interpolated at, for each time it is: what the MTF's arrays
+    are the size of (some 140 to 200 bytes a place in all)."""
+    sizes = []
+
+    class CountedInterpolator(mtf.LinearNDInterpolator):
+        def __call__(self, grid_l, grid_m):
+            sizes.append(grid_l.size)
+            return super().__call__(grid_l, grid_m)
+
+    monkeypatch.setattr(mtf, "LinearNDInterpolator", CountedInterpolator)
+    return sizes
+
+
+@pytest.mark.parametrize("geometric", [False, True])
+def test_a_low_frequency_takes_no_more_memory_than_a_strip(samples_at_once, geometric):
+    """A grid for a tenth of the default step has 4 million samples, and one for a thousandth
+    would have 4e10 (#440): never more than a strip at once, and few enough in all."""
+    bench = defocused_lens(202.0)
+    step = default_step(bench.state())
+    for part, most_in_all in ((0.1, 5e6), (0.001, 15e6)):
+        samples_at_once.clear()
+        bench.mtf(geometric=geometric, frequencies=[part * step])
+        # A strip (STRIP_SAMPLES, 1e6), with the few rows its shifted self reaches further.
+        assert max(samples_at_once) <= 1.05e6
+        assert sum(samples_at_once) <= most_in_all
+
+
+@pytest.mark.parametrize("part", [0.23, 1.0, 2.6])
+@pytest.mark.parametrize("make_state", [telescope, cylinder_pcx], ids=["vanes", "cylinder"])
+def test_the_strips_give_the_whole_grids_values(monkeypatch, make_state, part):
+    """The same sums, added up in another order: alike to rounding, in strips of a few rows,
+    fewer than the pupil is shifted by, as in one piece."""
+    state = make_state()
+    frequencies = [part * default_step(state)]
+    whole = mtf.compute_mtf(state, frequencies=frequencies)
+    monkeypatch.setattr(mtf, "STRIP_SAMPLES", 3000)
+    strips = mtf.compute_mtf(state, frequencies=frequencies)
+    assert strips.notes == whole.notes
+    for name in CURVES:
+        np.testing.assert_allclose(getattr(strips, name), getattr(whole, name), atol=1e-13)
+
+
+@pytest.mark.parametrize("make_state", [telescope, cylinder_pcx], ids=["vanes", "cylinder"])
+def test_a_shift_by_part_of_a_step_gives_the_finer_grids_values(monkeypatch, make_state):
+    """Below 1 / FINEST_GRID of the default step the pupil is shifted by part of a step: moved up
+    to an eighth of a step here, it is within 1e-4 of the grid the frequency is a whole step of."""
+    state = make_state()
+    frequencies = [0.12 * default_step(state)]
+    finer_grid = mtf.compute_mtf(state, frequencies=frequencies)
+    monkeypatch.setattr(mtf, "FINEST_GRID", 8)
+    part_step = mtf.compute_mtf(state, frequencies=frequencies)
+    assert part_step.notes == finer_grid.notes
+    for name in CURVES:
+        given, expected = getattr(part_step, name), getattr(finer_grid, name)
+        assert not np.array_equal(given, expected)  # another grid
+        np.testing.assert_allclose(given, expected, atol=1e-4)

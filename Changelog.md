@@ -25,6 +25,7 @@ Each release also has a release message on
 - **The MTF of a pupil with a straight edge**, as behind a rectangular aperture, is more accurate: up to 0.0045 out before, 0.0005 at most now. MTFs of other pupils move by less than 0.001.
 - **Agents (MCP)**: importing a ZMX or Optiland file with a glass that has no absorption data, such as CaF2, printed a warning into the channel agents use ([evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14)).
 - **Eleven glasses** whose data list a wavelength twice or out of order made every analysis of a lens fail: Ohara L-BAL35P and L-LAH85, Hikari NICF-A, -U, -V and NIFS-A, -S, -U, -V, LZOS CTK8 and OF1. They can be used now.
+- **The MTF at frequencies you give** (`Bench.mtf(frequencies=...)`, `get_mtf`) no longer takes gigabytes of memory far below the first frequency of the default curve, and a list of frequencies is several times faster ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)). The values are the same.
 
 
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)

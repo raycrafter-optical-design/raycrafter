@@ -58,6 +58,7 @@ from raycrafter.core.cylinder_wavefront import (
     MIN_FRESNEL_NUMBER,
     NOT_FOCUSED_REASON,
     QuadraticPart,
+    is_product_resolved,
     largest_phase_curvature_waves,
     resolved_shift_count,
 )
@@ -95,6 +96,17 @@ MTF_FREQUENCIES = 101  # from 0 to the highest cutoff
 FEWEST_SAMPLES_ACROSS = 32
 # The pupil is resampled this many times more finely than the step between frequencies.
 PUPIL_OVERSAMPLING = 2
+# A frequency below the default step is worked out on a finer grid, whose samples grow as the
+# square of how far below it is. It is worked out in strips of rows of about this many samples,
+# so the memory does not grow with it: in one piece it took gigabytes (#440).
+STRIP_SAMPLES = 1_000_000
+# So that the time does not grow without end either, below 1 / FINEST_GRID of the default step
+# (a grid of 10^8 samples, half a minute) the pupil is shifted by a part of a step, on a grid
+# PART_STEP_GRID times finer than the default: within 2e-5 of the strips' values (TO MEASURE AGAIN). On the
+# default grid itself a part of a step is up to 4e-4 off (TO MEASURE AGAIN), so higher frequencies keep their
+# own grid.
+FINEST_GRID = 50
+PART_STEP_GRID = 10
 # Where across a cell the pupil's edge cuts its share inside is sampled (``_share_inside``).
 SHARE_COLUMNS = 16
 LIMITS_AGREE = 0.005  # the largest difference of two diffraction limits drawn as one
@@ -439,63 +451,139 @@ def _at_frequencies(
 
     The pupil is resampled with a grid step that makes the frequency a whole number of steps
     (``_frequency_grids``): the default grid where the frequency is one of the default ones
-    (so these give the default curves to the last bit), else a grid as fine or a little
-    finer. Past the cutoff the pupil is shifted clean off itself: 0."""
+    (so these give the default curves to the last bit), else a grid as fine or finer. A grid
+    of many samples is worked out in strips (``_grid_transfers``), which changes the values by
+    rounding alone. Past the cutoff the pupil is shifted clean off itself: 0."""
     count = frequency.size
     transfers = {
         axis: _Transfers(np.zeros(count, complex), np.zeros(count, complex), np.ones(count, bool))
         for axis in (0, 1)
     }
     default_step = np.linspace(0.0, _cutoff(waves), MTF_FREQUENCIES)[1]
+    surfaces = [_PupilSurface(wave, waves[0].chief_point_mm, obstructed) for wave in waves]
     for step, indices, multiples in _frequency_grids(frequency, default_step):
-        pupils = _resampled_pupils(waves, step, obstructed)
+        of_waves = [_grid_transfers(surface, step, multiples, on_sphere) for surface in surfaces]
         for axis, found in transfers.items():
-            found.transfer[indices] = np.mean(
-                [_transfer(pupil, axis, multiples) for pupil in pupils], axis=0
-            )
-            found.limit[indices] = np.mean(
-                [_transfer(pupil, axis, multiples, limit=True) for pupil in pupils], axis=0
-            )
-            if not on_sphere:
-                continue
-            for index, multiple in zip(indices, multiples):
-                found.resolved[index] = all(
-                    resolved_shift_count(
-                        pupil.phase_waves,
-                        pupil.inside,
-                        np.array([multiple * PUPIL_OVERSAMPLING * pupil.finer[axis]]),
-                        axis,
-                        LARGEST_PHASE_STEP_WAVES,
-                    )
-                    == 1
-                    for pupil in pupils
-                )
+            found.transfer[indices] = np.mean([each[axis].transfer for each in of_waves], axis=0)
+            found.limit[indices] = np.mean([each[axis].limit for each in of_waves], axis=0)
+            found.resolved[indices] = np.all([each[axis].resolved for each in of_waves], axis=0)
     return transfers
 
 
 def _frequency_grids(
     frequency: np.ndarray, default_step: float
-) -> list[tuple[float, list[int], list[int]]]:
+) -> list[tuple[float, list[int], list[float]]]:
     """The frequencies grouped by the frequency step of the grid each is worked out on:
-    ``(step, indices into frequency, frequency / step for each)``. A frequency that is a whole
-    number of default steps (to 1e-9, so the default frequencies themselves) goes on the default
-    grid; any other on its own, of step frequency / ceil(frequency / default step), no coarser
-    than the default."""
+    ``(step, indices into frequency, frequency / step for each)``.
+
+    - A whole number of default steps (to 1e-9, so the default frequencies themselves): on the
+      default grid.
+    - Below 1 / ``FINEST_GRID`` of the default step: together on a grid ``PART_STEP_GRID`` times
+      finer than the default, of which they are a part of a step.
+    - Any other: on its own grid, of step frequency / ceil(frequency / default step), no coarser
+      than the default."""
     default_indices: list[int] = []
-    default_multiples: list[int] = []
-    grids: list[tuple[float, list[int], list[int]]] = []
+    default_multiples: list[float] = []
+    part_indices: list[int] = []
+    part_multiples: list[float] = []
+    grids: list[tuple[float, list[int], list[float]]] = []
     for index, value in enumerate(frequency):
         ratio = value / default_step if default_step > 0.0 else 0.0
         nearest = round(ratio)
         if value == 0.0 or (nearest >= 1 and abs(ratio - nearest) <= 1e-9 * nearest):
             default_indices.append(index)
             default_multiples.append(nearest)
+        elif ratio * FINEST_GRID < 1.0:
+            part_indices.append(index)
+            part_multiples.append(ratio * PART_STEP_GRID)
         else:
             multiple = math.ceil(ratio)
             grids.append((value / multiple, [index], [multiple]))
+    if part_indices:
+        grids.insert(0, (default_step / PART_STEP_GRID, part_indices, part_multiples))
     if default_indices:
         grids.insert(0, (default_step, default_indices, default_multiples))
     return grids
+
+
+def _grid_transfers(
+    surface: _PupilSurface, frequency_step: float, multiples: Sequence[float], on_sphere: bool
+) -> dict[int, _Transfers]:
+    """One wave's OTF along each pupil axis (as ``_at_frequencies``) at ``multiples`` of the
+    grid's frequency step: ``_transfer``'s sums, added up strip by strip (``STRIP_SAMPLES``), so
+    that only a strip of the pupil is in memory at once.
+
+    A strip along the rows reaches as many rows further as the pupil is shifted by. For a
+    multiple that is not whole, the shifted pupil's cells fall between the grid's and are worked
+    out at their own places (``_PupilGrid.moved``)."""
+    grid = surface.grid(frequency_step)
+    totals = {
+        axis: _Transfers(
+            np.zeros(len(multiples), complex),
+            np.zeros(len(multiples), complex),
+            np.ones(len(multiples), bool),
+        )
+        for axis in (0, 1)
+    }
+    # Each frequency's shift along an axis, in samples, with the moved grid where it is not whole.
+    shifts: dict[int, list[tuple[float, _PupilGrid | None]]] = {0: [], 1: []}
+    for axis, along in shifts.items():
+        for multiple in multiples:
+            shift = multiple * PUPIL_OVERSAMPLING * grid.finer[axis]
+            is_whole = float(multiple).is_integer()
+            along.append((shift, None) if is_whole else (shift, grid.moved(axis, shift)))
+    furthest = max((int(shift) for shift, moved in shifts[0] if moved is None), default=0)
+    row_count, column_count = grid.along_m.size, grid.along_l.size
+    light = 0.0
+    strip_rows = max(1, STRIP_SAMPLES // column_count)
+    for first in range(0, row_count, strip_rows):
+        last = min(first + strip_rows, row_count)
+        # One row more than the shift: the phase's step to the next strip is checked too.
+        strip = grid.rows(first, last + furthest + 1)
+        own = strip.part(slice(last - first))
+        light += float(np.sum(own.share * np.abs(own.phasor) ** 2))
+        for axis, total in totals.items():
+            low, high = (side if axis == 0 else side[first:last] for side in grid.sides[axis])
+            for index, (shift, moved) in enumerate(shifts[axis]):
+                if shift == 0 or shift >= (row_count, column_count)[axis]:
+                    continue  # the light itself, put in below, or shifted off the grid: 0
+                if moved is not None:
+                    ahead, behind = moved.rows(first, last + 1), strip
+                elif axis == 0:
+                    ahead, behind = strip.part(slice(int(shift), None)), strip
+                else:
+                    ahead = strip.part(slice(None), slice(int(shift), None))
+                    behind = strip.part(slice(None), slice(column_count - int(shift)))
+                # The strip's own rows, and one more for the phase's steps.
+                rows = min(last - first + 1, ahead.phasor.shape[0], behind.phasor.shape[0])
+                ahead, behind = ahead.part(slice(rows)), behind.part(slice(rows))
+                if on_sphere and total.resolved[index]:
+                    total.resolved[index] = is_product_resolved(
+                        ahead.phase_waves - behind.phase_waves,
+                        ahead.inside & behind.inside,
+                        LARGEST_PHASE_STEP_WAVES,
+                    )
+                if not shift < grid.width[axis] - 1e-6:
+                    continue  # clean off itself, though the end cells touch (``_transfer``)
+                there, here = (
+                    PupilSamples(*(np.moveaxis(values, axis, 0) for values in samples))
+                    for samples in (
+                        ahead.part(slice(last - first)),
+                        behind.part(slice(last - first)),
+                    )
+                )
+                both = _share_in_both(
+                    there.share, here.share, shift, low, high, first if axis == 0 else 0
+                )
+                total.transfer[index] += np.sum(there.phasor * np.conj(here.phasor) * both)
+                total.limit[index] += np.sum(np.abs(there.phasor) * np.abs(here.phasor) * both)
+    whole_light = np.complex128(light * surface.vane_shortfall)
+    for axis, total in totals.items():
+        unshifted = [shift == 0 for shift, _ in shifts[axis]]
+        for values in (total.transfer, total.limit):
+            values[unshifted] = whole_light
+            values /= whole_light
+    return totals
 
 
 def _geometric_result(
@@ -625,6 +713,157 @@ class ResampledPupil(NamedTuple):
     finer: tuple[int, int] = (1, 1)
 
 
+class PupilSamples(NamedTuple):
+    """A pupil in some of the cells of a grid, rows along m and columns along l
+    (``ResampledPupil`` says what each is)."""
+
+    phasor: np.ndarray
+    phase_waves: np.ndarray
+    inside: np.ndarray
+    share: np.ndarray
+
+    def part(self, rows: slice, columns: slice = slice(None)) -> PupilSamples:
+        """The samples in those rows and columns (views, not copies)."""
+        return PupilSamples(*(values[rows, columns] for values in self))
+
+
+class _PupilSurface:
+    """A wave's pupil interpolated between its rays, with the wave's phase at ``common_point``;
+    ``grid`` lays it out in cells (see ``_resampled_pupil``)."""
+
+    def __init__(
+        self, wave: PupilWave, common_point: tuple[float, float], obstructed: bool = False
+    ) -> None:
+        self.wavelength_mm = wave.wavelength_mm
+        self.has_cylinder = wave.has_cylinder
+        # A plane wave's phase at another point of the image plane differs by
+        # (offset) . direction.
+        shift_x = common_point[0] - wave.chief_point_mm[0]
+        shift_y = common_point[1] - wave.chief_point_mm[1]
+        if wave.tangent is not None:  # the cosines are along the tangent plane's axes (#570)
+            shift_x, shift_y = wave.tangent.offsets(shift_x, shift_y)
+        # The rays whose cells an obstruction covers whole go in with no light (#395): across the
+        # cells at a body's edge the pupil falls from each ray's open share to nothing, so its
+        # integral is the open area, not a staircase of whole cells.
+        shaded = wave.shaded if wave.shaded is not None else PupilWave(wave.wavelength_nm)
+        edge, edge_amplitude, edge_row, edge_column = _edge_samples(wave)
+        cosine_l, cosine_m = (
+            np.concatenate(each)
+            for each in zip(wave.mtf_cosines, shaded.mtf_cosines, edge.mtf_cosines, strict=True)
+        )
+        phase_mm = np.concatenate([wave.phase_mm, shaded.phase_mm, edge.phase_mm])
+        row = np.concatenate([wave.row, shaded.row, edge_row])
+        column = np.concatenate([wave.column, shaded.column, edge_column])
+        phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
+        # On the reference sphere (a cylindrical lens) the phase's quadratic part, many waves of
+        # defocus or astigmatism, is put back exactly; only the rest is interpolated.
+        self.quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.has_cylinder)
+        amplitude = np.concatenate(
+            [wave.cosine_amplitude, np.zeros(shaded.phase_mm.size), edge_amplitude]
+        )
+        self.points = np.column_stack([cosine_l, cosine_m])
+        without_quadratic = phase_mm - self.quadratic(cosine_l, cosine_m)
+        self.interpolate = LinearNDInterpolator(
+            self.points, np.column_stack([without_quadratic, amplitude, row, column])
+        )
+        # The interpolation spans the rays' convex hull, so it would fill a hole in the light (an
+        # obstruction's shadow, #374): a place whose nearest ray of the grid is in one is outside.
+        # Only with an obstruction: rays lost inside the pupil for another reason (total internal
+        # reflection, a cut that is not convex) are filled in, as before #374.
+        self.holes = grid_holes(row, column) if obstructed else np.zeros((1, 1), dtype=bool)
+        # The rays' light over what their weighed amplitudes squared make of it: the vanes are
+        # spread over the cells, so |phasor|^2 counts a cell they cover in part by the square
+        # of its share left open, where its light is the share itself.
+        self.vane_shortfall = 1.0
+        if wave.open_share.size:
+            light = wave.amplitude**2
+            self.vane_shortfall = float(
+                np.sum(light * wave.open_share) / np.sum(light * wave.open_share**2)
+            )
+
+    def grid(self, frequency_step: float) -> _PupilGrid:
+        """The grid for a step in frequency, over the whole pupil."""
+        spacing = self.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
+        cosine_l, cosine_m = self.points.T
+        finer_l, finer_m = (
+            _finer(np.ptp(cosines), spacing) if self.has_cylinder else 1
+            for cosines in (cosine_l, cosine_m)
+        )
+        along_l, along_m = (
+            np.arange(cosines.min(), cosines.max() + 0.5 * spacing / finer, spacing / finer)
+            for cosines, finer in ((cosine_l, finer_l), (cosine_m, finer_m))
+        )
+        return _PupilGrid(self, along_l, along_m, spacing, (finer_m, finer_l))
+
+
+class _PupilGrid:
+    """A wave's pupil in the cells of an even grid about the places ``along_l`` (its columns) and
+    ``along_m`` (its rows), worked out some rows at a time (``rows``)."""
+
+    def __init__(
+        self,
+        surface: _PupilSurface,
+        along_l: np.ndarray,
+        along_m: np.ndarray,
+        spacing: float,
+        finer: tuple[int, int],
+    ) -> None:
+        self.surface, self.along_l, self.along_m = surface, along_l, along_m
+        self.spacing, self.finer = spacing, finer
+        finer_m, finer_l = finer
+        self.width_l, self.width_m = spacing / finer_l, spacing / finer_m
+        points = surface.points
+        # ``ResampledPupil.width`` and ``ResampledPupil.sides``.
+        self.width = (
+            np.ptp(points[:, 1]) * finer_m / spacing,
+            np.ptp(points[:, 0]) * finer_l / spacing,
+        )
+        self.sides = (
+            _outline_sides(points, along_l, along_m, self.width_l, self.width_m),
+            _outline_sides(points[:, ::-1], along_m, along_l, self.width_m, self.width_l),
+        )
+
+    def moved(self, axis: int, cells: float) -> _PupilGrid:
+        """This grid with every cell moved by ``cells`` of them along ``axis`` (0: m, 1: l)."""
+        along_l, along_m = self.along_l, self.along_m
+        if axis == 0:
+            along_m = along_m + cells * self.width_m
+        else:
+            along_l = along_l + cells * self.width_l
+        return _PupilGrid(self.surface, along_l, along_m, self.spacing, self.finer)
+
+    def rows(self, first: int, last: int) -> PupilSamples:
+        """The pupil in the rows from ``first`` up to ``last`` (or the grid's end)."""
+        surface = self.surface
+        last = min(last, self.along_m.size)
+        # Two rows more each way: a cell outside is continued from the two next to it.
+        above, below = min(first, 2), min(self.along_m.size - last, 2)
+        grid_l, grid_m = np.meshgrid(self.along_l, self.along_m[first - above : last + below])
+        values = surface.interpolate(grid_l, grid_m)  # NaN outside the rays
+        share = _share_of_cells(*self.sides[0], first - above, last + below)
+        _continue_outward(values, share > 0.0)
+        values[..., 0] += surface.quadratic(grid_l, grid_m)
+        own = slice(above, above + last - first)
+        values, share = values[own], share[own]
+        inside = np.isfinite(values[..., 0]) & (share > 0.0)
+        holes = surface.holes
+        if holes.any():
+            row = np.clip(np.rint(np.nan_to_num(values[..., 2])).astype(int), 0, holes.shape[0] - 1)
+            column = np.clip(
+                np.rint(np.nan_to_num(values[..., 3])).astype(int), 0, holes.shape[1] - 1
+            )
+            inside &= ~holes[row, column]
+        phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
+        amplitude = np.maximum(amplitude, 0.0)  # continued past the edge, it may cross 0
+        phasor = amplitude * np.exp(2j * np.pi * phase / surface.wavelength_mm)
+        return PupilSamples(
+            np.where(inside, phasor, 0.0),
+            np.where(inside, phase / surface.wavelength_mm, 0.0),
+            inside,
+            np.where(inside, share, 0.0),
+        )
+
+
 def _resampled_pupil(
     wave: PupilWave,
     common_point: tuple[float, float],
@@ -653,80 +892,12 @@ def _resampled_pupil(
     width, the spread vanes overlap as the sharp ones do: a strip crossing another, its
     integral times the other's.
     """
-    # A plane wave's phase at another point of the image plane differs by (offset) . direction.
-    shift_x = common_point[0] - wave.chief_point_mm[0]
-    shift_y = common_point[1] - wave.chief_point_mm[1]
-    if wave.tangent is not None:  # the cosines are along the axes of the tangent plane (#570)
-        shift_x, shift_y = wave.tangent.offsets(shift_x, shift_y)
-    # The rays whose cells an obstruction covers whole go in with no light (#395): across the
-    # cells at a body's edge the pupil falls from each ray's open share to nothing, so its
-    # integral is the open area, not a staircase of whole cells.
-    shaded = wave.shaded if wave.shaded is not None else PupilWave(wave.wavelength_nm)
-    edge, edge_amplitude, edge_row, edge_column = _edge_samples(wave)
-    cosine_l, cosine_m = (
-        np.concatenate(each)
-        for each in zip(wave.mtf_cosines, shaded.mtf_cosines, edge.mtf_cosines, strict=True)
-    )
-    phase_mm = np.concatenate([wave.phase_mm, shaded.phase_mm, edge.phase_mm])
-    row = np.concatenate([wave.row, shaded.row, edge_row])
-    column = np.concatenate([wave.column, shaded.column, edge_column])
-    phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
-    # On the reference sphere (a cylindrical lens) the phase's quadratic part, many waves of
-    # defocus or astigmatism, is put back exactly; only the rest is interpolated.
-    quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.has_cylinder)
-    amplitude = np.concatenate(
-        [wave.cosine_amplitude, np.zeros(shaded.phase_mm.size), edge_amplitude]
-    )
-    points = np.column_stack([cosine_l, cosine_m])
-    interpolate = LinearNDInterpolator(
-        points,
-        np.column_stack([phase_mm - quadratic(cosine_l, cosine_m), amplitude, row, column]),
-    )
-    spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
-    finer_l, finer_m = (
-        _finer(np.ptp(cosines), spacing) if wave.has_cylinder else 1
-        for cosines in (cosine_l, cosine_m)
-    )
-    along_l, along_m = (
-        np.arange(cosines.min(), cosines.max() + 0.5 * spacing / finer, spacing / finer)
-        for cosines, finer in ((cosine_l, finer_l), (cosine_m, finer_m))
-    )
-    grid_l, grid_m = np.meshgrid(along_l, along_m)
-    values = interpolate(grid_l, grid_m)  # NaN outside the rays
-    share = _share_inside(points, along_l, along_m, spacing / finer_l, spacing / finer_m)
-    _continue_outward(values, share > 0.0)
-    values[..., 0] += quadratic(grid_l, grid_m)
-    inside = np.isfinite(values[..., 0]) & (share > 0.0)
-    # The interpolation spans the rays' convex hull, so it would fill a hole in the light (an
-    # obstruction's shadow, #374): a place whose nearest ray of the grid is in one is outside.
-    # Only with an obstruction: rays lost inside the pupil for another reason (total internal
-    # reflection, a cut that is not convex) are filled in, as before #374.
-    holes = grid_holes(row, column) if obstructed else np.zeros((1, 1), dtype=bool)
-    if holes.any():
-        row = np.clip(np.rint(np.nan_to_num(values[..., 2])).astype(int), 0, holes.shape[0] - 1)
-        column = np.clip(np.rint(np.nan_to_num(values[..., 3])).astype(int), 0, holes.shape[1] - 1)
-        inside &= ~holes[row, column]
-    phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
-    amplitude = np.maximum(amplitude, 0.0)  # continued past the edge, it may cross 0
-    share = np.where(inside, share, 0.0)
-    phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
-    phasor = np.where(inside, phasor, 0.0)
-    phase_waves = np.where(inside, phase / wave.wavelength_mm, 0.0)
-    power = float(np.sum(share * np.abs(phasor) ** 2))
-    if wave.open_share.size:
-        # The rays' light over what their weighed amplitudes squared make of it: the vanes are
-        # spread over the cells, so |phasor|^2 counts a cell they cover in part by the square
-        # of its share left open, where its light is the share itself.
-        light = wave.amplitude**2
-        power *= np.sum(light * wave.open_share) / np.sum(light * wave.open_share**2)
-    width = (np.ptp(cosine_m) * finer_m / spacing, np.ptp(cosine_l) * finer_l / spacing)
-    width_l, width_m = spacing / finer_l, spacing / finer_m
-    sides = (
-        _outline_sides(points, along_l, along_m, width_l, width_m),
-        _outline_sides(points[:, ::-1], along_m, along_l, width_m, width_l),
-    )
+    surface = _PupilSurface(wave, common_point, obstructed)
+    grid = surface.grid(frequency_step)
+    phasor, phase_waves, inside, share = grid.rows(0, grid.along_m.size)
+    power = float(np.sum(share * np.abs(phasor) ** 2)) * surface.vane_shortfall
     return ResampledPupil(
-        phasor, float(power), phase_waves, inside, share, width, sides, (finer_m, finer_l)
+        phasor, power, phase_waves, inside, share, grid.width, grid.sides, grid.finer
     )
 
 
@@ -736,10 +907,22 @@ def _share_inside(
     """The share of each cell of a grid (``width_l`` by ``width_m`` about each place of
     ``along_l`` and ``along_m``; rows along m) inside the convex outline of ``points``
     (n x 2: l, m). Exact along m, and sampled at ``SHARE_COLUMNS`` places across the cell in l."""
-    low, high = _outline_sides(points, along_l, along_m, width_l, width_m)
-    place = np.arange(along_m.size)[:, None, None]
-    share = np.clip(np.minimum(high, place + 0.5) - np.maximum(low, place - 0.5), 0.0, None)
-    share = share.mean(axis=2)
+    sides = _outline_sides(points, along_l, along_m, width_l, width_m)
+    return _share_of_cells(*sides, 0, along_m.size)
+
+
+def _share_of_cells(low: np.ndarray, high: np.ndarray, first: int, last: int) -> np.ndarray:
+    """``_share_inside`` for the rows from ``first`` up to ``last``, given the outline's two sides
+    in each column (``_outline_sides``). Only the cells a side may cut are sampled: the others
+    are whole or empty."""
+    place = np.arange(first, last)[:, None]
+    whole = (place - 0.5 >= low.max(axis=1)) & (place + 0.5 <= high.min(axis=1))
+    empty = (place - 0.5 >= high.max(axis=1)) | (place + 0.5 <= low.min(axis=1))
+    share = np.where(whole, 1.0, 0.0)
+    row, column = np.nonzero(~whole & ~empty)
+    middle = (row + first)[:, None]
+    inside = np.minimum(high[column], middle + 0.5) - np.maximum(low[column], middle - 0.5)
+    share[row, column] = np.clip(inside, 0.0, None).mean(axis=1)
     share[share > 1.0 - 1e-9] = 1.0  # whole cells, exactly
     return share
 
@@ -816,41 +999,55 @@ def _finer(width: float, spacing: float) -> int:
     return max(1, math.ceil(FEWEST_SAMPLES_ACROSS * spacing / width)) if width > 0.0 else 1
 
 
-def _transfer(
-    pupil: ResampledPupil, axis: int, steps: Sequence[int] | None = None, limit: bool = False
-) -> np.ndarray:
-    """The optical transfer function at each of MTF_FREQUENCIES, or at the given ``steps`` of
-    the grid's frequency step: the pupil's autocorrelation along one axis, 1 at zero frequency.
+def _transfer(pupil: ResampledPupil, axis: int, limit: bool = False) -> np.ndarray:
+    """The optical transfer function at each of MTF_FREQUENCIES: the pupil's autocorrelation
+    along one axis, 1 at zero frequency.
     With ``limit``, that of the same pupil with no phase (the diffraction limit).
 
-    Each product of two cells counts for the light in both. Where the edge cuts at most one of
-    them, that is the smaller of their shares inside the edge. Where it cuts both, it is the part
-    of the cell inside both the outline and the outline shifted (``ResampledPupil.sides``): the
-    smaller share where one side cuts both, but less where opposite sides do, as at the ends of
-    the overlap and all along a narrow pupil turned to the shift. The share is not in the
-    amplitude, or a cell cut alike in both would count by the share squared."""
+    Each product of two cells counts for the light in both (``_share_in_both``). The share is not
+    in the amplitude, or a cell cut alike in both would count by the share squared."""
     phasor = np.abs(pupil.phasor) if limit else pupil.phasor
     along = np.moveaxis(phasor, axis, 0)
     share = np.moveaxis(pupil.share, axis, 0)
-    cut = (share > 0.0) & (share < 1.0)
-    low, high = pupil.sides[axis]
-    steps = range(MTF_FREQUENCIES) if steps is None else steps
     zero = np.complex128(pupil.power)
-    values = np.zeros(len(steps), dtype=complex)
-    for index, step in enumerate(steps):
+    values = np.zeros(MTF_FREQUENCIES, dtype=complex)
+    for step in range(MTF_FREQUENCIES):
         shift = step * PUPIL_OVERSAMPLING * pupil.finer[axis]
         if shift == 0:
-            values[index] = zero
+            values[step] = zero
         # Else shifted clean off itself, past the cutoff: 0. By the outline's width, not the
         # grid's: the cells at its two ends each count a share, but none of it is in both.
         elif shift < pupil.width[axis] - 1e-6:
             kept = along.shape[0] - shift
-            both = np.minimum(share[shift:], share[:kept])
-            place, column = np.nonzero(cut[shift:] & cut[:kept])
-            if place.size:
-                bottom = np.maximum(low[column], place[:, None] - 0.5)
-                top = np.minimum(high[column] - shift, place[:, None] + 0.5)
-                in_both = np.clip(top - bottom, 0.0, None).mean(axis=1)
-                both[place, column] = np.minimum(both[place, column], in_both)
-            values[index] = np.sum(along[shift:] * np.conj(along[:kept]) * both)
+            both = _share_in_both(share[shift:], share[:kept], shift, *pupil.sides[axis])
+            values[step] = np.sum(along[shift:] * np.conj(along[:kept]) * both)
     return values / zero
+
+
+def _share_in_both(
+    share_ahead: np.ndarray,
+    share_behind: np.ndarray,
+    shift: float,
+    low: np.ndarray,
+    high: np.ndarray,
+    first: int = 0,
+) -> np.ndarray:
+    """How much of each cell is inside both the pupil and the pupil shifted by ``shift`` cells
+    along the arrays' first axis, given the shares of the cells laid over each other
+    (``ResampledPupil.share``) and the outline's two sides (``ResampledPupil.sides``).
+    ``first`` is the grid's place of the first cells of ``share_behind``.
+
+    Where the edge cuts at most one of the two cells, that is the smaller of their shares inside
+    the edge. Where it cuts both, it is the part of the cell inside both the outline and the
+    outline shifted: the smaller share where one side cuts both, but less where opposite sides
+    do, as at the ends of the overlap and all along a narrow pupil turned to the shift."""
+    both = np.minimum(share_ahead, share_behind)
+    cut_ahead, cut_behind = ((share > 0.0) & (share < 1.0) for share in (share_ahead, share_behind))
+    row, column = np.nonzero(cut_ahead & cut_behind)
+    if row.size:
+        place = (row + first)[:, None]
+        bottom = np.maximum(low[column], place - 0.5)
+        top = np.minimum(high[column] - shift, place + 0.5)
+        in_both = np.clip(top - bottom, 0.0, None).mean(axis=1)
+        both[row, column] = np.minimum(both[row, column], in_both)
+    return both
