@@ -472,11 +472,16 @@ choose, as Zemax's plot, else -1 to 1) and
     offset / tan angle, so SP itself with no offset, `pivot_z_mm` where set; object point: first lens; scanner in
     front: the mirror; filled stop: OL's), `ChiefRayShift` (first surface, field scale, shift Q) puts it into
     every row by the stop-shift formulas, after the mirror / ideal rows, before the dialled terms (they take the
-    shifted chief ray) and the sign turn. S1, S4, CL never change. Left out, a line in `SeidelResult.field_notes`:
+    shifted chief ray) and the sign turn. S1, CL never change; S4 only with the field scale, which keeps the
+    shifted chief ray at the field's angle where the marginal ray has a slope in front (a vergent beam, #539).
+    The EP is the crossing: where OL's marginal ray is below the axis there (a beam through a focus on the way to
+    the lens) `pupil_below_axis` turns S2, S5, CT, in place of `_marginal_ray_starts_below_axis`. Left out, a line in `SeidelResult.field_notes`:
     offset across the lean, offset with every fld on the axis, flds of other pivots than the largest's, a pivot
-    at the beam's own focus. Vignetting factors ignored. A beam with vergence has its width and vergence taken at
-    the first lens, not at the SP (`beam_at_first_lens` is not used). `test_seidel_chief_ray`: Welford's thin lens
-    shifted by hand, a real stop at the pivot (1e-9), traced fans and chief ray (2 %), Zemax. Given a design
+    at the beam's own focus. Vignetting factors ignored. A beam with vergence is described at the first lens
+    (`_paraxial_system` takes `field_launch.beam_at_first_lens`, #539: width x |1 - V d|, vergence V / (1 - V d));
+    one focused on the lens is refused (`FOCUS_ON_LENS_REASON`). `test_seidel_chief_ray`: Welford's thin lens
+    shifted by hand (also with conjugate factor C for converging, diverging and through-focus beams), a real stop at
+    the pivot (1e-9, vergent beams too), traced fans and chief ray (2 %, W040 too for vergent beams), Zemax. Given a design
     cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
     a datasheet objective or black box in front of the EP, or anywhere with no EP (a box has no surfaces; one behind the EP is allowed, #276), afocal output. An ideal lens has its own row (#232, `_put_ideal_lens_terms`, named after it): S1-S5 = 0 (OL traces it as n' tan u' = n tan u - y/f, linear in tangents, so it images every plane perfectly at any conjugate and stop; OL's own row would treat it as a flat refracting surface with a stray S5, 50x too large behind a singlet), colour from the media either side, CL = h (dn' u' - dn u), CT = h (dn' ubar' - dn ubar) (`ideal_lens_colour_terms`; 0 in air); `test_seidel_ideal_lens` against traced fans (W040/W131/W220/W222 within 4 %), the traced chief ray's distortion (1 %) and the focus shift in water. A paraxial lens with aberrations (#323): `_put_aberrated_lens_terms` adds its dialled terms through the paraxial rays (`c.aberrated_lens.seidel_terms_mm`, optics.md) to that row. A curved mirror on the axis is not refused (#381): `_put_curved_mirror_terms` makes its row (named after it) Welford's terms of a reflecting surface (n' = -n, slopes behind it turned over) plus its conic's, from the unfolded paraxial rays, no colour (`_curved_mirror_terms`; unfolding changes no other row); `test_curved_mirror` against the textbook S1 and coma, the stop shift and OL's sums for its folded mirror. An off-axis parabola is refused (`OFF_AXIS_MIRROR_REASON`). Rows: lens surfaces and curved mirrors (flat mirrors and
