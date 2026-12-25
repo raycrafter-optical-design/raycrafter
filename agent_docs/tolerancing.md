@@ -15,7 +15,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
   (waves from `_judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
   (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
-  exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field
+  exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field, summed over the same points
+  where the wavefront is not too steep (`strehl(over_quadrature=True)`, evaluation #275)
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
   (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
   travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the

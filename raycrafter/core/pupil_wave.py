@@ -8,7 +8,7 @@ direction cosines and the reference sphere are, and why. It has no Qt code.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cached_property, partial
 from typing import NamedTuple
 
 import numpy as np
@@ -24,7 +24,11 @@ from raycrafter.core.pupil_density import (
     pupil_cell_area,
 )
 from raycrafter.core.pupil_fit import REACHES_RIM, LightBox
-from raycrafter.core.pupil_quadrature import polar_jacobian
+from raycrafter.core.pupil_quadrature import (
+    fitted_jacobian,
+    largest_step_between_stretches,
+    polar_jacobian,
+)
 from raycrafter.core.tangent_plane import TangentPlane
 
 # The share of a lit triangle's area counted at its corners, the rest at its centre: the exact
@@ -44,7 +48,7 @@ LARGEST_SMOOTH_STEP_WAVES = 1e-6
 FOCUS_SHRINK = 0.5
 # The most the phase may change between neighbouring rays (waves) for their sum to be right.
 LARGEST_PHASE_STEP_WAVES = 0.5
-# The Strehl ratio is summed over the polar quadrature points (``PupilWave.strehl``) only where the
+# The Strehl ratio is summed over the quadrature points (``PupilWave.strehl``) only where the
 # wavefront changes by no more than this between neighbouring points: at half a wave a sum over
 # points starts to alias (0.0021 off at 0.49, 0.01 to 0.1 off beyond 0.5 in the evaluation's
 # designs), and the points are further apart than the grid's near the rim (#571).
@@ -161,14 +165,18 @@ class PupilWave:
     # round the pupil's edge where no rim cuts it (#480), else where a rim stops the light
     # (``trace_rim_edges``, #579). None: not traced.
     edge: PupilWave | None = None
-    # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
-    # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
-    # grid, for an RMS wavefront that does not depend on the grid's staircase (#271).
+    # The same field traced at the points of ``pupil_quadrature`` (an uncut pupil) or of
+    # ``cut_pupil_quadrature`` (a cut one) and the share of the pupil's area each stands for:
+    # ``nodes`` integrates over them instead of the grid, for an RMS wavefront that does not depend
+    # on the grid's staircase (#271).
     quadrature: PupilWave | None = None
     quadrature_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     # The spokes to a ring of ``quadrature``, where its points are those of ``polar_nodes`` (the
     # Strehl ratio's sum needs their layout, ``quadrature_strehl_terms``); 0 where they are not.
     quadrature_spokes: int = 0
+    # The points to each lit stretch of a spoke of ``quadrature``, where its points are those of
+    # ``cut_pupil_quadrature.lit_nodes``; its ``row`` is then each point's number among them. Else 0.
+    quadrature_per_stretch: int = 0
     # The box of the pupil the grid was laid over and the rays across it, where it was
     # (``with_edge_rays`` needs them).
     light_box: LightBox | None = None
@@ -596,13 +604,14 @@ class PupilWave:
 
     @property
     def can_sum_strehl_over_quadrature(self) -> bool:
-        """True if the Strehl ratio can be summed over the polar quadrature points (#571): they are
-        there, are those of ``polar_nodes``, no obstruction is weighed into the cells, and the
-        wavefront changes by at most ``LARGEST_QUADRATURE_STEP_WAVES`` between neighbouring points
-        of a ring or a spoke (else the sum over so few points aliases)."""
+        """True if the Strehl ratio can be summed over the quadrature points, an uncut pupil's
+        (#571) or a cut one's (evaluation #275): they are there, no obstruction is weighed into
+        the cells, and the wavefront changes by at most ``LARGEST_QUADRATURE_STEP_WAVES`` between
+        neighbouring points round the pupil or along a spoke (else the sum over so few points
+        aliases)."""
         if not (
             self.quadrature is not None
-            and self.quadrature_spokes
+            and (self.quadrature_spokes or self.quadrature_per_stretch)
             and not self.open_share.size
             and self.quadrature.phase_mm.size == self.quadrature_share.size
             and not self.quadrature.misses_sphere
@@ -610,6 +619,15 @@ class PupilWave:
             return False
         nodes = self.nodes
         error = self._error_at(nodes, self.quadrature.summed_phase_mm) / self.wavelength_mm
+        if self.quadrature_per_stretch:
+            largest = largest_step_between_stretches(
+                error,
+                nodes.pupil_x,
+                nodes.pupil_y,
+                self.quadrature.row,
+                self.quadrature_per_stretch,
+            )
+            return largest <= LARGEST_QUADRATURE_STEP_WAVES
         errors = error.reshape(-1, self.quadrature_spokes)
         round_ring = np.abs(errors - np.roll(errors, -1, axis=1)).max()
         along_spoke = np.abs(np.diff(errors, axis=0)).max(initial=0.0)
@@ -619,15 +637,18 @@ class PupilWave:
         """What the PSF's sum over the quadrature points needs: the phases (mm), the direction
         cosines of the waves (as ``psf_cosines``) and the weights, which add up to 1. Each point
         counts as a ray of the grid does (``psf_ray_weights``): its amplitude times sqrt(J / N)
-        (#236), J found from the points (``pupil_quadrature.polar_jacobian``), and for its share of
-        the pupil. J and N are of the cosines summed (``psf_cosines``: the wavelets', #580, on the
-        image's tangent plane, #570), as the grid's are."""
+        (#236), J found from the points (``pupil_quadrature.polar_jacobian``, or
+        ``fitted_jacobian`` on a cut pupil), and for its share of the pupil. J and N are of the
+        cosines summed (``psf_cosines``: the wavelets', #580, on the image's tangent plane, #570),
+        as the grid's are."""
         points = self.quadrature
         assert points is not None  # ``can_sum_strehl_over_quadrature``
         cosine_l, cosine_m = points.psf_cosines
-        jacobian = polar_jacobian(
-            points.pupil_x, points.pupil_y, cosine_l, cosine_m, self.quadrature_spokes
-        )
+        x, y = points.pupil_x, points.pupil_y
+        if self.quadrature_spokes:
+            jacobian = polar_jacobian(x, y, cosine_l, cosine_m, self.quadrature_spokes)
+        else:
+            jacobian = fitted_jacobian(x, y, cosine_l, cosine_m)
         jacobian = np.maximum(jacobian, SMALLEST_JACOBIAN_FRACTION * float(np.median(jacobian)))
         cosine_n = cosine_along_axis(points.image_index, cosine_l, cosine_m)
         weights = points.amplitude * psf_weight_factor(jacobian, cosine_n) * self.quadrature_share
@@ -641,10 +662,11 @@ class PupilWave:
         ever more closely around the brightest place found.
 
         With ``over_quadrature`` (where ``can_sum_strehl_over_quadrature``) the closer looks sum
-        over the polar quadrature points, not the grid (#571): the grid's sum is short of converged
+        over the quadrature points, not the grid (#571): the grid's sum is short of converged
         by 0.0044 of a Strehl ratio of 0.208 at 33 rays across (0.0005 at 129), its edge a
-        staircase, where the quadrature is within 0.0001 of it from 432 rays. The first look,
-        which only has to find the peak, keeps the grid.
+        staircase, where the quadrature is within 0.0001 of it from 432 rays. On a cut pupil the
+        grid was 0.008 too high at 0.381 (evaluation #275). The first look, which only has to find
+        the peak, keeps the grid.
         """
         x, y = self.psf_centre_mm()
         airy_mm = self.airy_radius_mm
@@ -667,13 +689,15 @@ class PupilWave:
             half_width = offsets[1] - offsets[0]  # the next look: one step either side
             pixels = 11
             if closer == 0 and over_quadrature and self.can_sum_strehl_over_quadrature:
-                summed = self._quadrature_intensity
+                summed = partial(self._quadrature_intensity, self.quadrature_strehl_terms())
                 best = float(summed(np.array([x]), np.array([y]))[0, 0])
         return best, (float(x), float(y))
 
-    def _quadrature_intensity(self, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarray:
-        """``intensity``, summed over the polar quadrature points (``quadrature_strehl_terms``)."""
-        phase_mm, cosine_l, cosine_m, weights = self.quadrature_strehl_terms()
+    def _quadrature_intensity(
+        self, terms: tuple[np.ndarray, ...], x_mm: np.ndarray, y_mm: np.ndarray
+    ) -> np.ndarray:
+        """``intensity``, summed over the quadrature points (``quadrature_strehl_terms``)."""
+        phase_mm, cosine_l, cosine_m, weights = terms
         wave_number = 2.0 * np.pi / self.wavelength_mm
         along_x = np.exp(1j * wave_number * np.outer(cosine_l, x_mm))
         along_y = np.exp(1j * wave_number * np.outer(cosine_m, y_mm))

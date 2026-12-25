@@ -1,5 +1,5 @@
-"""The RMS wavefront over a pupil cut by a rim, from points along spokes that end at the edge of
-the light (#298).
+"""The RMS wavefront and Strehl ratio over a pupil cut by a rim, from points along spokes that end
+at the edge of the light (#298, evaluation #275).
 
 An uncut pupil's RMS wavefront is integrated over polar Gauss-Legendre points
 (``pupil_quadrature``), to within 0.02 %. Where a rim cut any of the pupil the sweep over field
@@ -14,8 +14,17 @@ integral, a round opening of any size is integrated as well as the whole pupil, 
 ring an obstruction leaves. Where two rims meet, the edge has a corner, and the error is of the
 order of the square of the angle between spokes (0.05 % for a pupil cut to half).
 
+The Strehl ratio of the sweep and of tolerancing is summed over the same points
+(``PupilWave.strehl``): the grid of 33 across, each ray counted whole, was up to 0.008 off on the
+evaluation's objectives, these within 0.0003.
+
 Something narrower than a step along the spokes (a spider's vane) may be passed over: the rays
-that hit it are left out, but its edges are not placed.
+that hit it are left out, but its edges are not placed. A vane is then measured by how many spokes
+fall on it, so with vanes there are more spokes, ``VANED_SPOKES``. That number has no factor in
+common with 2, 3, 4 or 6 vanes, so that the spokes fall differently on each vane, and what one
+gains another loses. On a 200 mm f/5 Newtonian with four 1 mm vanes, turned to six angles, the
+Strehl ratio is then within 0.0006 of that of 4609 spokes. 144 spokes were up to 0.004 off, 288
+up to 0.0018 and even 720 up to 0.0006.
 
 It costs four small traces, about 13 ms a field, less than finding the light's box did (a
 tolerance analysis, which moves the image plane of each build, finds the edge once for it). The rays on the
@@ -33,6 +42,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.aim_memory import ChiefMemory
+from raycrafter.core.obstructions import has_spider_vanes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.pupil_fit import get_through
 from raycrafter.core.pupil_wave import PupilWave
@@ -40,6 +50,7 @@ from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.wavefront import trace_pupil_points
 
 CUT_SPOKES = 144  # equal steps of angle round the middle of the light
+VANED_SPOKES = 433  # the same with spider vanes on the bench (see the module docstring)
 CUT_RINGS = 12  # Gauss-Legendre points over each lit stretch of a spoke
 SPOKE_STEPS = 32  # a spoke is first looked at in so many steps ...
 EDGE_SECTIONS = 16  # ... and a step the light ends in is cut into so many parts, ...
@@ -106,7 +117,7 @@ def lit_nodes(
 
 
 def _nodes_of(
-    state: OpticalState, optic: Optic, light: AnyField, wave: PupilWave
+    state: OpticalState, optic: Optic, light: AnyField, wave: PupilWave, vaned_spokes: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``lit_nodes`` of a field, from the middle of its wave's light box, or of the pupil where
     it has none."""
@@ -117,7 +128,8 @@ def _nodes_of(
     def is_lit(pupil_x: np.ndarray, pupil_y: np.ndarray) -> np.ndarray:
         return get_through(state, optic, light, pupil_x, pupil_y, chief_memory)
 
-    return lit_nodes(is_lit, centre, half_width)
+    spokes = vaned_spokes if has_spider_vanes(state) else CUT_SPOKES
+    return lit_nodes(is_lit, centre, half_width, spokes)
 
 
 def with_cut_quadrature(
@@ -125,11 +137,13 @@ def with_cut_quadrature(
     lights: list[AnyField],
     waves: list[PupilWave],
     earlier: list[PupilWave] | None = None,
+    vaned_spokes: int = VANED_SPOKES,
 ) -> list[PupilWave]:
     """``waves`` (of ``lights``), each of a cut pupil whose wavefront has no jumps from ray to ray
     (``PupilWave.has_no_jumps``), with the same field traced at ``lit_nodes`` for its RMS
     wavefront and best focus (``PupilWave.nodes``): what ``wavefront.with_quadrature`` does for
-    an uncut pupil, and is to be called first. The PSF, Strehl ratio and MTF stay on the grid.
+    an uncut pupil, and is to be called first. The Strehl ratio is summed over them where it is asked
+    for (``PupilWave.strehl(over_quadrature=True)``); the PSF and MTF stay on the grid.
     A wave that has its points or its edge rays (``wavefront.with_edge_rays``) already is left as
     it is. The waves are changed and returned.
 
@@ -138,7 +152,10 @@ def with_cut_quadrature(
 
     ``earlier``: the same fields' waves with the image plane elsewhere and nothing else changed,
     if the caller has them. The same light gets through, so their points are traced again and
-    the edge of the light is not looked for (about 4 ms a field, not 10)."""
+    the edge of the light is not looked for (about 4 ms a field, not 10).
+
+    ``vaned_spokes``: the spokes where there are spider vanes. Tolerancing takes ``CUT_SPOKES``
+    there too: more would add some 45 ms a field to each of its many builds."""
     chosen = [
         number
         for number, wave in enumerate(waves)
@@ -156,13 +173,17 @@ def with_cut_quadrature(
         points = None if earlier is None else earlier[number].quadrature
         if earlier is not None and points is not None:
             x, y, share = points.pupil_x, points.pupil_y, earlier[number].quadrature_share
+            place = points.row  # among all the points laid out, some of which were stopped
         else:
-            x, y, share = _nodes_of(state, optic, light, wave)
+            x, y, share = _nodes_of(state, optic, light, wave, vaned_spokes)
+            place = np.arange(x.size)
         if not x.size:
             continue
         (traced,) = trace_pupil_points(state, [light], x, y, chiefs=[wave.chief])
         if traced.unavailable_reason:
             continue
         wave.quadrature_share = share[traced.row]  # of the rays that arrived
+        traced.row = traced.column = place[traced.row]
+        wave.quadrature_per_stretch = CUT_RINGS
         wave.quadrature = traced.against_plane_wave() if wave.tilt_in_pupil else traced
     return waves
