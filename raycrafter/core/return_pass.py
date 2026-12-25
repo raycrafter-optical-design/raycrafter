@@ -115,6 +115,28 @@ def part_index(state: OpticalState, index: int) -> int:
     return index if places is None else places.first_pass_index(index)
 
 
+def is_met_twice(state: OpticalState, index: int) -> bool:
+    """True for an element of the first pass that the light meets again, and for it met again."""
+    places = layout(state)
+    return places is not None and places.first <= index <= places.last and index != places.mirror
+
+
+def moves_with(state: OpticalState, indices: list[int]) -> list[int]:
+    """The elements that move when these do, themselves included: a part met twice is in both of
+    its places, the mirror takes the way back and what is behind it along, and so does the element
+    in front of the run, from which what is behind keeps its distance."""
+    places = layout(state)
+    if places is None:
+        return list(indices)
+    moving = set(indices)
+    if any(index == places.mirror for index in indices):
+        moving |= set(range(places.mirror, len(state.elements)))
+    if any(index == places.first - 1 for index in indices):
+        moving |= set(range(places.last + 1, len(state.elements)))
+    moving |= {places.twin(index) for index in indices if places.first <= index <= places.last}
+    return sorted(moving)
+
+
 def mirrored(element: AnyElement, mirror_z: float) -> AnyElement:
     """The element as light sent back by a mirror at ``mirror_z`` meets it (the module docstring
     has the rule). It keeps the element's id, is in no assembly and is not the stop; its
@@ -156,7 +178,7 @@ def element_problem(state: OpticalState, element: AnyElement) -> str | None:
         if element.is_curved:
             return f"{name} is curved: only flat fold mirrors can be met again"
         if element.is_normal_incidence:
-            return f"{name} is at incidence 0 itself"
+            return f"{name} would itself send the light back (incidence 0)"
     return None
 
 
@@ -286,6 +308,40 @@ def default_first_element(state: OpticalState, mirror_index: int) -> int:
     return first
 
 
+def send_back_problem(state: OpticalState, mirror_index: int) -> str | None:
+    """Why no light can be sent back from this element, however far; None if it can. The window
+    greys the command out with it, before anything is asked."""
+    if state.return_passes:
+        return (
+            "This design already has a return pass, and only one is possible for now: release "
+            "it first"
+        )
+    mirror = state.elements[mirror_index]
+    if problem := mirror_problem(mirror):
+        return f"The light cannot be sent back from here: {problem}"
+    if mirror.assembly_id is not None:
+        if mirror.assembly_id in state.instruments:
+            return "The mirror is part of an instrument: detach it first"
+        if assemblies.assembly_indices(state, mirror_index)[-1] > mirror_index:
+            return "The mirror is in an assembly with what is behind it: split the assembly first"
+    if mirror_index == 0:
+        return "There is nothing in front of this mirror to send the light back through"
+    if problem := element_problem(state, state.elements[mirror_index - 1]):
+        return f"The light cannot be sent back: {problem}"
+    return None
+
+
+def how_far_back(state: OpticalState, mirror_index: int) -> tuple[list[int], str | None]:
+    """The elements the light can go back as far as from a mirror, the nearest first, and why it
+    can go no further (None: the last of them is the first on the bench)."""
+    reachable: list[int] = []
+    for index in range(mirror_index - 1, -1, -1):
+        if problem := element_problem(state, state.elements[index]):
+            return reachable, problem
+        reachable.append(index)
+    return reachable, None
+
+
 def send_light_back(
     state: OpticalState, mirror_index: int, first_index: int | None = None
 ) -> ReturnPassLayout:
@@ -317,16 +373,11 @@ def send_light_back(
         (``element_problem``), or an assembly joins the mirror to what is behind it. Nothing
         is changed then.
     """
-    if state.return_passes:
-        raise ValueError(
-            "This design already has a return pass, and only one is possible for now: release "
-            "it first"
-        )
     if not 0 <= mirror_index < len(state.elements):
         raise ValueError(f"There is no element {mirror_index}")
+    if problem := send_back_problem(state, mirror_index):
+        raise ValueError(problem)
     mirror = state.elements[mirror_index]
-    if problem := mirror_problem(mirror):
-        raise ValueError(f"The light cannot be sent back from here: {problem}")
     if first_index is None:
         first_index = default_first_element(state, mirror_index)
     if not 0 <= first_index < mirror_index:
@@ -334,13 +385,6 @@ def send_light_back(
     for element in state.elements[first_index:mirror_index]:
         if problem := element_problem(state, element):
             raise ValueError(f"The light cannot be sent back that far: {problem}")
-    if mirror.assembly_id is not None:
-        if mirror.assembly_id in state.instruments:
-            raise ValueError("The mirror is part of an instrument: detach it first")
-        if assemblies.assembly_indices(state, mirror_index)[-1] > mirror_index:
-            raise ValueError(
-                "The mirror is in an assembly with what is behind it: split the assembly first"
-            )
 
     places = ReturnPassLayout(first_index, mirror_index)
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large

@@ -85,7 +85,7 @@ def _a_second_lens_in_an_instrument(tools):
     [
         (_a_scanner, "scans"),
         (lambda tools: tools.add_mirror(radius_mm=200.0), "is curved"),
-        (lambda tools: tools.add_mirror(incidence_deg=0.0), "at incidence 0 itself"),
+        (lambda tools: tools.add_mirror(incidence_deg=0.0), "itself send the light back"),
         (
             lambda tools: tools.add_objective(focal_length_mm=9.0, numerical_aperture=0.4),
             "works one way only",
@@ -122,8 +122,8 @@ def test_there_must_be_something_to_go_back_through():
     tools = tools_for_empty_bench()
     tools.add_mirror(incidence_deg=0.0)
     tools.add_lens("AC254-100-A")
-    refused(tools, "no lens just in front", "send_light_back", 0)
-    refused(tools, "in front of the mirror", "send_light_back", 0, 1)
+    refused(tools, "nothing in front", "send_light_back", 0)
+    refused(tools, "nothing in front", "send_light_back", 0, 1)
 
 
 def test_a_second_return_pass_is_refused():
@@ -342,7 +342,7 @@ def test_a_lens_put_in_front_of_the_first_met_twice_is_met_once():
 @pytest.mark.parametrize(
     ("tool_name", "arguments", "message"),
     [
-        ("insert_mirror", {"incidence_deg": 0.0}, "at incidence 0 itself"),
+        ("insert_mirror", {"incidence_deg": 0.0}, "itself send the light back"),
         ("insert_scanner", {"part_number": "GVS001"}, "scans"),
         ("add_instrument", {"kind": "relay_4f"}, "part of an instrument|no room"),
     ],

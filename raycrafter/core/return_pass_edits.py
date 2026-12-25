@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
 import numpy as np
@@ -573,6 +573,76 @@ def _placing_elements(argument: str) -> Callable[[_Edit, Arguments], Any]:
     return handler
 
 
+@dataclass
+class PlacementPreview:
+    """Where new elements would go on a bench with a return pass, for the window to show before they
+    are put there.
+
+    Attributes
+    ----------
+    front_z : float or None
+        The front of the first of them; None if they fit nowhere.
+    met_again : list
+        The same parts as the light would meet them on the way back, in order; empty where they
+        are met once.
+    problem : str or None
+        Why they cannot go there, for the user.
+    """
+
+    front_z: float | None
+    met_again: list[AnyElement] = field(default_factory=list)
+    problem: str | None = None
+
+
+def first_pass_front_z(state: OpticalState, front_z: float, length_mm: float) -> float:
+    """Where the front of a new part goes on the first pass if it is pointed at with its front at
+    ``front_z``: the same place in space, for a place on the way back; else there."""
+    places = return_pass.layout(state)
+    if places is None:
+        return front_z
+    mirror_z = state.elements[places.mirror].z
+    middle_z = front_z + 0.5 * length_mm
+    if mirror_z < middle_z < state.elements[places.last].back_z:
+        return 2.0 * mirror_z - front_z - length_mm
+    return front_z
+
+
+def preview_placement(
+    state: OpticalState,
+    new_elements: list[AnyElement],
+    front_z: float,
+    max_back_z: float,
+    as_instrument: bool = False,
+) -> PlacementPreview:
+    """Where new elements wanted with their front at ``front_z`` (``first_pass_front_z``) would go, as
+    ``insert_elements`` puts them. Neither they nor the bench are changed."""
+    places = return_pass.layout(state)
+    if places is None:
+        free_z = placement.free_front_z(state, new_elements, front_z, max_back_z=max_back_z)
+        return PlacementPreview(free_z)
+    mirror_z, last = state.elements[places.mirror].z, state.elements[places.last]
+    if front_z > mirror_z:  # behind the return pass
+        free_z = placement.free_front_z(state, new_elements, front_z, max_back_z=max_back_z)
+        is_behind = free_z is not None and free_z >= last.back_z - placement.Z_TOLERANCE_MM
+        return PlacementPreview(free_z if is_behind else None)
+    first_pass = replace(state, elements=state.elements[: places.mirror + 1], return_passes=[])
+    free_z = placement.free_front_z(first_pass, new_elements, front_z, max_back_z=mirror_z)
+    if free_z is None or free_z < state.elements[places.first].z:
+        return PlacementPreview(free_z)
+    # Among the elements met twice
+    problem = "a live instrument is met only once" if as_instrument else None
+    for element in new_elements:
+        problem = problem or return_pass.element_problem(state, element)
+    if problem is not None:
+        return PlacementPreview(None, problem=f"The light passes here twice: {problem}")
+    met_again = []
+    for element in reversed(new_elements):
+        there = copy.copy(element)
+        there.z += free_z - new_elements[0].z
+        met_again.append(return_pass.mirrored(there, mirror_z))
+    return PlacementPreview(free_z, met_again)
+
+
 # ------------------------------------------------------------------------ moving elements
 
 
@@ -642,6 +712,26 @@ def _dragging(this: _Edit, arguments: Arguments) -> list[int] | None:
             back_off_mm = overlap_mm if block[-1] >= this.places.first else -overlap_mm
             if (reached_z + back_off_mm - before_z) * (reached_z - before_z) > 0.0:
                 attempts.append(reached_z + back_off_mm)
+    return None
+
+
+def drag_refusal(state: OpticalState, element_index: int, wanted_z: float) -> str | None:
+    """Why the return pass keeps a dragged element from going where the pointer wants it, in words
+    for the user; None if it is not the return pass that does. The bench is not changed."""
+    if not state.return_passes:
+        return None
+    trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
+    try:
+        edit(
+            trial,
+            "move_to",
+            {"element_index": element_index, "front_z": wanted_z},
+            lambda moved: key_planes.move_to(trial, moved["element_index"], moved["front_z"]),
+        )
+    except ReturnPassRefusal as refusal:
+        return str(refusal)
+    except ValueError:
+        return None
     return None
 
 
