@@ -32,14 +32,17 @@ ANGLE_DEG = 3.0
 
 
 def bench(
-    pivot_distance_mm: float = 0.0, part: str = "LA1509-A", angle_deg: float = ANGLE_DEG
+    pivot_distance_mm: float = 0.0,
+    part: str = "LA1509-A",
+    angle_deg: float = ANGLE_DEG,
+    lens_z_mm: float = LENS_Z,
 ) -> OpticalModel:
-    """A lens under a beam at 0 and ``angle_deg``, in two colours, whose beams cross the axis in
-    the source plane, ``pivot_distance_mm`` in front of the lens."""
+    """A lens at ``lens_z_mm`` under a beam at 0 and ``angle_deg``, in two colours, whose beams
+    cross the axis in the source plane, ``pivot_distance_mm`` in front of the lens."""
     model = OpticalModel(empty=True)
-    model.insert_element(model.make_lens(part, LENS_Z))
+    model.insert_element(model.make_lens(part, lens_z_mm))
     state = model.state
-    state.source_z = LENS_Z - pivot_distance_mm
+    state.source_z = lens_z_mm - pivot_distance_mm
     state.selected_field.diameter_mm = BEAM_MM
     state.selected_field.wavelength_nm = 587.6
     tilted = model.add_field()
@@ -48,7 +51,7 @@ def bench(
     blue.wavelength_nm, blue.angle_deg = 486.1, 0.0
     model.select_field(0)
     assert [light.offset_mm for light in state.fields] == [0.0] * 3
-    state.image_z = LENS_Z + 100.0
+    state.image_z = lens_z_mm + 100.0
     return model
 
 
@@ -321,3 +324,124 @@ def test_a_mirror_a_paraxial_and_an_aberrated_lens_follow_the_shift_as_glass_doe
     assert len(by_pivot.terms) == 4 and not by_pivot.unavailable_reason
     np.testing.assert_allclose(by_pivot.terms, by_stop.terms, rtol=1e-9, atol=1e-15)
     assert np.abs(by_pivot.terms[2:, 1:5]).min() > 0.0  # a term of each to compare
+
+
+# ------------------------------------------------ beams that converge or diverge on the way (#539)
+
+# (vergence at the source plane in dioptres, source plane to lens in mm): converging, diverging,
+# and converging on a point between the two, from which the beam diverges onto the lens.
+VERGENT_BEAMS = [(2.0, 100.0), (-4.0, 60.0), (5.0, 400.0)]
+VERGENT_LENS_Z = 500.0  # room for the source plane in front
+
+
+def vergent_bench(vergence_dioptres: float, distance_mm: float, **kwargs) -> OpticalModel:
+    """``bench`` with the lens at ``VERGENT_LENS_Z`` and every beam launched ``distance_mm`` in
+    front of it with a vergence."""
+    model = bench(distance_mm, lens_z_mm=VERGENT_LENS_Z, **kwargs)
+    for light in model.state.fields:
+        light.vergence_dioptres = vergence_dioptres
+    return model
+
+
+def test_the_issues_beam_has_its_width_and_vergence_at_the_lens():
+    """#539: 8 mm and 2 dioptres 100 mm in front of LA1509-A are 6.4 mm and 2.5 dioptres at it.
+    S1 was 4.96e-4 mm, that of the beam as launched, wherever it was launched."""
+    launched_at_lens = vergent_bench(2.0, 0.0)
+    described_there = bench(lens_z_mm=VERGENT_LENS_Z)
+    for light in described_there.state.fields:
+        light.vergence_dioptres = 2.5
+    described_there.state.selected_field.diameter_mm = 6.4
+    s1 = compute_seidel(vergent_bench(2.0, 100.0).state).sums[0]
+    assert s1 == pytest.approx(compute_seidel(described_there.state).sums[0], rel=1e-9)
+    assert s1 == pytest.approx(2.017e-4, rel=1e-3)
+    assert compute_seidel(launched_at_lens.state).sums[0] == pytest.approx(4.957e-4, rel=1e-3)
+
+
+@pytest.mark.parametrize(("vergence_dioptres", "distance_mm"), VERGENT_BEAMS)
+def test_a_thin_singlet_under_a_vergent_beam_has_welfords_terms(vergence_dioptres, distance_mm):
+    """Welford's thin lens at the stop with its conjugate factor C = (u + u') / (u - u') and
+    shape factor B = 1, then shifted to the source plane, where the beams pivot. Every ray of
+    the beam leaves the source plane at height p and slope tan(theta) - V p, so the marginal
+    ray reaches the lens at h = h0 (1 - V d) (below the axis after a focus) with slope
+    u = -V h0, and the chief ray at d tan(theta), still at the field's angle."""
+    model = vergent_bench(vergence_dioptres, distance_mm)
+    lens = model.state.lenses[0]
+    lens.surfaces[0].thickness_after = 1e-4
+    n = float(np.ravel(build_optic(model.state).surfaces.n(0.5876))[1])
+    power = (n - 1.0) / lens.surfaces[0].radius
+    start_height = BEAM_MM / 2.0
+    slope = -vergence_dioptres / 1000.0 * start_height
+    height = start_height + distance_mm * slope
+    slope_behind = slope - height * power
+    chief_slope = math.tan(math.radians(ANGLE_DEG))
+    chief_height = distance_mm * chief_slope
+    invariant = slope * chief_height - chief_slope * height  # H = n (u hbar - ubar h)
+    bending, conjugate = 1.0, (slope + slope_behind) / (slope - slope_behind)
+    spherical = (n / (n - 1)) ** 2 - n / (n + 2) * conjugate**2
+    spherical += (
+        (n + 2) / (n * (n - 1) ** 2) * (bending + 2 * (n**2 - 1) / (n + 2) * conjugate) ** 2
+    )
+    coma = (n + 1) / (n * (n - 1)) * bending + (2 * n + 1) / n * conjugate
+    at_lens = [
+        height**4 * power**3 / 4 * spherical,
+        -(height**2) * power**2 * invariant / 2 * coma,
+        invariant**2 * power,
+        invariant**2 * power / n,
+        0.0,
+        0.0,
+        0.0,
+    ]
+    expected = stop_shifted(np.array([at_lens]), chief_height / height)[0]
+    sums = compute_seidel(model.state).sums
+    assert sums[:5] == pytest.approx(expected[:5], rel=1e-3)
+
+
+@pytest.mark.parametrize(("vergence_dioptres", "distance_mm"), VERGENT_BEAMS)
+def test_vergent_beams_have_the_terms_of_a_real_stop_where_they_are_launched(
+    vergence_dioptres, distance_mm
+):
+    """The same beams through a filled stop in the source plane: Optiland's own chief ray and
+    pupil there, described at the lens (as wide as the beam is there, with its vergence)."""
+    pivoted = compute_seidel(
+        vergent_bench(vergence_dioptres, distance_mm, part="AC254-100-A").state
+    )
+    width_factor = 1.0 - vergence_dioptres / 1000.0 * distance_mm
+    stopped = vergent_bench(vergence_dioptres / width_factor, 0.0, part="AC254-100-A")
+    stopped.state.selected_field.diameter_mm = BEAM_MM * abs(width_factor)
+    aperture = stopped.make_aperture(VERGENT_LENS_Z - distance_mm, BEAM_MM)
+    set_stop(stopped.state, stopped.insert_element(aperture))
+    stopped.set_fields_fill_stop(True)
+    by_stop = compute_seidel(stopped.state)
+    np.testing.assert_allclose(pivoted.terms, by_stop.terms, rtol=1e-9, atol=1e-15)
+    assert pivoted.field_notes == []
+
+
+@pytest.mark.parametrize(("vergence_dioptres", "distance_mm"), [(2.0, 50.0), (-2.0, 50.0)])
+def test_vergent_beams_terms_are_those_of_the_traced_light(vergence_dioptres, distance_mm):
+    """The traced fans of the on-axis and tilted beams at the paraxial focus give W040, W131,
+    W220 and W222, as for a collimated beam (above). The focus is found by hand: the beam
+    reaches the lens as from a point at 1 / V - d, and the lens images it."""
+    angle_deg = 1.5
+    model = vergent_bench(vergence_dioptres, distance_mm, angle_deg=angle_deg)
+    state = model.state
+    state.fields.pop()
+    width_factor = 1.0 - vergence_dioptres / 1000.0 * distance_mm
+    at_lens = vergent_bench(vergence_dioptres / width_factor, 0.0).state.fields[0]
+    at_lens.diameter_mm = BEAM_MM * abs(width_factor)
+    optic = build_optic_for_beam(state, at_lens, field_angles=[angle_deg])
+    heights, slopes = (np.ravel(each) for each in optic.paraxial.marginal_ray())
+    state.image_z = state.last_back_z() - heights[-2] / slopes[-2]
+    expected = compute_seidel(state).wavefront_coefficients_waves
+
+    fit = np.polynomial.polynomial.polyfit
+    on_axis = compute_opd_fan(state)
+    assert fit(on_axis.pupil, on_axis.tangential_waves[0], 6)[4] == pytest.approx(
+        expected["W040"], rel=0.02
+    )
+    model.select_field(1)
+    fan = compute_opd_fan(state)
+    tangential = fit(fan.pupil, fan.tangential_waves[0], 6)
+    sagittal = fit(fan.pupil, fan.sagittal_waves[0], 6)
+    traced = {"W131": tangential[3], "W220": sagittal[2], "W222": tangential[2] - sagittal[2]}
+    for name, value in traced.items():
+        assert value == pytest.approx(expected[name], rel=0.02), name

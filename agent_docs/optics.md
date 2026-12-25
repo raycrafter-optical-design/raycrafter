@@ -224,7 +224,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
 - `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
   `launch_from_point`, `pupil_points`), `transmitted`, `local_z`; `beam_at_first_lens` carries a
-  beam from SP to the first lens (ZMX export).
+  beam from SP to the first lens (ZMX export, Seidel #539).
 - `c.stop_aiming`: `Aim`, the fields aimed at a filled stop (below). `c.aim_memory`: what it
   starts from (`AimMemory`, `ChiefMemory`).
   Reference rays (chief rays, field curvature's and distortion's rays, the f-number's probes,
