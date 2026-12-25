@@ -5,9 +5,9 @@
 `ct.return_pass_tools` and `raycrafter.return_pass_methods` are scripting.md's; `g.return_pass_actions` `g.return_pass_marks` are gui.md's.)
 Tests: unit `test_return_pass` (each case on purpose) `test_return_pass_random_edits` (the property
 test) `test_return_pass_optics` (Zemax, and the signs) `test_return_pass_files`
-`test_return_pass_tolerances` `test_return_mirror_tilt` `test_return_pass_window` (what the window asks the core); gui
+`test_return_pass_tolerances` `test_return_mirror_tilt` (as an error) `test_return_mirror_set_tilt` (as a setting) `test_return_pass_window` (what the window asks the core); gui
 `test_return_pass_gui` `test_return_pass_random_window` (random use of the window); benches and the random
-editor in `tests/return_pass_benches.py`.
+editor in `tests/return_pass_benches.py`; the independent trace in space, and of a ZMX's text, in `tests/tilted_mirror_in_space.py`.
 
 ## Map
 - The rule: `OS.return_passes`, a list of at most one `ReturnPass` (`mirror_id`, `element_count`): the
@@ -30,6 +30,20 @@ turned round (`flipped`; not an ideal one or a window, for which files keep no w
 `offset_mm` and the corners of its own outline (`outline_mm`) negated (x and y are the same directions in space on both passes). A gap on the way
 back has the medium and lock of the first pass's. The gap behind the last return element: own
 width and lock, medium of the gap in front of the run.
+
+## The mirror's own tilt
+`PlacedMirror.tilt_deg` (0 to 5, towards `turn_deg`; `incidence_deg` stays 0): the light leaves by twice the
+tilt, the axis goes straight back, so the return elements stay the mirror images they are. A setting of the
+mirror, not of the rule: it survives `release` and comes in from a ZMX. A fold at the same angle is another
+thing: it takes the axis along. Traced by `mirror_optiland.give_tilted_mirror`, exact at any tilt (checked in
+space to 1e-12 mm); a build error is composed with it in `perturbation.misalign`. The outline is clipped on
+the face itself. Rays are recorded on the mirror image of the face: `scene.rays_in_space` puts them on the leg
+behind the mirror, where they are on the real face. The straight side view draws the real face, so there a
+ray bends up to 2 r sin(tilt) from it along z (r from the axis; 0.07 mm at 1 mm and 2 deg).
+Such a mirror is not inert: code that leaves flat mirrors out of a trace must ask `is_plain_fold`; code that
+takes the bench as the same all round asks `plate_tilt.has_tilted_mirror`. A picture is refused where the light is moved, or cut at the
+rims, on one side (`image_simulation._one_sided_loss`); the Seidel terms leave the tilt out and say so. Paraxial values take it as straight
+(`as_centred`). The image simulation refuses it when the light moves aside, as for a tilted plate.
 
 ## How an edit runs
 `c.model_guards` hands every edit of a design with a return pass to `return_pass_edits.edit`; any
@@ -59,7 +73,7 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `set_source_gap`, `set_source_z`, `set_source_gap_locked` | S: the whole design moves, or only the SP |
 | `flip_lens`, `set_window`, `set_lens_coating`, `set_lens_rotation`, `set_paraxial_lens`, `set_aperture_diameter`, `set_aperture_rectangle`, `set_obstruction` | F: the part, so both passes |
 | `set_plate_tilt`, `set_mirror` (`turn_deg`, `offset_mm`) | F, sign as seen on the pass it is asked on |
-| `set_mirror` on the return mirror | its size is free; incidence, curvature: refused, "delete the return mirror first" |
+| `set_mirror` on the return mirror | its size, `tilt_deg` (0 to 5) and `turn_deg` are free; incidence, curvature: refused, "delete the return mirror first" |
 | `set_mirror_scan`, `set_lens_aberrations`, `set_objective` | F; refused for the mirror and in the run |
 | `replace_lens` (swap a part), `replace_plossl_pair`, `make_plossl` | F; a lens put on a return element is turned as seen there |
 | `insert_lens`, `insert_element(s)` (user parts, insert from file), `insert_scanner`, `insert_instrument`, `add_instrument` | F by where the front is: in the run = met twice; in front of it = once; on the way back = the same place in space on the first pass, the way round given; S behind. Refused if it would land behind the mirror or cannot be met twice |
@@ -123,7 +137,7 @@ The mirror that sends the light back has a tilt (x and y, as a lens's):
 mirror takes `tilt_deg` alone, to the same value. Written to a file only with a return pass or when not
 the default. In a build it is a `Misalignment` of the mirror: `mirror_optiland.give_tilted_mirror` reflects
 at the tilted face, then mirrors through the plane square to the axis, so the light turns by twice the tilt
-and what is behind stays put. Checked against the same surfaces traced folded in space, and 2 t f with the
+and what is behind stays put; it adds to the mirror's own `tilt_deg`. Checked against the same surfaces traced folded in space, and 2 t f with the
 mirror at a focus.
 
 ## Window
@@ -138,6 +152,7 @@ the wash and caption of the way back in SV.
 - A return element is dashed or paler; selecting it selects the part (`SV.set_selected_element`) and
   both glow; pointing at either darkens both. Its menu, flip, delete, copy, gap menu: the part's.
   Only the back aperture mark is its own.
+- The return mirror's angle box (`mirror_settings._show_angle`) is its `tilt_deg`: 0 to 5, steps of 0.1.
 - While placing (`side_view_placement`), the ghost is also drawn on the way back, tagged "met twice".
 
 ## Not done

@@ -119,6 +119,7 @@ from raycrafter.core.zmx_plate import (
     read_tilted_plate,
     take_off_tilt_lines,
 )
+from raycrafter.core.zmx_return_tilt import TiltedNormal, read_tilted_mirror, tilt_and_turn
 from raycrafter.core.zmx_scanner import ZmxScanner, check_not_with_galvo, read_scanner
 
 ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
@@ -141,7 +142,7 @@ class ZmxFold:
         The file's number of the break that starts the fold.
     mirror_surface_number : int
         The file's number of the mirror surface.
-    incidence_deg, turn_deg : float
+    incidence_deg, turn_deg, tilt_deg : float
         As for ``PlacedMirror``, worked out from the tilt and the folds in front of it.
     shape : MirrorShape or None
         The outline read from the file, or None if the file gives no usable size; then
@@ -171,6 +172,7 @@ class ZmxFold:
     incidence_deg: float
     turn_deg: float
     shape: MirrorShape | None
+    tilt_deg: float = 0.0
     diameter_mm: float = 25.4
     width_mm: float = 25.4
     length_mm: float = 36.0
@@ -605,6 +607,8 @@ class _Unfolder:
                 self._refuse_stop(surface, "a coordinate break")
                 self._add_thickness(surface, self.mirrors_passed)
                 index += 1
+            elif is_break and (tilt := read_tilted_mirror(self.surfaces, index, _parm)):
+                index = self._tilted_flat_mirror(index, tilt)
             elif is_break:
                 index = self._fold(index)
             elif is_mirror and is_flat_mirror(surface):
@@ -788,6 +792,20 @@ class _Unfolder:
         self.waiting.append(fold)
         self.mirrors_passed += 1
         self._add_thickness(surface, self.mirrors_passed)
+
+    def _tilted_flat_mirror(self, index: int, normal: TiltedNormal) -> int:
+        """Keep a flat mirror between a break and one that undoes it as a flat mirror at normal
+        incidence, tilted (``zmx_return_tilt``); return the index after the breaks."""
+        first, mirror, second = self.surfaces[index : index + 3]
+        for surface in (first, second):
+            self._refuse_stop(surface, "a coordinate break")
+        tilt_deg, turn_deg = tilt_and_turn(normal, self.mirrors_passed)
+        self._flat_mirror_at_normal_incidence(mirror)
+        fold = self.folds[-1]
+        fold.file_surface_number = first.number
+        fold.tilt_deg, fold.turn_deg = tilt_deg, turn_deg
+        self._add_thickness(second, self.mirrors_passed)
+        return index + 3
 
     def _off_axis_mirror(self, index: int) -> int:
         """Keep an off-axis parabola (``zmx_off_axis_mirror``) as a flat surface where the path

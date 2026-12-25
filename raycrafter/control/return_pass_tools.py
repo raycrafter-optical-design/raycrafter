@@ -45,7 +45,8 @@ class ReturnPassTools:
         """Send the light back from a flat mirror through the lenses in front of it: a double
         pass, as in a system where a mirror returns the beam through the same relay.
 
-        ``mirror`` must be at incidence 0 (``add_mirror`` with ``incidence_deg`` 0). The light
+        ``mirror`` must be at incidence 0 (``add_mirror`` with ``incidence_deg`` 0). To part the
+        returning beam from the one going in, tilt it with ``set_mirror`` ``tilt_deg``. The light
         goes back as far as ``first_element``, itself included; left out, to the first lens
         behind the last fold mirror in front. The elements are then met again behind the mirror, in
         reverse order and turned round; what stood behind the mirror, the image plane included,

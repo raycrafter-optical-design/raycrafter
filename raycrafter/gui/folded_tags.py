@@ -217,7 +217,9 @@ class FoldedTags:
         if holder is None:
             return []
         rects = []
-        for button in holder.findChildren(QPushButton, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        for button in holder.findChildren(
+            QPushButton, options=Qt.FindChildOption.FindDirectChildrenOnly
+        ):
             if not button.isVisible():
                 continue
             corner = self.view.mapFromGlobal(button.mapToGlobal(QPoint(0, 0)))
@@ -239,7 +241,9 @@ class FoldedTags:
         drawn = np.isfinite(lengths)
         starts, ends, lengths = starts[drawn], ends[drawn], lengths[drawn]
         counts = np.minimum(lengths // SAMPLE_PX, MAXIMUM_SAMPLES).astype(int) + 1
-        step = np.arange((counts + 1).sum()) - np.repeat(np.cumsum(counts + 1) - counts - 1, counts + 1)
+        step = np.arange((counts + 1).sum()) - np.repeat(
+            np.cumsum(counts + 1) - counts - 1, counts + 1
+        )
         fraction = step / np.repeat(counts, counts + 1)
         starts, ends = np.repeat(starts, counts + 1, axis=0), np.repeat(ends, counts + 1, axis=0)
         return starts + (ends - starts) * fraction[:, None]
@@ -309,10 +313,7 @@ def _cost(rect: QRectF, taken: list[QRectF], boxes: np.ndarray, light: np.ndarra
     """How bad it is to stand a tag at ``rect``: what it would cover, weighted."""
     left, top, right, bottom = rect.left(), rect.top(), rect.right(), rect.bottom()
     covered = (
-        (boxes[:, 0] < right)
-        & (boxes[:, 2] > left)
-        & (boxes[:, 1] < bottom)
-        & (boxes[:, 3] > top)
+        (boxes[:, 0] < right) & (boxes[:, 2] > left) & (boxes[:, 1] < bottom) & (boxes[:, 3] > top)
     )
     x, y = light.T
     lit = (x > left) & (x < right) & (y > top) & (y < bottom)

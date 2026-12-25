@@ -410,7 +410,8 @@ def misalign(optic: Optic, state: OpticalState) -> None:
             continue
         first, last = state.surface_range(index)
         if isinstance(element, PlacedMirror):
-            placed = rotation_z(element.turn_deg - 90.0)  # as ``optic_builder`` sets it
+            # As ``optic_builder`` sets it, with its own tilt, which the error adds to
+            placed = rotation_z(element.turn_deg - 90.0) @ rotation_xy(element.tilt_deg, 0.0)
         else:
             placed = own_turn(element) if isinstance(element, PlacedLens) else np.eye(3)
         place_turned(

@@ -4,10 +4,12 @@ allows (#588)."""
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QPointF
 from PyQt6.QtWidgets import QDialog
 
+from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import PlacedLens
 from raycrafter.gui import return_pass_actions
@@ -255,17 +257,56 @@ def test_the_bench_list_names_the_part_met_again(two_ways):
     assert "through 1\u20132 again" in details[MIRROR]
 
 
-def test_the_return_mirror_cannot_be_turned_or_made_to_scan(two_ways):
+def test_the_return_mirror_stays_flat_and_still(two_ways):
     settings = two_ways.context_bar.mirror_settings
     two_ways.side_view.set_selected_element(MIRROR)
-    assert not settings.incidence_box.isEnabled()
     assert not settings.quick_scan.isEnabled()
-    assert "delete the mirror" in settings.incidence_box.toolTip()
+    assert "delete the mirror" in settings.quick_scan.toolTip()
     two_ways.model.release_return_pass()
     two_ways.side_view.set_selected_element(None)
     two_ways.side_view.set_selected_element(MIRROR)
-    assert settings.incidence_box.isEnabled()
     assert settings.quick_scan.isEnabled()
+
+
+def test_the_return_mirror_is_tilted_with_the_angle_box(two_ways):
+    settings = two_ways.context_bar.mirror_settings
+    box = settings.incidence_box
+    two_ways.side_view.set_selected_element(MIRROR)
+    assert box.isEnabled() and (box.minimum(), box.maximum()) == (0.0, 5.0)
+    was_at = box.geometry()
+
+    def image_height_mm() -> float:
+        two_ways.recompute_and_redraw()
+        return float(np.nanmean(trace_ray_bundles(two_ways.model.state, 2)[0].y[-1]))
+
+    straight_mm = image_height_mm()
+    for _ in range(3):  # the arrow, held: each step is shown, and they are one undo step
+        box.stepUp()
+    mirror = two_ways.model.state.elements[MIRROR]
+    assert mirror.tilt_deg == pytest.approx(0.3) and mirror.incidence_deg == 0.0
+    assert layout(two_ways.model.state).mirror == MIRROR
+    up_mm = image_height_mm() - straight_mm
+    assert abs(up_mm) > 0.05
+    assert box.geometry() == was_at
+    row = settings.direction_box.findData(270.0)
+    settings.direction_box.setCurrentIndex(row)
+    settings.direction_box.activated.emit(row)
+    assert image_height_mm() - straight_mm == pytest.approx(-up_mm, rel=1e-3)
+    assert "tilted 0.3\u00b0 to -y" in str(element_rows(two_ways.model.state, {})[MIRROR])
+    two_ways.undo()  # the direction
+    two_ways.undo()  # the three steps
+    assert two_ways.model.state.elements[MIRROR].tilt_deg == 0.0
+
+
+def test_a_fold_selected_after_the_return_mirror_has_its_own_limits(two_ways):
+    settings = two_ways.context_bar.mirror_settings
+    two_ways.side_view.set_selected_element(MIRROR)
+    settings.incidence_box.setValue(0.25)
+    two_ways.model.add_mirror(incidence_deg=45.0)
+    two_ways.recompute_and_redraw()
+    two_ways.side_view.set_selected_element(len(two_ways.model.state.elements) - 1)
+    assert (settings.incidence_box.value(), settings.incidence_box.maximum()) == (45.0, 85.0)
+    assert two_ways.model.state.elements[MIRROR].tilt_deg == 0.25
 
 
 # ----------------------------------------------------------------------- placing

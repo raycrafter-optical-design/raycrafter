@@ -753,5 +753,6 @@ def test_tilting_the_return_mirror_is_refused_without_calling_it_tilted():
         tools.set_mirror(3, incidence_deg=30.0)
     assert str(refusal.value) == (
         f"{name} sends the light back through the lenses, so it must stay flat and still, "
-        "at 0 degrees. Delete the return mirror first (the way back goes with it)"
+        "at incidence 0; it can be tilted by up to 5 degrees. "
+        "Delete the return mirror first (the way back goes with it)"
     )

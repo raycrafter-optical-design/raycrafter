@@ -42,7 +42,7 @@ from raycrafter.core.element_drawing import (
     mirror_swing_outlines_mm,
     obstruction_lines_mm,
 )
-from raycrafter.core.fold_mirrors import hole_radius_mm
+from raycrafter.core.fold_mirrors import face_axes, hole_radius_mm
 from raycrafter.core.image_surface import image_profile
 from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
 from raycrafter.core.return_pass import layout, return_of
@@ -201,7 +201,7 @@ def folded_drawing(
         if drawn.stamp is not None and straight_body is not None:
             drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
         if isinstance(element, PlacedMirror):
-            drawn.back = _back_of_mirror(legs_list, mirrors_before)
+            drawn.back = _back_of_mirror(legs_list, mirrors_before, element)
         elements.append(drawn)
         if isinstance(element, PlacedMirror):
             mirrors_before += 1
@@ -245,11 +245,17 @@ def folded_drawing(
     )
 
 
-def _back_of_mirror(legs_list: list[fold_path.Leg], mirror_number: int) -> tuple[float, float]:
+def _back_of_mirror(
+    legs_list: list[fold_path.Leg], mirror_number: int, mirror: PlacedMirror
+) -> tuple[float, float]:
     """The direction in the drawing from a mirror's face to its back. The face turns the light
-    from one leg's direction into the next one's, so its back lies along their difference."""
+    from one leg's direction into the next one's, so its back lies along their difference; a tilted mirror's
+    (``PlacedMirror.tilt_deg``), which leaves the legs alone, is behind its own face."""
     before, after = legs_list[mirror_number], legs_list[mirror_number + 1]
-    _x, up, along = before.frame[:, 2] - after.frame[:, 2]
+    back = before.frame[:, 2] - after.frame[:, 2]
+    if mirror.is_tilted:
+        back = before.frame @ face_axes(mirror)[:, 2]
+    _x, up, along = back
     length = float(np.hypot(along, up))
     return float(along / length), float(up / length)
 

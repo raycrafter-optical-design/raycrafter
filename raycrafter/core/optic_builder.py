@@ -64,7 +64,11 @@ from raycrafter.core.image_surface import (
     image_shape,
 )
 from raycrafter.core.interaction_paraxial import use_interaction_paraxial
-from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
+from raycrafter.core.mirror_optiland import (
+    give_curved_mirror,
+    give_off_axis_parabola,
+    give_tilted_mirror,
+)
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
 from raycrafter.core.optic_apertures import (
@@ -480,12 +484,14 @@ def _add_element_and_image_surfaces(
                 aperture=face_outline(element),
                 # Optiland turns a surface about x first and then about z
                 # (``fold_mirrors.face_axes`` is the same).
-                rx=math.radians(element.incidence_deg),
+                rx=math.radians(element.face_angle_deg),
                 rz=math.radians(element.turn_deg - 90.0),
                 **medium,
             )
             mirror_surface = optic.surfaces.surfaces[surface_index]
             mirror_surface.geometry = _MirrorFace(mirror_surface.geometry.cs)
+            if element.is_tilted:  # it turns the light, and the axis goes straight back (#588)
+                give_tilted_mirror(mirror_surface)
             if element.scan is not None:  # a scanning mirror (#375): turned ray by ray
                 give_scanning_mirror(
                     mirror_surface, element.element_id, element.scan.pivot_depth_mm
