@@ -11,9 +11,12 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import project_file, return_pass
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.element_drawing import mirror_tag_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import state_from_dict, state_to_dict
+from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 from tests.return_pass_benches import (
     check_exact,
     double_pass_bench,
@@ -175,7 +178,7 @@ def test_a_zmx_file_has_the_light_go_back_and_says_what_it_lost(tmp_path):
     tools = double_pass_bench()
     path = str(tmp_path / "double_pass.zmx")
     left_out = tools.save_zmx(path)["left_out"]
-    assert any(each.startswith("the return pass") for each in left_out)
+    assert any(each.startswith("the link between the two passes") for each in left_out)
     opened = OpticalModel(empty=True)
     opened.load_zmx(path)
     assert opened.state.return_passes == []
@@ -218,3 +221,16 @@ def test_the_bench_of_a_script():
     assert [each.id for each in bench.elements] == [lens.id, mirror.id, again.id]
     bench.release_return_pass()
     assert bench.return_passes == []
+
+
+def test_the_report_drawing_calls_the_mirror_that_sends_the_light_back_so():
+    state = double_pass_bench().model.state
+    figure = draw_ray_diagram(state, trace_fast(state))
+    texts = [text.get_text() for text in figure.axes[0].texts]
+    assert "return mirror" in texts
+    assert not any(text.startswith("fold, to") for text in texts)
+
+
+def test_a_flat_mirror_at_incidence_zero_is_not_tagged_as_a_fold():
+    mirror = OpticalModel().make_mirror(50.0, incidence_deg=0.0)
+    assert mirror_tag_text(mirror) == "mirror, light back"

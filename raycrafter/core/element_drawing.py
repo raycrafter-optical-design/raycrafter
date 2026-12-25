@@ -747,12 +747,13 @@ def scanner_hover_text(mirror: PlacedMirror) -> str:
 
 def mirror_tag_text(mirror: PlacedMirror) -> str:
     """The short tag the side view puts by a mirror to say that the path is drawn straight past
-    it, e.g. "fold, to +y", or "mirror, light back" for a curved one ("OAP, to +y" for an
-    off-axis parabola). A scanning mirror's says how it scans (``scanner_hover_text``)."""
+    it, e.g. "fold, to +y", or "mirror, light back" for a curved one or a flat one at normal
+    incidence ("OAP, to +y" for an off-axis parabola). A scanning mirror's says how it scans
+    (``scanner_hover_text``)."""
     if mirror.scan is not None:
         return scanner_hover_text(mirror)
     if mirror.is_off_axis:
         return f"OAP, to {mirror_turn_text(mirror.turn_deg)}"
-    if mirror.is_curved:
+    if mirror.is_curved or mirror.is_normal_incidence:
         return "mirror, light back"
     return f"fold, to {mirror_turn_text(mirror.turn_deg)}"

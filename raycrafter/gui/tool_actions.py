@@ -62,7 +62,7 @@ from raycrafter.core import cage_cubes, instruments
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
-from raycrafter.core.fold_mirrors import mirror_settings
+from raycrafter.core.fold_mirrors import mirror_settings, with_implied_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_in_text, material_label
 from raycrafter.core.obstructions import obstruction_settings
@@ -481,12 +481,16 @@ class ToolActions:
             return
         try:
             if self.tool == Tool.ADD_MIRROR:
-                wanted = {**self.next_mirror_settings, **settings}
+                current = model.make_mirror(0.0, **self.next_mirror_settings)
+                # As for a selected mirror: e.g. at incidence 0 it becomes round
+                wanted = {**self.next_mirror_settings, **with_implied_settings(current, settings)}
                 ghost = side_view.placement
                 new_mirror = model.make_mirror(ghost.elements[0].z if ghost else 0.0, **wanted)
                 self.next_mirror_settings = wanted  # only now it is known to be valid
                 if ghost is not None:
                     side_view.update_ghost_elements([new_mirror])  # cheap: no new placement
+                    self.window.show_placement_hint(new_mirror.name)  # "Flat" or "Fold mirror"
+                self.bar.mirror_settings.show_mirror(new_mirror)  # the boxes its shape has
                 return
             index = self.selected_mirror_index()
             if index is None:

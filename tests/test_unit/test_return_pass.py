@@ -744,3 +744,14 @@ def test_a_medium_at_the_mirror_does_not_reach_what_is_behind_the_way_back(behin
     ):
         getattr(tools, name)(**arguments)
         check_exact(tools.model.state)
+
+
+def test_tilting_the_return_mirror_is_refused_without_calling_it_tilted():
+    tools = double_pass_bench()
+    name = tools.model.state.elements[3].name
+    with pytest.raises(ValueError) as refusal:
+        tools.set_mirror(3, incidence_deg=30.0)
+    assert str(refusal.value) == (
+        f"{name} sends the light back through the lenses, so it must stay flat and still, "
+        "at 0 degrees. Release the return pass first"
+    )

@@ -43,7 +43,7 @@ W: with the mirror at a focus a relay lens's decentre cancels; two independent e
 
 ### 261225 In the window a return element stands for its part (#588)
 D: selecting one selects the part on the first pass; its menu is the part's. The way back is drawn
-unfolded behind the mirror on a wash, dashed. There is no command to change how far back: release or undo.
+unfolded behind the mirror on a wash, dashed. There is no command to change how far back: undo, or a new mirror.
 W: two sets of controls for one lens invite the thought that they differ. Hiding the way back would hide
 where the rays go.
 

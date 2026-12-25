@@ -137,7 +137,8 @@ the wash and caption of the way back in SV.
 - While placing (`side_view_placement`), the ghost is also drawn on the way back, tagged "met twice".
 
 ## Not done
-- Changing how far back the light goes: release (or undo) and send again.
+- Changing how far back the light goes: undo, or delete the mirror and put in a new one. Not release
+  and send again: the released lenses stay, so the light would meet them too.
 - Two return passes, curved or scanning return mirrors, polarisation (a PBS is only a fold or a window).
 
 ## Log
