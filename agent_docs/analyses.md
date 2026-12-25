@@ -591,7 +591,10 @@ choose, as Zemax's plot, else -1 to 1) and
   0.01 on axis, `test_mtf`). Report
   `r.polychromatic_figures` only: the window has no Colour tab (#347).
 
-- `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
+- `c.image_simulation` (#125): a picture as the design images it, geometric, on demand. One radius is traced and
+  turned round the axis, so a tilted plate in converging light or an OAP is refused (`ONE_SIDED_REASON`,
+  `_one_sided_shift_mm`: central rays from 16 directions, turned back, over 1 % of the image's width apart); a
+  plate in parallel light is not.
   `prepare_image_simulation` -> `ImagePlan` traces one radius of a flat scene (tangents of
   angles for beams, mm for an object) at each colour (`default_wavelengths_nm`: C, d, F, or the
   design's), lit as the selected fld (centred, no vergence, beams pivoting at a filled stop, else
@@ -822,7 +825,7 @@ add `airy_radius_name`.
   distances between landing points, `on_plane_mm`.
 - **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
   (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
-  fitted pattern for the selected fld only (the others keep their pattern, Rob 261224: 290 -> 75 ms a frame with nine scan points through black boxes), or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,
+  fitted pattern for the selected fld only (the others keep their pattern, Rob 261224: 290 -> 75 ms a frame with nine scan points through black boxes; with a cylinder or rectangle on the bench `_plain_grid_spot` at `DRAGGED_GRID_SAMPLES` measures it: the ellipse leaves the corners out, 12-19 % small), or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,
   `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost. Its pupil probes aim with
   `aiming.WHILE_DRAGGING` (#447); the exact route never does.
   The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
