@@ -11,7 +11,6 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.core.cut_pupil_quadrature import (
     CUT_RINGS,
     CUT_SPOKES,
@@ -245,9 +244,10 @@ def test_a_builds_strehl_ratios_are_converged(iris_mm):
 
 
 def test_points_traced_again_with_the_plane_moved_keep_their_places():
-    """Rays stopped by vanes too thin for the search along the spokes (0.1 mm, off centre) leave gaps among the points. A refocused build traces the ones that
-    arrived again: each must keep its place, or the ends of two stretches count as neighbours and
-    the wavefront looks too steep for the points."""
+    """Rays stopped by vanes too thin for the search along the spokes (0.1 mm, off centre) leave gaps
+    among the points. A refocused build traces the ones that arrived again: each must keep its
+    place, or the ends of two stretches count as neighbours and the wavefront looks too steep for
+    the points."""
     bench = act508_bench()
     bench.autofocus()
     bench.set_field(0, diameter_mm=20.0, angle_deg=2.0)
