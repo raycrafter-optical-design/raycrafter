@@ -38,7 +38,7 @@ from raycrafter.core.objective import AplanaticObjective, TracedRays
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture, cone_directions
 from raycrafter.gui.style import serif_family
 
-MIN_WIDTH_PX, MIN_HEIGHT_PX = 420, 240
+MIN_WIDTH_PX, MIN_HEIGHT_PX = 440, 240
 ROOMY_HEIGHT_PX = 330  # from here up the text is a size larger
 MARGIN_PX = 8
 # The section leaves room for the usual texts at its sides, so that it seldom moves for them.
@@ -68,7 +68,7 @@ _INSIDE = 1.0 - 1e-9  # a marginal ray, clear of the rounding of the limit it is
 
 # Names of what may not be drawn to scale, for the note at the bottom.
 WORKING_DISTANCE, FRONT_APERTURE = "working distance", "front aperture"
-PUPIL_DISTANCE, PUPIL_SIZE = "back aperture's distance", "back aperture's size"
+PUPIL_DISTANCE, PUPIL_SIZE = "back aperture distance", "back aperture size"
 
 INK = QColor(palette.TOOL_INK)
 AXIS = QColor(palette.TOOL_AXIS)
@@ -778,9 +778,10 @@ class ObjectiveSketch(QWidget):
         self, painter: QPainter, drawing: ObjectiveDrawing, page: QRectF, row: int
     ) -> None:
         """At the bottom: that the section is to scale, or what in it is not."""
-        note = "to scale"
-        if drawing.not_to_scale:
-            note = f"to scale but for the {' and the '.join(drawing.not_to_scale)}"
+        names = list(drawing.not_to_scale)
+        if PUPIL_DISTANCE in names and PUPIL_SIZE in names:  # the last two, as one
+            names[-2:] = ["back aperture"]
+        note = f"not to scale: {', '.join(names)}" if names else "to scale"
         box = QRectF(page.left(), page.bottom() - row, page.width() - 6, row)
         self._text(painter, box, note, Align.AlignRight, AXIS, italic=True)
 

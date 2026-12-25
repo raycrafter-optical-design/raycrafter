@@ -111,6 +111,9 @@ HARD_CASES = {
     "wide front aperture": AplanaticObjective(
         9.0, 0.8, 1.0, 0.6, None, 60.0, FrontAperture(300, 3)
     ),
+    "nothing to scale": AplanaticObjective(
+        9.0, 0.8, 1.0, 0.001, 200.0, 400.0, FrontAperture(300.0, 0.001)
+    ),
     "fall-off": AplanaticObjective(
         9.0, 1.0, 1.333, 2.0, None, None, FieldFalloff((0.0, 0.3, 1.0), (1.0, 0.8, 0.0))
     ),
