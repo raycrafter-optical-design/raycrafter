@@ -36,9 +36,10 @@ WAVE   a wavelength (``WAVM``)
 Any other operand whose value differs from the active configuration's is left as the active
 configuration has it, and a note names it. ``MOFF`` rows (an unused row) are skipped.
 
-A file whose configurations do nothing but turn coordinate breaks (``PRAM`` tilts) is a scan:
-RayCrafter imports all of it as a scanning mirror's angles (``zmx_galvo``, ``zmx_scanner``), so
-no single configuration can be chosen (``ZmxConfigurations.is_scan``).
+A file whose configurations do nothing but turn the coordinate breaks beside a mirror (``PRAM``
+tilts) is a scan: RayCrafter imports all of it as a scanning mirror's angles (``zmx_galvo``,
+``zmx_scanner``), so no single configuration can be chosen (``ZmxConfigurations.is_scan``). A
+turned plate or lens, or a coefficient of an asphere (also ``PRAM``), is not one.
 
 Text in, text out: no Qt, no Optiland.
 """
@@ -130,20 +131,26 @@ class ZmxConfigurations:
         The one the file's surfaces are saved in (from 1).
     rows : tuple of ConfigurationRow
         The editor's rows.
+    mirror_breaks : frozenset of int
+        The surface numbers of the coordinate breaks beside a mirror.
     """
 
     count: int
     active: int
     rows: tuple[ConfigurationRow, ...]
+    mirror_breaks: frozenset[int] = frozenset()
 
     @property
     def is_scan(self) -> bool:
-        """True if the configurations only turn coordinate breaks: a scanning mirror's angles,
-        which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``). Unused rows
-        (``MOFF``) do not count."""
+        """True if the configurations only turn coordinate breaks beside a mirror: a scanning
+        mirror's angles, which RayCrafter imports all together (``zmx_galvo``, ``zmx_scanner``).
+        Unused rows (``MOFF``) do not count."""
         used = [row for row in self.rows if row.operand != _UNUSED_ROW]
         return bool(used) and all(
-            row.operand == "PRAM" and row.second_number in _TILT_PARAMETERS for row in used
+            row.operand == "PRAM"
+            and row.second_number in _TILT_PARAMETERS
+            and row.first_number in self.mirror_breaks
+            for row in used
         )
 
     @property
@@ -195,7 +202,35 @@ def read_configurations(text: str) -> ZmxConfigurations:
                 second_number=second,
             )
         )
-    return ZmxConfigurations(max(count, 1), active, tuple(rows))
+    return ZmxConfigurations(max(count, 1), active, tuple(rows), _breaks_beside_mirrors(text))
+
+
+def _breaks_beside_mirrors(text: str) -> frozenset[int]:
+    """The coordinate breaks whose nearest glass or mirror, before or after, is a mirror.
+
+    Surfaces without a material (other breaks, dummy surfaces, a lens's back face) are passed
+    over on the way to it.
+    """
+    kinds: list[tuple[int, str]] = []  # each surface's number and "break", its glass or ""
+    for line in text.splitlines():
+        words = line.split()
+        if words[:1] == ["SURF"] and words[1:2] and words[1].isdigit():
+            kinds.append((int(words[1]), ""))
+        elif kinds and words[:2] == ["TYPE", "COORDBRK"]:
+            kinds[-1] = (kinds[-1][0], "break")
+        elif kinds and words[:1] == ["GLAS"] and len(words) > 1:
+            kinds[-1] = (kinds[-1][0], words[1])
+
+    beside = set()
+    for ordered in (kinds, kinds[::-1]):
+        nearest = ""
+        for number, kind in ordered:
+            if kind == "break":
+                if nearest == "MIRROR":
+                    beside.add(number)
+            elif kind:
+                nearest = kind
+    return frozenset(beside)
 
 
 def configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float, int]]]:
@@ -294,6 +329,7 @@ def with_configuration(text: str, configuration: int | None) -> tuple[str, list[
     not_followed = _follow_surface_pickups(
         lines, saved_lines, changed_rows, list(chosen_rows.values())
     )
+    not_followed += _pickups_of_another_column(lines, changed_rows)
     # A coordinate break that picks up a parameter (PPAR), such as the break that undoes a fold's
     # tilt, follows it as a thickness does.
     for row in changed_rows:
@@ -320,6 +356,9 @@ _PICKUPS_OF = {
     "CONN": ("PKUP", "", "conic constant"),
     "SDIA": ("DIAM", "2", "semi-diameter"),
 }
+
+# The operands whose first argument is a surface.
+_SETS_A_SURFACE = {*_SURFACE_OPERANDS, *_MODEL_GLASS_WORDS, "GLSS", "PRAM"}
 
 # How closely the saved values must obey a pickup before it is followed (relative).
 _PICKUP_AGREEMENT = 1e-9
@@ -361,6 +400,28 @@ def _follow_parameter(lines: list[str], surface: int, parameter: int, value: flo
             )
             done.add(current)
             waiting.append((current, picked))
+
+
+def _pickups_of_another_column(lines: list[str], changed_rows: list[ConfigurationRow]) -> list[str]:
+    """The thicknesses and parameters that pick up another column of a surface this configuration
+    changes (``PZUP`` and ``PPAR`` whose last word is not 0), as the note names them: they are not
+    followed, and which value they take is not known here."""
+    changed = {str(row.first_number) for row in changed_rows if row.operand in _SETS_A_SURFACE}
+    found = []
+    current = None
+    for line in lines:
+        words = line.split()
+        if words[:1] == ["SURF"] and not line[:1].isspace():
+            current = words[1] if len(words) > 1 else None
+        elif current is None:
+            continue
+        elif words[:1] == ["PZUP"] and words[1:2] and words[1] in changed:
+            if words[4:5] not in ([], ["0"]):
+                found.append(f"the thickness after surface {current}")
+        elif words[:1] == ["PPAR"] and words[2:3] and words[2] in changed:
+            if words[5:6] not in ([], ["0"]):
+                found.append(f"parameter {words[1]} of surface {current}")
+    return found
 
 
 def _follow_surface_pickups(

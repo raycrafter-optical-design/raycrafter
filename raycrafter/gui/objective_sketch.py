@@ -26,6 +26,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QColor,
     QFont,
+    QFontMetrics,
     QPainter,
     QPainterPath,
     QPaintEvent,
@@ -43,6 +44,7 @@ from raycrafter.gui.style import serif_family
 MIN_WIDTH_PX, MIN_HEIGHT_PX = 440, 240
 ROOMY_HEIGHT_PX = 330  # from here up the text is a size larger
 MARGIN_PX = 8
+HIGHEST_ROW = 1.25  # a line of text, in font sizes
 # The section leaves room for the usual texts at its sides, so that it seldom moves for them.
 USUAL_LEFT_TEXTS = ("water, n = 1.333", "front aperture", "WD not stated")
 USUAL_RIGHT_TEXTS = ("⌀ 14.45 mm",)
@@ -59,14 +61,15 @@ MIN_GAP_PX = 3.0  # the least a distance from the sample is drawn as
 LONGEST_PUPIL_DISTANCE = 1.8
 WIDEST_PUPIL = 1.5
 
-FIELD_COLUMN_PX = 132  # the plot of the light collected, right of the section
+FIELD_COLUMN_PX = 132  # the plot of the light collected, right of the section (or its text's width)
 FIELD_TICKS_PX = 30  # in it, left of the plot: the heights (more if they need it)
-FIELD_RIGHT_PX = 14  # and right of it: half of "100 %"
+FIELD_RIGHT_PX = 14  # and right of it: half of "100 %" (more if it needs it)
 FIELD_BEYOND = 1.12  # the plot's reach, against the edge of the field
 TALLEST_FIELD_HALF_PX = 100.0  # half the plot's height, where there is room for it
 FIELD_POINTS = 25  # from the axis to the edge of the field
 FAN_RAYS = 241
 AXIAL_RAYS = 401
+EDGE_HALVINGS = 30  # of the step between two axial rays, to find the edge of what passes
 FIELD_STEPS = 100  # in which the edge of the accepted field is looked for
 SHARE_NODES = (80, 88)  # polar and azimuth nodes: the share to about 1 %
 _INSIDE = 1.0 - 1e-9  # a marginal ray, clear of the rounding of the limit it is on
@@ -74,6 +77,9 @@ _INSIDE = 1.0 - 1e-9  # a marginal ray, clear of the rounding of the limit it is
 # Names of what may not be drawn to scale, for the note at the bottom.
 WORKING_DISTANCE, FRONT_APERTURE = "working distance", "front aperture"
 PUPIL_DISTANCE, PUPIL_SIZE = "back aperture distance", "back aperture size"
+PUPIL = "back aperture"  # both of them
+FIELD_TITLE = ("light collected", "across the field")
+FIELD_UNIT = "mm from the axis"
 
 INK = QColor(palette.TOOL_INK)
 AXIS = QColor(palette.TOOL_AXIS)
@@ -209,7 +215,17 @@ def objective_drawing(objective: AplanaticObjective, area: QRectF) -> ObjectiveD
     sines = np.linspace(0.0, objective.sin_theta_max * _INSIDE, AXIAL_RAYS)
     accepted = trace_fan(objective, sines, 0.0).accepted
     stopped = np.flatnonzero(~accepted)
-    accepted_sine = float(sines[-1] if stopped.size == 0 else sines[max(stopped[0] - 1, 0)])
+    accepted_sine = float(sines[-1])
+    if stopped.size > 0:  # the edge is between two rays: halve the step until it is found
+        first_stopped = int(stopped[0])
+        accepted_sine = float(sines[max(first_stopped - 1, 0)])
+        stopped_sine = float(sines[first_stopped])
+        for _ in range(EDGE_HALVINGS):
+            middle = 0.5 * (accepted_sine + stopped_sine)
+            if trace_fan(objective, np.array([middle]), 0.0).accepted[0]:
+                accepted_sine = middle
+            else:
+                stopped_sine = middle
 
     def drawn_ray(sine: float) -> DrawnRay:
         """One ray, up to whatever stops it."""
@@ -402,12 +418,15 @@ class ObjectiveSketch(QWidget):
         font = QFont(serif_family())
         font.setPixelSize(13 if self.height() >= ROOMY_HEIGHT_PX else 12)
         painter.setFont(font)
-        row = painter.fontMetrics().height()
+        # Windows' Palatino Linotype is 17 px high at 12, too high for the lines at the smallest size.
+        row = min(painter.fontMetrics().height(), round(HIGHEST_ROW * font.pixelSize()))
 
         page = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
         column = QRectF(page)
         if self.curve is not None:
-            column.setLeft(page.right() - FIELD_COLUMN_PX)
+            wanted = [*FIELD_TITLE, FIELD_UNIT, _half_light_text(self.curve)]
+            widest = max(map(painter.fontMetrics().horizontalAdvance, wanted)) + 2
+            column.setLeft(page.right() - max(FIELD_COLUMN_PX, widest))
             page.setRight(column.left() - MARGIN_PX)
             painter.setPen(QPen(QColor(palette.BORDER_SOFT), 1))
             painter.drawLine(page.topRight(), page.bottomRight())
@@ -459,7 +478,8 @@ class ObjectiveSketch(QWidget):
         shown = painter.fontMetrics().elidedText(
             text, Qt.TextElideMode.ElideRight, int(box.width()) + 1
         )
-        painter.drawText(box, flags, shown)
+        # A row can be less high than the font (``HIGHEST_ROW``): do not cut its descenders.
+        painter.drawText(box, flags.value | Qt.TextFlag.TextDontClip.value, shown)
         self.labels.append((shown, painter.boundingRect(box, flags, shown)))
         painter.restore()
 
@@ -649,20 +669,27 @@ class ObjectiveSketch(QWidget):
         row: int,
     ) -> None:
         """Above the section: the sample, the principal sphere and the back aperture. A name
-        gives way to the one on its right."""
-        name_y = page.top()
-        right = page.right()
+        gives way to the one on its right, but stays on the page (in a wide font, by moving the
+        others along)."""
         housing_top = drawing.axis_y - drawing.barrel_half_px - WALL_PX / 2
-        for name, x, colour, reach in (
-            ("back aperture", drawing.pupil_x, INK, housing_top),
-            ("principal sphere", drawing.sphere_x, SPHERE, drawing.axis_y),
+        names = (
             ("sample", drawing.sample_x, INK, section.top()),
-        ):
-            size = painter.fontMetrics().horizontalAdvance(name) + 2
-            left = min(x - size / 2, right - size)
-            self._text(painter, QRectF(left, name_y, size, row), name, colour=colour)
-            self._witness(painter, QPointF(x, name_y + row), QPointF(x, reach))
-            right = left - 8
+            ("principal sphere", drawing.sphere_x, SPHERE, drawing.axis_y),
+            ("back aperture", drawing.pupil_x, INK, housing_top),
+        )
+        sizes = [painter.fontMetrics().horizontalAdvance(name) + 2 for name, *_rest in names]
+        lefts = [x - size / 2 for (_name, x, *_rest), size in zip(names, sizes)]
+        limit = page.right()
+        for number in reversed(range(len(names))):
+            lefts[number] = min(lefts[number], limit - sizes[number])
+            limit = lefts[number] - 8
+        limit = page.left()
+        for number, (name, x, colour, reach) in enumerate(names):
+            left = max(lefts[number], limit)
+            limit = left + sizes[number] + 8
+            box = QRectF(left, page.top(), sizes[number], row)
+            self._text(painter, box, name, colour=colour)
+            self._witness(painter, QPointF(x, page.top() + row), QPointF(x, reach))
 
     def _working_distance(
         self,
@@ -797,12 +824,22 @@ class ObjectiveSketch(QWidget):
     def _scale_note(
         self, painter: QPainter, drawing: ObjectiveDrawing, page: QRectF, row: int
     ) -> None:
-        """At the bottom: that the section is to scale, or what in it is not."""
+        """At the bottom: that the section is to scale, or what in it is not, in shorter words
+        where there is no room for the usual ones."""
         names = list(drawing.not_to_scale)
         if PUPIL_DISTANCE in names and PUPIL_SIZE in names:  # the last two, as one
-            names[-2:] = ["back aperture"]
-        note = f"not to scale: {', '.join(names)}" if names else "to scale"
+            names[-2:] = [PUPIL]
+        shorter = ["WD" if name == WORKING_DISTANCE else name for name in names]
+        shortest = [name for name in shorter if name == "WD"] + ["apertures"]
         box = QRectF(page.left(), page.bottom() - row, page.width() - 6, row)
+        italic = QFont(painter.font())
+        italic.setItalic(True)
+        room = box.width() - 2
+        note = "to scale"
+        for words in (names, shorter, shortest) if names else ():
+            note = f"not to scale: {', '.join(words)}"
+            if QFontMetrics(italic).horizontalAdvance(note) <= room:
+                break
         self._text(painter, box, note, Align.AlignRight, AXIS, italic=True)
 
     # ---- the light collected across the field
@@ -834,13 +871,14 @@ class ObjectiveSketch(QWidget):
         widest = max(painter.fontMetrics().horizontalAdvance(text) for _height, text in ticks)
         ticks_px = max(FIELD_TICKS_PX, widest + 7)
         plot = QRectF(column.left() + ticks_px, axis_y - half, 0.0, 2 * half)
-        plot.setRight(column.right() - FIELD_RIGHT_PX)
+        share_size = painter.fontMetrics().horizontalAdvance("100 %") + 2  # centred on its tick
+        plot.setRight(column.right() - max(FIELD_RIGHT_PX, share_size / 2))
 
         def at(height_mm: float, share: float) -> QPointF:
             return QPointF(plot.left() + share * plot.width(), axis_y - height_mm * scale)
 
         title_y = plot.top() - 4 * row  # a line clear of the unit
-        for number, text in enumerate(("light collected", "across the field")):
+        for number, text in enumerate(FIELD_TITLE):
             line = QRectF(column.left(), title_y + number * (row - 1), column.width(), row)
             self._text(painter, line, text)
 
@@ -866,8 +904,8 @@ class ObjectiveSketch(QWidget):
         painter.setPen(QPen(INK, 1.0))
         painter.drawLine(plot.topLeft(), plot.bottomLeft())
         painter.drawLine(plot.bottomLeft(), plot.bottomRight())
-        unit = QRectF(column.left(), plot.top() - row, column.width(), row)
-        self._text(painter, unit, "mm from the axis", Align.AlignLeft, AXIS)
+        unit = QRectF(column.left(), plot.top() - row - 2, column.width(), row)
+        self._text(painter, unit, FIELD_UNIT, Align.AlignLeft, AXIS)
         for height_mm, text in ticks:
             tick = at(height_mm, 0.0)
             painter.setPen(QPen(INK, 1.0))
@@ -878,7 +916,9 @@ class ObjectiveSketch(QWidget):
             tick = QPointF(at(0.0, share).x(), plot.bottom())
             painter.setPen(QPen(INK, 1.0))
             painter.drawLine(tick, tick + QPointF(0, 3))
-            self._text(painter, QRectF(tick.x() - 20, tick.y() + 3, 40, row), text)
+            self._text(
+                painter, QRectF(tick.x() - share_size / 2, tick.y() + 3, share_size, row), text
+            )
 
         below = QRectF(column.left(), plot.bottom() + row + 3, column.width(), row)
         half_light_mm = curve.half_light_mm
@@ -887,9 +927,15 @@ class ObjectiveSketch(QWidget):
             painter.setBrush(RAY)
             for height_mm in (half_light_mm, -half_light_mm):
                 painter.drawEllipse(at(height_mm, 0.5), 2.6, 2.6)
-            self._text(painter, below, f"50 % at ±{half_light_mm:.3g} mm", colour=RAY)
+            self._text(painter, below, _half_light_text(curve), colour=RAY)
         box = QRectF(column.left(), column.bottom() - row, column.width(), row)
         self._text(painter, box, "own scale", colour=AXIS, italic=True)
+
+
+def _half_light_text(curve: FieldCurve) -> str:
+    """Where the light collected falls to 50 %, for the plot; nothing if it is less on the axis."""
+    half_light_mm = curve.half_light_mm
+    return "" if half_light_mm is None else f"50 % at ±{half_light_mm:.3g} mm"
 
 
 def _sector(tip: QPointF, radius: float, low_deg: float, high_deg: float) -> QPainterPath:

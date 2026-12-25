@@ -237,6 +237,22 @@ def test_the_shape_of_a_selected_window_is_changed_and_moves_nothing_else(applic
     window.close()
 
 
+def test_choosing_the_shape_a_window_already_has_keeps_its_size(application):
+    """Qt reports a choice in a drop-down also when it is the one already chosen."""
+    window = new_window(application)
+    window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
+    click_at(window, 200.0)
+    settings = window.context_bar.window_settings
+    choose_shape(settings, "round")
+    assert window.model.state.elements[1].semi_aperture == pytest.approx(12.7)
+
+    choose_shape(settings, "rectangle")
+    settings.width_box.setValue(30.0)
+    choose_shape(settings, "rectangle")
+    assert window.model.state.elements[1].rectangle_mm == (30.0, 25.4)
+    window.close()
+
+
 def test_the_coatings_list_shows_every_name_whole(application):
     window = new_window(application)
     box = window.context_bar.window_settings.coating_box

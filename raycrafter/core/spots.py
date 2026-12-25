@@ -73,6 +73,9 @@ POLAR_GRID = "polar grid"
 # Rays across the box of the light (``_plain_grid_spot``) where the shadow rays cannot measure a
 # spot, and how much wider than the box the grid is laid (a share of its size on each side).
 PLAIN_GRID_SAMPLES, PLAIN_GRID_MARGIN = 65, 0.02
+# The same while something is dragged: a quarter of the rays, laid over the light's box itself, whose
+# sides a rectangle's light fills (with the margin its edges fall within cells: up to 4 % small).
+DRAGGED_GRID_SAMPLES, DRAGGED_GRID_MARGIN = 33, 0.0
 # Rings (Gauss-Legendre in r^2) and spokes of the polar rule over the whole pupil
 # (``_polar_grid_spot``) that measures a spot a rim cuts only a sliver of (#568): 1728 rays, as
 # converged as 48 x 144 to 1e-5 of the RMS radius on the design that showed it.
@@ -667,7 +670,10 @@ def quickly_refit_spots(
     something is dragged (``trace_fast``'s ``exact_lit_pupil``), as before #410 and #412.
 
     The selected field's spot, if cut, is drawn and measured by the pattern fitted to its light
-    (``pupil_fit``), to within about 1 % on its RMS radius. The other fields' cut spots keep
+    (``pupil_fit``), to within about 1 % on its RMS radius. That pattern is an ellipse, and
+    measured the light through a rectangle, without its corners, 12 to 19 % small (#23): with a
+    cylinder or a rectangle on the bench a coarse grid over the light measures the spot instead
+    (``DRAGGED_GRID_SAMPLES``), to about 1 % too. The other fields' cut spots keep
     their pattern (a few per cent off, more if little light gets through) until the bench
     settles: fitting takes several traces of each field, most of a drag's time with nine scan
     points through black boxes, and only the selected field's numbers are shown (Rob, 261224).
@@ -696,7 +702,12 @@ def quickly_refit_spots(
         elif obstructed_only:  # no search while dragging: up to a ring short off the rim
             spot = _with_obstructed_apertures(state, light, spot, rings)
         elif is_selected and pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
-            spot = _fitted_spot(state, optic, light, spot, rings, memory, aiming.WHILE_DRAGGING)
+            effort = aiming.WHILE_DRAGGING
+            found = pupil_fit.FoundLight(state, optic, light, memory, effort)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, effort, found)
+            if has_shaped_openings(state):
+                grid = (DRAGGED_GRID_SAMPLES, DRAGGED_GRID_MARGIN)
+                spot = _plain_grid_spot(state, optic, light, spot, found, *grid) or spot
         refitted.append(spot)
     return refitted
 
@@ -707,10 +718,12 @@ def _plain_grid_spot(
     light: AnyField,
     spot: SpotResult,
     found: pupil_fit.FoundLight | None = None,
+    samples: int = PLAIN_GRID_SAMPLES,
+    margin_share: float = PLAIN_GRID_MARGIN,
 ) -> SpotResult | None:
     """``spot`` with its measuring rays those of a plain square grid over the box of the pupil
-    its light gets through (``pupil_fit.find_light_box``, widened by ``PLAIN_GRID_MARGIN``),
-    ``PLAIN_GRID_SAMPLES`` across, each through it standing for its cell: no negative weights,
+    its light gets through (``pupil_fit.find_light_box``, widened by ``margin_share``),
+    ``samples`` across, each through it standing for its cell: no negative weights,
     so a sound measure, if coarser than the shadow rays (the grid's staircase at the edges of
     the light). None if no light is found. ``found``: the field's light box, if the fitted
     pattern searched for it already, and its chief ray (searched for again, the box took an
@@ -720,10 +733,10 @@ def _plain_grid_spot(
     box = found.box()
     if box is None:
         return None
-    margin = PLAIN_GRID_MARGIN * (box.high - box.low)
+    margin = margin_share * (box.high - box.low)
     low, high = np.maximum(box.low - margin, -1.0), np.minimum(box.high + margin, 1.0)
-    step = (high - low) / PLAIN_GRID_SAMPLES
-    middles = (np.arange(PLAIN_GRID_SAMPLES) + 0.5) / PLAIN_GRID_SAMPLES
+    step = (high - low) / samples
+    middles = (np.arange(samples) + 0.5) / samples
     pupil_x, pupil_y = (
         each.ravel()
         for each in np.meshgrid(

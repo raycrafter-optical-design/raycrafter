@@ -260,7 +260,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   lens), the drawer opening for a selected objective (`follow_selection`), kept up to date on each
   redraw (`show_selected`), and the selection kept over an undo or an agent's edit
   (`keeping_selection`, round `MW.show_new_design`'s rebuild, by `element_id`). The bar is empty meanwhile.
-  Tests `test_objective_gui`, `test_objective_sketch`. The objective's body is
+  The diagram measures its text: no serif is shipped, so Linux may draw it in the much wider DejaVu Serif,
+  which `test_objective_sketch` tries too. Tests `test_objective_gui`, `test_objective_sketch`. The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
   moving the principal plane). It is not an ideal thin lens (`is_ideal_thin_lens`): no

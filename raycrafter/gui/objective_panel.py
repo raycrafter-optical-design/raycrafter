@@ -54,6 +54,13 @@ NA_RANGE = (0.01, 2.5)
 INDEX_RANGE = (1.0, 2.5)
 SIZE_RANGE_MM = (0.0, 500.0)  # 0 is "not given", which the box shows in words
 FRONT_APERTURE_RANGE_MM = (0.001, 500.0)
+# What an arrow press (or the wheel) adds, where the usual 1 is too much.
+STEPS = {
+    "numerical_aperture": 0.05,
+    "object_index": 0.01,
+    "working_distance_mm": 0.1,
+    "field_limit": 0.1,
+}
 # The media of the usual objectives, with the index each is chosen at.
 MEDIA = (("Air", 1.0), ("Water", 1.333), ("Oil", 1.515))
 OTHER_MEDIUM = "Other"
@@ -261,6 +268,7 @@ class ObjectivePanel(DrawerPage):
         is typed. ``edits`` gives what a number in it changes (default: that value)."""
         edits_of = edits or (lambda value: {name: value})
         box = number_box(width_px, limits, decimals, suffix)
+        box.setSingleStep(STEPS.get(name, 1.0))
         box.setToolTip(tooltip)
         box.valueChanged.connect(lambda value: self._apply(edits_of(value)))
         line_edit = box.lineEdit()

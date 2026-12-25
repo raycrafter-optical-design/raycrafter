@@ -220,6 +220,48 @@ def test_a_change_made_elsewhere_shows_in_the_open_drawer(application):
     window.close()
 
 
+def test_an_agents_edit_of_something_else_keeps_what_is_being_typed(application):
+    window = new_window(application)
+    index = place_objective(window)
+    panel = window.objective_panel
+    other = next(i for i in range(len(window.model.state.elements)) if i != index)
+
+    def edit_the_other() -> None:
+        window.model.move_to(other, window.model.state.elements[other].z + 1.0)
+        window.show_new_design()
+        window.recompute_and_redraw()
+
+    choose(panel.kind_box, "Fall-off table")
+    panel.falloff_edit.setPlainText("0 1\n0.3 0.5\n0.6")  # the last row is not finished
+    panel.na_box.setValue(1.2)  # refused in air
+    type_in(panel.focal_length_box, "12")
+    edit_the_other()
+    assert panel.falloff_edit.toPlainText().endswith("0.6") and panel.na_box.value() == 1.2
+    assert panel.focal_length_box.text().startswith("12") and panel.message.text()
+
+    choose(panel.medium_box, "Water")  # and it is all still applied
+    placed = window.model.state.elements[index].objective
+    assert (placed.numerical_aperture, placed.object_index) == (1.2, 1.333)
+
+    window.side_view.set_selected_element(None)  # but selecting it anew starts afresh
+    window.side_view.set_selected_element(index)
+    assert not panel.message.text()
+    window.close()
+
+
+@pytest.mark.parametrize("tool", [Tool.ADD_FIELD, Tool.ADD_MEDIUM, Tool.ADD_WINDOW])
+def test_an_undo_with_another_tool_does_not_select_the_objective_again(application, tool):
+    """It was selected, and its drawer opened, though the user had gone on to something else."""
+    window = new_window(application)
+    place_objective(window)
+    window.objective_panel.na_box.setValue(0.7)
+    window.recompute_and_redraw()
+    window.tools.choose_tool(tool)
+    window.undo()
+    assert window.side_view.selected_index is None and window.objective_drawer.isHidden()
+    window.close()
+
+
 def test_changing_one_value_keeps_the_others_as_they_are_not_as_their_boxes_round_them(application):
     window = new_window(application)
     index = place_objective(window)
@@ -234,6 +276,28 @@ def test_changing_one_value_keeps_the_others_as_they_are_not_as_their_boxes_roun
     assert window.model.state.elements[index].objective == AplanaticObjective(
         8.9812, 0.7, 1.0, 1.23456, None, None, FrontAperture(3.0, 1.23456)
     )
+    window.close()
+
+
+def test_an_arrow_press_changes_a_value_by_a_useful_step(application):
+    """A step of 1 took the NA from 0.8 to 1.8, which no medium allows."""
+    window = new_window(application)
+    index = place_objective(window)
+    panel = window.objective_panel
+    choose(panel.kind_box, "Front aperture")
+    panel.front_diameter_box.setValue(2.0)
+    for box in (
+        panel.na_box,
+        panel.index_box,
+        panel.working_distance_box,
+        panel.front_diameter_box,
+    ):
+        box.stepUp()
+        assert not panel.message.text()
+    placed = window.model.state.elements[index].objective
+    values = (placed.numerical_aperture, placed.object_index, placed.working_distance_mm)
+    assert values == pytest.approx((0.85, 1.01, 0.7))
+    assert placed.field_limit.diameter_mm == pytest.approx(2.1)
     window.close()
 
 

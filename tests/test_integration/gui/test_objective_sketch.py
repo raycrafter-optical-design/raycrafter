@@ -2,13 +2,17 @@
 stops the light in it, and that its labels are legible for the hard cases."""
 
 import math
+from pathlib import Path
 
+import matplotlib
 import numpy as np
 import pytest
 from PyQt6.QtCore import QRectF
+from PyQt6.QtGui import QFontDatabase
 
 from raycrafter.core.objective import AplanaticObjective, acceptance_share
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
+from raycrafter.gui import objective_sketch
 from raycrafter.gui.objective_panel import medium_name
 from raycrafter.gui.objective_sketch import (
     BEAM_BEYOND_PX,
@@ -60,6 +64,16 @@ def test_a_small_back_aperture_stops_the_marginal_rays_there():
     assert drawing.accepted_sine == pytest.approx(4.0 / 9.0, abs=0.003)  # 8 mm / (2 f)
     stopped = [ray for ray in drawing.rays if not ray.passes]
     assert len(stopped) == 2 and all(ray.points[-1].x() == drawing.pupil_x for ray in stopped)
+
+
+@pytest.mark.parametrize("diameter_mm", [0.5, 3.0, 10.0])
+def test_the_beam_is_as_wide_as_a_small_back_aperture(diameter_mm):
+    """Its width is written beside the aperture's, so it may not be a step of a scan too small."""
+    objective = AplanaticObjective(9.0, 0.8, 1.0, 0.6, diameter_mm)
+    beam_mm = (
+        2.0 * objective.object_sphere_radius_mm * objective_drawing(objective, AREA).accepted_sine
+    )
+    assert beam_mm == pytest.approx(diameter_mm, rel=1e-5)
 
 
 def test_a_small_front_aperture_stops_the_marginal_rays_there():
@@ -160,9 +174,24 @@ HARD_CASES = {
 }
 
 
+@pytest.fixture(params=["this computer's serif", "DejaVu Serif"])
+def lettering(application, request, monkeypatch):
+    """The diagram's font: this computer's, or a wide one, which Linux has where none of
+    ``style.SERIF_FAMILIES`` is installed (the file is matplotlib's)."""
+    if request.param != "DejaVu Serif":
+        yield request.param
+        return
+    font_file = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSerif.ttf"
+    font_id = QFontDatabase.addApplicationFont(str(font_file))
+    assert QFontDatabase.applicationFontFamilies(font_id) == [request.param]
+    monkeypatch.setattr(objective_sketch, "serif_family", lambda: request.param)
+    yield request.param
+    QFontDatabase.removeApplicationFont(font_id)
+
+
 @pytest.mark.parametrize("name", HARD_CASES)
 @pytest.mark.parametrize("size", [(MIN_WIDTH_PX, MIN_HEIGHT_PX), (480, 275), (640, 390)])
-def test_no_label_is_cut_off_or_over_another(application, name, size):
+def test_no_label_is_cut_off_or_over_another(lettering, name, size):
     sketch = ObjectiveSketch()
     sketch.resize(*size)
     objective = HARD_CASES[name]

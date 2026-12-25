@@ -314,6 +314,42 @@ def test_unused_rows_do_not_stop_a_scan_being_one():
     assert configurations.is_scan
 
 
+def _row(operand: str, number: int, configuration: int, value: str, parameter: int = 0) -> str:
+    """A row of the multi-configuration editor."""
+    return f'{operand} {number} {configuration} {value} 0 {parameter} 0 1 1 1.0 0.0 0 "" 0\n'
+
+
+@pytest.mark.parametrize("surface, what", [(1, "TYPE EVENASPH"), (2, "TYPE COORDBRK")])
+def test_a_changed_asphere_or_a_turned_plate_is_not_a_scan(surface, what):
+    """``PRAM 3`` is an asphere's r^6 coefficient, or a break's tilt; only a break beside a
+    mirror is a scan. Taken for one, the user could not choose the other configurations."""
+    text = (
+        "SURF 0\n  TYPE STANDARD\n  DISZ INFINITY\n"
+        "SURF 1\n  TYPE EVENASPH\n  PARM 3 1e-7\n  DISZ 4\n  GLAS N-BK7 0 0 1.5 64\n"
+        "SURF 2\n  TYPE COORDBRK\n  PARM 3 10\n  DISZ 0\n"
+        "SURF 3\n  TYPE STANDARD\n  DISZ 5\n  GLAS N-BK7 0 0 1.5 64\n"
+        "SURF 4\n  TYPE STANDARD\n  DISZ 0\n"
+        "MNUM 2 1\n" + _row("PRAM", surface, 1, "10", 3) + _row("PRAM", surface, 2, "25", 3)
+    )
+    assert f"SURF {surface}\n  {what}" in text
+    assert read_configurations(text).can_choose
+    changed, _notes = with_configuration(text, 2)
+    assert _surface_line(changed, surface, "PARM")[2] == "25"
+
+    # The same break in front of a mirror is a scan.
+    folded = text.replace("GLAS N-BK7", "GLAS MIRROR")
+    assert read_configurations(folded).is_scan == (surface == 2)
+
+
+def test_a_pickup_of_another_column_is_named_not_passed_over():
+    """A thickness, or a break's parameter, that picks up another column of a changed surface."""
+    text = SMALL_FILE.replace("PZUP 4 1 0 0", "PZUP 4 1 0 2")
+    _changed, notes = with_configuration(text, 2)
+    assert any("could not follow the thickness after surface 5" in note for note in notes)
+    _changed, notes = with_configuration(SMALL_FILE, 2)
+    assert not any("could not follow" in note for note in notes)
+
+
 def test_a_configuration_the_file_does_not_have_is_refused():
     with pytest.raises(ZmxImportError, match="no configuration 4"):
         with_configuration(read_zmx_text(ZOOM), 4)
