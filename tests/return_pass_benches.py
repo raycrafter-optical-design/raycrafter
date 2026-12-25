@@ -82,7 +82,8 @@ def check_exact(state: OpticalState) -> None:
         differ = {"z", "element_id", "assembly_id", "is_stop", "is_back_aperture"}
         differ |= {"locked_to_next", "medium_after"}
         if isinstance(first, PlacedLens):
-            assert again.flipped == (first.flipped if first.is_paraxial else not first.flipped)
+            same_from_behind = first.is_paraxial or first.window is not None
+            assert again.flipped == (first.flipped if same_from_behind else not first.flipped)
             assert again.tilt_x_deg == -first.tilt_x_deg
             assert again.tilt_y_deg == -first.tilt_y_deg
             differ |= {"flipped", "tilt_x_deg", "tilt_y_deg"}

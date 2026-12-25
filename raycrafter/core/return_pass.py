@@ -13,7 +13,8 @@ again keeps its id, and what belongs to it alone: the mark of the back aperture.
 The rule, for a mirror at ``z_m``, is that an element is met again with its front at
 ``2 z_m - back_z``, as the distance is measured along the light. x and y are the same directions
 in space on both passes, so only what depends on the direction of the light is reversed: a lens is
-turned round, a plate's tilts are negated, and a fold turns the light the other way.
+turned round (an ideal one or a window is the same from both sides), a plate's tilts are negated,
+and a fold turns the light the other way.
 
 What goes with the gaps: each gap on the way back is one of the first pass, so it holds the same
 medium and is locked if that one is. The gap behind the last return element is its own (its width
@@ -145,7 +146,8 @@ def mirrored(element: AnyElement, mirror_z: float) -> AnyElement:
     twin.z = 2.0 * mirror_z - element.back_z
     twin.assembly_id, twin.is_stop, twin.is_back_aperture = None, False, False
     if isinstance(twin, PlacedLens):
-        if not twin.is_paraxial:
+        # A window is the same from both sides: a project file keeps no way round for it
+        if not twin.is_paraxial and twin.window is None:
             twin.flipped = not twin.flipped
         twin.tilt_x_deg = _negated(twin.tilt_x_deg)
         twin.tilt_y_deg = _negated(twin.tilt_y_deg)

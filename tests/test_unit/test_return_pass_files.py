@@ -14,7 +14,13 @@ from raycrafter.core import project_file, return_pass
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import state_from_dict, state_to_dict
-from tests.return_pass_benches import check_exact, double_pass_bench, positions, snapshot
+from tests.return_pass_benches import (
+    check_exact,
+    double_pass_bench,
+    positions,
+    snapshot,
+    tools_for_empty_bench,
+)
 
 FIRST, MIRROR, FIRST_AGAIN = 1, 3, 5  # in ``double_pass_bench``
 
@@ -51,6 +57,23 @@ def test_a_project_file_keeps_the_return_pass(saved):
     before = positions(opened.state)
     opened.set_gap(FIRST, 50.0)  # it still follows
     assert positions(opened.state)[FIRST_AGAIN] != before[FIRST_AGAIN]
+    check_exact(opened.state)
+
+
+@pytest.mark.parametrize("tilt_deg", [0.0, 20.0])
+def test_a_window_met_twice_does_not_release_the_return_pass_on_opening(tmp_path, tilt_deg):
+    """A file keeps no way round for a window, so the way back must not either."""
+    tools = tools_for_empty_bench()
+    tools.add_lens("AC254-100-A")
+    tools.add_window()
+    tools.set_plate_tilt(1, tilt_deg)
+    tools.add_mirror(incidence_deg=0.0)
+    tools.send_light_back(2)
+    path = str(tmp_path / "window.raycrafter")
+    tools.model.save_project(path)
+    opened = OpticalModel(empty=True)
+    assert opened.load_project(path) == []
+    assert [each.element_count for each in opened.state.return_passes] == [2]
     check_exact(opened.state)
 
 
