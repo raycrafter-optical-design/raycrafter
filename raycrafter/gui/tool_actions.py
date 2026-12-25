@@ -96,8 +96,8 @@ if TYPE_CHECKING:
 
 STATUS_MESSAGE_MS = 5000
 # Why a mirror of a return pass (#588) cannot be curved, scan or, for the one behind it, be turned.
-SENDS_BACK_TIP = "It sends the light back: release the return pass first"
-MET_TWICE_TIP = "The light meets it twice: release the return pass first"
+SENDS_BACK_TIP = "It sends the light back: delete the mirror to change this"
+MET_TWICE_TIP = "The light meets it twice: delete the return mirror to change this"
 DEFAULT_PARAXIAL_FOCAL_LENGTH_MM = 100.0
 DEFAULT_PARAXIAL_DIAMETER_MM = 2.0 * PARAXIAL_SEMI_APERTURE_MM
 
