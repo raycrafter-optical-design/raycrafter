@@ -436,7 +436,8 @@ def test_the_shadow_of_a_ghost_is_drawn_only_where_it_shows(window, monkeypatch)
     behind_last = model.state.elements[-1].back_z + 20.0
     zoom_in(window, behind_last, notches=40)  # as far in as it goes
     view.start_placement([model.make_lens("AC254-050-A")])
-    view.on_hover(scene_point_on_axis(view, behind_last))
+    # The middle of the plot: at this zoom the axis can be hundreds of pixels above or below it.
+    view.on_hover(view.getPlotItem().vb.sceneBoundingRect().center())
 
     sizes = []
 
