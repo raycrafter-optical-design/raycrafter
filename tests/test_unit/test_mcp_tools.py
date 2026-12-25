@@ -1,6 +1,7 @@
 """The agent tool layer (raycrafter.control.tools) acting on a headless model."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -506,6 +507,8 @@ def test_a_bad_export_path_is_refused_before_the_monte_carlo(tmp_path, name, for
 
 def test_an_export_path_may_start_at_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what Windows reads instead of HOME
+    assert Path("~").expanduser() == tmp_path  # or the export would go into the real home folder
     result = phantom_tools().export_scattered_rays("~/rays.npz", photons=1000)
     assert result["path"] == str(tmp_path / "rays.npz") and (tmp_path / "rays.npz").exists()
 

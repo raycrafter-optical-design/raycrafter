@@ -354,11 +354,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_stop.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it if the file's aiming is real (see RAIM) unless it is the first lens's front; there only with real aiming and
   FLOA, or (#572, evaluation #235: US02158507-1, also with its object at 300 mm) a curved front, an ENPD or F/# and an
-  object at any distance (a virtual one too, not run in Zemax), filled to the real on-axis marginal height (`marginal_ray_radius_at_stop_mm`, not the paraxial one); never an off-axis
+  object at any distance (a virtual one too, not run in Zemax) or an object-space NA (evaluation
+  front_stop_curved_object_na; not with the object at infinity: no cone), filled to the real on-axis marginal height (`marginal_ray_radius_at_stop_mm`, not the paraxial one); never an off-axis
   mirror (#463: `_real_aiming_fills_curved_front`, explicit, its real height 12.716 mm only just passes its 12.7 mm
   rim), a flat front (the vertex plane is the stop; a flat-based asphere is curved), a pupil under
-  `STOP_FILL_RANGE`'s least fraction (it would be widened) or an object-space NA (the sine of a real ray; no Zemax run
-  with a high NA on a curved stop);
+  `STOP_FILL_RANGE`'s least fraction (it would be widened);
   not filled and curved: `aiming_notes` says the beams go over the vertex plane
   (`filled_front_stop_radius_mm`, object points #550, beams #556: as Save ZMX writes it; aimed at the
   curved face, not its vertex plane, as Optiland does; filled to the file's stop size, a fraction of a wider

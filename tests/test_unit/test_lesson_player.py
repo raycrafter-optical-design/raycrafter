@@ -137,7 +137,8 @@ def post(url: str, origin: str | None = None) -> int:
     try:
         return urlopen(Request(url, method="POST", headers=headers)).status
     except HTTPError as error:
-        return error.code
+        with error:
+            return error.code
 
 
 def test_the_server_plays_a_lesson(server):

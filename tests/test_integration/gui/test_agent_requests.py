@@ -2,6 +2,7 @@
 
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import Qt
@@ -459,7 +460,7 @@ def test_a_file_an_agent_opens_is_listed_under_open_recent(
     assert agent_link_module.LESSON_ENDED_NOTE not in design.get("notes", [])
     assert [str(path) for path in recent_files.read_recent_files()] == [arguments["file_path"]]
     listed = [action.text() for action in window.files.recent_menu.actions()]
-    assert listed == [arguments["file_path"].rsplit("/", 1)[-1]]
+    assert listed == [Path(arguments["file_path"]).name]
 
 
 # ------------------------------------------------ edits that change nothing on the bench (#519)
