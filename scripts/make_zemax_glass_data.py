@@ -52,6 +52,11 @@ D_LINE_UM = 0.5875618
 # entries are a little off); more means the entry is wrong, and it is left out.
 NO_DISAGREEMENT = 1e-3
 
+# Glasses whose entry gives two transmittances at each wavelength, of which the second is kept.
+# Ohara's L-LAH85 has the older L-LAH85's and then L-LAH85V's (as Ohara's own L-LAH85V entry
+# lists them), while its coefficients, density and thermal data are all L-LAH85V's.
+SECOND_TRANSMITTANCE_KEPT = {("OHARA", "L-LAH85")}
+
 
 def read_agf(path: Path) -> tuple[str, dict[str, dict]]:
     """The file's first comment line, and its glasses by name: formula number, nd, vd, the
@@ -114,7 +119,10 @@ def record(name: str, glass: dict, catalogue: str, comment: str, absorbs: bool =
             "coefficients": " ".join(repr(float(number)) for number in numbers),
         }
     ]
-    absorption = extinction_table(glass.get("transmittance", [])) if absorbs else ""
+    transmittances = glass.get("transmittance", [])
+    if (catalogue, name) in SECOND_TRANSMITTANCE_KEPT:
+        transmittances = list({row[0]: row for row in transmittances}.values())
+    absorption = extinction_table(transmittances) if absorbs else ""
     if absorption:
         data.append({"type": "tabulated k", "data": absorption})
     return {

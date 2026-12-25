@@ -204,6 +204,20 @@ entry to "Retired".
   `test_optiland_still_needs_the_glass_lookup_workaround` then fails.
 
 
+### Glass tables with a row twice or out of its place
+- **Tracked in:** this entry only (no upstream report).
+- **Where:** `raycrafter/core/glass_catalogues.py`, `rows_in_order`, for every catalogue glass.
+- **Problem (0.7.1):** a table whose wavelengths do not increase is refused when the glass is asked
+  for its n or k ("Sample wavelengths must remain distinct and increasing"), and ten glasses of
+  Optiland's own database have one: k of L-BAL35P, NICF-A, -U, -V and NIFS-A, -S, -U, -V (the row at
+  0.37 um twice) and n of LZOS's CTK8 and OF1 (one row out of its place).
+- **Workaround:** a repeated row is dropped and the rows are sorted. A table with two values at one
+  wavelength is left as it is, and so refused (VC78_MOLD, RayCrafter's own data, #535).
+- **Upstream status:** not reported.
+- **Remove when:** a release reads these tables: `test_optiland_still_needs_the_glass_table_workaround`
+  (`tests/test_unit/test_glass_names.py`) then fails.
+
+
 ### A shared glass's index cache grows without limit
 - **Tracked in:** this entry only (no upstream report; not evaluation#13, which was the slow lookup).
 - **Where:** `raycrafter/core/optic_builder.py`, `glass`.

@@ -22,6 +22,7 @@ Each release also has a release message on
 - **Where a rectangle cuts the beam**, the f-number is that of the circle of equal area, not of the height alone, and image simulation and the star pictures blur to a rectangle, not a circle ([#23](https://github.com/raycrafter-optical-design/raycrafter/issues/23)).
 - **The MTF, PSF and Strehl ratio** of an aberrated beam with a small or nearby exit pupil are more accurate: each ray's light is now weighed by the area it covers on the reference sphere. The MTF of a test design moved by 0.008 to within 0.0004 of the exact one ([#580](https://github.com/raycrafter-optical-design/raycrafter/issues/580)).
 - **Agents (MCP)**: importing a ZMX or Optiland file with a glass that has no absorption data, such as CaF2, printed a warning into the channel agents use ([evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14)).
+- **Eleven glasses** whose data list a wavelength twice or out of order made every analysis of a lens fail: Ohara L-BAL35P and L-LAH85, Hikari NICF-A, -U, -V and NIFS-A, -S, -U, -V, LZOS CTK8 and OF1. They can be used now.
 
 
 ## [0.1.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.7) (2026-12-23)

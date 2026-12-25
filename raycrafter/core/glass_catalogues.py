@@ -40,6 +40,7 @@ import functools
 import json
 from dataclasses import dataclass
 from importlib import resources
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -206,7 +207,7 @@ class _CatalogueGlass(Material):
     glass), and its ``Material.__init__`` looks the name up, which is what this avoids: the
     entry is already chosen. Optiland workaround, see optiland_fix.md ("A glass name is
     taken for the nearest name"). The data are read from the file Optiland has, or are those
-    RayCrafter ships.
+    RayCrafter ships, with each table's rows put in order (``rows_in_order``).
     """
 
     def __init__(self, entry: GlassEntry) -> None:
@@ -227,9 +228,45 @@ class _CatalogueGlass(Material):
         MaterialFile.__init__(self, filename)
 
     def _read_file(self) -> dict:
-        if self._entry.record is not None:
-            return self._entry.record
-        return super()._read_file()
+        data = self._entry.record if self._entry.record is not None else super()._read_file()
+        # New dictionaries: the entry's record and Optiland's parsed file are shared.
+        blocks = [
+            {**block, "data": rows_in_order(block["data"])} if "data" in block else block
+            for block in data["DATA"]
+        ]
+        return {**data, "DATA": blocks}
+
+
+def rows_in_order(table: str) -> str:
+    """A table of n or k against wavelength without slips that need no guess to put right.
+
+    Optiland refuses a table whose wavelengths do not increase from row to row. A few glasses of
+    its database have a row written twice (L-BAL35P and Hikari's NIFS and NICF glasses, k at
+    0.37 um) or one row out of its place (LZOS's CTK8 and OF1, n). A row carries its own
+    wavelength, so the copy is dropped and the rows are sorted; no value changes. Optiland
+    workaround, see optiland_fix.md ("Glass tables with a row twice or out of its place").
+
+    Parameters
+    ----------
+    table : str
+        The table in refractiveindex.info's layout: a row a line, the wavelength first.
+
+    Returns
+    -------
+    str
+        The table in order. It is returned as it was if it is in order already, or if it has two
+        different values at one wavelength (VC78_MOLD, #535): which is right is not guessed.
+    """
+    rows = [
+        tuple(float(word) for word in line.split()) for line in table.splitlines() if line.strip()
+    ]
+    wavelengths_um = [row[0] for row in rows]
+    if all(first < second for first, second in pairwise(wavelengths_um)):
+        return table
+    distinct_rows = sorted(set(rows))
+    if len({row[0] for row in distinct_rows}) < len(distinct_rows):
+        return table
+    return "\n".join(" ".join(repr(number) for number in row) for row in distinct_rows) + "\n"
 
 
 def material_of(entry: GlassEntry) -> Material:

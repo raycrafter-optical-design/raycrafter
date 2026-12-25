@@ -170,7 +170,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
 - `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`, `read_catalogue`; `has_formula` and
-  `formula_range_um` of a material; `silence_missing_absorption` (OL workaround, `optiland_fix.md`); no Qt.
+  `formula_range_um` of a material; `silence_missing_absorption` and `rows_in_order` (OL workarounds, `optiland_fix.md`); no Qt.
+  A table with a row twice or out of place is put in order; one with two values at a wavelength is not (VC78_MOLD, #535):
+  choose in the data, with a reason, as `SECOND_TRANSMITTANCE_KEPT` of `scripts/make_zemax_glass_data.py` does for L-LAH85.
 - `c.model_glass`: Zemax's model glass (nd, Vd, dPgF -> index at any wavelength:
   `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`; the
   other way, `fit_model_glass`: the three numbers nearest a material's index, #241). The
