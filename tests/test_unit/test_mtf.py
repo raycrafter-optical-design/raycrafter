@@ -9,9 +9,13 @@ from optiland.mtf import FFTMTF
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf as mtf_module
+from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import gaussian_diffraction_limit
 from raycrafter.core.optic_builder import build_optic_for_beam
+from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
+from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.windows import make_window
 from raycrafter.report import build_report_html, figures
 from tests.act508 import act508_bench, act508_model
 
@@ -255,6 +259,47 @@ def test_the_cutoff_does_not_depend_on_how_much_of_the_cone_the_rim_discards(hei
     assert cutoffs[1] == pytest.approx(cutoffs[0], rel=0.005)
     # Zemax's FFT MTF of this design (evaluation PR #56): 347.8 on axis, 346.2 at 1 mm.
     assert cutoffs[0] == pytest.approx(347.0, rel=0.01)
+
+
+@pytest.mark.parametrize("height_y_mm", [0.0, 1.0])
+def test_a_cut_pupils_mtf_does_not_depend_on_the_grid(height_y_mm, monkeypatch):
+    """#579: where the lens's rim cuts the cone, rays traced on the rim take the interpolated
+    pupil out to it. Without them it ended at the grid's outer rays, up to a cell inside: 129
+    and 257 rays across differed by 0.0041 (0 mm) and 0.0034 (1 mm), and the curve lay 0.006
+    from Zemax's Huygens MTF (evaluation #263); with them, by 0.0002."""
+    state = cut_cone(0.04, height_y_mm).state()
+    results = []
+    for samples in (129, 257):
+        monkeypatch.setattr(mtf_module, "MTF_PUPIL_SAMPLES", samples)
+        results.append(mtf_module.compute_mtf(state))
+    coarse, fine = results
+    for name in ("tangential", "sagittal"):
+        on_fine = np.interp(coarse.frequency, fine.frequency, getattr(fine, name))
+        assert np.max(np.abs(getattr(coarse, name) - on_fine)) <= 4e-4
+
+
+def test_a_rectangular_opening_has_the_mtf_of_a_rectangle():
+    """The evaluation design rectangular_aperture_and_block on axis: a 30 mm beam through a
+    20 x 12 mm aperture and a 14 x 25 mm glass block (a plane plate in collimated light: no
+    aberration), focused by an ideal lens. The light is a 14 x 12 mm rectangle, whose MTF along
+    each axis is 1 - f / f_c. With rays on the edge of the light (#579) 0.0048 / 0.0029 off
+    (tangential / sagittal), where it was 0.0059 / 0.0078 ending at the grid's outer rays; most
+    of the rest is the resampled pupil's cells counted whole."""
+    state = OpticalState(elements=[], fields=[BeamField(diameter_mm=30.0, wavelength_nm=587.6)])
+    state.source_gap_locked = False
+    state.elements.append(make_aperture(20.0, rectangle_mm=(20.0, 12.0)))
+    state.elements.append(
+        make_window(thickness_mm=25.0, material="N-BK7", z=60.0, width_mm=14.0, height_mm=25.0)
+    )
+    state.elements.append(make_paraxial_lens(100.0, 100.0, 50.0))
+    state.image_z = 200.0
+
+    result = mtf_module.compute_mtf(state)
+
+    for name, half_mm, worst in (("tangential", 6.0, 0.0053), ("sagittal", 7.0, 0.0035)):
+        cutoff = 2.0 * half_mm / math.hypot(half_mm, 100.0) / (587.6e-6)  # 2 sin / wavelength
+        expected = np.clip(1.0 - result.frequency / cutoff, 0.0, 1.0)
+        assert np.max(np.abs(getattr(result, name) - expected)) < worst
 
 
 def test_a_mirror_that_clips_one_way_swaps_tangential_and_sagittal_with_its_turn():
