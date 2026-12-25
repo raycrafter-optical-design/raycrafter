@@ -238,9 +238,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
-  each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
-  (one basis text per figure, so a singlet's names no doublet)
-  by catalogue vendor, else `TYPICAL_TOLERANCES` marked "assumed"; an ideal lens has no
+  each: set for this lens, the mounting default (quoting its assumption while unchanged,
+  `DEFAULT_MOUNTING_BASIS`), or the vendor's figure from `VENDOR_TOLERANCES` by catalogue
+  vendor and `lens_kind` (singlet, doublet = more than one glass, Thorlabs' Ø ≤ 3 mm LA1; #259:
+  Thorlabs and Edmund, sources in the comment), else `TYPICAL_TOLERANCES` marked "assumed";
+  one basis text per figure, so a singlet's names no doublet; an ideal lens has no
   thickness or wedge, a flat element no focal length, the last element no gap);
   `source_name` ("Scanner" / "Object" / "Input beam") and `source_tolerances` (a
   `LensTolerances`; 0 with the reason as basis where meaningless, `NOT_APPLICABLE_BASES`);

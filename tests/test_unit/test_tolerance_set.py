@@ -60,7 +60,39 @@ def test_a_singlets_basis_says_nothing_of_doublets():
     singlet = lens_tolerances(bench.state(), 0)
     assert singlet.centre_thickness_mm == 0.1
     assert all("doublet" not in text for text in singlet.basis.values())
-    assert singlet.basis["centre_thickness_mm"] == "Thorlabs spec: singlet centre thickness ±0.1 mm"
+    assert singlet.basis["centre_thickness_mm"].startswith("Thorlabs spec")
+
+
+def test_each_vendor_and_kind_of_lens_gets_its_own_stated_figures():
+    """#259: an Edmund lens got Thorlabs' figures marked assumed, and the Thorlabs doublet's
+    stated thickness was called assumed."""
+    bench = Bench(empty=True)
+    for part_number, vendor in (
+        ("AC254-100-A", "Thorlabs"),
+        ("LA1024-A", "Thorlabs"),
+        ("32325", "Edmund Optics"),
+        ("45127", "Edmund Optics"),
+    ):
+        bench.add_lens(part_number, vendor=vendor)
+    state = bench.state()
+    found = [lens_tolerances(state, index) for index in range(4)]
+    stated = [
+        (lens.focal_length_percent, lens.centre_thickness_mm, round(lens.wedge_deg * 60.0, 6))
+        for lens in found
+    ]
+    assert stated == [(1.0, 0.2, 3.0), (1.0, 0.03, 5.0), (2.0, 0.2, 1.0), (1.0, 0.1, 1.0)]
+    for lens, maker in zip(found, ("Thorlabs", "Thorlabs", "Edmund", "Edmund"), strict=True):
+        manufacturing = [lens.basis[name] for name in ("focal_length_percent", "wedge_deg")]
+        manufacturing.append(lens.basis["centre_thickness_mm"])
+        assert all(text.startswith(maker) and "assumed" not in text for text in manufacturing)
+
+
+def test_the_mounting_defaults_say_what_they_assume():
+    state = two_lens_state()
+    assert "machined bore" in lens_tolerances(state, 0).basis["decentre_mm"]
+    set_tolerances(state, decentre_mm=0.15)
+    assert lens_tolerances(state, 0).basis["decentre_mm"] == "the design's mounting tolerance"
+    assert lens_tolerances(state, 0).basis["tilt_deg"].startswith("assumed")
 
 
 def test_a_lens_may_have_its_own_tolerances_and_lose_them_again():

@@ -556,3 +556,14 @@ W: imported lenses and patent objectives were always bare: the US 6,501,603 obje
 ### 261223 Rectangular apertures and windows (#23)
 D: `PlacedAperture.rectangle_mm` (width, height) in place of `diameter_mm`: an aperture is round or rectangular, never both. A rectangular one cannot be the stop, set either way or read from a file. A rectangular window uses `PlacedLens.rectangle_mm` and is not turned: swap its width and height. Rob agreed.
 W: a diameter kept beside the rectangle would let a missed reader clip by a circle in silence. Aiming at the stop takes it to be round. A turn would only say the swap a second way, and the controls would not show the size on the bench. Not done, not wanted (Rob): rectangular paraxial lenses, image surface or cage cube openings, off-centre rectangles.
+
+### 261225 Manufacturing tolerances by vendor and kind of lens (#259)
+D: `VENDOR_TOLERANCES[vendor][kind]`. Thorlabs: f ±1 %, singlet CT ±0.1 mm, < 3′; doublet CT
+±0.2 mm (AC127-050-A drawing, no longer "assumed"); Ø2-3 mm LA1 CT ±0.03 mm, ≤ 5′. Edmund:
+singlets f ±1 %, CT ±0.1 mm, < 1′ (#2366); achromats f ±2 %, CT ±0.2 mm, < 1′ (#9763). Others
+keep the typical figures, marked assumed. The mounting defaults' basis now says what each
+assumes while unchanged (decentre: a machined bore, ±50 µm).
+W: Edmund lenses got Thorlabs' figures marked assumed. Kinds go by glass count, since a
+`PlacedLens` holds no category; aspheres and best-form lenses take their vendor's singlet
+figures, and the thickness basis names the families it is stated for. Not changed: the default
+decentre 0.05 mm (an SM1 tube is looser) and mount presets: the operator's decision (#259).

@@ -261,7 +261,10 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
 - Edmund: coating values are published limits; sources in the comment above `COATINGS`
-  (their site refuses automated reading). Corning 7980 lenses trace as SILICA.
+  (their site refuses automated reading). The aspheres' `VIS`/`NIR`/`UV` codes are plain
+  "BBAR (...)" coatings, 1.5 % per surface, not VIS 0°/NIR I/UV-AR (#162). A wrong code in the
+  file is corrected by part number in `CORRECTED_COATING_CODES` (67260: NIR, the file says VIS).
+  Corning 7980 lenses trace as SILICA.
   Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
   full diameter, Edmund's the clear one.
 - The bench keeps only glass names, so a lens whose file means another glass by a name

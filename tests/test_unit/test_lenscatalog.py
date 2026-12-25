@@ -312,6 +312,27 @@ def test_every_edmund_coating_has_a_name(edmund):
     assert {entry.coating for entry in edmund.values()} <= names
 
 
+def test_every_edmund_asphere_coating_has_a_range_and_a_reflectance(edmund):
+    """#162: the aspheres' VIS, NIR and UV codes had no range, so these lenses were never
+    offered as suiting the beams, and traced as uncoated."""
+    records = read_packaged_catalog(edmund_optics.CATALOG_FILE_NAME)["lenses"]
+    codes = {record["coating"] for record in records.values() if record["category"] == "Aspheres"}
+    assert {"VIS", "NIR", "UV"} <= codes
+    for code in ("VIS", "NIR", "UV"):
+        name, range_nm, bands = edmund_optics.COATINGS[code]
+        assert name.startswith("BBAR") and range_nm is not None
+        assert bands == ((range_nm, 0.015),)
+    asphere = edmund["67250"]
+    assert asphere.coating == "BBAR (425-675 nm)" and asphere.suits_wavelengths([532.0])
+    assert asphere.coating_reflectance(532.0) == 0.015
+
+
+def test_a_wrong_coating_code_in_the_edmund_file_is_corrected(edmund):
+    """#67-260 is coded VIS in the file; Edmund sells it as the 30 mm NIR asphere."""
+    assert edmund["67260"].coating == "BBAR (600-1050 nm)"
+    assert edmund["67253"].coating == "BBAR (425-675 nm)"
+
+
 def test_an_edmund_coating_is_uncoated_only_if_the_file_says_so(edmund):
     assert edmund["08068"].coating == UNCOATED  # "250mm FL, Uncoated"
     not_stated = [entry for entry in edmund.values() if entry.coating == COATING_NOT_STATED]

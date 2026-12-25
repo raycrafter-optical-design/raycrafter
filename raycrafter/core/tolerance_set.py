@@ -34,7 +34,9 @@ import math
 from dataclasses import dataclass, field
 
 # The defaults of the mounting tolerances (#252): a lens of diameter +0/-0.10 mm (Thorlabs) in a
-# bore of the nominal size can sit 50 um off centre; 3' of tilt and 50 um of spacer are assumed.
+# machined bore of the nominal size can sit 50 um off centre (Burge/Yoder: "readily achieve
+# accuracy of 50 um", #259). An SM1 lens tube is looser (whether to change this default is
+# still open, #259). No source states the 3' of tilt or 50 um of spacer: assumed.
 DEFAULT_DECENTRE_MM = 0.05
 DEFAULT_TILT_DEG = 3.0 / 60.0
 DEFAULT_GAP_MM = 0.05

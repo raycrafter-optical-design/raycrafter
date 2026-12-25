@@ -21,64 +21,129 @@ from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_set import (
+    DEFAULT_DECENTRE_MM,
+    DEFAULT_GAP_MM,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_SOURCE_GAP_MM,
     DEFAULT_SOURCE_TILT_DEG,
+    DEFAULT_TILT_DEG,
     DEFAULT_TURN_DEG,
     INCLUDED_NAMES,
     MAX_MONTE_CARLO_BUILDS,
     SOURCE_TOLERANCE_OF,
     TOLERANCE_NAMES,
     ElementTolerances,
+    ToleranceSet,
 )
 
 THORLABS = "Thorlabs"
+EDMUND = "Edmund Optics"
 ARCMIN_DEG = 1.0 / 60.0
+
+# The kinds of lens a vendor states its tolerances for (``lens_kind``).
+SINGLET = "singlet"
+DOUBLET = "doublet"  # more than one glass: a cemented doublet or triplet
+SMALL_PLANO_CONVEX = "small plano-convex"  # Thorlabs' LA1 lenses of Ø3 mm or less
+SMALL_LENS_MAX_DIAMETER_MM = 3.0
 
 
 @dataclass(frozen=True)
 class VendorTolerances:
-    """A vendor's manufacturing tolerances for a family of lenses, and where each comes from
+    """A vendor's manufacturing tolerances for one kind of lens, and where each comes from
     (the ``*_basis`` text, quoted by the report beside the value)."""
 
     focal_length_percent: float
-    singlet_centre_thickness_mm: float
-    doublet_centre_thickness_mm: float
+    centre_thickness_mm: float
     wedge_deg: float
     focal_length_basis: str
-    singlet_thickness_basis: str
-    doublet_thickness_basis: str
+    thickness_basis: str
     wedge_basis: str
 
 
-# The issue's table (#252): Thorlabs gives +-1 % on focal length, +-0.1 mm on the centre
-# thickness of its CaF2 singlets and < 3' of centration; +-0.2 mm for a doublet is assumed.
-VENDOR_TOLERANCES = {
-    THORLABS: VendorTolerances(
+# The vendors' stated tolerances by kind of lens (#259). Sources:
+# - Thorlabs: the LA1 plano-convex (objectgroup 112), LB bi-convex (4847, LB1471 drawing) and
+#   LE meniscus (130) pages, f +-1 %, CT +-0.1 mm, centration < 3'; Ø2-3 mm LA1 lenses CT
+#   +-0.03 mm but centration <= 5'. AC achromats (120): f +-1 %, < 3', and the AC127-050-A
+#   drawing CT +-0.20 mm. Read from 2024 Wayback copies, since thorlabs.com serves no plain
+#   HTML. Thorlabs states no centre thickness for its best-form lenses or aspheres: they take
+#   the singlets' figure, and the basis says whose it is.
+# - Edmund Optics: #2366 plano-convex, f +-1 %, CT +-0.10 mm, centring < 1'; #9763 VIS-NIR
+#   achromat, f +-2 %, CT +-0.2 mm, centring < 1' (edmundoptics.com product pages).
+VENDOR_TOLERANCES: dict[str, dict[str, VendorTolerances]] = {
+    THORLABS: {
+        SINGLET: VendorTolerances(
+            focal_length_percent=1.0,
+            centre_thickness_mm=0.1,
+            wedge_deg=3.0 * ARCMIN_DEG,
+            focal_length_basis="Thorlabs spec: focal length ±1%",
+            thickness_basis="Thorlabs spec (LA1, LB1, LE1 singlets): centre thickness ±0.1 mm",
+            wedge_basis="Thorlabs spec: centration < 3′",
+        ),
+        SMALL_PLANO_CONVEX: VendorTolerances(
+            focal_length_percent=1.0,
+            centre_thickness_mm=0.03,
+            wedge_deg=5.0 * ARCMIN_DEG,
+            focal_length_basis="Thorlabs spec: focal length ±1%",
+            thickness_basis="Thorlabs spec (Ø2-3 mm LA1 lenses): centre thickness ±0.03 mm",
+            wedge_basis="Thorlabs spec (Ø2-3 mm LA1 lenses): centration ≤ 5′",
+        ),
+        DOUBLET: VendorTolerances(
+            focal_length_percent=1.0,
+            centre_thickness_mm=0.2,
+            wedge_deg=3.0 * ARCMIN_DEG,
+            focal_length_basis="Thorlabs spec: focal length ±1%",
+            thickness_basis="Thorlabs drawing (AC127-050-A): doublet centre thickness ±0.2 mm",
+            wedge_basis="Thorlabs spec: centration < 3′",
+        ),
+    },
+    EDMUND: {
+        SINGLET: VendorTolerances(
+            focal_length_percent=1.0,
+            centre_thickness_mm=0.1,
+            wedge_deg=1.0 * ARCMIN_DEG,
+            focal_length_basis="Edmund spec (plano-convex lenses): focal length ±1%",
+            thickness_basis="Edmund spec (plano-convex lenses): centre thickness ±0.1 mm",
+            wedge_basis="Edmund spec (plano-convex lenses): centring < 1′",
+        ),
+        DOUBLET: VendorTolerances(
+            focal_length_percent=2.0,
+            centre_thickness_mm=0.2,
+            wedge_deg=1.0 * ARCMIN_DEG,
+            focal_length_basis="Edmund spec (achromats): focal length ±2%",
+            thickness_basis="Edmund spec (achromats): centre thickness ±0.2 mm",
+            wedge_basis="Edmund spec (achromats): centring < 1′",
+        ),
+    },
+}
+# Every other lens: typical catalogue figures (those of Thorlabs), but assumed. Check the
+# vendor's own.
+TYPICAL_TOLERANCES = {
+    SINGLET: VendorTolerances(
         focal_length_percent=1.0,
-        singlet_centre_thickness_mm=0.1,
-        doublet_centre_thickness_mm=0.2,
+        centre_thickness_mm=0.1,
         wedge_deg=3.0 * ARCMIN_DEG,
-        focal_length_basis="Thorlabs spec: focal length ±1%",
-        singlet_thickness_basis="Thorlabs spec: singlet centre thickness ±0.1 mm",
-        doublet_thickness_basis="assumed for a Thorlabs doublet: centre thickness ±0.2 mm",
-        wedge_basis="Thorlabs spec: centration < 3′",
+        focal_length_basis="assumed: a typical catalogue focal length ±1% (check the vendor's spec)",
+        thickness_basis="assumed: a typical singlet's ±0.1 mm (check the vendor's spec)",
+        wedge_basis="assumed: a typical centration < 3′ (check the vendor's spec)",
+    ),
+    DOUBLET: VendorTolerances(
+        focal_length_percent=1.0,
+        centre_thickness_mm=0.2,
+        wedge_deg=3.0 * ARCMIN_DEG,
+        focal_length_basis="assumed: a typical catalogue focal length ±1% (check the vendor's spec)",
+        thickness_basis="assumed: a typical doublet's ±0.2 mm (check the vendor's spec)",
+        wedge_basis="assumed: a typical centration < 3′ (check the vendor's spec)",
     ),
 }
-# Every other lens: the same typical catalogue figures, but assumed. Check the vendor's own.
-TYPICAL_TOLERANCES = VendorTolerances(
-    focal_length_percent=1.0,
-    singlet_centre_thickness_mm=0.1,
-    doublet_centre_thickness_mm=0.2,
-    wedge_deg=3.0 * ARCMIN_DEG,
-    focal_length_basis="assumed: a typical catalogue focal length ±1% (check the vendor's spec)",
-    singlet_thickness_basis="assumed: a typical singlet's ±0.1 mm (check the vendor's spec)",
-    doublet_thickness_basis="assumed: a typical doublet's ±0.2 mm (check the vendor's spec)",
-    wedge_basis="assumed: a typical centration < 3′ (check the vendor's spec)",
-)
 IDEAL_BASIS = "an ideal lens has no glass"
 FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
+# The mounting defaults' assumptions (``tolerance_set``), quoted while the design keeps them.
+DEFAULT_MOUNTING_BASIS = {
+    "decentre_mm": "assumed: a lens in a machined bore of its nominal size (±50 µm)",
+    "tilt_deg": "assumed: a lens tilted up to 3′ in its holder (no vendor states one)",
+    "gap_mm": "assumed: the spacing between lenses held to ±50 µm (no vendor states one)",
+}
 OWN_BASIS = "set for this lens"
 BLACK_BOX_BASIS = "a black box is known only as fitted"
 # What a black box's own errors would change, which its surrogate cannot: always 0
@@ -88,6 +153,11 @@ SOURCE_BASIS = {
     "decentre_mm": "assumed: the source placed across the axis to 0.1 mm (on a post or in a cage)",
     "tilt_deg": "assumed: the source aligned to 1.5 mrad (5′), as through two irises 200 mm apart",
     "gap_mm": "assumed: the source's distance to the first lens measured to 0.5 mm",
+}
+MOUNTING_DEFAULTS = {
+    "decentre_mm": DEFAULT_DECENTRE_MM,
+    "tilt_deg": DEFAULT_TILT_DEG,
+    "gap_mm": DEFAULT_GAP_MM,
 }
 SOURCE_DEFAULTS = {
     "decentre_mm": DEFAULT_SOURCE_DECENTRE_MM,
@@ -128,9 +198,23 @@ class LensTolerances:
         return {name: getattr(self, name) for name in TOLERANCE_NAMES} | {"basis": dict(self.basis)}
 
 
+def lens_kind(lens: PlacedLens) -> str:
+    """The kind of lens its vendor states tolerances for: ``DOUBLET`` for more than one glass,
+    ``SMALL_PLANO_CONVEX`` for a Thorlabs LA1 lens of Ø3 mm or less, else ``SINGLET``."""
+    if glass_count(lens) > 1:
+        return DOUBLET
+    small = 2.0 * lens.semi_aperture <= SMALL_LENS_MAX_DIAMETER_MM + 1e-9
+    if lens.vendor == THORLABS and lens.part_number.upper().startswith("LA1") and small:
+        return SMALL_PLANO_CONVEX
+    return SINGLET
+
+
 def vendor_tolerances(lens: PlacedLens) -> VendorTolerances:
-    """The manufacturing tolerances of a lens's vendor (``TYPICAL_TOLERANCES`` if unknown)."""
-    return VENDOR_TOLERANCES.get(lens.vendor or "", TYPICAL_TOLERANCES)
+    """The manufacturing tolerances its vendor states for a lens of this kind
+    (``TYPICAL_TOLERANCES``, marked assumed, if the vendor is not in ``VENDOR_TOLERANCES``)."""
+    kind = lens_kind(lens)
+    by_kind = VENDOR_TOLERANCES.get(lens.vendor or "", TYPICAL_TOLERANCES)
+    return by_kind.get(kind) or by_kind[SINGLET]
 
 
 def glass_count(lens: PlacedLens) -> int:
@@ -154,14 +238,11 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     fixed = (0.0, BLACK_BOX_BASIS) if lens.is_black_box else (0.0, IDEAL_BASIS)
     ideal = lens.is_paraxial or lens.is_black_box
     has_power = lens.is_paraxial or any(math.isfinite(s.radius) for s in lens.surfaces)
-    if glass_count(lens) > 1:
-        thickness = (vendor.doublet_centre_thickness_mm, vendor.doublet_thickness_basis)
-    else:
-        thickness = (vendor.singlet_centre_thickness_mm, vendor.singlet_thickness_basis)
+    thickness = (vendor.centre_thickness_mm, vendor.thickness_basis)
     defaults = {
-        "decentre_mm": (tolerances.decentre_mm, MOUNTING_BASIS),
-        "tilt_deg": (tolerances.tilt_deg, MOUNTING_BASIS),
-        "gap_mm": (tolerances.gap_mm, MOUNTING_BASIS),
+        name: (getattr(tolerances, name), _mounting_basis(tolerances, name))
+        for name in ("decentre_mm", "tilt_deg", "gap_mm")
+    } | {
         "focal_length_percent": (
             fixed
             if lens.is_black_box
@@ -184,6 +265,13 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     if element_index == len(state.elements) - 1:
         values["gap_mm"], basis["gap_mm"] = 0.0, "the gap to the image plane is refocused"
     return LensTolerances(**values, basis=basis)
+
+
+def _mounting_basis(tolerances: ToleranceSet, name: str) -> str:
+    """The basis of a mounting tolerance: its assumption while the design keeps the default."""
+    if math.isclose(getattr(tolerances, name), MOUNTING_DEFAULTS[name]):
+        return DEFAULT_MOUNTING_BASIS[name]
+    return MOUNTING_BASIS
 
 
 def source_name(state: OpticalState) -> str:
