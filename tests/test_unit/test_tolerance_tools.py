@@ -94,7 +94,7 @@ def test_the_report_is_written_where_asked(tmp_path):
         tools.write_tolerance_report(str(tmp_path / "report.pdf"))
     tools.set_tolerances(included_tolerances=["tilt_deg"])
     written = tools.write_tolerance_report(str(tmp_path / "report.html"), "Pair", False)
-    assert (tmp_path / "report.html").read_text().startswith("<!DOCTYPE html>")
+    assert (tmp_path / "report.html").read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
     assert written["advice"]["quality"] in ("excellent", "good", "fair", "poor")
 
 
@@ -108,7 +108,7 @@ def test_a_bench_runs_the_analysis_and_what_if(tmp_path):
     assert bench.tolerance_advice(result).from_monte_carlo is False
     assert bench.what_if({1: {"decentre_x_mm": 0.1}})["build"]["worst_strehl"] > 0.0
     path = bench.write_tolerance_report(tmp_path / "pair.html", result, "Pair")
-    assert "Pair" in path.read_text()
+    assert "Pair" in path.read_text(encoding="utf-8")
 
 
 def test_a_connected_bench_changes_the_windows_tolerance_set(tmp_path):

@@ -5,6 +5,7 @@ import dataclasses
 import io
 import json
 import math
+import urllib.error
 from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
@@ -197,6 +198,18 @@ def test_a_fetched_red_spot_track_is_read_from_imcces_answer(monkeypatch):
 
     monkeypatch.setattr(red_spot_fetch.urllib.request, "urlopen", offline)
     assert red_spot_fetch.fetch_red_spot_track() is None
+
+
+def test_a_refused_red_spot_request_closes_the_reply(monkeypatch):
+    from raycrafter import red_spot_fetch
+
+    refusal = urllib.error.HTTPError(red_spot_fetch.JGRS_URL, 404, "Not Found", {}, io.BytesIO())
+
+    def refuse(*args, **kwargs):
+        raise refusal
+
+    monkeypatch.setattr(red_spot_fetch.urllib.request, "urlopen", refuse)
+    assert red_spot_fetch.fetch_red_spot_track() is None and refusal.closed
 
 
 def test_a_fresh_track_moves_the_red_spot(monkeypatch):

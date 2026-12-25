@@ -1,8 +1,10 @@
 """The update check and the update script (#329): version logic, install detection, scripts."""
 
+import io
 import os
 import subprocess
 import sys
+import urllib.error
 
 import pytest
 
@@ -74,6 +76,16 @@ def test_latest_release_is_none_without_a_network(monkeypatch):
 
     monkeypatch.setattr(updates.urllib.request, "urlopen", refuse)
     assert updates.latest_release() is None
+
+
+def test_a_refused_check_for_a_release_closes_the_reply(monkeypatch):
+    refusal = urllib.error.HTTPError(updates.PYPI_URL, 404, "Not Found", {}, io.BytesIO())
+
+    def refuse(*args, **kwargs):
+        raise refusal
+
+    monkeypatch.setattr(updates.urllib.request, "urlopen", refuse)
+    assert updates.latest_release() is None and refusal.closed
 
 
 def test_uvx_has_no_upgrade_command():

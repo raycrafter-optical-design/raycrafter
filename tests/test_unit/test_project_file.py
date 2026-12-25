@@ -2,6 +2,7 @@
 
 import copy
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -186,6 +187,10 @@ def test_undo_cannot_bring_back_a_forgotten_imported_file(imported_model, tmp_pa
     assert imported_model.state.imported_from is None
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has no POSIX mode bits: chmod sets only the read-only flag there",
+)
 def test_saving_keeps_the_file_permissions(model, tmp_path):
     project_path = tmp_path / "design.raycrafter"
     project_path.write_text("old", encoding="utf-8")

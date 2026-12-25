@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime
 
@@ -38,6 +39,9 @@ def fetch_red_spot_track(
         with urllib.request.urlopen(url, timeout=timeout_s) as response:  # noqa: S310
             records = json.load(response)["data"]
         first, later = (float(record["GRS long"]) for record in records[:2])
+    except urllib.error.HTTPError as error:
+        error.close()  # the error is also the server's reply
+        return None
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         return None
     drift = ((later - first + 180.0) % 360.0 - 180.0) / DRIFT_SPAN_DAYS

@@ -417,7 +417,9 @@ def lens_boxes(lens, vertex, direction):
     a d_k +- r sqrt(1 - d_k^2). The profile is sampled finely from the lens's own surfaces.
     Returns (volume, low, high) for each glass element."""
     radii = np.linspace(0.0, lens.semi_aperture, 4001)
-    reach = np.sqrt(1.0 - direction**2)
+    assert np.linalg.norm(direction) == pytest.approx(1.0, abs=1e-12)
+    # Rounding leaves a component along an axis at up to 1 + 4e-16: no square root of -9e-16.
+    reach = np.sqrt(np.maximum(1.0 - direction**2, 0.0))
     boxes = []
     for element in glass_elements(lens.surfaces_in_use(), lens.semi_aperture):
         axial = [

@@ -744,7 +744,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - SV refits its axes only when nothing is held, so they never move under the mouse.
 - A new draggable control: give it `is_dragging`, `end_drag` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
-- Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
+- Tests run headless (`QT_QPA_PLATFORM=offscreen`; on Windows conftest also sets `QT_QPA_FONTDIR`, else Qt finds no fonts). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:
