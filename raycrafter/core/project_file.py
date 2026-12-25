@@ -71,6 +71,7 @@ from raycrafter.core.project_values import (
     read_number,
     read_text,
 )
+from raycrafter.core.return_pass import read_return_passes, return_passes_to_file
 from raycrafter.core.state import (
     AnyElement,
     ColourRule,
@@ -131,6 +132,7 @@ DESIGN_KEYS = [
     "scan_pattern",
     "fast_scanner",
     "instruments",
+    "return_passes",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
@@ -138,6 +140,7 @@ ADDED_DESIGN_KEYS: dict[str, object] = {
     "scan_pattern": "lines_and_outline",
     "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
+    "return_passes": [],  # light sent back through the same lenses (#588): none
     "image_conic": 0.0,  # the image surface's conic constant and aspheric terms (#195): none
     "image_aspheric_coefficients": [],
 }
@@ -301,7 +304,9 @@ def _design_to_dict(state: OpticalState) -> dict:
         "evaluation_plane_separate": state.evaluation_plane_separate,
         "evaluation_z_mm": state.evaluation_z,
         "tolerances": tolerances_to_file(
-            state.tolerances, [element.element_id for element in state.elements]
+            state.tolerances,
+            [element.element_id for element in state.elements],
+            has_return_pass=bool(state.return_passes),
         ),
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
         "emitter": emitter_to_file(state.emitter),
@@ -311,6 +316,9 @@ def _design_to_dict(state: OpticalState) -> dict:
         "scan_pattern": str(state.scan_pattern),
         "fast_scanner": scanners.fast_scanner_index(state),  # ids are not saved
         "instruments": instruments_to_file(state),
+        # Written only when there is one, so that an older RayCrafter opens every other design (and
+        # refuses this one, as it would let the two passes of a lens drift apart).
+        **({"return_passes": return_passes_to_file(state)} if state.return_passes else {}),
     }
 
 
@@ -596,6 +604,15 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is a curved mirror. {problem}.")
     _join_fold_mirror_media(state, prefix, notes)
+    try:
+        left_out = read_return_passes(state, data["return_passes"])
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}return_passes: {error}.") from error
+    if left_out is not None and notes is not None:
+        notes.append(
+            f"The {prefix}design's return pass was released, as {left_out}: what the light "
+            "meets on the way back no longer follows the first pass."
+        )
     try:
         media.check_numerical_apertures(state)
         # A black box with no data for a beam would stop every trace (#268).

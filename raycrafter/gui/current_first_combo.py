@@ -46,14 +46,16 @@ class CurrentFirstComboBox(QComboBox):
     def paintEvent(self, event: QPaintEvent) -> None:
         """Draw the box as QComboBox does, but with the text where ``text_alignment`` says.
 
-        (QComboBox has no alignment setting of its own. Its placeholder text is not drawn
-        here: no drop-down in RayCrafter has one.)
+        (QComboBox has no alignment setting of its own.) With nothing chosen it shows the
+        placeholder text, as the tolerance dialog's mount does.
         """
         painter = QStylePainter(self)
         painter.setPen(self.palette().color(self.palette().ColorRole.Text))
         option = QStyleOptionComboBox()
         self.initStyleOption(option)
         option.textAlignment = self.text_alignment
+        if self.currentIndex() < 0:
+            option.currentText = self.placeholderText()
         painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 

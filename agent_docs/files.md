@@ -532,6 +532,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Zemax says whether a file is right.
 - Exports are UTF-8, which Zemax reads as a single-byte encoding: keep them ASCII (or move to
   UTF-16 with a byte order mark before writing any other text).
+- `return_passes` (#588, return_pass.md) is written only when the design has one, so that an older
+  RaCr opens every other file; it refuses this one as made by a later version.
 - File format versions (#341). A new key does not change `FORMAT_VERSION`: add it to
   `ADDED_DESIGN_KEYS` (or a table like it for other objects) with its value when missing, and
   never change that value. Unknown keys, element types and values are still refused, so an

@@ -530,6 +530,7 @@ class WindowLayout(_MainWindowPart):
         self.redo_action.setShortcuts([shift_redo, *other_redo_keys])
         self.clipboard = ElementClipboard(self)
         self.clipboard.add_menu_actions(edit_menu)
+        self.return_pass.add_menu_actions(edit_menu)
 
         view_menu = menu_bar.addMenu("View")
         self.image_simulation_action = add_action(

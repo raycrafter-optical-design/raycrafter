@@ -90,6 +90,7 @@ from raycrafter.core.prescription import (
     surface_sag_xy,
     surfaces_in_air,
 )
+from raycrafter.core.return_pass import return_of
 from raycrafter.core.state import (
     AXIS_START_Z,
     Detector,
@@ -904,6 +905,9 @@ def build_scene(state: OpticalState) -> Scene:
     objects = []
     mirrors_before = 0  # an element is on the leg after the mirrors in front of it in the order
     for index, element in enumerate(state.elements):
+        if return_of(state, index) is not None:  # a part met again (#588) is one part: drawn once
+            mirrors_before += isinstance(element, PlacedMirror)
+            continue
         if isinstance(element, PlacedMirror):
             # The face, which both legs of the mirror agree on, is drawn on the leg in front.
             hole_mm = hole_radius_mm(state, element)

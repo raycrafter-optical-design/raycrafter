@@ -1,11 +1,11 @@
 """The window's side of Analyse > Tolerance analysis (#252).
 
-A small dialog shows the design's tolerance set (the mounting tolerances, which gap to shim,
-how many builds to simulate) and runs the analysis. The analysis takes minutes, so it runs in
-a worker process (``raycrafter.report.tolerance_process``) on a copy of the design, driven
-from a Python thread that only waits for it; its progress comes back to the window through a
-Qt signal, to a progress dialog that can cancel it. The tolerance set is part of the design,
-so changes made in the dialog are saved with it and can be undone.
+A small dialog shows the design's tolerance set (the mounting tolerances, by hand or by kind of
+mount, which gap to shim, how many builds to simulate) and runs the analysis. The analysis
+takes minutes, so it runs in a worker process (``raycrafter.report.tolerance_process``) on a
+copy of the design, driven from a Python thread that only waits for it; its progress comes back
+to the window through a Qt signal, to a progress dialog that can cancel it. The tolerance set
+is part of the design, so changes made in the dialog are saved with it and can be undone.
 
 **The report.** It is saved beside the design file as ``<design>_tolerance_YYMMDD_HHMM.html``
 (the time the run started; ``report_path``), or in a temporary folder for a design never
@@ -31,6 +31,7 @@ from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFormLayout,
     QLabel,
     QMenu,
@@ -40,11 +41,14 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
+from raycrafter.core import return_pass
+from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
     NOT_APPLICABLE_BASES,
     compensator_gap_indices,
+    return_mirror_tolerances,
     source_name,
     source_tolerances,
 )
@@ -60,6 +64,9 @@ if TYPE_CHECKING:
 
 BOX_WIDTH_PX = 96
 SHIM_WIDTH_PX = 300
+MOUNT_WIDTH_PX = 260
+OWN_VALUES = "Your own values"  # in the mount drop-down when the boxes hold no mount's numbers
+OWN_VALUES_HINT = "Choose a mount to put its values back."
 # The compensator drop-down's data: these two, or the element index of the gap to shim.
 AUTO_PICK = "auto"
 REFOCUS_ONLY = "refocus"
@@ -104,11 +111,23 @@ class ToleranceDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Tolerance analysis")
         tolerances = model.state.tolerances
+        # The kind of mount (#259) fills the three boxes below it; it shows ``OWN_VALUES``, which
+        # cannot be chosen, whenever their values are no mount's.
+        self.mount = drop_down(MOUNT_WIDTH_PX)
+        for preset in MOUNT_PRESETS.values():
+            self.mount.addItem(preset.name, preset.key)
+        self.mount.setPlaceholderText(OWN_VALUES)  # what no choice (index -1) shows
+        self.mount.setToolTip(
+            "How the lenses are held. A design saved by RayCrafter 0.1.7 or earlier keeps the "
+            "numbers it was saved with: unless you changed them, those of custom machined "
+            "holders, the default then"
+        )
+        self.mount_support = QLabel()
+        self.mount_support.setObjectName("hintLabel")
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
         self.decentre.setValue(tolerances.decentre_mm * 1000.0)
         self.decentre.setToolTip(
-            "The most each lens may sit off the axis in its holder, either way. 50 µm: a "
-            "Thorlabs lens (diameter +0/−0.10 mm) in a bore of its nominal size"
+            "The most each lens may sit off the axis in its holder, either way"
         )
         self.tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
         self.tilt.setValue(tolerances.tilt_deg * 60.0)
@@ -120,8 +139,12 @@ class ToleranceDialog(QDialog):
         self.gap.setValue(tolerances.gap_mm)
         self.gap.setToolTip(
             "The most each spacing between lenses may differ from the design, either way "
-            "(spacer tubes, retaining rings)"
+            "(spacer tubes, retaining rings). In a cage, allow about ±0.5 mm along the rods"
         )
+        self._show_matching_mount()
+        self.mount.currentIndexChanged.connect(self._fill_in_mount)
+        for box in (self.decentre, self.tilt, self.gap):
+            box.valueChanged.connect(self._show_matching_mount)
         # The source's placing (#254); a box whose tolerance means nothing here is disabled,
         # with the reason as its tooltip (``tolerances.source_tolerances``).
         source = source_name(model.state)
@@ -144,11 +167,24 @@ class ToleranceDialog(QDialog):
             explained = meaning.basis[name]
             box.setEnabled(explained not in NOT_APPLICABLE_BASES)
             box.setToolTip(f"{tip} ({explained})")
+        # The mirror that sends the light back (#588), shown only for a design that has one
+        mirror = return_mirror_tolerances(model.state)
+        self.return_mirror_tilt: QDoubleSpinBox | None = None
+        if mirror is not None:
+            self.return_mirror_tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
+            self.return_mirror_tilt.setValue(mirror.tilt_deg * 60.0)
+            self.return_mirror_tilt.setToolTip(
+                "How far the mirror that sends the light back may be turned, either way, in "
+                f"arcminutes ({mirror.basis['tilt_deg']})"
+            )
         self.shim = drop_down(SHIM_WIDTH_PX)
         self.shim.addItem("Pick the best gap", AUTO_PICK)
         self.shim.addItem("Refocus only", REFOCUS_ONLY)
         state = model.state
+        places = return_pass.layout(state)
         for index in range(len(state.elements) - 1):
+            if places is not None and places.first_pass_gap(index) != index:
+                continue  # a gap the light has passed before (#588): it is listed already
             names = f"{state.elements[index].name} → {state.elements[index + 1].name}"
             self.shim.addItem(f"Shim {names}", index)
         chosen = compensator_gap_indices(state)
@@ -179,9 +215,10 @@ class ToleranceDialog(QDialog):
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
         intro = QLabel(
-            "How precisely the build will be made. The defaults suit Thorlabs lenses in standard "
-            "lens tubes and mounts, and a source (scanner, beam or object) placed by hand on a "
-            "post or in a cage: you can just press Run."
+            "How precisely the build will be made. Choose how the lenses are held (Thorlabs "
+            "parts: SM lens tubes) or type your own numbers, then press Run. In a cage, make the "
+            "gap error about 0.5 mm. The source (scanner, beam or object) is taken as placed by "
+            "hand, on a post or in a cage."
         )
         intro.setWordWrap(True)
         note = QLabel(
@@ -200,9 +237,13 @@ class ToleranceDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout = QFormLayout(self)
         layout.addRow(intro)
+        layout.addRow("Mount", self.mount)
+        layout.addRow("", self.mount_support)
         layout.addRow("Max decentre", self.decentre)
         layout.addRow("Max tilt", self.tilt)
         layout.addRow("Max gap error", self.gap)
+        if self.return_mirror_tilt is not None:
+            layout.addRow("Return mirror: max tilt", self.return_mirror_tilt)
         layout.addRow(f"{source}: max decentre", self.source_decentre)
         layout.addRow(f"{source}: max tilt", self.source_tilt)
         layout.addRow(f"{source}: max distance error", self.source_gap)
@@ -212,13 +253,39 @@ class ToleranceDialog(QDialog):
         layout.addRow(note)
         layout.addRow(buttons)
 
+    def _mounting_values(self) -> tuple[float, float, float]:
+        """The decentre (mm), tilt (degrees) and gap (mm) in the boxes."""
+        return self.decentre.value() / 1000.0, self.tilt.value() / 60.0, self.gap.value()
+
+    def _show_matching_mount(self) -> None:
+        """Show the mount whose values are in the boxes, or ``OWN_VALUES``."""
+        preset = matching_mount(*self._mounting_values())
+        self.mount.blockSignals(True)  # shown, not chosen: the boxes stay as they are
+        self.mount.setCurrentIndex(-1 if preset is None else self.mount.findData(preset.key))
+        self.mount.blockSignals(False)
+        self.mount_support.setText(OWN_VALUES_HINT if preset is None else preset.support_summary)
+
+    def _fill_in_mount(self) -> None:
+        """Put the chosen mount's values in the boxes."""
+        preset = MOUNT_PRESETS[self.mount.currentData()]
+        for box, value in (
+            (self.decentre, preset.decentre_mm * 1000.0),
+            (self.tilt, preset.tilt_deg * 60.0),
+            (self.gap, preset.gap_mm),
+        ):
+            box.blockSignals(True)  # the three together are the mount's, one by one they are not
+            box.setValue(value)
+            box.blockSignals(False)
+        self.mount_support.setText(preset.support_summary)
+
     def settings(self) -> dict:
         """The tolerance set chosen, as keywords of ``OpticalModel.set_tolerances``."""
         shim = self.shim.currentData()
-        return dict(
-            decentre_mm=self.decentre.value() / 1000.0,
-            tilt_deg=self.tilt.value() / 60.0,
-            gap_mm=self.gap.value(),
+        decentre_mm, tilt_deg, gap_mm = self._mounting_values()
+        settings = dict(
+            decentre_mm=decentre_mm,
+            tilt_deg=tilt_deg,
+            gap_mm=gap_mm,
             source_decentre_mm=self.source_decentre.value() / 1000.0,
             source_tilt_deg=self.source_tilt.value() / 60.0,
             source_gap_mm=self.source_gap.value(),
@@ -227,6 +294,9 @@ class ToleranceDialog(QDialog):
             monte_carlo_builds=max(int(self.builds.value()), 1),  # 0 is "no Monte Carlo"
             seed=int(self.seed.value()),
         )
+        if self.return_mirror_tilt is not None:
+            settings["return_mirror_tilt_deg"] = self.return_mirror_tilt.value() / 60.0
+        return settings
 
     @property
     def with_monte_carlo(self) -> bool:
@@ -419,6 +489,8 @@ class ToleranceActions:
                 settings["auto_pick_gap"] != tolerances.auto_pick_gap,
                 settings["monte_carlo_builds"] != tolerances.monte_carlo_builds,
                 settings["seed"] != tolerances.seed,
+                settings.get("return_mirror_tilt_deg", tolerances.return_mirror_tilt_deg)
+                != tolerances.return_mirror_tilt_deg,
             )
         )
 

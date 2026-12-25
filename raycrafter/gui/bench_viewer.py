@@ -33,7 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import cage_cubes, instruments, obstructions
+from raycrafter.core import cage_cubes, instruments, obstructions, return_pass
 from raycrafter.core.element_drawing import (
     black_box_side_text,
     focal_length_label,
@@ -147,13 +147,19 @@ def element_rows(
     ``focal_lengths_mm`` gives each lens's focal length by element index.
     """
     rows = []
+    places = return_pass.layout(state)
     for index, element in enumerate(state.elements):
         cube = instruments.single_part_indices(state, index)
         if cube is not None:  # a cage cube: one row, from its first element
             if index == cube[0]:
                 rows.append((ELEMENT, index, single_part_row(state, index, cube)))
             continue
-        details = part_details(element, focal_lengths_mm.get(index))
+        if places is not None and places.is_return(index):  # the part's own row has the rest (#588)
+            details = [f"{places.twin(index)} again, on the way back"]
+        else:
+            details = part_details(element, focal_lengths_mm.get(index))
+        if places is not None and index == places.mirror:
+            details.append(f"through {places.first}\u2013{places.mirror - 1} again")
         if element.is_stop:
             details.append("aperture stop")
         if element.is_back_aperture:
@@ -161,6 +167,8 @@ def element_rows(
         if isinstance(element, PlacedLens) and element.is_black_box:
             # which way round a box faces matters more than that it is "flipped" (#299)
             details.append(black_box_side_text(element) or "")
+        elif places is not None and places.is_return(index):
+            pass  # that it is met from behind is said
         elif isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
         if element.assembly_id is not None:

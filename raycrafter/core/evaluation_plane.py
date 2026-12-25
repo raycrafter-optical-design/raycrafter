@@ -190,6 +190,7 @@ def cut_off(whole: OpticalState, z_mm: float) -> EvaluatedState:
         imported_from=None,
         evaluation_plane_separate=False,
         evaluation_z=None,
+        return_passes=[],  # the light may be cut off on its way back
     )
     misalignments = getattr(whole, "misalignments", None)
     if misalignments is None:

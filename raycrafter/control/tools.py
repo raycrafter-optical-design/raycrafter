@@ -43,6 +43,7 @@ from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
+from raycrafter.control.return_pass_tools import ReturnPassTools, return_pass_properties
 from raycrafter.control.scanner_tools import ScannerTools
 from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
@@ -51,7 +52,7 @@ from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.user_part_tools import UserPartTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import cage_cubes, gap_optimisation
+from raycrafter.core import cage_cubes, gap_optimisation, return_pass
 from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
@@ -202,6 +203,7 @@ class DesignTools(
     LabelTools,
     LensCoatingTools,
     InstrumentTools,
+    ReturnPassTools,
     MediumTools,
     SweepTools,
     WavefrontTools,
@@ -284,7 +286,10 @@ class DesignTools(
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
         mirror. ``instruments`` lists the live instruments (``add_instrument``): each one's
         ``id`` (its assembly's), ``kind``, ``name``, ``element_indices``, ``inputs`` and
-        ``results``.
+        ``results``. ``return_passes`` says where a mirror sends the light back through the
+        elements in front of it (``send_light_back``): ``mirror_index``, ``first_pass_indices`` and
+        ``return_indices``. ``return_of`` is then, for an element of the way back, the ``id`` of
+        the same part on the first pass; null for every other element.
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
         its ``window`` spec (``diameter_mm``, null if it has a ``rectangle_mm``, ``thickness_mm``, ``material``,
@@ -344,6 +349,7 @@ class DesignTools(
                 else None,
                 "is_stop": element.is_stop,
                 "is_back_aperture": element.is_back_aperture,
+                "return_of": return_pass.return_of(state, index),
                 "front_z_mm": json_number(element.z),
                 "back_z_mm": json_number(element.back_z),
                 "medium_after": medium_properties(element.medium_after),
@@ -395,6 +401,7 @@ class DesignTools(
             # without scanners
             "fast_scanner": fast_scanner_name(state),
             "instruments": instrument_properties(state),
+            "return_passes": return_pass_properties(state),
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
@@ -815,7 +822,8 @@ class DesignTools(
         It stays in the same stretch of the axis. Element indices inside it are reversed.
         """
         element_index = self._element_index(element)
-        if self.model.state.elements[element_index].assembly_id is None:
+        state = self.model.state
+        if state.elements[return_pass.part_index(state, element_index)].assembly_id is None:
             raise ValueError("This lens is in no assembly; use flip_lens to flip it")
         self.model.flip_assembly(element_index)
         return self.get_design()
