@@ -159,7 +159,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   beams' source medium, behind `keep_in_front_from_z`, #552) and `make_room_for_image`. `zmx_import` gives every aperture in
   front of the SP `medium_after` = the source medium.
 - `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
-  1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
+  1/sqrt(G), times h/R where the pupil h is wider than the filled stop's rim R; a note where it cannot be held (not Gaussian, object points, edge not the pupil).
 - `c.zmx_import_stop`: the stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`, `ray_aiming_kind`).
 - `c.zmx_import_fields`: aiming (`aiming_notes`) and fields
   (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging

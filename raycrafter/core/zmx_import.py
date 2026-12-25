@@ -524,10 +524,11 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
             notes += pivot_at_virtual_stop(state, virtual_stop_mm)
         else:
             notes += virtual_stop_not_used(virtual_stop_mm)
+    pupil_over_stop = 1.0
     if scan is None:
         pupil_radius_mm = disc[1] if disc else front_pupil_mm
-        set_fill_fraction_to_the_pupil(optic, state, notes, pupil_radius_mm)
-    apply_apodization(text, optic, state, notes, aim_at_pupil)
+        pupil_over_stop = set_fill_fraction_to_the_pupil(optic, state, notes, pupil_radius_mm)
+    apply_apodization(text, optic, state, notes, aim_at_pupil, pupil_over_stop)
     if scan is None:
         refine_image_height_angles(optic, state, notes)
     make_room_for_image(state, notes)
