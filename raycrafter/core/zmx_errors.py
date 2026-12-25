@@ -9,9 +9,13 @@ class ZmxImportError(ValueError):
 
 def decode_zmx(content: bytes) -> str:
     """A ZMX file's text. Zemax writes UTF-16 with a byte-order mark, as Optiland's writer
-    does from 0.7.0; older files and RayCrafter's own are UTF-8 (ASCII)."""
+    does from 0.7.0; older files and RayCrafter's own are UTF-8 (ASCII).
+
+    Every line ends in ``\\n``, whatever the file has: Zemax, and Optiland on Windows, end lines
+    in ``\\r\\n``, and a ``\\r`` left on a line hides it from edits that compare whole lines (#584)."""
     is_utf16 = content[:2] in (b"\xff\xfe", b"\xfe\xff")
-    return content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
+    text = content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def read_zmx_text(file_path: str | Path) -> str:

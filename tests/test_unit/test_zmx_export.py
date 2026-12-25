@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from optiland.fileio import load_zemax_file
 
-from raycrafter.core import OpticalModel, fold_mirrors, gaps, scanners
+from raycrafter.core import OpticalModel, fold_mirrors, gaps, scanners, zmx_export
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
 from raycrafter.core.fields import pivoted
@@ -1068,3 +1068,29 @@ def test_optilands_writer_saves_utf_16_and_save_zmx_reads_it(tmp_path):
     act508_model().save_zmx(str(tmp_path / "design.zmx"))  # reads Optiland's file first
 
     assert read_zmx_text(tmp_path / "design.zmx").startswith("VERS ")
+
+
+@pytest.mark.parametrize("stop_at_source", [False, True])
+def test_save_zmx_writes_the_same_file_where_optiland_ends_lines_as_windows_does(
+    tmp_path, monkeypatch, stop_at_source
+):
+    """#584: on Windows Optiland's lines end in "\\r\\n". The "\\r" was left on each line, so the
+    old STOP stayed beside the new one, and every line was followed by a blank one."""
+    model = act508_model()
+    if stop_at_source:
+        model.state.fields_fill_stop = False
+    model.save_zmx(str(tmp_path / "here.zmx"))
+    save = zmx_export.save_zemax_file
+
+    def save_as_on_windows(optic, file_path):
+        save(optic, file_path)
+        text = Path(file_path).read_bytes().decode("utf-16")
+        Path(file_path).write_bytes(text.replace("\n", "\r\n").encode("utf-16"))
+
+    monkeypatch.setattr(zmx_export, "save_zemax_file", save_as_on_windows)
+    model.save_zmx(str(tmp_path / "windows.zmx"))
+
+    written = (tmp_path / "windows.zmx").read_bytes()
+    assert written == (tmp_path / "here.zmx").read_bytes()
+    assert b"\r" not in written
+    assert [line.strip() for line in written.decode().split("\n")].count("STOP") == 1

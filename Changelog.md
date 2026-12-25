@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- **Save ZMX on Windows** wrote a blank line after every line, and left a second stop in some files ([#584](https://github.com/raycrafter-optical-design/raycrafter/issues/584)). Export such files again.
 - **The tool palette** has a new look: it floats over the window's left edge with rounded corners and a faint shadow, and the chosen tool is marked by a tile and a blue mark at the window's edge. The lens and parts drawers that slide out of it match it. An element being placed casts a soft shadow on the bench until it is put down.
 - **Black-box lenses** show which way round they go: a small ray trace under the name has ∞ on the collimated side and meets in a point on the side that focuses. The TL200-2P2 tube lens now goes on the bench with its image side to the light, as in a scanning microscope (scripts too: `add_lens` places it flipped), and it and the FTH100-1064 are drawn with their real housings.
 - **The lens list** shows every black-box lens, whatever the beams' wavelengths: those that cannot be used are faded, and say which wavelengths they need.
