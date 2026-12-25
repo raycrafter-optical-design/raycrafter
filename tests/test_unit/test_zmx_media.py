@@ -875,6 +875,8 @@ def test_beams_from_infinity_in_a_medium_that_ends_before_the_lens_start_in_air(
 
     assert loaded.state.source_medium == AIR
     assert any("which ends at surface 1, in front of the first element" in n for n in loaded.notes)
+    # The angles are not refracted into the air, and the note says what that means.
+    assert any("may be wrong off the axis" in n and "is 14.1 degrees in air" in n for n in loaded.notes)
 
 
 @pytest.mark.parametrize("has_aperture", [True, False])
