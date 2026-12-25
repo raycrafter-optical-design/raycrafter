@@ -419,3 +419,9 @@ D: `zmx_configurations._follow_surface_pickups` gives each such value picked up 
 W: a double-pass file whose CRVT rows change the sign of six curvatures kept the saved configuration's on the way back: the return lenses were bent the wrong way, 11.79 mm at the image instead of 1.86. The check on the saved values is there because the format is not documented: an unknown form is named, not guessed.
 X: 261223 (#524) "Pickups stay out of scope".
 N: `_blocks_rays` (the note on an imported aperture) now has the trace's `RIM_TOLERANCE_MM`: a beam that just fills its aperture was said to be blocked, by 2e-16 mm.
+
+### 261225 Review of #589: what a ZMX import refuses, warns of, or now keeps
+D: refused: a length unit other than mm, and a curved face from a medium into air with no lens. Warned: FNUM type 1 and object-space telecentric (finite object), angles kept when beams leave a medium, pickups of another configuration column. A flat bare face where a medium ends is an aperture of air. A Gaussian wider than the stop keeps its width.
+W: each loaded wrongly with no note. Refusing beats scaling lengths: no file in inches was at hand to check every scaled value.
+D: `project_elements` writes `rectangle_mm` only where there is one.
+W: 0.1.7 refuses an unknown key, so it refused every project with an aperture or window.

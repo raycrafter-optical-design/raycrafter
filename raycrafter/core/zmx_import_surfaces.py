@@ -90,7 +90,7 @@ class SurfaceExtras:
         True if the comment carries ``SOURCE_PLANE_MARKER``: the source plane is at the surface
         (``marked_source_plane``). The marker is taken out of ``comment``.
     marks_medium : bool
-        True if the comment carries ``zmx_media.MEDIUM_MARKER``: the glass behind the surface is
+        True if the comment carries ``zmx_import_surfaces.MEDIUM_MARKER``: the glass behind the surface is
         a medium. The marker is taken out of ``comment``.
     named_material : str
         The material the comment names (``MATERIAL_MARKER``): the model glass after the surface
@@ -274,8 +274,9 @@ class MediumFace:
     or an obstruction if the file gives it an obscuration (#374).
 
     It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
-    where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
-    ``AirAperture``; ``aperture`` is the file's aperture on the surface (None if it has none),
+    where the medium of a gap begins, or ends in air (``medium`` is then air). ``zmx_media`` says
+    when a surface is one. Sizes as for ``AirAperture``; ``aperture`` is the file's aperture on
+    the surface (None if it has none),
     ``semi_diameter_mm`` its drawn size (DIAM). ``continues`` is True if the medium is in front of
     it too: with no aperture or obscuration it is then a dummy, which becomes nothing.
     """
