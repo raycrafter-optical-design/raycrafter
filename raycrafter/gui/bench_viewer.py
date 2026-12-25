@@ -72,8 +72,8 @@ INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
     """A lens as a part: vendor and mount (if known), clear diameter and focal length, and
-    whether it is discontinued; an aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out;
-    an obstruction's body and vanes.
+    whether it is discontinued; an aperture's opening; a fold mirror's shape, size and what the
+    unfolded drawing leaves out; an obstruction's body and vanes.
     ``focal_length_mm`` is None for an aperture or a mirror."""
     if isinstance(element, PlacedAperture):
         return [element.size_text]

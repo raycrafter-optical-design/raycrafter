@@ -109,7 +109,7 @@ def test_scripts_and_the_bench_list_say_so():
     bench.add_lens("AC508-150-C")
 
     assert [element.discontinued for element in bench.elements] == [True, False]
-    old, current = bench.state.elements
+    old, current = bench.state().elements
     assert "Discontinued" in part_details(old, 301.4)
     assert "Discontinued" not in part_details(current, 150.2)
     assert not vendors.is_discontinued("Imported lens", None)
