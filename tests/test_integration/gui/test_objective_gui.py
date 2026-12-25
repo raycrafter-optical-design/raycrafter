@@ -251,7 +251,7 @@ def test_an_agents_edit_of_something_else_keeps_what_is_being_typed(application)
 
 @pytest.mark.parametrize("tool", [Tool.ADD_FIELD, Tool.ADD_MEDIUM, Tool.ADD_WINDOW])
 def test_an_undo_with_another_tool_does_not_select_the_objective_again(application, tool):
-    """It would be selected, for Delete to remove, though the user had gone on to something else."""
+    """It was selected, and its drawer opened, though the user had gone on to something else."""
     window = new_window(application)
     place_objective(window)
     window.objective_panel.na_box.setValue(0.7)
