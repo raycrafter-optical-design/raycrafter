@@ -582,3 +582,7 @@ W: Qt's `QGraphicsBlurEffect` blurs in the item's units (mm, scaled differently 
 ### 261225 Gap labels kept on screen; Tab between gap boxes (#303)
 D: (Rob's plan on #303, items 3-4) a label is moved in from the view's edge rather than cut off; when its rows are full it goes beside another with a dotted leader. Tab / Shift+Tab step through the gap boxes along the axis, skipping fixed gaps.
 W: small gaps at the left edge had their labels cut off, and a run of small distances needed a click each. Zoom (items 1-2) waits for a hand test on a trackpad and a Windows mouse.
+
+### 261225 Zooming into the bench (#303)
+D: (Rob's plan on #303, items 1-2) zoom about the pointer, z and y alike, the whole view the furthest out; panning only while zoomed. An edit leaves the view where it is, even if what was looked at has moved away. Labels, tags and captions of what is out of a zoomed view are hidden rather than held at its edge. The Fit pill is left of Fold's room, so there is a space between it and y/z without fold mirrors: no pill moves another.
+W: thin layers (a 0.17 mm coverslip) were under 1 px wide. A scroll that coasts on after a zoom is dropped, or letting go of Cmd turned it into a pan. The y axis keeps its width while zoomed: narrower numbers shifted the picture 11 px under the pointer. Rejected (on the issue): a nonlinear axis, a magnifier inset.

@@ -185,11 +185,11 @@ def test_the_plane_is_dragged_beyond_the_image_and_the_edge_of_the_view(window, 
     window.evaluation_bar.separate_box.setChecked(True)
     redraw(window, application)
     plane = side_view.evaluation_plane
-    first_edge = side_view.z_range[1]
+    first_edge = side_view.fitted_z_range[1]
     rectangle = side_view.getPlotItem().vb.sceneBoundingRect()
     plane.line.moving = True
     plane.grow_towards(QPointF(rectangle.center().x(), rectangle.center().y()))
-    assert side_view.z_range[1] == first_edge  # only at the edge
+    assert side_view.fitted_z_range[1] == first_edge  # only at the edge
     beyond = QPointF(rectangle.right() + 40.0, rectangle.center().y())
     for _ in range(200):
         plane.grow_towards(beyond)
@@ -206,11 +206,11 @@ def test_the_plane_is_dragged_beyond_the_image_and_the_edge_of_the_view(window, 
     plane.on_released()
     redraw(window, application)
     assert window.model.evaluation_z() == pytest.approx(z_mm)
-    assert side_view.z_range[1] > z_mm  # still in view
+    assert side_view.fitted_z_range[1] > z_mm  # still in view
 
     window.evaluation_bar.separate_box.setChecked(False)
     redraw(window, application)
-    assert side_view.z_range[1] == first_edge
+    assert side_view.fitted_z_range[1] == first_edge
     assert plane.ghost_curves[0].getData()[0] is None or not len(plane.ghost_curves[0].getData()[0])
 
 

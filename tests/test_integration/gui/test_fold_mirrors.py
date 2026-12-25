@@ -249,7 +249,7 @@ def test_a_mirror_is_drawn_at_its_true_angle_and_size_on_a_straight_path(applica
     mirror.diameter_mm = 400.0  # taller than the view
     assert axis_ranges(window.model.state)[1][1] > 200.0
     window.recompute_and_redraw()
-    assert side_view.y_range[1] > 200.0
+    assert side_view.fitted_y_range[1] > 200.0
     window.close()
 
 
