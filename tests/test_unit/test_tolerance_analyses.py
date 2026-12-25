@@ -111,6 +111,52 @@ def test_a_round_design_searches_y_errors_once_as_x(mounting_result):
     assert by_name[(0, "decentre_y_mm")] == by_name[(0, "decentre_x_mm")]
 
 
+@pytest.mark.parametrize("part", ["tilted plate", "slit", "slab", "off-centre disc", "parabola"])
+def test_a_design_that_is_not_round_searches_x_and_y_errors_separately(part):
+    """An error in y does not do what the same error in x does behind a tilted plate, an
+    off-axis parabola, or an opening or shadow that is not a centred circle."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=0.0)
+    bench.set_field(0, diameter_mm=8.0, wavelength_nm=633.0)
+    bench.add_field(angle_deg=2.0)
+    assert is_round(bench.state(), field_grid(bench.state()))
+    if part == "tilted plate":
+        bench.add_window(20.0, thickness_mm=3.0)
+        bench.set_plate_tilt(1, 45.0)
+    elif part == "slit":
+        bench.add_aperture(20.0, width_mm=8.0, height_mm=2.0)
+    elif part == "parabola":
+        bench.add_mirror(60.0, part_number="MPD129-P01")
+    elif part == "slab":
+        bench.add_obstruction("rectangle", width_mm=2.0, height_mm=1.0, vane_count=0)
+    else:
+        bench.add_obstruction("round", diameter_mm=2.0, centre_y_mm=1.0, vane_count=0)
+    state = bench.state()
+    assert not is_round(state, field_grid(state))
+
+
+def test_a_tilted_plate_gives_x_and_y_errors_limits_of_their_own():
+    """Behind a doublet, a plate at 45 degrees has astigmatism and coma in y: the limits of a
+    lens tilt about x and about y are not the same, and neither is copied from the other."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=0.0)
+    bench.set_field(0, diameter_mm=12.0, wavelength_nm=633.0)
+    bench.add_field(angle_deg=1.0)
+    bench.add_window(20.0, thickness_mm=3.0)
+    bench.set_plate_tilt(1, 45.0)
+    bench.autofocus()
+    state = bench.state()
+    set_tolerances(state, included_tolerances=["tilt_deg"], tilt_deg=0.2)
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    limits = {
+        limit.term.error: limit.limit
+        for limit in result.holder_limits
+        if limit.term.element_index == 0
+    }
+    assert not any(limit.from_twin for limit in result.holder_limits)
+    assert limits["tilt_x_deg"] != limits["tilt_y_deg"]
+
+
 def test_a_gap_that_takes_up_focal_length_errors_is_picked():
     """In the original scan lens a 1 % focal-length error costs about 0.1 of Strehl that a
     shim takes back (``test_tolerancing``); here the pair's own spacing does the same."""
