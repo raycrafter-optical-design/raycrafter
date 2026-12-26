@@ -53,6 +53,9 @@ from raycrafter.lenscatalog.vendors import vendor_code
 
 APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
 APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
+# The blades about an opening inside a lens, such as an objective's back aperture, are drawn this
+# wide (pixels), in every view: a little heavier than the glass, as they tell its way round.
+OPENING_LINE_WIDTH_PX = 2.0
 
 
 def principal_plane_half_height_mm(state: OpticalState) -> float:
@@ -69,15 +72,19 @@ class LensOutline:
     bodies : list of (numpy.ndarray, numpy.ndarray)
         Closed shapes to fill as glass.
     lines : list of (numpy.ndarray, numpy.ndarray)
-        Lines to draw: the surfaces, the edges, and the blades of any opening in air.
+        Lines to draw: the surfaces and the edges.
     faint_lines : list of (numpy.ndarray, numpy.ndarray)
         Lines to draw faint (dashed): what is behind the plane of the view, such as the far
         rims of a plate tilted across it (``plate_tilt.plate_section``).
+    blades : list of (numpy.ndarray, numpy.ndarray)
+        The blades about any opening in air, two to each: the back aperture of an objective or
+        another stop that belongs to the lens. Drawn OPENING_LINE_WIDTH_PX wide.
     """
 
     bodies: list[tuple[np.ndarray, np.ndarray]]
     lines: list[tuple[np.ndarray, np.ndarray]]
     faint_lines: list[tuple[np.ndarray, np.ndarray]] = field(default_factory=list)
+    blades: list[tuple[np.ndarray, np.ndarray]] = field(default_factory=list)
 
 
 def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
@@ -115,7 +122,7 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             )
             blade_z = np.full(2, lens.z + behind_mm)
             for side in (1.0, -1.0):
-                box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
+                box.blades.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
         return box
     pupil_stop_mm = None if lens.is_black_box else input_stop_diameter_mm(lens)
     lens = lens.whole_glass()
@@ -129,7 +136,7 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
         return _single_body_outline(lens, point_count)
 
     surfaces = lens.surfaces_in_use()
-    bodies, lines = [], []
+    bodies, lines, blades = [], [], []
     for element in glass_elements(surfaces, lens.semi_aperture):
         outer_mm = element.outer_radius_mm
         corners = [element.front_semi_aperture_mm, element.back_semi_aperture_mm]
@@ -153,14 +160,14 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             rim_sag = float(surface_sag(surfaces[number], np.array(opening_mm)))
             blade_z = np.full(2, lens.z + vertex_z + rim_sag)
             for side in (1.0, -1.0):
-                lines.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
+                blades.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
     if pupil_stop_mm is not None:  # a stop inside the first glass (``optic_apertures.PupilStop``)
         behind_mm = cousa.INPUT_STOP_BEHIND_MM
         stop_z = lens.back_z - behind_mm if lens.flipped else lens.z + behind_mm
         rim_mm = semi_apertures_mm[len(surfaces) - 1 if lens.flipped else 0]
         for side in (1.0, -1.0):
-            lines.append((np.full(2, stop_z), side * np.array([0.5 * pupil_stop_mm, rim_mm])))
-    return LensOutline(bodies, lines)
+            blades.append((np.full(2, stop_z), side * np.array([0.5 * pupil_stop_mm, rim_mm])))
+    return LensOutline(bodies, lines, blades=blades)
 
 
 def _cube_outline(cube: PlacedLens, point_count: int) -> LensOutline:

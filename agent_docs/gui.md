@@ -72,7 +72,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `side_view_hover`: `SideViewHover`, SV's mixin: what is under the pointer (`element_index_at`,
   `on_hover`), element colours, name tags, `option_key_held`.
 - `side_view_placement`: `SideViewPlacement`, SV's mixin: the ghost of a new element
-  (`start_placement`, `move_ghost`, `on_scene_clicked`). `ghost_shadow`: `GhostShadow`, the ghost's soft shadow (its silhouette blurred in screen pixels, offset down-right, none inside the ghost itself), so it looks lifted off the bench until placed; about 0.3 ms a move.
+  (`start_placement`, `move_ghost`, `on_scene_clicked`); F turns it round (`turn_ghost`, `c.assemblies.turned_round`,
+  as Flip would once placed), and `SV.ghosts_turned` keeps that for later ghosts until `ToolActions.choose_tool`. `ghost_shadow`: `GhostShadow`, the ghost's soft shadow (its silhouette blurred in screen pixels, offset down-right, none inside the ghost itself), so it looks lifted off the bench until placed; about 0.3 ms a move.
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`; a click the model refuses with
   `ValueError` shows the reason and keeps the ghost); clicks and hover
@@ -81,7 +82,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   and focal length (`option_key_held`, `element_drawing.lens_label_text`); a named element's tag
   is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
-- `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
+- `lens_shapes`: `OpeningBlades`: an objective's back aperture or other opening in air (`LensOutline.blades`), 2 px on every
+  screen (other pens count device pixels, half as wide on a Retina screen), never dashed. Shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
   black box's stamp (`StampLabel`: its short name, 25% opaque, centred, sized each time the view
   zooms or the box moves, hidden when too small; also in `g.folded_view`; under it `.engraving`, the ray trace showing which side focuses, `c.element_drawing.engraved_trace`);
   selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
@@ -234,7 +236,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`PolarisationPlateSettings`). An angle without front or back (axis, linear light) is a `bar_controls.DirectionBox`: Qt's wrapping stuck at 0. On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
   What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings"; `refresh` is slow path, `refresh_polarisation` runs at every change but a drag's, as no ray is traced: an arrow held down keeps the slow path waiting) and `polarisation_table`
-  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
+  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised; both do without any glass.
+  Light on the detector: `collection_readout` (`CollectionReadout`) says "On the detector 77%" ("At the image" without one) for beams (`c.light_on_target`, `says_something`), "Light delivered" for object points; `refresh` traces (slow path),
+  `refresh_polarisation` does not and runs beside the glass readout's. Its breakdown: `LightDeliveredDialog.show_target`. `source_power_row` (`SourcePowerRow`): the power, under the polarisation; 0 = not given. The detector panel's title is of rays alone.
+  Light leaving a cube the other way: `cube_ways_marks` (`CubeWaysMarks`, one item in screen pixels on the SV and the folded view; View menu, `CUBE_WAYS_TEXT`, `SHOWN_KEY`) draws `c.cube_ways` (report3d.md) at every redraw;
+  words go where they cover least (`_beside`, `_place_label`) or are left out; "back 25%" in the folded view, where one cube has both passes. Tests: gui `test_cube_ways_gui`. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With

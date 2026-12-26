@@ -481,6 +481,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
         self.lock_focus_released = False  # the button now says what is wanted
+        self.model.focus_is_locked = locked  # what is moved is then not held by the image plane
         self.lock_focus_set_for_design = False
         self.side_view.set_image_line_locked(locked)
         self.request_update()
@@ -497,6 +498,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.lock_focus_button.blockSignals(True)  # no redraw of its own: one is running
             self.lock_focus_button.setChecked(False)
             self.lock_focus_button.blockSignals(False)
+            self.model.focus_is_locked = False
             self.side_view.set_image_line_locked(False)
         self.lock_focus_button.setEnabled(not image_gap_locked)
 
@@ -689,7 +691,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)
-            self.glass_readout.refresh_polarisation()  # follows a plate being turned (#592)
+            # They follow a plate being turned (#592)
+            self.glass_readout.refresh_polarisation()
+            self.collection_readout.refresh_polarisation()
             # Not with a light guide: its spot and RMS readout are the slow path's whole-core
             # ones, which the exact spots would only replace by the guide points' (#435).
             if self.model.state.light_guide is None:

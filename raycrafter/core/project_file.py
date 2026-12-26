@@ -64,6 +64,7 @@ from raycrafter.core.project_fields import (
     read_light_guide,
     source_polarisation_from_file,
     source_polarisation_to_file,
+    source_power_from_file,
 )
 from raycrafter.core.project_values import (
     ProjectFileError,
@@ -138,6 +139,7 @@ DESIGN_KEYS = [
     "instruments",
     "return_passes",
     "source_polarisation",
+    "source_power_mw",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
@@ -147,6 +149,7 @@ ADDED_DESIGN_KEYS: dict[str, object] = {
     "instruments": [],  # live instruments (#377): none
     "return_passes": [],  # light sent back through the same lenses (#588): none
     "source_polarisation": None,  # the light's polarisation (#592): unpolarised
+    "source_power_mw": None,  # the power of each beam (#592): not given
     "image_conic": 0.0,  # the image surface's conic constant and aspheric terms (#195): none
     "image_aspheric_coefficients": [],
 }
@@ -330,6 +333,8 @@ def _design_to_dict(state: OpticalState) -> dict:
         **({"return_passes": return_passes_to_file(state)} if state.return_passes else {}),
         # Likewise: an older RayCrafter would give shares of the light that are not this design's.
         **source_polarisation_to_file(state.source_polarisation),
+        # Likewise written only when given, so that an older RayCrafter opens the others
+        **({} if state.source_power_mw is None else {"source_power_mw": state.source_power_mw}),
     }
 
 
@@ -618,6 +623,9 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     _join_fold_mirror_media(state, prefix, notes)
     state.source_polarisation = source_polarisation_from_file(
         data["source_polarisation"], f"{prefix}source_polarisation"
+    )
+    state.source_power_mw = source_power_from_file(
+        data["source_power_mw"], f"{prefix}source_power_mw"
     )
     try:
         left_out = read_return_passes(state, data["return_passes"])

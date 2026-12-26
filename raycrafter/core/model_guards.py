@@ -16,7 +16,13 @@ from collections.abc import Callable
 from dataclasses import fields as dataclass_fields
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from raycrafter.core import field_colours, instruments, media, return_pass_edits
+from raycrafter.core import (
+    field_colours,
+    image_gives_way,
+    instruments,
+    media,
+    return_pass_edits,
+)
 from raycrafter.core.state import OpticalState
 
 if TYPE_CHECKING:
@@ -91,10 +97,18 @@ def keeps_instruments(method: _Edit) -> _Edit:
     an open aperture, obstruction or mirror never hold two media after a move or a
     deletion (#382); one that would leave an instrument's mirror between two is refused (#432).
 
-    With a return pass on the bench the edit is run by ``return_pass_edits.edit`` (#588).
+    With a return pass on the bench the edit is run by ``return_pass_edits.edit`` (#588). While the
+    window's "Lock focus" is on, the image plane is not in its way (``image_gives_way``).
     """
 
     @functools.wraps(method)
+    def edit(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
+        if not self.focus_is_locked:
+            return edit_then_check(self, *args, **kwargs)
+        arguments = inspect.signature(method).bind(self, *args, **kwargs).arguments
+        with image_gives_way.for_edit(self.state, True, method.__name__, arguments):
+            return edit_then_check(self, *args, **kwargs)
+
     def edit_then_check(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
         if self.state.return_passes:
             return _with_return_pass(self, method, args, kwargs, _problem_after_edit)
@@ -111,9 +125,9 @@ def keeps_instruments(method: _Edit) -> _Edit:
             raise ValueError(problem)
         return result
 
-    edit_then_check.keeps_instruments = True  # type: ignore[attr-defined]  # (a test checks)
-    edit_then_check.follows_return_pass = True  # type: ignore[attr-defined]
-    return edit_then_check  # type: ignore[return-value]
+    edit.keeps_instruments = True  # type: ignore[attr-defined]  # (a test checks)
+    edit.follows_return_pass = True  # type: ignore[attr-defined]
+    return edit  # type: ignore[return-value]
 
 
 def edits_instruments(method: _Edit) -> _Edit:

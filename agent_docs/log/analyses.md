@@ -857,3 +857,8 @@ took nearly all their room, and it read less well. The third name goes on two li
 ### 261226 The Cousa's black box has its correction collar fixed (#595, operator)
 D: the panel says so, and warns when the glass or water on the bench differs and the spot is poor (under 0.8 of the best peak); a poor spot at the right glass has another cause, such as a steep angle.
 W: the real collar takes 0 to 1 mm of glass. The maker's file is one configuration: 0.17 mm BK7, 0.35 mm sea water. So other glass spoils the model's spot (z 7.2 um at 0.5 mm of glass) where the user would turn the collar.
+
+### 261226 Light on the detector is one number, kept apart from its polarisation (#592, operator)
+D: for a beam, rays x glass x polarisation = what lands; the trace is kept, and a turn of a wave plate only multiplies it by the new share.
+W: the operator turns the plate and watches the light on the detector: a trace at each step (20 ms) would be felt, and the shares do not depend on one another. The objective's own losses stay out, as in the footer's other numbers.
+X: the uncut power of a Gaussian beam as 100 %: the beam's edge is where the design starts, and every other share is of the light launched.

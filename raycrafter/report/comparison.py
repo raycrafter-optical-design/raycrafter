@@ -34,6 +34,12 @@ from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.focus_curves import compute_field_curvature
+from raycrafter.core.light_on_target import (
+    compute_light_on_target,
+    readout_text,
+    says_something,
+    title_text,
+)
 from raycrafter.core.plot_geometry import (
     chief_ray_angle_deg,
     collimation_text,
@@ -187,12 +193,15 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     if not collection.unavailable_reason:
         label = "Light delivered" if state.tissue_phantom is None else "Light delivered (ballistic)"
         rows[label] = headline_text(collection)
+    if says_something(state):  # the same for beams (#592)
+        light = compute_light_on_target(state)
+        rows[title_text(light)] = readout_text(light).removeprefix(title_text(light)).strip()
     if polarisation.is_followed(state):  # (#592) the angle of a plate shows nowhere else
         # As the glass and coating losses beside it, without the objective's
         polarised = polarisation.compute_polarisation(
             state, leave_out=objective_to_leave_out(state)
         )
-        rows["Light left by cubes and polarisers"] = polarisation.share_words(
+        rows[polarisation.SHARE_NAME] = polarisation.share_words(
             polarised.share, polarised.share_range
         )
     if collimation.is_collimated:

@@ -84,7 +84,7 @@ from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.materials import material_label
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.polarisation import is_followed
+from raycrafter.core.polarisation import NO_LIGHT, compute_polarisation, is_followed
 from raycrafter.core.ray_losses import DesignLosses, RayLosses, design_losses
 from raycrafter.core.state import ObjectPoint, OpticalState, state_to_dict
 from raycrafter.core.transmission import TransmissionResult, compute_transmission
@@ -594,7 +594,7 @@ def _objective_rays(
     )
 
 
-def _surface_owners(state: OpticalState) -> dict[int, str]:
+def surface_owners(state: OpticalState) -> dict[int, str]:
     """The name of the element each surface of the optical system belongs to, by number."""
     owners = {}
     for index, element in enumerate(state.elements):
@@ -625,7 +625,7 @@ def _behind_objective(
         intensity=values["i"],
         wavelength=values["w"],
     )
-    owners = _surface_owners(state)
+    owners = surface_owners(state)
     surfaces = optic.surfaces.surfaces
     lost_at = np.full(leaving.collected.shape, "", dtype=object)
     going = leaving.collected.copy()
@@ -912,6 +912,32 @@ def compute_collection(
                 )
     result.notes = _notes(result, state)
     return result
+
+
+def with_polarisation(result: CollectionResult, state: OpticalState) -> CollectionResult | None:
+    """The same light with the polarisation of ``state``, for a design in which nothing else has
+    changed since ``result`` (#592); no ray is traced. None if it cannot be told from ``result``."""
+    uncounted = uncounted_elements(state)
+    changed = []
+    for each in result.wavelengths:
+        glass = each.glass_behind
+        if glass is None:  # the glass is unknown, and polarisation is then not counted
+            changed.append(each)
+            continue
+        now = compute_polarisation(state, each.wavelength_nm, uncounted)
+        if glass.polarisation is None or glass.polarisation.share < NO_LIGHT:
+            return None
+        ratio = now.share / glass.polarisation.share
+        low, high = each.transmission_range
+        changed.append(
+            replace(
+                each,
+                transmission=each.transmission * ratio,
+                transmission_range=(low * ratio, high * ratio),
+                glass_behind=replace(glass, total=glass.total * ratio, polarisation=now),
+            )
+        )
+    return replace(result, wavelengths=changed)
 
 
 def range_text(result: CollectionResult) -> str:

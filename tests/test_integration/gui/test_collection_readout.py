@@ -7,14 +7,14 @@ from raycrafter.core.model import OpticalModel
 from tests.act508 import act508_model
 
 
-def test_the_readout_shows_the_light_delivered_for_an_object_and_hides_for_beams(application):
+def test_the_readout_shows_the_light_delivered_for_an_object_and_hides_for_plain_beams(application):
     from raycrafter.gui.main_window import MainWindow
 
     window = MainWindow(act508_model())
     window.show()
     window.update_slow_plots()
     readout = window.collection_readout
-    assert not readout.isVisible()  # beams: no emitter
+    assert not readout.isVisible()  # beams, no detector, nothing polarised
 
     window.model.set_finite_object(True)
     window.update_slow_plots()
@@ -33,6 +33,11 @@ def test_the_readout_shows_the_light_delivered_for_an_object_and_hides_for_beams
     assert dialog.places.item(0, 0).text() == "beside the detector"  # it follows the design
 
     window.model.set_finite_object(False)
+    window.update_slow_plots()
+    assert readout.text().startswith("On the detector ")  # of a beam (#592)
+    assert dialog.windowTitle() == "Light on the detector"
+
+    window.model.remove_detector()
     window.update_slow_plots()
     assert not readout.isVisible() and not dialog.isVisible()
     window.close()

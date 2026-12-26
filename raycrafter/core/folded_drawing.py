@@ -87,6 +87,8 @@ class ElementDrawing:
     thin_lines : list of Polyline
         Lines to draw thin: an obstruction's vanes; a scanning mirror's face turned to the
         ends of its scan, drawn faint (``element_drawing.mirror_swing_outlines_mm``).
+    blades : list of Polyline
+        The blades about an opening inside a lens (``LensOutline.blades``).
     stamp : BoxStamp or None
         For a black box drawn square to the page (not turned by a mirror before it), the name
         to stamp across it, in the drawing's coordinates; None otherwise.
@@ -98,6 +100,7 @@ class ElementDrawing:
     lines: list[Polyline] = field(default_factory=list)
     stamp: BoxStamp | None = None
     thin_lines: list[Polyline] = field(default_factory=list)
+    blades: list[Polyline] = field(default_factory=list)
     back: tuple[float, float] | None = None
 
 
@@ -202,6 +205,7 @@ def folded_drawing(
         drawn.bodies = [_placed(legs_list, piece, leg) for piece in drawn.bodies]
         drawn.lines = [_placed(legs_list, piece, leg) for piece in drawn.lines]
         drawn.thin_lines = [_placed(legs_list, piece, leg) for piece in drawn.thin_lines]
+        drawn.blades = [_placed(legs_list, piece, leg) for piece in drawn.blades]
         if drawn.stamp is not None and straight_body is not None:
             drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
         if isinstance(element, PlacedMirror):
@@ -302,6 +306,7 @@ def _element_drawing(
         "lens",
         bodies=shapes.bodies,
         lines=shapes.lines,
+        blades=shapes.blades,
         stamp=element_stamp(element),
         thin_lines=shapes.faint_lines,  # a tilted plate's far rims (#425)
     )

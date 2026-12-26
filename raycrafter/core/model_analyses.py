@@ -27,6 +27,7 @@ from raycrafter.core import (
     focusing,
     footprint_diagram,
     light_guide_image,
+    light_on_target,
     light_sheet,
     mtf,
     overlays,
@@ -149,9 +150,9 @@ class ModelAnalyses:
         """f-number from the transmitted beam (see ``analysis.compute_f_number``)."""
         return analysis.compute_f_number(self.state)
 
-    def build_scene(self) -> scene.Scene:
+    def build_scene(self, show_cube_ways: bool = True) -> scene.Scene:
         """The bench as 3D geometry, for the 3D views (``scene.build_scene``)."""
-        return scene.build_scene(self.state)
+        return scene.build_scene(self.state, show_cube_ways)
 
     def compute_core_image(self) -> light_guide_image.CoreImage:
         """The image of the light guide's core at the evaluation plane
@@ -236,6 +237,11 @@ class ModelAnalyses:
         """Of the light the objective collects, the share delivered to the detector
         (``collection.compute_collection``)."""
         return collection.compute_collection(self.state, self.catalog, replicates)
+
+    def compute_light_on_target(self) -> light_on_target.LightOnTarget:
+        """How much of the selected beam's light lands on the detector, or on the image plane without
+        one (``light_on_target.compute_light_on_target``)."""
+        return light_on_target.compute_light_on_target(self.state, catalog=self.catalog)
 
     def compute_transmission_spectrum(
         self, leave_out: Collection[int] = ()
