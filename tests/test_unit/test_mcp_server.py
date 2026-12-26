@@ -18,6 +18,7 @@ from raycrafter.mcp_server.server import (
     TOOL_NAMES,
     build_server,
 )
+from raycrafter.mcp_server.tube_lens_tools import TUBE_LENS_TOOL_NAMES
 
 
 def test_the_tests_cannot_reach_an_open_window():
@@ -29,7 +30,11 @@ def test_the_tests_cannot_reach_an_open_window():
 def test_every_tool_is_listed_with_a_description():
     tools = anyio.run(build_server().list_tools)
     assert [tool.name for tool in tools] == (
-        TOOL_NAMES + TOLERANCE_JOB_TOOL_NAMES + GAP_SEARCH_TOOL_NAMES + LENS_SWAP_TOOL_NAMES
+        TOOL_NAMES
+        + TOLERANCE_JOB_TOOL_NAMES
+        + GAP_SEARCH_TOOL_NAMES
+        + LENS_SWAP_TOOL_NAMES
+        + TUBE_LENS_TOOL_NAMES
     )
     assert all(tool.description for tool in tools)
 
