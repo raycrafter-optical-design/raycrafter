@@ -49,7 +49,7 @@ import numpy as np
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.instruments import single_part_indices
-from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
+from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY, ElementErrors
 from raycrafter.core.return_pass import layout, return_of
 from raycrafter.core.state import (
     BeamField,
@@ -94,6 +94,14 @@ EVALUATION_PLANE_NOTE = (
 RETURN_PASS_NOTE = (
     "The light is sent back through the same lenses: each has one set of errors, met on both "
     "passes. A tilt of the mirror that sends it back turns the light by twice as much"
+)
+OBJECT_TILT_NOTE = (
+    "A tilt of the object is left out: it would bring points off the axis nearer to the lens or "
+    "further from it, by their height times the tilt, and so defocus them"
+)
+STOP_FILLED_DECENTRE_NOTE = (
+    "The fields fill the stop, which sets where each beam goes: a decentre of the source changes "
+    "nothing"
 )
 CUBE_NOTE = (
     "Beam splitter cubes are taken as perfectly made and placed, as fold mirrors are: only the "
@@ -454,7 +462,7 @@ def evaluate_errors(
     state : OpticalState
         The design.
     errors : mapping of int to ElementErrors
-        The build's errors, by element index.
+        The build's errors, by element index; the source's under ``SOURCE_INDEX``.
     compensator_gaps : list of int, optional
         Gaps to shim (element indices); by default those of the tolerance set ([] for refocus
         alone).
@@ -466,7 +474,7 @@ def evaluate_errors(
         compensator is the gap behind the last element.
     """
     for index in errors:
-        if not 0 <= index < len(state.elements):
+        if index != SOURCE_INDEX and not 0 <= index < len(state.elements):
             raise ValueError(f"There is no element {index}")
     if compensator_gaps is None:
         gaps = compensator_gap_indices(state)
@@ -476,8 +484,12 @@ def evaluate_errors(
     grid = field_grid(state, state.tolerances.wavelengths_nm)
     design = evaluate_build(state, grid, {}, gaps)
     build = evaluate_build(state, grid, errors, gaps)
+    notes = _source_notes(state, errors.get(SOURCE_INDEX, ElementErrors()))
     return {
-        "errors": {str(index): each.to_dict() for index, each in errors.items()},
+        "errors": {
+            SOURCE_KEY if index == SOURCE_INDEX else str(index): each.to_dict()
+            for index, each in errors.items()
+        },
         "compensator_gaps": gaps,
         "design": design.to_dict(grid),
         "build": build.to_dict(grid),
@@ -486,7 +498,16 @@ def evaluate_errors(
         "image_plane_shift_um": (build.image_z_mm - design.image_z_mm) * 1e3,
         "axis_image_shift_um": _distance_um(build, design),
         "field_scale_change_percent": _scale_change_percent(build, design),
-    }
+    } | ({"notes": notes} if notes else {})
+
+
+def _source_notes(state: OpticalState, given: ElementErrors) -> list[str]:
+    """What to say of errors ``given`` for the source that change nothing in this design."""
+    if state.has_finite_object:
+        tilted = given.tilt_x_deg != 0.0 or given.tilt_y_deg != 0.0
+        return [OBJECT_TILT_NOTE] if tilted else []
+    decentred = given.decentre_x_mm != 0.0 or given.decentre_y_mm != 0.0
+    return [STOP_FILLED_DECENTRE_NOTE] if state.fields_fill_stop and decentred else []
 
 
 def run_tolerance_analysis(
@@ -569,6 +590,8 @@ def run_tolerance_analysis(
         notes.append(RETURN_PASS_NOTE)
     if any(map(is_beam_splitter_cube, state.elements)):
         notes.append(CUBE_NOTE)
+    if state.has_finite_object and SOURCE_KIND in settings.included_tolerances:
+        notes.append(OBJECT_TILT_NOTE)
     evaluation_z_mm = evaluation_z(state)
     if evaluation_z_mm is not None:
         notes.append(EVALUATION_PLANE_NOTE.format(z_mm=evaluation_z_mm))

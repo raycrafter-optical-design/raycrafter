@@ -39,7 +39,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms` (the source's
   first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
   `element_names[i]`);
-  `evaluate_errors` = what-if of one set of errors against the design. With a separate EP:
+  `evaluate_errors` = what-if of one set of errors against the design (the source's under `SOURCE_INDEX`; `notes` only when a
+  given error of the source changes nothing). A tilt of a finite object is left out, and `OBJECT_TILT_NOTE` says so (#257). With a separate EP:
   `ToleranceResult.evaluation_z_mm` (in `to_dict` only then), `EVALUATION_PLANE_NOTE` in `notes`,
   and the report, GUI tooltip and summary name the EP as the refocused plane.
 - `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
