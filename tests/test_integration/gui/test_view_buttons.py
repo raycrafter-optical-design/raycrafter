@@ -71,13 +71,36 @@ def test_y_z_pill_names_the_section_and_switches(application):
     window.close()
 
 
-def test_y_z_pill_is_greyed_where_x_z_is_not_drawn_and_while_folded(application):
-    window = window_with_a_placed_mirror(application)
+def test_y_z_pill_is_greyed_while_folded_out_of_the_other_section(application):
+    window = window_with_a_placed_mirror(application)  # it turns the light up
     pill = window.side_view.section_switch.button
-    assert not pill.isEnabled()
+    assert pill.isEnabled()
+    pill.click()
+    window.recompute_and_redraw()
+    assert window.side_view.section == X_SECTION
     window.view_buttons.fold_button.click()
     window.recompute_and_redraw()
+    assert window.side_view.section == Y_SECTION  # the one that can be drawn folded
     assert not pill.isEnabled() and pill.isVisible()  # still there over the folded view
+    assert pill.toolTip() == "Folds out of x/z"
+    window.view_buttons.fold_button.click()
+    assert pill.isEnabled() and window.side_view.section == X_SECTION  # as before folding
+    window.close()
+
+
+def test_unfolding_goes_back_to_the_section_shown_before_folding(application):
+    """Also after the fold was turned from one plane into the other while folded."""
+    window = window_with_a_placed_mirror(application)
+    switch = window.side_view.section_switch
+    mirror = window.model.state.elements[1]
+    for turn_deg, section in ((90.0, Y_SECTION), (0.0, X_SECTION), (90.0, Y_SECTION)):
+        mirror.turn_deg = turn_deg
+        switch.refresh(window.model.state, folded=True)
+        assert switch.section == section
+    mirror.turn_deg = 0.0
+    switch.refresh(window.model.state, folded=True)
+    assert switch.refresh(window.model.state, folded=False)
+    assert switch.section == Y_SECTION and switch.button.isEnabled()
     window.close()
 
 

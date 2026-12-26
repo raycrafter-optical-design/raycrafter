@@ -594,7 +594,7 @@ def test_the_folded_view_draws_the_light_turned_up_in_the_side_view_colours(appl
     assert palette.FOLD_MIRROR in pens
     assert not view.note.isVisible()
 
-    mirror_of(window).turn_deg = 0.0  # away from the viewer: out of the plane
+    mirror_of(window).turn_deg = 30.0  # out of the planes of both sections (#576)
     window.recompute_and_redraw()
     assert view.note.isVisible()
     assert view.element_items == []

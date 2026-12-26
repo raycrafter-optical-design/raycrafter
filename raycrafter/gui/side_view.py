@@ -68,7 +68,7 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.section_view import Y_SECTION, drawn_state
+from raycrafter.core.section_view import Y_SECTION, drawn_element, drawn_state
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -338,7 +338,9 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             self.drawn_state,
             close_z=self.fit_closely,
             reach_z=self.model.evaluation_z(),
-            incoming=self.placement.elements if self.placement is not None else (),
+            incoming=[drawn_element(element, self.section) for element in self.placement.elements]
+            if self.placement is not None
+            else (),
         )
         if (z_range, y_range) == (self.fitted_z_range, self.fitted_y_range):
             return
@@ -460,7 +462,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.evaluation_plane.update()
         self.evaluation_plane.draw_ghost_rays(field_paths, field_colours(self.model.state))
         self.detector.update()
-        self.mirror.update(self.model.state)
+        self.mirror.update(self.drawn_state)
         self.media.update()
         self.way_back.update()
 

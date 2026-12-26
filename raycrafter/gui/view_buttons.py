@@ -4,7 +4,7 @@
 they stay while one view replaces the other:
 
 - **y/z** (or **x/z**): names the section the side view shows; clicking it shows the other
-  (``gui.section_switch``). Greyed where the x-z section is not drawn, and while folded.
+  (``gui.section_switch``). Greyed while folded, if a fold leaves the other section.
 - **Fold** / **Unfold**: to its left, only while the design has fold mirrors (most designs have
   none, and show nothing there). It does what View > Folded side view does, and the two always
   agree.

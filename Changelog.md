@@ -58,6 +58,7 @@ Each release also has a release message on
 **Window and agents**
 
 - **Zoom into the bench** with a pinch, or Cmd/Ctrl and scroll; scroll or drag empty space to pan; *Fit* or Cmd/Ctrl+0 shows it all. Gap labels stay in view, and Tab moves to the next gap box ([#303](https://github.com/raycrafter-optical-design/raycrafter/issues/303)).
+- **The bench from above (x/z)** is now shown for every design: with fold mirrors, scanners, obstructions, cage cubes and tilted plates too. A galvo pair shows one axis' scan in each view. *Fold* works there for a bench that folds to the side ([#576](https://github.com/raycrafter-optical-design/raycrafter/issues/576)). In x/z, the beam diameter that a filled stop sets was shown as 0 mm.
 - **The tool palette and its drawers** have a new look, floating over the window's left edge. An element being placed casts a soft shadow on the bench until it is put down.
 - **Black-box lenses** show which way round they go, with a small ray trace under the name. The TL200-2P2 tube lens is placed image side to the light, also by `add_lens`, and it and the FTH100-1064 have their real housings.
 - **"Switch to RayCrafter"** on a lesson's page brings RayCrafter to the front on Windows; it stayed behind the browser ([#113](https://github.com/raycrafter-optical-design/raycrafter/issues/113)).
