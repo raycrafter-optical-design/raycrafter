@@ -248,4 +248,3 @@ D: lenses must pass the whole light at the first lens. W: simple to state; a nar
 and `covered` says so.
 D: its own oriented arrays (`c.oriented_lenses`) on the shared shape table. W: `LensShapeTable.choose` has no "any
 coating", no parts refused by name and not the maker's stated clear aperture; the table and its arrays are used unchanged.
-

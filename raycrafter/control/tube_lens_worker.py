@@ -9,7 +9,7 @@ stop file exists, the search ends with the best designs so far.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_search import find_tube_lenses
@@ -19,9 +19,10 @@ from raycrafter.worker_process import answer_requests, progress_line, run_worker
 def request_from_plain(asked: dict) -> TubeLensRequest:
     """A request from its ``dataclasses.asdict`` data (JSON turns its tuples into lists)."""
     tuples = ("wavelengths_nm", "suppliers", "leave_out")
-    return TubeLensRequest(
-        **{name: tuple(value) if name in tuples else value for name, value in asked.items()}
-    )
+    values: dict[str, Any] = {
+        name: tuple(value) if name in tuples else value for name, value in asked.items()
+    }
+    return TubeLensRequest(**values)
 
 
 def _answer(request: dict, replies: TextIO) -> dict:

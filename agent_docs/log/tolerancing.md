@@ -64,4 +64,3 @@ W: adding the tilt to the field's x and y angles was out by about tilt x tan(x) 
 D: `run_tolerance_analysis(holder_spec=False)`. W: a search ranks some 15 designs by their builds and has no use for
 the holder spec, which takes about half the time. N: many analyses in one process need `gc.collect()` between trials
 (`c.searched_design.as_built`): Optiland's optics are freed by the cyclic collector only, and came to 3 GB.
-
