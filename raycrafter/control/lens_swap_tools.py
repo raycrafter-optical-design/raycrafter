@@ -89,21 +89,27 @@ def request_from_plain(asked: Mapping[str, Any]) -> LensSwapRequest:
 
 def best_so_far_to_plain(best: BestSoFar) -> dict:
     """The best lens so far as plain data, for a job's status."""
-    known = math.isfinite(best.magnification)
-    return {**asdict(best), "magnification": best.magnification if known else None}
+    return {name: _known(each) for name, each in asdict(best).items()}
 
 
-def _alternative_to_plain(alternative: LensAlternative) -> dict:
+def _known(value: Any) -> Any:
+    """A value for JSON, which has no NaN or infinity: None in their place."""
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
+def _alternative_to_plain(result: LensSwapResult, alternative: LensAlternative) -> dict:
     """One lens of the list as plain data; ``apply_lens_swap`` takes it as it is."""
     plain = asdict(alternative)
     del plain["changes"]
-    transmission = alternative.transmission
     return {
         "name": alternative.name,
         **plain,
         "same_shape": list(alternative.same_shape),
         "notes": list(alternative.notes),
-        "transmission": transmission if math.isfinite(transmission) else None,
+        "transmission": _known(alternative.transmission),
+        "gdd_fs2": _known(alternative.gdd_fs2),
+        "in_words": result.in_words(alternative),
+        "in_place_of": result.element_id,
         "gaps": [
             {
                 "element": change.front_id or SOURCE_GAP_INDEX,
@@ -133,8 +139,11 @@ def swap_result_to_plain(result: LensSwapResult) -> dict:
         if result.wider_focal_lengths_mm is None
         else list(result.wider_focal_lengths_mm),
         "before": check_to_plain(result.before),
-        "designs": [_alternative_to_plain(each) for each in result.designs],
+        "designs": [_alternative_to_plain(result, each) for each in result.designs],
         "better_than_present": len(result.better),
+        "as_good_not_listed": result.as_good_not_listed,
+        "gdd_fs2": _known(result.gdd_fs2),
+        "gdd_wavelength_nm": result.gdd_wavelength_nm,
         "stopped": result.stopped,
         "notes": result.notes(),
         "lens_shapes_in_catalogue": result.shapes_in_catalogue,
@@ -177,6 +186,10 @@ class LensSwapTools:
             raise ValueError(f"The found_design needs {', '.join(sorted(missing))}")
         state = self.model.state
         element_index = state.element_index(element)
+        if found_design.get("in_place_of", state.elements[element_index].element_id) != (
+            state.elements[element_index].element_id
+        ):
+            raise ValueError("This lens was found for another element of the design")
         changes = []
         for gap in found_design["gaps"]:
             index = gap_index(state, gap["element"])

@@ -46,6 +46,7 @@ from raycrafter.core.design_request import (
 from raycrafter.core.gap_optimisation import COLLIMATE
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE, focal_length_mm
 from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.stop import filled_stop
 
 FOCAL_RATIOS_FREE = (0.5, 2.0)
 FOCAL_RATIOS_FIXED = (1.0 - SAME_FOCAL_LENGTH_TOLERANCE, 1.0 + SAME_FOCAL_LENGTH_TOLERANCE)
@@ -144,6 +145,14 @@ def swap_problem(state: OpticalState, element_index: int) -> str | None:
         )
     if lens.is_tilted:
         return "A tilted plate cannot be swapped for a lens"
+    stop = filled_stop(state)
+    if stop is not None and stop.element_index >= element_index:
+        return (
+            "The fields fill the stop, which is "
+            + ("this lens" if stop.element_index == element_index else "behind this lens")
+            + ": with another lens they would send other light, and the designs could not be "
+            "compared. Turn off that the fields fill the stop first"
+        )
     wavelength_nm = state.selected_field.wavelength_nm
     power_free = not math.isfinite(focal_length_mm(lens, wavelength_nm))
     if lens.window or lens.cube or lens.polarisation or power_free:

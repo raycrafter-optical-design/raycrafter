@@ -9,17 +9,18 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import tolerances
+from raycrafter.core import lens_swap, tolerances
 from raycrafter.core.assemblies import make_assembly
 from raycrafter.core.design_check import check_design
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import COLLIMATE_SOURCE, EXPAND, FOCUS_TO_SPOT, RELAY
+from raycrafter.core.dispersion import compute_dispersion
 from raycrafter.core.gap_search import optimise_gaps
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_shape_arrays import surface_arrays
-from raycrafter.core.lens_shapes import LensShapeTable
+from raycrafter.core.lens_shapes import NO_LONGER_SOLD, LensShapeTable
 from raycrafter.core.lens_swap import (
-    NO_LONGER_SOLD,
+    BEHIND_THE_LEADERS,
     TOO_SMALL,
     WRONG_MAGNIFICATION,
     _Candidate,
@@ -38,6 +39,7 @@ from raycrafter.core.lens_swap_request import (
     complete_request,
     swap_problem,
 )
+from raycrafter.core.lens_swap_sieve import QuickTraceUnavailable
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
@@ -168,6 +170,8 @@ def test_the_present_lens_is_listed_with_its_gaps_set_again():
     assert result.present.check.quality < 0.1 * result.before.quality
     turned = [each for each in result.designs if each.is_present_lens and each.turned_round]
     assert len(turned) == 1 and turned[0].rank < result.present.rank
+    few = find_better_lenses(expander(), replace(ASKED, designs=1), table=small_table())
+    assert [each.is_present_lens for each in few.designs] == [False, True, True]
     assert result.present not in result.better and turned[0] in result.better
 
 
@@ -232,13 +236,101 @@ def test_a_best_lens_near_an_end_of_the_range_names_a_wider_one(focal_length_mm,
     assert replace(changed, request=narrow).wider_focal_lengths_mm is None
 
 
-def test_lenses_of_the_present_kind_are_tried_first():
+def test_a_few_lenses_of_every_kind_are_tried_first_without_a_quick_trace(monkeypatch):
+    """So that a search stopped after a minute has a good one, whatever kind the present one is."""
+
+    def unavailable(*_arguments):
+        raise QuickTraceUnavailable
+
+    monkeypatch.setattr(lens_swap, "QuickTrace", unavailable)
+    monkeypatch.setattr(lens_swap, "FIRST_OF_EACH_KIND", 1)
     state = expander()
     request = complete_request(state, ASKED)
-    sifted = _LensSwap(state, request, None, None, small_table()).sift()
-    kinds = [each.part.category for each in sifted.candidates]
-    count = kinds.count("Achromats")
-    assert 0 < count < len(kinds) and set(kinds[:count]) == {"Achromats"}
+    kinds = [
+        each.part.category
+        for each in _LensSwap(state, request, None, None, small_table()).sift().candidates
+    ]
+    different = len(set(kinds))
+    assert different >= 3 and len(set(kinds[:different])) == different
+    of_present = kinds[different:].count("Achromats")
+    assert of_present and set(kinds[different : different + of_present]) == {"Achromats"}
+
+
+# ------------------------------------------------------------------------ the quick trace
+
+
+def quick_fits(state, asked: LensSwapRequest, table: LensShapeTable):
+    """Every candidate that passes the sifting, judged by the quick trace, and the search."""
+    search = _LensSwap(state, complete_request(state, asked), None, None, table)
+    return search, search.sift().candidates
+
+
+def relay_with_every_gap_free(part: str = "LA1509-A") -> OpticalState:
+    state = relay()
+    state.elements[1] = lens(part, 200.0)
+    return state
+
+
+def test_the_quick_trace_measures_as_the_search_does():
+    """Points off the axis are aimed at the first lens, which moves with the gap in front of it."""
+    state = relay_with_every_gap_free()
+    state.elements[0].medium_after = "Water"
+    catalog = load_catalog()
+    parts = ("AC254-100-A", "ACA254-100-A", "AL2550-A", "LA1509-A")
+    table = LensShapeTable(LensCatalog([catalog.find(part) for part in parts]))
+    asked = LensSwapRequest(1, RELAY, (SOURCE_GAP_INDEX, 0, 1), 2.0)
+    search, candidates = quick_fits(state, asked, table)
+    compared = 0
+    for candidate in candidates:
+        if candidate.starts:
+            trial = search.searcher(candidate, search.asked).evaluate(candidate.starts[0])
+            if trial is not None and trial.limits_mm.max() <= 0.0:
+                assert candidate.quick == pytest.approx(trial.quality, rel=0.03)
+                compared += 1
+    assert compared >= 4
+
+
+def test_the_quick_trace_foretells_what_a_search_finds():
+    """For an expander it takes out what the gap will: how far the light is from collimated."""
+    search, candidates = quick_fits(expander(), ASKED, small_table())
+    compared = 0
+    for candidate in candidates:
+        search.search_briefly(candidate, 1)
+        if candidate.check is not None and not candidate.check.missed:
+            assert candidate.quick == pytest.approx(candidate.check.quality, rel=0.2)
+            compared += 1
+    assert compared >= 4
+
+
+def test_a_start_a_hair_over_a_rim_is_searched_from():
+    """The best place of this lens has the light at its rim, and the start there is 0.06 mm over it.
+    It was put behind starts in a poorer valley (28 µm), and the lens was not listed."""
+    state = relay_with_every_gap_free()
+    state.fields = [
+        ObjectPoint(height_y_mm=height_mm, numerical_aperture=0.05, wavelength_nm=wavelength_nm)
+        for height_mm in (0.0, 2.0, 4.0)
+        for wavelength_nm in COLOURS_NM
+    ]
+    table = LensShapeTable(LensCatalog([load_catalog().find("AC254-060-A")]))
+    asked = LensSwapRequest(1, RELAY, (SOURCE_GAP_INDEX, 0, 1), 2.0)
+    search, candidates = quick_fits(state, asked, table)
+    candidate = next(each for each in candidates if not each.flipped)
+    for starts in (candidate.starts, None):  # by the quick trace, and without it
+        tried = replace(candidate, starts=starts and list(starts))
+        search.search_briefly(tried, 1)
+        assert tried.check.quality < 8.6
+
+
+def test_only_the_leaders_of_the_quick_trace_are_searched(monkeypatch):
+    monkeypatch.setattr(lens_swap, "LEADERS", 2)
+    monkeypatch.setattr(lens_swap, "LEADERS_FOR_EACH_LISTED", 0)
+    result = find_better_lenses(expander(), ASKED, table=small_table())
+    assert result.candidates == 2 and result.left_out[BEHIND_THE_LEADERS] >= 1
+    assert result.designs[0].name == "ACA254-150-A, turned round"
+    assert any(BEHIND_THE_LEADERS in note for note in result.notes())
+
+
+# ------------------------------------------------------------------------ the list
 
 
 def test_designs_as_good_share_a_rank():
@@ -247,6 +339,33 @@ def test_designs_as_good_share_a_rank():
     assert (second.rank == 1) == (second.check.quality <= 1.02 * first.check.quality)
     ranks = [each.rank for each in result.designs]
     assert ranks == sorted(ranks) and ranks[0] == 1
+
+
+def test_more_lenses_as_good_as_those_listed_are_told_of():
+    result = replace(expander_result(), as_good_not_listed=7)
+    assert any("at least 7 more lenses, not listed, are as good" in each for each in result.notes())
+    few = find_better_lenses(expander(), replace(ASKED, designs=1), table=small_table())
+    others = [each for each in expander_result().designs if not each.is_present_lens]
+    best = others[0].check.quality
+    assert few.as_good_not_listed == sum(each.check.quality <= 1.02 * best for each in others) - 1
+
+
+def test_a_design_in_words_says_what_it_gains_and_costs():
+    result = expander_result()
+    assert any("made and mounted perfectly" in note for note in result.notes())
+    best = result.designs[0]
+    said = result.in_words(best)
+    less = 100.0 * (1.0 - best.check.quality / result.present.check.quality)
+    assert f"{less:.0f} % less than the present lens" in said
+    assert "mm longer" in said or "mm shorter" in said
+    assert "% of the light" in said and "fs² (present lens" in said
+    applied = expander()
+    new = make_lens(load_catalog().find(best.part_number))
+    request = result.request.design_request()
+    apply_lens_swap(applied, request, 1, new, best.flipped, best.changes, result.design)
+    assert best.gdd_fs2 == pytest.approx(compute_dispersion(applied).gdd_fs2)
+    assert "no longer sold" in result.in_words(replace(best, discontinued=True))
+    assert len(result.table().splitlines()) == len(result.designs) + 1
 
 
 def test_a_poor_lens_is_replaced_by_the_good_one_of_a_relay():
@@ -308,6 +427,9 @@ def test_stopped_it_lists_the_best_so_far():
     at_once = find_better_lenses(expander(), ASKED, stop=lambda: True, table=small_table())
     assert [each.name for each in at_once.designs] == ["AC508-150-A"]
     assert at_once.present.check == at_once.before
+    notes = " ".join(at_once.notes())
+    assert "before the present lens had its gaps set again" in notes
+    assert "No better lens was found" not in notes
 
 
 def test_suppliers_only_and_preferred():
@@ -433,6 +555,34 @@ def test_lenses_that_cannot_be_swapped_are_refused_with_the_reason():
     assert "does not focus light" in swap_problem(bench._state(), 0)
     bench.add_aperture(10.0)
     assert "Only a lens" in swap_problem(bench._state(), 1)
+
+
+def test_a_lens_that_decides_what_light_is_sent_is_refused():
+    """With fields that fill the stop, a smaller lens got a narrower beam, and won by it."""
+    state = expander()
+    state.fields_fill_stop = True
+    for stop, reason in ((1, "which is this lens"), (0, None)):
+        for number, element in enumerate(state.elements):
+            element.is_stop = number == stop
+        problem = swap_problem(state, 1)
+        assert problem is None if reason is None else reason in problem
+    assert "which is this lens" in swap_problem(state, 0)
+    state.elements[0].is_stop, state.elements[1].is_stop = False, True
+    assert "which is behind this lens" in swap_problem(state, 0)
+    state.fields_fill_stop = False
+    assert swap_problem(state, 0) is None
+
+
+def test_the_kind_of_a_lens_that_is_not_in_the_catalogue_is_refused_before_the_search():
+    state = expander()
+    state.elements[1] = make_paraxial_lens(150.0, 290.0)
+    told = []
+    with pytest.raises(ValueError, match="its kind is not known"):
+        find_better_lenses(
+            state, replace(ASKED, same_kind=True), lambda _f, text: told.append(text), None,
+            small_table(),
+        )  # fmt: skip
+    assert told == ["Checking the design as it is"]
 
 
 def test_an_ideal_lens_can_be_swapped_for_a_real_one():

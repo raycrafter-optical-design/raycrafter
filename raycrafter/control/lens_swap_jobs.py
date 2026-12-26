@@ -45,6 +45,10 @@ class LensSwapJobs(BackgroundJobs):
         self._stop_files[job_id] = stop_file
         return job_id
 
+    def status(self, job_id: str) -> dict:
+        """As ``BackgroundJobs.status``; ``best_so_far`` is always there, None before the first."""
+        return {"best_so_far": None, **super().status(job_id)}
+
     def close(self) -> None:
         """Cancel every running search and remove the temporary folder."""
         super().close()
@@ -69,5 +73,7 @@ class LensSwapJobs(BackgroundJobs):
         """
         status = self.status(job_id)
         if status["state"] == "running":
-            self._stop_files[job_id].touch()
+            stop_file = self._stop_files[job_id]
+            stop_file.parent.mkdir(exist_ok=True)  # the system may have cleared it
+            stop_file.touch()
         return status

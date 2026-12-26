@@ -2,6 +2,7 @@
 tool that puts a lens on the bench, and ``Bench``."""
 
 import json
+import math
 import time
 
 import anyio
@@ -9,7 +10,9 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter import Bench
+from raycrafter.control.lens_swap_tools import best_so_far_to_plain
 from raycrafter.core.design_request import EXPAND
+from raycrafter.core.lens_swap_result import BestSoFar
 from raycrafter.core.model import OpticalModel
 from raycrafter.mcp_server.server import build_server
 
@@ -74,6 +77,9 @@ def test_a_job_finds_lenses_and_another_tool_puts_one_on_the_bench(server):
         "task": result["task"],
         "design": result["design"],
     }
+    with pytest.raises(ToolError, match="found for another element"):
+        call(server, "apply_lens_swap", {**chosen, "element": 0})
+    assert best["in_words"] and best["gdd_fs2"] > 0.0 and best["discontinued"] is False
     design = call(server, "apply_lens_swap", chosen)
     assert design["elements"][1]["part_number"] == best["part_number"]
     assert design["elements"][0]["gap_after_mm"] == pytest.approx(best["gaps"][0]["after_mm"])
@@ -104,6 +110,16 @@ def test_finished_early_it_gives_the_best_so_far_and_cancelled_it_leaves_no_proc
     assert process.poll() is not None
     with pytest.raises(ToolError, match="cancelled"):
         call(server, "lens_swap_search_result", {"job_id": job_id})
+
+
+def test_the_best_so_far_is_data_from_the_start(server):
+    asked = {"element": 1, "task": EXPAND, "magnification": 3.0}
+    started = call(server, "start_lens_swap_search", asked)
+    assert started["best_so_far"] is None
+    call(server, "cancel_lens_swap_search", {"job_id": started["job_id"]})
+    nothing = BestSoFar("A", "A", "", False, True, math.nan, "µm", math.inf, 10.0)
+    plain = best_so_far_to_plain(nothing)
+    assert (plain["quality"], plain["magnification"], plain["length_mm"]) == (None, None, 10.0)
 
 
 def test_a_worker_that_dies_or_a_program_that_closes_leaves_nothing(server):
@@ -146,6 +162,8 @@ def test_bench_finds_lenses_and_puts_one_in():
     assert bench.elements[1].part_number == "AC508-150-A"
     best = found.designs[0]
     bench.apply_lens_swap(found, best)
+    with pytest.raises(ValueError, match="has changed since"):
+        bench.apply_lens_swap(found, best)
     assert bench.elements[1].part_number == best.part_number
     again = bench.optimise_gaps(EXPAND, [0], 3.0, apply=False)
     assert again.before.quality == pytest.approx(best.check.quality)

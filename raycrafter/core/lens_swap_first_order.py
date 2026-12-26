@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from optiland.rays import RealRays
 
 from raycrafter.core import gaps
 from raycrafter.core.cylinders import is_shaped
@@ -49,6 +50,7 @@ AT_ONCE = 250  # lenses worked out together: more take too much memory
 SHORTEST_GAP_MM = 0.5  # that a guess may have; the search that follows knows the true limits
 LONGEST_STEP_MM = 50.0
 SOLVED = 1e-4
+ALIKE_MM = 0.5  # solutions nearer to each other than about this count as one
 COLLIMATED_OVER_MM = 100.0  # over which collimated light is to keep its width
 MOST_STARTS = 8  # starting points given for each lens
 SEED = 593  # the same question always gets the same answer
@@ -73,12 +75,18 @@ class FirstOrderFit:
         Gaps to search from, the most promising first, for each of the request's gaps.
     promise : float
         What the lenses are put in order by; the smaller, the more promising.
+    solutions : numpy.ndarray
+        Every different set of gaps that was found, one a row, the most promising first.
+    misses : numpy.ndarray
+        For each of them, how far its magnification is from the one asked for (as a logarithm).
     """
 
     magnification_miss: float
     share_of_lens: float
     starts: tuple[np.ndarray, ...]
     promise: float
+    solutions: np.ndarray
+    misses: np.ndarray
 
 
 def matrices_of_shapes(
@@ -231,12 +239,18 @@ class BenchFirstOrder:
         return 1.0, float(slope / height)
 
     def _launched(self, pupil_x: np.ndarray, pupil_y: np.ndarray) -> np.ndarray:
-        """The fields' rays at the source plane, by field, axis (x, y), then height and slope, and
-        ray."""
+        """Each field's rays at these places in the pupil, as ``at_source_plane`` has them."""
         state = self.state
-        source_z = local_z(state, self.optic, state.source_z)
+        return self.at_source_plane(
+            launch_fields(state, state.fields, self.optic, pupil_x, pupil_y)
+        )
+
+    def at_source_plane(self, launched: Sequence[RealRays]) -> np.ndarray:
+        """The fields' rays where they cross the source plane, by field, axis (x, y), then height
+        and slope, and ray."""
+        source_z = local_z(self.state, self.optic, self.state.source_z)
         found = []
-        for rays in launch_fields(state, state.fields, self.optic, pupil_x, pupil_y):
+        for rays in launched:
             values = {name: np.asarray(getattr(rays, name), dtype=float) for name in "xyzLMN"}
             far_mm = source_z - values["z"]
             along_x, along_y = values["L"] / values["N"], values["M"] / values["N"]
@@ -255,9 +269,18 @@ class BenchFirstOrder:
         launched = launched[np.isfinite(launched).all(axis=1)]
         return np.unique(np.round(launched, 9), axis=0)
 
+    def turned_by(self, height_mm: Any, first_gap_mm: Any) -> Any:
+        """By how much the slope of rays from an object point at this height changes with the gap from
+        the source plane: each point's cone is aimed at the middle of the first lens
+        (``field_launch.launch_from_point``), unless a light guide sends it out."""
+        is_aimed = self.state.has_finite_object and self.state.light_guide is None
+        if not is_aimed or gaps.SOURCE_GAP_INDEX not in self.free:
+            return 0.0
+        return height_mm * (1.0 / self.gap_mm[0] - 1.0 / first_gap_mm)
+
     # ---------------------------------------------------------------- the light through it
 
-    def _lengths(self, free_mm: np.ndarray, lens_thickness_mm: np.ndarray) -> list[np.ndarray]:
+    def lengths(self, free_mm: np.ndarray, lens_thickness_mm: np.ndarray) -> list[np.ndarray]:
         """Every gap, in order, from those of the request in the last axis."""
         lengths = [
             free_mm[..., self.column[place]]
@@ -270,6 +293,16 @@ class BenchFirstOrder:
             whole = self.state.image_z - self.state.source_z
             lengths[-1] = whole - sum(lengths[:-1]) - others - lens_thickness_mm
         return lengths
+
+    def total_length_mm(self, lengths_mm: Sequence[np.ndarray], lens_thickness_mm: Any) -> Any:
+        """The length that ``DesignRequest.longest_mm`` limits, from every gap in order."""
+        total = sum(lengths_mm[1:-1]) + sum(self.thickness_mm)
+        total = total - self.thickness_mm[self.element_index] + lens_thickness_mm
+        if self.request.goal == FOCUS:
+            total = total + lengths_mm[-1]
+        if self.state.has_finite_object:
+            total = total + lengths_mm[0]
+        return total
 
     def _through(
         self,
@@ -297,7 +330,7 @@ class BenchFirstOrder:
     ) -> tuple[np.ndarray, np.ndarray]:
         """How far the light is from doing the task, and the logarithm of the magnification over
         the one asked for (0 without one)."""
-        lengths = self._lengths(free_mm, lens_thickness_mm)
+        lengths = self.lengths(free_mm, lens_thickness_mm)
         at_image, behind, slope, _greatest = self._through(*self.start, lengths, lens)
         with np.errstate(all="ignore"):
             if self.request.goal == FOCUS:
@@ -396,14 +429,16 @@ class BenchFirstOrder:
             task_alone = self._newton(found, lens, thickness, (low, high), False)
             found = np.where(failed[..., None], task_alone, found) if both else task_alone
         task, miss = self._misses(found, lens, thickness)
-        lengths = self._lengths(found, thickness)
+        lengths = self.lengths(found, thickness)
         solved = (np.abs(task) < SOLVED) & np.isfinite(miss) & (np.array(lengths).min(0) > -1e-6)
 
         needs_mm = np.zeros((len(self.matrices), count, GUESSES))
         with np.errstate(all="ignore"):
             for x, slope_x, y, slope_y in self.rim_rays:
+                slope_x = slope_x + self.turned_by(x, lengths[0])
+                slope_y = slope_y + self.turned_by(y, lengths[0])
                 across = self._through(y, slope_y, lengths, lens)[3]
-                if x or slope_x:
+                if x or np.any(slope_x):
                     across = np.hypot(across, self._through(x, slope_x, lengths, lens)[3])
                 needs_mm = np.maximum(needs_mm, across)
         return [
@@ -426,7 +461,8 @@ class BenchFirstOrder:
         """One lens's fit: its starting points, by how near they come to all that is asked."""
         ends = np.flatnonzero(solved[number])
         if not ends.size:
-            return FirstOrderFit(math.inf, math.inf, (), math.inf)
+            none = np.empty((0, len(self.free)))
+            return FirstOrderFit(math.inf, math.inf, (), math.inf, none, np.empty(0))
         semi = np.array(self.semi_diameter_mm)
         semi[self.element_index] = semi_diameter_mm
         shares = needs_mm[:, number, ends] / semi[:, None]
@@ -434,13 +470,7 @@ class BenchFirstOrder:
         too_long = np.zeros(ends.size)
         longest = self.request.longest_mm
         if longest is not None:
-            total = sum(each[number, ends] for each in lengths[1:-1])
-            total = total + sum(self.thickness_mm) - self.thickness_mm[self.element_index]
-            total = total + thickness_mm
-            if self.request.goal == FOCUS:
-                total = total + lengths[-1][number, ends]
-            if self.state.has_finite_object:
-                total = total + lengths[0][number, ends]
+            total = self.total_length_mm([each[number, ends] for each in lengths], thickness_mm)
             too_long = np.maximum(0.0, total / longest - 1.0)
         badness = (
             np.round(100.0 * misses)  # equal within a tolerance of 1 %
@@ -455,9 +485,15 @@ class BenchFirstOrder:
                 starts.append(gaps_mm)
             if len(starts) == MOST_STARTS:
                 break
+        # Without those within ``ALIKE_MM`` of an earlier one.
+        solutions = found[number, ends[in_order]]
+        _values, first = np.unique(np.round(solutions / ALIKE_MM), axis=0, return_index=True)
+        different = np.sort(first)
         return FirstOrderFit(
             magnification_miss=float(misses.min()),
             share_of_lens=float(shares[self.element_index].min()),
             starts=tuple(starts),
             promise=float(badness[in_order[0]]),
+            solutions=solutions[different],
+            misses=misses[in_order][different],
         )

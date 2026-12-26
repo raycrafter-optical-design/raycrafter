@@ -9,12 +9,13 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import examples
 from raycrafter.core.design_check import check_design
-from raycrafter.core.design_request import COLLIMATE_SOURCE, EXPAND
+from raycrafter.core.design_request import COLLIMATE_SOURCE, EXPAND, RELAY
 from raycrafter.core.fold_mirrors import make_mirror
+from raycrafter.core.gaps import SOURCE_GAP_INDEX, air_gaps
 from raycrafter.core.lens_shapes import LensShapeTable
-from raycrafter.core.lens_swap import find_better_lenses
+from raycrafter.core.lens_swap import _LensSwap, find_better_lenses
 from raycrafter.core.lens_swap_bench import apply_lens_swap
-from raycrafter.core.lens_swap_request import LensSwapRequest, swap_problem
+from raycrafter.core.lens_swap_request import LensSwapRequest, complete_request, swap_problem
 from raycrafter.core.placement import make_lens
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -76,11 +77,24 @@ def with_a_beam_off_the_axis() -> OpticalState:
     return state
 
 
+def with_locked_gaps_on_both_sides() -> OpticalState:
+    """The lens moves with a lens in front of it and one behind it: only the gap in front of the
+    three may change."""
+    state = expander()
+    state.elements.insert(1, lens("LB1757-A", 270.0))
+    state.elements[2].z = 290.0
+    state.elements.append(lens("LA1433-A", 320.0))
+    state.elements[1].locked_to_next = state.elements[2].locked_to_next = True
+    state.image_z = 450.0
+    return state
+
+
 BENCHES = {
     "a fold": (with_a_fold, 2, (1,)),
     "a tilted plate": (with_a_tilted_plate, 1, (0,)),
     "the stop on it": (with_the_stop_on_the_lens, 1, (0,)),
     "a medium and a locked gap": (with_a_medium_and_a_locked_gap, 1, (0,)),
+    "locked gaps on both sides": (with_locked_gaps_on_both_sides, 2, (0,)),
     "a cylinder": (with_a_cylinder, 1, (0,)),
     "several fields": (with_a_beam_off_the_axis, 1, (0,)),
 }
@@ -114,6 +128,40 @@ def test_a_swap_with_other_things_on_the_bench(name):
     asked = LensSwapRequest(element_index, EXPAND, gap_indices)
     result = check_it(make(), asked, table_of("AC508-150-A", "ACA254-150-A"))
     assert len(result.designs) >= 3
+
+
+def test_locked_gaps_keep_their_length_with_every_lens():
+    state = with_locked_gaps_on_both_sides()
+    kept_mm = [gap.width_mm for gap in air_gaps(state)][1:3]
+    result = find_better_lenses(
+        state, LensSwapRequest(2, EXPAND, (0,)), table=table_of("AC508-150-A", "ACA254-150-A")
+    )
+    for each in result.designs:
+        applied = copy.deepcopy(state)
+        new = None if each.is_present_lens else make_lens(load_catalog().find(each.part_number))
+        request = result.request.design_request()
+        apply_lens_swap(applied, request, 2, new, each.flipped, each.changes, result.design)
+        assert [gap.width_mm for gap in air_gaps(applied)][1:3] == pytest.approx(kept_mm)
+        assert applied.elements[1].locked_to_next and applied.elements[2].locked_to_next
+    with pytest.raises(ValueError, match="This gap is locked"):
+        find_better_lenses(state, LensSwapRequest(2, EXPAND, (1,)))
+
+
+def test_the_light_of_a_light_guide():
+    """Its cones run along the axis, not to the first lens; the quick trace must know it."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-050-A", front_z_mm=60.0)
+    bench.add_lens("AC254-100-A", front_z_mm=160.0)
+    bench.set_light_guide(True, diameter_mm=1.0, numerical_aperture=0.1)
+    state = bench._state()
+    state.source_gap_locked = False
+    asked = LensSwapRequest(1, RELAY, (SOURCE_GAP_INDEX, 0, 1), 2.0)
+    parts = table_of("AC254-100-A", "ACA254-100-A", "LA1509-A")
+    search = _LensSwap(state, complete_request(state, asked), None, None, parts)
+    judged = [each for each in search.sift().candidates if each.starts]
+    trial = search.searcher(judged[0], search.asked).evaluate(judged[0].starts[0])
+    assert judged[0].quick == pytest.approx(trial.quality, rel=0.03)
+    assert check_it(state, asked, parts).better
 
 
 def test_a_lens_that_the_light_meets_twice_is_refused():
