@@ -804,7 +804,8 @@ class ToolActions:
             return
         self.window.model.set_detector(**settings)
         self.last_detector = self.window.model.state.detector or self.last_detector
-        self.show_detector_settings()  # a new shape shows other boxes
+        self.show_detector_settings()  # a new shape shows other boxes,
+        self.bar.fit_to_width()  # so make room now: the bar may be painted before Qt asks for it
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("detector", *settings))
 

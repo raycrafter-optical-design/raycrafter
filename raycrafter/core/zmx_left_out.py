@@ -204,17 +204,22 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             "which side of the axis each field is on (the design is the same on both sides, so "
             "only the size of each angle or height is written, once)"
         )
-    if len(fields) < 2 and not _uses_custom_colours(state):
-        return left_out  # one field is held whole, bar its offset and its roundness
-    selected = state.selected_field
     beams = [field for field in fields if isinstance(field, BeamField)]
+    # Beams that fill the stop get their offset from it, in the file as here (``core.stop``)
+    if not state.fields_fill_stop and any(_has_own_offset(state, beam) for beam in beams):
+        left_out.append(
+            "the fields' offsets"
+            if len(fields) > 1
+            else "the beam's offset (in the file it is centred on the axis at the source plane)"
+        )
+    if len(fields) < 2 and not _uses_custom_colours(state):
+        return left_out  # the rest of one field is held whole
+    selected = state.selected_field
     if isinstance(selected, BeamField):
         if any(abs(beam.diameter_mm - selected.diameter_mm) > _SAME for beam in beams):
             left_out.append("the widths of the fields other than the selected one")
         if any(abs(beam.vergence_dioptres - selected.vergence_dioptres) > _SAME for beam in beams):
             left_out.append("the vergences of the fields other than the selected one")
-    if any(_has_own_offset(state, beam) for beam in beams):
-        left_out.append("the fields' offsets")
     if _uses_custom_colours(state):
         left_out.append("the fields' colours")
     if len({field.wavelength_nm for field in fields}) > 1:

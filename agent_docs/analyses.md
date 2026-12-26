@@ -672,7 +672,10 @@ choose, as Zemax's plot, else -1 to 1) and
   `g.image_simulation_window`; plot `r.image_figures`. Frame = box round the picture's image, no
   margin for blur (as Optiland's; Rob 261222). An image landing upside down is turned half a turn
   (`turned_upright`; round system, so never mirrored); no note (Rob: obvious). Both front ends
-  show it with no axes (Rob 261222); the title gives its size in mm. Not in the report (too slow to keep live).
+  show it with no axes (Rob 261222); the title gives its size and pixel in mm and µm. Both draw the picture on the image's pixel
+  count (`ImageSimulationResult.shown_source`, #538: else any lens looks soft), and say whether the RMS spot is under a pixel
+  (the window in a note): the selected fld's (`analysis.trace_spot`, the status bar's) and the largest in the picture, colours together
+  (`_widest_rms_mm`; the axis alone would deny blurred corners). Not in the report (too slow to keep live).
   Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
   cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
   `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a

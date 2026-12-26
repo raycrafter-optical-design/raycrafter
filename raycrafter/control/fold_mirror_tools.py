@@ -12,6 +12,7 @@ import math
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core import fold_path
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
@@ -30,6 +31,7 @@ class FoldMirrorTools:
 
         def _place(self, new_element, front_z_mm: float, no_room_message: str) -> dict: ...
 
+    @says_where_medium_ends
     def add_mirror(
         self,
         incidence_deg: float | None = None,
@@ -115,6 +117,7 @@ class FoldMirrorTools:
         self.model.add_mirror(part_number, vendor, **settings)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
 
+    @says_where_medium_ends
     def insert_mirror(
         self,
         z_mm: float,

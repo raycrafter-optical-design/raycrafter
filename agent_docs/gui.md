@@ -466,6 +466,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar. In a
   narrow window the bar gives way in order (`ContextBar.fit_to_width`, #128): the title is
   elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
+  It lays the bar out at once (`layout.activate`), else one frame shows ">>"; a page that changes width calls it itself.
+  Room for a page at 1150 px on a Mac with a design kept: 916 px (1150 - 89 - 145); at 1280, 1046. A rectangular detector's page takes 851 (it took 932).
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
 - `focus_guide_lines` (#495): `FocusGuideLines` (`SV.focus_guides`, `FoldedSideView.focus_guides`), the

@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core.aberrated_lens import (
     TERM_NAMES,
     length_um,
@@ -58,6 +59,7 @@ class AberratedLensTools:
 
         def _append(self, new_element) -> dict: ...
 
+    @says_where_medium_ends
     def add_aberrated_lens(
         self,
         focal_length_mm: float,
