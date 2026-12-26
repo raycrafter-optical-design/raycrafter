@@ -7,9 +7,10 @@ slot can deliver at best, whatever stands in the other slots.
   than it could send back out, through its housing, the last lens and the cubes in front of it,
   as a share of the guide's size x NA. The same trace, backwards.
 
-Both count each ray's own losses in that lens (``collection_trace``), so they bound the score
-that designs are ranked by. A pair's bound takes the other lens at the most it can pass
-(``Prepared.most_passed``): ``pair_bounds``.
+Both count each ray's own losses in that lens (``collection_trace``), so they bound the score that
+designs are ranked by: the share *in a mount*, as ``Prepared.lenses`` pass light only inside their
+clear apertures, which are round rims like the glass's own, only narrower. A pair's bound takes the
+other lens at the most it can pass (``Prepared.most_passed``): ``pair_bounds``.
 
 **What the bounds rest on.**
 

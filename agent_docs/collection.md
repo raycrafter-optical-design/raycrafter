@@ -5,7 +5,7 @@
 `c.phantom_footprint` `c.collection_scene` `c.collection_trace` `c.collection_problem` `c.collection_bounds` `c.collection_search`
 `c.collection_triples` `c.collection_results` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
 Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
-`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search`.
+`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_clear_aperture`.
 
 ## Map
 - The housing of a named detector (`c.detector_parts`, bench.md) cuts what is delivered here, in `phantom_footprint` and in
@@ -57,7 +57,10 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     follows a pattern (simply in turn, one of four wavelengths got only the core's inner half). `NO_LOSSES` = geometry only.
   - `c.collection_problem`: `prepare(scene)` -> `Prepared` (plain arrays, shared by the threads; a *row* = a lens one way round; one part per shape of
     `c.lens_shapes`, the preferred supplier's where it sells the shape; none no longer sold; `least_gaps` = clearance from the glass's furthest point, not
-    the vertex); `pair_starts` (first-order imaging at several magnifications + random), `evaluate` (starts scored, best refined;
+    the vertex); `lenses` pass light only inside the clear apertures (**in a mount**: `c.clear_aperture.clear_diameter_in_mount` = stated, else
+    where the file stops light, else 90 % of the diameter with a note, `LensRow.clear_aperture_note`; one value for all faces, as the catalogue has):
+    every score, bound, table and tuning uses them; `whole_glass` = the same out to the glass's edge (**through the whole glass**: what
+    `collection` gives on the opened design), only listed. `pair_starts` (first-order imaging at several magnifications + random), `evaluate` (starts scored, best refined;
     256 rays, soft detector edge `SOFT_EDGE_MM`), `true_scores` (4096 other rays, sharp edge: what designs are RANKED by. The 256-ray score
     is 1 to 5 points too high, as the gaps are fitted to those rays: never compare it with a bound).
   - `c.collection_bounds`: first lens = most light left behind it and the first spacer over its distance from the guide; last lens =
@@ -73,16 +76,16 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`.
   - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
-    on 16384 with the 3 coating variants (`score`, `score_range`), `first_try` (the same ACL condenser twice, steep sides facing; a
+    on 16384 with the 3 coating variants (in a mount: `score`, `score_range`, JSON `delivered_in_mount`; then through the whole glass: `whole_glass_score`, `delivered_through_whole_glass`), `first_try` (the same ACL condenser twice, steep sides facing; a
     biconvex f 25-50 between for three), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
-    (`checked`), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
+    (`checked`, through the whole glass), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
     overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
-    90 % of their clear diameter and the detector at 80 % of its size, same gaps), `statement` (what was searched and what not; `complete`,
+    90 % of their clear aperture and the detector at 80 % of its size, same gaps), `statement` (what was searched and what not; `complete`,
     `untried_at_most`), `result_to_plain`.
   - **Another score or source** (recipes B to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
-  - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B and 27): the eight scenes of Job 26 A,
-    the bound on 20,000 random and 800 leading pairs per kind of scene, the fast score against `collection` on 30 designs.
+  - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,
+    the bound on 2,600 random and 400 leading pairs per kind of scene (nine; `BOUND_CHECKS`: count anew when the score changes), the fast score against `collection` on 30 designs.
 - `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; tool `export_scattered_rays`, `Bench.export_scattered_rays`):
   `export_scattered_rays(state, phantom, emitter, path, format, where="tissue_top"|"oba", photons, seed)`: one Stage A run
   (one replicate, photons rounded up to a power of two) written with seed, phantom and emitter in the metadata; `oba` = the

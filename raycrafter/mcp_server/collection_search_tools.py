@@ -66,10 +66,13 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         ten, best first, each with rank (designs with the same rank are a tie: present them as
         equal, and let room_for_error, length or lenses to buy decide), parts (vendor,
         part_number, reversed: turned round from the catalogue's orientation), cubes, gaps_mm
-        (gaps_explained), length_mm, delivered (the share of all the guide's light on the
-        detector, with glass and coating losses at each ray's own angle), delivered_range (by
-        what the coatings may lose at an angle), checked_by_collection (the full calculation of
-        the same), room_for_error (room_for_error_explained), notes and project_file:
+        (gaps_explained), length_mm, delivered_in_mount (the share of all the guide's light on
+        the detector, with glass and coating losses at each ray's own angle, counting only light
+        inside every lens's stated clear aperture, as a mount may block the rest: give this one
+        first; the order goes by it), delivered_in_mount_range (by what the coatings may lose at
+        an angle), delivered_through_whole_glass (the same if light may use each lens out to its
+        edge: what get_light_delivered gives on the opened design), checked_by_collection (the
+        full calculation through the whole glass), room_for_error (room_for_error_explained), notes and project_file:
         load_project(project_file) puts it on the bench as an ordinary design. first_try: what
         a person would try first, for comparison. notes: what was assumed or left out.
         save_note: how long the project files last. An error says so if the job is still
