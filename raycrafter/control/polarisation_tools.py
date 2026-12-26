@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core import windows
 from raycrafter.core.materials import resolve_material
 from raycrafter.core.model import OpticalModel
@@ -87,6 +88,7 @@ class PolarisationTools:
 
         def _append(self, new_element) -> dict: ...
 
+    @says_where_medium_ends
     def add_polarisation_plate(
         self,
         kind: str,

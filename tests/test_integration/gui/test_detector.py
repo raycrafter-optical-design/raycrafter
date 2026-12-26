@@ -1,8 +1,11 @@
 """GUI tests: the detector: the toolbar tool, the side view, its settings and its tab."""
 
+import sys
+
 import numpy as np
 import pytest
-from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtCore import QEvent, QObject, QPointF, Qt
+from PyQt6.QtWidgets import QLabel, QToolButton
 
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.state import Detector, DetectorShape
@@ -359,8 +362,66 @@ def test_the_status_bar_warns_of_a_lens_inside_the_housing(window):
     assert "5.6 mm inside the housing of the PMT5101/M" in window.status_label.toolTip()
 
 
+# Linux's font makes the labels and the Remove button of this page wider: the page was 985 px there
+# and 932 on a Mac, of which 245 are text. On Linux itself the widths are the real ones.
+WIDER_TEXT = 0.0 if sys.platform.startswith("linux") else 53 / 245
+
+
 def test_the_widest_settings_leave_room_for_the_named_designs_button(window):
     """On a narrow screen (1150 px) with the window's buttons (84 px) and, on Linux, wider text."""
     place_detector(window, 350.0)
     choose_part(window, "PDA45")
-    assert window.context_bar.detector_settings.sizeHint().width() <= 940
+    settings = window.context_bar.detector_settings
+    texts = [label for label in settings.findChildren(QLabel) if label.isVisible()]
+    assert len(texts) == 5
+    text_px = sum(widget.sizeHint().width() for widget in (*texts, settings.remove_button))
+    width_px = settings.sizeHint().width() + WIDER_TEXT * text_px
+    assert width_px <= 940 - 15
+
+
+def test_the_narrow_boxes_hold_their_longest_values(window):
+    place_detector(window, 350.0)
+    settings = window.context_bar.detector_settings
+    for box, text in ((settings.na_box, "1.500"), (settings.half_angle_box, "90.0°")):
+        text_px = box.fontMetrics().horizontalAdvance(text) * (1 + WIDER_TEXT)
+        assert text_px + 6 <= box.lineEdit().width()  # Qt's own margins either side of the text
+
+
+class PaintedWithOverflow(QObject):
+    """Notes each painting of the watched bar while its overflow button (">>") is there."""
+
+    def __init__(self, bar) -> None:
+        super().__init__(bar)
+        self.overflow_button = bar.findChild(QToolButton, "qt_toolbar_ext_button")
+        self.paints: list[bool] = []
+        bar.installEventFilter(self)
+
+    def eventFilter(self, _watched, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Paint:
+            self.paints.append(self.overflow_button.isVisible())
+        return False
+
+
+@pytest.mark.parametrize("width_px", [1150, 1280])
+@pytest.mark.parametrize("designs", [[], ["First", "Second"]])
+def test_choosing_a_detector_never_shows_the_bars_overflow_button(
+    application, window, width_px, designs
+):
+    """Not for a moment either: the bar was painted once before the named designs had made room."""
+    for name in designs:
+        window.model.add_named_design(name)
+    window.design_bar.refresh()
+    window.resize(width_px, 800)
+    place_detector(window, 350.0)
+    application.processEvents()
+    bar = window.context_bar
+    painted = PaintedWithOverflow(bar)
+    box = bar.detector_settings.part_box
+    for part in ("PDA45", "PMT5101/M", "PDA45", "Custom", "PMT5101/M"):
+        painted.paints.clear()
+        box.activated.emit(box.findText(part))
+        application.processEvents()
+        assert painted.paints and not any(painted.paints), part
+        assert not painted.overflow_button.isVisible() and bar.collapsible.isVisible()
+        remove_button = bar.detector_settings.remove_button
+        assert remove_button.width() == remove_button.sizeHint().width()

@@ -33,7 +33,7 @@ from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
 from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.lens_coating_tools import LensCoatingTools, coating_properties
-from raycrafter.control.medium_tools import MediumTools, medium_properties
+from raycrafter.control.medium_tools import MediumTools, medium_properties, says_where_medium_ends
 from raycrafter.control.mirror_tools import (
     MirrorTools,
     light_guide_properties,
@@ -612,6 +612,7 @@ class DesignTools(
 
     # ------------------------------------------------------------------ editing lenses
 
+    @says_where_medium_ends
     def add_lens(self, part_number: str, vendor: str | None = None) -> dict:
         """Place a catalogue lens just after the last lens (the image plane moves if needed).
 
@@ -629,6 +630,7 @@ class DesignTools(
         new_lens = self.model.add_lens(entry.part_number, entry.vendor)
         return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
+    @says_where_medium_ends
     def insert_lens(self, part_number: str, front_z_mm: float, vendor: str | None = None) -> dict:
         """Place a catalogue lens with its front vertex as near ``front_z_mm`` as fits.
 
@@ -646,6 +648,7 @@ class DesignTools(
             raise
         return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
+    @says_where_medium_ends
     def add_paraxial_lens(
         self,
         focal_length_mm: float,
@@ -666,6 +669,7 @@ class DesignTools(
             return self._append(new_lens)
         return self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
 
+    @says_where_medium_ends
     def add_aperture(
         self,
         front_z_mm: float | None = None,

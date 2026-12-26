@@ -79,6 +79,7 @@ from raycrafter.core.mtf_pupil import (
     strip_products,
 )
 from raycrafter.core.pupil_wave import FOCUS_SHRINK, LARGEST_PHASE_STEP_WAVES, PupilWave
+from raycrafter.core.rim_diffraction import rim_notes
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.wavefront import (
     NO_IMAGE_REASON,
@@ -180,7 +181,10 @@ def compute_mtf(
     (wave,) = trace_mtf_waves(state, [state.fields[field_index]])
     if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
         return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)
-    return mtf_of_waves([wave], obstructions.has_obstructions(state), geometric, frequencies)
+    result = mtf_of_waves([wave], obstructions.has_obstructions(state), geometric, frequencies)
+    if result.frequency.size and not result.geometric:  # a rim's own diffraction (#581)
+        result.notes += rim_notes(state, [state.fields[field_index]], "mtf")
+    return result
 
 
 def checked_frequencies(frequencies: Sequence[float] | None) -> np.ndarray | None:

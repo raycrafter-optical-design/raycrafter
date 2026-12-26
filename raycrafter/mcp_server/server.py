@@ -9,12 +9,14 @@ output, because that is the channel the protocol itself uses.
 
 from __future__ import annotations
 
+import base64
 import copy
+import difflib
 import functools
 import inspect
 import threading
 from collections.abc import Callable
-from typing import cast
+from typing import Any, cast
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -67,6 +69,65 @@ GAP_SEARCH_TOOL_NAMES = [
     "gap_search_result",
     "cancel_gap_search",
 ]
+
+
+# What some clients add to a call that the tool did not ask for: Cursor sends a dummy argument
+# of this name to a tool that takes none. The protocol's own data (``_meta``) travels beside
+# the arguments, not among them, but a name with a leading underscore, which no tool of ours
+# has, is taken as such data wherever a client puts it.
+CLIENTS_OWN_ARGUMENTS = {"random_string"}
+
+
+class StrictServer(MCPServer):
+    """An MCP server that refuses an argument its tool does not have.
+
+    The MCP library drops such an argument without a word, so an agent that misspelt one would
+    take the default for what it asked for.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._argument_names: dict[str, list[str]] = {}
+
+    def add_tool(self, fn: Callable[..., Any], name: str | None = None, **options: Any) -> None:
+        """As ``MCPServer.add_tool``, keeping the names of the tool's arguments."""
+        super().add_tool(fn, name=name, **options)
+        self._argument_names[name or fn.__name__] = list(inspect.signature(fn).parameters)
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """As ``MCPServer.call_tool``, which every call goes through, after checking the names
+        of the arguments (``unknown_argument_problem``)."""
+        valid_names = self._argument_names.get(name)
+        if valid_names is not None:  # an unknown tool is left to the library to report
+            problem = unknown_argument_problem(name, list(arguments), valid_names)
+            if problem is not None:
+                raise ToolError(problem)
+        return await super().call_tool(name, arguments, context)
+
+
+def unknown_argument_problem(
+    tool_name: str, given_names: list[str], valid_names: list[str]
+) -> str | None:
+    """What is wrong with the names of a call's arguments: each one the tool does not have,
+    the nearest that it has, and all that it has. None if nothing is wrong."""
+    unknown = [
+        given
+        for given in given_names
+        if given not in valid_names
+        and not given.startswith("_")
+        and given not in CLIENTS_OWN_ARGUMENTS
+    ]
+    if not unknown:
+        return None
+    named = []
+    for given in unknown:
+        nearest = difflib.get_close_matches(given, valid_names, n=1)
+        named.append(f"{given!r}" + (f" (did you mean {nearest[0]!r}?)" if nearest else ""))
+    takes = f"It takes: {', '.join(valid_names)}" if valid_names else "It takes no arguments"
+    return (
+        f"{tool_name} has no argument {', '.join(named)}. {takes}. Nothing was done: call it "
+        "again with the right names"
+    )
 
 
 def _report_value_errors(tool: Callable) -> Callable:
@@ -160,19 +221,22 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
     return get_plot
 
 
-def _image_simulation_tool(get_png: Callable[..., bytes]) -> Callable:
-    """The get_image_simulation tool: as ``DesignTools``' method, its PNG bytes wrapped as the
-    Image MCP wants."""
+def _image_simulation_tool(get_result: Callable[..., dict | bytes]) -> Callable:
+    """The get_image_simulation tool: as ``DesignTools``' method, its PNG wrapped as the Image
+    MCP wants, followed by its numbers."""
 
     def get_image_simulation(
         picture_path: str | None = None,
         width: float | None = None,
         pixels: int = image_figures.PLOT_PIXELS,
-    ) -> Image:
-        data = get_png(picture_path=picture_path, width=width, pixels=pixels)
-        return Image(data=data, format="png")
+    ):  # no return annotation: a picture and a dictionary have no one schema
+        result = get_result(picture_path=picture_path, width=width, pixels=pixels)
+        if isinstance(result, bytes):  # from an open window of 0.1.8 or older: the picture only
+            return [Image(data=result, format="png")]
+        picture = base64.b64decode(result.pop("png_base64"))
+        return [Image(data=picture, format="png"), result]
 
-    get_image_simulation.__doc__ = get_png.__doc__  # described once, on the method
+    get_image_simulation.__doc__ = get_result.__doc__  # described once, on the method
     return get_image_simulation
 
 
@@ -383,7 +447,7 @@ def build_server(
     tools = DesignTools(model if model is not None else OpticalModel())
     link_client = link_client if link_client is not None else LinkClient()
     model_lock = threading.RLock()  # held while a tool uses the headless design
-    server = MCPServer("raycrafter", instructions=SERVER_INSTRUCTIONS)
+    server = StrictServer("raycrafter", instructions=SERVER_INSTRUCTIONS)
     for tool_name in TOOL_NAMES:
         headless_tool = _headless_tool(tools, tool_name, model_lock)
         tool = _through_window_if_open(tool_name, headless_tool, link_client)

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import field_limit_from_dict
@@ -31,6 +32,7 @@ class ObjectiveTools:
 
         def _append(self, new_element) -> dict: ...
 
+    @says_where_medium_ends
     def add_objective(
         self,
         focal_length_mm: float,

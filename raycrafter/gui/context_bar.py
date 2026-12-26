@@ -570,6 +570,7 @@ class ContextBar(QToolBar):
         if fitted != self._fitted and layout is not None:
             self._fitted = fitted
             layout.invalidate()
+            layout.activate()  # now, not at the next event: the bar may be painted before that
 
     def _width_of_the_rest(self) -> int:
         """The width of everything but the named designs (px),

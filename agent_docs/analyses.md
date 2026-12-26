@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -12,7 +12,7 @@
 Tests: unit `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_clear_aperture` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
-`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
+`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_rim_diffraction` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
 `test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_sweep_strehl` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -511,6 +511,23 @@ choose, as Zemax's plot, else -1 to 1) and
   points of `c.pupil_quadrature` (12 rings in r^2 x 36 spokes = 432 rays, one trace for all the sweep's fields, the
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
   not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). PSF and MTF stay on the grid; the sweep's Strehl is summed over these points where the wavefront is not too steep for them (next entry, #571). GUI `g.wavefront_panels`; report `r.wavefront_figures`.
+- `c.rim_diffraction` (#581): a note, no number changed. `diffracting_rims(state, lights)` -> `DiffractingRim`s per light
+  (element, name, `fresnel_number`, `cuts_light`, `share_cut`, `share_left`, `mtf_error` / `strehl_error` from
+  `ERROR_BANDS`: the worst of a Fresnel sweep, repeated in part by its test; no limit under 30 zones, only what tests
+  showed): each rim, aperture, mirror or obstruction edge that cuts the light, or whose shadow comes within 1 / sqrt(N)
+  pupil radii of its edge, with N < `LARGEST_FRESNEL_NUMBER` (1000). N = 1 / (the shadow's shift over the pupil, in pupil
+  radii, for a field tilt of one wave per pupil radius), from the chief ray and two rays near it: sum over the gaps
+  from the pupil of wavelength x L / (n y1 y2), y the ray's height above the chief ray (Lagrange's invariant; 2 x 2
+  matrices, the worst direction counts; the pupil is the sphere `summed_sphere` picks). Gaps the light crosses in one
+  straight line are summed as one, so a pinhole in a focus does no harm; unknown (silent) in front of a lens exactly in a
+  focus and beyond a black box. Shadows from `grid_trace`'s rays, a cubic along each spoke through those that met the surface.
+  `rim_notes(state, lights, "mtf" | "psf" | "strehl")`: one sentence, in `MtfResult.notes`
+  (`compute_mtf`, not the geometric one), `PolychromaticMtfResult.notes`, `PsfResult.notes`, `WavefrontVsFieldResult.notes`
+  (a collimated output's too), so in the report, tools and the panels' tooltips; none within `without_rim_notes` (MW's live
+  plots while the EP is dragged). The sweep checks its angles at the longest wavelength only (fewest zones). One trace
+  of 219 rays a light, no cache: 4 ms a result on most benches (131 designs: 90 % under 10 ms), 0.1 to 0.2 s where a
+  field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s), on top of each settled update of
+  each such plot in view. Not in: encircled energy, star test, image simulation, status bar.
 - `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
   side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
   checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the
@@ -672,7 +689,10 @@ choose, as Zemax's plot, else -1 to 1) and
   `g.image_simulation_window`; plot `r.image_figures`. Frame = box round the picture's image, no
   margin for blur (as Optiland's; Rob 261222). An image landing upside down is turned half a turn
   (`turned_upright`; round system, so never mirrored); no note (Rob: obvious). Both front ends
-  show it with no axes (Rob 261222); the title gives its size in mm. Not in the report (too slow to keep live).
+  show it with no axes (Rob 261222); the title gives its size and pixel in mm and µm. Both draw the picture on the image's pixel
+  count (`ImageSimulationResult.shown_source`, #538: else any lens looks soft), and say whether the RMS spot is under a pixel
+  (the window in a note): the selected fld's (`analysis.trace_spot`, the status bar's) and the largest in the picture, colours together
+  (`_widest_rms_mm`; the axis alone would deny blurred corners). Not in the report (too slow to keep live).
   Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
   cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
   `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a
@@ -974,8 +994,11 @@ add `airy_radius_name`.
   pupil at the focus (the chief rays go through the first element's middle). Rays that miss the sphere:
   `misses_sphere`, not `is_resolved` (geometric MTF, no PSF), as on planes beside it; cylinders: plane waves.
   An aberrated beam under some 20 zones is right to 0.02 to 0.25 of the peak only: no choice of sphere does better.
-  Not covered: a beam a later lens's rim cuts, with the pupil close to the focus (0.17 of the peak off in a test), an
-  aperture elsewhere that cuts a cone (0.05 to 0.16), a field lens next to the image as the last lens.
+  Not modelled, but said in a note (`c.rim_diffraction`, #581): light cut by a rim far from that sphere, whose own
+  diffraction is then left out. MTF up to 0.03 off and Strehl ratio 0.015 in designs of 35 to 50 zones (fold_periscope
+  2 deg, shown by Zemax's POP), 0.07 and 0.12 at worst in a sweep; more with fewer: a beam a later lens's rim cuts with the pupil close to the focus (2.8
+  zones: 0.17 of the peak off in a test), an aperture elsewhere that cuts a cone (0.05 to 0.16). Neither modelled
+  nor said: a field lens next to the image as the last lens.
   `ChiefRay` carries radius and zero phase to added rays (edge, quadrature).
 - A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay
   imaging its stop on the IP) gets no sphere term at all, not the plane across it: that is

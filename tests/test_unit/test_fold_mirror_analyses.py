@@ -8,6 +8,7 @@ on losses and dispersion. The mirrors sit in front of, between and behind the le
 
 from __future__ import annotations
 
+import base64
 import copy
 import io
 import json
@@ -212,7 +213,10 @@ def test_every_plot_is_the_same_with_mirrors_that_clip_nothing(name):
         )
     ]
     if not same_picture(
-        run(plain_tools, "get_image_simulation"), run(folded_tools, "get_image_simulation")
+        *(
+            base64.b64decode(run(tools, "get_image_simulation")["png_base64"])
+            for tools in (plain_tools, folded_tools)
+        )
     ):
         different.append("get_image_simulation")
     assert not different
