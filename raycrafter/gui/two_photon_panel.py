@@ -33,7 +33,9 @@ from raycrafter import palette
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.two_photon import (
     TwoPhotonScan,
+    TwoPhotonScanPlan,
     TwoPhotonSpot,
+    TwoPhotonSpotPlan,
     TwoPhotonStopped,
     finish_two_photon_scan,
     finish_two_photon_spot,
@@ -50,6 +52,7 @@ WORKING_DELAY_MS = 600  # the last result stays this long before the words take 
 PICTURE_GAP_PX = 8
 PICTURE_INSET_PX = 6
 SCALE_BAR_SHARE = 0.28  # of the side picture's width, at most
+SMALLEST_OUTLINED_PX = 8  # a thinner spot would be hidden by its own outline
 MARKER_SIZE = 5
 WIDE_PX = 3.0
 
@@ -138,7 +141,9 @@ class SpotPictures(QWidget):
             self.picture_places(), self.images, self.outlines, (("x", "y"), ("z", "x"))
         ):
             painter.drawImage(place, image)
-            self._draw_outline(painter, place, image, outline)
+            pixels_per_um = place.height() / (2.0 * float(self.result.across_um[-1]))
+            if min(self.result.width_um) * pixels_per_um >= SMALLEST_OUTLINED_PX:
+                self._draw_outline(painter, place, image, outline)
             inside = place.adjusted(
                 PICTURE_INSET_PX, PICTURE_INSET_PX, -PICTURE_INSET_PX, -PICTURE_INSET_PX
             )
@@ -184,7 +189,7 @@ class SpotView(QWidget):
         super().__init__()
         self.numbers: dict[tuple[str, int], QLabel] = {}
         table = QGridLayout()
-        table.setContentsMargins(4, 2, 4, 4)
+        table.setContentsMargins(0, 2, 0, 4)
         table.setHorizontalSpacing(10)
         table.setVerticalSpacing(1)
         for column, name in enumerate(COLUMN_NAMES, start=1):
@@ -334,6 +339,8 @@ class TwoPhotonPanel(QWidget):
         out of date."""
         self.stop()
         self.stale = dict.fromkeys(VIEWS, True)
+        plan: TwoPhotonSpotPlan | TwoPhotonScanPlan
+        finish: Callable
         if self.view == VIEWS[0]:
             plan, finish = model.prepare_two_photon_spot(), finish_two_photon_spot
         else:
@@ -376,9 +383,12 @@ class TwoPhotonPanel(QWidget):
             self.message.setText(f"{result.unavailable_reason.rstrip('.')}.")
             self.pages.setCurrentWidget(self.message)
             return
-        page = self.spot_view if isinstance(result, TwoPhotonSpot) else self.scan_view
-        page.show_result(result)
-        self.pages.setCurrentWidget(page)
+        if isinstance(result, TwoPhotonSpot):
+            self.spot_view.show_result(result)
+            self.pages.setCurrentWidget(self.spot_view)
+        else:
+            self.scan_view.show_result(result)
+            self.pages.setCurrentWidget(self.scan_view)
 
     def stop(self) -> None:
         """Stop working anything out (a change, a drag, or the window closing), waiting for it: a

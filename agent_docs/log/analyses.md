@@ -820,8 +820,8 @@ N: the MTF speaks on 14 of 157 designs (evaluation's and the examples; 37 of 597
 
 ### 261226 Two-photon spot: a vector sum, beside the same light's best (#595)
 D: sum of plane waves with vector fields, not the PSF's scalar sum. "Best" is the same light with no
-aberrations, not a filled pupil. The signal is given for a large and for a tiny object. The tab is never
-greyed: it says in a sentence why there is no spot.
+aberrations, not a filled pupil. The signal is given for a large and for a tiny object. The tab is greyed
+only with a light guide: else it says in a sentence why there is no spot.
 W: linear light makes the squared spot 9 % longer along the polarisation at NA 0.8 (20 % at 1.05), z
 under 0.5 %. Unpolarised light agrees with Zipfel 2003's fits to 3 % (constants from a secondary source: the
 paper could not be opened). A 100 fs pulse changes a perfect lens's spot by under 0.1 % and the Cousa

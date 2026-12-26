@@ -227,7 +227,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
   setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
   `_state()`; the setter's warnings are `UserWarning`s).
-- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`, `get_seidel` (#323:
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_two_photon_spot` (#595), `get_wavefront_vs_field`, `get_seidel` (#323:
   `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `field_notes`, `note`
   = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes), `get_zernike`
   (#504: `ZernikeResult.to_dict()`, `note` = why none). Bench side:

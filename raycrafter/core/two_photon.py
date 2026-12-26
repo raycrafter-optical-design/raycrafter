@@ -63,6 +63,7 @@ from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.evaluation_plane import cut_off
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -494,7 +495,7 @@ def _at_focus(state: OpticalState, lights: list[AnyField]) -> list[FocusedLight 
         if not reason and not (wave.has_image and wave.is_resolved):
             (wave,) = trace_wavefronts(plane, [light], FINE_PUPIL_SAMPLES)
             if wave.unavailable_reason or not (wave.has_image and wave.is_resolved):
-                reason = TOO_ABERRATED_REASON
+                reason = LINE_FOCUS_REASON if has_cylinders(state) else TOO_ABERRATED_REASON
         if reason:
             found.append(reason)
             continue
@@ -627,6 +628,8 @@ def _whole_signal(light: FocusedLight, longer: float = 1.0) -> float:
 def two_photon_reason(state: OpticalState) -> str:
     """Why the selected field has no two-photon spot, as far as can be told without tracing it;
     "" if nothing speaks against one."""
+    if reason := light_guide_reason(state, "two_photon"):
+        return reason
     light = state.selected_field
     if not state.focusing_elements:
         return NO_LENS_REASON
@@ -634,7 +637,7 @@ def two_photon_reason(state: OpticalState) -> str:
         return WAVELENGTH_REASON.format(
             limit=SHORTEST_WAVELENGTH_NM, wavelength=light.wavelength_nm
         )
-    return light_guide_reason(state, "two_photon")
+    return ""
 
 
 @dataclass

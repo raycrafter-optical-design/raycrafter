@@ -98,6 +98,8 @@ def test_the_rules_the_window_uses_match_the_results():
             "through_focus": bench.through_focus().unavailable_reason,
             "field_curvature": bench.field_curvature().unavailable_reason,
             "psf": bench.psf().unavailable_reason,
+            "two_photon": bench.two_photon_spot().unavailable_reason,
+            "two_photon_scan": bench.two_photon_scan().unavailable_reason,
             "mtf": bench.mtf().unavailable_reason,
             "star_field": bench.star_field().unavailable_reason,
             "star_test": bench.star_test().unavailable_reason,

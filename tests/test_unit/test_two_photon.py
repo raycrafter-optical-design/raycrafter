@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import two_photon
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polarisation import set_source
 from raycrafter.core.project_file import load_project
@@ -16,6 +18,7 @@ from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import BeamField, BeamProfile, OpticalState
 from raycrafter.core.two_photon import compute_two_photon_scan, compute_two_photon_spot
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.lenscatalog import thorlabs
 
 WAVELENGTH_NM = 920.0
 WATER = 1.33
@@ -215,3 +218,24 @@ def test_a_real_scan_system_shows_what_its_lenses_cost():
     spot = compute_two_photon_spot(state)
     assert spot.best_width_um[2] < 0.6 * spot.width_um[2]
     assert spot.peak_share < 0.5
+
+
+def test_a_cylindrical_lens_makes_a_line_and_the_reason_says_so():
+    model = OpticalModel(empty=True)
+    model.add_lens("LJ1567L1-A", thorlabs.VENDOR_NAME)  # f = +100 mm
+    model.set_field_wavelengths([920.0])
+    model.set_field_value(0, "diameter_mm", 8.0)
+    model.state.image_z = model.state.elements[0].back_z + 98.0
+    assert "a line, not a spot" in compute_two_photon_spot(model.state).unavailable_reason
+
+
+def test_a_fold_mirror_changes_nothing():
+    model = OpticalModel(empty=True)
+    model.insert_element(model.make_paraxial_lens(100.0))
+    model.set_field_wavelengths([920.0])
+    model.set_field_value(0, "diameter_mm", 20.0)
+    model.autofocus()
+    straight = compute_two_photon_spot(model.state)
+    DesignTools(model).insert_mirror(model.state.elements[0].z + 50.0)
+    folded = compute_two_photon_spot(model.state)
+    assert sorted(folded.width_um) == pytest.approx(sorted(straight.width_um), rel=1e-4)
