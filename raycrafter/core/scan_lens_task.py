@@ -1,0 +1,269 @@
+"""What a combination of lenses must do as a SCAN LENS, for the search over catalogue lenses
+(#593, recipe C): ``ScanTask``, a ``lens_search.SearchTask`` with a scan mirror in front.
+
+A scan lens differs from a tube lens in four ways, and all are here:
+
+- **The mirror goes where the lens wants it.** The beam turns about the mirror, so the mirror is
+  the pupil. Each combination has its mirror at its front focal point, where the middle of every
+  beam leaves square to the image (telecentric), or as near to it as the scanner's room and the
+  greatest distance allow (``pupil_distances``).
+- **The field must be even.** The image plane is put where the WORST point of the field is best
+  (``even_focus``), and the merit follows the worst point rather than the mean.
+- **More than the wavefront counts.** A combination whose beams reach the image at an angle or
+  whose spot does not move in step with the mirror is useless in front of a tube lens, however
+  sharp its points. Both have limits, and what is over a limit is added to the merit.
+- **The focal length is held.** The last gap is always set so that the focal length is the one
+  asked for (``focal_tolerance`` only lets through what no gap can reach exactly).
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+
+import numpy as np
+
+from raycrafter.core import fast_trace
+from raycrafter.core.fast_trace import Traced
+from raycrafter.core.lens_search import NOT_ALLOWED, SearchTask, Stop
+
+# Waves of merit added for each degree, or each per cent, over a limit ...
+WAVES_PER_DEGREE_OVER = 0.1
+WAVES_PER_PERCENT_OVER = 0.05
+# ... and for each degree within it: of two designs as sharp, the more telecentric is first
+WAVES_PER_DEGREE_WITHIN = 0.002
+F_THETA = "f-theta"
+F_TAN_THETA = "f-tan-theta"
+POLISH_ROUNDS = 24
+# The merit is this power mean of the RMS errors over the fields and wavelengths: close to the
+# worst of them, yet smooth
+EVENNESS_POWER = 8
+_FOCUS_TRIALS = 33  # image planes tried by ``even_focus``
+
+
+@dataclass
+class ScanTask(SearchTask):
+    """A scan lens: ``SearchTask`` with the mirror in front. ``pupil_distance_mm`` is not used:
+    each combination has its own (``pupil_distances``).
+
+    Attributes
+    ----------
+    least_mirror_room_mm : float
+        The least distance along the axis from the mirror to the nearest glass of the first
+        lens (its vertex, or its rim if the front is concave): the room the scanner needs.
+    most_mirror_distance_mm : float
+        The greatest distance from the mirror to the first vertex.
+    telecentric_limit_deg : float
+        The greatest angle to the axis at which the middle of a beam may reach the image.
+    scan_law : str
+        ``F_THETA`` (the spot's height is the focal length times the angle) or ``F_TAN_THETA``
+        (times its tangent, as a camera lens).
+    scan_error_limit_percent : float
+        How far the spot's height at any angle may be from the law.
+    """
+
+    least_mirror_room_mm: float = 18.0
+    most_mirror_distance_mm: float = 100.0
+    telecentric_limit_deg: float = 1.0
+    scan_law: str = F_THETA
+    scan_error_limit_percent: float = 3.0
+
+    @property
+    def mirror_slack_mm(self) -> float:
+        """How far the mirror may be from the front focal point before the beams reach the
+        image at more than ``telecentric_limit_deg`` (to first order)."""
+        limit, field = np.tan(np.deg2rad([self.telecentric_limit_deg, self.light.field_deg]))
+        return float(self.focal_length_mm * limit / field) if field else np.inf
+
+    def telecentric_distances(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
+        """The front focal distance of each combination: from the mirror to the first vertex
+        for beams that leave square to the image, to first order."""
+        lenses, reference = self.lenses, self.light.reference
+        matrix = lenses.matrices[combination[:, 0], reference]
+        for place in range(1, combination.shape[1]):
+            matrix = fast_trace.multiply(
+                lenses.matrices[combination[:, place], reference],
+                fast_trace.with_gap(matrix, gaps_mm[:, place - 1]),
+            )
+        with np.errstate(all="ignore"):
+            return -matrix[:, 3] / matrix[:, 2]
+
+    def nearest_mirror(self, first: np.ndarray) -> np.ndarray:
+        """The smallest distance from the mirror to the first vertex that leaves the scanner
+        its room, by first lens: a concave front has its rim in front of its vertex."""
+        rim = fast_trace.sag(self.lenses.front_curvature[first], self.lenses.outer_radius[first])
+        return self.least_mirror_room_mm + np.maximum(0.0, -rim)
+
+    def pupil_distances(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
+        """The mirror at the front focal point, or as near to it as allowed."""
+        wanted = self.telecentric_distances(combination, gaps_mm)
+        nearest = self.nearest_mirror(combination[:, 0])
+        wanted = np.where(np.isfinite(wanted), wanted, nearest)
+        return np.clip(wanted, nearest, np.maximum(nearest, self.most_mirror_distance_mm))
+
+    def _over(self, slope_deg: np.ndarray, scan_error: np.ndarray) -> np.ndarray:
+        """Waves of merit for the angle at the image and the error of the scan."""
+        return (
+            WAVES_PER_DEGREE_WITHIN * np.minimum(slope_deg, self.telecentric_limit_deg)
+            + WAVES_PER_DEGREE_OVER * np.maximum(0.0, slope_deg - self.telecentric_limit_deg)
+            + WAVES_PER_PERCENT_OVER * np.maximum(0.0, scan_error - self.scan_error_limit_percent)
+        )
+
+    def penalty(
+        self, combination: np.ndarray, gaps_mm: np.ndarray, pupil_distance_mm: np.ndarray
+    ) -> np.ndarray:
+        """To first order: only the angle at the image, from how far the mirror is from the
+        front focal point. (The error of the scan is a matter of real rays.)"""
+        off = np.abs(pupil_distance_mm - self.telecentric_distances(combination, gaps_mm))
+        with np.errstate(all="ignore"):
+            tan_field = np.tan(np.deg2rad(self.light.field_deg))
+            slope_deg = np.rad2deg(np.arctan(off * tan_field / self.focal_length_mm))
+        slope_deg = np.where(np.isfinite(slope_deg), slope_deg, 90.0)
+        return self._over(slope_deg, np.zeros(len(combination)))
+
+    def scan_error_percent(self, traced: Traced) -> np.ndarray:
+        """How far the spot is from where the law puts it, at the worst angle and wavelength,
+        in per cent of the law's height at the largest angle [n]."""
+        angles = np.deg2rad(self.light.field_deg * np.asarray(self.light.relative_fields))
+        height_mm = by_law(self.scan_law, self.focal_length_mm, angles)
+        full = height_mm[-1] or 1.0
+        error = 100.0 * np.abs(np.abs(traced.height_mm) - height_mm[:, None]) / full
+        return error.max(axis=(1, 2))
+
+    def slope_deg(self, traced: Traced) -> np.ndarray:
+        """The greatest angle to the axis at which the middle of a beam reaches the image [n]."""
+        with np.errstate(invalid="ignore"):
+            slope = np.rad2deg(np.arcsin(np.clip(np.abs(traced.slope), 0.0, 1.0))).max(axis=(1, 2))
+        return np.where(np.isfinite(slope), slope, 90.0)
+
+    def trace_at(
+        self, combination: np.ndarray, gaps_mm: np.ndarray, pupil_distance_mm: np.ndarray
+    ) -> tuple[Traced, np.ndarray]:
+        """Real rays with the mirror at a given distance, at the plane that is best for the
+        worst point of the field, and the merit: ``EVENNESS_POWER``'s mean of the wavefront
+        errors, plus what the angle at the image and the error of the scan add."""
+        traced = fast_trace.trace(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
+        even_focus(traced)
+        merit = even_merit(traced.rms_waves)
+        error = self.scan_error_percent(traced)
+        merit = merit + self._over(
+            self.slope_deg(traced), np.where(np.isfinite(error), error, 100.0)
+        )
+        merit = np.where(traced.rim_use > 1.0, NOT_ALLOWED + np.minimum(merit, NOT_ALLOWED), merit)
+        return traced, merit
+
+    def trace(self, combination: np.ndarray, gaps_mm: np.ndarray) -> tuple[Traced, np.ndarray]:
+        return self.trace_at(combination, gaps_mm, self.pupil_distances(combination, gaps_mm))
+
+
+def by_law(scan_law: str, focal_length_mm: float, angles_rad: np.ndarray) -> np.ndarray:
+    """The spot's height at each angle of the beam by a scan law."""
+    return focal_length_mm * (angles_rad if scan_law == F_THETA else np.tan(angles_rad))
+
+
+def even_merit(rms_waves: np.ndarray) -> np.ndarray:
+    """The power mean of RMS errors [n, fields, wavelengths] over fields and wavelengths."""
+    return (rms_waves**EVENNESS_POWER).mean(axis=(1, 2)) ** (1.0 / EVENNESS_POWER)
+
+
+def even_focus(traced: Traced) -> None:
+    """Move the common image plane of each combination, in place, to where the worst field and
+    wavelength is best: ``fast_trace`` puts it where the mean square error is least."""
+    if not len(traced.focus_mm):
+        return
+    usable = np.where(traced.rms_waves.max(axis=(1, 2)) < fast_trace.NO_RESULT)[0]
+    count = len(usable)
+    if not count:
+        return
+    square = traced.focus_square[usable].reshape(count, -1)
+    linear = traced.focus_linear[usable].reshape(count, -1)
+    at_mean = traced.rms_waves[usable].reshape(count, -1) ** 2
+    # Each point's own best plane: the best for the worst lies between the first and the last
+    own = -linear / np.maximum(square, 1e-30)
+    low, high = own.min(axis=1), own.max(axis=1)
+    for _ in range(2):  # a grid, then a finer one about its best
+        shares = np.linspace(0.0, 1.0, _FOCUS_TRIALS)
+        shift = low[:, None] + (high - low)[:, None] * shares
+        squared = (
+            at_mean[:, None]
+            + 2.0 * linear[:, None] * shift[..., None]
+            + square[:, None] * shift[..., None] ** 2
+        )
+        best = squared.max(axis=2).argmin(axis=1)
+        step = (high - low) / (_FOCUS_TRIALS - 1)
+        chosen = shift[np.arange(count), best]
+        low, high = chosen - step, chosen + step
+    squared = at_mean + 2.0 * linear * chosen[:, None] + square * chosen[:, None] ** 2
+    shape = (count, *traced.rms_waves.shape[1:])
+    traced.rms_waves[usable] = np.sqrt(np.maximum(squared, 0.0)).reshape(shape)
+    traced.focus_mm[usable] += chosen
+    traced.focus_linear[usable] += traced.focus_square[usable] * chosen[:, None, None]
+    # The middle of a beam lands elsewhere on another plane, by its slope there
+    slope = traced.slope[usable]
+    traced.height_mm[usable] += chosen[:, None, None] * slope / np.sqrt(1.0 - slope**2)
+
+
+def polish(
+    task: ScanTask,
+    combination: np.ndarray,
+    gaps_mm: np.ndarray,
+    pupil_distance_mm: np.ndarray | None = None,
+    rounds: int = POLISH_ROUNDS,
+    stop: Stop | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, Traced]:
+    """Move every gap but the last, and the mirror, for the best merit by real rays, the last
+    gap set each time so that the focal length is the one asked for.
+
+    A pattern search over all combinations at once, as ``lens_search.refine``. That leaves the
+    mirror at the front focal point; here it may go wherever the scanner's room, the greatest
+    distance and the limit on the angle at the image allow, as a mirror a little off the front
+    focal point often gives sharper points.
+
+    Returns
+    -------
+    merit : ndarray [n]
+        ``NOT_ALLOWED`` or more where no allowed setting was found.
+    gaps_mm : ndarray [n, k - 1]
+    pupil_distance_mm : ndarray [n]
+    traced : Traced
+        At those gaps and that mirror.
+    """
+    count, lens_count = combination.shape
+    nearest = task.nearest_mirror(combination[:, 0])
+    furthest = np.maximum(nearest, task.most_mirror_distance_mm)
+    if pupil_distance_mm is None:
+        pupil_distance_mm = task.pupil_distances(combination, gaps_mm)
+
+    def cost(parameters: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, Traced]:
+        gaps = np.concatenate([parameters[:, :-1], np.zeros((count, 1))], axis=1)
+        allowed, gaps = task.complete(combination, gaps[:, : lens_count - 1])
+        pupil = np.clip(parameters[:, -1], nearest, furthest)
+        traced, merit = task.trace_at(combination, gaps, pupil)
+        merit = np.where(allowed, merit, NOT_ALLOWED + np.minimum(merit, NOT_ALLOWED))
+        return merit, gaps, pupil, traced
+
+    parameters = np.concatenate(
+        [gaps_mm[:, : max(lens_count - 2, 0)], np.asarray(pupil_distance_mm)[:, None]], axis=1
+    )
+    merit, gaps, pupil, traced = cost(parameters)
+    steps = np.full(parameters.shape, 0.03 * task.focal_length_mm)
+    for _ in range(rounds):
+        if stop is not None and stop():
+            break
+        for column in range(parameters.shape[1]):
+            helped = np.zeros(count, dtype=bool)
+            for sign in (1.0, -1.0):
+                trial = parameters.copy()
+                trial[:, column] += sign * steps[:, column]
+                trial_merit, trial_gaps, trial_pupil, trial_traced = cost(trial)
+                better = trial_merit < merit - 1e-7
+                parameters[better] = trial[better]
+                merit[better] = trial_merit[better]
+                gaps[better] = trial_gaps[better]
+                pupil[better] = trial_pupil[better]
+                for part in fields(Traced):
+                    getattr(traced, part.name)[better] = getattr(trial_traced, part.name)[better]
+                helped |= better
+            steps[:, column] = np.where(helped, steps[:, column] * 1.3, steps[:, column] * 0.45)
+    return merit, gaps, pupil, traced
