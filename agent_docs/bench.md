@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -169,6 +169,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most; `Detector.acceptance_na`, a fibre's face, and `acceptance_half_angle_deg`, a recessed photocathode's angle to the axis, #27: `accepted` / `within_acceptance`, used by the detector fraction and `c.collection`, loss `OUTSIDE_DETECTOR_NA`): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
+- `c.detector_parts` (#593): detectors by name (`Detector.part_number`, None = custom): the packaged list
+  `detector_parts.json` (sizes, housing openings by depth, wavelengths, notes, a source for every number,
+  estimates marked). `clears_housing(state, x, y, directions)`: goes back along each ray from where it lands and
+  tests it at both ends of every opening; used by `analysis._detector_light`, `collection` (loss `DETECTOR_HOUSING`),
+  `scattered_collection` and `phantom_footprint`, NOT by spots, MTF or other image analyses. `housing_warnings`
+  (summary, report, status bar), `housing_lines` / `housing_profile_mm` (SV, folded view, report, SVG, 3D).
+  How to add a detector: an entry in the JSON (numbers only, never a maker's file or drawing), its front and
+  openings measured along the light from the housing's front, each with a source; nothing else lists them.
+  A named one's shape and size are fixed (`changed_detector` refuses others until `part_number="custom"`).
 - `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
   `OS.image_tangential_radius_mm` (y-z) and `OS.image_sagittal_radius_mm` (x-z), inf = flat,
   + = centre towards +z; equal = round ("bowl", `is_round`), else a toroid as Zemax TOROIDAL. A round one
@@ -606,7 +615,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   skip it), the gaps either side hold one medium (`c.media._joins_gaps`), turning an assembly
   round mirrors it in x (`c.assemblies._mirror`). One that blocks nothing (`blocks_nothing`) has
   no OL surface, so it cannot change a result.
-- The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
+- The detector is not an element: it lives on the IP, blocks nothing (a named one's housing cuts only the light counted on it) and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
   may be an open aperture (a plane with no light blocked): it then has no size

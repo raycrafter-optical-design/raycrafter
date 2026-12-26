@@ -17,7 +17,7 @@
       ],
       "wavelength_range_nm": [300.0, 740.0],
       "notes": [
-        "How deep the photocathode is, is not stated. It is taken to be at the flat face that closes the housing's last opening, 7.1 mm behind the front, the least it can be. If it is deeper, less light at steep angles reaches it than is shown.",
+        "No statement of how deep the photocathode is was found. It is taken to be at the flat face that closes the housing's last opening, 7.1 mm behind the front, the least it can be. If it is deeper, less light at steep angles reaches it than is shown.",
         "No acceptance angle and no window material were found. Reflection at the window is not counted."
       ],
       "sources": {

@@ -11,17 +11,17 @@ from PyQt6.QtWidgets import QLabel, QPushButton
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.arm_clashes import clash_text, clashes, short_clash_text
-from raycrafter.core.detector_parts import (
-    elements_in_housing,
-    housing_warnings,
-    short_housing_warning,
-)
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import BoxNote, black_box_notes
 from raycrafter.core.clear_aperture import LightOutside
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.detector_parts import (
+    elements_in_housing,
+    housing_warnings,
+    short_housing_warning,
+)
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares

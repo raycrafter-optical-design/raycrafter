@@ -17,6 +17,7 @@ from matplotlib.colors import LogNorm
 
 from raycrafter import palette
 from raycrafter.core.availability import NOT_FOR_AFOCAL_PHANTOM
+from raycrafter.core.detector_parts import housing_text, part_of
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.phantom_footprint import (
     density_image,
@@ -24,7 +25,6 @@ from raycrafter.core.phantom_footprint import (
     view_half_width_mm,
 )
 from raycrafter.core.phantom_settings import design_phantom
-from raycrafter.core.detector_parts import housing_text, part_of
 from raycrafter.core.plot_geometry import detector_outline, percent_text
 from raycrafter.core.plot_geometry import share_with_error_text as share_text
 from raycrafter.core.scattered_collection import (

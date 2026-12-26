@@ -21,7 +21,7 @@ from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.image_surface import image_profile, image_sag_mm, image_shape
 from raycrafter.core.section_view import drawn_detector
 from raycrafter.core.state import Detector
-from raycrafter.gui.style import colour_with_alpha
+from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView

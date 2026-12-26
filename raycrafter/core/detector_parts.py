@@ -269,7 +269,10 @@ def housing_profile_mm(part: DetectorPart) -> tuple[np.ndarray, np.ndarray]:
     area along the axis, and heights. From the outside of the front, in along it and back
     through the openings to the depth of the active area."""
     depths, heights = [0.0], [0.5 * part.front_width_mm]
-    for opening in part.openings:
+    for number, opening in enumerate(part.openings):
+        if number:  # the walls between two openings (a thread, a rounded edge) are drawn as a step
+            depths.append(opening.from_mm)
+            heights.append(heights[-1])
         depths += [opening.from_mm, opening.to_mm]
         heights += [0.5 * opening.diameter_mm] * 2
     if depths[-1] < part.active_depth_mm:

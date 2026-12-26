@@ -461,16 +461,12 @@ def _draw_planes(drawing: _Drawing, state: OpticalState, half_height: float) -> 
         drawing.path(image, bar_z, bar_y, stroke=palette.IMAGE, width_px=5.0)
 
     if state.detector is not None:
-        housing = housing_lines(state)
-        housing_layer = drawing.layer("Detector housing") if housing else None
-        for housing_z, housing_y in housing:
-            drawing.path(
-                housing_layer,
-                housing_z,
-                housing_y,
-                stroke=palette.DETECTOR_HOUSING,
-                width_px=1.5,
-            )
+        if housing := housing_lines(state):
+            layer = drawing.layer("Detector housing")
+            for housing_z, housing_y in housing:
+                drawing.path(
+                    layer, housing_z, housing_y, stroke=palette.DETECTOR_HOUSING, width_px=1.5
+                )
         detector_z, detector_y = image_profile(state, state.detector.half_height_mm)
         drawing.path(
             drawing.layer("Detector"),

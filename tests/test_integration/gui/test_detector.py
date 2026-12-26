@@ -275,3 +275,73 @@ def test_the_bar_follows_a_curved_image(window):
     assert y.max() == pytest.approx(detector.half_height_mm)
     assert z[-1] < detector.z - 0.1  # the rim lies towards the lenses
     assert detector.is_at(QPointF(float(z[-1]), float(y[-1])))
+
+
+# ---------------------------------------------------------------- detectors by name (#593)
+
+
+def choose_part(window: MainWindow, name: str) -> None:
+    box = window.context_bar.detector_settings.part_box
+    row = box.findText(name)
+    box.setCurrentIndex(row)
+    box.activated.emit(row)
+    window.recompute_and_redraw()
+
+
+def test_a_named_detector_is_chosen_at_the_start_of_the_settings_and_fixes_the_size(window):
+    place_detector(window, 350.0)
+    settings = window.context_bar.detector_settings
+    names = [settings.part_box.itemText(row) for row in range(settings.part_box.count())]
+    assert names == ["Custom", "PMT5101/M", "PDA45"]
+    assert settings.part_box.currentText() == "Custom" and settings.shape_box.isEnabled()
+    housing = window.side_view.detector.housing
+    assert housing.getData()[0] is None or len(housing.getData()[0]) == 0
+
+    choose_part(window, "PDA45")
+    detector = window.model.state.detector
+    assert detector.part_number == "PDA45" and detector.width_mm == detector.height_mm == 3.0
+    assert settings.size_boxes["width_mm"].isVisible()
+    assert settings.size_boxes["width_mm"].value() == 3.0
+    assert not settings.size_boxes["width_mm"].isEnabled() and not settings.shape_box.isEnabled()
+    assert settings.na_box.isEnabled() and settings.half_angle_box.isEnabled()
+    z, y = housing.getData()
+    assert min(z[~(z != z)]) == pytest.approx(window.model.state.image_z - 3.36)
+
+    choose_part(window, "Custom")
+    detector = window.model.state.detector
+    assert detector.part_number is None and detector.width_mm == 3.0
+    assert settings.shape_box.isEnabled() and settings.size_boxes["width_mm"].isEnabled()
+    assert len(housing.getData()[0]) == 0
+
+
+def test_a_named_detector_can_be_chosen_before_placing_and_undone(window):
+    choose_detector_tool(window)
+    box = window.context_bar.detector_settings.part_box
+    box.activated.emit(box.findText("PMT5101/M"))
+    assert window.side_view.detector.pending.part_number == "PMT5101/M"
+    window.side_view.on_scene_clicked(Click(window, 350.0))
+    window.recompute_and_redraw()
+    assert window.model.state.detector.part_number == "PMT5101/M"
+    choose_part(window, "PDA45")
+    window.undo()
+    assert window.model.state.detector.part_number == "PMT5101/M"
+    window.side_view.detector.set_selected(True)
+    window.recompute_and_redraw()
+    assert box.currentText() == "PMT5101/M"
+
+
+def test_the_status_bar_warns_of_a_lens_inside_the_housing(window):
+    place_detector(window, 350.0)
+    choose_part(window, "PMT5101/M")
+    assert "housing" not in window.status_label.text()
+    window.model.state.image_z = window.model.state.elements[0].back_z + 3.0
+    window.recompute_and_redraw()
+    assert "Element 0 is inside the detector's housing" in window.status_label.text()
+    assert "4.1 mm inside the housing of the PMT5101/M" in window.status_label.toolTip()
+
+
+def test_the_widest_settings_leave_room_for_the_named_designs_button(window):
+    """On a narrow screen (1150 px) with the window's buttons (84 px) and, on Linux, wider text."""
+    place_detector(window, 350.0)
+    choose_part(window, "PDA45")
+    assert window.context_bar.detector_settings.sizeHint().width() <= 940

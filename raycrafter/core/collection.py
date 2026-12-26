@@ -24,7 +24,8 @@ funnel the collected light onto the detector."
 - **Delivered**: a collected ray that reaches the image plane inside its clear opening
   (``image_surface.inside_image_aperture``) and lands on the detector's active area, if there
   is a detector, within its acceptance NA if it has one (``detector.accepted``: a fibre's
-  face at the image) and past the housing of a named one (``detector_parts``). Every rim, aperture, fold mirror and black box on the way counts.
+  face at the image) and past the housing of a named one (``detector_parts``). Every rim,
+  aperture, fold mirror and black box on the way counts.
 - **Glass and coatings** behind the objective multiply in their loss, as ``transmission``
   works it out along the central ray of the field nearest the axis at that wavelength (with
   reflection taken at normal incidence there, the rays differ only in their path through the

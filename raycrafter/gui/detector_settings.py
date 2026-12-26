@@ -16,9 +16,9 @@ from raycrafter.core.state import Detector, DetectorShape
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 SMALLEST_SIZE_MM = 0.01  # the smallest size the boxes take
-PART_BOX_WIDTH_PX = 125  # holds "PMT5101/M", with room for Linux's wider serif
+PART_BOX_WIDTH_PX = 118  # holds "PMT5101/M", with room for Linux's wider serif
 CUSTOM_LABEL = "Custom"
-SHAPE_BOX_WIDTH_PX = 110
+SHAPE_BOX_WIDTH_PX = 102
 SIZE_BOX_WIDTH_PX = 110  # holds "1000.00 mm", with room for Linux's wider serif
 NA_BOX_WIDTH_PX = 80
 HALF_ANGLE_BOX_WIDTH_PX = 80
@@ -56,13 +56,15 @@ class DetectorSettings(QWidget):
         )
         layout.addWidget(group("Detector", self.part_box))
 
+        # No label of its own: "Round" and "Rectangle" say what it is, and the page is a wide one
         self.shape_box = drop_down(SHAPE_BOX_WIDTH_PX)
+        self.shape_box.setToolTip("Shape of the active area")
         for shape, label in SHAPE_LABELS.items():
             self.shape_box.addItem(label, shape)
         self.shape_box.activated.connect(
             lambda row: self.settings_changed.emit({"shape": self.shape_box.itemData(row)})
         )
-        layout.addWidget(group("Shape", self.shape_box))
+        layout.addWidget(group(self.shape_box))
 
         # Per size: its label and box in a group, and the shape that has it.
         self.size_boxes: dict[str, QDoubleSpinBox] = {}

@@ -31,10 +31,10 @@ from datetime import datetime
 import raycrafter
 from raycrafter.core import availability, instruments
 from raycrafter.core.arm_clashes import clash_warnings
-from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg

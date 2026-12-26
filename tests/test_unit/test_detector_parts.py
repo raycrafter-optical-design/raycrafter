@@ -93,7 +93,9 @@ def test_every_number_in_the_list_has_a_source_and_estimates_say_so():
     assert list(parts) == [PMT, PDA]
     for part in parts.values():
         assert part.sizes_mm and part.openings and part.notes
-        assert {"active area", "openings and front", "depth of the active area"} <= set(part.sources)
+        assert {"active area", "openings and front", "depth of the active area"} <= set(
+            part.sources
+        )
         depths = [depth for hole in part.openings for depth in (hole.from_mm, hole.to_mm)]
         assert depths == sorted(depths) and depths[-1] <= part.active_depth_mm
         is_estimate = "ESTIMATED" in part.sources["depth of the active area"]
@@ -171,9 +173,7 @@ def test_a_phantoms_photons_that_meet_the_housing_are_not_delivered(part_number)
     expected = 0.5 * (1 - math.cos(math.atan(STEEPEST[part_number])))
     assert result.fraction_delivered == pytest.approx(expected, rel=0.03)
     collected = compute_scattered_collection(state, IN_AIR, POINT, **SAMPLING).depths[0]
-    assert collected.place(DETECTOR).fraction_of_emitted == pytest.approx(
-        result.fraction_delivered
-    )
+    assert collected.place(DETECTOR).fraction_of_emitted == pytest.approx(result.fraction_delivered)
 
 
 def test_on_a_curved_image_a_ray_is_followed_back_from_where_it_lands():
@@ -291,7 +291,9 @@ def test_the_summary_warns_and_zmx_names_what_it_leaves_out():
     model.set_detector(part_number=PDA)
     assert "the detector (PDA45) and its housing" in left_out_of_zmx(model.state)
     model.state.image_z = model.state.elements[0].back_z + 1.0
-    assert any("inside the housing" in text for text in compute_design_summary(model.state).warnings)
+    assert any(
+        "inside the housing" in text for text in compute_design_summary(model.state).warnings
+    )
 
 
 def test_the_drawings_show_the_housing():

@@ -31,6 +31,7 @@ import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from raycrafter.core import media, scanner_parts, scanners
 from raycrafter.core.back_aperture import back_aperture_problem
@@ -701,7 +702,9 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
     data = {**ADDED_DETECTOR_KEYS, DETECTOR_PART_KEY: CUSTOM, **data}
     check_keys(data, [*DETECTOR_KEYS, DETECTOR_PART_KEY], where)
     part_number = read_text(data[DETECTOR_PART_KEY], f"{where}: {DETECTOR_PART_KEY}")
-    sizes = {key: read_number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
+    sizes: dict[str, Any] = {
+        key: read_number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS
+    }
     na = data["acceptance_na"]
     acceptance_na = None if na is None else read_number(na, f"{where}: acceptance_na")
     angle = data["acceptance_half_angle_deg"]
