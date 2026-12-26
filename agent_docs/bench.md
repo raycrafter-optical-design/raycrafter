@@ -453,13 +453,14 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   right); `report_to_plain` for another process or a file. So a search needs only an adapter from its own result.
 - `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
   `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
-  space to keep free, `greatest_gdd_fs2` for pulses). `c.search_sketch`: the drawing beside a form, ideal lenses with
+  space to keep free, pulses: `c.search_limits`). `c.search_sketch`: the drawing beside a form, ideal lenses with
   the values in it (`Sketch`, `ray_through`). Tests `test_search_forms`.
 - **Joining a search to the window**: an adapter module with `joined_form()` (its `SearchForm`; `without_rows` takes out
   what the search has no choice for) and `run(values, news, stop)` -> `SearchResult` (the report, and each design's OS by
   its key). `c.search_adapter`: what adapters share (`part_of`, `air_lengths`, `tie_groups` from the search's own `rank`,
-  `Teller`: progress as stages and shares of the time, measured on real searches). `c.tube_lens_adapter`,
-  `c.collection_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
+  `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
+  counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.expander_adapter`, `c.collection_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way

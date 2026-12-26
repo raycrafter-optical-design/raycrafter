@@ -29,10 +29,8 @@ from raycrafter.core.search_form import (
     Values,
     wavelengths_of,
 )
+from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, greatest_gdd_fs2
 from raycrafter.core.search_sketch import (
-    BEFORE,
-    BEHIND,
-    BETWEEN,
     MIRROR,
     Sketch,
     add_space,
@@ -51,19 +49,10 @@ EXPANDER, ONTO_DETECTOR, BETTER_LENS = "beam expander", "onto detector", "better
 NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False
 FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
-GAUSSIAN = 4.0 * math.log(2.0)  # of the pulse length formula, for full widths at half maximum
 ANY_CUBE = "any"
 DETECTORS_MM = {"PMT5101/M": 5.0, "PDA45": 3.0}  # the width of each one's active area
 
 Ceiling = Callable[[Values], float | None]
-
-
-def greatest_gdd_fs2(pulse_fs: float, stretched_fs: float) -> float:
-    """The most group delay dispersion that leaves a Gaussian pulse of ``pulse_fs`` no longer than
-    ``stretched_fs`` (``dispersion.broadened_pulse_fs`` turned round)."""
-    if stretched_fs <= pulse_fs:
-        return 0.0
-    return pulse_fs**2 / GAUSSIAN * math.sqrt((stretched_fs / pulse_fs) ** 2 - 1.0)
 
 
 # ------------------------------------------------------------------- shared rows
@@ -166,7 +155,8 @@ def longest_row(start_mm: float, hint: str, key: str = "longest") -> Row:
 
 
 def space_row(places: tuple[str, ...], start_mm: float) -> Row:
-    """A space to keep free, for a cube, a dichroic or a mount."""
+    """A space to keep free, for a cube, a dichroic or a mount; where, is asked if there is more
+    than one place."""
     names = {
         BEFORE: "before the first lens",
         BETWEEN: "between two lenses",
@@ -177,15 +167,22 @@ def space_row(places: tuple[str, ...], start_mm: float) -> Row:
         "Keep a space free",
         (
             number("free_mm", start_mm, " mm", (1.0, 1000.0), tip="How long"),
-            Box(
-                "free_where",
-                CHOICE,
-                places[0],
-                choices=tuple((place, names[place]) for place in places),
-                tip="Where",
+            *(
+                [
+                    Box(
+                        "free_where",
+                        CHOICE,
+                        places[0],
+                        choices=tuple((place, names[place]) for place in places),
+                        tip="Where",
+                    )
+                ]
+                if len(places) > 1
+                else []
             ),
         ),
-        hint="for a cube, a dichroic or a mount",
+        hint=("" if len(places) > 1 else f"{names[places[0]]}, ")
+        + "for a cube, a dichroic or a mount",
         switch=False,
     )
 
@@ -428,7 +425,7 @@ def scan_lens_form() -> SearchForm:
                 "at least: room for the mirror and its mount",
             ),
             colours_row("920, 1040"),
-            lenses_row(5, 4, fewest=2),
+            lenses_row(3, 3, fewest=2),
         ),
         more=(
             makers_row(),
@@ -550,7 +547,7 @@ def expander_form() -> SearchForm:
             values["most_lenses"],
         )
         if values[FREE_SPACE]:
-            add_space(drawn, values["free_where"], values["free_mm"], drawn.z_range[1])
+            add_space(drawn, BETWEEN, values["free_mm"], drawn.z_range[1])
         return drawn
 
     def hints(values: Values) -> dict[str, str]:
@@ -594,7 +591,7 @@ def expander_form() -> SearchForm:
         more=(
             makers_row(),
             coating_row(),
-            space_row((BETWEEN, BEFORE, BEHIND), 30.0),
+            space_row((BETWEEN,), 30.0),
             pulse_row(),
         ),
         sketch=sketch,

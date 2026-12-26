@@ -188,6 +188,8 @@ class ReportedDesign:
         The most useful first; empty if nothing needs to be adjustable.
     adjustments_known : bool
         False if the search did not work out what to make adjustable: nothing is said of it then.
+    advice : tuple of str
+        What else to know of setting it up, such as how the focus is set, in short sentences.
     lengths : tuple of Length
         For the close look; empty for a design with a bent path.
     notes : tuple of str
@@ -207,6 +209,7 @@ class ReportedDesign:
     facts: tuple[Fact, ...] = ()
     adjustments: tuple[Adjustment, ...] = ()
     adjustments_known: bool = True
+    advice: tuple[str, ...] = ()
     lengths: tuple[Length, ...] = ()
     notes: tuple[str, ...] = ()
     title: str = ""
@@ -242,7 +245,8 @@ class LensCount:
     key : str
         The best design's; empty if there is none.
     words : str
-        Why there is none ("not searched", "none reaches the focal length").
+        Why there is none ("not searched", "none reaches the focal length"), or what is particular
+        about it.
     """
 
     lenses: int
@@ -266,6 +270,8 @@ class SearchReport:
         What they are compared with: the simple design, a bought lens, the present design.
     lens_counts : tuple of LensCount
         In order; empty if every design has as many lenses, as when one is swapped.
+    count_advice : str
+        How many lenses to take, in plain words; empty if the search does not say.
     range_words : str
         What the range of each design is, e.g. "The bar holds nine builds in ten."
     order_words : str
@@ -286,6 +292,7 @@ class SearchReport:
     designs: tuple[ReportedDesign, ...]
     beside: tuple[ReportedDesign, ...] = ()
     lens_counts: tuple[LensCount, ...] = ()
+    count_advice: str = ""
     range_words: str = ""
     order_words: str = ""
     searched: tuple[str, ...] = ()

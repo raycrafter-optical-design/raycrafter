@@ -430,7 +430,7 @@ class _Tile(QAbstractButton):
         self.setCheckable(design is not None)
         self.setEnabled(design is not None)
         self.setAccessibleName(name if design is None else f"{name}, {measure.text(design.value)}")
-        self.setToolTip(words if design is None else design.name)
+        self.setToolTip("\n".join(each for each in (design.name if design else "", words) if each))
         self.setMinimumWidth(150)
         self.setFixedHeight(58)
 

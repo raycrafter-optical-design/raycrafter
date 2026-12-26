@@ -39,6 +39,9 @@ PAPER_MARGIN_PX = 18
 FACTS_BESIDE = 6
 FACT_COLUMNS = 3
 NOTHING_TO_ADJUST = "Nothing needs to be adjustable: fixed mounts will do."
+ONLY_THE_FOCUS = (
+    "Only what sets the focus needs to be adjustable: fixed mounts will do for the rest."
+)
 
 
 def travel_text(length_mm: float) -> str:
@@ -205,12 +208,16 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
 def build_words(design: ReportedDesign, brief: bool) -> str:
     """What to make adjustable, as rich text; with ``brief``, only the most useful. Empty if that
     was not worked out."""
-    if design.adjustments:
-        first = "Make adjustable: " if brief else ""
-        chosen = design.adjustments[:1] if brief else design.adjustments
-        lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
-        return "".join(f'<p style="margin: 0px 0px 6px 0px;">{line}</p>' for line in lines)
-    return NOTHING_TO_ADJUST if design.adjustments_known else ""
+    if not design.adjustments_known:
+        return ""
+    first = "Make adjustable: " if brief else ""
+    chosen = design.adjustments[:1] if brief else design.adjustments
+    lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
+    if not lines:
+        lines = [ONLY_THE_FOCUS if design.advice else NOTHING_TO_ADJUST]
+    if not brief:
+        lines += [escape(each) for each in design.advice]
+    return "".join(f'<p style="margin: 0px 0px 6px 0px;">{line}</p>' for line in lines)
 
 
 class CloseLook(QWidget):

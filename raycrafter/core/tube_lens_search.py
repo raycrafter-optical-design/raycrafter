@@ -57,9 +57,11 @@ from raycrafter.core.oriented_lenses import (
     lenses_for_search,
 )
 from raycrafter.core.search_finish import (
-    adjustments_share,
+    BestSoFar,
+    StepShares,
     advise_designs,
     compare_lens_counts,
+    step_shares,
 )
 from raycrafter.core.search_limits import (
     compared_notes,
@@ -140,10 +142,7 @@ BOUGHT_FOCAL_REACH = 0.5
 # on paper it raises that from 0.71 to 0.76. So it only chooses which designs are analysed.
 SPHERICAL_SIZE_WEIGHT = 0.03
 MOST_AS_BUILT_WAVELENGTHS = 3
-# About what share of the time the builds take, and before them the search itself (the rest is the
-# check of the best)
-AS_BUILT_SHARE = 0.75
-SEARCH_SHARE = (1.0 - AS_BUILT_SHARE) * 0.55
+STAGE_WEIGHTS = {1: 0.01, 2: 0.05, 3: 0.94}
 COATED_FOR_OTHERS = (
     ": outside its range a coating can reflect more than bare glass, and is counted here as bare"
 )
@@ -700,6 +699,11 @@ def _apply_preference(designs: list[FoundDesign], request: LensChoice) -> tuple[
     )
 
 
+def shares_of(request: TubeLensRequest) -> StepShares:
+    """About what share of the time each step takes."""
+    return step_shares(request, built=0.75, searched=0.55, weights=STAGE_WEIGHTS)
+
+
 def find_tube_lenses(
     request: TubeLensRequest,
     catalog: LensCatalog | None = None,
@@ -735,12 +739,7 @@ def find_tube_lenses(
     report = progress or (lambda fraction, text: None)
     stop = stop or (lambda: False)
     request = checked(request)
-    best_score = [(-1, 0.0)]
-
-    def tell_if_better(design: FoundDesign) -> None:
-        if on_better is not None and design.score > best_score[0]:
-            best_score[0] = design.score
-            on_better(design)
+    best_so_far = BestSoFar(on_better)
 
     if catalog is None or catalog is load_catalog():
         catalog, table = load_catalog(), lens_shape_table()  # read once, then shared
@@ -781,17 +780,12 @@ def find_tube_lenses(
         *limit_sentences(request),
     ]
 
-    # What share of the time each part takes, roughly: the triples and the builds
-    adjust_share = adjustments_share(request.as_built, request.adjustments)
-    as_built_share = 0.75 - adjust_share if request.as_built else 0.0
-    search_share = (1.0 - as_built_share - adjust_share) * 0.55
-    weights = {1: 0.01, 2: 0.05, 3: 0.94}
-    total_weight = sum(weights[count] for count in counts)
+    shares = shares_of(request)
     coverage: list[Coverage] = []
     candidates: list[_Candidate] = []
     done = 0.0
     for count in counts:
-        share = search_share * weights[count] / total_weight
+        share = shares.by_count[count]
         used = lenses
         if count == 3 and len(lenses.oriented) > 1.05 * MOST_LENSES_FOR_TRIPLES:
             used = lenses.narrowest(MOST_LENSES_FOR_TRIPLES)
@@ -844,7 +838,6 @@ def find_tube_lenses(
     shortlist.sort(key=_promise)
     if stopped:
         shortlist = shortlist[: request.designs]
-    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     dropped: Counter = Counter()
     clearance_mm = 1.0
@@ -853,7 +846,7 @@ def find_tube_lenses(
             stopped = True
             break
         report(
-            done + check_share * number / max(len(shortlist), 1),
+            done + shares.check * number / max(len(shortlist), 1),
             f"Checking design {number + 1} of {len(shortlist)} with RayCrafter's analyses",
         )
         try:
@@ -866,19 +859,19 @@ def find_tube_lenses(
             dropped[reason] += 1
         else:
             designs.append(design)
-            tell_if_better(design)
+            best_so_far.add(design)
     if dropped:
         covered.append(
             "RayCrafter's own check dropped "
             + "; ".join(f"{count} design(s) where {reason}" for reason, count in dropped.items())
             + "."
         )
-    done += check_share
+    done += shares.check
     designs.sort(key=_promise_measured)  # the tolerance analysis takes these in this order
     if request.as_built:
         stopped = stopped or stop()
 
-    if request.as_built and not stopped:
+    if request.as_built and designs and not stopped:
         to_build = _designs_to_build(designs, request)
         compared = [design for design in (achromat, bought) if design is not None]
         jobs = to_build + compared
@@ -889,7 +882,7 @@ def find_tube_lenses(
                 fraction: float, text: str, number: int = number, design: FoundDesign = design
             ) -> None:
                 report(
-                    done + as_built_share * (number + fraction) / len(jobs),
+                    done + shares.build * (number + fraction) / len(jobs),
                     f"As built, design {number + 1} of {len(jobs)} ({design.name}): {text}",
                 )
 
@@ -902,7 +895,7 @@ def find_tube_lenses(
                 break
             built = design.measures.as_built
             if number < len(to_build):
-                tell_if_better(design)
+                best_so_far.add(design)
             if built is not None and (best is None or built.median_strehl > best.median_strehl):
                 best = built
         if stopped:
@@ -916,7 +909,7 @@ def find_tube_lenses(
                 f"of {len(designs)} designs, and the list is of those."
             )
             designs = to_build
-    elif request.as_built:
+    elif request.as_built and stopped:
         covered.append("Stopped before the designs' quality as built was worked out.")
 
     designs.sort(key=lambda design: design.score, reverse=True)
@@ -956,7 +949,7 @@ def find_tube_lenses(
             lambda design, tell, stop: advice_for_image(design, request, tell, stop),
             (request.as_built, request.adjustments),
             covered,
-            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),
             stop,
         )
     if designs and bought is not None:
