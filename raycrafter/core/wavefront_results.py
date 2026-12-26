@@ -24,6 +24,7 @@ from raycrafter.core.light_guide import light_guide_reason
 # ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
 # there (``test_pupil_quadrature``) still takes effect here.
 from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
+from raycrafter.core.rim_diffraction import rim_notes
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_bound import (
     bound_note,
@@ -185,6 +186,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
         result.strehl_on_grid = float(result.intensity.max())
     if obstructions.has_spider_vanes(state):
         result.notes.append(VANES_PSF_NOTE)
+    result.notes += rim_notes(state, [light], "psf")  # a rim's own diffraction (#581)
     return result
 
 
@@ -293,6 +295,11 @@ def compute_wavefront_vs_field(
         else:  # too aberrated: only a bound (#551)
             result.strehl_bound[place] = strehl_upper_bound(wave)
             result.strehl[place] = reported_strehl(result.strehl_bound[place])
+    # A rim's own diffraction (#581), at the angles with a Strehl ratio: at the longest
+    # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
+    summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
+    if summed.size:
+        result.notes += rim_notes(state, [swept[number] for number in summed], "strehl")
     if unfocused:
         result.notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")
     note = bound_note(result.strehl_bound)

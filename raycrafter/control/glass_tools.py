@@ -34,7 +34,10 @@ class GlassTools:
         reflectance ("coated", "uncoated" or "cemented") and each glass's absorption are
         listed, and each filled gap's absorption under media (water, oil, ...). A design with a
         black box counts as one row (black_boxes) if it has a measured value (the Cousa's, with its
-        source), else total is null and note says why. notes holds the assumptions: a
+        source), else total is null and note says why. polarisation_share is what wave plates,
+        polarisers and beam splitter cubes leave, included in total, and polarisation_share_range
+        the least and most it can be (null without any: ``get_polarisation`` has the details). notes
+        holds the assumptions: a
         coated surface is taken to reflect the vendor's published limit for its coating.
         """
         result = self.model.compute_transmission()
@@ -47,6 +50,12 @@ class GlassTools:
             "glass": [_rounded(asdict(piece)) for piece in result.pieces],
             "media": [_rounded(asdict(piece)) for piece in result.media],
             "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
+            "polarisation_share": None
+            if result.polarisation is None
+            else round(result.polarisation.share, 5),
+            "polarisation_share_range": None
+            if result.polarisation is None
+            else [round(limit, 5) for limit in result.polarisation.share_range],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }
@@ -54,18 +63,30 @@ class GlassTools:
     def get_light_delivered(self) -> dict:
         """Of the light the objective collects from the object field, the share that reaches
         the detector (or the image plane where there is none): how well the optics behind the
-        objective carry it (#301). Needs object points as the fields.
+        objective carry it (#301). Needs object points as the fields, or a light guide. share_of
+        says what the shares are of.
 
         The object is a disc as wide as the farthest object point, sampled evenly by area
         (not at the drawn points), each point emitting equally in all directions. The
         objective is the elements up to the back aperture where one is marked, else the first
-        element; its own losses are not counted. delivered (0 to 1, mean over the fields'
-        wavelengths) counts every rim, aperture, black box and the detector's edges behind it,
-        and the glass and coating losses behind it where known (else it is geometric and
-        transmission_included is false). geometric leaves out glass and coatings;
-        standard_error is the sampling uncertainty; collected_of_all is the share of all the
-        light (4 pi) the objective collects. Each wavelength lists losses: where the rest is
-        lost (an element, or "beside the detector"), as shares of the light collected.
+        element; its own losses are not counted. With a light guide and no back aperture
+        marked there is no objective: the shares are of all the light the guide sends, so the
+        light that misses the first lens is lost, and that lens's glass and coatings count.
+
+        delivered (0 to 1, mean over the fields' wavelengths) counts every rim, aperture, black
+        box and the detector's edges on the way, and the glass and coating losses where known
+        (else it is geometric and transmission_included is false): each ray's reflection at
+        each face at its own angle, unpolarised, and absorption along its own path. How much a
+        maker's broadband coating reflects at an angle is assumed (makers publish it at normal
+        incidence), so delivered_range gives the least and the most the share can plausibly be
+        (the same as delivered with no such coating). range_matters is true if they are 1 point
+        or more apart: then quote the range. geometric leaves out glass and coatings.
+
+        Each wavelength's transmission is what glass and coatings pass of the light delivered;
+        central_ray_transmission what they pass of the central ray, every face met head-on.
+        losses says where the rest is lost (an element, or "beside the detector"), as shares of
+        the same light. standard_error is the sampling uncertainty; collected_of_all the share
+        of all the light (4 pi, or the guide's) that the objective or first lens lets through.
         """
         result = self.model.compute_collection()
         available = not result.unavailable_reason
@@ -74,7 +95,10 @@ class GlassTools:
             return round(value, 5) if available and math.isfinite(value) else None
 
         return {
+            "share_of": result.light_counted if available else None,
             "delivered": number(result.delivered),
+            "delivered_range": [number(value) for value in result.delivered_range],
+            "range_matters": available and result.range_matters,
             "geometric": number(result.geometric),
             "standard_error": number(result.standard_error),
             "collected_of_all": number(result.collected_of_all),
@@ -90,6 +114,12 @@ class GlassTools:
                     "transmission": None
                     if math.isnan(each.transmission)
                     else round(each.transmission, 5),
+                    "transmission_range": None
+                    if math.isnan(each.transmission)
+                    else [round(value, 5) for value in each.transmission_range],
+                    "central_ray_transmission": None
+                    if each.glass_behind is None
+                    else round(each.glass_behind.total, 5),
                     "transmission_note": each.transmission_reason,
                     "cone_sampled_deg": round(each.cap_deg, 2),
                     "rays": each.rays,

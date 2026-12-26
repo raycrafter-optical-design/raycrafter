@@ -73,3 +73,10 @@ puts the beam 17 mm off the axis, past a 1-inch lens.
 D: `INCIDENCE_RANGE_DEG` stays 5 to 85, with 0 apart.
 W: the trace would allow less, but nine tests pin the refusal, and a fold at 2 degrees (the axis turns) would
 be taken for a return mirror tilted by 2 (it does not), which gives other rays.
+
+### 261226 A beam splitter cube ends the way back (#592)
+D: a cube the light leaves another way than it came is the first element of the run by rule, and what is behind keeps its
+distance from the cube, not from the element in front of the run.
+W: behind it the light stands beside the bench, on the cube's own side; keeping it on the element in front would slide the
+detector arm along the light when an unrelated lens in the incoming beam moves.
+X: a second kind of rule with a "cube id": the diagonal's two settings already say it.

@@ -9,6 +9,7 @@ from optiland.mtf import FFTMTF
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf as mtf_module
+from raycrafter.core import mtf_pupil
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import gaussian_diffraction_limit
 from raycrafter.core.optic_builder import build_optic_for_beam
@@ -56,7 +57,7 @@ def test_each_cell_of_the_grid_has_the_share_of_it_inside_the_outline():
     spacing = 0.0137
     along_l, along_m = (np.arange(0.0, top + 0.5 * spacing, spacing) for top in (1.0, 0.8))
 
-    share = mtf_module._share_inside(outline, along_l, along_m, spacing, spacing)
+    share = mtf_pupil._share_inside(outline, along_l, along_m, spacing, spacing)
 
     assert np.sum(share) * spacing**2 == pytest.approx(area, rel=1e-4)
     assert share.max() == 1.0 and share.min() == 0.0
@@ -87,6 +88,7 @@ def test_a_narrow_pupil_turned_to_the_shift_counts_only_the_light_in_both(turn_d
         column=column,
         pupil_x=pupil_x,
         pupil_y=pupil_y,
+        image_mm=np.zeros((u.size, 2)),
         amplitude=np.ones(u.size),
         focus_ratio=0.0,
     )
@@ -160,11 +162,12 @@ def test_an_aberration_free_lens_has_the_mtf_of_a_circular_pupil():
 
 
 def defocused_circular_pupil(
-    frequency: np.ndarray, cutoff: float, defocus_waves: float
+    frequency: np.ndarray, cutoff: float, defocus_waves: float, signed: bool = False
 ) -> np.ndarray:
     """Hopkins' MTF of a circular pupil with ``defocus_waves`` of defocus (W020) at its rim:
     the overlap of the pupil (radius 1) with itself shifted by d = 2 frequency / cutoff, in which
-    the defocus phases leave 2 pi W020 x 2 d x; summed along y, analytically."""
+    the defocus phases leave 2 pi W020 x 2 d x; summed along y, analytically. ``signed``: the OTF,
+    which is real here."""
     values = []
     for shift in 2.0 * np.clip(frequency / cutoff, 0.0, 1.0):
         x = np.linspace(-(1.0 - shift / 2.0), 1.0 - shift / 2.0, 20001)
@@ -172,7 +175,7 @@ def defocused_circular_pupil(
         values.append(
             (2.0 / np.pi) * np.trapezoid(chord * np.cos(4.0 * np.pi * defocus_waves * shift * x), x)
         )
-    return np.abs(np.array(values))
+    return np.array(values) if signed else np.abs(np.array(values))
 
 
 def test_far_from_focus_the_frequencies_follow_the_reference_sphere():

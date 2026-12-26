@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core.model import OpticalModel
 
 
@@ -26,6 +27,7 @@ class ObstructionTools:
 
         def _place(self, new_element, front_z_mm: float, no_room_message: str) -> dict: ...
 
+    @says_where_medium_ends
     def add_obstruction(
         self,
         shape: str | None = None,
@@ -72,6 +74,7 @@ class ObstructionTools:
         self.model.add_obstruction(**settings)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
 
+    @says_where_medium_ends
     def insert_obstruction(
         self,
         z_mm: float,

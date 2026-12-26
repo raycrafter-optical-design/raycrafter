@@ -636,7 +636,7 @@ def cousa_behind_a_coverslip():
 
 
 def test_the_cousa_cannot_say_where_the_photons_are_beyond_its_fitted_field():
-    """The Cousa surrogate was fitted to fields of 7 degrees (a point 2.5 mm off the axis). Light
+    """The Cousa surrogate was fitted to fields of 8.5 degrees (a point 3 mm off the axis). Light
     from a point on the axis, within the NA 0.5 the box takes, is all inside the fit; scattered
     light that leaves the tissue farther out is marked ``outside_fit``, neither passed nor
     blocked (#25)."""
@@ -654,10 +654,10 @@ def test_the_cousa_cannot_say_where_the_photons_are_beyond_its_fitted_field():
     traced = scattered_collection.objective_trace(state, phantom, deep, 20_000)
     radius = np.hypot(traced.escaped.x_mm, traced.escaped.y_mm)
     outside, collected = traced.outside_fit, traced.collected
-    assert outside.mean() > 0.1  # a large share
-    assert np.mean(radius[outside] > 2.0) > 0.8  # beyond about 20 mm * tan 7 degrees
+    assert outside.mean() > 0.05  # a good share, although the fit goes to 8.5 degrees
+    assert np.mean(radius[outside] > 2.5) > 0.8  # beyond about 20 mm * tan 8.5 degrees
     assert not np.any(outside & collected)
-    assert np.mean(radius[collected] < 2.7) > 0.99  # almost nothing is passed from beyond it
+    assert np.mean(radius[collected] < 3.25) > 0.99  # almost nothing is passed from beyond it
 
 
 def test_the_oba_place_is_at_the_back_of_the_objective():
@@ -795,3 +795,117 @@ def test_the_best_focus_is_the_rms_one_unless_the_wings_dominate_the_scattered_l
     assert scattered.rms_um.min() > 1.5 * scattered.ee50_um.min()
     assert scattered.best_basis == "EE50"
     assert scattered.best_focus_mm == scattered.best_ee50_defocus_mm
+
+
+# ------------------------------------------- the light with glass and coating losses (#540)
+
+
+def test_each_place_behind_the_objective_has_its_light_less_the_glass_and_coating_losses():
+    from raycrafter.core.collection import objective_element_index
+    from raycrafter.core.scattered_collection import _with_objective
+    from raycrafter.core.scattered_flux import central_shares
+
+    state = real_lens_phantom_state()
+    phantom, emitter = phantom_of(state, Emitter("disc", radius_um=50.0, depth_um=300.0))
+    result = compute_scattered_collection(state, phantom, emitter, photons=32_768)
+    depth = result.depths[0]
+    assert depth.losses_reason == ""
+    places = {place.place: place for place in depth.places}
+
+    # In front of the objective's back there is none; at it, the objective's own are not counted
+    assert math.isnan(places[OFA].with_losses.of_emitted)
+    assert places[OBA].with_losses.of_oba == pytest.approx(1.0)
+    assert places[OBA].with_losses.of_emitted == pytest.approx(places[OBA].fraction_of_emitted)
+
+    # Behind each lens the light is less than the photons counted, and never grows
+    behind = depth.places[depth.places.index(places[OBA]) + 1 :]
+    assert all(place.with_losses.of_oba < place.fraction_of_oba for place in behind)
+    shares = [place.with_losses.of_oba for place in depth.places[1:]]
+    assert shares == sorted(shares, reverse=True)
+
+    # Behind an objective the light is nearly parallel: at the image plane it is, to a third of
+    # a point, the photons counted times what the central ray's transmission gives. It is less:
+    # the flints of the achromats are thicker, and absorb more, away from the axis.
+    marked = _with_objective(state)
+    central, _ = central_shares(
+        marked, phantom.wavelength_nm, range(objective_element_index(marked) + 1)
+    )
+    last = depth.places[-1]
+    assert last.with_losses.of_oba == pytest.approx(
+        last.fraction_of_oba * central.result.total, abs=3e-3
+    )
+    assert last.with_losses.of_oba <= last.fraction_of_oba * central.result.total + 1e-12
+    low, high = last.with_losses.range_of_oba
+    assert low <= last.with_losses.of_oba <= high
+    assert depth.last_share == last.with_losses.of_oba
+    assert last.with_losses.of_emitted / last.with_losses.of_oba == pytest.approx(
+        places[OBA].fraction_of_emitted
+    )
+    assert any("own angle" in note for note in result.notes)
+    assert depth.has_unknown_coating
+
+
+def test_ideal_lenses_lose_nothing_so_the_light_with_losses_is_the_photons_counted():
+    state = relay()
+    result = compute_scattered_collection(state, IN_AIR, POINT, photons=4096, replicates=2)
+    for place in result.depths[0].places[1:]:
+        assert place.with_losses.of_oba == pytest.approx(place.fraction_of_oba)
+        assert place.with_losses.of_emitted == pytest.approx(place.fraction_of_emitted)
+        assert place.with_losses.standard_error_of_emitted == pytest.approx(
+            place.standard_error_of_emitted, nan_ok=True
+        )
+
+
+def test_losses_that_are_not_known_leave_the_photons_counted_and_say_why(monkeypatch):
+    from raycrafter.core import scattered_collection
+
+    # As for a black box behind the objective that has no measured transmission
+    monkeypatch.setattr(
+        scattered_collection, "central_shares", lambda *_arguments: (None, "no data for the box")
+    )
+    result = compute_scattered_collection(relay(), IN_AIR, POINT, photons=2048, replicates=1)
+    depth = result.depths[0]
+    assert depth.losses_reason == "no data for the box"
+    assert all(math.isnan(place.with_losses.of_oba) for place in depth.places)
+    assert depth.last_share == depth.places[-1].fraction_of_oba
+    assert any("not known (no data for the box)" in note for note in result.notes)
+
+
+def test_where_a_photon_stopped_is_numbered_in_the_order_of_the_places():
+    from raycrafter.core.collection import (
+        BESIDE_DETECTOR,
+        DETECTOR_HOUSING,
+        MISSED_IMAGE,
+        OUTSIDE_DETECTOR_NA,
+        OUTSIDE_FIT,
+        OUTSIDE_IMAGE_OPENING,
+    )
+    from raycrafter.core.scattered_collection import _LABEL_PREFIX, _stopped_at
+
+    state = relay()  # three elements
+    lost_at = np.array(
+        [
+            "",
+            f"{_LABEL_PREFIX}2",
+            f"{_LABEL_PREFIX}1 ({OUTSIDE_FIT})",
+            MISSED_IMAGE,
+            OUTSIDE_IMAGE_OPENING,
+            DETECTOR_HOUSING,
+            BESIDE_DETECTOR,
+            OUTSIDE_DETECTOR_NA,
+        ],
+        dtype=object,
+    )
+    assert _stopped_at(state, lost_at).tolist() == [5, 2, 1, 3, 3, 3, 4, 4]
+
+
+def test_what_a_detectors_housing_stops_is_gone_at_the_image_plane_with_losses_too():
+    # The image plane's light is what is past the housing, photons counted or with losses
+    state = relay()
+    state.detector = Detector(part_number="PMT5101/M", diameter_mm=5.0)
+    state.image_z += 30.0  # out of focus: wider than the openings
+    result = compute_scattered_collection(state, IN_AIR, POINT, photons=4096, replicates=2)
+    depth = result.depths[0]
+    assert depth.losses["the detector's housing"] > 0.05
+    for place in depth.places[1:]:  # ideal lenses lose nothing
+        assert place.with_losses.of_oba == pytest.approx(place.fraction_of_oba)

@@ -12,6 +12,7 @@ import numpy as np
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mtf_points import points_to_send
 from raycrafter.core.state import OpticalState
 
 MAX_CURVE_POINTS = 25  # curves sent to the agent are thinned to about this many points
@@ -56,17 +57,29 @@ class AnalysisTools:
         limit (too high for a lens near the diffraction limit). Where the aberrations are too
         large for a diffraction MTF it is given anyway; geometric then says so, and notes why.
         frequencies_cycles_per_mm (increasing): the MTF at exactly these, all of them returned
-        (0 beyond the cutoff); by default about 25 from 0 to the cutoff.
+        (0 beyond the cutoff); by default about 25 from 0 to the cutoff, or for a large spot to
+        where the curves have faded, closer together where the curves bend. null: not worked out there, as notes say.
+        notes also name a part whose edge cuts the light far from the pupil: the MTF leaves out
+        the diffraction there, and they say about how far off it can be.
         """
         result = self.model.compute_mtf(geometric, frequencies_cycles_per_mm)
         indices = (
             np.arange(len(result.frequency))
             if frequencies_cycles_per_mm is not None
-            else _thinning_indices(len(result.frequency))
+            else points_to_send(
+                result.frequency,
+                [
+                    result.tangential,
+                    result.sagittal,
+                    result.limit_tangential,
+                    result.limit_sagittal,
+                ],
+                MAX_CURVE_POINTS,
+            )
         )
         return {
             "field_index": self.model.state.selected_field_index,
-            "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
+            "frequency_cycles_per_mm": _thinned(result.frequency, indices, 4),
             "tangential": _thinned(result.tangential, indices),
             "sagittal": _thinned(result.sagittal, indices),
             "limit_tangential": _thinned(result.limit_tangential, indices),

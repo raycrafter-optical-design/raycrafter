@@ -10,7 +10,8 @@ button) opens it beside the palette.
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
 Custom button holds a custom lens (designed, or saved by the user), a custom mirror and a saved
 assembly (``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
-(``APERTURE_FAMILY``). The button's menu chooses which tool it shows and starts it; each tool
+(``APERTURE_FAMILY``), and the Window button a window, and a wave plate or polariser
+(``WINDOW_FAMILY``, #592). The button's menu chooses which tool it shows and starts it; each tool
 keeps its own shortcut and icon.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
@@ -42,6 +43,7 @@ from raycrafter.gui.style import TOOL_ICON_SIZE_PX
 from raycrafter.gui.tool_icons import (
     aperture_icon,
     autofocus_icon,
+    beam_splitter_cube_icon,
     catalogue_lens_icon,
     custom_mirror_icon,
     detector_icon,
@@ -53,6 +55,7 @@ from raycrafter.gui.tool_icons import (
     obstruction_icon,
     optomech_icon,
     paraxial_lens_icon,
+    polarisation_plate_icon,
     saved_assembly_icon,
     scanner_icon,
     user_part_icon,
@@ -86,10 +89,12 @@ class Tool(Enum):
     ADD_CUSTOM_MIRROR = "add custom mirror"
     ADD_ASSEMBLY = "add saved assembly"
     ADD_WINDOW = "add window"
+    ADD_POLARISATION_PLATE = "add wave plate or polariser"
     ADD_MEDIUM = "immersion medium"
     ADD_APERTURE = "add aperture"
     ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
+    ADD_BEAM_SPLITTER_CUBE = "add beam splitter cube"
     ADD_SCANNER = "add scanner"
     ADD_CAGE_CUBE = "add cage cube"
     ADD_DETECTOR = "add detector"
@@ -121,7 +126,18 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Add saved assembly",
         "",
     ),
-    Tool.ADD_WINDOW: (window_icon, "Window", "Add window", "W"),
+    Tool.ADD_WINDOW: (
+        lambda: window_icon(with_menu_mark=True),
+        "Window",
+        "Add window",
+        "W",
+    ),
+    Tool.ADD_POLARISATION_PLATE: (
+        lambda: polarisation_plate_icon(with_menu_mark=True),
+        "Polarise",
+        "Add wave plate or polariser",
+        "",
+    ),
     Tool.ADD_MEDIUM: (immersion_icon, "Immersion", "Immersion medium", "I"),
     Tool.ADD_APERTURE: (
         lambda: aperture_icon(with_menu_mark=True),
@@ -135,7 +151,18 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Add obstruction",
         "B",
     ),
-    Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add mirror", "M"),
+    Tool.ADD_MIRROR: (
+        lambda: fold_mirror_icon(with_menu_mark=True),
+        "Mirror",
+        "Add mirror",
+        "M",
+    ),
+    Tool.ADD_BEAM_SPLITTER_CUBE: (
+        lambda: beam_splitter_cube_icon(with_menu_mark=True),
+        "Splitter",
+        "Add beam splitter cube",
+        "",
+    ),
     Tool.ADD_SCANNER: (scanner_icon, "Scanner", "Add scanner", "S"),
     Tool.ADD_CAGE_CUBE: (optomech_icon, "Cube", "Add cage cube", "C"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
@@ -149,14 +176,20 @@ CUSTOM_FAMILY = (
     Tool.ADD_ASSEMBLY,
 )
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
-TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY)
+MIRROR_FAMILY = (Tool.ADD_MIRROR, Tool.ADD_BEAM_SPLITTER_CUBE)
+WINDOW_FAMILY = (Tool.ADD_WINDOW, Tool.ADD_POLARISATION_PLATE)
+TOOL_FAMILIES = (CUSTOM_FAMILY, WINDOW_FAMILY, APERTURE_FAMILY, MIRROR_FAMILY)
 # The family menus' icons: the tools' own, without the corner triangle.
 FAMILY_MENU_ICONS = {
     Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
     Tool.ADD_ASSEMBLY: saved_assembly_icon,
+    Tool.ADD_WINDOW: window_icon,
+    Tool.ADD_POLARISATION_PLATE: polarisation_plate_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,
+    Tool.ADD_MIRROR: fold_mirror_icon,
+    Tool.ADD_BEAM_SPLITTER_CUBE: beam_splitter_cube_icon,
 }
 
 # Each tool that belongs to a family, and its family.
@@ -269,7 +302,9 @@ class ToolPalette(QToolBar):
             self._add_family_menu(family)
             self.show_in_button(family[0])
         self.custom_family_menu = self.family_menus[CUSTOM_FAMILY]
+        self.window_family_menu = self.family_menus[WINDOW_FAMILY]
         self.aperture_family_menu = self.family_menus[APERTURE_FAMILY]
+        self.mirror_family_menu = self.family_menus[MIRROR_FAMILY]
 
         self.autofocus_action = QAction(autofocus_icon(with_menu_mark=False), "Spot", self)
         self.autofocus_action.setToolTip("Focus at smallest RMS spot")
@@ -296,6 +331,10 @@ class ToolPalette(QToolBar):
             entry.setIconVisibleInMenu(True)  # see _tool_menu
             entry.triggered.connect(
                 lambda _checked=False, tool=tool: self.tool_actions[tool].trigger()
+            )
+            others = [TOOL_DETAILS[each][2].removeprefix("Add ") for each in family if each != tool]
+            self.tool_actions[tool].setToolTip(
+                f"{with_shortcut(name, shortcut)}\nCorner: {', '.join(others)}"
             )
             button = self.widgetForAction(self.tool_actions[tool])
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)

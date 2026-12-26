@@ -120,13 +120,15 @@ class AnalysisMethods:
         the light that gets through along each axis, ``limit_tangential`` and
         ``limit_sagittal``. The arrays are empty if there is no MTF (no light gets through, the
         output is collimated, ...), as ``unavailable_reason`` then says. With a cylindrical
-        lens a curve may stop short (NaN beyond), where the wavefront changes too fast across
-        the pupil for it, e.g. across a line focus; ``notes`` then say so.
+        lens, or far from focus, a curve may stop short (NaN beyond), where the wavefront
+        changes too fast across the pupil for it, e.g. across a line focus; ``notes`` then say so.
 
         ``frequencies`` (cycles/mm, increasing, 0 or more): give the curves at these, each
         worked out at that frequency (not interpolated), e.g. to compare with another
         program's MTF. Beyond the cutoff the MTF is 0. By default they run from 0 to the
-        cutoff (the geometric MTF's stop sooner for a large spot). ValueError if they are not
+        cutoff, closer together where the curve needs it, or for a large spot (a geometric
+        MTF, or light far from focus) to where the curves have faded: their number and
+        spacing differ from field to field. ValueError if they are not
         increasing frequencies of 0 or more.
 
         Example

@@ -21,17 +21,19 @@ from dataclasses import asdict
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
+from raycrafter.control.cube_tools import CubeTools, cube_properties
 from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.field_tools import FieldTools, field_properties
 from raycrafter.control.file_tools import FileTools
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
+from raycrafter.control.gap_search_tools import GapSearchTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
 from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.lens_coating_tools import LensCoatingTools, coating_properties
-from raycrafter.control.medium_tools import MediumTools, medium_properties
+from raycrafter.control.medium_tools import MediumTools, medium_properties, says_where_medium_ends
 from raycrafter.control.mirror_tools import (
     MirrorTools,
     light_guide_properties,
@@ -42,6 +44,7 @@ from raycrafter.control.obstruction_tools import ObstructionTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
+from raycrafter.control.polarisation_tools import PolarisationTools, plate_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.return_pass_tools import ReturnPassTools, return_pass_properties
 from raycrafter.control.scanner_tools import ScannerTools
@@ -56,6 +59,7 @@ from raycrafter.core import cage_cubes, gap_optimisation, return_pass
 from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
+from raycrafter.core.fold_path import is_folded
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
@@ -68,6 +72,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
+    PolarisationKind,
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
@@ -171,6 +176,9 @@ def _element_properties(element: AnyElement) -> dict:
         "vendor": element.vendor,
         "mount_type": element.mount_type,
         "semi_aperture_mm": json_number(element.semi_aperture),
+        # The glass's outside size, by which it is drawn and spaced (#145); a rectangular
+        # lens's is its height, and the clear one where no other is known
+        "outside_diameter_mm": json_number(2.0 * element.outside_semi_diameter_mm),
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
@@ -182,6 +190,8 @@ def _element_properties(element: AnyElement) -> dict:
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
+        "beam_splitter_cube": cube_properties(element),
+        "polarisation_plate": plate_properties(element),
         **cylinder_properties(element),
         **tilt_properties(element),
     }
@@ -209,6 +219,8 @@ class DesignTools(
     SweepTools,
     WavefrontTools,
     WindowTools,
+    CubeTools,
+    PolarisationTools,
     PolychromaticTools,
     ImageTools,
     ToleranceTools,
@@ -216,6 +228,7 @@ class DesignTools(
     SingletTools,
     CylinderTools,
     PlateTiltTools,
+    GapSearchTools,
     FieldTools,
     UserPartTools,
     FileTools,
@@ -285,7 +298,8 @@ class DesignTools(
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
-        mirror. ``instruments`` lists the live instruments (``add_instrument``): each one's
+        mirror, or a beam splitter cube that turns the light. ``instruments`` lists
+        the live instruments (``add_instrument``): each one's
         ``id`` (its assembly's), ``kind``, ``name``, ``element_indices``, ``inputs`` and
         ``results``. ``return_passes`` says where a mirror sends the light back through the
         elements in front of it (``send_light_back``): ``mirror_index``, ``first_pass_indices`` and
@@ -294,7 +308,12 @@ class DesignTools(
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
         its ``window`` spec (``diameter_mm``, null if it has a ``rectangle_mm``, ``thickness_mm``, ``material``,
-        ``material_label``, ``coating``); ``window`` is null for any other element. Each
+        ``material_label``, ``coating``); ``window`` is null for any other element. A
+        beam splitter cube (``add_beam_splitter_cube``) is a square window whose
+        ``beam_splitter_cube`` holds ``size_mm``, ``side_deg``, ``turns``, ``turns_back`` and how it
+        shares the light, and a wave plate or polariser (``add_polarisation_plate``) a round one
+        whose ``polarisation_plate`` holds ``kind``, ``axis_deg``, ``design_wavelength_nm`` and
+        ``extinction_ratio`` (both null for any other element). Each
         element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
@@ -372,7 +391,7 @@ class DesignTools(
         source_gap = self.model.source_gap()
         return {
             "elements": elements,
-            "folded": any(isinstance(element, PlacedMirror) for element in state.elements),
+            "folded": is_folded(state),
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
@@ -406,6 +425,12 @@ class DesignTools(
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
+            "source_polarisation": {
+                "kind": str(state.source_polarisation.kind),
+                "angle_deg": state.source_polarisation.angle_deg
+                if state.source_polarisation.kind == PolarisationKind.LINEAR
+                else None,
+            },
             **phantom_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),
@@ -438,6 +463,12 @@ class DesignTools(
         (category "Off-axis parabolas", e.g. query "OAP"), whose ``focal_length_mm`` is the
         reflected focal length. Place one with ``add_mirror`` or ``insert_mirror``
         (``part_number``), not ``add_lens``.
+        ``min_diameter_mm`` is the smallest outside diameter: 25.4 finds the 1 inch lenses. Each
+        lens has both sizes: ``outside_diameter_mm``, and ``clear_diameter_mm``, beyond which it
+        stops light (less for most of Edmund's; equal where the whole glass is clear or only one
+        size is known). ``stated_clear_aperture_mm`` is given where the vendor guarantees less
+        than passes (Thorlabs, usually 90 %): keep the beam within it, as a mount may cover the
+        rest. It is the diameter, or a rectangular lens's [width, height].
         Focal lengths are signed: a diverging lens has a negative one. A design whose source
         states its object side also has ``numerical_aperture``, ``working_distance_mm``,
         ``immersion`` and the first sentence of its ``notes`` (``get_lens`` has them all).
@@ -475,7 +506,9 @@ class DesignTools(
         those are not traced on, so they are missing from the spots, though the lens itself
         may pass them. It also names any immersion objective whose front's gap (in front of
         it, or after it if turned round) holds another medium than its design's
-        (``immersion_warnings``).
+        (``immersion_warnings``), and any lens with 1 % or more of a field's light outside the
+        clear aperture its vendor states: that light is traced on, but the lens's quality is not
+        guaranteed there and a mount may block it.
 
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
@@ -579,6 +612,7 @@ class DesignTools(
 
     # ------------------------------------------------------------------ editing lenses
 
+    @says_where_medium_ends
     def add_lens(self, part_number: str, vendor: str | None = None) -> dict:
         """Place a catalogue lens just after the last lens (the image plane moves if needed).
 
@@ -596,6 +630,7 @@ class DesignTools(
         new_lens = self.model.add_lens(entry.part_number, entry.vendor)
         return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
+    @says_where_medium_ends
     def insert_lens(self, part_number: str, front_z_mm: float, vendor: str | None = None) -> dict:
         """Place a catalogue lens with its front vertex as near ``front_z_mm`` as fits.
 
@@ -613,6 +648,7 @@ class DesignTools(
             raise
         return {**self.get_design(), "new_element_index": self._index_of(new_lens)}
 
+    @says_where_medium_ends
     def add_paraxial_lens(
         self,
         focal_length_mm: float,
@@ -633,6 +669,7 @@ class DesignTools(
             return self._append(new_lens)
         return self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
 
+    @says_where_medium_ends
     def add_aperture(
         self,
         front_z_mm: float | None = None,
@@ -1004,6 +1041,7 @@ class DesignTools(
             "mount_type": entry.mount_type,
             "focal_length_mm": json_number(entry.focal_length),
             "clear_diameter_mm": json_number(entry.clear_diameter_mm),
+            "outside_diameter_mm": json_number(entry.glass_diameter_mm),
             "category": entry.category,
             "family": entry.family,
             "coating": entry.coating,
@@ -1018,6 +1056,10 @@ class DesignTools(
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})
+        if entry.stated_clear_mm is not None:  # less than passes light (#145)
+            summary["stated_clear_aperture_mm"] = [
+                json_number(size) for size in entry.stated_clear_mm
+            ]
         if entry.rectangle_mm is not None:
             # A rectangular lens: its clear diameter above is its height (#365).
             summary["rectangle_mm"] = [json_number(size) for size in entry.rectangle_mm]

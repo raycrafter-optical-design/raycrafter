@@ -51,7 +51,13 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.paraxial_path import ParaxialDomainWarning
 
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    is_polarisation_plate,
+)
 
 MAX_PLATE_TILT_DEG = 60.0  # beyond it the light grazes the plate; a cube's dichroic is at 45
 ROOM_TOLERANCE_MM = 1e-6  # a tilted rim may come this near a neighbour
@@ -66,10 +72,13 @@ warnings.filterwarnings("ignore", _PARAXIAL_IGNORES_TILTS, ParaxialDomainWarning
 
 def is_flat_plate(element: object) -> bool:
     """True for a lens that can be tilted: glass between flat faces, traced surface by surface
-    (not an ideal lens, black box or datasheet objective), with no cylinder or asphere."""
+    (not an ideal lens, black box, datasheet objective, beam splitter cube, wave plate or
+    polariser), with no cylinder or asphere."""
     if not isinstance(element, PlacedLens):
         return False
     if element.is_paraxial or element.is_black_box or len(element.surfaces) < 2:
+        return False
+    if element.cube is not None or element.polarisation is not None:  # square to the light (#592)
         return False
     return all(
         surface.is_flat and not surface.is_cylinder and not surface.aspheric_coefficients
@@ -83,6 +92,13 @@ def tilt_problem(element: object, tilt_x_deg: float, tilt_y_deg: float) -> str:
         return "A plate is tilted by finite angles"
     if tilt_x_deg == 0.0 and tilt_y_deg == 0.0:
         return ""
+    if isinstance(element, PlacedLens) and element.cube is not None:
+        return "A beam splitter cube stands square to the light and cannot be tilted"
+    if isinstance(element, PlacedLens) and is_polarisation_plate(element):
+        return (
+            "A wave plate or polariser stands square to the light and cannot be tilted: what it does "
+            "to the polarisation then is not modelled"
+        )
     if not is_flat_plate(element):
         return "Only a flat plate (a window, filter or dichroic) can be tilted"
     if tilt_x_deg != 0.0 and tilt_y_deg != 0.0:
@@ -97,7 +113,8 @@ def tilt_problem(element: object, tilt_x_deg: float, tilt_y_deg: float) -> str:
 def half_extent_mm(lens: PlacedLens, tilt_axis: str) -> float:
     """Half of how far (mm) a lens reaches across a tilt axis: along y for a tilt about "x",
     along x for one about "y". A round lens's radius; a rectangle's, turned about the axis by
-    ``rotation_deg``, is that of its furthest corner."""
+    ``rotation_deg``, is that of its furthest corner. Of the whole glass (#145)."""
+    lens = lens.whole_glass()
     if lens.rectangle_mm is None:
         return lens.semi_aperture
     width_mm, height_mm = lens.rectangle_mm
@@ -349,8 +366,9 @@ def plate_section(lens: PlacedLens, point_count: int = 60) -> PlateSection:
     x, the plate is a slab turned in the view. Tilted about y, the cut through its centre is a
     slab ``1 / cos`` of the tilt thicker, and its rims (circles, or the sides of its rectangle)
     are foreshortened either side: the half of each nearer the viewer (at negative x) solid,
-    the other faint.
+    the other faint. At its outside size (#145).
     """
+    lens = lens.whole_glass()
     centre_z = lens.z + 0.5 * lens.thickness
     half_thickness, half_height = 0.5 * lens.thickness, _cut_half_height_mm(lens)
     turn = rotation_xy(lens.tilt_x_deg, lens.tilt_y_deg)

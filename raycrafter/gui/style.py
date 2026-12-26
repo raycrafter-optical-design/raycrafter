@@ -6,6 +6,8 @@ Colours come from ``raycrafter.palette``, shared with the HTML report.
 from __future__ import annotations
 
 import tempfile
+import textwrap
+from collections.abc import Iterable
 from pathlib import Path
 from string import Template
 
@@ -41,6 +43,7 @@ SERIF_FAMILIES = ("EB Garamond", "Baskerville", "Palatino Linotype", "Palatino",
 PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its border
 LEGEND_MARGINS_PX = (3, 1, 3, 1)  # inside a legend's border: left, top, right, bottom
 PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
+NOTES_TOOLTIP_WIDTH = 90  # characters in a line of a tooltip that gives a result's notes
 PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
 CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
 TOOL_ICON_SIZE_PX = 38  # shared by the tool palette and its menus
@@ -100,6 +103,13 @@ QCheckBox::indicator:hover:enabled, QCheckBox::indicator:focus { background: $ac
 QCheckBox#aberrationTitle { font-weight: 600; color: $text; }
 QToolButton#closeButton { border: none; border-radius: 4px; padding: 2px; }
 QToolButton#closeButton:hover { background: $accent_tint; }
+QScrollArea#gapsTable { border: 1px solid $border; border-radius: 5px; background: $paper; }
+QWidget#gapsTableContent { background: $paper; }
+QLabel#gapsHeading { font-weight: 600; color: $text_secondary; padding: 3px 0px; }
+QProgressBar#gapsBar { background: $paper; border: 1px solid $border; border-radius: 4px; }
+QProgressBar#gapsBar::chunk { background: $accent; border-radius: 3px; }
+QFrame#gapsRule { background: $border_soft; border: none; }
+QScrollArea#gapsMessage, QScrollArea#gapsMessage > QWidget > QWidget { background: transparent; }
 QScrollArea#figureList { border: 1px solid $border; border-radius: 5px; }
 QWidget#figureChoices { background: $paper; }
 QWidget#figureChoices QCheckBox { padding: 5px; border-radius: 4px; }
@@ -675,6 +685,12 @@ class SquareView(QObject):
         )
         if plot.layout.getContentsMargins() != margins:
             plot.layout.setContentsMargins(*margins)
+
+
+def notes_tooltip(notes: Iterable[str]) -> str:
+    """A result's notes as a tooltip, one under the other: a long one is broken into lines, as
+    Qt shows plain text on one line however long."""
+    return "\n".join(textwrap.fill(note, NOTES_TOOLTIP_WIDTH) for note in notes)
 
 
 def label_axes_inside(

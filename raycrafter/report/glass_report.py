@@ -16,6 +16,7 @@ import html
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
+from raycrafter.core.polarisation import PolarisationResult, share_words
 from raycrafter.core.transmission import (
     COATED,
     UNCOATED_SURFACE,
@@ -30,6 +31,11 @@ from raycrafter.report import chart_specs, figures, glass_figures
 EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
 
 
+def _share_left(polarisation: PolarisationResult) -> str:
+    """What wave plates, polarisers and cubes leave of the light, with its range if it has one."""
+    return share_words(polarisation.share, polarisation.share_range)
+
+
 def glass_chips(
     result: TransmissionResult, dispersion: DispersionResult, objective_left_out: bool = False
 ) -> list[tuple[str, str]]:
@@ -42,7 +48,9 @@ def glass_chips(
         label = "Glass and coating transmission"
         if objective_left_out:
             label += " (objective not counted)"
-        chips.append((label, percent_text(result.total)))
+        chips.append((label, percent_text(result.glass_and_coatings)))
+    if result.polarisation is not None:  # (#592)
+        chips.append(("Light left by cubes and polarisers", _share_left(result.polarisation)))
     if not dispersion.unavailable_reason:
         chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
     return chips
@@ -73,6 +81,8 @@ def _transmission_card(
     ``objective``; if there are any, a checkbox shows it with them instead."""
     body = _transmission_body(model, result, objective)
     subtitle = f"{_field_name(result)}: {percent_text(result.total)} gets through"
+    if result.polarisation is not None:
+        subtitle += ", counting what cubes and polarisers leave"
     if objective:
         subtitle += ", the objective not counted"
         with_objective = model.compute_transmission()
@@ -165,6 +175,9 @@ def _transmission_table(result: TransmissionResult) -> str:
         )
     for box in result.black_boxes:  # measured for the whole box (#289)
         rows.append([box.lens_name, "measured, whole box", "", "", percent_text(box.transmission)])
+    if result.polarisation is not None:  # (#592); the polarisation card says where it goes
+        left = _share_left(result.polarisation)
+        rows.append(["Wave plates, polarisers and beam splitter cubes", "", "", "", left])
     for medium in result.media:  # the filled gaps (#188)
         absorbed = f"{100 * (1 - medium.internal_transmission):.2f}%"
         if not medium.has_data:

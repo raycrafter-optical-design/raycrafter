@@ -250,6 +250,8 @@ entry to "Retired".
   `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
   and mirror surfaces), as Optiland's writer has no way to write a fold.
 - **Problem (0.6.3, still 0.7.0 unless said):** each of these has its own function there.
+  - `write_outside_sizes` (#145, not a fault of Optiland's: its lenses have one size): the glass's outside
+    size as a fixed `MEMA`.
   - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
     `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
     in Zemax). (0.6.3 also wrote a filled stop's diameter there; 0.7.0 writes its radius.)
@@ -290,6 +292,21 @@ entry to "Retired".
 - **Remove when:** a release takes the backward root there:
   `test_optiland_still_needs_the_overlapping_rims_workaround`
   (`tests/test_unit/test_overlapping_surfaces.py`) then fails.
+
+
+### A steep ray meets a curved image at its rim
+- **Tracked in:** [evaluation#87](https://github.com/raycrafter-optical-design/evaluation/issues/87),
+  the same choice of crossing as the entry above, with both crossings ahead of the ray
+  (found in the review of raycrafter#540).
+- **Where:** `raycrafter/core/image_optiland.py` (`give_image_shape`), on every curved image.
+- **Problem (0.7.1):** a ray more than 45 degrees from the axis that is aimed at the vertex of an
+  image curved towards the lens crosses the vertex's half of the sphere twice, first close to
+  the equator. `StandardGeometry` takes the first crossing unless the surface has an aperture that
+  only the other is inside of, and an image has none. The ray lands a whole radius from the
+  axis. Conics, aspheres and toroids, which start from the sphere, do the same.
+- **Upstream status:** not filed. Not in the draft in evaluation#87 yet.
+- **Remove when:** `test_optiland_still_takes_a_steep_ray_to_the_rim_of_a_curved_image`
+  (`tests/test_unit/test_image_steep_rays.py`) fails.
 
 
 ## Waiting for a release

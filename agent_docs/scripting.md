@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.tube_lens_methods` `raycrafter.collection_search_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_mcp_unknown_arguments` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_tube_lens_jobs` `test_collection_search` (collection.md) `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -30,7 +30,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.user_part_tools`: `DesignTools` mixin: user parts (save, list, rename, delete, insert) and
   `insert_from_file`.
   HOT.
-- `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector; `list_detectors` (the named ones, `c.detector_parts`).
 - `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
   (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
   `aberration_properties` gives `get_design` each element's `aberrations` (um, waves, Petzval, S1-S5).
@@ -82,9 +82,18 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
   `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
   `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
-  Rectangles (#23): `add_window`, `set_window`, `add_aperture`, `set_aperture` take `width_mm`, `height_mm` instead of
+- `ct.cube_tools`: `DesignTools` mixin: `add_beam_splitter_cube`, `set_beam_splitter_cube` (#592); `cube_properties` gives
+  `get_design` a cube's `beam_splitter_cube` (null for others; `is_window` is true too). Bench side: `raycrafter.cube_methods`,
+  `ElementInfo.beam_splitter_cube`.
+- `ct.polarisation_tools`: `DesignTools` mixin: `add_polarisation_plate`, `set_polarisation_plate`, `set_source_polarisation`, `get_polarisation` (#592);
+  `plate_properties` gives `get_design` a plate's `polarisation_plate`. Bench side: `raycrafter.polarisation_methods` (`polarisation()`, `source_polarisation`),
+  `ElementInfo.polarisation_plate`. `ct.cube_tools` turns extinction ratios into shares, and tells the kind from the shares given.
+- Rectangles (#23): `add_window`, `set_window`, `add_aperture`, `set_aperture` take `width_mm`, `height_mm` instead of
   `diameter_mm` (both kinds refused; one side alone keeps the other; `set_aperture` with no size opens). `get_design` gives
   `rectangle_mm` (an aperture also `is_open`), `ElementInfo` `shape` "rectangle", `width_mm`, `height_mm` as on the bench.
+- A lens's sizes (#145): `clear_diameter_mm` (light) and `outside_diameter_mm` (glass; equal where one is known); a catalogue
+  lens also `stated_clear_aperture_mm` where less is guaranteed than passes (Thorlabs). Light outside it: `get_summary` /
+  `DesignSummary` `warnings`, `get_vignetting` `outside_clear_aperture` (`c.clear_aperture`).
 - Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox") with
   `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294; `reversed` and `facing`: which way round, #299); its refusals
   (beam wavelength, media beside it, Plossl) are the core's `ValueError`s. Rays outside its
@@ -97,7 +106,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `ElementInfo.medium_after`). `raycrafter.material_info`: `MaterialInfo` for the lists.
   A material or medium is a name (a medium: any catalogue glass's too, #200), a label, or a custom model glass from `refractive_index` +
   `abbe_number` (+ `line` d or e): `c.materials.resolve_material` does that, `c.windows.named_coating`
-  the coating; the tools only pass the arguments.
+  the coating; the tools only pass the arguments. `says_where_medium_ends`: decorator of every tool that
+  puts an element on the bench (a new one needs it: `test_medium_on_empty_bench` checks the names).
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors and curved ones: `radius_mm` + concave, `conic`; in `set_mirror` a radius of 0 makes it
@@ -157,8 +167,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_light_delivered` (#301, `c.collection`),
   `get_dispersion`. Bench side: `raycrafter.glass_methods` (`transmission`, `light_delivered`, `dispersion` and
   their spectra; local, on a copy).
-- `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
-  wraps it as an image); `get_star_field`, `get_star_test` (#379: the results' `summary()`; the
+- `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (a dict: `png_base64`, `pixel_um`, `spots_smaller_than_pixel`; `m.server`
+  gives the picture as an image, then the numbers); `get_star_field`, `get_star_test` (#379: the results' `summary()`; the
   pictures by `get_plot`; background tools); `get_eyepiece_view` (#417: a PNG of
   `r.star_figures.draw_eyepiece_view`, wrapped by `m.server`; background tool). Bench side:
   `raycrafter.image_methods` (`image_simulation`, `star_field`, `star_test`, `eyepiece_view`).
@@ -175,6 +185,27 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `raycrafter.tolerance_methods` (`tolerances`, `set_tolerances`, `set_element_tolerances`,
   `tolerance_analysis` -> `ToleranceResult`, `tolerance_advice`, `what_if`,
   `write_tolerance_report`; analyses run locally on `_state()`).
+- Several gaps at once (#593, `c.gap_search`): `ct.gap_search_jobs` `GapSearchJobs`, worker `ct.gap_search_worker`;
+  `m.server` publishes `start_gap_search`, `gap_search_status`, `gap_search_result`, `cancel_gap_search`
+  (`GAP_SEARCH_TOOL_NAMES`), as for tolerance jobs. Only the window stops one with the best so far (`finish_early`: a
+  file the worker looks for before each trial). `ct.gap_search_tools`: `request_for`, `result_to_plain`, and the
+  editing tool `apply_optimised_gaps(task, gaps, design)`, one undo step. Bench side: `raycrafter.gap_search_methods`
+  `optimise_gaps` (runs locally, `stop` and `progress` callables). `ct.background_jobs` `BackgroundJobs`: what both kinds share;
+  a window has a worker stand by with `keep_ready` until `let_go` (loading OL takes some 10 s); agents' jobs do not.
+- A tube lens from catalogue lenses (#593 recipe E, `c.tube_lens_search`, catalog.md): `ct.tube_lens_jobs`
+  `TubeLensJobs` (`start(request, save_folder)`, `finish_early`: a stop file, the result follows with the best so
+  far; `close` removes the temporary folder of the project files, but for one saved again), worker `ct.tube_lens_worker` (saves every design as a project). `m.tube_lens_tools` `tube_lens_job_tools`:
+  `start_tube_lens_search`, `tube_lens_search_status`, `tube_lens_search_result`, `finish_tube_lens_search`,
+  `cancel_tube_lens_search` (`TUBE_LENS_TOOL_NAMES`), published by `m.server`. They need no design and change none: a
+  found design is opened with `load_project(project_file)`, so the window's link needs nothing new. Bench side:
+  `raycrafter.tube_lens_methods` `find_tube_lens` (runs locally, `progress` and `stop` callables) -> `TubeLensResult`,
+  `open_found_design`.
+- The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, threads,
+  time_limit_s)`, `finish_early`; temporary folder as `TubeLensJobs`, whose `note_times_when_found` and `remove_unless_saved_again` it
+  uses), worker `ct.collection_search_worker`. `m.collection_search_tools` `collection_search_job_tools` (`COLLECTION_SEARCH_TOOL_NAMES`):
+  `start_collection_search`, `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so
+  far), `cancel_collection_search`; a design is opened with `load_project(project_file)`. Bench side: `raycrafter.collection_search_methods`
+  `find_collection_lenses` (runs locally, on threads); `open_found_design` opens either search's designs.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the
@@ -275,8 +306,9 @@ needs something on the bench must be set up in them.
 - With fold mirrors every z in `get_design` and `ElementInfo` is along the path (the design stays
   straight); only `get_position_in_space` / `Bench.position_in_space` gives space. A tool that
   edits settings takes them as explicit keyword parameters, None = leave as it is (not
-  `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK ignores an unknown
-  argument name, so a misspelt one does nothing; `Bench` raises `TypeError`. The exception is an
+  `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK drops an unknown
+  argument name; `m.server.StrictServer` refuses it for every tool (naming the nearest and the valid ones), but not what
+  clients add themselves (a leading `_`, `CLIENTS_OWN_ARGUMENTS`); the schemas do not forbid extra names, so such clients still pass their own check. `Bench` raises `TypeError`. The exception is an
   instrument's inputs (`add_instrument`, `set_instrument_inputs`, #377): one dict by name, as each
   kind has its own inputs; `list_instrument_kinds` gives their schema, and an unknown name raises
   `ValueError` (`InstrumentKind.checked_inputs`).

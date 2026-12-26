@@ -327,6 +327,7 @@ class FieldEditorDisplay(_FieldEditorPart):
         self.fill_box.setValue(state.gaussian_fill_factor)
         self.fill_box.blockSignals(False)
         self.fill_group.setVisible(is_gaussian(state))
+        self.polarisation_row.show_source(state.source_polarisation)
 
     def show_field_rows(self) -> None:
         """Show the list, the buttons and the values that the scanners set, greyed out. Cheap

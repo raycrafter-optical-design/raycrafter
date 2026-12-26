@@ -208,6 +208,20 @@ def test_a_shimmed_gap_of_the_way_back_is_the_first_passs():
     assert list(changed.tolerances.element_tolerances) == [changed.elements[1].element_id]
 
 
+def test_one_build_shims_the_gaps_that_the_tolerance_set_would():
+    state = double_pass_bench().model.state
+    errors = {1: ElementErrors(gap_mm=0.3)}
+    on_the_way_back = evaluate_errors(state, errors, compensator_gaps=[4])
+    assert on_the_way_back["compensator_gaps"] == [1]
+    on_the_way_there = evaluate_errors(state, errors, compensator_gaps=[1])
+    assert on_the_way_back["build"]["worst_strehl"] == on_the_way_there["build"]["worst_strehl"]
+    assert on_the_way_back["refocus_um"] == on_the_way_there["refocus_um"]
+    with pytest.raises(ValueError, match="always refocused"):
+        evaluate_errors(state, errors, compensator_gaps=[len(state.elements) - 1])
+    with pytest.raises(ValueError, match="no element"):
+        evaluate_errors(state, errors, compensator_gaps=[-1])
+
+
 def test_the_analysis_runs():
     tools = mirror_at_focus()
     assert tolerancing_unavailable_reason(tools.model.state) == ""

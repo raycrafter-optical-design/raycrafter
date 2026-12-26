@@ -48,6 +48,10 @@ LIGHT_CHOICES = {  # the light box's data and entries
 }
 PICTURE_FILES = "Pictures (*.png *.jpg *.jpeg *.tif *.tiff *.bmp);;All files (*)"
 STALE_TEXT = "The design has changed since this was rendered: press Render"
+SMALL_SPOTS_TEXT = (
+    "The spots are smaller than a pixel here, so this blur comes from the pixels, not the lens. "
+    "Reduce Width or choose more pixels to see the lens's own blur."
+)
 HINT_TEXT = (
     "Geometric only (no diffraction). White is as bright as a white picture next to the axis. "
     "Scroll to zoom, drag to move."
@@ -169,6 +173,17 @@ class ImageSimulationWindow(QDialog):
         plots.addWidget(self.source_plot)
         plots.addWidget(self.image_plot)
 
+        # Under the image. Its room is kept while it is hidden, so nothing moves.
+        self.small_spots_label = QLabel(SMALL_SPOTS_TEXT)
+        self.small_spots_label.setWordWrap(True)
+        policy = self.small_spots_label.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.small_spots_label.setSizePolicy(policy)
+        self.small_spots_label.hide()
+        under_plots = QHBoxLayout()
+        under_plots.addStretch(1)
+        under_plots.addWidget(self.small_spots_label, stretch=1)
+
         self.stale_label = QLabel(STALE_TEXT)
         self.stale_label.hide()
         self.notes_label = QLabel(HINT_TEXT)
@@ -178,6 +193,7 @@ class ImageSimulationWindow(QDialog):
         layout.addLayout(settings)
         layout.addLayout(run)
         layout.addLayout(plots, stretch=1)
+        layout.addLayout(under_plots)
         layout.addWidget(self.stale_label)
         layout.addWidget(self.notes_label)
         self._show_running(False)
@@ -304,14 +320,15 @@ class ImageSimulationWindow(QDialog):
         source_title = ""
         if not np.isnan(result.height):
             source_title = f"Picture: {result.width:.3g} x {result.height:.3g} {result.width_unit}"
-        rows, columns, _channels = result.source.shape
-        _show_picture(self.source_plot, self.source_item, result.source, 0.5 * columns, 0.5 * rows)
+        source = result.shown_source
+        rows, columns, _channels = source.shape
+        _show_picture(self.source_plot, self.source_item, source, 0.5 * columns, 0.5 * rows)
         self.source_plot.getPlotItem().setTitle(source_title, size="10pt")
+        self.small_spots_label.setVisible(result.spots_smaller_than_pixel is True)
         if result.unavailable_reason:
             self.image_item.clear()
             self.image_plot.getPlotItem().setTitle("No image", size="10pt")
             return
-        wavelengths = ", ".join(f"{value:g}" for value in result.wavelengths_nm)
         _show_picture(
             self.image_plot,
             self.image_item,
@@ -319,11 +336,7 @@ class ImageSimulationWindow(QDialog):
             result.half_width_mm,
             result.half_height_mm,
         )
-        image_title = (
-            f"Image: {2 * result.half_width_mm:.3g} x {2 * result.half_height_mm:.3g} mm "
-            f"at {wavelengths} nm"
-        )
-        self.image_plot.getPlotItem().setTitle(image_title, size="10pt")
+        self.image_plot.getPlotItem().setTitle(result.image_title(), size="10pt")
 
     def _show_running(self, running: bool) -> None:
         self.render_button.setText("Stop" if running else "Render")

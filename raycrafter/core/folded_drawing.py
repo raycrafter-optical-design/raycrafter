@@ -31,6 +31,7 @@ from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import folded_section_cut
+from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     BoxStamp,
     ObstructionLines,
@@ -122,6 +123,8 @@ class FoldedDrawing:
         The image surface.
     detector : Polyline or None
         The detector's bar, on the image surface.
+    housing : list of Polyline
+        The housing of a named detector (``detector_parts``), above and below the axis.
     return_mirror : int or None
         The index of the mirror that sends the light back (#588), None without a return pass.
     """
@@ -133,6 +136,7 @@ class FoldedDrawing:
     source: list[Polyline] = field(default_factory=list)
     image: Polyline | None = None
     detector: Polyline | None = None
+    housing: list[Polyline] = field(default_factory=list)
     return_mirror: int | None = None
 
 
@@ -167,7 +171,7 @@ def folded_drawing(
     mirrors_before = 0
     for index, element in enumerate(state.elements):
         if return_of(state, index) is not None:  # a part met again (#588) is one part: drawn once
-            mirrors_before += isinstance(element, PlacedMirror)
+            mirrors_before += fold_path.folds_path(element)
             continue
         if isinstance(element, PlacedCubeSection):
             # The real cut, not unfolded, drawn once on the front section (#450).
@@ -203,22 +207,22 @@ def folded_drawing(
         if isinstance(element, PlacedMirror):
             drawn.back = _back_of_mirror(legs_list, mirrors_before, element)
         elements.append(drawn)
-        if isinstance(element, PlacedMirror):
-            mirrors_before += 1
+        mirrors_before += fold_path.folds_path(element)
 
     rays = [_ray_polylines(rays_in_space(state, legs_list, paths)) for paths in field_paths]
 
     axis_end_z = max(state.image_z, state.last_back_z())
-    axis_z = [AXIS_START_Z, *(mirror.z for mirror in fold_path.mirrors_of(state)), axis_end_z]
+    axis_z = [AXIS_START_Z, *(fold.z for fold in fold_path.folds(state)), axis_end_z]
     axis_legs = np.minimum(np.arange(len(axis_z)), last_leg)  # a mirror's point is on both legs
     axis_x, axis_y, axis_space_z = fold_path.to_space(
         legs_list, 0.0, 0.0, np.array(axis_z, dtype=float), leg=axis_legs
     )
 
     plane_half_height_mm = max(
-        max((lens.semi_aperture for lens in state.lenses), default=0.0), MINIMUM_PLANE_RADIUS_MM
+        max((lens.outside_semi_diameter_mm for lens in state.lenses), default=0.0),
+        MINIMUM_PLANE_RADIUS_MM,
     )
-    source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
+    source_leg = sum(fold.z < state.source_z for fold in fold_path.folds(state))
     source = []
     if state.has_finite_object or not (
         state.focusing_elements and state.source_z == state.first_lens_z()
@@ -241,6 +245,7 @@ def folded_drawing(
         source=source,
         image=image,
         detector=detector,
+        housing=[_placed(legs_list, line, last_leg) for line in housing_lines(state)],
         return_mirror=None if (places := layout(state)) is None else places.mirror,
     )
 
@@ -360,7 +365,8 @@ def _image_half_height_mm(state: OpticalState, field_paths: list[RayPaths]) -> f
     lens, widened to hold the rays that reach it unless they spread far beyond the lenses (as
     in the 3D view)."""
     lens_half_height_mm = max(
-        max((lens.semi_aperture for lens in state.lenses), default=0.0), MINIMUM_PLANE_RADIUS_MM
+        max((lens.outside_semi_diameter_mm for lens in state.lenses), default=0.0),
+        MINIMUM_PLANE_RADIUS_MM,
     )
     reach_mm = 0.0
     for paths in field_paths:

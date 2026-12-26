@@ -11,12 +11,14 @@ import math
 from dataclasses import asdict, replace
 
 from raycrafter.core import (
+    beam_splitter_cube,
     cage_cubes,
     cylinders,
     fold_mirrors,
     lens_coating,
     obstructions,
     plate_tilt,
+    polarisation_plates,
     scanners,
     windows,
 )
@@ -57,6 +59,11 @@ from raycrafter.lenscatalog import mirrors, whitebox
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
+# The key of a glass lens's part written only where its glass is larger than what lets light
+# through (#145): Edmund's lenses, and a few molded aspheres. A file without it holds lenses of one
+# size, as all did before, and RayCrafter 0.1.7, which refuses a key it does not know, opens it.
+# 0.1.8 opens both: it keeps the key and writes it back, but does not use it.
+OUTSIDE_SIZE_KEY = "outside_diameter_mm"
 # An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
 # "part". On the bench it has the keys that join it to its neighbours, which an element in a
 # user part does not.
@@ -150,6 +157,40 @@ WINDOW_KEYS = [
     "tilt_x_deg",
     "tilt_y_deg",
     "rectangle_mm",
+]
+BEAM_SPLITTER_CUBE_KEYS = [
+    "type",
+    "front_z_mm",
+    "size_mm",
+    "material",
+    "coating",
+    "turn_deg",
+    "turns",
+    "turns_back",
+    "kind",
+    "turned_share",
+    "p_transmitted",
+    "s_turned",
+]
+# How a cube shares the light: in a file from before it was kept, half and half (no release wrote one).
+ADDED_BEAM_SPLITTER_CUBE_KEYS: dict[str, object] = {
+    "kind": "split",
+    "turned_share": 0.5,
+    "p_transmitted": 0.95,
+    "s_turned": 0.995,
+}
+# A wave plate or polariser (#592, ``raycrafter.core.polarisation_plates``).
+POLARISATION_PLATE_KEYS = [
+    "type",
+    "front_z_mm",
+    "kind",
+    "axis_deg",
+    "design_wavelength_nm",
+    "extinction_ratio",
+    "diameter_mm",
+    "thickness_mm",
+    "material",
+    "coating",
 ]
 # Window keys added without a new format version (#425, #23): as ``ADDED_GLASS_LENS_KEYS``. A
 # rectangular window's "diameter_mm" is null.
@@ -302,6 +343,30 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "part_number": element.black_box,
             "flipped": element.flipped,
         }
+    elif element.cube is not None and element.window is not None:
+        # Made again from these (``beam_splitter_cube``), as a window is from its spec
+        data = {
+            "type": "beam_splitter_cube",
+            "front_z_mm": element.z,
+            "size_mm": element.thickness,
+            "material": element.window.material,
+            "coating": element.window.coating,
+            "turn_deg": element.cube.turn_deg,
+            "turns": element.cube.turns,
+            "turns_back": element.cube.turns_back,
+            "kind": str(element.cube.kind),
+            "turned_share": element.cube.turned_share,
+            "p_transmitted": element.cube.p_transmitted,
+            "s_turned": element.cube.s_turned,
+        }
+    elif element.polarisation is not None:
+        settings = polarisation_plates.plate_settings(element)
+        data = {
+            "type": "polarisation_plate",
+            "front_z_mm": element.z,
+            **settings,
+            "kind": str(settings["kind"]),
+        }
     elif element.window is not None:
         # A window is made from its spec (``windows``), so its surfaces are not stored.
         data = {
@@ -330,7 +395,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
 
 def _lens_to_dict(lens: PlacedLens) -> dict:
     """A lens without the keys that join it to its neighbours."""
-    part = {
+    part: dict[str, object] = {
         "vendor": lens.vendor,
         "part_number": lens.part_number,
         "mount_type": lens.mount_type,
@@ -352,6 +417,8 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
                 "w311_um": lens.aberrations.w311_um,
             }
         return data
+    if lens.outside_diameter_mm is not None:
+        part[OUTSIDE_SIZE_KEY] = lens.outside_diameter_mm
     data["flipped"] = lens.flipped
     # The catalogue orientation; ``flipped`` is applied when the lens is used.
     data["surfaces"] = [
@@ -395,6 +462,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "cube_section": CUBE_SECTION_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
+        "beam_splitter_cube": BEAM_SPLITTER_CUBE_KEYS,
+        "polarisation_plate": POLARISATION_PLATE_KEYS,
         "black_box": BLACK_BOX_KEYS,
         "objective": OBJECTIVE_KEYS,
     }
@@ -408,6 +477,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         data = {**ADDED_GLASS_LENS_KEYS, **data}
     elif element_type == "window":
         data = {**ADDED_WINDOW_KEYS, **data}
+    elif element_type == "beam_splitter_cube":
+        data = {**ADDED_BEAM_SPLITTER_CUBE_KEYS, **data}
     elif element_type == "aperture":
         data = {**ADDED_APERTURE_KEYS, **data}
     check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
@@ -422,6 +493,10 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _fold_mirror_from_dict(data, where)
     elif element_type == "window":
         element = _window_from_dict(data, where)
+    elif element_type == "beam_splitter_cube":
+        element = _beam_splitter_cube_from_dict(data, where)
+    elif element_type == "polarisation_plate":
+        element = _polarisation_plate_from_dict(data, where)
     elif element_type == "black_box":
         element = _black_box_from_dict(data, where)
     elif element_type == "objective":
@@ -553,6 +628,40 @@ def _window_from_dict(data: dict, where: str) -> PlacedLens:
     return window
 
 
+def _beam_splitter_cube_from_dict(data: dict, where: str) -> PlacedLens:
+    turn_deg = read_number(data["turn_deg"], f"{where} turn_deg")
+    try:
+        return beam_splitter_cube.make_cube(
+            size_mm=read_number(data["size_mm"], f"{where} size_mm"),
+            material=read_text(data["material"], f"{where} material"),
+            coating=read_text(data["coating"], f"{where} coating"),
+            turns=read_boolean(data["turns"], f"{where} turns"),
+            turns_back=read_boolean(data["turns_back"], f"{where} turns_back"),
+            z=read_number(data["front_z_mm"], f"{where} front_z_mm"),
+            turn_deg=turn_deg,
+            kind=read_text(data["kind"], f"{where} kind"),
+            turned_share=read_number(data["turned_share"], f"{where} turned_share"),
+            p_transmitted=read_number(data["p_transmitted"], f"{where} p_transmitted"),
+            s_turned=read_number(data["s_turned"], f"{where} s_turned"),
+        )
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _polarisation_plate_from_dict(data: dict, where: str) -> PlacedLens:
+    in_words = ("kind", "material", "coating")
+    settings: dict = {name: read_text(data[name], f"{where} {name}") for name in in_words}
+    for name in POLARISATION_PLATE_KEYS[2:]:
+        if name not in in_words:
+            settings[name] = read_number(data[name], f"{where} {name}")
+    try:
+        return polarisation_plates.make_plate(
+            z=read_number(data["front_z_mm"], f"{where} front_z_mm"), **settings
+        )
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
 def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
     part_number = read_text(data["part_number"], f"{where} part_number")
     entry = whitebox.load_lenses().get(part_number)
@@ -671,7 +780,9 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     part = data["part"]
     if not isinstance(part, dict):
         raise ProjectFileError(f"The part of {where} is not a JSON object.")
-    check_keys(part, PART_KEYS, f"the part of {where}")
+    has_outside_size = lens_type == "lens" and OUTSIDE_SIZE_KEY in part
+    part_keys = [*PART_KEYS, OUTSIDE_SIZE_KEY] if has_outside_size else PART_KEYS
+    check_keys(part, part_keys, f"the part of {where}")
     clear_diameter_mm = read_number(part["clear_diameter_mm"], f"{where} clear_diameter_mm")
     if clear_diameter_mm <= 0:
         raise ProjectFileError(f"{where} has a clear diameter of {clear_diameter_mm} mm.")
@@ -701,6 +812,8 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         if len(lens.surfaces) < 2:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
         lens.rotation_deg, lens.rectangle_mm = _lens_shape_from_dict(data, where)
+        if has_outside_size:
+            lens.outside_diameter_mm = _outside_diameter_from(part, lens, where)
         lens.tilt_x_deg, lens.tilt_y_deg = _plate_tilt_from_dict(lens, data, where)
         lens.coating = _lens_coating_from_dict(data["coating"], where)
     # Not stored, as it follows from the prescription. Building the lens to find it also finds
@@ -710,6 +823,16 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     return lens
+
+
+def _outside_diameter_from(part: dict, lens: PlacedLens, where: str) -> float:
+    """The outside diameter (mm) in a round lens's part data; no smaller than what is clear."""
+    outside_mm = read_number(part[OUTSIDE_SIZE_KEY], f"{where} {OUTSIDE_SIZE_KEY}")
+    if lens.rectangle_mm is not None or outside_mm < 2.0 * lens.semi_aperture:
+        raise ProjectFileError(
+            f"{where}: an outside diameter of {outside_mm} mm does not suit its clear size."
+        )
+    return outside_mm
 
 
 def _rectangle_if_set(element: PlacedAperture | PlacedLens) -> dict:

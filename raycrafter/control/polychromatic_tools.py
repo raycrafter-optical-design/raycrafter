@@ -13,6 +13,7 @@ from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import polychromatic
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mtf_points import points_to_send
 
 MTF_VALUES = 11  # frequencies reported, from 0 to the cutoff
 
@@ -57,22 +58,23 @@ class PolychromaticTools:
 
     def get_polychromatic_mtf(self, geometric: bool = False) -> dict:
         """The selected field's MTF for all the design's wavelengths together, each with the
-        same power, at frequencies from 0 to the cutoff, with the diffraction limit.
+        same power, at a few frequencies from 0 to the cutoff (for a large spot, to where the
+        curves have faded), closer together where the curves bend, with the diffraction limit.
 
         geometric is as for get_mtf. See get_plot("colour_mtf"). note says why there is none.
         """
         result = self.model.compute_polychromatic_mtf(geometric=geometric)
-        picked: np.ndarray = np.empty(0, dtype=int)
-        if result.frequency.size:
-            picked = np.linspace(0, result.frequency.size - 1, MTF_VALUES).round().astype(int)
+        names = ("tangential", "sagittal", "limit_tangential", "limit_sagittal")
+        picked = points_to_send(
+            result.frequency, [getattr(result, name) for name in names], MTF_VALUES
+        )
         curves = {
-            name: [_number(value) for value in getattr(result, name)[picked]]
-            for name in ("tangential", "sagittal", "limit_tangential", "limit_sagittal")
+            name: [_number(value) for value in getattr(result, name)[picked]] for name in names
         }
         return {
             "field_index": result.field_index,
             "wavelengths_nm": result.wavelengths_nm,
-            "frequency_cycles_per_mm": [_number(value, 2) for value in result.frequency[picked]],
+            "frequency_cycles_per_mm": [_number(value) for value in result.frequency[picked]],
             **curves,
             "geometric": result.geometric,
             "notes": result.notes,

@@ -73,16 +73,22 @@ class GlassMethods:
 
     def light_delivered(self) -> CollectionResult:
         """Of the light the objective collects from the object field, the share that reaches
-        the detector (or the image plane where there is none), #301.
+        the detector (or the image plane where there is none), #301. With a light guide and no
+        back aperture marked, the share is of all the light the guide sends
+        (``is_of_all_light``): what misses the first lens is lost.
 
         The object is a disc as wide as the farthest object point, sampled evenly by area,
         each point emitting equally in all directions; the objective is the elements up to
         the back aperture where one is marked, else the first element. Every rim, aperture
         and black box behind it counts, and the glass and coating losses behind it where
-        they are known (see ``raycrafter.core.collection``). The result has ``delivered``
-        (0 to 1, the mean over the fields' wavelengths), ``geometric`` (without glass and
+        they are known, for each ray at its own angles and along its own path (see
+        ``raycrafter.core.collection``). The result has ``delivered``
+        (0 to 1, the mean over the fields' wavelengths), ``delivered_range`` (the least and most
+        it can be, as how a maker's coating does at an angle is assumed; ``range_matters`` if
+        it is wide enough to quote), ``geometric`` (without glass and
         coating losses), ``standard_error`` (of the sampling), ``collected_of_all`` (the share
-        of all the light, 4 pi, the objective collects), ``wavelengths`` (each one's numbers,
+        of all the light, 4 pi or a light guide's, that the objective or first lens lets
+        through), ``wavelengths`` (each one's numbers,
         with ``losses``: where the rest is lost) and ``notes``. With beams for fields it is
         NaN and ``unavailable_reason`` says why.
 

@@ -25,6 +25,7 @@ from raycrafter.core.return_pass import is_met_twice, layout, part_index
 from raycrafter.core.state import AnyElement, Instrument, PlacedLens
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.field_controls import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES
+from raycrafter.gui.gaps_window import MENU_ENTRY as GAPS_ENTRY
 from raycrafter.gui.user_part_dialog import UserPartDialog
 
 STATUS_MESSAGE_MS = 5000
@@ -315,6 +316,10 @@ class ElementCommands(_MainWindowPart):
         if not gap.to_image:  # autofocus is what optimises the gap to the image plane
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
+        else:
+            menu.addSeparator()
+        action = menu.addAction(GAPS_ENTRY)
+        action.triggered.connect(self.show_gaps_window)
         return menu
 
     def add_guide_rays_menu(self, menu: QMenu) -> None:

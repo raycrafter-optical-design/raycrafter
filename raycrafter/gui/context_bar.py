@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.gui.aperture_settings import ApertureSettings
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, group, page_row
+from raycrafter.gui.cube_settings import CubeSettings
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
@@ -52,6 +53,7 @@ from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.obstruction_settings import ObstructionSettings
 from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
+from raycrafter.gui.polarisation_settings import PolarisationPlateSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.scanner_settings import ScannerSettings
 from raycrafter.gui.side_readouts import draw_grid
@@ -277,6 +279,12 @@ class ContextBar(QToolBar):
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
         self.window_page.addWidget(self.window_settings)
+        self.cube_page = self._new_page()
+        self.cube_settings = CubeSettings()  # a beam splitter cube's (#592)
+        self.cube_page.addWidget(self.cube_settings)
+        self.polarisation_page = self._new_page()
+        self.polarisation_settings = PolarisationPlateSettings()  # a wave plate's (#592)
+        self.polarisation_page.addWidget(self.polarisation_settings)
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
@@ -313,6 +321,8 @@ class ContextBar(QToolBar):
             Tool.ADD_SCANNER: self.scanner_page.parentWidget(),
             Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
+            Tool.ADD_BEAM_SPLITTER_CUBE: self.cube_page.parentWidget(),
+            Tool.ADD_POLARISATION_PLATE: self.polarisation_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
         }
@@ -560,6 +570,7 @@ class ContextBar(QToolBar):
         if fitted != self._fitted and layout is not None:
             self._fitted = fitted
             layout.invalidate()
+            layout.activate()  # now, not at the next event: the bar may be painted before that
 
     def _width_of_the_rest(self) -> int:
         """The width of everything but the named designs (px),

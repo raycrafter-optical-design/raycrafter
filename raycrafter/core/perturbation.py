@@ -34,9 +34,16 @@ from, the scanner, the input beam or the object, placed by hand. Its decentre mo
 across the axis, its tilt turns it, and its ``gap_mm`` moves the source plane away from the
 first lens (``perturbed``), so these are errors of the source against the lenses and the image
 plane, which stay where they are. The decentre and tilt change the light itself, not the
-design, so they are applied to the fields traced (``moved_light``): a beam's offset and angle,
-or an object point's position (its tilt changes nothing: its rays fill the pupil whatever way
-it faces). A tilt turns the light about where it crosses the source plane.
+design, so they are applied to the fields traced (``moved_light``): a beam's offset, angle and
+vergence, or an object point's position.
+
+A tilt turns all the beams together, as one body (the laser and the scanner on one plate, or a
+collimated scene), about the point where the axis crosses the source plane. That is not the same as
+adding the tilt to each beam's two angles: for a beam off the axis in both x and y the sum is out
+by about tilt x tan(angle_x) x tan(angle_y) (#257). The tilt of an object is left out: a point
+sends light every way, so for it alone a tilt changes nothing, but a tilted object would also have
+its points off the axis nearer to the lens or further from it, by their height times the tilt, and
+every object point here is on the one source plane (``tolerance_analyses`` says so in its notes).
 
 **Light sent back through the same lenses** (#588): a lens met twice has one set of errors, given for
 its first pass, and the way back is made from the first pass as built (``return_pass_errors``).
@@ -70,6 +77,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedLens,
     PlacedMirror,
+    is_beam_splitter_cube,
 )
 
 # The key of the source's errors in a build's errors (see the module docstring): not an element.
@@ -223,7 +231,8 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     Raises
     ------
     ValueError
-        If a lens is left with no glass, or an error is given for the way back of a return pass
+        If a lens is left with no glass, an error other than its gap is given for a beam splitter
+        cube (``_cube_error``), or an error is given for the way back of a return pass
         that belongs to the first pass (``return_pass_errors.misplaced_error``).
 
     Returns
@@ -237,7 +246,7 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     from raycrafter.core import return_pass_errors
     from raycrafter.core.return_pass import layout
 
-    if problem := return_pass_errors.misplaced_error(state, errors):
+    if problem := return_pass_errors.misplaced_error(state, errors) or _cube_error(state, errors):
         raise ValueError(problem)
     places = layout(state)
     elements: list[AnyElement] = []
@@ -291,6 +300,21 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     return PerturbedState(**values, misalignments=misalignments)
 
 
+def _cube_error(state: OpticalState, errors: Mapping[int, ElementErrors]) -> str | None:
+    """Why these errors cannot be a build's, for one given to a beam splitter cube (#592); None if
+    they can. A cube moved or turned would move or turn the light at its diagonal, which the
+    straight path has no place for; leaving the error out would hide that."""
+    for index, given in errors.items():
+        if index == SOURCE_INDEX or not is_beam_splitter_cube(state.elements[index]):
+            continue
+        if not replace(given, gap_mm=0.0).is_zero:
+            return (
+                f"{state.elements[index].name} is taken as perfectly made and placed: only the gap "
+                "behind it (gap_mm) can have an error"
+            )
+    return None
+
+
 def _evaluation_plane_shift(
     state: OpticalState, plane_z: float, front_shift_mm: list[float], back_shift_mm: list[float]
 ) -> float:
@@ -327,23 +351,56 @@ def _evaluation_plane_shift(
 
 
 def moved_light(light: AnyField, errors: ElementErrors) -> AnyField:
-    """A field as a source with ``errors`` sends it (see the module docstring): moved across
-    the axis by the decentre, and (a beam) turned by the tilt about where it crosses the source
-    plane. Tilt x turns about the x axis by the right-hand rule, so a positive one sends a beam
-    down (-y); tilt y sends it to +x, as for a lens (``misalign``)."""
+    """A field as a source with ``errors`` sends it (see the module docstring): a beam turned
+    with the source by the tilt (``_turned_beam``), then moved across the axis by the decentre.
+    Tilt x turns about the x axis by the right-hand rule, so a positive one sends a beam down
+    (-y); tilt y sends it to +x, as for a lens (``misalign``)."""
     if isinstance(light, BeamField):
+        beam = _turned_beam(light, errors.tilt_x_deg, errors.tilt_y_deg)
         return replace(
-            light,
-            offset_x_mm=light.offset_x_mm + errors.decentre_x_mm,
-            offset_mm=light.offset_mm + errors.decentre_y_mm,
-            angle_deg=light.angle_deg - errors.tilt_x_deg,
-            angle_x_deg=light.angle_x_deg + errors.tilt_y_deg,
+            beam,
+            offset_x_mm=beam.offset_x_mm + errors.decentre_x_mm,
+            offset_mm=beam.offset_mm + errors.decentre_y_mm,
             pivot_z_mm=None,  # its offset is now set, not worked out from a pivot
         )
     return replace(
         light,
         height_x_mm=light.height_x_mm + errors.decentre_x_mm,
         height_y_mm=light.height_y_mm + errors.decentre_y_mm,
+    )
+
+
+def _turned_beam(beam: BeamField, tilt_x_deg: float, tilt_y_deg: float) -> BeamField:
+    """A beam turned with its source, as one body with the other beams, about the point where the
+    axis crosses the source plane (x first, then y, as ``misalign`` turns a lens).
+
+    A beam is described where it crosses the source plane, so its turned central ray is followed
+    from where its start was carried to (in front of the plane or behind it, for a beam off the
+    axis) back to that plane. The point a beam with vergence comes from or goes to is turned too,
+    which changes its distance from the plane.
+
+    Its diameter and vignetting stay as they are. (The turned beam's cut through the plane is
+    very slightly oval, by the tilt times the beam's slope: 0.03 % for 5 arcminutes at 10 degrees.)
+    """
+    if tilt_x_deg == 0.0 and tilt_y_deg == 0.0:
+        return beam
+    turn = rotation_xy(tilt_x_deg, tilt_y_deg)
+    slopes = np.tan(np.radians([beam.angle_x_deg, beam.angle_deg]))
+    along = turn @ np.array([*slopes, 1.0])  # its central ray, over 1 mm of z
+    start = turn @ np.array([beam.offset_x_mm, beam.offset_mm, 0.0])
+    turned_slopes = along[:2] / along[2]
+    offset_x_mm, offset_y_mm = start[:2] - start[2] * turned_slopes
+    angle_x_deg, angle_y_deg = np.degrees(np.arctan(turned_slopes))
+    # The common point is start + along / vergence, so this far in z from the plane
+    vergence_per_mm = beam.vergence_dioptres / 1000.0
+    vergence_dioptres = beam.vergence_dioptres / (along[2] + vergence_per_mm * start[2])
+    return replace(
+        beam,
+        angle_x_deg=float(angle_x_deg),
+        angle_deg=float(angle_y_deg),
+        offset_x_mm=float(offset_x_mm),
+        offset_mm=float(offset_y_mm),
+        vergence_dioptres=float(vergence_dioptres),
     )
 
 

@@ -5,6 +5,7 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import OpticalModel, focusing, key_planes
+from raycrafter.core.examples import parabolic_scan_engine_catalogue
 from raycrafter.core.focal_links import (
     APERTURE,
     IMAGE,
@@ -611,3 +612,12 @@ def test_an_aperture_still_snaps_to_F_of_a_scan_lens():
     z_mm, _anchor, kind = snapped(bench, 1, focus_z + 1.0)  # the aperture
 
     assert (z_mm, kind) == (pytest.approx(focus_z), key_planes.FRONT_FOCAL)
+
+
+def test_nothing_in_front_of_a_curved_mirror_is_measured_from_the_lens_behind_it():
+    """The scan engine's first scanner is on its first parabola's focus. It was called 406.4 mm
+    off the F of the scan lens behind both parabolas, and could be moved there."""
+    state = parabolic_scan_engine_catalogue()
+    assert not {SCANNER, SOURCE} & {link.plane for link in focal_links(state)}
+    assert not [note for note in gap_notes(state, point_out_near=True).values() if note.is_warning]
+    assert put_source_on_focus_text(state) is None

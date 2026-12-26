@@ -4,17 +4,17 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_system_lines`
 `c.zmx_plate_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
-`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object` `test_zmx_front_stop_aiming`
+`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_lens_sizes` (#145) `test_zmx_import_object` `test_zmx_front_stop_aiming`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations` `test_zmx_system_lines`
-`test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_plate_tilt_files`, `test_zmx_cube` (its independent trace of a file, rims included: `tests/zmx_in_space.py`), `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -51,7 +51,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`c.phantom_settings`, 2p_tissue_phantom #13), `light_guide` (checked by `fields_match_guide`,
   #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` and
   `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
-  format 35, #27, so older files load with null). A `fold_mirror` element has `radius_mm` (null = flat; a
+  format 35, #27, so older files load with null) and `part_number` (`DETECTOR_PART_KEY`, #593: a named detector,
+  written only for one, so 0.1.8 opens every other design and refuses this; one not in the list is refused; its size is the list's, not the file's). A `fold_mirror` element has `radius_mm` (null = flat; a
   curved mirror, #373), `conic` and `offset_mm` (a face off centre, #369) and `outline_mm` (null, or a list of [u, v]: a polygon face, #451),
   in `ADDED_FOLD_MIRROR_KEYS` (older files: flat, centred, no outline); an `aperture` has `rectangle_mm` ([width, height] or null, `ADDED_APERTURE_KEYS`, #23; with a `diameter_mm` or `is_stop` refused), a `window` too (`ADDED_WINDOW_KEYS`, its `diameter_mm` then null); `oap_part` (null, or {vendor, part_number} of a catalogue mirror, off axis #481 or on #534: a part not in the catalogue is refused; kept in user parts too) and `scan`
   (null, or `MIRROR_SCAN_KEYS`, #375; `part` {maker, part_number, mirror_index} is in `ADDED_MIRROR_SCAN_KEYS` (#451): older files have null = a plain scanner; a part not in the catalogue is refused). Fields have `scan_angles_deg` (a list, one per scanning mirror in
@@ -268,12 +269,20 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   break(-a, -b, order flag 1), the second undoing the first (a fold's two are equal), any direction.
   Angles both ways, and `read_tilted_mirror` (what counts as one; up to 5 deg). `zmx_fold_export._folds`
   writes it, `zmx_unfold._tilted_flat_mirror` reads it. Project file: `tilt_deg` of a mirror, written only if not 0.
+- `c.zmx_cube` (#592): a cube that turns the light is front face / break 45 / MIRROR in the glass / break 45 / back face.
+  `with_diagonals` (first thing in `save_zmx`, after `check_foldable`) gives the bench with each diagonal as a fold mirror behind
+  its cube in `elements`, its z in the middle of the glass, so signs, `signs_matter` and mirror counts are any fold's;
+  `is_diagonal` is what `insert_folds` lets stand in glass. Import: `cubes_from_folds` (before `refuse_folds_in_glass`) makes a
+  cube of a flat square block of cube glass with a full 45-degree diagonal in its middle whose comment is `DIAGONAL_COMMENT` (a mirrored
+  right-angle prism has the same surfaces), `turned_share` 1, with a note; any other mirror in glass is refused. A straight pass is a square window, both ways. An imported return pass has each part twice in one place:
+  `arm_clashes` leaves such pairs out, if they are also alike (faces and glass).
 - `c.zmx_plate_export` (#425): the file is written with the plates untilted (`untilted_plates`), each
   front face marked (`mark_plates`, `MARKER`); after `insert_folds`, `write_plate_tilts` puts a
   COORDBRK of the tilt in front (thickness 0, the surface in front shortened so the front vertex is where
   the bench's front face crosses the axis), the back face's thickness 0, and a COORDBRK behind that
   decentres back onto the axis then tilts back (`recentring_decentre_mm`) and carries the distance on.
   Behind an odd number of mirrors the tilts and thicknesses change sign. Plates tilt about one axis only.
+  A source on a tilted first plate gets a stop surface of its own (`source_plane_stop_gap_mm`): the plate's face is elsewhere.
 - `c.zmx_out_of_order` (#151): a flat dummy surface in air that the file reaches by a step backwards
   (or that steps back itself) is left out, its distances merged into its neighbour's (`is_dummy_in_air`,
   `left_out_note`; the walk is `_Unfolder._keep`, `UnfoldedZmx.out_of_order_notes`). Unfolded files only.
@@ -406,7 +415,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   every lens, where they are aimed, `_stop_where_points_aim`, #547: an OAP's is the flat stop at
   P) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`; `write_filled_part_of_stop`: with `stop_fill_fraction` < 1 the STOP's DIAM is the
-  filled radius under the rim's CLAP, which Zemax fills and the import reads back, #557; `set_glass_catalogues` from the vendors' files and, for lenses with none,
+  filled radius under the rim's CLAP, which Zemax fills and the import reads back, #557; so is a SQAP stop's at any fraction, as its
+  DIAM would be the corner's, #592; `set_glass_catalogues` from the vendors' files and, for lenses with none,
   the catalogue `find_glass` finds each glass in; see `optiland_fix.md`; OL writes a PARAXIAL
   surface's `PARM 2 1` itself from 0.7.0), then `set_gaussian_apodization` (`GFAC 1 1`)
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is
@@ -536,6 +546,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Zemax says whether a file is right.
 - Exports are UTF-8, which Zemax reads as a single-byte encoding: keep them ASCII (or move to
   UTF-16 with a byte order mark before writing any other text).
+- A beam splitter cube (#592) is its own element type, `beam_splitter_cube` (`front_z_mm`, `size_mm`, `material`, `coating`,
+  `turn_deg`, `turns`, `turns_back`, and how it shares the light: `ADDED_BEAM_SPLITTER_CUBE_KEYS`), not a window with more keys: 0.1.8 would open such a window and drop the diagonal. It refuses the
+  type as made by a later version. ZMX: `c.zmx_cube` above.
+- A wave plate or polariser is an element type, `polarisation_plate`, for the same reason. The design key `source_polarisation` is written only for
+  polarised light (as `return_passes`), so 0.1.8 opens every other design. ZMX: the plates' glass, with a note (`c.zmx_left_out`).
 - `return_passes` (#588, return_pass.md) is written only when the design has one, so that an older
   RaCr opens every other file; it refuses this one as made by a later version.
 - File format versions (#341). A new key does not change `FORMAT_VERSION`: add it to
@@ -566,6 +581,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
   catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).
+- Outside sizes in files (#145). Project: `project_elements.OUTSIDE_SIZE_KEY` in a lens's `part`, only where its glass is
+  larger than what passes light (nearly all Edmund lenses, Thorlabs' molded aspheres and mounted cylinders); 0.1.7 refuses
+  the unknown key, 0.1.8 keeps it and writes it back but does not use it. The clear aperture Thorlabs states is never in a file (`c.clear_aperture`). ZMX out:
+  `write_outside_sizes` puts the outside size on every glass face as `MEMA <radius> 1` (fixed); a lens of one size keeps
+  `MEMA <clear> 0`. ZMX in: MEMA never stops light. A catalogue match has the catalogue's sizes. An unmatched round lens
+  takes the largest MEMA marked fixed on its glass faces (`zmx_import_lenses.outside_diameter_mm`) if larger than the
+  clear size and its faces reach it (else a note); an unmarked one is ignored, as Zemax works those out itself.
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2

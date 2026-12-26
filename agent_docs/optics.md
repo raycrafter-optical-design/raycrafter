@@ -209,7 +209,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   subclasses) keeping the misalignments of the lenses kept (#253). Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
   go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
   moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
-  fields traced (`moved_light`: a beam's offset/angle, an object point's position).
+  fields traced (`moved_light`: a beam's offset/angle/vergence, turned as one body with its source about the axis at the SP (`_turned_beam`, #257),
+  not tilt added to its two angles; an object point's position, its tilt left out).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
   toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `RectangularOpening` (#365; `rectangles_seen_through`: traced as if none cut, to find whether one does); `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris (round or rectangular, #23) is a flat surface,
@@ -312,11 +313,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   tolerance (#402, tolerancing.md). The wavefront analyses and autofocus on the wavefront
   work (#400: `c.cylinder_wavefront`, analyses.md). With a cylinder, autofocus on the spot also
   takes a line focus (`focusing._narrows_to_a_line`).
-- `c.section_view` (#449): the side view from above. `x_section_view` (drawing only: shaped lenses
-  quarter-turned, image radii and detector sides swapped), `drawn_state(state, section)`,
-  `x_section_refusal` (mirrors, scanning, obstructions, cubes, tilted plates: all drawn in y-z only).
+- `c.section_view` (#449, #576): the side view from above. `x_section_view` (drawing only: every element
+  turned +90 deg about z, `x_section_element`; image radii and detector sides swapped),
+  `drawn_state(state, section)`, `drawn_element`, `drawn_paths` (for the folded view), `folded_refusal`
+  (a fold out of the section). A new element kind that is not round needs a line in `x_section_element`.
   The rays are a fan along x from `c.analysis.trace_fast(fan_along="x")`, drawn by their x
-  (`ray_polylines(paths, along)`); the fields are not turned. GUI side: `g.section_switch`.
+  (`ray_polylines(paths, along)`); the fields are not turned. That trace also launches 3 rays along y, which
+  the stop's values are read from. GUI side: `g.section_switch`. Tests: `test_section_view`,
+  `test_section_view_in_space` (against a folded OL system), gui `test_section_with_mirrors`.
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
   paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` has
   `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):
@@ -416,7 +420,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   [c, a]]` between the planes. A stopped ray is vignetting, not a `black_box_warnings` 'lost' ray,
   unless `black_box_inverse.beyond_fit` marks it (`BlackBoxInteraction.outside_fit`): its approximate
   start is outside the domain but not beyond the input stop, for a target near the images the inverse was
-  fitted to (`TARGET_REACH`), e.g. a point beyond the Cousa's 7 degrees; `black_box_warnings` counts it
+  fitted to (`TARGET_REACH`), e.g. a point beyond the Cousa's 8.5 degrees; `black_box_warnings` counts it
   (forwards `outside_fit` = the NaN rays). Brute force (review 0.0.11): every ray let through forwards is
   let back through, but ~1e-5 on the clipping's very edge (the start falls on the blocked side and is
   given up), far below the clipping fit's own error.
@@ -439,12 +443,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   a time, terms as rows: 2-3x quicker than `basis @ coefficients`, forwards too).
 - `c.black_box_notes` (#266, #575): `black_box_notes(state)` -> `BoxNote(short, full)` per field and box whose
   light goes beyond a box's fit; `black_box_warnings` is their `full`. Names the limit and the numbers: "SL50-2P2
-  field 14.1° beyond the fitted 13.8°; 100 % of its light ..." (field = ray angle on the input plane; aperture =
+  field 17.0° beyond the fitted 16.5°; 100 % of its light ..." (field = ray angle on the input plane; aperture =
   radius, only for lost rays not already too steep; a box turned round has no numbers, its solved start is
   approximate). The share is of the **light**: 31x31 rays evenly over the pupil's area (`pupil_points("uniform")`),
   each weighted by the intensity arriving, not a count of a hexapolar pattern (127 rays missed the TL200-2P2's
   6-12 % loss). Below `LIGHT_SHARE_MIN` (0.5 %) no note. `Surrogate.vendor_field_deg`
-  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit widened to 1.2x = 13.8): light beyond the vendor
+  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit goes to 16.5): light beyond the vendor
   file but inside the fit is "extrapolated", a separate note (traced, unlike outside the fit); the other boxes'
   vendor ranges are not recorded. A wavelength beyond a box is refused where set, so never a note. Status line:
   `short` of the worst field per box and limit goes FIRST in the line (it cuts off the end), the `full`

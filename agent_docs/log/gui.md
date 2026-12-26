@@ -591,3 +591,12 @@ D: a button directly under the paraxial lens (both are ideal lenses), no longer 
 D: a number is drawn while typed but applied when finished, as everywhere else (one undo step, no trace per key). A refused value stays in its box with the reason and is tried again with the next change, so NA 1.0 then Water works in either order. A field limit is shown as one curve on its side, the light collected against the distance from the axis, with 0 mm on the section's axis and a scale of its own. Rejected: the section's scale (the plot was too small to read well); a column of cones at five heights, each with its share (unusual, and harder to read than a curve).
 D: an undo or an agent's edit keeps the objective selected and its drawer open (by `element_id`), only for the objective: other elements are deselected by a rebuild, as before.
 W: half of the limits were behind a dialog, and nothing showed what a value meant. Rejected: putting a refused value back at once (the user could not see what was refused, nor change NA before the medium); clipping the field at a front aperture's own edge (a small back aperture may stop the light much nearer the axis).
+
+### 261226 The x-z view of benches with mirrors and scanners (#576)
+D: the whole bench is turned a quarter turn about the axis on the drawing copy and drawn by the y-z code, for every kind of part; the rays are the design's own, drawn by their x. The folded view draws x-z where every fold stays in it, else it stays y-z (the pill greyed); a bench folded to the side opens there in x-z by itself.
+W: one rigid turn cannot show a part turning in a plane it does not turn in, and no part needs drawing code of its own. Rejected: projecting an out-of-plane fold flat (lengths and angles would be wrong).
+
+### 261226 Wave plates share the Window button; polarisation is a readout of its own (#592)
+D: one tool for the three plates, the kind chosen in the bar; the share in the footer beside "Glass/coatings", not in it, so that turning a plate moves one number and not the other.
+W: they are windows with an axis; three more buttons would lengthen the palette. The state behind each part is a table in the window the footer opens, as it is about the same central ray.
+X: one drop-down for both ways through the cube, to save room (it would change the page people know): the boxes say "straight" and are narrower instead.

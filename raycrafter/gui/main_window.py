@@ -13,7 +13,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   green line to move the image plane (not while "Lock focus" is on or the gap to it is
   locked). Click one of the gap dimensions below the lenses to type that distance;
   right-click it to lock or unlock it, or to collimate the output or focus by setting it
-  (``raycrafter.gui.gap_optimiser``). Lenses joined by locked gaps move as one. The fields
+  (``raycrafter.gui.gap_optimiser``), or set several gaps at once
+  (``raycrafter.gui.gaps_window``). Lenses joined by locked gaps move as one. The fields
   are defined at the source plane ("source"), which by default moves with the first lens;
   right-click its caption to unlock it, then drag it or type its gap.
 - Hovering or selecting a lens marks its focal points (those of its assembly, as one optic).
@@ -108,6 +109,7 @@ from raycrafter.core.light_guide_image import (
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_position_text
+from raycrafter.core.rim_diffraction import without_rim_notes
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
@@ -124,6 +126,7 @@ from raycrafter.gui.exact_spots import ExactSpots
 from raycrafter.gui.failure_cover import FailureCovers
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.gap_optimiser import GapOptimiser
+from raycrafter.gui.gaps_window import GapsWindow
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.instrument_actions import InstrumentActions
 from raycrafter.gui.lens_replacement import LensReplacer
@@ -216,6 +219,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
+        self.gaps_window: GapsWindow | None = None  # so is this one
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.
@@ -424,6 +428,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.files.stop()
             self.tolerancing.stop()
             self.psf_panel.stop_light_sheet()
+            if self.gaps_window is not None:
+                self.gaps_window.leave_no_process()
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()
@@ -448,6 +454,13 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window.show()
         self.image_window.raise_()
         self.image_window.activateWindow()
+
+    def show_gaps_window(self) -> None:
+        """Optimise several gaps… (Edit, and a gap's menu): the form, search and result of
+        ``raycrafter.gui.gaps_window``."""
+        if self.gaps_window is None:
+            self.gaps_window = GapsWindow(self)
+        self.gaps_window.open_on_bench()
 
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
@@ -553,7 +566,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # While dragged, the spots of cut beams are measured the quicker way, to about 1 %; the
         # redraw on release measures them exactly (#412).
         exact = not self.is_dragging()
-        self.side_view.section_switch.refresh(state)  # back to y-z where x-z is not drawn
+        self.side_view.section_switch.refresh(state, self.folded.is_shown())
         fast_trace = self.model.trace_fast(
             self.detector_ray_count(),
             self.aberrations.drawn_ray_count(),
@@ -620,7 +633,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             and self.shown_plots_ms <= LIVE_PLOTS_BUDGET_MS
         )
         if live_plots:
-            self.update_shown_plots()
+            with without_rim_notes():  # nobody reads a note during a drag (#581)
+                self.update_shown_plots()
         # The ray fan and the focus rays in view follow every change, as the spot does: each
         # takes about a millisecond (#360). So does the alignment card (#448), with fewer rays
         # while dragged: watching the light change as a plane moves is what it is for.
@@ -791,6 +805,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         parts.append(self.reports.design_settled)
         if self.image_window is not None:
             parts.append(self.image_window.design_changed)
+        if self.gaps_window is not None:
+            parts.append(self.gaps_window.bench_settled)
         parts += [
             self.docked.refresh_3d,
             self.design_bar.refresh,  # whether the bench is now an edited design

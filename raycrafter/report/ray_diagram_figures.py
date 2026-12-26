@@ -18,6 +18,7 @@ from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.cage_cube_drawing import section_cut
+from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     ENGRAVING_ALPHA,
     STAMP_ALPHA,
@@ -367,7 +368,7 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
     for element in state.elements:
         front_z, back_z = element.z, element.back_z
         if isinstance(element, PlacedLens):
-            half_height = element.semi_aperture
+            half_height = element.outside_semi_diameter_mm
             if element.is_objective:  # drawn from its front to its back aperture
                 shape = objective_shape(element)
                 front_z, back_z, half_height = shape.front_z, shape.back_z, shape.barrel_radius
@@ -573,7 +574,7 @@ def draw_ray_diagram(
             top_mm = element.half_width_mm
         else:
             assert isinstance(element, PlacedLens)  # an obstruction is never the stop
-            top_mm = element.semi_aperture
+            top_mm = element.outside_semi_diameter_mm
         below = isinstance(element, PlacedMirror)
         axes.text(
             0.5 * (element.z + element.back_z),
@@ -599,6 +600,8 @@ def draw_ray_diagram(
     for bar_z, bar_y in zip(*(array.reshape(-1, 2) for array in image_aperture_marks(state))):
         axes.plot(bar_z, bar_y, color=palette.IMAGE, linewidth=5, solid_capstyle="butt", zorder=5)
     if state.detector is not None:  # a thicker bar as tall as its active area
+        for housing_z, housing_y in housing_lines(state):  # a named one's, faintly
+            axes.plot(housing_z, housing_y, color=palette.DETECTOR_HOUSING, linewidth=1.5, zorder=4)
         half_height = state.detector.half_height_mm
         axes.plot(
             *image_profile(state, half_height),

@@ -11,7 +11,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter.control.link import LinkClient
 from raycrafter.control.tools import DesignTools
-from raycrafter.mcp_server.server import TOLERANCE_JOB_TOOL_NAMES, TOOL_NAMES, build_server
+from raycrafter.mcp_server.collection_search_tools import COLLECTION_SEARCH_TOOL_NAMES
+from raycrafter.mcp_server.server import (
+    GAP_SEARCH_TOOL_NAMES,
+    TOLERANCE_JOB_TOOL_NAMES,
+    TOOL_NAMES,
+    build_server,
+)
+from raycrafter.mcp_server.tube_lens_tools import TUBE_LENS_TOOL_NAMES
 
 
 def test_the_tests_cannot_reach_an_open_window():
@@ -22,7 +29,13 @@ def test_the_tests_cannot_reach_an_open_window():
 
 def test_every_tool_is_listed_with_a_description():
     tools = anyio.run(build_server().list_tools)
-    assert [tool.name for tool in tools] == TOOL_NAMES + TOLERANCE_JOB_TOOL_NAMES
+    assert [tool.name for tool in tools] == (
+        TOOL_NAMES
+        + TOLERANCE_JOB_TOOL_NAMES
+        + GAP_SEARCH_TOOL_NAMES
+        + COLLECTION_SEARCH_TOOL_NAMES
+        + TUBE_LENS_TOOL_NAMES
+    )
     assert all(tool.description for tool in tools)
 
 
@@ -59,7 +72,25 @@ def test_the_image_simulation_tool_takes_its_settings_and_returns_an_image():
 
     result = anyio.run(server.call_tool, "get_image_simulation", {"pixels": 100})
 
-    assert result.content[0].type == "image"
+    assert result.content[0].type == "image" and result.content[0].mime_type == "image/png"
+    numbers = json.loads(result.content[1].text)
+    assert numbers["pixel_um"] > 0.0
+    assert numbers["spots_smaller_than_pixel"] in (True, False)
+    assert numbers["connected_to"] in ("window", "headless")
+    description = tools["get_image_simulation"].description
+    assert "pixel_um" in description and "spots_smaller_than_pixel" in description
+
+
+def test_the_image_simulation_of_an_older_open_window_is_still_shown():
+    """A window of 0.1.8, open while the server is newer, answers with the picture alone."""
+
+    class OldWindow(LinkClient):
+        def call(self, tool_name, arguments):
+            return b"a png"
+
+    server = build_server(link_client=OldWindow())
+    result = anyio.run(server.call_tool, "get_image_simulation", {})
+    assert [content.type for content in result.content] == ["image"]
 
 
 def test_the_eyepiece_view_tool_returns_an_image_of_the_telescopes_view():

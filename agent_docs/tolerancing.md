@@ -15,7 +15,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
   (waves from `_judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
   (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
-  exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field
+  exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field, summed over the same points
+  where the wavefront is not too steep (`strehl(over_quadrature=True)`, evaluation #275)
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
   (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
   travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
@@ -27,7 +28,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `LINE_POINTS` along its scan only (#388), the focal surface then fitted along the line
   (`LINE_FOCI_SPREAD`); `half_field_mm` = half the distance between the +-y points' images
   (along the scan, also in x), wherever they are in the grid.
-- `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
+- `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` (`builds_only=True`:
+  the same Monte Carlo builds and nothing else, `c.searched_design.as_built`, #593) ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
   (`SensitivityRow`, x/y twins of a round design computed once, `is_round`: never with a
   fold, else by the one rule `c.zmx_export_fields.is_round_about_axis`: tilted plate, OAP, obstruction,
@@ -38,7 +40,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms` (the source's
   first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
   `element_names[i]`);
-  `evaluate_errors` = what-if of one set of errors against the design. With a separate EP:
+  `evaluate_errors` = what-if of one set of errors against the design (the source's under `SOURCE_INDEX`; `notes` only when a
+  given error of the source changes nothing). A tilt of a finite object is left out, and `OBJECT_TILT_NOTE` says so (#257). With a separate EP:
   `ToleranceResult.evaluation_z_mm` (in `to_dict` only then), `EVALUATION_PLANE_NOTE` in `notes`,
   and the report, GUI tooltip and summary name the EP as the refocused plane.
 - `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
@@ -63,6 +66,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   against Zemax: evaluation `cylinder_crossed_pair` `perturbed`.
   The source (#254) is "element -1" in terms and errors: never index a list with a term's
   `element_index` (-1 is the last element); `ToleranceResult.name_of`.
+- A beam splitter cube (#592) has no error of its own but the gap behind it: the others are zero in a set, refused if given
+  (`set_element_tolerances`, `perturbed`), and the results say so (`CUBE_NOTE`).
 - A design with a return pass (return_pass.md, #588) has one set of errors per part, met
   on both passes with the right signs (`c.return_pass_errors`): never give errors to a return element.
 

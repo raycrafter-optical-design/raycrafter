@@ -228,6 +228,24 @@ EXPLANATIONS = {
             "sample.",
         ],
     ),
+    "polarisation": (
+        "Polarisation along the central ray",
+        [
+            "The state of the light behind each <b>wave plate</b>, <b>polariser</b>, <b>beam splitter "
+            "cube</b> and its share that is left, for each wavelength. Angles are from +x (away from "
+            "you in the side view) towards +y (up). Behind a fold they turn with the light's path.",
+            "Circular light is <b>right-handed</b> if its field turns clockwise for an eye that the "
+            "light comes to.",
+            "A plate met twice, going in and on the way back from a mirror, has the same angle both "
+            "times. A quarter-wave plate at 45 degrees then acts as a half-wave plate: linear light "
+            "comes back turned by 90 degrees, and a polarising cube sends it out of its side.",
+            "A share with a range beside it depends on the phase that a mirror, cube or polariser adds "
+            "between two directions of polarisation (at a mirror or cube: in the plane of the turn, "
+            "<b>p</b>, and across it, <b>s</b>), which makers rarely give. For the little that a "
+            "polariser or polarising cube leaks, the share is the middle of the range.",
+            "Only the central ray is followed. Spots, wavefront and MTF do not depend on it.",
+        ],
+    ),
     "collection": (
         "Light delivered",
         [
@@ -238,11 +256,17 @@ EXPLANATIONS = {
             "area, not at the drawn points. Each point emits equally in all directions, as a "
             "fluorophore does. The objective is everything up to the back aperture where one is "
             "marked, else the first element: the light it lets through is the light collected.",
-            "Every lens rim, aperture and black box behind it counts, and so do the edges of "
-            "the detector. The losses at the surfaces and in the glass behind the objective "
-            "multiply in, as worked out along the central ray (Glass and coating transmission); "
-            "where they are unknown (a black box without measured data) they are left out and "
-            "the page says so.",
+            "A light guide has no objective, so with one (and no back aperture marked) the share "
+            "is of all the light the guide sends: what misses the first lens is lost, and that "
+            "lens's glass and coatings count too.",
+            "Every lens rim, aperture and black box on the way counts, and so do the edges of "
+            "the detector. So do the losses in glass and at its faces: each ray loses what it "
+            "does at its own angle to each face and along its own path in the glass. (Glass and "
+            "coating transmission is for the central ray alone.) Where they are unknown (a "
+            "black box without measured data) they are left out and the page says so.",
+            "How much a maker's broadband coating reflects at an angle is <b>assumed</b>: makers "
+            "publish it at normal incidence. Where it matters, the range the share can be in is "
+            "given beside it.",
             "With several wavelengths the share is their mean. The rays are spread evenly and "
             "traced four times, each sampling moved at random, to give the sampling "
             "uncertainty. Scattering is not included.",
@@ -286,7 +310,7 @@ EXPLANATIONS = {
             "where it really falls.",
             "The percentage is the share of the light <i>launched</i> that lands on the active area: "
             "light cut off by a lens rim or an aperture counts as lost, as does light that arrives "
-            "beside the sensor.",
+            "beside the sensor. For a detector chosen by name, so does light that meets its housing.",
             "The light is taken to be uniform across each beam or cone, with no losses in the glass. "
             "The share is good to about half a percentage point.",
         ],
@@ -323,12 +347,12 @@ EXPLANATIONS = {
             "Tangential and sagittal refer to detail oriented across and along the line to the field centre; "
             "when they split apart the image is astigmatic.",
             'The <b>geometric MTF</b> (the Geometric button, or marked "geometric") is worked out from '
-            "where the rays land, without diffraction: the spot is projected across a line and the "
-            "contrast is that of its Fourier transform, times the diffraction limit (Zemax's Geometric "
+            "where the rays land, without diffraction, times the diffraction limit (Zemax's Geometric "
             'MTF with "Multiply by diffraction limit"). With many waves of aberration it is the MTF, '
             "and it is shown without asking where the aberrations are too large for the diffraction "
             "MTF to be worked out from the rays. Near the diffraction limit (about a wave of "
-            "aberration or less) it is too high: there the diffraction MTF is the one to read.",
+            "aberration or less) it is too high: there the diffraction MTF is the one to read. "
+            "For a large spot either ends where the contrast has faded, not at the cutoff.",
         ],
     ),
     "ray_fan": (

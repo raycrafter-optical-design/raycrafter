@@ -1,7 +1,11 @@
 """GUI tests: the detector: the toolbar tool, the side view, its settings and its tab."""
 
+import sys
+
+import numpy as np
 import pytest
-from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtCore import QEvent, QObject, QPointF, Qt
+from PyQt6.QtWidgets import QLabel, QToolButton
 
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.state import Detector, DetectorShape
@@ -275,3 +279,149 @@ def test_the_bar_follows_a_curved_image(window):
     assert y.max() == pytest.approx(detector.half_height_mm)
     assert z[-1] < detector.z - 0.1  # the rim lies towards the lenses
     assert detector.is_at(QPointF(float(z[-1]), float(y[-1])))
+
+
+# ---------------------------------------------------------------- detectors by name (#593)
+
+
+def choose_part(window: MainWindow, name: str) -> None:
+    box = window.context_bar.detector_settings.part_box
+    row = box.findText(name)
+    box.setCurrentIndex(row)
+    box.activated.emit(row)
+    window.recompute_and_redraw()
+
+
+def test_a_named_detector_is_chosen_at_the_start_of_the_settings_and_fixes_the_size(window):
+    place_detector(window, 350.0)
+    settings = window.context_bar.detector_settings
+    names = [settings.part_box.itemText(row) for row in range(settings.part_box.count())]
+    assert names == ["Custom", "PMT5101/M", "PDA45"]
+    assert settings.part_box.currentText() == "Custom" and settings.shape_box.isEnabled()
+    housing = window.side_view.detector.housing
+    assert housing.getData()[0] is None or len(housing.getData()[0]) == 0
+
+    choose_part(window, "PDA45")
+    detector = window.model.state.detector
+    assert detector.part_number == "PDA45" and detector.width_mm == detector.height_mm == 3.0
+    assert settings.size_boxes["width_mm"].isVisible()
+    assert settings.size_boxes["width_mm"].value() == 3.0
+    assert not settings.size_boxes["width_mm"].isEnabled() and not settings.shape_box.isEnabled()
+    for box in (settings.shape_box, settings.size_boxes["width_mm"]):  # greyed, and says why
+        assert box.toolTip() == "Fixed for the PDA45; choose Custom to set it"
+    assert settings.na_box.isEnabled() and settings.half_angle_box.isEnabled()
+    z, y = housing.getData()
+    assert min(z[~(z != z)]) == pytest.approx(window.model.state.image_z - 3.36)
+
+    choose_part(window, "Custom")
+    detector = window.model.state.detector
+    assert detector.part_number is None and detector.width_mm == 3.0
+    assert settings.shape_box.isEnabled() and settings.size_boxes["width_mm"].isEnabled()
+    assert settings.size_boxes["width_mm"].toolTip() == "Width of the active area, along x"
+    assert len(housing.getData()[0]) == 0
+
+
+def test_a_named_detector_can_be_chosen_before_placing_and_undone(window):
+    choose_detector_tool(window)
+    box = window.context_bar.detector_settings.part_box
+    box.activated.emit(box.findText("PMT5101/M"))
+    graphics = window.side_view.detector
+    assert graphics.pending.part_number == "PMT5101/M"
+    graphics.move_ghost(Click(window, 350.0).scenePos())
+    z, _ = graphics.ghost_housing.getData()  # the ghost shows the room its housing takes
+    assert graphics.ghost_housing.isVisible()
+    assert np.nanmin(z) == pytest.approx(graphics.ghost_z - 8.64)
+    window.side_view.on_scene_clicked(Click(window, 350.0))
+    window.recompute_and_redraw()
+    assert window.model.state.detector.part_number == "PMT5101/M"
+    assert not graphics.ghost_housing.isVisible() and graphics.housing.isVisible()
+    choose_part(window, "PDA45")
+    window.undo()
+    assert window.model.state.detector.part_number == "PMT5101/M"
+    window.redo()
+    assert window.model.state.detector.part_number == "PDA45"
+    window.undo()
+    window.side_view.detector.set_selected(True)
+    window.recompute_and_redraw()
+    assert box.currentText() == "PMT5101/M"
+    # Its depth is not the maker's own figure: the window says so where it names the detector
+    assert box.toolTip() == "Which detector (depth derived, not stated)"
+    graphics.set_hovered(True)
+    assert (
+        "PMT5101/M, ⌀ 5 mm (depth derived, not stated)" in window.side_view.name_tag.toPlainText()
+    )
+
+
+def test_the_status_bar_warns_of_a_lens_inside_the_housing(window):
+    place_detector(window, 350.0)
+    choose_part(window, "PMT5101/M")
+    assert "housing" not in window.status_label.text()
+    window.model.state.image_z = window.model.state.elements[0].back_z + 3.0
+    window.recompute_and_redraw()
+    assert "Element 0 is inside the detector's housing" in window.status_label.text()
+    assert "5.6 mm inside the housing of the PMT5101/M" in window.status_label.toolTip()
+
+
+# Linux's font makes the labels and the Remove button of this page wider: the page was 985 px there
+# and 932 on a Mac, of which 245 are text. On Linux itself the widths are the real ones.
+WIDER_TEXT = 0.0 if sys.platform.startswith("linux") else 53 / 245
+
+
+def test_the_widest_settings_leave_room_for_the_named_designs_button(window):
+    """On a narrow screen (1150 px) with the window's buttons (84 px) and, on Linux, wider text."""
+    place_detector(window, 350.0)
+    choose_part(window, "PDA45")
+    settings = window.context_bar.detector_settings
+    texts = [label for label in settings.findChildren(QLabel) if label.isVisible()]
+    assert len(texts) == 5
+    text_px = sum(widget.sizeHint().width() for widget in (*texts, settings.remove_button))
+    width_px = settings.sizeHint().width() + WIDER_TEXT * text_px
+    assert width_px <= 940 - 15
+
+
+def test_the_narrow_boxes_hold_their_longest_values(window):
+    place_detector(window, 350.0)
+    settings = window.context_bar.detector_settings
+    for box, text in ((settings.na_box, "1.500"), (settings.half_angle_box, "90.0°")):
+        text_px = box.fontMetrics().horizontalAdvance(text) * (1 + WIDER_TEXT)
+        assert text_px + 6 <= box.lineEdit().width()  # Qt's own margins either side of the text
+
+
+class PaintedWithOverflow(QObject):
+    """Notes each painting of the watched bar while its overflow button (">>") is there."""
+
+    def __init__(self, bar) -> None:
+        super().__init__(bar)
+        self.overflow_button = bar.findChild(QToolButton, "qt_toolbar_ext_button")
+        self.paints: list[bool] = []
+        bar.installEventFilter(self)
+
+    def eventFilter(self, _watched, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Paint:
+            self.paints.append(self.overflow_button.isVisible())
+        return False
+
+
+@pytest.mark.parametrize("width_px", [1150, 1280])
+@pytest.mark.parametrize("designs", [[], ["First", "Second"]])
+def test_choosing_a_detector_never_shows_the_bars_overflow_button(
+    application, window, width_px, designs
+):
+    """Not for a moment either: the bar was painted once before the named designs had made room."""
+    for name in designs:
+        window.model.add_named_design(name)
+    window.design_bar.refresh()
+    window.resize(width_px, 800)
+    place_detector(window, 350.0)
+    application.processEvents()
+    bar = window.context_bar
+    painted = PaintedWithOverflow(bar)
+    box = bar.detector_settings.part_box
+    for part in ("PDA45", "PMT5101/M", "PDA45", "Custom", "PMT5101/M"):
+        painted.paints.clear()
+        box.activated.emit(box.findText(part))
+        application.processEvents()
+        assert painted.paints and not any(painted.paints), part
+        assert not painted.overflow_button.isVisible() and bar.collapsible.isVisible()
+        remove_button = bar.detector_settings.remove_button
+        assert remove_button.width() == remove_button.sizeHint().width()

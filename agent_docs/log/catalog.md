@@ -20,8 +20,7 @@ N: Rob: the next imports (camera lenses etc.) will need much more filtering, and
 be separate tools. Not decided in detail.
 
 ### 261130 Browse by mechanical diameter (#143)
-D: the browser groups and filters by outside diameter; `search_lenses`' `min_diameter_mm` stays
-the clear diameter.
+D: the browser groups and filters by outside diameter.
 W: Edmund's 72 clear diameters (24.4 for a 25.4 mm lens) would clutter the tree and hide the
 size one buys by. Rob agreed.
 
@@ -202,3 +201,60 @@ replacement, ZMX match) list parts still sold first, but a search that starts th
 does not put them last, where `search_lenses`' limit would drop them.
 W: the operator's users have them. The ACT508 lenses are other designs, so none is named as a
 substitute. Ordinary browsing keeps its order by focal length.
+
+### 261225 Light passes a Thorlabs lens's whole glass; outside its stated clear aperture RaCr warns (#145)
+D: light stops where the vendor's lens file stops it: at the rim for Thorlabs, at the stated clear aperture for
+Edmund. Thorlabs' stated clear aperture ("> 90% of the diameter") gives a warning instead (`c.clear_aperture`).
+W: the operator's decision (261225): it is where Thorlabs guarantees quality, not where light stops. Stopping it there
+loses 19 % of an evenly filled 2" lens, a retaining ring about 10 %, and hides the worst rays, so the image looks
+better than it is (an evaluation design's spot: 52.5 to 37.1 um). Thorlabs' own files pass the whole glass.
+X: light stopped at the stated aperture (built, never released).
+D: glass is drawn, spaced and exported at its outside size, which a placed lens carries where it is larger than what
+passes light (`PlacedLens.outside_diameter_mm`). An untouched saved lens keeps its one size, so its gaps stay allowed.
+W: the mount holds the whole glass; Edmund's was drawn 0.5-2 mm too small.
+D: the stated aperture is looked up by vendor and part number, not saved with a lens.
+W: it changes no result; a design with Thorlabs lenses then needs no new key and 0.1.7 opens it; saved designs are warned
+about too, and a corrected value reaches them. A user's own part never has a catalogue number, so it
+has nothing to lose; a catalogue lens saved as a user part keeps its number, and its warning.
+D: the warning starts at 1 % of a field's light: were it all blocked, 99 % would still arrive, which the report's
+"Light through" calls well within. Only light that reaches the image counts: a mount in the way of light an iris behind
+the lens stops anyway changes nothing.
+D: `search_lenses`' `min_diameter_mm` is the outside diameter (it was the clear one, #143), else the one size.
+W: 25.4 missed Edmund's 1 inch lenses, and is the number people and agents ask for.
+D: no size is guessed: an Edmund part that states one size keeps it, and its description says so.
+
+### 261226 Five black boxes fitted over wider angles (#575)
+D: new fits: Cousa to 8.5 deg (was 7), SL50-2P2 16.5 (13.8; beam radius 6 mm, was 5), TL200-2P2 5 (3.8; 16 mm, was 13),
+LSM04-BB 16 (12.7), LSM54-850 21 (17.4). Order one higher (8; Cousa 12), clipping order 7 (was 4). The FTH100-1064's record is kept
+as it was. Drawn sizes are fixed (`whitebox.BOX_DRAWN_SEMI_APERTURE_MM`) at what they were.
+W: on Zemax rays in neither fit, the RMS errors inside the old range are 3 to 10 times smaller than before and the rim is
+followed as well or better (evaluation log, 2026-12-26). At the usual orders they were up to twice as large inside the old range. The
+drawn size came from the edge rays of the range, which the lens now stops, so the TL200-2P2 came out 31 mm in half-width, wider than the lens (28 mm).
+
+### 261226 The found tube lens has the focal length asked for (#593, review)
+D: the focal length is held wherever a gap gives it; its tolerance is used only where none does, and the design says so.
+W: with the tolerance free every design ended at its long end (202 mm for 200), where the beam is slower and everything
+easier, beside an achromat and a bought lens of 200. Changes `refine` (it moved the focal length too).
+D: medians too close to call for the number of builds, or within 0.02, share a rank. W: 60 builds leave the median
+uncertain by some 0.005 to 0.01, and the first nine of ten near-infrared designs lay within 0.05.
+D: a design clearly behind the best after 20 builds gets no more; the two to compare with always get all.
+D: the builds take each lens to be in a mount of its own diameter, and a design with lenses of different diameters says so. W: a 50 mm
+Edmund lens in a 2 inch tube can lie 0.4 mm further off the axis than the default 0.15 mm allows.
+
+### 261226 A tube lens searched for among catalogue lenses (#593, recipe E)
+D: every pair is traced; every triple has its third-order sums taken over the real surfaces at the real gaps, colour
+included, and only the best 20,000 are traced, the best 1,500 refined (`c.lens_search`). Every number shown is RaCr's own
+analysis of the built design. W: the study (#593): a share worked out once per lens, or leaving out colour, fails.
+D: designs are ranked by the median Strehl ratio AS BUILT (default tolerances), each build judged at all the wavelengths
+(at most 3). W: on 55 designs (f = 200 mm, both bands, 60 builds) the best visible triple has 0.98 on paper and a median
+of 0.40 built; one wavelength alone would hide the colour, as each build is refocused.
+D: the sum of the sizes of the surfaces' spherical aberration only chooses which designs get the tolerance analysis
+(`SPHERICAL_SIZE_WEIGHT`), it never ranks or drops one. W: on those 55 its rank correlation with the built median is
+nil alone (-0.06); added to the paper error it raises it from 0.71 to 0.76 (0.83 from RaCr's paper Strehl). Triples
+with 2.5 waves or more: built median 0.40 to 0.76; under 1.5 waves: 0.83 to 0.96.
+D: the first gap of a triple starts at 6 lengths, up to 0.65 f. W: with 5 (to 0.45 f, the study's) the best
+near-infrared triple, first gap 131 mm, was missed.
+D: lenses must pass the whole light at the first lens. W: simple to state; a narrower lens near the image is left out,
+and `covered` says so.
+D: its own oriented arrays (`c.oriented_lenses`) on the shared shape table. W: `LensShapeTable.choose` has no "any
+coating", no parts refused by name and not the maker's stated clear aperture; the table and its arrays are used unchanged.

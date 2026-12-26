@@ -202,7 +202,7 @@ def draw_design(
     # for their names (two rows, so that neighbours do not run into one another).
     start, end = state.source_z, state.image_z
     margin = 0.04 * (end - start)
-    tallest = max((element.semi_aperture for element in state.lenses), default=10.0)
+    tallest = max((element.outside_semi_diameter_mm for element in state.lenses), default=10.0)
     low, high = -1.75 * tallest, 1.3 * tallest
     figure = draw_ray_diagram(
         state, trace_fast(state), ranges=((start - margin, end + margin), (low, high))
@@ -221,7 +221,7 @@ def draw_design(
         middle = 0.5 * (element.z + element.back_z)
         axes.plot(
             [middle, middle],
-            [-element.semi_aperture, label_y],
+            [-element.outside_semi_diameter_mm, label_y],
             color=colour,
             linewidth=0.7,
             alpha=0.6,
@@ -242,7 +242,8 @@ def draw_design(
     for gap_index, adjustment_mm in shims:
         front, behind = state.elements[gap_index], state.elements[gap_index + 1]
         top = max(
-            getattr(front, "semi_aperture", 0.0), getattr(behind, "semi_aperture", 0.0)
+            getattr(front, "outside_semi_diameter_mm", 0.0),
+            getattr(behind, "outside_semi_diameter_mm", 0.0),
         ) + 0.05 * (high - low)
         axes.annotate(
             "",

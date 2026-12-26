@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from raycrafter.core import mirror_outline
@@ -30,6 +30,44 @@ def plain_reference(element: ElementRef) -> ElementRef:
     """An element reference ready to send to another process: an id as it is, and an index
     (which may be a NumPy integer) as an ``int``."""
     return element if isinstance(element, str) else int(element)
+
+
+class PolarisationPlateKind(StrEnum):
+    """What a polarisation plate is (``raycrafter.core.polarisation_plates``, #592)."""
+
+    HALF_WAVE = "half_wave_plate"
+    QUARTER_WAVE = "quarter_wave_plate"
+    POLARISER = "linear_polariser"
+
+
+@dataclass(frozen=True)
+class PolarisationPlate:
+    """What makes a round window a wave plate or a polariser (#592): what it does to the
+    polarisation of the light (``raycrafter.core.polarisation``). It bends no ray.
+
+    Attributes
+    ----------
+    kind : PolarisationPlateKind
+        A half-wave plate, a quarter-wave plate or a linear polariser.
+    axis_deg : float
+        A wave plate's fast axis, or the direction a polariser passes, from +x towards +y, 0 up to
+        180. x and y are the same directions in space when light comes back through it, so it is
+        the same number on both passes (``raycrafter.core.return_pass``).
+    design_wavelength_nm : float
+        Where a wave plate is exactly a half or a quarter of a wave. Unused by a polariser.
+    extinction_ratio : float
+        Of a polariser: the light it passes along its axis over what it passes across it.
+        Unused by a wave plate.
+    """
+
+    kind: PolarisationPlateKind
+    axis_deg: float
+    design_wavelength_nm: float
+    extinction_ratio: float
+
+    def turned_round(self) -> PolarisationPlate:
+        """The plate turned round about the vertical (y): its axis is mirrored in x."""
+        return replace(self, axis_deg=(180.0 - self.axis_deg) % 180.0)
 
 
 @dataclass(frozen=True)
@@ -724,6 +762,9 @@ class Detector:
         pointing back at the light) it takes light at, as a recessed photocathode does; a ray
         travelling away from the detector never counts. None (the default): any angle. It adds
         to ``acceptance_na``: a ray must pass both.
+    part_number : str or None
+        A named detector of the packaged list (``detector_parts``): its shape and size are the
+        part's, and the openings of its housing clip the light. None: a custom one.
     """
 
     shape: DetectorShape = DetectorShape.ROUND
@@ -732,6 +773,7 @@ class Detector:
     height_mm: float = 10.0
     acceptance_na: float | None = None
     acceptance_half_angle_deg: float | None = None
+    part_number: str | None = None
 
     @property
     def half_width_mm(self) -> float:
@@ -746,7 +788,8 @@ class Detector:
     @property
     def size_text(self) -> str:
         """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
-        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle."""
+        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle,
+        and a named detector's part number in front."""
         size = (
             f"\u2300 {self.diameter_mm:g} mm"
             if self.shape == DetectorShape.ROUND
@@ -756,4 +799,4 @@ class Detector:
             size += f", NA {self.acceptance_na:g}"
         if self.acceptance_half_angle_deg is not None:
             size += f", \u00b1{self.acceptance_half_angle_deg:g}\u00b0"
-        return size
+        return size if self.part_number is None else f"{self.part_number}, {size}"

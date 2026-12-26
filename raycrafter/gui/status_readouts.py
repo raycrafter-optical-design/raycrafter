@@ -10,11 +10,18 @@ from PyQt6.QtWidgets import QLabel, QPushButton
 
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
+from raycrafter.core.arm_clashes import clash_text, clashes, short_clash_text
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import BoxNote, black_box_notes
+from raycrafter.core.clear_aperture import LightOutside
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.detector_parts import (
+    elements_in_housing,
+    housing_warnings,
+    short_housing_warning,
+)
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
@@ -27,6 +34,7 @@ from raycrafter.core.plot_geometry import (
     focal_length_text,
     image_point_text,
     magnification_text,
+    outside_clear_warnings,
     rms_radius_text,
     stop_warnings,
 )
@@ -45,7 +53,7 @@ def _parts(text: str) -> tuple[str, str]:
     """Split only the first label, leaving units, qualifiers and warnings intact."""
     if text.startswith("f/"):
         return "Ratio", text
-    for label in ("Glass/coatings", "GDD", "Light delivered", "Phantom light"):
+    for label in ("Glass/coatings", "Polarisation", "GDD", "Light delivered", "Phantom light"):
         if text.startswith(label + " "):
             return label, text[len(label) + 1 :]
     label, _, value = text.partition("=")
@@ -136,7 +144,11 @@ class StatusReadouts(QLabel):
     the stop does not: it names an element, which the change may have removed. Nor do the
     black-box warnings, which name a box: they take a build and a trace of every field, so are
     worked out at each change but not during a drag, which moves elements but removes none. So
-    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium.
+    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium, and those of
+    lenses in one another's way at a beam splitter cube (``arm_clashes``, #592), and of elements
+    inside a named detector's housing (``detector_parts``, #593). The light
+    outside a lens's stated clear aperture (#145) is weighed when no drag is on, and only if the
+    trace shown found any; during a drag a lens with none any more drops out.
     """
 
     def __init__(self) -> None:
@@ -158,6 +170,9 @@ class StatusReadouts(QLabel):
         self._black_box_notes: list[BoxNote] = []  # a box used beyond its fit (#575)
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._scanner_warnings: list[str] = []  # two fast scanners (#451)
+        self._clashes: list[tuple[int, int]] = []  # lenses in one another's way at a cube (#592)
+        self._in_housing: list[int] = []  # elements inside a named detector's housing (#593)
+        self._outside_clear: list[LightOutside] = []  # beyond a stated clear aperture (#145)
         self._measured = False  # whether the f-number and output have been computed
         # Afocal but for a little (#130, #459): its focal lengths are shown as infinite
         self._nearly_afocal = False
@@ -193,8 +208,18 @@ class StatusReadouts(QLabel):
             self._black_box_notes = black_box_notes(model.state)
             self._immersion_warnings = immersion_warnings(model.state)
             self._scanner_warnings = scanner_warnings(model.state)
+            self._clashes = clashes(model.state)
+            self._in_housing = elements_in_housing(model.state)
+            lit_outside = bool(fast_trace.lit_outside_clear)
+            self._outside_clear = model.compute_light_outside_clear() if lit_outside else []
         elif not fast_trace.stop_values:
             self._stop_clipped_by = None
+        if dragging:
+            self._outside_clear = [
+                light
+                for light in self._outside_clear
+                if light.element_index in fast_trace.lit_outside_clear
+            ]
         self._fast_trace = fast_trace
         self._evaluated_trace = evaluated_trace
         self._core_rms_um = None  # until settled: that of the guide's own points meanwhile
@@ -239,6 +264,14 @@ class StatusReadouts(QLabel):
         # A box used beyond its fit comes first: the line cuts off its end, and this says what
         # no other readout can (#575). The sentences in full are in the tooltip.
         readouts: list[str] = [note.short for note in self._black_box_notes if note.short]
+        if self._clashes:  # cut off as easily, and as hard to see elsewhere (#592)
+            readouts.append(short_clash_text(self._clashes))
+        if self._in_housing:
+            readouts.append(short_housing_warning(self._in_housing))
+        if self._outside_clear:  # likewise (#145): the lens with the most of it, in a few words
+            more = len(self._outside_clear) - 1
+            short = self._outside_clear[0].short_text()
+            readouts.append(short + (f" (and {more} more)" if more else ""))
         # (not the image plane's z: the ruler's zero is arbitrary, #454)
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
@@ -251,8 +284,11 @@ class StatusReadouts(QLabel):
             tip = COLLIMATED_TOOLTIP
         else:
             tip = F_NUMBER_HELP if self._f_number is not None else ""
-        box_lines = [note.full for note in self._black_box_notes]
-        self.setToolTip("\n".join(box_lines + ([tip] if tip else [])))
+        in_full = [note.full for note in self._black_box_notes]
+        in_full += [clash_text(state, *pair) for pair in self._clashes]
+        in_full += housing_warnings(state) if self._in_housing else []
+        in_full += outside_clear_warnings(state, self._outside_clear)
+        self.setToolTip("\n".join(in_full + ([tip] if tip else [])))
 
     def _image_readouts(self, model: OpticalModel, fast_trace: FastTrace) -> list[str]:
         """The readouts of the image: RMS spot radius, first-order properties, Airy radius.

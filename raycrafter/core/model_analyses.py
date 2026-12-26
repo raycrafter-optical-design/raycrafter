@@ -14,6 +14,7 @@ from raycrafter.core import (
     analysis,
     availability,
     beam_crossing,
+    clear_aperture,
     collection,
     collimation,
     cylinder_focus,
@@ -30,6 +31,7 @@ from raycrafter.core import (
     mtf,
     overlays,
     phantom_settings,
+    polarisation,
     polychromatic,
     scattered_collection,
     scattered_rays_at,
@@ -65,6 +67,10 @@ class ModelAnalyses:
         """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
         return analysis.stop_clipped_by(self.state)
 
+    def compute_light_outside_clear(self) -> list[clear_aperture.LightOutside]:
+        """Light outside the lenses' stated clear apertures (``clear_aperture.light_outside``)."""
+        return clear_aperture.light_outside(self.state)
+
     def compute_scattered_collection(
         self, depths_um: Sequence[float] | None = None, **sampling: Any
     ) -> scattered_collection.ScatteredCollection:
@@ -73,7 +79,7 @@ class ModelAnalyses:
         emitter, ``phantom_settings.design_phantom``)."""
         phantom, emitter = phantom_settings.design_phantom(self.state)
         return scattered_collection.compute_scattered_collection(
-            self.state, phantom, emitter, depths_um, **sampling
+            self.state, phantom, emitter, depths_um, catalog=self.catalog, **sampling
         )
 
     def compute_scattered_rays_at(
@@ -215,6 +221,13 @@ class ModelAnalyses:
         return transmission.compute_transmission(
             self.state, catalog=self.catalog, leave_out=leave_out
         )
+
+    def compute_polarisation(self) -> list[polarisation.PolarisationResult]:
+        """The light's polarisation behind each part, at each of the fields' wavelengths
+        (``polarisation.compute_all_wavelengths``); empty if nothing is polarised."""
+        if not polarisation.is_followed(self.state):
+            return []
+        return polarisation.compute_all_wavelengths(self.state)
 
     def compute_collection(
         self, replicates: int = collection.REPLICATES

@@ -87,6 +87,15 @@ def check_exact(state: OpticalState) -> None:
             assert again.tilt_x_deg == -first.tilt_x_deg
             assert again.tilt_y_deg == -first.tilt_y_deg
             differ |= {"flipped", "tilt_x_deg", "tilt_y_deg"}
+            if first.cube is not None:  # met from the other side, and its two ways change places
+                assert abs(abs(again.cube.turn_deg - first.cube.turn_deg) - 180.0) < 1e-9
+                assert (again.cube.turns, again.cube.turns_back) == (
+                    first.cube.turns_back,
+                    first.cube.turns,
+                )
+                if first.cube.turns != first.cube.turns_back:
+                    assert step == count, "light comes back past a cube that sends it elsewhere"
+                differ |= {"cube"}
         elif isinstance(first, PlacedMirror):
             assert abs(abs(again.turn_deg - first.turn_deg) - 180.0) < 1e-9
             assert again.offset_mm == -first.offset_mm

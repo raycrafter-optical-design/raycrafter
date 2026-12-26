@@ -291,12 +291,12 @@ def test_every_ray_the_box_sends_out_is_let_back_through(surrogate, wavelength_u
 
 
 def test_a_point_beyond_the_fitted_field_is_said_to_be_outside_the_fit_not_vignetted():
-    """Review of 0.0.11: the Cousa was fitted to 7 degrees (about 2.4 mm at its focus). Light
-    from a point 3 mm off the axis is stopped by the reversed box, as the surrogate has no ray
+    """Review of 0.0.11: the Cousa is fitted to 8.5 degrees (about 3 mm at its focus). Light
+    from a point 4 mm off the axis is stopped by the reversed box, as the surrogate has no ray
     for it, but that is not the lens's doing, and the bench says so, as it does forwards; the
     points inside the fitted field are not named."""
     bench = collection_bench(height_mm=1.5)
-    bench.add_field(height_y_mm=3.0)
+    bench.add_field(height_y_mm=4.0)
     warnings = black_box_warnings(bench.state())
     assert len(warnings) == 1 and warnings[0].startswith("Field 2: ")  # the third
     assert "100 % of its light" in warnings[0] and "fitted to" in warnings[0]
@@ -346,8 +346,12 @@ def test_every_packaged_box_can_be_turned_round_and_traced_backwards(part_number
     assert (np.asarray(optic.surfaces.intensity[behind], dtype=float) > 0).any()
     assert not bench.flip_lens(0).flipped  # and back
 
-    # the round trip, on rays half the fitted beam's size
-    transfer = box_surrogate.at(wavelength_um).transfer
+    # The round trip, on rays half the fitted beam's size that the box lets through, solved as
+    # the program does: with the clipping. Without it the approximate inverse is fitted to the
+    # blocked rays too, where two can have one image (the Cousa's). It is then a poor start
+    # everywhere, and a few rays are not found, which ones hanging on the machine's rounding.
+    entry = box_surrogate.at(wavelength_um)
+    transfer, clipping = entry.transfer, entry.clipping
     domain = box_surrogate.domain
     rng = np.random.default_rng(5)
     start = np.column_stack(
@@ -356,7 +360,9 @@ def test_every_packaged_box_can_be_turned_round_and_traced_backwards(part_number
             rng.uniform(-0.5, 0.5, (200, 2)) * domain.sine,
         ]
     )
-    found, _, solved = solve_input_ray(transfer, transfer(start)[0])
+    start = start[~clipping.blocked(start)]
+    assert len(start) > 100
+    found, _, solved = solve_input_ray(transfer, transfer(start)[0], clipping)
     assert solved.all()
     assert found == pytest.approx(start, abs=1e-6)
 

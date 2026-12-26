@@ -24,8 +24,18 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core import return_pass
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.beam_splitter_cube import side_deg
+from raycrafter.core.state import (
+    AnyElement,
+    BeamSplitterCube,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    is_beam_splitter_cube,
+    parts_light,
+)
 from raycrafter.gui.bar_controls import drop_down
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import colour_with_alpha
 
 if TYPE_CHECKING:
@@ -33,7 +43,7 @@ if TYPE_CHECKING:
 
 STATUS_MESSAGE_MS = 8000
 TITLE = "Send the light back"
-CHOICE_WIDTH_PX = 330
+CHOICE_WIDTH_PX = 440  # holds a cube's entry, with room for Linux's wider serif
 NO_MIRROR = (
     "There is no mirror that can send the light back. Put a flat mirror behind the lenses and set its "
     "angle to 0°: the light then meets it square on."
@@ -42,6 +52,8 @@ NO_MIRROR = (
 # The sketch
 SKETCH_SIZE = QSize(560, 160)
 PART_HALF_HEIGHT_PX = 34
+PLATE_HALF_WIDTH_PX = 4  # of a flat plate
+OUT_OF_PLANE_RADIUS_PX = 6  # of the mark of light that leaves towards or away from the reader
 LINE_OFFSET_PX = 13  # the light's way out is this far above the middle, its way back below
 PALE_ALPHA = 90  # of a part the light meets only once
 
@@ -49,6 +61,21 @@ PALE_ALPHA = 90  # of a part the light meets only once
 def parts_text(count: int) -> str:
     """ "1 part" or "3 parts"."""
     return "1 part" if count == 1 else f"{count} parts"
+
+
+def _choice_box() -> CurrentFirstComboBox:
+    """A drop-down of parts by name: read from the start, a long name cut at its end."""
+    box = drop_down(CHOICE_WIDTH_PX)
+    box.set_text_alignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    box.list_shows_whole_entries = True
+    return box
+
+
+def way_out_deg(cube: BeamSplitterCube) -> float:
+    """The side by which light coming back leaves a cube that parts it: 0 (+x), 90 (+y), 180 (-x)
+    or 270 (-y). Turned, that side; else straight on, away from the side it went in to."""
+    side = side_deg(cube)
+    return side if cube.turns_back else (side + 180.0) % 360.0
 
 
 class ReturnPassSketch(QWidget):
@@ -90,7 +117,8 @@ class ReturnPassSketch(QWidget):
         self._draw_light(painter, x_of, middle, has_more=shown_from > 0)
 
     def _draw_part(self, painter: QPainter, index: int, x: float, y: float) -> None:
-        """A lens as a lens, the mirror as a hatched line, anything else as a plain line."""
+        """A lens as a lens, a flat plate as one, the mirror as a hatched line, anything else as a
+        plain line."""
         element = self.state.elements[index]
         met_twice = index >= self.first_index
         ink = pen_colour(palette.TOOL_INK, 255 if met_twice else PALE_ALPHA)
@@ -101,6 +129,13 @@ class ReturnPassSketch(QWidget):
             painter.drawLine(QPointF(x, y - half), QPointF(x, y + half))
             for step in range(-half, half, 8):
                 painter.drawLine(QPointF(x, y + step + 8), QPointF(x + 6, y + step))
+        elif is_beam_splitter_cube(element):
+            painter.drawRect(QRectF(x - 13, y - 13, 26, 26))
+            painter.drawLine(QPointF(x - 13, y - 13), QPointF(x + 13, y + 13))
+        elif isinstance(element, PlacedLens) and element.window is not None:  # a flat plate
+            plate = QRectF(x - PLATE_HALF_WIDTH_PX, y - half, 2 * PLATE_HALF_WIDTH_PX, 2 * half)
+            painter.fillRect(plate, pen_colour(palette.TOOL_BRASS, 110 if met_twice else 45))
+            painter.drawRect(plate)
         elif isinstance(element, PlacedLens) and element.thickness > 0.0:
             path = QPainterPath(QPointF(x, y - half))
             path.quadTo(x + 15, y, x, y + half)
@@ -130,13 +165,43 @@ class ReturnPassSketch(QWidget):
             row_y = y + (place % 2) * metrics.height()
             painter.drawText(QRectF(left, row_y, width, metrics.height()), name)
 
+    def _draw_way_out(self, painter: QPainter, start: QPointF, middle: float) -> None:
+        """The light leaving a cube's side: up or down (+y, -y) as in the side view; else the mark
+        of an arrow seen from behind (away) or from in front (towards), and which in words."""
+        element = self.state.elements[self.first_index]
+        assert isinstance(element, PlacedLens) and element.cube is not None
+        side = way_out_deg(element.cube)
+        if side in (90.0, 270.0):
+            up = 1.0 if side == 90.0 else -1.0
+            tip = QPointF(start.x(), middle - up * (PART_HALF_HEIGHT_PX + 4.0))
+            painter.drawLine(start, tip)
+            back = [tip + QPointF(-4.0, up * 9.0), tip + QPointF(4.0, up * 9.0)]
+            painter.drawPolygon(QPolygonF([tip, *back]))
+            return
+        radius = OUT_OF_PLANE_RADIUS_PX
+        painter.setBrush(pen_colour(palette.PAPER))
+        painter.drawEllipse(start, radius, radius)
+        painter.setBrush(pen_colour(palette.RAY))
+        if side == 0.0:  # +x, away: a cross
+            arm = 0.6 * radius
+            for across in (arm, -arm):
+                painter.drawLine(start + QPointF(-arm, -across), start + QPointF(arm, across))
+        else:  # -x, towards: a dot
+            painter.drawEllipse(start, 2.0, 2.0)
+        words = "away from you" if side == 0.0 else "towards you"
+        width = QFontMetrics(painter.font()).horizontalAdvance(words) + 2
+        left = max(start.x() - 0.5 * width, 2.0)
+        painter.setPen(pen_colour(palette.TEXT))
+        painter.drawText(QPointF(left, start.y() + radius + 14.0), words)
+
     def _draw_light(
         self, painter: QPainter, x_of: dict[int, float], middle: float, has_more: bool
     ) -> None:
         """Out above the axis to the mirror, and back below it past the last part met again."""
         out_y, back_y = middle - LINE_OFFSET_PX, middle + LINE_OFFSET_PX
         mirror_x, start_x = x_of[self.mirror_index], 8.0
-        end_x = x_of[self.first_index] - 30.0
+        leaves_by_the_side = parts_light(self.state.elements[self.first_index])  # a cube's (#592)
+        end_x = x_of[self.first_index] - (0.0 if leaves_by_the_side else 30.0)
         painter.setPen(QPen(pen_colour(palette.RAY), 2.0))
         painter.setBrush(pen_colour(palette.RAY))
         painter.drawLine(QPointF(start_x, out_y), QPointF(mirror_x, out_y))
@@ -145,7 +210,10 @@ class ReturnPassSketch(QWidget):
         middle_x = 0.5 * (x_of[max(self.mirror_index - 1, self.first_index)] + mirror_x)
         arrow_head(painter, middle_x, out_y, 1.0)
         arrow_head(painter, middle_x, back_y, -1.0)
-        arrow_head(painter, end_x, back_y, -1.0)
+        if leaves_by_the_side:
+            self._draw_way_out(painter, QPointF(end_x, back_y), middle)
+        else:
+            arrow_head(painter, end_x, back_y, -1.0)
         if has_more:
             painter.setPen(pen_colour(palette.TEXT_MUTED))
             painter.drawText(QPointF(12.0, out_y - 8.0), "\u2026")
@@ -180,11 +248,11 @@ class SendBackDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(TITLE)
         self.state = state
-        self.mirror_box = drop_down(CHOICE_WIDTH_PX)
+        self.mirror_box = _choice_box()
         for index in mirrors:
             self.mirror_box.addItem(f"{index}: {state.elements[index].name}", index)
         self.mirror_box.setCurrentIndex(len(mirrors) - 1)
-        self.first_box = drop_down(CHOICE_WIDTH_PX)
+        self.first_box = _choice_box()
         self.first_box.setToolTip("The last part the light meets on its way back")
         self.sketch = ReturnPassSketch(state)
         self.limit_note = QLabel()
@@ -345,11 +413,21 @@ class ReturnPassActions:
             QMessageBox.information(self.window, TITLE, str(error))
             return
         self._redraw(
-            f"The light goes back through {parts_text(places.count)}: change one on either side of the "
-            "mirror, and the other follows"
+            f"The light goes back through {parts_text(places.count)}",
+            "Change a part on either side of the mirror, and the other follows",
         )
 
-    def _redraw(self, message: str) -> None:
+    def _redraw(self, message: str, detail: str) -> None:
+        """Draw the new bench, and say what was done: ``detail`` in the message's tooltip."""
         self.window.side_view.rebuild_element_graphics()
         self.window.request_update()
-        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
+        status_bar = self.window.statusBar()
+        status_bar.showMessage(message, STATUS_MESSAGE_MS)
+        status_bar.setToolTip(detail)
+
+        def forget(shown: str) -> None:  # the tooltip goes with its message
+            if shown != message:
+                status_bar.setToolTip("")
+                status_bar.messageChanged.disconnect(forget)
+
+        status_bar.messageChanged.connect(forget)

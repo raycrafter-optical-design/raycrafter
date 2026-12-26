@@ -3,16 +3,23 @@
 The Monte Carlo is slow and is checked in ``tests/test_integration/test_tolerance_run.py``.
 """
 
+import json
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core import tolerance_analyses
 from raycrafter.core.evaluation_plane import set_evaluation_plane
-from raycrafter.core.perturbation import SOURCE_INDEX
+from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, errors_from_plain
+from raycrafter.core.state import ObjectPoint
 from raycrafter.core.tolerance_analyses import (
+    OBJECT_TILT_NOTE,
+    STOP_FILLED_DECENTRE_NOTE,
     error_terms,
+    evaluate_errors,
     is_round,
     run_tolerance_analysis,
 )
@@ -74,6 +81,40 @@ def test_the_source_is_named_not_looked_up_as_an_element():
     assert tilt.strehl_change < 0.0 and tilt.axis_image_um > 100.0
 
 
+def test_what_if_takes_the_errors_of_the_source():
+    """``evaluate_errors`` refused them as "no element -1", though the tool's help offers them."""
+    state = doublet_pair_state()
+    what_if = evaluate_errors(state, errors_from_plain({"source": {"tilt_x_deg": 0.1}}), [])
+    assert what_if["errors"] == {"source": {"tilt_x_deg": 0.1}}
+    assert what_if["axis_image_shift_um"] > 100.0 and "notes" not in what_if
+    with pytest.raises(ValueError, match="no element -2"):
+        evaluate_errors(state, {-2: ElementErrors(tilt_x_deg=0.1)}, [])
+
+
+def test_the_results_say_that_a_tilt_of_the_object_is_left_out():
+    """Points off the axis of a tilted object would be nearer or further; none is moved."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, front_z_mm=200.0)
+    state = bench.state()
+    state.source_gap_locked, state.source_z = False, 100.0
+    state.fields = [ObjectPoint(height_y_mm=2.0, numerical_aperture=0.02)]
+    state.image_z = 300.0
+    tilted = evaluate_errors(state, {SOURCE_INDEX: ElementErrors(tilt_x_deg=1.0)}, [])
+    assert tilted["notes"] == [OBJECT_TILT_NOTE] and tilted["worst_strehl_change"] == 0.0
+    assert "notes" not in evaluate_errors(state, {SOURCE_INDEX: ElementErrors(gap_mm=0.1)}, [])
+    set_tolerances(state, included_tolerances=["source"])
+    assert OBJECT_TILT_NOTE in run_tolerance_analysis(state, monte_carlo=False).notes
+
+
+def test_what_if_says_that_a_filled_stop_places_the_beams():
+    state = doublet_pair_state()
+    state.elements[0].is_stop = True
+    state.fields_fill_stop = True
+    decentred = evaluate_errors(state, {SOURCE_INDEX: ElementErrors(decentre_y_mm=0.5)}, [])
+    assert decentred["notes"] == [STOP_FILLED_DECENTRE_NOTE]
+    assert decentred["worst_strehl_change"] == pytest.approx(0.0, abs=1e-6)
+
+
 def test_the_sensitivity_ranks_the_costliest_first(mounting_result):
     _state, result = mounting_result
     changes = [row.strehl_change for row in result.ranked()]
@@ -98,6 +139,38 @@ def test_a_holder_limit_is_where_the_strehl_ratio_has_dropped_by_the_allowed_los
             for sign in (1, -1)
         )
         assert nominal - worst == pytest.approx(0.02, abs=0.002)
+
+
+@pytest.mark.parametrize("gain", [1.0, -1.0])  # no gap is shimmed, one is
+def test_the_builds_alone_are_the_same_builds(monkeypatch, gain):
+    monkeypatch.setattr(tolerance_analyses, "AUTO_PICK_GAIN", gain)
+    state = doublet_pair_state()
+    set_tolerances(
+        state,
+        included_tolerances=["focal_length_percent", "gap_mm", "decentre_mm"],
+        monte_carlo_builds=6,
+    )
+    whole = run_tolerance_analysis(state)
+    told, so_far = [], []
+    alone = run_tolerance_analysis(
+        state,
+        lambda fraction, text: told.append(fraction),
+        on_partial=so_far.append,
+        partial_every=4,
+        builds_only=True,
+    )
+    assert alone.compensator_gaps == whole.compensator_gaps == ([0] if gain < 0.0 else [])
+    assert alone.gap_pick_scores == whole.gap_pick_scores
+    np.testing.assert_array_equal(alone.monte_carlo.worst_strehl, whole.monte_carlo.worst_strehl)
+    assert alone.nominal_compensated.worst_strehl == whole.nominal_compensated.worst_strehl
+    assert whole.sensitivity and whole.holder_limits
+    assert alone.sensitivity == [] and alone.holder_limits == []
+    assert alone.monte_carlo.refocus_only_worst_strehl is None
+    np.testing.assert_array_equal(
+        so_far[0].monte_carlo.worst_strehl, whole.monte_carlo.worst_strehl[:4]
+    )
+    assert told == sorted(told) and told[-1] <= 1.0
+    json.dumps(alone.to_dict())
 
 
 def test_a_round_design_searches_y_errors_once_as_x(mounting_result):

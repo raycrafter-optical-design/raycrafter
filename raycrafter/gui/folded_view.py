@@ -28,6 +28,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.fold_path import is_folded
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
+from raycrafter.core.section_view import drawn_paths
 from raycrafter.gui.focus_guide_lines import FocusGuideLines
 from raycrafter.gui.folded_tags import IMAGE_TAG_FALLBACK, FoldedTags, MirrorBack
 from raycrafter.gui.lens_shapes import (
@@ -53,6 +54,7 @@ OUT_OF_PLANE_NOTE = (
 PLANE_LINE_WIDTH_PX = 2
 IMAGE_LINE_WIDTH_PX = 3
 DETECTOR_LINE_WIDTH_PX = 6
+HOUSING_LINE_WIDTH_PX = 1.5  # a named detector's housing
 SWING_LINE_WIDTH_PX = MIRROR_SWING_LINE_WIDTH_PX  # a scanning mirror at the ends of its scan
 
 
@@ -105,7 +107,17 @@ class FoldedSideView(pg.PlotWidget):
         self.detector_curve = pg.PlotCurveItem(
             pen=pg.mkPen(palette.DETECTOR, width=DETECTOR_LINE_WIDTH_PX)
         )
-        for item in (self.axis_curve, self.source_curve, self.image_curve, self.detector_curve):
+        self.housing_curve = pg.PlotCurveItem(
+            connect="finite",
+            pen=pg.mkPen(palette.DETECTOR_HOUSING, width=HOUSING_LINE_WIDTH_PX),
+        )
+        for item in (
+            self.axis_curve,
+            self.source_curve,
+            self.image_curve,
+            self.housing_curve,
+            self.detector_curve,
+        ):
             plot.addItem(item)
         self.element_items: list = []  # remade on each drawing: a handful of items
         self.focus_guides = FocusGuideLines(plot)  # drawn by the main window (#495)
@@ -152,6 +164,7 @@ class FoldedSideView(pg.PlotWidget):
                 self.axis_curve,
                 self.source_curve,
                 self.image_curve,
+                self.housing_curve,
                 self.detector_curve,
             ):
                 _set_pieces(curve, [])
@@ -182,6 +195,7 @@ class FoldedSideView(pg.PlotWidget):
         _set_pieces(self.axis_curve, _present(drawing.axis))
         _set_pieces(self.source_curve, drawing.source)
         _set_pieces(self.image_curve, _present(drawing.image))
+        _set_pieces(self.housing_curve, drawing.housing)
         _set_pieces(self.detector_curve, _present(drawing.detector))
         if fit:
             self.fit_to(drawing)
@@ -264,6 +278,7 @@ class FoldedSideView(pg.PlotWidget):
         """Fit the axes to the elements, axis and planes; not to the rays, which may spread
         without limit after the last lens (as in the straight view)."""
         pieces = [*drawing.source, *_present(drawing.axis, drawing.image, drawing.detector)]
+        pieces += drawing.housing
         for element in drawing.elements:
             pieces += element.bodies + element.lines
         horizontal, vertical = _joined(pieces)
@@ -324,7 +339,9 @@ class FoldedViewSwitch:
     def _show(self, folded: bool) -> None:
         """Show the folded drawing (redrawn at the next update) or the straight view."""
         self.stack.setCurrentWidget(self.view if folded else self.window.side_view)
-        if folded:
+        # Straight again, the section shown before folding comes back (``SectionSwitch``).
+        section_switch = self.window.side_view.section_switch
+        if section_switch.refresh(self.window.model.state, folded) or folded:
             self.window.request_update()
 
     def update(self, fast_trace: FastTrace, fit: bool) -> None:
@@ -337,7 +354,10 @@ class FoldedViewSwitch:
             self.show_straight()
             return
         if self.is_shown():
+            side_view = self.window.side_view
             drawing = folded_drawing(
-                self.window.model.state, fast_trace.paths, fast_trace.aperture_open_diameters_mm
+                side_view.drawn_state,  # in the section shown (#576)
+                drawn_paths(fast_trace.paths, side_view.section),
+                fast_trace.aperture_open_diameters_mm,
             )
             self.view.show_drawing(drawing, self.window.side_view, fit=fit)

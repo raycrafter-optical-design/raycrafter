@@ -425,3 +425,21 @@ D: refused: a length unit other than mm, and a curved face from a medium into ai
 W: each loaded wrongly with no note. Refusing beats scaling lengths: no file in inches was at hand to check every scaled value.
 D: `project_elements` writes `rectangle_mm` only where there is one.
 W: 0.1.7 refuses an unknown key, so it refused every project with an aperture or window.
+
+### 261225 Which mechanical semi-diameter (MEMA) of a ZMX file is the glass (#145)
+D: only one marked as fixed (second word 1); written so for a lens with two sizes.
+W: Zemax works out the unmarked ones from the clear sizes, also on Zemax-saved files where they differ from DIAM. Vendor files mark almost none, even real sizes, but their lenses are matched to the catalogue, which has both sizes.
+X: every MEMA larger than DIAM: would give lenses a glass size nobody stated.
+
+### 261225 An Edmund lens's outside size is a key 0.1.7 refuses (#145)
+D: `outside_diameter_mm` in the lens's part, written only where the glass is larger than what passes light.
+W: 0.1.7 refuses any key it does not know, at every level, so no added key can be made harmless to it. The way round, no key
+and the size looked up in the catalogue on opening, would redraw every saved Edmund lens larger, could make its saved gaps too
+small, and changes committed exports' MEMA. Thorlabs' whole-glass lenses need no key.
+N: 0.1.8 was given the key before its release (kept and written back, not used), so only 0.1.7 and older are cut off.
+
+### 261226 A cube that turns the light is written as a fold mirror in its glass, and read back as a cube (#592)
+D: `c.zmx_cube` hands the fold export a bench with the diagonal as a mirror inside the block; the import makes a cube of exactly that shape again, one that turns all of the light (the file has no share), and says so.
+W: the fold export then needs no signs of its own for cubes. Reading back as glass and a mirror is not possible: no mirror stands inside an element on the bench.
+X: a marker comment that carries the share, kind and return pass: a second file format inside the ZMX, for a file meant for checking in Zemax.
+N: only a mirror with our comment on it is read as a cube: a right-angle prism has the same surfaces, and would become a cube without a word.

@@ -21,6 +21,7 @@ from raycrafter.core.beam_profile import (
     is_gaussian,
 )
 from raycrafter.core.box_shells import box_shell
+from raycrafter.core.clear_aperture import LightOutside
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.element_drawing import mirror_outline_mm
@@ -28,6 +29,7 @@ from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.overlays import Annotations
+from raycrafter.core.polarisation import percent_of
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.spots import SpotResult, airy_radius
 from raycrafter.core.state import (
@@ -62,6 +64,7 @@ MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for 
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
 FOOTPRINT_VIEW_MARGIN = 0.04  # of its span, around what the field of view plot must hold
+ZERO_TO_ROUNDING = 1e-9  # of the field of view's larger side (mm): a size below this is none
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
 
 
@@ -124,7 +127,7 @@ def axis_ranges(
     elif content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
-    tallest_semi_aperture = max((lens.semi_aperture for lens in lenses), default=0.0)
+    tallest_semi_aperture = max((lens.outside_semi_diameter_mm for lens in lenses), default=0.0)
     for element in incoming:
         if isinstance(element, PlacedMirror):
             height_mm = float(np.abs(mirror_outline_mm(element)[1]).max())
@@ -319,6 +322,16 @@ def stop_warnings(state: OpticalState, stop_values: list, clipped_by: int | None
     return warnings
 
 
+def outside_clear_warnings(state: OpticalState, lights: list[LightOutside]) -> list[str]:
+    """A sentence for each lens that much light passes outside its stated clear aperture
+    (``clear_aperture.light_outside``, #145), naming the worst field where there are several."""
+    several = len(state.fields) > 1 and state.light_guide is None
+    return [
+        f"{field_name(light.worst)}: {light.text()}" if several else light.text()
+        for light in lights
+    ]
+
+
 def collimation_text(result: CollimationResult) -> str:
     """The output for display, e.g. "collimated: 12 µrad RMS (diffraction 135), Ø5.00 mm
     (0.50x), angle -2.00x", or why there is none."""
@@ -419,13 +432,23 @@ def footprint_view_ranges_mm(
     return ranges[0], ranges[1]
 
 
+def field_of_view_sizes_mm(result: FootprintResult) -> list[float]:
+    """The field of view's x and y sizes (mm) for display: 0 for a size that is only rounding,
+    as of light that lands on one point at every angle. NaN where blocked."""
+    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    # Of the larger side, and never less than a picometre, for when both are rounding
+    largest = max((size for size in sizes if np.isfinite(size)), default=0.0)
+    rounding_mm = ZERO_TO_ROUNDING * max(largest, 1.0)
+    return [0.0 if abs(size) < rounding_mm else size for size in sizes]
+
+
 def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
     """The field of view tab's title in one short line, to fit a narrow pane (#345): the field
     of view, and its largest distortion by each rule given, e.g. "3.59 × 3.65 mm, ±4° ·
     distortion -2.43% f-tan θ, -1.62% f-θ"; where a distortion has no plain value (none to
     show, or measured on output angles) its own title, ``distortion_title``. A field of view
     blocked at an end, or not available, is said as ``field_of_view_text`` says it."""
-    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    sizes = field_of_view_sizes_mm(result)
     if result.unavailable_reason or not np.isfinite(sizes).all():
         title = field_of_view_text(result)
     else:
@@ -453,7 +476,7 @@ def field_of_view_text(result: FootprintResult) -> str:
     if result.unavailable_reason:
         return result.unavailable_reason
     angles = f"±{result.max_angle_deg:.4g} deg"
-    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    sizes = field_of_view_sizes_mm(result)
     if not np.isfinite(sizes).any():
         return f"chief ray blocked within {angles}"
     x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
@@ -784,7 +807,7 @@ def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
 
 def percent_text(fraction: float) -> str:
     """A share of the light as readouts show it, e.g. "84.1%"; "-" if there is none."""
-    return "-" if not np.isfinite(fraction) else f"{100.0 * fraction:.1f}%"
+    return "-" if not np.isfinite(fraction) else f"{percent_of(fraction):.1f}%"
 
 
 def share_with_error_text(fraction: float, standard_error: float = math.nan) -> str:
@@ -850,6 +873,8 @@ def vignetting_notes(result: VignettingResult) -> list[str]:
         notes.append(f"Relative illumination: an evenly bright scene, with {stop}")
     if result.illumination_note:
         notes.append(result.illumination_note)
+    for light in result.outside_clear:
+        notes.append(f"At {result.angles_deg[light.worst]:.4g} deg: {light.text()}")
     warning = unaimable_sweep_text(result.unaimable_angles_deg)
     if warning:
         notes.append(warning)

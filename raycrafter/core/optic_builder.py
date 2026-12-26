@@ -60,6 +60,7 @@ from raycrafter.core.black_box import (
 )
 from raycrafter.core.cylinder_optiland import give_cylinder_face
 from raycrafter.core.cylinders import is_quarter_turned
+from raycrafter.core.image_optiland import give_image_shape
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -642,8 +643,8 @@ def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: st
         if shape.aspheric_coefficients:
             settings["tol"] = ITERATED_TOLERANCE_MM
         optic.surfaces.add(index=index, **settings, **_material(medium))
-        if shape.aspheric_coefficients:
-            _quieten_asphere(optic, index)
+        if not shape.is_flat:
+            give_image_shape(optic, index, shape)
         return
     optic.surfaces.add(
         index=index,
@@ -653,6 +654,7 @@ def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: st
         tol=ITERATED_TOLERANCE_MM,
         **_material(medium),
     )
+    give_image_shape(optic, index, shape)
 
 
 def _material(name: str) -> dict[str, BaseMaterial]:

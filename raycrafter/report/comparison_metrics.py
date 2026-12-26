@@ -32,6 +32,7 @@ from raycrafter.report.report_header import (
 
 LOWER, HIGHER = "lower", "higher"  # which way is better; None for neither
 LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, #301
+GUIDE_LIGHT_DELIVERED = "Light delivered (of all the guide sends)"  # with a light guide (#540)
 TRANSMISSION = "Glass and coating transmission (central ray)"
 STREHL = "Worst Strehl ratio over the field"
 # Not a row: in a design's numbers if its transmission leaves out a microscope objective (#527).
@@ -64,6 +65,7 @@ ROWS = (
     MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
     MetricRow(STREHL, "", HIGHER, 3),
     MetricRow(LIGHT_DELIVERED, "%", HIGHER, 1),
+    MetricRow(GUIDE_LIGHT_DELIVERED, "%", HIGHER, 1),
     MetricRow(TRANSMISSION, "%", HIGHER, 1),
 )
 NAMES = [row.name for row in ROWS]
@@ -88,7 +90,8 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         values["f-number"] = f_number.f_number
     collection = model.compute_collection()
     if not collection.unavailable_reason:
-        values[LIGHT_DELIVERED] = 100.0 * collection.delivered
+        name = GUIDE_LIGHT_DELIVERED if collection.is_of_all_light else LIGHT_DELIVERED
+        values[name] = 100.0 * collection.delivered
     if ideal_lenses_only(state):
         return values
     spots = model.trace_at_evaluation_plane().spots

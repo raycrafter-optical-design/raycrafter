@@ -16,8 +16,8 @@ two ways:
 
 ``agent_docs/return_pass.md`` lists every edit and which way it goes. What stands behind keeps its
 distance from where the two passes part: the element in front of the first one met twice, seen on the way
-back. If there is none, or the gap behind the return pass is locked, it keeps its distance from the
-last return element.
+back, or the side of a beam splitter cube that parts them (#592). If there is none, or the gap
+behind the return pass is locked, it keeps its distance from the last return element.
 
 An edit that cannot be made is refused with a ``ReturnPassRefusal`` (a ``ValueError``) and the
 bench is put back; a drag stops instead, as it does against a neighbour. A design without a return
@@ -34,6 +34,7 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import (
+    beam_splitter_cube,
     focal_links,
     gaps,
     key_planes,
@@ -46,7 +47,9 @@ from raycrafter.core.fold_mirrors import TILT_RANGE_DEG
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
+    PlacedLens,
     ReturnPass,
+    parts_light,
 )
 
 # How far (mm) what is behind the return pass is set out of the way during an edit in front:
@@ -275,7 +278,8 @@ class _Edit:
         return_pass.settle_media(state)
 
     def _first_met_again(self, front: list[AnyElement], mirror_index: int) -> int:
-        """Where the run starts after the edit: at the first of its old elements still there.
+        """Where the run starts after the edit: at the first of its old elements still there, or
+        at a cube that parts the light (#592), if one was just put in its way or made to.
 
         Raises ``ReturnPassRefusal`` if an element from in front of it has come among them, or one
         of them has left it.
@@ -293,6 +297,21 @@ class _Edit:
                     f"{element.name} is met once, and cannot change places with an element the "
                     f"light is sent back through. {DELETE_MIRROR_FIRST}"
                 )
+        parting = [i for i in range(first, mirror_index) if parts_light(front[i])]
+        if parting:  # the last of them is the first the light coming back meets
+            cube = front[parting[-1]]
+            if parting[-1] > first and cube.element_id == old[places.first].element_id:
+                raise ReturnPassRefusal(
+                    f"{front[first].name} is met twice, and cannot change places with {cube.name}, "
+                    f"in front of which the light passes once. {DELETE_MIRROR_FIRST}"
+                )
+            return parting[-1]
+        parted_before = {each.element_id for each in old[: places.first] if parts_light(each)}
+        for index in range(first - 1, -1, -1):
+            if parts_light(front[index]):  # the first one the light coming back would meet
+                is_new = front[index].element_id not in parted_before
+                # What is between is met again too (``put_back_together`` checks it)
+                return index if is_new else first
         return first
 
     def _held_to_last_return(self) -> bool:
@@ -307,12 +326,24 @@ class _Edit:
         the passes part (the module docstring)."""
         old, places = self.before.elements, self.places
         mirror_shift_mm = front[mirror_index].z - old[places.mirror].z
+        same_first = front[first].element_id == old[places.first].element_id
+        if parts_light(front[first]) and not same_first:
+            # A cube now sends the way back out of its side: what is behind stays as far along the
+            # light as it was, or further on if the cube needs the room.
+            last_back_z = 2.0 * front[mirror_index].z - front[first].z
+            if places.last == len(old) - 1:
+                old_front_z, needed_mm = self.before.image_z, gaps.MIN_IMAGE_GAP_MM
+            else:
+                behind = old[places.last + 1]
+                old_front_z, needed_mm = behind.z, gaps.touching_gap_mm(front[first], behind)
+            return max(2.0 * mirror_shift_mm, last_back_z + needed_mm - old_front_z)
         parts_at_an_element = first > 0 and places.first > 0 and not self._held_to_last_return()
+        parts_at_an_element = parts_at_an_element and not parts_light(front[first])
         if parts_at_an_element and (
             front[first - 1].element_id == old[places.first - 1].element_id
         ):
             return 2.0 * mirror_shift_mm - (front[first - 1].back_z - old[places.first - 1].back_z)
-        if front[first].element_id == old[places.first].element_id:
+        if same_first:
             return 2.0 * mirror_shift_mm - (front[first].z - old[places.first].z)
         return 2.0 * mirror_shift_mm
 
@@ -481,6 +512,17 @@ def _mirror_settings(this: _Edit, arguments: Arguments) -> Any:
         if settings.get("offset_mm") is not None:
             settings["offset_mm"] = -settings["offset_mm"]
     return _of_an_element(this, {**arguments, "settings": settings})
+
+
+def _cube_settings(this: _Edit, arguments: Arguments) -> Any:
+    """On the way back a cube is seen from behind: its two ways change places."""
+    index = arguments["element_index"]
+    _check_index(this, index)
+    cube = this.before.elements[index]
+    if this.places.is_return(index) and isinstance(cube, PlacedLens) and cube.cube is not None:
+        ways = {name: arguments[name] for name in ("side_deg", "turns", "turns_back")}
+        arguments.update(beam_splitter_cube.settings_from_behind(cube.cube, **ways))
+    return _of_an_element(this, arguments)
 
 
 def _replacement(this: _Edit, arguments: Arguments) -> Any:
@@ -653,9 +695,11 @@ def preview_placement(
         return PlacementPreview(free_z if is_behind else None)
     first_pass = replace(state, elements=state.elements[: places.mirror + 1], return_passes=[])
     free_z = placement.free_front_z(first_pass, new_elements, front_z, max_back_z=mirror_z)
-    if free_z is None or free_z < state.elements[places.first].z:
+    if free_z is None:
+        return PlacementPreview(None)
+    if free_z < state.elements[places.first].z and not any(map(parts_light, new_elements)):
         return PlacementPreview(free_z)
-    # Among the elements met twice
+    # Among the elements met twice, or a cube that parts the light and so becomes one
     problem = "a live instrument is met only once" if as_instrument else None
     for element in new_elements:
         problem = problem or return_pass.element_problem(state, element)
@@ -778,10 +822,14 @@ def _within_walls(this: _Edit, index: int, wanted_z: float) -> float:
         left_wall = places.mirror - 1
     elif places.first <= first < places.mirror:
         left_wall = first - 1 if last == places.mirror else places.first - 1
+        if parts_light(elements[places.first]) and first > places.first:
+            left_wall = max(left_wall, places.first)  # nothing met twice goes in front of the cube
     if last < places.first:
         right_wall = places.first
     elif last < places.mirror:
         right_wall = last + 1 if first < places.first else places.mirror
+        if first == places.first and parts_light(elements[first]):
+            right_wall = last + 1
     offset_mm = elements[index].z - elements[first].z
     length_mm = elements[last].back_z - elements[first].z
     if left_wall is not None and left_wall >= 0:
@@ -862,6 +910,8 @@ _HANDLERS: dict[str, Callable[[_Edit, Arguments], Any]] = {
     "set_lens_aberrations": _of_an_element,
     "set_lens_coating": _of_an_element,
     "set_window": _of_an_element,
+    "set_cube": _cube_settings,
+    "set_polarisation_plate": _of_an_element,  # its axis is the same number on both passes
     "set_gap_medium": _gap_medium,
     "flip_lens": _of_an_element,
     "set_aperture_diameter": _of_an_element,
@@ -875,6 +925,7 @@ _HANDLERS: dict[str, Callable[[_Edit, Arguments], Any]] = {
     "set_gap": _of_a_gap,
     "set_gap_locked": _of_a_gap,
     "apply_gap_optimisation": _gap_optimisation,
+    "apply_optimised_gaps": _gap_optimisation,
     "set_source_gap": _as_it_stands,
     "set_source_z": _as_it_stands,
     "move_element": _dragging,

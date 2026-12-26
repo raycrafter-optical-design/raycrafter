@@ -15,6 +15,7 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core import obstructions
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.beam_splitter_cube import diagonal_corners_mm
 from raycrafter.core.cylinders import power_axis, side_section
 from raycrafter.core.fold_mirrors import (
     face_profile_mm,
@@ -55,7 +56,7 @@ APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
 
 def principal_plane_half_height_mm(state: OpticalState) -> float:
     """How far from the axis (mm) a principal plane is drawn: as tall as the tallest lens."""
-    return max((lens.semi_aperture for lens in state.lenses), default=10.0)
+    return max((lens.outside_semi_diameter_mm for lens in state.lenses), default=10.0)
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     (a complete design, #146), each glass element is a body of its own, its narrower face
     flat out to the wider one's rim, and a surface in air is drawn as the blades about its
     opening. A cylindrical or rectangular lens is drawn as its y-z section
-    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``.
+    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``, a
+    beam splitter cube with its diagonal. A lens is drawn at its outside size (``PlacedLens.whole_glass``, #145).
 
     Parameters
     ----------
@@ -114,9 +116,12 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
         return box
+    lens = lens.whole_glass()
     if lens.is_tilted:  # a flat plate (#425): cut through its centre, its far rims faint
         section = plate_section(lens, point_count)
         return LensOutline([section.body], [section.body, *section.near_rims], section.far_rims)
+    if lens.cube is not None:
+        return _cube_outline(lens, point_count)
     lens = side_section(lens)
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
@@ -148,6 +153,21 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 lines.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
     return LensOutline(bodies, lines)
+
+
+def _cube_outline(cube: PlacedLens, point_count: int) -> LensOutline:
+    """A beam splitter cube (#592): its square section, with its diagonal. One that turns the light
+    out of the plane of the drawing is cut across, so it shows as a faint line at the middle."""
+    outline = _single_body_outline(cube, point_count)
+    corners = diagonal_corners_mm(cube)
+    low, high = 0.5 * (corners[0] + corners[1]), 0.5 * (corners[2] + corners[3])
+    if abs(high[1] - low[1]) > 0.0:  # turned up or down: the diagonal is seen from its edge
+        outline.lines.append((np.array([low[2], high[2]]), np.array([low[1], high[1]])))
+    else:
+        half_mm = 0.5 * cube.thickness
+        middle_z = np.full(2, cube.z + half_mm)
+        outline.faint_lines.append((middle_z, np.array([-half_mm, half_mm])))
+    return outline
 
 
 STAMP_ALPHA = 0.25  # a black box's name is stamped across it this opaque (75% transparent)
@@ -233,7 +253,7 @@ def cylinder_stamp(lens: PlacedLens) -> BoxStamp | None:
     text = cylinder_text(lens)
     if not text:
         return None
-    height_mm = 2.0 * side_section(lens).semi_aperture
+    height_mm = 2.0 * side_section(lens).outside_semi_diameter_mm
     return BoxStamp(text, 0.5 * (lens.z + lens.back_z), 0.0, height_mm, height_mm)
 
 
@@ -576,12 +596,13 @@ def focal_length_label(focal_length_mm: float, with_units: bool) -> str:
 
 
 def lens_label_text(lens: PlacedLens, focal_length_mm: float) -> str:
-    """A lens's label while Option (Alt) is held over it: its supplier, clear diameter and
+    """A lens's label while Option (Alt) is held over it: its supplier, outside diameter and
     focal length, e.g. "TL, \u00d825.5, f=200" or "EO, \u00d875, f=120".
 
     The label drops units to stay short. A supplier with no short code is named in full, and
     a lens with no supplier leaves that part out.
     """
+    lens = lens.whole_glass()
     parts = []
     supplier = vendor_code(lens.vendor) or lens.vendor
     if supplier:

@@ -30,9 +30,11 @@ from datetime import datetime
 
 import raycrafter
 from raycrafter.core import availability, instruments
+from raycrafter.core.arm_clashes import clash_warnings
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -50,10 +52,12 @@ from raycrafter.core.plot_geometry import (
     field_position_text,
     image_point_text,
     magnification_text,
+    outside_clear_warnings,
     rms_radius_text,
     stop_warnings,
     strehl_text,
 )
+from raycrafter.core.polarisation import polarisation_warnings
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
@@ -84,6 +88,7 @@ from raycrafter.report.explanations import (
     EXPLANATIONS,
 )
 from raycrafter.report.glass_report import glass_cards, glass_chips, objective_to_leave_out
+from raycrafter.report.polarisation_report import polarisation_card
 from raycrafter.report.report_cards import (
     LIGHT_GUIDE_NOTE,
     analysis_card_html,
@@ -357,6 +362,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         + black_box_warnings(state)
         + immersion_warnings(state)
         + scanner_warnings(state)
+        + clash_warnings(state)
+        + housing_warnings(state)
+        + polarisation_warnings(state)
+        + outside_clear_warnings(
+            state, model.compute_light_outside_clear() if fast_trace.lit_outside_clear else []
+        )
     )
     ray_subtitle = " &middot; ".join(
         [element_names]
@@ -498,6 +509,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(detector_card(state, detector_light, colours, phantom_light is not None))
 
     cards += [card_html(**card) for card in glass_cards(model)]
+    polarised = polarisation_card(model)
+    if polarised is not None:
+        cards.append(card_html(**polarised))
     if afocal_phantom:
         cards = phantom_report.without_left_out_cards(cards)
 
