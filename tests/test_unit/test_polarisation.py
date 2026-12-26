@@ -436,6 +436,22 @@ def test_the_agents_tool_gives_the_shares() -> None:
     assert plain["wavelengths"] == [] and plain["note"]
 
 
+def test_the_leak_of_a_polariser_is_out_of_step_too() -> None:
+    """Light at 45 degrees through polarisers at 0 and 45: the leak of the first, sqrt(1/1000) of the
+    field, adds to the rest or takes from it at the second, by its unknown phase."""
+    bench = one_pass(source=("linear", 45.0))
+    for axis_deg in (0.0, 45.0):
+        bench.add_polarisation_plate(POLARISER, axis_deg=axis_deg, extinction_ratio=1000.0)
+    result = compute_polarisation(bench._state())
+    along, leak = 0.5, 0.5 / 1000.0
+    middle = 0.5 * (along + leak) * (1.0 + 1.0 / 1000.0)
+    swing = math.sqrt(along * leak) * (1.0 - 1.0 / 1000.0)
+    assert result.share == pytest.approx(middle, abs=1e-12)
+    assert result.share_range == pytest.approx((middle - swing, middle + swing), abs=1e-5)
+    assert any("uncertain" in warning for warning in result.warnings)
+    assert any("out of step" in note for note in result.notes)
+
+
 def test_compared_designs_say_how_much_light_is_left() -> None:
     tools = double_pass(15.0)._tools
     tools.save_design("15 degrees")

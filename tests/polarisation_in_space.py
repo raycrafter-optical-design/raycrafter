@@ -7,7 +7,7 @@ vector of three numbers, and every part a 3 x 3 matrix made from them and from t
 
 - an ideal mirror with normal n reflects ``-(I - 2 n n^T) E`` (a perfect conductor);
 - a wave plate delays the field across its fast axis;
-- a polariser weakens the field across its axis;
+- a polariser weakens the field across its axis, and that leak's phase is not known, as at a cube;
 - a cube's diagonal passes or reflects the field in the plane of incidence (p) and across it (s) by
   the square roots of their shares, a reflection as an ideal mirror's. Its coating's phase is not
   known, so behind it p and s are states of their own, which do not interfere. Given ``phases``, they
@@ -44,7 +44,9 @@ class Part:
     turns_back: bool = False
     p_transmitted: float = 1.0
     s_turned: float = 1.0
-    phases: tuple[float, float] | None = None  # of s against p: passed and turned by a cube
+    phases: tuple[float, float] | None = (
+        None  # of s against p: passed (a polariser too), turned (a fold too)
+    )
     # Worked out when the light first comes to it
     direction: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
@@ -132,13 +134,15 @@ def _set_up(part: Part, light: Light) -> None:
 
 def _through(part: Part, light: Light, wavelength_nm: float, coming_back: bool) -> tuple:
     """The light behind a part, and the light that leaves it the other way (None but at a cube)."""
-    if part.kind == "fold":
-        return reflected(light, part.direction), None
-    if part.kind == "cube":
+    if part.kind in ("fold", "cube"):
         across = np.cross(light.along, part.direction)
         across /= np.linalg.norm(across)
         s_part = np.outer(across, across)
         p_part = np.eye(3) - s_part - np.outer(light.along, light.along)
+    if part.kind == "fold":
+        delay = 1.0 if part.phases is None else np.exp(1j * part.phases[1])
+        return reflected(light, part.direction, (p_part + delay * s_part) @ light.fields), None
+    if part.kind == "cube":
 
         def shared(p_share: float, s_share: float, way: int) -> np.ndarray:
             p_field = math.sqrt(p_share) * p_part @ light.fields
@@ -160,7 +164,13 @@ def _through(part: Part, light: Light, wavelength_nm: float, coming_back: bool) 
         waves = 0.5 if part.kind == "half_wave_plate" else 0.25
         # The slow part arrives later: cos(w t - phase)
         other = np.exp(2j * math.pi * waves * DESIGN_NM / wavelength_nm)
-    matrix = axis + other * (np.eye(3) - axis)
+    across_axis = other * (np.eye(3) - axis)
+    if part.kind == "linear_polariser":
+        if part.phases is None:
+            passed = np.hstack([axis @ light.fields, across_axis @ light.fields])
+            return Light(light.along, passed, light.x, light.y), None
+        across_axis = np.exp(1j * part.phases[0]) * across_axis
+    matrix = axis + across_axis
     return Light(light.along, matrix @ light.fields, light.x, light.y), None
 
 

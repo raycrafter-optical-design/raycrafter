@@ -239,9 +239,10 @@ EXPLANATIONS = {
             "A plate met twice, going in and on the way back from a mirror, has the same angle both "
             "times. A quarter-wave plate at 45 degrees then acts as a half-wave plate: linear light "
             "comes back turned by 90 degrees, and a polarising cube sends it out of its side.",
-            "A share with a range beside it depends on the phase that the coating of a mirror or cube "
-            "adds between the light in the plane of the turn (<b>p</b>) and across it (<b>s</b>), which "
-            "makers rarely give. For a polarising cube the share is the middle of the range.",
+            "A share with a range beside it depends on the phase that a mirror, cube or polariser adds "
+            "between two directions of polarisation (at a mirror or cube: in the plane of the turn, "
+            "<b>p</b>, and across it, <b>s</b>), which makers rarely give. For the little that a "
+            "polariser or polarising cube leaks, the share is the middle of the range.",
             "Only the central ray is followed. Spots, wavefront and MTF do not depend on it.",
         ],
     ),

@@ -75,9 +75,10 @@ def test_random_benches_agree_with_the_light_in_space(seed: int) -> None:
         assert everywhere == pytest.approx(1.0, abs=1e-12)
 
 
-@pytest.mark.parametrize("seed", range(8))
-def test_no_phase_of_the_cubes_leads_out_of_the_range(seed: int) -> None:
-    """The light in space, with cubes whose coatings add phases chosen at random."""
+# On benches 337 and 561 a part the light comes to out of step, on the whole, still moves the share
+@pytest.mark.parametrize("seed", [*range(8), 337, 561])
+def test_no_unknown_phase_leads_out_of_the_range(seed: int) -> None:
+    """The light in space, with mirrors, cubes and polarisers that add phases chosen at random."""
     source = random.Random(592_100 + seed)
     once, twice, behind = random_parts(source)
     angle_deg = source.uniform(0.0, 180.0)
@@ -89,4 +90,4 @@ def test_no_phase_of_the_cubes_leads_out_of_the_range(seed: int) -> None:
             part.phases = (source.uniform(0.0, 7.0), source.uniform(0.0, 7.0))
         light = followed(source_light("linear", angle_deg), once, twice, behind, DESIGN_NM).light
         # The range is found by trying phases too: with many coatings it is a little short
-        assert light is not None and low - 0.02 <= light.power <= high + 0.02
+        assert light is not None and low - 0.005 <= light.power <= high + 0.005

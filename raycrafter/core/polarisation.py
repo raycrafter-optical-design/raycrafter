@@ -33,8 +33,8 @@ A cube's diagonal is such a mirror for the light it turns, and glass for the lig
 - A wave plate delays the light along its slow axis by ``2 pi N`` (N = 1/2 or 1/4) at its design
   wavelength, and at another by that times design wavelength / wavelength: a zero-order plate, the change of
   its birefringence with wavelength left out.
-- A polariser passes all the light along its axis and 1 / extinction ratio of that across it (as the
-  square roots, in step), and absorbs the rest. Its glass and coatings are counted as any window's.
+- A polariser passes all the light along its axis and 1 / extinction ratio of that across it, its
+  leak, and absorbs the rest. Its glass and coatings are counted as any window's.
 - A cube's diagonal turns a share of p light (the field in the plane of the turn, along the side it
   turns to) and a share of s light (across it), and lets the rest straight on: it loses none.
   A split turns the same share of both.
@@ -45,12 +45,13 @@ them, circular or elliptical light. So the measure is how much they do (``_s_p_c
 0 for unpolarised light, s light and p light.
 
 - A mirror and a split are taken to add no phase, as ideal ones, with a warning.
-- Behind a polarising cube there is a little of the other polarisation, its leak. The two are taken as
+- Behind a polariser or a polarising cube there is a little of the other polarisation, its leak, with
+  a phase that is as little known. The two are taken as
   **not in step** (``_out_of_step``). Whatever a later part passes of light with an unknown phase
   goes up and down with that phase as a cosine, so this gives the middle of what is possible, where
   any one phase would give a number that looks sure and is not.
 - How far a share can be from the one given is worked out by trying many phases, one for each
-  coating (``_possible_shares``), and shown beside it wherever it matters (``share_range``).
+  coating or polariser (``_possible_shares``), and shown beside it wherever it matters (``share_range``).
 
 **Hand.** Right-handed circular light turns clockwise as seen looking back at the source. In
 right-handed axes that is J = (1, -i) / sqrt(2). It has no Qt code.
@@ -439,12 +440,14 @@ class _Passage:
     aside: np.ndarray | None = None
 
 
-Coating = tuple[int, bool]  # the part it is in (its first pass), and whether it turns the light
+# What adds an unknown phase (a coating or a polariser): the part it is in (its first pass), and
+# whether it turns the light
+Coating = tuple[int, bool]
 
 
 def _coating(state: OpticalState, index: int, element: AnyElement) -> Coating:
-    """Which coating the light meets at a mirror or cube. Going the same way through a cube, in and
-    back, it meets the same one, and so the same phase."""
+    """Which coating the light meets at a mirror or cube (a polariser counts as one). Going the same
+    way through a cube, in and back, it meets the same one, and so the same phase."""
     from raycrafter.core.return_pass import part_index  # it comes to import this through the losses
 
     return part_index(state, index), folds_path(element)
@@ -458,7 +461,8 @@ def _passages(
     """The light through every mirror, wave plate, polariser and cube, in the order it meets them.
 
     ``phases`` holds what a coating delays s by (rad), one for each of ``wavelengths_nm``. Without it
-    a mirror and a split add none, and what a polarising cube leaks is out of step with the rest.
+    a mirror and a split add none, and what a polariser or polarising cube leaks is out of step
+    with the rest.
     """
     source = _source_jones(state.source_polarisation, _axes_are_right_handed_at_source(state))
     light = np.broadcast_to(source, (wavelengths_nm.size, 2, 2))
@@ -474,10 +478,11 @@ def _passages(
                 passage.behind = _out_of_step(passage.behind, turn_deg)
                 passage.aside = _out_of_step(passage.aside, turn_deg)
         elif isinstance(element, PlacedLens) and element.polarisation is not None:
-            passage.behind = _plate_matrices(element.polarisation, wavelengths_nm) @ light
-            light = passage.behind
-            yield passage
-            continue
+            plate = element.polarisation
+            turn_deg = plate.axis_deg  # its leak is the field across this
+            passage.behind = _plate_matrices(plate, wavelengths_nm) @ light
+            if phases is None and not is_wave_plate(plate):
+                passage.behind = _out_of_step(passage.behind, turn_deg)
         else:
             continue
         delay = None if phases is None else phases.get(_coating(state, index, element))
@@ -582,6 +587,13 @@ def compute_polarisation(
                 action += f", {retardance_waves(plate, wavelength_nm):.3g} waves"
             absorbed = max(float(_power(before) - _power(behind)), 0.0)
             step = replace(step, action=action, absorbed=absorbed)
+            if not is_wave_plate(plate):
+                passed = _plate_matrices(plate, np.array([wavelength_nm]))[0] @ before
+                in_step = _s_p_coherence(passed, plate.axis_deg)
+                if in_step > IN_STEP:
+                    unknown[_coating(state, index, element)] = element.name
+                if 2.0 * in_step > RANGE_SHOWN:
+                    leaky.append(element.name)
         elif isinstance(element, PlacedLens) and element.cube is not None:
             cube = element.cube
             assert passage.aside is not None  # as at every cube
@@ -603,7 +615,7 @@ def compute_polarisation(
                 unknown[_coating(state, index, element)] = element.name
             if cube.kind == CubeKind.SPLIT:
                 _warn_if_mixed(result, before, arriving, cube.turn_deg, f"{name} splits")
-            elif in_step > COHERENCE_LIMIT:
+            elif 2.0 * in_step > RANGE_SHOWN:  # the most a later part can make of it
                 leaky.append(element.name)
         result.steps.append(replace(step, state=describe(behind, right_handed)))
     result.share = float(share[0])
@@ -630,7 +642,8 @@ def _find_ranges(
     ]
     if not unknown:
         return
-    behind, at_the_end = _possible_shares(state, result.wavelength_nm, unknown, leave_out)
+    coatings = _coatings_from_first_of(state, unknown)
+    behind, at_the_end = _possible_shares(state, result.wavelength_nm, coatings, leave_out)
     result.share_range = _range(result.share, at_the_end)
     result.steps = [
         replace(
@@ -647,9 +660,27 @@ def _find_ranges(
         names = ", ".join(dict.fromkeys(unknown.values()))
         result.warnings.append(
             f"At {result.wavelength_nm:g} nm the light left at the end is uncertain, "
-            f"about {share_percent(low)} to {share_percent(high)}: it depends on the phase between s and p "
-            f"that the coating of {names} adds, which is unknown"
+            f"about {share_percent(low)} to {share_percent(high)}: it depends on the phase that "
+            f"{names} adds between two directions of polarisation, which is unknown"
         )
+
+
+def _coatings_from_first_of(state: OpticalState, unknown: Collection[Coating]) -> list[Coating]:
+    """The first of these coatings and every one behind it. Light out of step behind the first stands
+    for light in step by an unknown amount, to which the phase of any later one can matter."""
+    coatings: list[Coating] = []
+    for index, element in _met(state):
+        if isinstance(element, PlacedMirror):
+            adds_phase = not element.is_normal_incidence
+        else:
+            plate = element.polarisation if isinstance(element, PlacedLens) else None
+            adds_phase = is_beam_splitter_cube(element) or (
+                plate is not None and not is_wave_plate(plate)
+            )
+        coating = _coating(state, index, element)
+        if adds_phase and (coatings or coating in unknown) and coating not in coatings:
+            coatings.append(coating)
+    return coatings
 
 
 def compute_all_wavelengths(state: OpticalState) -> list[PolarisationResult]:
