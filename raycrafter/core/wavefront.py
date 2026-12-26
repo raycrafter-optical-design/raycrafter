@@ -47,11 +47,11 @@ The PSF, Strehl ratio, encircled energy and MTF are summed from that same sphere
 point whose exit pupil lies close to the focus: then from one through the last lens, with the
 phases on it (``summed_sphere``, #558). The wavefront error keeps the exit pupil's, as Zemax's.
 
-The PSF needs an image: for a collimated output there is none to give. An image plane far from
-any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
-large error): the reference sphere is defined wherever the plane is. The PSF and Strehl ratio are
-given only where the grid of rays can follow the phase (below); a plane far from focus usually
-has a wavefront too steep for that, and says so (``OUT_OF_FOCUS_PSF_REASON``).
+For a collimated output the PSF is the far field, as an angle (``far_field``, #596). An image
+plane far from any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large
+defocus is a large error): the reference sphere is defined wherever the plane is. The PSF and
+Strehl ratio are given only where the grid of rays can follow the phase (below); a plane far from
+focus usually has a wavefront too steep for that, and says so (``OUT_OF_FOCUS_PSF_REASON``).
 
 A **collimated output** (as in ``collimation``) still has a wavefront error and a Strehl
 ratio (#114): its wavefront is compared with a plane wave travelling along the chief ray (as
@@ -124,7 +124,7 @@ from raycrafter.core.pupil_fit import (
     find_light_box,
     get_through,
 )
-from raycrafter.core.pupil_quadrature import polar_nodes
+from raycrafter.core.pupil_quadrature import QUADRATURE_RINGS, QUADRATURE_SPOKES, polar_nodes
 from raycrafter.core.pupil_wave import ChiefRay, PupilWave
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -159,13 +159,14 @@ CANNOT_FILL_STOP = "The field cannot fill the stop"
 NO_IMAGE_REASON = (
     "No diffraction image: the image plane is far from any focus, or the output is collimated"
 )
-COLLIMATED_PSF_REASON = (
-    "No diffraction image: the output is collimated (see the Strehl ratio against field angle)"
+COLLIMATED_IMAGE_REASON = (
+    "No diffraction image: the output is collimated (see the PSF, which is then an angle)"
 )
 OUT_OF_FOCUS_PSF_REASON = (
     "No diffraction image: the image plane is far from any focus, so the wavefront changes too "
     "fast across the pupil for a diffraction calculation. The RMS wavefront error is given; the "
-    "spot diagram is the better guide"
+    "spot diagram is the better guide. (Light that leaves parallel, to 1 mrad RMS, has a PSF as "
+    "an angle instead)"
 )
 OUT_OF_FOCUS_NOTE = (
     "The image plane is far from any focus: the wavefront error is mostly defocus. Where "
@@ -387,7 +388,11 @@ def with_edge_rays(state: OpticalState, light: AnyField, wave: PupilWave) -> Pup
 
 
 def with_quadrature(
-    state: OpticalState, lights: list[AnyField], waves: list[PupilWave]
+    state: OpticalState,
+    lights: list[AnyField],
+    waves: list[PupilWave],
+    rings: int = QUADRATURE_RINGS,
+    spokes: int = QUADRATURE_SPOKES,
 ) -> list[PupilWave]:
     """``waves`` (of ``lights``), each of an uncut pupil whose wavefront has no jumps from ray to ray
     (``PupilWave.has_no_jumps``), with the same field traced at the polar Gauss-Legendre points of
@@ -396,7 +401,8 @@ def with_quadrature(
     at 129 (#271), and the points are fewer than a grid of 33 across. The phases share the
     waves' own reference, so nothing else changes. A wave with no light, a cut pupil, a wavefront
     that jumps from ray to ray, or a quadrature ray that does not arrive is left on its grid. The
-    waves are changed and returned."""
+    waves are changed and returned. More ``rings`` and ``spokes`` are for sums over the pupil far
+    from the focus (``two_photon``)."""
     chosen = [
         number
         for number, wave in enumerate(waves)
@@ -408,8 +414,7 @@ def with_quadrature(
     ]
     if not chosen:
         return waves
-    x, y, share = polar_nodes()
-    spokes = int(np.count_nonzero(np.isclose(np.hypot(x, y), np.hypot(x[0], y[0]))))
+    x, y, share = polar_nodes(rings, spokes)
     number = np.arange(x.size)
     traced = _trace_lights(
         state,
@@ -970,6 +975,12 @@ def output_is_collimated(
     """
     if wave is None:
         (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
+    return leaves_parallel(wave)
+
+
+def leaves_parallel(wave: PupilWave) -> bool:
+    """True if a traced wave leaves the lenses collimated and makes no image: its PSF is then an
+    angle (``far_field``)."""
     return not wave.unavailable_reason and wave.is_collimated and not wave.has_image
 
 
@@ -981,20 +992,22 @@ def selected_wave(state: OpticalState) -> PupilWave:
 
 
 def psf_unavailable_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
-    """Why the selected field has no PSF ("" if it has one): ``no_image_reason``, or with a
-    cylindrical lens a section whose light the sum over the pupil cannot focus
-    (``cylinder_wavefront.NOT_FOCUSED_REASON``). ``wave``: its ``selected_wave``, if the
-    caller has it; else it is traced."""
+    """Why the selected field has no PSF ("" if it has one; that of a collimated output is an
+    angle, ``far_field``): ``no_image_reason``, or with a cylindrical lens a section whose light
+    the sum over the pupil cannot focus (``cylinder_wavefront.NOT_FOCUSED_REASON``). ``wave``:
+    its ``selected_wave``, if the caller has it; else it is traced."""
     if wave is None:
         wave = selected_wave(state)
+    if leaves_parallel(wave):
+        return ""
     return no_image_reason(wave) or (
         NOT_FOCUSED_REASON if wave.fresnel_number < MIN_FRESNEL_NUMBER else ""
     )
 
 
 def no_image_reason(wave: PupilWave) -> str:
-    """Why a pupil wave has no PSF to try ("" if it has): no light, or a collimated output. A
-    plane far from any focus has one to try, which may be too steep for the rays (#218)."""
+    """Why a pupil wave has no image, and no PSF on it to try ("" if it has): no light, or a
+    collimated output. A plane far from any focus has one to try, which may be too steep for the rays (#218)."""
     if wave.unavailable_reason or wave.has_image:
         return wave.unavailable_reason
-    return COLLIMATED_PSF_REASON if wave.is_collimated else ""
+    return COLLIMATED_IMAGE_REASON if wave.is_collimated else ""

@@ -817,3 +817,39 @@ N: each face takes the light as unpolarised: s and p kept apart give up to 0.35 
 D: `c.rim_diffraction` names each rim that cuts a field's light, or comes within 1 / sqrt(N) pupil radii of its edge, with a Fresnel number N under 1000, in the notes of the MTF, PSF and Strehl sweep, with the size of the error by N. No number changes. An agent decided this, on the recommendation of #581's study; the operator has not been asked and may change it.
 W: Zemax's POP confirmed the effect (fold_periscope 2 deg: MTF 0.031 off); carrying the wave to each rim would be some 500 lines, 0.25 to 4 s a field, and would move RaCr away from Zemax's Huygens MTF, which cuts the pupil sharply too. N from one field's rays (the growth of Y / y along the path, Lagrange's invariant), not a second, tilted field: nothing to aim, so finite objects, folds, light sent back and scanners need no code. It gives the study's N within 3 % but on the two periscopes (45 and 43 for 49 and 47): there N is counted from the sphere RaCr sums from, laid through the pupil near the axis, 39 mm from the image, while the 2 deg beam's own pupil, the study's, is at 41 mm (N 48).
 N: the MTF speaks on 14 of 157 designs (evaluation's and the examples; 37 of 597 fields), the sweep also on a few with a collimated output (lumplfln40xw, uplsapo10x, double_pass_relay_1300nm). #581's prototype has the error above 0.005 on 9 of the fields it measured, at 0.001 on others (the obstruction and the aperture at 390 and 909 zones). The sizes are the review's own sweep (210 cases at each of 17 N: rim at least half the beam, up to a wave of defocus and spherical aberration): the worst, "usually less". Its Strehl errors are 1.3 to 2 times the MTF's, so half the MTF's, taken first from two designs, was wrong. Rejected: "more than 0.03" under 30 zones (0.005 on send_light_back_tilted): the range seen in tests instead.
+
+### 261226 The PSF of light that leaves parallel is its far field, divergence kept in (#596)
+D: `c.far_field`: against a plane wave, as an angle; the light as it is, and beside it the Strehl ratio refocused (the brightest focus) where they differ by over 0.01. µrad, or mrad from 1 mrad half width; arc seconds only for the Airy angle. No MTF in cycles/mrad: compute, colour, geometric fallback, panel and report would each need it. Agent's choices within the issue, open to change.
+W: Zemax's Huygens PSF in Afocal Image Space is this: mrad, the divergence left in. keplerian_telescope_no_eye (0.27 waves RMS): Zemax 0.209, here 0.208 (0.54 refocused), its grid within 0.002; all 28 fields of 14 afocal designs within 0.01. Galilean_beam_expander 0.999 both, its grid within 0.006, or 0.0008 with the angles 0.7 % wider: that is Zemax's 128 points across the pupil (review): 0.6 to 0.7 % on every near-perfect beam it was run on so (an ideal lens's too), 0.08 % on 4f_scan_system, run with 512.
+N: evaluation's double_pass_relay_1300nm has no Zemax PSF at all (skipped in its request), and is not set to afocal: there Zemax's would be that of a plane 500 mm on, another quantity.
+N: the picture and the peak search use the spot behind the perfect lens (divergence x f), set in `c.far_field` only: `against_plane_wave` keeps `spot_rms_mm`, the beam's width on the IP, so the sweep searches a wide window coarsely. Setting it there made the 513-ray reference of `test_sweep_strehl` (afocal pair, 2 deg) find a peak of 0.0677 where the sweep, whose 33-ray grid picks between two near-equal ones, gives 0.0658: left as it is.
+N (review): refocused was first the smallest RMS wavefront error. That is the best a moved lens can give only for small aberrations: W040 = 3 waves 0.12 there, 0.26 a wave of defocus to either side; so the brightest focus is searched for (checked against the closed form). With a cylinder one focus for both sections leaves half of a one-way divergence in, so each has its own. Past 1 mrad RMS (the status bar's limit too) the PSF is one on the image plane again, mostly refused as far from focus; the refusal names the limit. Not smoothed: far field and image plane are different questions.
+
+### 261226 Two-photon spot: a vector sum, beside the same light's best (#595)
+D: sum of plane waves with vector fields, not the PSF's scalar sum. "Best" is the same light with no
+aberrations, not a filled pupil. The signal is given for a large and for a tiny object. The tab is greyed
+only with a light guide: else it says in a sentence why there is no spot.
+W: linear light makes the squared spot 9 % longer along the polarisation at NA 0.8 (20 % at 1.05), z
+under 0.5 %. Unpolarised light agrees with Zipfel 2003's fits to 3 % (constants from a secondary source: the
+paper could not be opened). A 100 fs pulse changes a perfect lens's spot by under 0.1 % and the Cousa
+scan engine's by 0.2 %, so the central wavelength is enough.
+
+### 261226 Two-photon spot: an ideal lens counts as an objective; the Cousa needs glass and water (#595, review)
+D: behind an ideal lens the rays take an objective's directions (sine condition). Not with glass behind
+it: its aberration would have to be worked out anew. A black-box objective in air gets a notice.
+W: a beam that fills NA 0.79 in water leaves an ideal lens at NA 0.68, and z came out 3.2 um for 2.3. The
+Cousa with 0.17 mm of glass and 0.4 mm of water is at its best (z 6.36 um at 920 nm, Gaussian; measured
+5.97 at 910 nm with its pupil filled, Yu et al. 2024); bare 10.4, glass alone in air 5.4.
+D: the points of the pupil grow with how far the sums go; a spot whose rays' RMS radius is over 3
+wavelengths / NA (about 1 % of the best peak) is refused.
+W: with too few points false light added 2 % to the Cousa's signal and 2 to 20 % to a Gaussian's, and the
+default achromat's at 10 degrees was 30 % off. Now 1 %.
+
+### 261226 Two-photon spot: upright, headed FWHM, with the stated NA evenly filled (#595, operator)
+D: the side view stands upright at the right, light from above; x/y at the top left, the text under it. The
+sizes are called FWHM everywhere. A third row gives the objective's stated NA evenly filled.
+W: people expect the axial picture vertical and quote FWHM. The Cousa's 6.36 um (5 mm Gaussian beam) looked
+wrong beside its maker's figure, which is for a filled pupil: evenly filled it is 0.68 and 5.94 um at 910 nm
+(measured 0.69 and 5.97), 0.69 and 6.00 at 920.
+R: each row's name on a line above its numbers: larger pictures without a notice, but with one the text
+took nearly all their room, and it read less well. The third name goes on two lines instead when narrow.

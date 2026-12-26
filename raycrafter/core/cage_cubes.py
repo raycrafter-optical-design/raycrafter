@@ -404,7 +404,8 @@ class CubeOpening(BaseAperture):
         second), straight between the measured angles."""
         count = len(self.radii_mm)
         position = np.mod(angle, 2.0 * math.pi) * count / (2.0 * math.pi)
-        below = np.floor(position).astype(int) % count
+        # A ray that the trace has already stopped has no place (NaN), and no radius either
+        below = np.floor(np.nan_to_num(position)).astype(int) % count
         above = (below + 1) % count
         fraction = position - np.floor(position)
         return (1.0 - fraction) * self.radii_mm[below] + fraction * self.radii_mm[above]

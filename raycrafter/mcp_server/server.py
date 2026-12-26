@@ -22,6 +22,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
+from raycrafter.control.collection_search_jobs import CollectionSearchJobs
 from raycrafter.control.gap_search_jobs import GapSearchJobs
 from raycrafter.control.gap_search_tools import request_for
 from raycrafter.control.link import LinkClient, LinkUnavailable
@@ -38,6 +39,7 @@ from raycrafter.core.design_request import (
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
+from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
 from raycrafter.mcp_server.scan_lens_tools import scan_lens_job_tools
 from raycrafter.mcp_server.tube_lens_tools import tube_lens_job_tools
 from raycrafter.report import image_figures
@@ -207,8 +209,9 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
         field_curvature, grid_distortion, distortion, footprint (the field of view on the image
         plane), footprint_diagram (the rim of every field's beam on the marked back aperture, else the stop,
         else the first lens; get_footprint_diagram takes any surface), rms_vs_field, back_aperture,
-        pupil_walk, pupil_power, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
-        wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
+        pupil_walk, pupil_power, vignetting (against field angle), psf, two_photon (the spot of
+        two-photon excitation, with its FWHM) and two_photon_scan (across the scan), wavefront_vs_field (Strehl
+        and wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
         together), image_simulation (a chessboard as the design images it), star_field (a
         field of stars, each traced) and star_test (one star in and out of focus, from the PSF),
         focal_rays,
@@ -469,6 +472,10 @@ def build_server(
     for job_tool in _gap_search_job_tools(tools, link_client, searches, model_lock):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.gap_search_jobs = searches  # type: ignore[attr-defined]
+    collection_searches = CollectionSearchJobs()
+    for job_tool in collection_search_job_tools(collection_searches):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.collection_search_jobs = collection_searches  # type: ignore[attr-defined]
     tube_lens_searches = TubeLensJobs()
     for job_tool in tube_lens_job_tools(tube_lens_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
@@ -488,6 +495,7 @@ def main() -> None:
     finally:
         server.tolerance_jobs.close()  # type: ignore[attr-defined]  # no analysis left running
         server.gap_search_jobs.close()  # type: ignore[attr-defined]
+        server.collection_search_jobs.close()  # type: ignore[attr-defined]
         server.tube_lens_jobs.close()  # type: ignore[attr-defined]
         server.scan_lens_jobs.close()  # type: ignore[attr-defined]
 

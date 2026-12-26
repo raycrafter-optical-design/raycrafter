@@ -140,6 +140,8 @@ class AnalysisTabControl(_MainWindowPart):
             self.through_focus_panel: why("through_focus", ""),
             self.focal_rays_panel: why("focal_rays", ""),
             self.psf_panel: why("psf", ""),
+            # Its other reasons the panel says itself, in a sentence (#595)
+            self.two_photon_panel: why("two_photon", "") if self.model.state.light_guide else "",
             self.opd_fan_panel: why("opd_fan", ""),
             self.wavefront_map_panel: why("wavefront_map", ""),
             self.zernike_panel: why("zernike", ""),
