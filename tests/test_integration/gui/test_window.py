@@ -308,6 +308,54 @@ def test_gaps_an_agent_sets_together_are_one_undo_step(application, tmp_path):
         window.close()
 
 
+def test_a_lens_swapped_by_an_agent_is_one_undo_step(application, tmp_path):
+    """The lens, its way round and the gaps together (#593); the name of the lens stays."""
+    from raycrafter.control.link import LinkClient
+    from raycrafter.core.design_fingerprint import design_fingerprint
+    from raycrafter.gui.agent_link import AgentLink
+
+    model = OpticalModel(empty=True)
+    for part_number, z in (("AC254-050-A", 100.0), ("AC254-100-A", 200.0)):
+        model.insert_element(model.make_lens(part_number, z))
+    model.state.elements[1].label = "Second"
+    window = MainWindow(model)
+    window.show()
+    window.recompute_and_redraw()
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    found = {
+        "part_number": "LA1509-A",
+        "supplier": "Thorlabs",
+        "flipped": True,
+        "is_present_lens": False,
+        "gaps": [{"element": 0, "before_mm": 80.0, "after_mm": 140.0}],
+    }
+    before_mm = window.model.air_gaps()[0].width_mm
+    try:
+        call_agent_tool_from_another_thread(
+            application,
+            LinkClient(endpoint_path),
+            "apply_lens_swap",
+            {
+                "element": 1,
+                "found_design": found,
+                "task": "expand",
+                "design": design_fingerprint(model.state),
+            },
+        )
+        lens = window.model.state.elements[1]
+        assert (lens.part_number, lens.flipped, lens.name) == ("LA1509-A", True, "Second")
+        assert window.model.air_gaps()[0].width_mm == pytest.approx(140.0)
+        window.undo()
+        lens = window.model.state.elements[1]
+        assert (lens.part_number, lens.flipped, lens.name) == ("AC254-100-A", False, "Second")
+        assert window.model.air_gaps()[0].width_mm == pytest.approx(before_mm)
+    finally:
+        agent_link.stop()
+        window.close()
+
+
 def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
     window = MainWindow(act508_model())
     window.show()
