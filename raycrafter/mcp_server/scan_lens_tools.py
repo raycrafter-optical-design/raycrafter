@@ -48,8 +48,15 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         largest_diameter_mm: float | None = None,
         any_coating: bool = False,
         leave_out: list[str] | None = None,
+        free_space_mm: float | None = None,
+        free_space_at: str = "between",
+        largest_gdd_fs2: float | None = None,
+        pulse_fs: float | None = None,
+        longest_pulse_fs: float | None = None,
+        pulse_wavelength_nm: float | None = None,
         designs: int = 10,
         as_built: bool = True,
+        adjustments: bool = True,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens made of 2 or 3 catalogue lenses (Thorlabs, Edmund Optics) with an
@@ -85,6 +92,14 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         for all the wavelengths; leave_out: part numbers not to use; designs: how many to return
         (10). as_built false skips the tolerance analysis of each design, which takes most of
         the time: a quick look, ranked on paper only.
+        adjustments false skips what to make adjustable in each design (a minute in all).
+
+        Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
+        cube or a mount (glass to glass, rims included), at free_space_at: "before" the first
+        lens, "between" any two, "behind" the last, "gap 1" or "gap 2". Pulse stretching:
+        largest_gdd_fs2, the most dispersion the glass may add, or pulse_fs with
+        longest_pulse_fs (FWHM in front and behind), at pulse_wavelength_nm (the middle one). Ask
+        for these rather than sort the designs yourself: the search finds the best WITH them.
 
         Then scan_lens_search_status(job_id) now and then, and scan_lens_search_result(job_id)
         once it is done. finish_scan_lens_search(job_id) ends it early with the best so far;
@@ -117,8 +132,15 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
             largest_diameter_mm=largest_diameter_mm,
             any_coating=any_coating,
             leave_out=tuple(leave_out or ()),
+            free_space_mm=free_space_mm,
+            free_space_at=free_space_at,
+            largest_gdd_fs2=largest_gdd_fs2,
+            pulse_fs=pulse_fs,
+            longest_pulse_fs=longest_pulse_fs,
+            pulse_wavelength_nm=pulse_wavelength_nm,
             designs=designs,
             as_built=as_built,
+            adjustments=adjustments,
         )
         return jobs.status(jobs.start(request, save_folder))
 
@@ -149,6 +171,23 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         with the default tolerances, each build counted by its worst point of the field. The
         designs are ranked by as_built.median_strehl: one that is best on paper is often hard to
         build.
+
+        Of every design too: gdd_fs2 (the glass's dispersion at gdd_wavelength_nm; null if unknown,
+        gdd_note says why), pulse_behind_fs (if pulse_fs was given), and free_before_mm,
+        free_between_mm and free_behind_mm, the empty lengths from glass to glass.
+
+        adjustments (of every design; null if not worked out): what to make adjustable when it is
+        built. advice: sentences to pass on. strehl_focus_only: the median as built with nothing
+        set but the distance to the image (focus_what, focus_travel_mm, focus_precision_mm).
+        needed: what is worth adjusting too, the most useful first, each with what, kind ("gap"
+        along the axis, "centring" of a lens across it), number, travel_mm (either way; a gap can be
+        shortened by shorter_mm), precision_mm (how finely), strehl_before, strehl_with, gain and
+        gain_error (scale_change_percent: of the focal length); empty: the focus is enough. tried: each adjustment by
+        itself. fixed_gaps: gaps that can be plain spacers.
+
+        by_lens_count: the best design with 1, 2 and 3 lenses (strehl, as_built, length_mm,
+        light_passed, gdd_fs2, searched, note), and lens_count_advice, whether another lens is
+        worth it: pass it on.
 
         To compare with, set up the same way: single_achromat, the best single achromat;
         achromat_pair, the best pair of one achromat facing itself (Plossl); bought_lens, the

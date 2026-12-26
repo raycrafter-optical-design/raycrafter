@@ -171,7 +171,7 @@ the wash and caption of the way back in SV.
 ## Not done
 - Changing how far back the light goes: undo, or delete the mirror and put in a new one (not
   `release_return_pass` and send again: the released lenses stay, so the light would meet them too).
-- Two return passes, curved or scanning return mirrors, polarisation (a beam splitter cube is only geometry, #592 step 1).
+- Two return passes, curved or scanning return mirrors.
 
 ## Log
 `log/return_pass.md`

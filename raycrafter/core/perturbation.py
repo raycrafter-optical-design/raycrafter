@@ -79,6 +79,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     is_beam_splitter_cube,
 )
+from raycrafter.lenscatalog import cousa
 
 # The key of the source's errors in a build's errors (see the module docstring): not an element.
 SOURCE_INDEX = -1
@@ -411,6 +412,8 @@ def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:
     scale = 1.0 + errors.focal_length_percent / 100.0
     if lens.is_black_box:
         return lens  # its surrogate is as fitted: its power and length cannot be changed
+    if cousa.is_cousa(lens.part_number):
+        return lens  # one bought body, aligned by its maker (``tolerances``)
     if lens.objective is not None:
         # The datasheet's focal length is the error's: a stated pupil stays, an unstated one (2 f NA,
         # f behind) follows the new f; NA, index and working distance stay

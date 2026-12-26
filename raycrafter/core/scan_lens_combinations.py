@@ -137,9 +137,7 @@ def pair_fronts(
 ) -> tuple[np.ndarray, np.ndarray]:
     """One lens in front with each of ``pool`` behind it, on a grid of gaps: the fronts of
     every triple that starts with it."""
-    closest = fast_trace.smallest_gaps(
-        task.lenses, np.full(len(pool), first), pool, task.clearance_mm
-    )
+    closest = task.smallest_gap(np.full(len(pool), first), pool, 0)
     fronts, gaps = [], []
     for share in shares:
         gap = closest if share == 0.0 else np.full(len(pool), share * task.focal_length_mm)

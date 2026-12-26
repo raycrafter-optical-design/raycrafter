@@ -31,6 +31,7 @@ from raycrafter.core.materials import (
     ISO_OIL,
     WATER,
 )
+from raycrafter.core.optic_apertures import input_stop_diameter_mm
 from raycrafter.core.plate_tilt import plate_section
 from raycrafter.core.prescription import (
     face_sag,
@@ -47,7 +48,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
-from raycrafter.lenscatalog import whitebox
+from raycrafter.lenscatalog import cousa, whitebox
 from raycrafter.lenscatalog.vendors import vendor_code
 
 APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
@@ -116,6 +117,7 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
         return box
+    pupil_stop_mm = None if lens.is_black_box else input_stop_diameter_mm(lens)
     lens = lens.whole_glass()
     if lens.is_tilted:  # a flat plate (#425): cut through its centre, its far rims faint
         section = plate_section(lens, point_count)
@@ -152,6 +154,12 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             blade_z = np.full(2, lens.z + vertex_z + rim_sag)
             for side in (1.0, -1.0):
                 lines.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
+    if pupil_stop_mm is not None:  # a stop inside the first glass (``optic_apertures.PupilStop``)
+        behind_mm = cousa.INPUT_STOP_BEHIND_MM
+        stop_z = lens.back_z - behind_mm if lens.flipped else lens.z + behind_mm
+        rim_mm = semi_apertures_mm[len(surfaces) - 1 if lens.flipped else 0]
+        for side in (1.0, -1.0):
+            lines.append((np.full(2, stop_z), side * np.array([0.5 * pupil_stop_mm, rim_mm])))
     return LensOutline(bodies, lines)
 
 

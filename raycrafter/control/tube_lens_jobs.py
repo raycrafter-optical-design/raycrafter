@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from raycrafter.control.background_jobs import BackgroundJobs
-from raycrafter.core.tube_lens_request import TubeLensRequest, checked
+from raycrafter.core.search_limits import SearchLimits
+from raycrafter.core.tube_lens_request import checked
 from raycrafter.core.tube_lens_result import made_folder
 
 TEMPORARY_FILES_NOTE = (
@@ -84,7 +85,7 @@ class TubeLensJobs(BackgroundJobs):
         """The request with every value filled in; ``ValueError`` if it makes no sense."""
         return checked(request)
 
-    def start(self, request: TubeLensRequest, save_folder: str | None = None) -> str:
+    def start(self, request: SearchLimits, save_folder: str | None = None) -> str:
         """Start a search and return its job id. The designs it finds are saved as projects in
         ``save_folder``, or in a temporary folder that ``close`` removes.
 

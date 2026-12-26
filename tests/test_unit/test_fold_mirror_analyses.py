@@ -32,6 +32,7 @@ NOT_COMPARED = {
     "get_design",
     "search_lenses",
     "get_lens",
+    "get_parts_list",  # lists elements by index, which a mirror shifts
     "list_user_parts",
     "list_designs",
     "compare_designs",

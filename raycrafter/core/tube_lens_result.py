@@ -12,7 +12,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from raycrafter.core import mount_presets, project_file
+from raycrafter.core.adjustments import AdjustmentAdvice
+from raycrafter.core.lens_counts import LensCountQuality, lens_count_table
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
+from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
 from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import DEFAULT_SOURCE_DECENTRE_MM, DEFAULT_SOURCE_TILT_DEG
@@ -24,6 +27,8 @@ BOUGHT = "bought"
 # Strehl ratios closer than this are the same for any use: the loss that the tolerance analysis
 # allows one error (``tolerance_set.DEFAULT_STREHL_DROP``)
 SAME_STREHL = 0.02
+POOR_STREHL = 0.5  # below this at its worst point a design is of little use
+FOCAL_LENGTH_APART = 0.05  # as a share: a bought lens further off is another task
 
 # Why a request leaves a catalogue part out (beside ``oriented_lenses``' own reasons)
 WRONG_SIZE = "too narrow or too wide"
@@ -62,6 +67,8 @@ class FoundDesign:
     notes : list of str
         What to know of it: used with a coating not made for the wavelengths, a focal length
         that is not the one asked for, a bought lens used beyond what it was made for.
+    space_and_pulse : SpaceAndPulse or None
+        What it leaves empty, rims included, and how much it stretches a short pulse.
     rank : int
         Its place in the result, from 1. Designs too close to call share one (``give_ranks``);
         0 for the two that the others are compared with.
@@ -69,6 +76,9 @@ class FoundDesign:
         The design itself, as a bench.
     project_file : str
         Where it has been saved (``save_project``); empty if it has not.
+    adjustments : AdjustmentAdvice or None
+        What to make adjustable, how far and how finely, and what can be fixed; None if it was not
+        worked out.
     """
 
     kind: str
@@ -83,9 +93,11 @@ class FoundDesign:
     spherical_sizes_waves: float | None
     measures: DesignMeasures
     notes: list[str] = field(default_factory=list)
+    space_and_pulse: SpaceAndPulse | None = None
     rank: int = 0
     state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
     project_file: str = ""
+    adjustments: AdjustmentAdvice | None = None
 
     @property
     def lens_count(self) -> int:
@@ -131,6 +143,8 @@ class FoundDesign:
             "merit_waves": self.merit_waves,
             "spherical_sizes_waves": self.spherical_sizes_waves,
             **self.measures.to_plain(),
+            **(self.space_and_pulse.to_plain() if self.space_and_pulse else {}),
+            "adjustments": self.adjustments and self.adjustments.to_plain(),
             "notes": self.notes,
             "project_file": self.project_file,
         }
@@ -143,7 +157,7 @@ class TubeLensResult:
     Attributes
     ----------
     request : TubeLensRequest
-        What was asked, every value filled in.
+        What was asked (or another search's request), every value filled in.
     designs : list of FoundDesign
         Best first (``FoundDesign.score``); those with the same ``rank`` are a tie. Empty if
         nothing meets the request: ``covered`` then says why.
@@ -160,9 +174,13 @@ class TubeLensResult:
     stopped : bool
         True if the search was stopped before its end.
     seconds : float
+    by_lens_count : list of LensCountQuality
+        The best design judged with one, two and three lenses, and which were not searched.
+    lens_count_advice : str
+        Whether another lens is worth it, in plain words.
     """
 
-    request: TubeLensRequest
+    request: SearchLimits
     designs: list[FoundDesign]
     single_achromat: FoundDesign | None
     bought_lens: FoundDesign | None
@@ -171,6 +189,8 @@ class TubeLensResult:
     covered: list[str]
     stopped: bool
     seconds: float
+    by_lens_count: list[LensCountQuality] = field(default_factory=list)
+    lens_count_advice: str = ""
 
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
@@ -181,17 +201,32 @@ class TubeLensResult:
             "bought_lens": self.bought_lens and self.bought_lens.to_plain(),
             "comparison_notes": self.comparison_notes,
             "coverage": [asdict(each) for each in self.coverage],
+            "by_lens_count": [each.to_plain() for each in self.by_lens_count],
+            "lens_count_advice": self.lens_count_advice,
             "covered": self.covered,
             "stopped": self.stopped,
             "seconds": round(self.seconds, 1),
         }
 
+    def lens_count_table(self) -> str:
+        """The best design with each number of lenses, a line each, and the advice."""
+        return f"{lens_count_table(self.by_lens_count)}\n{self.lens_count_advice}"
+
+    def adjustments_table(self) -> str:
+        """What to make adjustable in each design, for printing."""
+        return "\n".join(
+            f"{number}. {design.name}: "
+            + (design.adjustments.advice if design.adjustments else "not worked out")
+            for number, design in enumerate(self.designs, start=1)
+        )
+
     def table(self) -> str:
         """The designs and the two they are compared with, a line each, for printing: rank, focal
         length, the worst Strehl ratio over the field on paper and the median as built, length,
-        room behind the last lens, and the parts."""
+        room behind the last lens, the glass's dispersion (GDD), and the parts."""
         lines = [
-            f"{'rank':<16}{'f mm':>7}{'paper':>7}{'built':>7}{'long mm':>9}{'room mm':>9}  parts"
+            f"{'rank':<16}{'f mm':>7}{'paper':>7}{'built':>7}{'long mm':>9}{'room mm':>9}{'GDD fs2':>9}  "
+            "parts"
         ]
         compared = [each for each in (self.single_achromat, self.bought_lens) if each is not None]
         for design in [*self.designs, *compared]:
@@ -199,9 +234,12 @@ class TubeLensResult:
             built = "-" if measures.as_built is None else f"{measures.as_built.median_strehl:.2f}"
             tied = sum(other.rank == design.rank for other in self.designs) > 1
             rank = f"{design.rank}{' (tie)' if tied else ''}" if design.rank else design.kind
+            pulse = design.space_and_pulse
+            gdd = pulse.gdd_text if pulse else "-"
             lines.append(
                 f"{rank:<16}{measures.focal_length_mm:>7.1f}{min(measures.strehl):>7.2f}{built:>7}"
-                f"{measures.length_mm:>9.0f}{measures.room_behind_mm:>9.0f}  {design.name}"
+                f"{measures.length_mm:>9.0f}{measures.room_behind_mm:>9.0f}{gdd:>9}  "
+                f"{design.name}"
             )
         return "\n".join(lines)
 
@@ -238,6 +276,80 @@ def are_tied(one: FoundDesign, other: FoundDesign) -> bool:
     return abs(one_strehl - other_strehl) <= least
 
 
+def comparison(
+    best: FoundDesign, other: FoundDesign, unknown_loss: bool = False
+) -> tuple[str, str, float]:
+    """How a found design compares with another, in words.
+
+    Parameters
+    ----------
+    best, other : FoundDesign
+    unknown_loss : bool
+        True for a bought lens. Its quality as built has no errors of its own making, which are
+        not known, so it is the MOST that lens can be. A design above it is better, whatever
+        those errors are. A design below it may still be as good: the bought lens is taken to
+        lose at most what the design itself loses between paper and as built.
+
+    Returns
+    -------
+    verdict : str
+        Such as "as good as".
+    numbers : str
+        The two Strehl ratios and what they are.
+    loss : float
+        What the design loses between paper and as built; NaN where the two are compared on paper.
+    """
+    if best.measures.as_built is not None and other.measures.as_built is not None:
+        ours, theirs = best.measures.as_built.median_strehl, other.measures.as_built.median_strehl
+        loss = max(min(best.measures.strehl) - ours, 0.0)
+        how, tied = "median Strehl ratio as built", are_tied(best, other)
+    else:
+        ours, theirs = min(best.measures.strehl), min(other.measures.strehl)
+        loss, how = float("nan"), "lowest Strehl ratio on paper"
+        tied = abs(ours - theirs) <= SAME_STREHL
+    if max(ours, theirs) < POOR_STREHL:
+        verdict = "as poor as"
+    elif tied:
+        verdict = "as good as"
+    elif ours > theirs:
+        verdict = "better than"
+    elif unknown_loss and ours >= theirs - loss:
+        verdict = "about as good as"
+    else:
+        verdict = "not as good as"
+    return verdict, f"{how} {ours:.2f} against {theirs:.2f}", loss
+
+
+def bought_sentence(
+    best: FoundDesign, bought: FoundDesign, at_the_edge: str = "full field", limits: str = ""
+) -> str:
+    """How the first design compares with a bought lens (``comparison``), in words. ``limits``:
+    the limits asked for that the bought lens does not keep (``search_limits.compared_notes``)."""
+    verdict, numbers, loss = comparison(best, bought, unknown_loss=True)
+    text = (
+        f"The first design is {verdict} the bought {bought.name} "
+        f"({bought.measures.focal_length_mm:.1f} mm) for this light: {numbers}"
+    )
+    if math.isfinite(loss):
+        text += (
+            ", which for the bought lens leaves out what it loses in its own making (not known; "
+            f"the design loses {loss:.2f})"
+        )
+    longer = bought.measures.focal_length_mm / best.measures.focal_length_mm - 1.0
+    if abs(longer) > FOCAL_LENGTH_APART:
+        text += f". Its focal length is {100.0 * abs(longer):.0f} % " + (
+            "longer: larger spots, an easier task"
+            if longer > 0.0
+            else "shorter: smaller spots, a harder task"
+        )
+    through = bought.measures.light_through
+    if through < 0.999:
+        text += f". At {at_the_edge} it passes {100.0 * through:.0f} % of the light"
+    if limits:
+        text += f". {limits}"
+    return text + "."
+
+
 def give_ranks(designs: list[FoundDesign]) -> None:
     """Number designs that are in order, best first. Those tied with the best of a group get its
     number, and the count goes on behind them (1, 1, 1, 4)."""
@@ -264,8 +376,9 @@ def tie_sentence(designs: list[FoundDesign]) -> str:
     )
 
 
-def tolerance_sentence() -> str:
-    """The errors that the builds are given."""
+def tolerance_sentence(has_image: bool = True) -> str:
+    """The errors that the builds are given, and what is set again in each: the image plane, or
+    where there is none (a beam expander) the spacing."""
     mount = mount_presets.DEFAULT_MOUNT
     return (
         f"Each build has random errors: every lens up to {mount.decentre_mm:g} mm off the axis in "
@@ -273,8 +386,12 @@ def tolerance_sentence() -> str:
         "as in Thorlabs' lens tubes; the makers' tolerances on focal length, thickness and "
         f"centring; the beam up to {DEFAULT_SOURCE_DECENTRE_MM:g} mm and "
         f"{DEFAULT_SOURCE_TILT_DEG:.2g} deg off. This takes each lens to be in a mount made for its "
-        "diameter. The image plane is refocused in each build, and one gap is set for the best "
-        "image where that helps (as_built.shimmed_gap)."
+        "diameter. "
+    ) + (
+        "The image plane is refocused in each build, and one gap is set for the best image where "
+        "that helps (as_built.adjusted_gap says which)."
+        if has_image
+        else "In each build the spacing is set again for parallel light, as a user does."
     )
 
 

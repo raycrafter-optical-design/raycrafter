@@ -19,6 +19,8 @@ from optiland.physical_apertures import (
     RadialAperture,
     RectangularAperture,
 )
+from optiland.rays import RealRays
+from optiland.surfaces import Surface
 
 from raycrafter.core import mirror_outline, obstructions
 from raycrafter.core.state import (
@@ -28,6 +30,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.lenscatalog import cousa, whitebox
 
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
 
@@ -132,6 +135,89 @@ class _InclusivePolygon(BaseAperture):
 def radial_aperture(r_max_mm: float) -> RadialAperture:
     """An Optiland round opening of this radius, inclusive to ``RIM_TOLERANCE_MM``."""
     return _InclusiveRadial(r_max_mm)
+
+
+class PupilStop(_InclusiveRadial):
+    """The stop of a lens where no part can be: a disc across the axis, a little way inside its
+    first piece of glass, that light would cross if it went straight on (``cousa``, whose first
+    face is hollow towards the light).
+
+    It is the aperture of that first face. A ray is tested where its line in air, before the glass
+    bends it, crosses the plane of the disc (``tested_points``); if the lens is turned round, its line
+    after the glass. The face's own rim is wider than any light the disc passes, up to 14 degrees.
+
+    Parameters
+    ----------
+    surface : optiland Surface
+        The face, whose glass and shape bend the light that leaves by it.
+    radius_mm : float
+        Of the disc.
+    behind_mm : float
+        How far the disc is behind the vertex of the face, along the light (negative with the lens
+        turned round).
+    leaves : bool
+        True if light leaves the glass by this face (the lens is turned round).
+    """
+
+    def __init__(self, surface: Surface, radius_mm: float, behind_mm: float, leaves: bool) -> None:
+        super().__init__(radius_mm)
+        self.surface, self.behind_mm, self.leaves = surface, behind_mm, leaves
+
+    def clip(self, rays: RealRays) -> None:
+        """Stop the rays beyond the disc."""
+        rays.clip(~np.asarray(self.contains(*self.tested_points(rays)), dtype=bool))
+
+    def tested_points(self, rays: RealRays) -> tuple[np.ndarray, np.ndarray]:
+        """Where the rays, now on the face, cross the plane of the disc in air (x, y in mm)."""
+        x, y, z = (np.asarray(each, dtype=float) for each in (rays.x, rays.y, rays.z))
+        along = np.stack([np.asarray(each, dtype=float) for each in (rays.L, rays.M, rays.N)])
+        if self.leaves:
+            along = self._in_air_behind(rays, along)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            step = (self.behind_mm - z) / along[2]
+        return x + step * along[0], y + step * along[1]
+
+    def _in_air_behind(self, rays: RealRays, along: np.ndarray) -> np.ndarray:
+        """The directions once the face has bent the rays (Snell's law); NaN where none leave."""
+        ratio = np.asarray(self.surface.material_pre.n(rays.w), dtype=float) / np.asarray(
+            self.surface.material_post.n(rays.w), dtype=float
+        )
+        normal = np.stack(
+            [np.asarray(each, dtype=float) for each in self.surface.geometry.surface_normal(rays)]
+        )
+        cosine = np.sum(normal * along, axis=0)
+        normal, cosine = np.where(cosine < 0.0, -normal, normal), np.abs(cosine)
+        with np.errstate(invalid="ignore"):
+            cosine_after = np.sqrt(1.0 - ratio**2 * (1.0 - cosine**2))
+        return ratio * along + (cosine_after - ratio * cosine) * normal
+
+
+def tested_points(aperture: BaseAperture, rays: RealRays) -> tuple[np.ndarray, np.ndarray]:
+    """The points an aperture's ``contains`` is asked about for rays that have met its surface: where
+    they are on it (its own x and y, mm), or for a ``PupilStop`` where they cross the stop."""
+    if isinstance(aperture, PupilStop):
+        return aperture.tested_points(rays)
+    return np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
+
+
+def give_pupil_stop(faces: Sequence[Surface], lens: PlacedLens) -> None:
+    """Put the stop of a catalogue lens whose stop is where no part can be (``cousa``) on its
+    first face, of ``faces``, its surfaces in the order the light meets them; nothing for any other
+    lens."""
+    if not cousa.is_cousa(lens.part_number):
+        return
+    face, behind_mm = faces[0], cousa.INPUT_STOP_BEHIND_MM
+    if lens.flipped:
+        face, behind_mm = faces[-1], -behind_mm
+    face.aperture = PupilStop(face, cousa.INPUT_STOP_RADIUS_MM, behind_mm, lens.flipped)
+
+
+def input_stop_diameter_mm(lens: PlacedLens) -> float | None:
+    """The diameter of the stop on a lens's input side: a black box's, where its vendor's file has
+    one, or a catalogue design's that no surface of its is at (``give_pupil_stop``); else None."""
+    if cousa.is_cousa(lens.part_number):
+        return 2.0 * cousa.INPUT_STOP_RADIUS_MM
+    return whitebox.input_stop_diameter_mm(lens.black_box)
 
 
 def lens_aperture(lens: PlacedLens, semi_aperture_mm: float) -> BaseAperture:

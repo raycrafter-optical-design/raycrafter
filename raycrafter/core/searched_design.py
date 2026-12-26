@@ -75,7 +75,10 @@ class AsBuilt:
     wavelengths_nm : list of float
         The wavelengths the builds were judged at.
     shimmed_gap : bool
-        True if the analysis chose a gap to be set at assembly (its default).
+        True if a gap was set at assembly too, for the best image of each build: the tolerance
+        analysis chooses one where that helps. (An expander's spacing is always set.)
+    adjusted_gap : int or None
+        Which, from 1; None if only the image plane was moved.
     """
 
     median_strehl: float
@@ -86,6 +89,7 @@ class AsBuilt:
     builds: int
     wavelengths_nm: list[float]
     shimmed_gap: bool
+    adjusted_gap: int | None = None
 
 
 @dataclass
@@ -405,6 +409,7 @@ def _as_built_of(result: ToleranceResult, wavelengths_nm: Sequence[float]) -> As
         builds=int(monte_carlo.builds),
         wavelengths_nm=[float(w) for w in wavelengths_nm],
         shimmed_gap=bool(result.compensator_gaps),
+        adjusted_gap=result.compensator_gaps[0] + 1 if result.compensator_gaps else None,
     )
 
 

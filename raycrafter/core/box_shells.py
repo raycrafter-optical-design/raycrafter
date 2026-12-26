@@ -1,4 +1,5 @@
-"""The mechanical outlines of black boxes, so the bench can show what the part looks like.
+"""The mechanical outlines of black boxes, so the bench can show what the part looks like, and of
+the Cousa from its published lenses (``lenscatalog.cousa``), which are drawn inside its housing.
 
 A black box's optics are two flat surfaces and a fit (``lenscatalog.whitebox``); this is only
 its picture: the profile of the real housing, from the maker's drawing or
@@ -13,6 +14,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.state import PlacedLens
+from raycrafter.lenscatalog import cousa
 
 WOBBLE_MM = 0.12  # how far an ink line strays from true, to look drawn by hand
 STEP_MM = 1.5  # spacing of the points along a wobbled line
@@ -44,6 +46,10 @@ _COUSA = (
     Section(56.4, 70.4, 31.5, 31.5),
     Section(70.4, 78.64, 28.9, 20.65),  # 45 degree chamfer to the front face
 )
+
+# How far behind the rear end the two halves of its housing meet, at the front of the collar: what is
+# in front of it moves with the collar (``core.correction_collar``).
+_COUSA_JOINT_MM = 49.4
 
 # Three Thorlabs scan lenses, from their STEP files (radii to 0.1 mm), thread first. The end away
 # from the thread is the box's output end; the optical body is then exactly the STEP body (with
@@ -127,6 +133,8 @@ class BoxShell:
         Painted rings, as closed polygons.
     tint : str
         The name of its colour.
+    is_cut_open : bool
+        True if its lenses are known and are drawn inside it: no knurling or scale over them.
     """
 
     silhouette: tuple[np.ndarray, np.ndarray]
@@ -136,14 +144,34 @@ class BoxShell:
     radius_mm: float
     bands: list[tuple[np.ndarray, np.ndarray]]
     tint: str
+    is_cut_open: bool = False
+
+
+def _sections_and_tint(lens: PlacedLens) -> tuple[tuple[Section, ...], str] | None:
+    """The sections of a lens's housing and the name of its colour, or None without an outline."""
+    if not cousa.is_cousa(lens.part_number):
+        return _SHELLS.get(lens.black_box or "")
+    # The outline is of the collar at its usual setting: longer or shorter at the joint by as much
+    # as the lenses are.
+    published_mm = sum(surface.thickness for surface in cousa.PRESCRIPTION[:-1])
+    longer_mm = lens.thickness - published_mm
+    sections = []
+    for section in _COUSA:
+        start_mm, end_mm = (
+            each + (longer_mm if each > _COUSA_JOINT_MM - 1e-9 else 0.0)
+            for each in (section.start_mm, section.end_mm)
+        )
+        sections.append(replace(section, start_mm=start_mm, end_mm=end_mm))
+    return tuple(sections), "blue"
 
 
 def box_shell(lens: PlacedLens) -> BoxShell | None:
-    """The housing of a black box where it stands (turned round with it), or None if the lens
-    is not a black box or has no outline here."""
-    if lens.black_box not in _SHELLS:
+    """The housing of a black box, or of the Cousa from its published lenses, where it stands (turned
+    round with it); None for any other lens or a box with no outline here."""
+    outline = _sections_and_tint(lens)
+    if outline is None:
         return None
-    sections, tint = _SHELLS[lens.black_box]
+    sections, tint = outline
     length = sections[-1].end_mm
     output_z = lens.z if lens.flipped else lens.z + lens.thickness
     direction = -1.0 if lens.flipped else 1.0  # which way along z the front of the part is
@@ -176,11 +204,12 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
         z, y = _inked([*top, *bottom, top[0]])
     silhouette = (place(z), y)
 
+    is_cut_open = not lens.is_black_box
     details = []
-    for before, after in zip(sections, sections[1:]):
+    for before, after in () if is_cut_open else zip(sections, sections[1:]):
         radius = min(before.end_radius_mm, after.start_radius_mm)
         details.append(_bowed_edge(after.start_mm, radius))
-    for section in sections:
+    for section in () if is_cut_open else sections:
         details += _markings(section)
     ends = place(np.array([0.0, length]))
     return BoxShell(
@@ -191,6 +220,7 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
         max(max(s.start_radius_mm, s.end_radius_mm) for s in sections),
         [(place(z), y) for z, y in (_band(s) for s in sections if s.band)],
         tint,
+        is_cut_open,
     )
 
 
