@@ -40,7 +40,12 @@ class WavefrontMethods:
 
         def _evaluated(self, field_index: int | None = None) -> OpticalState: ...
 
-    def psf(self, field_index: int | None = None, pixel_um: float | None = None) -> PsfResult:
+    def psf(
+        self,
+        field_index: int | None = None,
+        pixel_um: float | None = None,
+        focal_length_mm: float | None = None,
+    ) -> PsfResult:
         """The point spread function of one field (default: selected) on the image plane.
 
         The result has ``intensity`` (a row for each of ``y_um``, a column for each of
@@ -58,12 +63,22 @@ class WavefrontMethods:
         image in its middle pixel, as Zemax's Huygens PSF is, and ``strehl_on_grid`` is its
         brightest pixel (``strehl`` stays the PSF's own peak).
 
+        Light that leaves the design parallel (a beam expander) has no image: its PSF is the far
+        field, as an angle (#596). ``far_field`` (None for light with an image) then has
+        ``x_urad``, ``y_urad``, ``peak_urad``, ``airy_radius_urad``, ``fwhm_x_urad`` and
+        ``fwhm_y_urad``. ``strehl`` is that of the light as it is, any slight divergence
+        included; ``far_field.strehl_refocused`` that with the divergence
+        (``far_field.vergence_dioptres``) taken out. The sizes in µm are empty unless
+        ``focal_length_mm`` is given: they are then those in the focal plane of a perfect lens of
+        that focal length behind the design.
+
         Raises
         ------
         ValueError
-            If there is no such field.
+            If there is no such field, or ``focal_length_mm`` is given for light that has an
+            image, or is not positive.
         """
-        return compute_psf(self._evaluated(field_index), pixel_um)
+        return compute_psf(self._evaluated(field_index), pixel_um, focal_length_mm)
 
     def light_sheet(self, field_index: int | None = None) -> LightSheetResult:
         """The light sheet of one field (default: selected): its profile across the line focus

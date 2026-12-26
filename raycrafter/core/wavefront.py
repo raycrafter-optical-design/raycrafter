@@ -47,7 +47,7 @@ The PSF, Strehl ratio, encircled energy and MTF are summed from that same sphere
 point whose exit pupil lies close to the focus: then from one through the last lens, with the
 phases on it (``summed_sphere``, #558). The wavefront error keeps the exit pupil's, as Zemax's.
 
-The PSF needs an image: for a collimated output there is none to give. An image plane far from
+For a collimated output the PSF is the far field, as an angle (``far_field``, #596). An image plane far from
 any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
 large error): the reference sphere is defined wherever the plane is. The PSF and Strehl ratio are
 given only where the grid of rays can follow the phase (below); a plane far from focus usually
@@ -159,8 +159,8 @@ CANNOT_FILL_STOP = "The field cannot fill the stop"
 NO_IMAGE_REASON = (
     "No diffraction image: the image plane is far from any focus, or the output is collimated"
 )
-COLLIMATED_PSF_REASON = (
-    "No diffraction image: the output is collimated (see the Strehl ratio against field angle)"
+COLLIMATED_IMAGE_REASON = (
+    "No diffraction image: the output is collimated (see the PSF, which is then an angle)"
 )
 OUT_OF_FOCUS_PSF_REASON = (
     "No diffraction image: the image plane is far from any focus, so the wavefront changes too "
@@ -970,6 +970,12 @@ def output_is_collimated(
     """
     if wave is None:
         (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
+    return leaves_parallel(wave)
+
+
+def leaves_parallel(wave: PupilWave) -> bool:
+    """True if a traced wave leaves the lenses collimated and makes no image: its PSF is then an
+    angle (``far_field``)."""
     return not wave.unavailable_reason and wave.is_collimated and not wave.has_image
 
 
@@ -981,20 +987,22 @@ def selected_wave(state: OpticalState) -> PupilWave:
 
 
 def psf_unavailable_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
-    """Why the selected field has no PSF ("" if it has one): ``no_image_reason``, or with a
-    cylindrical lens a section whose light the sum over the pupil cannot focus
+    """Why the selected field has no PSF ("" if it has one; that of a collimated output is an
+    angle, ``far_field``): ``no_image_reason``, or with a cylindrical lens a section whose light the sum over the pupil cannot focus
     (``cylinder_wavefront.NOT_FOCUSED_REASON``). ``wave``: its ``selected_wave``, if the
     caller has it; else it is traced."""
     if wave is None:
         wave = selected_wave(state)
+    if leaves_parallel(wave):
+        return ""
     return no_image_reason(wave) or (
         NOT_FOCUSED_REASON if wave.fresnel_number < MIN_FRESNEL_NUMBER else ""
     )
 
 
 def no_image_reason(wave: PupilWave) -> str:
-    """Why a pupil wave has no PSF to try ("" if it has): no light, or a collimated output. A
+    """Why a pupil wave has no image, and no PSF on it to try ("" if it has): no light, or a collimated output. A
     plane far from any focus has one to try, which may be too steep for the rays (#218)."""
     if wave.unavailable_reason or wave.has_image:
         return wave.unavailable_reason
-    return COLLIMATED_PSF_REASON if wave.is_collimated else ""
+    return COLLIMATED_IMAGE_REASON if wave.is_collimated else ""

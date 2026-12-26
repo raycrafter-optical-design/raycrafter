@@ -7,6 +7,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from raycrafter import palette
+from raycrafter.core.far_field import picture_scale
 from raycrafter.core.light_sheet import SQRT_2, LightSheetResult
 from raycrafter.core.plot_geometry import PSF_LOG_DECADES, psf_levels
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
@@ -20,9 +21,14 @@ DIFFRACTION_LIMIT_RMS_WAVES = float(np.sqrt(-np.log(DIFFRACTION_LIMIT_STREHL)) /
 
 
 def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:
-    """The PSF face-on about where the chief ray lands, with the Airy radius dashed."""
+    """The PSF face-on about where the chief ray lands, with the Airy radius dashed; against
+    the angle for light that leaves parallel (``far_field``, #596)."""
+    scale = picture_scale(result)
     figure, axes = new_axes(
-        PSF_FIGURE_SIZE, dict(left=0.15, right=0.93, top=0.96, bottom=0.13), "x (µm)", "y (µm)"
+        PSF_FIGURE_SIZE,
+        dict(left=0.15, right=0.93, top=0.96, bottom=0.13),
+        scale.x_label,
+        scale.y_label,
     )
     if result.unavailable_reason:
         title = result.unavailable_reason
@@ -32,15 +38,15 @@ def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:
         return figure
     axes.grid(False)
     values, low, high = psf_levels(result.intensity, logarithmic)
-    extent = (result.x_um[0], result.x_um[-1], result.y_um[0], result.y_um[-1])
+    extent = (scale.x[0], scale.x[-1], scale.y[0], scale.y[-1])
     image = axes.imshow(
         values, origin="lower", extent=extent, cmap="inferno", vmin=low, vmax=high, aspect="equal"
     )
-    if np.isfinite(result.peak_um[0]):
+    if np.isfinite(scale.peak[0]):
         angles = np.linspace(0.0, 2.0 * np.pi, 120)
         axes.plot(
-            result.peak_um[0] + result.airy_radius_um * np.cos(angles),
-            result.peak_um[1] + result.airy_radius_um * np.sin(angles),
+            scale.peak[0] + scale.airy_radius * np.cos(angles),
+            scale.peak[1] + scale.airy_radius * np.sin(angles),
             color="white",
             linestyle="--",
             linewidth=1.0,
