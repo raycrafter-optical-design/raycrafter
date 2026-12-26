@@ -521,8 +521,10 @@ choose, as Zemax's plot, else -1 to 1) and
   beyond a black box. `rim_notes(state, lights, "mtf" | "psf" | "strehl")`: one sentence, in `MtfResult.notes`
   (`compute_mtf`, not the geometric one), `PolychromaticMtfResult.notes`, `PsfResult.notes`, `WavefrontVsFieldResult.notes`
   (not collimated), so in the report, tools and the panels' tooltips; none within `without_rim_notes` (MW's live
-  plots while the EP is dragged). One trace of 219 rays a light: 4 to 12 ms on most benches, 70 ms a field on an
-  Olympus objective. Not in: encircled energy, star test, image simulation, status bar.
+  plots while the EP is dragged). The sweep checks its angles at the longest wavelength only (fewest zones). One trace
+  of 219 rays a light, no cache: 3 ms a result on most benches (131 designs: 90 % under 8 ms), 0.1 to 0.2 s where a
+  field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s). Not in: encircled energy,
+  star test, image simulation, status bar.
 - `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
   side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
   checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the

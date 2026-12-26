@@ -295,10 +295,11 @@ def compute_wavefront_vs_field(
         else:  # too aberrated: only a bound (#551)
             result.strehl_bound[place] = strehl_upper_bound(wave)
             result.strehl[place] = reported_strehl(result.strehl_bound[place])
-    # A rim's own diffraction (#581), where a Strehl ratio is worked out.
-    summed = [swept[number] for number in np.flatnonzero(np.isfinite(result.strehl).ravel())]
-    if summed and not collimated:
-        result.notes += rim_notes(state, summed, "strehl")
+    # A rim's own diffraction (#581), at the angles with a Strehl ratio: at the longest
+    # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
+    summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
+    if summed.size and not collimated:
+        result.notes += rim_notes(state, [swept[number] for number in summed], "strehl")
     if unfocused:
         result.notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")
     note = bound_note(result.strehl_bound)

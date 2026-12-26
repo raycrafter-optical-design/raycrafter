@@ -121,8 +121,9 @@ class DiffractingRim:
 def diffracting_rims(state: OpticalState, lights: Sequence[AnyField]) -> list[list[DiffractingRim]]:
     """For each light (a field of ``state``, or one like it), the rims whose own diffraction
     the PSF, the Strehl ratio and the MTF leave out (see the module docstring), the one with the
-    fewest zones first: at most one for each element. One trace of 219 rays a light, some
-    10 ms for a bench of a few lenses.
+    fewest zones first: at most one for each element. One trace of 219 rays a light: about
+    3 ms for a bench of a few lenses, 0.1 to 0.2 s where the light is aimed at a stop inside an
+    objective of many surfaces.
 
     Empty for a light with nothing to judge by: no lens on the bench, or a chief ray that
     does not reach the image.
@@ -379,13 +380,15 @@ def _fresnel_numbers(
             # ray: along the ray's own line through the gap, to the plane across the chief ray
             # (a tilted surface, a fold mirror's, is met at another distance along it).
             ray_steps = points[1:, ray] - points[:-1, ray]
-            offset = points[:-1, ray] - chief[:-1]
             along = np.einsum("ij,ij->i", ray_steps, headings)
-            at_start = (
-                offset - ray_steps * (np.einsum("ij,ij->i", offset, headings) / along)[:, None]
-            )
-            offset = points[1:, ray] - chief[1:]
-            at_end = offset - ray_steps * (np.einsum("ij,ij->i", offset, headings) / along)[:, None]
+
+            def across(offset: np.ndarray) -> np.ndarray:
+                return (
+                    offset - ray_steps * (np.einsum("ij,ij->i", offset, headings) / along)[:, None]
+                )
+
+            at_start = across(points[:-1, ray] - chief[:-1])
+            at_end = across(points[1:, ray] - chief[1:])
             at_start, at_end = at_start / NEAR_CHIEF, at_end / NEAR_CHIEF
             # Y / y grows by this along each gap (over the wavelength).
             growth = lengths / (indices * np.einsum("ij,ij->i", at_start, at_end))
