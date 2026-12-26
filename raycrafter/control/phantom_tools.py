@@ -186,7 +186,8 @@ class PhantomTools:
         tissue's tally (shares of the light emitted: escaped by the top, lost by the sides or
         bottom, absorbed, totally reflected above the tissue, stopped by a window's rim;
         ``mean_scatter_count`` of the light escaping), and ``outside_fit`` the light outside
-        the fit of a black box in the objective. ``notes`` say what was assumed; ``note`` why there is no result, if there is none.
+        the fit of a black box in the objective. ``notes`` say what was assumed; ``note`` why
+        there is no result, if there is none.
         """
         result = self.model.compute_scattered_collection(
             depths_um, photons=photons, replicates=replicates

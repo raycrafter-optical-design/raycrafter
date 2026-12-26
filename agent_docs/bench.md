@@ -160,8 +160,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
-  A medium that fills the whole bench (`medium_filling_bench`: empty, or nothing on it with a surface) is the source's: `medium_behind_added`
-  leaves it in front of the first element with a surface, air behind (`added_medium_note`: the tools' `notes`). Tests `test_medium_on_empty_bench`.
+  A medium that fills the whole bench (`medium_filling_bench`: empty, or only apertures of any size, obstructions and mirrors on it) is the source's: `medium_behind_added`
+  leaves it in front of the first lens or window, air behind (`added_medium_note`: the tools' `notes`). Tests `test_medium_on_empty_bench`.
 - `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
   `SURF 0`, as the ZMX import reads it). Placing it fills nothing; `immersion_warnings`
   (`get_summary`, `Bench.summary`, report, status line) names the gap on its front

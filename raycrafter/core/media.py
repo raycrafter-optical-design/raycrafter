@@ -15,9 +15,10 @@ that a medium belongs to the gap:
 - an element put into a gap fills it on both sides: it takes the gap's medium behind it
   (``placement.insert_elements``; a run of elements, such as a user part, keeps its own
   inner gaps);
-- but a medium that fills the whole bench, as nothing on it could end it (an empty bench, or
-  one of open apertures only), was set for the source: it stays in front of the first
-  element put there that has a surface, and behind that is air (``medium_behind_added``);
+- but a medium that fills the whole bench, with no lens or window on it to end it (an empty
+  bench, or one of apertures, obstructions and mirrors only), was set for the source: it
+  stays in front of the first lens or window put there, and behind that is air
+  (``medium_behind_added``);
 - deleting an element keeps the medium of the gap in front of it;
 - swapping two blocks, or turning an assembly round, takes each gap's medium with it
   (``moving``'s swaps, ``assemblies``);
@@ -54,6 +55,7 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR, check_medium, material_in_text, material_label
 from raycrafter.core.optic_builder import glass
 from raycrafter.core.state import (
+    AnyElement,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
@@ -108,12 +110,31 @@ def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:
     return list(range(first, last + 1))
 
 
+def _could_end_medium(element: AnyElement) -> bool:
+    """True for a lens or a window (a cube, a plate): a medium has a surface to end at. An
+    aperture of any size and an obstruction stand in the medium, and a mirror sends the light
+    back into it."""
+    return not isinstance(element, (PlacedAperture, PlacedObstruction, PlacedMirror))
+
+
+def _medium_end(state: OpticalState, gap_index: int) -> int | None:
+    """The first element behind a gap at which the gap's medium ends, as it could end it or as
+    another medium is behind it (an iris the user, or an instrument, has holding two media
+    apart); None if that medium reaches the image plane."""
+    medium = state.medium_behind(gap_index)
+    for index in range(gap_index + 1, len(state.elements)):
+        element = state.elements[index]
+        if _could_end_medium(element) or element.medium_after != medium:
+            return index
+    return None
+
+
 def medium_filling_bench(state: OpticalState) -> str | None:
-    """The medium that fills the bench from the source plane to the image plane, as no element
-    between them could end it (an empty bench, or one of open apertures, obstructions and
-    mirrors only); None if one could, or if there is only air."""
+    """The medium that fills the bench from the source plane to the image plane, with no
+    element between them that could end it (an empty bench, or one of apertures, obstructions
+    and mirrors only); None if there is one, or if there is only air."""
     medium = state.medium_at_source()
-    reaches_image = joined_gaps(state, state.gap_at_source())[-1] == len(state.elements) - 1
+    reaches_image = _medium_end(state, state.gap_at_source()) is None
     return medium if medium != AIR and reaches_image else None
 
 
@@ -139,9 +160,21 @@ def medium_behind_added(
         return medium
     if with_new.is_in_front_of_source(with_new.elements[last_new]):
         return medium  # the light starts behind them, in the medium
-    if all(_joins_gaps(with_new, index) for index in range(first_new, last_new + 1)):
-        return medium
-    return AIR
+    new_indices = range(first_new, last_new + 1)
+    if any(_could_end_medium(with_new.elements[index]) for index in new_indices):
+        return AIR
+    # A run with an iris in it (an instrument, a user part) keeps the air it was built with
+    # inside, so the medium ends at its front
+    if len(new_indices) > 1 and not all(_joins_gaps(with_new, index) for index in new_indices):
+        return AIR
+    return medium
+
+
+def empty_gaps_behind(state: OpticalState, element_index: int) -> None:
+    """Leave air behind every element after this one, once it ends a medium that filled the
+    bench (``medium_filling_bench``): only apertures, obstructions and mirrors are there."""
+    for element in state.elements[element_index + 1 :]:
+        element.medium_after = AIR
 
 
 def added_medium_note(medium: str | None, state: OpticalState) -> str | None:
@@ -158,16 +191,17 @@ def added_medium_note(medium: str | None, state: OpticalState) -> str | None:
     if medium is None or not state.elements:
         return None
     label = material_label(medium)
-    if all(_joins_gaps(state, index) for index in range(len(state.elements))):
+    gap_index = state.gap_at_source()
+    if state.medium_behind(gap_index) != medium:  # an instrument with the source inside it
+        gap_index = SOURCE_GAP_INDEX
+    end = _medium_end(state, gap_index)
+    if end is None:
         return (
-            f"{label} is still everywhere on the bench: an open aperture, an obstruction or a "
-            "mirror has no surface that could end it. It will end at the first lens, window or "
-            "closed aperture; behind that is air"
+            f"{label} is still everywhere on the bench: an aperture or obstruction does not end "
+            "it, and a mirror sends the light back into it. It will end at the first lens or "
+            "window put on the bench; behind that is air"
         )
-    first_index = joined_gaps(state, state.gap_at_source())[-1] + 1
-    if first_index == len(state.elements):
-        return None  # they stand in front of the source, which is still in it
-    first, last = state.elements[first_index], state.elements[-1]
+    first, last = state.elements[end], state.elements[-1]
     if first.medium_after == AIR:
         return f"{label} stays in front of {first.name}; behind it is air"
     if last.medium_after == AIR:  # a part with a medium of its own inside
