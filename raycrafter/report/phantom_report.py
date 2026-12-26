@@ -17,6 +17,7 @@ from matplotlib.colors import LogNorm
 
 from raycrafter import palette
 from raycrafter.core.availability import NOT_FOR_AFOCAL_PHANTOM
+from raycrafter.core.detector_parts import housing_text, part_of
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.phantom_footprint import (
     density_image,
@@ -38,6 +39,7 @@ from raycrafter.report.figures import (
     SQUARE_MARGINS,
     figure_to_inline_svg,
     new_axes,
+    notes_html,
 )
 
 TITLE = "Tissue phantom light"
@@ -342,6 +344,13 @@ def angle_figure(result: ScatteredCollection) -> str:
 DENSITY_DECADES = 3.0  # of density shown below the densest bin, as the window's image
 
 
+def detector_notes_html(state: OpticalState | None) -> str:
+    """What to know of a named detector (``detector_parts``), under its card's plot; "" for any
+    other."""
+    part = None if state is None else part_of(state.detector)
+    return "" if part is None else notes_html([housing_text(part), *part.notes])
+
+
 def detector_density(state: OpticalState, result: ScatteredCollection) -> tuple[str, str] | None:
     """The phantom's photons on the image plane as a density image on a log colour scale (as
     the window's Detector tab), the detector's outline over it: the figure, and a subtitle
@@ -462,7 +471,7 @@ def comparison_cards(
                 "phantom-detector",
                 f"Scattered light on the {where}",
                 density[1],
-                density[0],
+                density[0] + detector_notes_html(state),
                 "span-3",
             ),
         )

@@ -36,6 +36,10 @@ class DetectorInfo:
         The largest NA it takes light at; None for any angle.
     acceptance_half_angle_deg : float or None
         The largest angle to the detector's normal it takes light at; None for any angle.
+    part_number : str or None
+        The maker's detector it is (one of ``list_detectors``); None for a custom one.
+    housing_front_mm : float or None
+        How far in front of the image plane a named detector's housing begins.
     """
 
     shape: str
@@ -44,6 +48,8 @@ class DetectorInfo:
     height_mm: float | None = None
     acceptance_na: float | None = None
     acceptance_half_angle_deg: float | None = None
+    part_number: str | None = None
+    housing_front_mm: float | None = None
 
 
 class DetectorMethods:
@@ -71,6 +77,7 @@ class DetectorMethods:
         height_mm: float | None = None,
         acceptance_na: float | None = None,
         acceptance_half_angle_deg: float | None = None,
+        part_number: str | None = None,
     ) -> DetectorInfo:
         """Put a detector on the image plane, or change the one there, and return it.
 
@@ -93,11 +100,15 @@ class DetectorMethods:
             Take light only within this angle of the detector's normal (the axis), as a
             recessed photocathode does, more than 0 and at most 90; 0 for any angle (a new
             detector's). Combines with ``acceptance_na``.
+        part_number : str, optional
+            A maker's detector, one of ``list_detectors``. Its shape and size are then fixed,
+            and the openings of its housing clip the light on it. "custom" frees them again.
 
         Raises
         ------
         ValueError
-            If the shape is unknown, a size is not positive, or the NA is out of range.
+            If the shape is unknown, a size is not positive, the NA is out of range, there is no
+            detector of that name, or a size is given for a named one.
 
         Example
         -------
@@ -105,6 +116,8 @@ class DetectorMethods:
         True
         >>> Bench().set_detector(diameter_mm=0.2, acceptance_na=0.22).acceptance_na
         0.22
+        >>> Bench().set_detector(part_number="PMT5101/M").diameter_mm
+        5.0
         """
         sizes = {
             "diameter_mm": diameter_mm,
@@ -116,8 +129,27 @@ class DetectorMethods:
         arguments: dict = {name: float(value) for name, value in sizes.items() if value is not None}
         if shape is not None:
             arguments["shape"] = str(shape)
+        if part_number is not None:
+            arguments["part_number"] = part_number
         result = self._call("set_detector", **arguments)
         return DetectorInfo(**result["detector"])
+
+    def list_detectors(self) -> list[dict]:
+        """The makers' detectors ``set_detector`` can place by ``part_number``, each a dict.
+
+        Returns
+        -------
+        list of dict
+            Each has ``maker``, ``part_number``, ``description``, ``shape``, its size,
+            ``active_depth_mm`` (behind the housing's front) and whether it is known,
+            ``openings``, ``wavelength_range_nm``, ``notes`` (what is not known) and ``sources``.
+
+        Example
+        -------
+        >>> [each["part_number"] for each in Bench().list_detectors()]
+        ['PMT5101/M', 'PDA45']
+        """
+        return self._call("list_detectors")["detectors"]
 
     def remove_detector(self) -> None:
         """Take the detector off the image plane.

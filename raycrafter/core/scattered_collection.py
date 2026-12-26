@@ -99,6 +99,7 @@ from optiland.rays import RealRays
 from raycrafter.core import collection
 from raycrafter.core.collection import (
     BESIDE_DETECTOR,
+    DETECTOR_HOUSING,
     MISSED_IMAGE,
     OUTSIDE_DETECTOR_NA,
     OUTSIDE_FIT,
@@ -866,7 +867,9 @@ def _replicate_counts(
     going -= lost.get(MISSED_IMAGE, 0) + lost.get(OUTSIDE_IMAGE_OPENING, 0)
     counts.append((IMAGE_PLANE, state.image_z, going))
     if state.detector is not None:
-        missed = lost.get(BESIDE_DETECTOR, 0) + lost.get(OUTSIDE_DETECTOR_NA, 0)
+        missed = sum(
+            lost.get(place, 0) for place in (DETECTOR_HOUSING, BESIDE_DETECTOR, OUTSIDE_DETECTOR_NA)
+        )
         counts.append((DETECTOR, state.image_z, going - missed))
     return counts
 

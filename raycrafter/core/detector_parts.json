@@ -1,0 +1,56 @@
+{
+  "about": "Detectors that can be chosen by name (raycrafter/core/detector_parts.py). Lengths in mm. Depths run along the light, from the front of the housing. Only numbers are kept here: no drawing of a maker's is copied. 'sources' says where each number is from.",
+  "detectors": [
+    {
+      "maker": "Thorlabs",
+      "part_number": "PMT5101/M",
+      "description": "GaAsP photomultiplier module",
+      "shape": "round",
+      "diameter_mm": 5.0,
+      "active_depth_mm": 7.13,
+      "active_depth_is_known": false,
+      "front_width_mm": 40.6,
+      "openings": [
+        {"from_mm": 0.0, "to_mm": 2.92, "diameter_mm": 25.6},
+        {"from_mm": 3.81, "to_mm": 5.63, "diameter_mm": 13.97},
+        {"from_mm": 5.63, "to_mm": 7.13, "diameter_mm": 8.8}
+      ],
+      "wavelength_range_nm": [300.0, 740.0],
+      "notes": [
+        "No statement of how deep the photocathode is was found. It is taken to be at the flat face that closes the housing's last opening, 7.1 mm behind the front, the least it can be. If it is deeper, less light at steep angles reaches it than is shown.",
+        "No acceptance angle and no window material were found. Reflection at the window is not counted."
+      ],
+      "sources": {
+        "active area": "Thorlabs' product page: photocathode active area 5 mm in diameter (https://www.thorlabs.com/photomultiplier-modules-pmts)",
+        "wavelength range": "the same page: 300 to 740 nm",
+        "openings and front": "measured in Thorlabs' STEP file PMT5101_M-E0W (2026-05-13)",
+        "depth of the active area": "ESTIMATED: the flat face at 7.13 mm in the STEP file, which has no photocathode in it"
+      }
+    },
+    {
+      "maker": "Thorlabs",
+      "part_number": "PDA45",
+      "description": "silicon photomultiplier (SiPM) with amplifier",
+      "shape": "rectangle",
+      "width_mm": 3.0,
+      "height_mm": 3.0,
+      "active_depth_mm": 3.36,
+      "active_depth_is_known": true,
+      "front_width_mm": 26.3,
+      "openings": [
+        {"from_mm": 0.0, "to_mm": 0.36, "diameter_mm": 14.25},
+        {"from_mm": 0.66, "to_mm": 1.25, "diameter_mm": 9.9}
+      ],
+      "wavelength_range_nm": [320.0, 900.0],
+      "notes": [
+        "No window is in the STEP file, and no acceptance angle was found. Reflection at a window is not counted."
+      ],
+      "sources": {
+        "active area": "Thorlabs' product page: 3 mm x 3 mm (https://www.thorlabs.com/silicon-photomultiplier-sipm-amplified-detectors); the STEP file agrees",
+        "wavelength range": "the same page: 320 to 900 nm",
+        "openings and front": "measured in Thorlabs' STEP file TTN305143-E0W (2023-07-19)",
+        "depth of the active area": "measured in the same file: a 3.0 x 3.0 mm face 3.36 mm behind the front ring"
+      }
+    }
+  ]
+}

@@ -762,6 +762,9 @@ class Detector:
         pointing back at the light) it takes light at, as a recessed photocathode does; a ray
         travelling away from the detector never counts. None (the default): any angle. It adds
         to ``acceptance_na``: a ray must pass both.
+    part_number : str or None
+        A named detector of the packaged list (``detector_parts``): its shape and size are the
+        part's, and the openings of its housing clip the light. None: a custom one.
     """
 
     shape: DetectorShape = DetectorShape.ROUND
@@ -770,6 +773,7 @@ class Detector:
     height_mm: float = 10.0
     acceptance_na: float | None = None
     acceptance_half_angle_deg: float | None = None
+    part_number: str | None = None
 
     @property
     def half_width_mm(self) -> float:
@@ -784,7 +788,8 @@ class Detector:
     @property
     def size_text(self) -> str:
         """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
-        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle."""
+        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle,
+        and a named detector's part number in front."""
         size = (
             f"\u2300 {self.diameter_mm:g} mm"
             if self.shape == DetectorShape.ROUND
@@ -794,4 +799,4 @@ class Detector:
             size += f", NA {self.acceptance_na:g}"
         if self.acceptance_half_angle_deg is not None:
             size += f", \u00b1{self.acceptance_half_angle_deg:g}\u00b0"
-        return size
+        return size if self.part_number is None else f"{self.part_number}, {size}"

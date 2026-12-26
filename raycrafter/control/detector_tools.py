@@ -6,23 +6,29 @@ that module to keep it a manageable size.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import orientation_key
+from raycrafter.core.detector_parts import detector_parts, part_of
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import Detector
 
 
 def detector_properties(detector: Detector | None) -> dict | None:
-    """The detector's shape and the sizes of that shape; None if there is none."""
+    """The detector's settings, with the sizes of its shape and, for a named one, how far in
+    front of the image plane its housing begins; None if there is none."""
     if detector is None:
         return None
+    part = part_of(detector)
     keys = ["diameter_mm"] if detector.shape == "round" else ["width_mm", "height_mm"]
     return {
         "shape": str(detector.shape),
         **{key: getattr(detector, key) for key in keys},
         "acceptance_na": detector.acceptance_na,
         "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
+        "part_number": detector.part_number,
+        "housing_front_mm": None if part is None else part.active_depth_mm,
     }
 
 
@@ -40,8 +46,8 @@ class DetectorTools:
 
         ``detector`` is null if there is none, and ``fields`` is then empty. Otherwise each
         field has ``fraction_on_detector`` (0 to 1): the share of the light launched that
-        lands on the active area, so light cut off by a lens rim or an aperture counts as
-        lost. The light is taken to be uniform across each beam or cone, with no losses in
+        lands on the active area, so light cut off by a lens rim, an aperture or the housing
+        of a named detector counts as lost. The light is taken to be uniform across each beam or cone, with no losses in
         the glass; the fraction is good to about 0.005.
         """
         detector = self.model.state.detector
@@ -56,6 +62,17 @@ class DetectorTools:
             ],
         }
 
+    def list_detectors(self) -> dict:
+        """The makers' detectors ``set_detector`` can place by ``part_number``.
+
+        Each has its ``maker``, ``description``, ``shape`` and size, ``wavelength_range_nm``,
+        ``active_depth_mm`` (how far the active area is behind the housing's front;
+        ``active_depth_is_known`` false: an estimate), ``openings`` (the round holes in front
+        of the active area, by depth behind the front), ``notes`` (what is not known: tell the
+        user) and ``sources`` (where each number is from).
+        """
+        return {"detectors": [asdict(part) for part in detector_parts().values()]}
+
     def set_detector(
         self,
         shape: str | None = None,
@@ -64,6 +81,7 @@ class DetectorTools:
         height_mm: float | None = None,
         acceptance_na: float | None = None,
         acceptance_half_angle_deg: float | None = None,
+        part_number: str | None = None,
     ) -> dict:
         """Put a detector on the image plane, or change the one there.
 
@@ -80,9 +98,20 @@ class DetectorTools:
         ``acceptance_half_angle_deg`` (more than 0, at most 90; 0 for none) makes it take only
         rays within that angle of its normal, the axis: a recessed photocathode. It combines
         with ``acceptance_na``.
+
+        ``part_number`` chooses a maker's detector (one of ``list_detectors``, e.g. "PDA45"):
+        its shape and size are then fixed, and the openings of its housing clip the light on it.
+        The housing begins ``housing_front_mm`` in front of the image plane; keep lenses out of
+        it (``get_summary`` warns). "custom" frees the shape and size again.
         """
         self.model.set_detector(
-            shape, diameter_mm, width_mm, height_mm, acceptance_na, acceptance_half_angle_deg
+            shape,
+            diameter_mm,
+            width_mm,
+            height_mm,
+            acceptance_na,
+            acceptance_half_angle_deg,
+            part_number,
         )
         return self.get_design()
 

@@ -54,6 +54,7 @@ OUT_OF_PLANE_NOTE = (
 PLANE_LINE_WIDTH_PX = 2
 IMAGE_LINE_WIDTH_PX = 3
 DETECTOR_LINE_WIDTH_PX = 6
+HOUSING_LINE_WIDTH_PX = 1.5  # a named detector's housing
 SWING_LINE_WIDTH_PX = MIRROR_SWING_LINE_WIDTH_PX  # a scanning mirror at the ends of its scan
 
 
@@ -106,7 +107,17 @@ class FoldedSideView(pg.PlotWidget):
         self.detector_curve = pg.PlotCurveItem(
             pen=pg.mkPen(palette.DETECTOR, width=DETECTOR_LINE_WIDTH_PX)
         )
-        for item in (self.axis_curve, self.source_curve, self.image_curve, self.detector_curve):
+        self.housing_curve = pg.PlotCurveItem(
+            connect="finite",
+            pen=pg.mkPen(palette.DETECTOR_HOUSING, width=HOUSING_LINE_WIDTH_PX),
+        )
+        for item in (
+            self.axis_curve,
+            self.source_curve,
+            self.image_curve,
+            self.housing_curve,
+            self.detector_curve,
+        ):
             plot.addItem(item)
         self.element_items: list = []  # remade on each drawing: a handful of items
         self.focus_guides = FocusGuideLines(plot)  # drawn by the main window (#495)
@@ -153,6 +164,7 @@ class FoldedSideView(pg.PlotWidget):
                 self.axis_curve,
                 self.source_curve,
                 self.image_curve,
+                self.housing_curve,
                 self.detector_curve,
             ):
                 _set_pieces(curve, [])
@@ -183,6 +195,7 @@ class FoldedSideView(pg.PlotWidget):
         _set_pieces(self.axis_curve, _present(drawing.axis))
         _set_pieces(self.source_curve, drawing.source)
         _set_pieces(self.image_curve, _present(drawing.image))
+        _set_pieces(self.housing_curve, drawing.housing)
         _set_pieces(self.detector_curve, _present(drawing.detector))
         if fit:
             self.fit_to(drawing)
@@ -265,6 +278,7 @@ class FoldedSideView(pg.PlotWidget):
         """Fit the axes to the elements, axis and planes; not to the rays, which may spread
         without limit after the last lens (as in the straight view)."""
         pieces = [*drawing.source, *_present(drawing.axis, drawing.image, drawing.detector)]
+        pieces += drawing.housing
         for element in drawing.elements:
             pieces += element.bodies + element.lines
         horizontal, vertical = _joined(pieces)
