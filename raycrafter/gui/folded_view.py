@@ -44,6 +44,7 @@ from raycrafter.gui.lens_shapes import (
     PARAXIAL_LINE_WIDTH_PX,
     VANE_LINE_WIDTH_PX,
     MetalFill,
+    OpeningBlades,
     StampLabel,
 )
 from raycrafter.gui.mirror_graphics import LINE_WIDTH_PX as MIRROR_SWING_LINE_WIDTH_PX
@@ -204,6 +205,11 @@ class FoldedSideView(pg.PlotWidget):
                 # A mirror's thin lines are its swing as it scans, an obstruction's its vanes.
                 thin_kind = "swing" if element.kind == "mirror" else "vanes"
                 self._draw_element(thin_kind, [], element.thin_lines, side_view, element.index)
+            if element.blades:
+                blades = OpeningBlades()
+                blades.show_blades(element.blades, side_view.element_colour(element.index))
+                plot.addItem(blades)
+                self.element_items.append(blades)
             if element.stamp is not None:
                 label = StampLabel(plot)
                 label.show_stamp(element.stamp, side_view.element_colour(element.index))

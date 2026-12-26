@@ -305,6 +305,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   passes to the lens that replaces it (`c.replacement.replace_lenses`); deleting drops it.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
+- `c.image_gives_way`: "Lock focus" (`OM.focus_is_locked`, set by MW) and moves: `for_edit` is what an edit runs in
+  (`keeps_instruments` does it), `gives_way` whether, `out_of_the_way` how. Tests `test_image_gives_way`.
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `minimum_image_gap_mm` (0.05 mm in a medium: a depth in the sample, e.g. 0.35 mm of water behind a cover glass, which `c.replacement` keeps when that glass is changed), `gap_index_at` (picking a gap at a z),
   `facing_surface`.
@@ -445,6 +447,23 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
   cannot move, from `check_can_optimise`), `design_now`, `starting_magnification` (the present one if the bench does
   the task by the full check, else any). Tests `test_design_form`.
+- **The searches for lenses, as the window sees them** (#593; the window is `g.search_window`, gui.md). `c.search_report` is
+  the whole interface: a search is a `Search` (`form`, `start(values)` -> `RunningSearch`: `progress`, `finish_now`,
+  `cancel`, `report`; `design(key)` -> the `OS` to open) and hands back a `SearchReport`: one `Measure`, about ten
+  `ReportedDesign` by `tie_group`, what stands `beside` them, `LensCount`, `Adjustment`, what was searched and left out,
+  or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`c.folded_drawing`, turned so that the light ends to the
+  right); `report_to_plain` for another process or a file. So a search needs only an adapter from its own result.
+- `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
+  `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
+  space to keep free, `greatest_gdd_fs2` for pulses). `c.search_sketch`: the drawing beside a form, ideal lenses with
+  the values in it (`Sketch`, `ray_through`). Tests `test_search_forms`.
+- **Joining a search to the window**: an adapter module with `joined_form()` (its `SearchForm`; `without_rows` takes out
+  what the search has no choice for) and `run(values, news, stop)` -> `SearchResult` (the report, and each design's OS by
+  its key). `c.search_adapter`: what adapters share (`part_of`, `air_lengths`, `tie_groups` from the search's own `rank`,
+  `Teller`: progress as stages and shares of the time, measured on real searches). `c.tube_lens_adapter`,
+  `c.collection_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
+  stage is never told. What a search does not work out is left out of the report, never filled in.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
   (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.
@@ -676,6 +695,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - A bare source plane is not presumed to belong on the first lens's F (#279): its gap label warns of
   "off F" only when near. A scanner in front of every lens does belong there (the scan lens's F):
   its gap warns at any distance (#501).
+- With "Lock focus" on, the IP is no obstacle to a move (`move_element`, `move_to`; with a return pass also the edits
+  that can lengthen it): the edit is made with the IP out of the way, then the IP goes back if still behind the last
+  element, else along with it, and MW refocuses. Otherwise a lens creeps on by its gap to the IP - 1 mm an event.
+  Exception: what does not focus (iris, fold mirror, window, cube, plate) stops before a real focus, or beams' crossing,
+  which it cannot move; not where the IP only follows the last element (one collimated beam). New edit that brings
+  the last element nearer to the IP: add it to `MOVES` or `RETURN_PASS_EDITS`.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in

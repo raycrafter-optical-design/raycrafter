@@ -446,32 +446,67 @@ def field_of_view_sizes_mm(result: FootprintResult) -> list[float]:
     return [0.0 if abs(size) < rounding_mm else size for size in sizes]
 
 
-def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
-    """The field of view tab's title in one short line, to fit a narrow pane (#345): the field
-    of view, and its largest distortion by each rule given, e.g. "3.59 × 3.65 mm, ±4° ·
-    distortion -2.43% f-tan θ, -1.62% f-θ"; where a distortion has no plain value (none to
-    show, or measured on output angles) its own title, ``distortion_title``. A field of view
-    blocked at an end, or not available, is said as ``field_of_view_text`` says it."""
+def field_of_view_out_deg(distortions: list[DistortionResult]) -> tuple[float, float] | None:
+    """The field of view (x, y) of light that leaves parallel, as the full angles (degrees) its
+    chief rays leave over: every field of a scan relay lands on one point of the back aperture,
+    so mm there say nothing. None for light with an image, or where a side is blocked."""
+    for result in distortions:
+        if not (result.has_grid and result.output_angles):
+            continue
+        middle_row, middle_column = (size // 2 for size in result.image_x.shape)
+        sizes = []
+        for slopes in (result.image_x, result.image_y):
+            # Along the grid's two middle lines: which of them runs along x depends on the scanners
+            lines = (slopes[middle_row, :], slopes[:, middle_column])
+            if not all(np.isfinite(line[[0, -1]]).all() for line in lines):
+                return None
+            out_deg = [np.degrees(np.arctan(line[np.isfinite(line)])) for line in lines]
+            sizes.append(max(float(np.ptp(line)) for line in out_deg))
+        return sizes[0], sizes[1]
+    return None
+
+
+def field_of_view_heading(result: FootprintResult, distortions: list[DistortionResult]) -> str:
+    """The size of the field of view, short enough to stand beside the plot's name:
+    "3.59 × 3.65 mm, ±4°", or for light that leaves parallel the angles it leaves over,
+    "3.3 × 3.3° out, ±5° in". "" where there is no size to give."""
+    if result.unavailable_reason:
+        return ""
+    scanned = f"±{result.max_angle_deg:.3g}°"
+    out_deg = field_of_view_out_deg(distortions)
+    if out_deg is not None:
+        return f"{out_deg[0]:.3g} × {out_deg[1]:.3g}° out, {scanned} in"
     sizes = field_of_view_sizes_mm(result)
-    if result.unavailable_reason or not np.isfinite(sizes).all():
-        title = field_of_view_text(result)
-    else:
-        title = f"{sizes[0]:.3g} × {sizes[1]:.3g} mm, ±{result.max_angle_deg:.3g}°"
+    if not np.isfinite(sizes).all() or not any(sizes):
+        return ""
+    return f"{sizes[0]:.3g} × {sizes[1]:.3g} mm, {scanned}"
+
+
+def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
+    """The field of view tab's title in one short line, to fit a narrow pane (#345): the largest
+    distortion by each rule given, e.g. "Distortion -2.43% f-tan θ, -1.62% f-θ"; where one has no
+    plain value (none to show, or measured on output angles) its own title, ``distortion_title``.
+    A field of view blocked at an end, or not available, is said as ``field_of_view_text`` says
+    it; otherwise its size is beside the plot's name (``field_of_view_heading``)."""
+    parts = [] if field_of_view_heading(result, distortions) else [field_of_view_text(result)]
     if not distortions:
-        return title
+        return parts[0] if parts else ""
     plain = all(
         d.has_grid and not d.output_angles and np.isfinite(d.max_distortion_percent)
         for d in distortions
     )
     if not plain:
-        return f"{title} · {distortion_title(distortions[0])}"
+        reason = distortion_title(distortions[0])
+        if not result.unavailable_reason and not any(field_of_view_sizes_mm(result)):
+            return reason  # with no size, it says already that all angles land on one point
+        return " · ".join([*parts, reason])
     values = []
     for result_of_rule in distortions:
         value = f"{round(result_of_rule.max_distortion_percent, 2) + 0.0:+.2f}%"
         if result_of_rule.is_angle_field:
             value += f" {MAPPING_NAMES[result_of_rule.mapping]}"
         values.append(value)
-    return f"{title} · distortion {', '.join(values)}"
+    return " · ".join([*parts, f"Distortion {', '.join(values)}"])
 
 
 def field_of_view_text(result: FootprintResult) -> str:
@@ -483,6 +518,8 @@ def field_of_view_text(result: FootprintResult) -> str:
     sizes = field_of_view_sizes_mm(result)
     if not np.isfinite(sizes).any():
         return f"chief ray blocked within {angles}"
+    if not any(sizes):
+        return f"every angle of {angles} lands on one point"
     x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
     return f"x {x}, y {y} mm over {angles}"
 

@@ -61,10 +61,38 @@ class ElementCommands(_MainWindowPart):
         self.show_placement_hint(assembly_name or new_lenses[0].name)
 
     def show_placement_hint(self, name: str) -> None:
-        """Say in the status bar how to place what follows the pointer."""
+        """Say in the status bar how to place what follows the pointer, and which way round a
+        black box is."""
+        ghost = self.side_view.placement
+        first = ghost.elements[0] if ghost is not None and len(ghost.elements) == 1 else None
+        facing = black_box_side_text(first) if isinstance(first, PlacedLens) else None
+        turning = " F turns it round." if self.side_view.ghost_can_turn() else ""
         self.statusBar().showMessage(
-            f"Click on the axis to place {name}. Esc or right-click to cancel."
+            f"Click on the axis to place {name}{f' ({facing})' if facing else ''}.{turning} "
+            "Esc or right-click to cancel."
         )
+
+    def flip_ghost_or_hovered(self) -> None:
+        """F: turn round what is being placed, or else the element under the pointer. While a
+        replacement is being chosen in the browser that is the lens to be replaced, as the new
+        one goes in the same way round."""
+        ghost = self.side_view.placement
+        if ghost is None:
+            to_replace = self.tools.lens_to_replace
+            if to_replace is not None and self.side_view.hovered_index is None:
+                for index, element in enumerate(self.model.state.elements):
+                    if element is to_replace:
+                        self.flip_lens(index)
+                return
+            self.act_on_hovered_element(self.flip_lens)
+            return
+        try:
+            self.side_view.turn_ghost()
+        except ValueError as error:  # it has one way round only
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        if ghost.instrument is None:
+            self.show_placement_hint(ghost.assembly_name or ghost.elements[0].name)
 
     def act_on_hovered_element(self, action: Callable[[int], None]) -> None:
         """Keyboard shortcuts: run ``action(index)`` for the lens under the pointer, if any."""

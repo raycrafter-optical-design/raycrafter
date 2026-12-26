@@ -89,6 +89,7 @@ from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
 from raycrafter.gui.scanner_browser import ScannerBrowser
 from raycrafter.gui.scattered_light import ScatteredLight
+from raycrafter.gui.search_actions import MENU_ENTRY as SEARCH_ENTRY
 from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.singlet_form import SingletForm
@@ -549,6 +550,7 @@ class WindowLayout(_MainWindowPart):
         self.clipboard.add_menu_actions(edit_menu)
         self.return_pass.add_menu_actions(edit_menu)
         self.optimise_gaps_action = add_action(edit_menu, GAPS_ENTRY, self.show_gaps_window)
+        self.find_lenses_action = add_action(edit_menu, SEARCH_ENTRY, self.lens_searches.show)
 
         view_menu = menu_bar.addMenu("View")
         self.parts_list_action = add_action(view_menu, PARTS_ENTRY, self.show_parts_window)
@@ -685,10 +687,8 @@ class WindowLayout(_MainWindowPart):
         # Releasing a dragged item brings back the readouts that are skipped during a drag.
         self.side_view.drag_finished.connect(self.request_update)
 
-        # F and Delete/Backspace act on the lens under the pointer.
-        QShortcut(
-            QKeySequence("F"), self, activated=lambda: self.act_on_hovered_element(self.flip_lens)
-        )
+        # F and Delete/Backspace act on the lens under the pointer; F on one being placed first.
+        QShortcut(QKeySequence("F"), self, activated=self.flip_ghost_or_hovered)
         for delete_key in ("Delete", "Backspace"):  # Backspace is "delete" on Mac keyboards
             QShortcut(
                 QKeySequence(delete_key),
