@@ -59,6 +59,8 @@ class AnalysisTools:
         frequencies_cycles_per_mm (increasing): the MTF at exactly these, all of them returned
         (0 beyond the cutoff); by default about 25 from 0 to the cutoff, or for a large spot to
         where the curves have faded, closer together where the curves bend. null: not worked out there, as notes say.
+        notes also name a rim far from the pupil that cuts the light: its own diffraction is
+        left out, and they say about how large the error can be.
         """
         result = self.model.compute_mtf(geometric, frequencies_cycles_per_mm)
         indices = (

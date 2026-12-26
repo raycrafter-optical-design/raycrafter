@@ -81,3 +81,36 @@ def test_far_from_focus_it_shows_the_diffraction_mtf(application, discard_unsave
     window.update_slow_plots()
     title = window.psf_panel.plot_widget.getPlotItem().titleLabel.text
     assert "Strehl ≈ 0 (&lt; 0.01)" in title  # HTML, which shows "<"
+
+
+def test_a_rim_far_from_the_pupil_is_named_on_hovering_but_not_worked_out_during_a_drag(
+    application, discard_unsaved_changes, monkeypatch
+):
+    """A 3 mm aperture cuts a 4 mm beam 100 mm from where it starts (68 zones): the diffraction
+    at its edge is left out, and the note says so (#581). The plots that follow the evaluation
+    plane while it is dragged leave the note out."""
+    window = MainWindow()
+    window.show()
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=210.0, diameter_mm=50.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(10.0)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=587.6)
+    bench.add_aperture(front_z_mm=110.0, diameter_mm=3.0)
+    bench.set_image_z(310.0)
+    window.model.state = bench.state()
+    window.show_new_design()
+    window.show_tab(window.mtf_panel)
+    window.update_slow_plots()
+    panel = window.mtf_panel
+    assert "The edge of Aperture Ø3 mm (element 0) cuts the light" in panel.toolTip()
+    assert "the MTF can be about 0.03 off" in panel.toolTip()
+
+    monkeypatch.setattr(window.side_view.evaluation_plane, "is_dragging", lambda: True)
+    window.plot_update_ms.clear()  # quick enough to follow the drag
+    window.recompute_and_redraw()
+    assert panel.tangential_curve.getData()[1].size and panel.toolTip() == ""
+
+    monkeypatch.undo()
+    window.update_slow_plots()
+    assert "Fresnel number 68" in panel.toolTip()
