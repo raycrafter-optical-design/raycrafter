@@ -67,6 +67,12 @@ TUNING: tuple[dict[str, Any], ...] = (
 ROOM_LENS_SHARE = 0.9
 ROOM_DETECTOR_SHARE = 0.8
 TIE_NOISE = 0.002  # two scores this near are not told apart by the rays used
+# Each leading pair's gaps are searched twice more from this many random starts, near the least
+# gaps and far from them, the best few refined: a pair may have two good arrangements, compact
+# and spread out, a point or more apart (5 mm guide on the PDA45: 63.7 and 65.0 %)
+LEADER_STARTS, LEADER_REFINED = 32, 6
+LEADER_NEAR_MM = (25.0, 25.0, 25.0, 40.0)
+LEADER_FAR_MM = (30.0, 50.0, 50.0, 30.0)
 FIRST_TRY_STARTS = 100
 FIRST_TRY_REFINED = 12
 SOURCE_Z_MM = 100.0
@@ -189,7 +195,21 @@ def finish(
         if mine:
             chosen = np.array([each.chosen for each in mine])
             gaps = np.array([each.gaps for each in mine])
-            designs += scored_designs(prepared, chosen, gaps)
+            found = [gaps]
+            if prepared.slot_count == 2:
+                rays = guide_rays(
+                    prepared.scene.source,
+                    len(prepared.scene.wavelengths_nm),
+                    FIRST_TUNING_RAYS,
+                    TUNING_SEED,
+                )
+                for seed, reach_mm in enumerate((LEADER_NEAR_MM, LEADER_FAR_MM)):
+                    starts = pair_starts(prepared, chosen, LEADER_STARTS, seed + 1, reach_mm)
+                    found.append(evaluate(prepared, chosen, starts, LEADER_REFINED, rays)[1])
+            # every arrangement of each goes on; the tuning keeps the best
+            designs += scored_designs(
+                prepared, np.concatenate([chosen] * len(found)), np.concatenate(found)
+            )
     designs.sort(key=lambda design: -design.ranking)
     designs = designs[:DESIGNS_WANTED]
     tried, first_try_text = first_try(outcome.prepared[0]) if outcome.prepared else (None, "")
@@ -221,7 +241,7 @@ def finish(
 
 def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
     """The best ``TUNED_FULLY`` of these designs, their gaps tuned on many rays, and scored (not
-    yet checked)."""
+    yet checked). A design that comes twice, with other gaps, is kept once with the better."""
     scene = prepared.scene
     colours = len(scene.wavelengths_nm)
     least = least_gaps(prepared, chosen)
@@ -235,8 +255,10 @@ def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> 
             gap_moves(prepared.slot_count), longest_sum_mm=prepared.longest_gap_sum_mm(chosen),
             variant=ASSUMED, **settings,
         )  # fmt: skip
-        if stage == 0 and len(chosen) > TUNED_FULLY:
-            best = np.argsort(-(score - prepared.penalty[chosen].sum(axis=1)))[:TUNED_FULLY]
+        if stage == 0:  # each design once, with its better gaps; then the best of them
+            order = np.argsort(-(score - prepared.penalty[chosen].sum(axis=1)), kind="stable")
+            _lenses, first_of_each = np.unique(chosen[order], axis=0, return_index=True)
+            best = order[np.sort(first_of_each)[:TUNED_FULLY]]
             chosen, gaps, least, most = chosen[best], gaps[best], least[best], most[best]
     rays = guide_rays(scene.source, colours, SCORING_RAYS, SCORING_SEED)
     by_variant = [
@@ -384,7 +406,7 @@ def first_try(prepared: Prepared) -> tuple[FoundDesign | None, str]:
     better of the two steepest of the widest size the scene allows (Thorlabs' ACL condensers if
     it has them, else its aspheres). With three lenses, the best biconvex lens of
     ``RELAY_FOCAL_LENGTHS_MM`` stands between them. A slot whose lens the user keeps holds
-    that lens. The gaps are searched as hard as the leaders'.
+    that lens. The gaps are searched from many starts (fewer of them refined with three lenses).
     """
     lenses = prepared.lenses
     front_curve = np.abs(lenses.curvature_per_mm[:, 0])
@@ -439,7 +461,9 @@ def first_try(prepared: Prepared) -> tuple[FoundDesign | None, str]:
         starts = pair_starts(prepared, chosen, FIRST_TRY_STARTS, 0)
     else:
         starts = random_starts(prepared, chosen, FIRST_TRY_STARTS, 0)
-    score, gaps, _trials = evaluate(prepared, chosen, starts, FIRST_TRY_REFINED)
+    score, gaps, _trials = evaluate(
+        prepared, chosen, starts, FIRST_TRY_REFINED if prepared.slot_count == 2 else 4
+    )
     designs = scored_designs(prepared, chosen, gaps)
     best = max(designs, key=lambda design: design.score)
     text = f"A person's first try: {best.lenses[0]} and {best.lenses[-1]}, steep sides facing each other"

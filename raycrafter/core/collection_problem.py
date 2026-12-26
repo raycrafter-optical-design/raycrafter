@@ -507,12 +507,17 @@ def within_length(gaps: np.ndarray, least: np.ndarray, longest_sum_mm: np.ndarra
 
 
 def pair_starts(
-    prepared: Prepared, chosen: np.ndarray, random_starts: int, seed: int
+    prepared: Prepared,
+    chosen: np.ndarray,
+    random_starts: int,
+    seed: int,
+    reach_mm: tuple[float, float, float, float] = (25.0, 25.0, 25.0, 40.0),
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Gaps to start from for designs of two lenses: (starts (designs, starts, 4), least, most).
 
     To first order: the guide imaged on the detector at each of ``START_MAGNIFICATIONS``, and
-    the guide in the first lens's focus with the detector in the second's. Then random ones.
+    the guide in the first lens's focus with the detector in the second's. Then random ones,
+    each gap up to ``reach_mm`` above its least, more of them near the least.
     """
     least = least_gaps(prepared, chosen)
     most = most_gaps(prepared, least)
@@ -544,9 +549,7 @@ def pair_starts(
         starts.append(start)
     random = np.random.default_rng(seed)
     for _ in range(random_starts):
-        reach = random.random(least.shape) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(
-            [25.0, 25.0, 25.0, 40.0]
-        )
+        reach = random.random(least.shape) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
         starts.append(least + reach)
     gaps = np.stack(starts, axis=1)
     gaps = np.where(np.isfinite(gaps), gaps, least[:, None, :])

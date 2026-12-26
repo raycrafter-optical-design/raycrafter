@@ -65,6 +65,8 @@ def fewer_rays(monkeypatch):
     monkeypatch.setattr(collection_results, "TUNING_RAYS", 512)
     monkeypatch.setattr(collection_results, "SCORING_RAYS", 4096)
     monkeypatch.setattr(collection_results, "TUNED_FULLY", 10)
+    monkeypatch.setattr(collection_results, "LEADER_STARTS", 4)
+    monkeypatch.setattr(collection_results, "LEADER_REFINED", 1)
 
 
 @pytest.fixture(scope="module")
@@ -76,6 +78,8 @@ def prepared():
 def found():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(collection_results, "TUNING_RAYS", 1024)
+        patch.setattr(collection_results, "LEADER_STARTS", 8)
+        patch.setattr(collection_results, "LEADER_REFINED", 2)
         return collection_results.finish(search_collection(small_scene()))
 
 
