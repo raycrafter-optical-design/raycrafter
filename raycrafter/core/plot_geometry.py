@@ -493,7 +493,10 @@ def field_of_view_title(result: FootprintResult, distortions: list[DistortionRes
         for d in distortions
     )
     if not plain:
-        return " · ".join([*parts, distortion_title(distortions[0])])
+        reason = distortion_title(distortions[0])
+        if not result.unavailable_reason and not any(field_of_view_sizes_mm(result)):
+            return reason  # with no size, it says already that all angles land on one point
+        return " · ".join([*parts, reason])
     values = []
     for result_of_rule in distortions:
         value = f"{round(result_of_rule.max_distortion_percent, 2) + 0.0:+.2f}%"
