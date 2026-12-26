@@ -1,10 +1,10 @@
-"""The combinations of three, four and five lenses that a search for a SCAN LENS looks at (#593,
+"""The combinations of three and four lenses that a search for a SCAN LENS looks at (#593,
 recipe C). ``lens_search`` has every pair; a scan lens needs more than that, in reasonable time:
 
 - ``all_triples``: every triple among the lenses, on a grid of first gaps. First-order optics
   throws out most before anything is stored: a scan lens has far narrower limits than a tube
   lens (the mirror must be able to stand near the front focal point).
-- ``with_one_more``: every lens put into every place of good designs of one lens fewer.
+- ``random_fours``: sets of four, at random.
 - ``improved_by_swaps``: a beam search. In each of the best designs, each lens in turn is
   replaced by every other; the third-order sums choose which are traced, and the best of those
   have their gaps and mirror moved. It goes on from the best until nothing new comes up.
@@ -34,6 +34,7 @@ TWIN_CURVATURE = 0.03  # of the lens's steepest curvature
 TWIN_THICKNESS_MM = 1.5
 TWIN_INDEX = 0.02
 KEPT_PER_PART = 1500
+FRONTS_AT_RANDOM, FRONTS_AT_A_TIME = 1_200_000, 3000  # of three lenses, for sets of four
 TRACED_PER_SWAP = 8  # of all lenses tried in one place of one design, those that are traced
 SWAP_POLISH_ROUNDS = 8
 
@@ -265,14 +266,26 @@ def all_triples(
     return sums.through_the_best(task, traced, 3), sums
 
 
-def random_fronts(
-    task: ScanTask, pool: np.ndarray, lens_count: int, count: int, random: np.random.Generator
-) -> tuple[np.ndarray, np.ndarray]:
-    """``count`` fronts of ``lens_count`` lenses at random, with gaps that are mostly small."""
-    fronts = pool[random.integers(0, len(pool), (count, lens_count))]
-    closest = task.smallest_gaps(fronts)
-    more = random.exponential(0.2 * task.focal_length_mm, closest.shape)
-    return fronts, closest + more * (random.random(closest.shape) > 0.4)
+def random_fours(
+    task: ScanTask, pool: np.ndarray, traced: int, progress: Progress, stop: Stop
+) -> tuple[Designs, BestSums]:
+    """Sets of four lenses: ``FRONTS_AT_RANDOM`` sets of three of ``pool`` at random, with gaps
+    that are mostly small, each with every lens of ``pool`` behind it. There are far too many
+    sets of four to try them all (300 lenses give 8e9, without their gaps), but a good one can be
+    reached from many others by exchanging one lens at a time (``improved_by_swaps``). The
+    choice is the same each time."""
+    random = np.random.default_rng(0)
+    sums = BestSums()
+    for start in range(0, FRONTS_AT_RANDOM, FRONTS_AT_A_TIME):
+        if stop():
+            break
+        progress(start / FRONTS_AT_RANDOM, "third-order sums of sets at random")
+        fronts = pool[random.integers(0, len(pool), (FRONTS_AT_A_TIME, 3))]
+        closest = task.smallest_gaps(fronts)
+        more = random.exponential(0.2 * task.focal_length_mm, closest.shape)
+        more = np.where(random.random(closest.shape) > 0.4, more, 0.0)
+        sums.add(task, fronts, closest + more, pool)
+    return sums.through_the_best(task, traced, 4), sums
 
 
 def _traced(task: ScanTask, combination: np.ndarray, gaps_mm: np.ndarray) -> Designs:
@@ -321,23 +334,6 @@ def _in_one_place(
         chosen_combination.append(trial[order])
         chosen_gaps.append(trial_gaps[order])
     return np.concatenate(chosen_combination), np.concatenate(chosen_gaps)
-
-
-def with_one_more(task: ScanTask, designs: Designs, pool: np.ndarray, kept: int) -> Designs:
-    """Every lens of ``pool`` put into every place of the designs, close to the lens on one side
-    of it or on the other; ``kept`` of each place of each design by the third-order sums,
-    traced. A good design of one more lens is mostly a good one with a lens that takes over
-    part of the bending; what else there is, the swaps find."""
-    lens_count = designs.combination.shape[1]
-    found = no_designs(lens_count + 1)
-    for place in range(lens_count + 1):
-        combination = np.insert(designs.combination, place, 0, axis=1)
-        # A lens put between two others stands close to the one behind it, or in front of it
-        for new_gap in sorted({min(place, lens_count - 1), max(place - 1, 0)}):
-            gaps_mm = np.insert(designs.gaps_mm, new_gap, 0.0, axis=1)
-            chosen, chosen_gaps = _in_one_place(task, combination, gaps_mm, place, pool, kept)
-            found = found.joined(_traced(task, chosen, chosen_gaps))
-    return found
 
 
 def improved_by_swaps(

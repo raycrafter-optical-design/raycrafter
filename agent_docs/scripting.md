@@ -194,7 +194,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   a window has a worker stand by with `keep_ready` until `let_go` (loading OL takes some 10 s); agents' jobs do not.
 - A tube lens from catalogue lenses (#593 recipe E, `c.tube_lens_search`, catalog.md): `ct.tube_lens_jobs`
   `TubeLensJobs` (`start(request, save_folder)`, `finish_early`: a stop file, the result follows with the best so
-  far), worker `ct.tube_lens_worker` (saves every design as a project). `m.tube_lens_tools` `tube_lens_job_tools`:
+  far; `close` removes the temporary folder of the project files, but for one saved again), worker `ct.tube_lens_worker` (saves every design as a project). `m.tube_lens_tools` `tube_lens_job_tools`:
   `start_tube_lens_search`, `tube_lens_search_status`, `tube_lens_search_result`, `finish_tube_lens_search`,
   `cancel_tube_lens_search` (`TUBE_LENS_TOOL_NAMES`), published by `m.server`. They need no design and change none: a
   found design is opened with `load_project(project_file)`, so the window's link needs nothing new. Bench side:

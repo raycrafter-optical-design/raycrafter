@@ -24,6 +24,18 @@ def test_only_focal_length_beam_field_and_wavelengths_are_needed():
     assert checked(request) == request
 
 
+def test_one_value_may_be_given_where_a_list_is_wanted():
+    one = checked(
+        replace(ASKED, wavelengths_nm=980.0, suppliers="edmund", leave_out="47319")  # type: ignore
+    )
+    assert one.wavelengths_nm == (980.0,)
+    assert one.suppliers == ("Edmund Optics",) and one.leave_out == ("47319",)
+
+
+def test_no_tolerance_at_all_may_be_asked_for():
+    assert checked(replace(ASKED, focal_tolerance_percent=0.0)).focal_tolerance_percent == 0.0
+
+
 def test_a_preference_needs_two_suppliers():
     one = checked(replace(ASKED, suppliers=("Thorlabs",), preferred_supplier="Thorlabs"))
     assert one.preferred_supplier is None
@@ -42,6 +54,13 @@ def test_a_preference_needs_two_suppliers():
         ({"most_lenses": 4}, "numbers of lenses must be from 1 to 3"),
         ({"fewest_lenses": 3, "most_lenses": 2}, "numbers of lenses"),
         ({"suppliers": ("Zeiss",)}, "suppliers must be of"),
+        ({"suppliers": ""}, "suppliers must be of"),
+        ({"preferred_supplier": "Zeiss"}, "suppliers must be of"),
+        ({"wavelengths_nm": (0.92, 0.98)}, "wavelengths are in nm"),
+        ({"wavelengths_nm": (float("nan"),)}, "wavelength must be more than 0"),
+        ({"focal_length_mm": -200.0}, "focal length must be more than 0"),
+        ({"focal_tolerance_percent": 60.0}, "tolerance must be at most 20 %"),
+        ({"pupil_distance_mm": -1.0}, "distance from the pupil must be 0 or more"),
         ({"designs": 0}, "number of designs"),
         ({"as_built_builds": 3}, "At least 10 builds"),
         ({"smallest_diameter_mm": 500.0}, "smallest lens diameter is above"),

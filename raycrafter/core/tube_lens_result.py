@@ -5,20 +5,25 @@ search covered and left out. ``tube_lens_search`` makes them. It has no Qt code.
 
 from __future__ import annotations
 
+import math
+import os
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from raycrafter.core import project_file
+from raycrafter.core import mount_presets, project_file
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
-from raycrafter.core.searched_design import DesignMeasures, PlacedPart
+from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
 from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_set import DEFAULT_SOURCE_DECENTRE_MM, DEFAULT_SOURCE_TILT_DEG
 from raycrafter.core.tube_lens_request import TubeLensRequest
 
 FOUND = "found"
 SINGLE_ACHROMAT = "single achromat"
 BOUGHT = "bought"
-
+# Strehl ratios closer than this are the same for any use: the loss that the tolerance analysis
+# allows one error (``tolerance_set.DEFAULT_STREHL_DROP``)
+SAME_STREHL = 0.02
 
 # Why a request leaves a catalogue part out (beside ``oriented_lenses``' own reasons)
 WRONG_SIZE = "too narrow or too wide"
@@ -57,6 +62,9 @@ class FoundDesign:
     notes : list of str
         What to know of it: used with a coating not made for the wavelengths, a focal length
         that is not the one asked for, a bought lens used beyond what it was made for.
+    rank : int
+        Its place in the result, from 1. Designs too close to call share one (``give_ranks``);
+        0 for the two that the others are compared with.
     state : OpticalState
         The design itself, as a bench.
     project_file : str
@@ -75,7 +83,8 @@ class FoundDesign:
     spherical_sizes_waves: float | None
     measures: DesignMeasures
     notes: list[str] = field(default_factory=list)
-    state: OpticalState | None = None
+    rank: int = 0
+    state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
     project_file: str = ""
 
     @property
@@ -110,6 +119,7 @@ class FoundDesign:
         """As plain data, for JSON; the design itself is in ``project_file``, if saved."""
         return {
             "kind": self.kind,
+            "rank": self.rank,
             "name": self.name,
             "lenses": self.lens_count,
             "parts": [asdict(part) for part in self.parts],
@@ -135,8 +145,8 @@ class TubeLensResult:
     request : TubeLensRequest
         What was asked, every value filled in.
     designs : list of FoundDesign
-        Best first (``FoundDesign.score``). Empty if nothing meets the request: ``covered``
-        then says why.
+        Best first (``FoundDesign.score``); those with the same ``rank`` are a tie. Empty if
+        nothing meets the request: ``covered`` then says why.
     single_achromat : FoundDesign or None
         The best single achromat of the focal length for the same light: the design to beat.
     bought_lens : FoundDesign or None
@@ -176,19 +186,114 @@ class TubeLensResult:
             "seconds": round(self.seconds, 1),
         }
 
+    def table(self) -> str:
+        """The designs and the two they are compared with, a line each, for printing: rank, focal
+        length, the worst Strehl ratio over the field on paper and the median as built, length,
+        room behind the last lens, and the parts."""
+        lines = [
+            f"{'rank':<16}{'f mm':>7}{'paper':>7}{'built':>7}{'long mm':>9}{'room mm':>9}  parts"
+        ]
+        compared = [each for each in (self.single_achromat, self.bought_lens) if each is not None]
+        for design in [*self.designs, *compared]:
+            measures = design.measures
+            built = "-" if measures.as_built is None else f"{measures.as_built.median_strehl:.2f}"
+            tied = sum(other.rank == design.rank for other in self.designs) > 1
+            rank = f"{design.rank}{' (tie)' if tied else ''}" if design.rank else design.kind
+            lines.append(
+                f"{rank:<16}{measures.focal_length_mm:>7.1f}{min(measures.strehl):>7.2f}{built:>7}"
+                f"{measures.length_mm:>9.0f}{measures.room_behind_mm:>9.0f}  {design.name}"
+            )
+        return "\n".join(lines)
+
     def save_projects(self, folder: str | Path) -> list[Path]:
         """Save every design (the two to compare with too) as a project in a folder, made if
-        need be: "1 <parts>.raycrafter" and so on, "single achromat ..." and "bought ...". Each
+        need be: "1 <parts>.raycrafter" and so on, "single achromat ..." and "bought ...". A file
+        that is there already is kept, and the new one gets a number behind its name. Each
         design's ``project_file`` then says where it is."""
-        target = Path(folder).expanduser()
-        target.mkdir(parents=True, exist_ok=True)
+        target = made_folder(folder)
         written = []
         named = [(str(rank), design) for rank, design in enumerate(self.designs, start=1)]
         named += [(d.kind, d) for d in (self.single_achromat, self.bought_lens) if d is not None]
         for label, design in named:
-            file_name = f"{label} {design.safe_name}{project_file.FILE_EXTENSION}"
-            written.append(design.save_project(target / file_name))
+            stem, number = f"{label} {design.safe_name}", 1
+            file_path = target / f"{stem}{project_file.FILE_EXTENSION}"
+            while file_path.exists():
+                number += 1
+                file_path = target / f"{stem} ({number}){project_file.FILE_EXTENSION}"
+            written.append(design.save_project(file_path))
         return written
+
+
+def are_tied(one: FoundDesign, other: FoundDesign) -> bool:
+    """True if two designs are too close to say which is better: their Strehl ratios (as built,
+    the medians) differ by less than ``SAME_STREHL``, or by less than so few builds can tell
+    (the medians of two sets of builds of one design would differ by as much 1 time in 20)."""
+    (one_kind, one_strehl), (other_kind, other_strehl) = one.score, other.score
+    if one_kind != other_kind:  # one was judged as built, the other only on paper
+        return False
+    least = SAME_STREHL
+    if one.measures.as_built is not None and other.measures.as_built is not None:
+        errors = (one.measures.as_built.median_error, other.measures.as_built.median_error)
+        least = max(least, LIKELY_ERRORS * math.hypot(*errors))
+    return abs(one_strehl - other_strehl) <= least
+
+
+def give_ranks(designs: list[FoundDesign]) -> None:
+    """Number designs that are in order, best first. Those tied with the best of a group get its
+    number, and the count goes on behind them (1, 1, 1, 4)."""
+    leader = None
+    for place, design in enumerate(designs, start=1):
+        if leader is None or not are_tied(leader, design):
+            leader = design
+            design.rank = place
+        else:
+            design.rank = leader.rank
+
+
+def tie_sentence(designs: list[FoundDesign]) -> str:
+    """What the ranks mean, and how many designs share the first."""
+    first = sum(design.rank == 1 for design in designs)
+    if first > 1:
+        everyone = "All the designs" if first == len(designs) else f"The first {first} designs"
+        start = f"{everyone} are a tie: choose among them by lenses to buy, length or room. "
+    else:
+        start = ""
+    return start + (
+        "Designs with the same rank are too close to say which is better: their Strehl ratios "
+        f"differ by less than {SAME_STREHL:g}, or by less than this number of builds can tell."
+    )
+
+
+def tolerance_sentence() -> str:
+    """The errors that the builds are given."""
+    mount = mount_presets.DEFAULT_MOUNT
+    return (
+        f"Each build has random errors: every lens up to {mount.decentre_mm:g} mm off the axis in "
+        f"x and in y, tilted by up to {mount.tilt_deg:.2g} deg, and spaced to {mount.gap_mm:g} mm, "
+        "as in Thorlabs' lens tubes; the makers' tolerances on focal length, thickness and "
+        f"centring; the beam up to {DEFAULT_SOURCE_DECENTRE_MM:g} mm and "
+        f"{DEFAULT_SOURCE_TILT_DEG:.2g} deg off. This takes each lens to be in a mount made for its "
+        "diameter. The image plane is refocused in each build, and one gap is set for the best "
+        "image where that helps (as_built.shimmed_gap)."
+    )
+
+
+def made_folder(folder: str | Path) -> Path:
+    """The folder to save designs in, made if need be: before a search, not after it.
+
+    Raises
+    ------
+    ValueError
+        If it cannot be made or written to.
+    """
+    target = Path(folder).expanduser().absolute()
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as problem:
+        raise ValueError(f"The designs cannot be saved in {target}: {problem}") from problem
+    if not os.access(target, os.W_OK):
+        raise ValueError(f"The designs cannot be saved in {target}: it cannot be written to")
+    return target
 
 
 def left_out_sentence(left_out: Counter) -> str:
@@ -206,36 +311,53 @@ def coverage_sentence(coverage: Coverage, shapes: int) -> str:
             f"{coverage.allowed} have the focal length."
         )
     what = "pairs" if coverage.lens_count == 2 else "triples"
-    if coverage.finished:
+    if coverage.looked_at == coverage.combinations:
         start = f"All {coverage.combinations:,} {what} among {shapes} lens shapes"
     else:
         start = (
-            f"STOPPED after {coverage.looked_at:,} of {coverage.combinations:,} {what} "
+            f"STOPPED EARLY: only {coverage.looked_at:,} of the {coverage.combinations:,} {what} "
             f"among {shapes} lens shapes"
         )
-    judged = (
-        f"{coverage.traced:,} traced"
-        if coverage.lens_count == 2
-        else f"third-order aberrations summed for all of those, the best {coverage.traced:,} traced"
-    )
-    return (
-        f"{start} (each way round"
-        + (
-            f", the first gap started at {len(FIRST_GAP_SHARES)} lengths"
-            if coverage.lens_count == 3
-            else ""
+    if coverage.lens_count == 2:
+        return (
+            f"{start} (each way round, in either order): {coverage.allowed:,} have the focal "
+            "length and the room" + (", and all of those were traced." if coverage.allowed else ".")
         )
-        + f"): {coverage.allowed:,} have the focal length within the limits, {judged}, "
-        f"the gaps of the best {coverage.refined:,} moved with real rays."
+    if not coverage.allowed:
+        return (
+            f"{start} (each way round, in every order) were tried with the first gap at "
+            f"{len(FIRST_GAP_SHARES)} lengths: none has the focal length and the room."
+        )
+    if coverage.refined:
+        unfinished = "" if coverage.finished else ", until the search was stopped"
+        moved = (
+            f", and the gaps of the best {coverage.refined:,} moved for the best image{unfinished}"
+        )
+    elif coverage.finished:
+        moved = ": none lets all the light through"
+    else:
+        moved = "; the search was stopped before any gap was moved for the best image"
+    return (
+        f"{start} (each way round, in every order) were tried with the first gap at "
+        f"{len(FIRST_GAP_SHARES)} lengths: {coverage.allowed:,} of these have the focal length and "
+        f"the room, and were ranked by their third-order aberrations. The best "
+        f"{coverage.traced:,} were traced{moved}. A triple that is good only at a first gap "
+        "between those lengths can be missed."
     )
 
 
-def nothing_found(request: TubeLensRequest, coverage: list[Coverage], dropped: Counter) -> str:
+def nothing_found(
+    request: TubeLensRequest, coverage: list[Coverage], dropped: Counter, stopped: bool = False
+) -> str:
     """Why there is no design, as far as the numbers say."""
+    if stopped:
+        return "NO DESIGN: the search was stopped before it had found one."
+    tolerance = request.focal_tolerance_percent
+    off = f"or within {tolerance:g} % of it" if tolerance else "exactly"
     if not any(each.allowed for each in coverage):
         return (
             f"NO DESIGN: no combination of these lenses has a focal length of "
-            f"{request.focal_length_mm:g} mm within {request.focal_tolerance_percent:g} % with "
+            f"{request.focal_length_mm:g} mm ({off}) with "
             f"at least {request.least_room_behind_mm:g} mm behind the last lens and a length of "
             f"at most {request.longest_mm:g} mm. Allow more length, less room behind, a wider "
             "tolerance or more lenses."

@@ -9,6 +9,7 @@ how). It has no Qt code.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -17,6 +18,8 @@ SUPPLIERS = (thorlabs.VENDOR_NAME, edmund_optics.VENDOR_NAME)
 MOST_LENSES = 3
 MOST_DESIGNS = 30
 LARGEST_FIELD_DEG = 30.0
+LARGEST_TOLERANCE_PERCENT = 20.0
+SHORTEST_WAVELENGTH_NM = 100.0  # below it someone meant micrometres
 
 # The starting values that follow from the focal length ...
 PUPIL_DISTANCE_SHARE = 0.75
@@ -33,7 +36,8 @@ class TubeLensRequest:
     Attributes
     ----------
     focal_length_mm : float
-        Of the tube lens, at the middle wavelength.
+        Of the tube lens, at the middle wavelength. A design has this focal length wherever a
+        gap between its lenses can give it.
     beam_diameter_mm : float
         Of the collimated beam at the pupil (the objective's back aperture).
     field_deg : float
@@ -45,7 +49,8 @@ class TubeLensRequest:
         False if they are used one at a time: each may then land at its own height. One flat
         image plane serves all of them either way.
     focal_tolerance_percent : float
-        How far from ``focal_length_mm`` a design may be.
+        How far from ``focal_length_mm`` a design may be where no gap reaches it: one lens, or
+        lenses that are as close as they go. 0 for none of those.
     pupil_distance_mm : float or None
         From the pupil to the first lens. None: ``PUPIL_DISTANCE_SHARE`` (0.75) of the focal
         length.
@@ -54,7 +59,8 @@ class TubeLensRequest:
         of the focal length.
     least_room_behind_mm : float or None
         The least distance from the last glass to the image. None: ``ROOM_BEHIND_SHARE`` (0.1)
-        of the focal length.
+        of the focal length. This and ``longest_mm`` are held for the focus on the axis: the best
+        flat image can lie some hundredths of a mm nearer or further.
     fewest_lenses, most_lenses : int
         The numbers of lenses that are searched, 1 to 3.
     suppliers : tuple of str
@@ -80,7 +86,7 @@ class TubeLensRequest:
         True to work out each design's quality as built (the tolerance analysis's Monte Carlo
         with the default tolerances), which takes most of the time, and rank by it.
     as_built_builds : int
-        The builds of each Monte Carlo.
+        The builds of each Monte Carlo (fewer for a design clearly behind the best).
     """
 
     focal_length_mm: float
@@ -122,6 +128,29 @@ def _positive(name: str, value: float | None, zero_too: bool = False) -> None:
         raise ValueError(f"The {name} must be {'0 or more' if zero_too else 'more than 0'}")
 
 
+def as_list(value: str | float | Iterable) -> tuple:
+    """One value given where several are wanted, as a list of one: ``suppliers="Thorlabs"``
+    would otherwise be taken letter by letter."""
+    if isinstance(value, (str, int, float)):
+        return (value,)
+    return tuple(value)
+
+
+def _supplier(name: str) -> str:
+    """A supplier by its full name, or by the start of it in any case ("edmund").
+
+    Raises
+    ------
+    ValueError
+        If it is none of ``SUPPLIERS``.
+    """
+    asked = str(name).strip().lower()
+    for supplier in SUPPLIERS:
+        if asked and supplier.lower().startswith(asked):
+            return supplier
+    raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}, not {name!r}")
+
+
 def checked(request: TubeLensRequest) -> TubeLensRequest:
     """The request with every value filled in and the wavelengths in order.
 
@@ -135,14 +164,22 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     _positive("field angle", request.field_deg, zero_too=True)
     if request.field_deg > LARGEST_FIELD_DEG:
         raise ValueError(f"The field angle must be at most {LARGEST_FIELD_DEG:g} degrees")
-    wavelengths = tuple(sorted(float(w) for w in request.wavelengths_nm))
+    wavelengths = tuple(sorted(float(w) for w in as_list(request.wavelengths_nm)))
     if not wavelengths:
         raise ValueError("Give at least one wavelength")
     for wavelength in wavelengths:
         _positive("wavelength", wavelength)
+        if wavelength < SHORTEST_WAVELENGTH_NM:
+            raise ValueError(
+                f"The wavelengths are in nm: {wavelength:g} nm is shorter than any glass passes"
+            )
     if len(set(wavelengths)) < len(wavelengths):
         raise ValueError("Give each wavelength once")
-    _positive("focal length tolerance", request.focal_tolerance_percent)
+    _positive("focal length tolerance", request.focal_tolerance_percent, zero_too=True)
+    if request.focal_tolerance_percent > LARGEST_TOLERANCE_PERCENT:
+        raise ValueError(
+            f"The focal length tolerance must be at most {LARGEST_TOLERANCE_PERCENT:g} %"
+        )
     _positive("distance from the pupil", request.pupil_distance_mm, zero_too=True)
     _positive("greatest length", request.longest_mm)
     _positive("room behind the last lens", request.least_room_behind_mm, zero_too=True)
@@ -153,11 +190,10 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         raise ValueError(
             f"The numbers of lenses must be from 1 to {MOST_LENSES}, the fewest no more than the most"
         )
-    suppliers = tuple(dict.fromkeys(request.suppliers))
-    unknown = [supplier for supplier in suppliers if supplier not in SUPPLIERS]
-    if unknown or not suppliers:
+    suppliers = tuple(dict.fromkeys(_supplier(name) for name in as_list(request.suppliers)))
+    if not suppliers:
         raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
-    preferred = request.preferred_supplier
+    preferred = request.preferred_supplier and _supplier(request.preferred_supplier)
     if preferred is not None and preferred not in suppliers:
         raise ValueError(
             f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}"
@@ -174,7 +210,7 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         wavelengths_nm=wavelengths,
         suppliers=suppliers,
         preferred_supplier=preferred,
-        leave_out=tuple(str(part).strip() for part in request.leave_out),
+        leave_out=tuple(str(part).strip() for part in as_list(request.leave_out)),
         pupil_distance_mm=(
             PUPIL_DISTANCE_SHARE * focal
             if request.pupil_distance_mm is None

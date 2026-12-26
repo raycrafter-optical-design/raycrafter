@@ -115,19 +115,23 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     wavelength, and `spherical_sizes_waves`); `last_gap_for_focal_length`. A ranking tool, never a result.
   - `c.lens_search`: `search(SearchTask, lens_count 1..3, progress, stop)` -> (`Found` best first, `Coverage`). All
     pairs traced; all triples (first gap at `FIRST_GAP_SHARES`, last from the focal length) summed, the best
-    `TRACED_TRIPLES` traced; gaps of the best `REFINED` moved with real rays (`refine`). `SearchTask.pupil_distances`
+    `TRACED_TRIPLES` traced; first gap of the best `REFINED` moved with real rays (`refine`). The focal length is held
+    at the value asked for wherever a gap gives it (`SearchTask.complete`, `reach`, `has_focal_length`); the tolerance
+    is only for the rest. `SearchTask.pupil_distances`
     and `.penalty` are the hooks for a recipe with more targets (scan lens: telecentricity, mirror distance).
   - `c.searched_design`: a found combination as an OS (`build_design`, `build_bought_lens`), `refocus` (one flat
     plane, RaCr's wavefronts), `measure` -> `DesignMeasures` (RaCr's own analyses), `as_built` -> `AsBuilt` (the
-    tolerance analysis, default set, `holder_spec=False`).
+    tolerance analysis, default set, `builds_only=True`; `median_error`; `stop` raises `Stopped`; `is_behind` ends it
+    after `FEWEST_BUILDS`).
   - `c.tube_lens_request`: `TubeLensRequest`, `checked` (defaults as shares of the focal length, refusals).
   - `c.tube_lens_result`: `FoundDesign` (parts, gaps, `measures`, `score`, `save_project`), `TubeLensResult`
     (`designs`, `single_achromat`, `bought_lens`, `covered` sentences, `coverage`, `to_plain`, `save_projects`), and
-    the sentences (`coverage_sentence`, `left_out_sentence`, `nothing_found`).
+    the sentences (`coverage_sentence`, `left_out_sentence`, `nothing_found`, `tie_sentence`,
+    `tolerance_sentence`). `give_ranks`: designs too close to call (`are_tied`) share a rank.
   - `c.tube_lens_search`: `find_tube_lenses(request, catalog, progress, stop)` -> `TubeLensResult`. `are_alike`
     (glass, any order), `_promise` / `_promise_measured` (which designs get the costly as-built analysis; see
     `SPHERICAL_SIZE_WEIGHT`), `as_built_wavelengths`, `_first_with_each_count` (the best pair and triple are always
-    listed), `_apply_preference`.
+    listed), `_designs_to_build`, `_is_behind`, `_apply_preference`.
 - `c.lens_file_reader`: `read_lens_surfaces`, a lens file's surfaces without Optiland (0.5 ms, not 15 to 25), equal
   to `prescription_from_zmx_text` for all 10,614 files; after new lens files, compare them all again.
 - `c.diode_windows` (#144, Rob 261223): a collimating asphere's vendor file (Thorlabs, Edmund; 345 parts:

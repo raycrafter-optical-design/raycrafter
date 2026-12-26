@@ -21,6 +21,7 @@ from raycrafter.core.tube_lens_request import (
 from raycrafter.lenscatalog.scanners import ScannerEntry, find_scanner, load_scanners
 
 DEFAULT_SCANNER = "CRS 8 kHz"
+MOST_SCAN_LENSES = 4
 FEWEST_LENSES = 2  # one lens is shown beside the result instead: the achromat to beat
 SCAN_LAWS = (F_THETA, F_TAN_THETA)
 
@@ -56,7 +57,7 @@ class ScanLensRequest(TubeLensRequest):
     least_room_behind_mm : float or None
         None: a quarter of the focal length, and at least 15 mm.
     fewest_lenses, most_lenses : int
-        2 or 3.
+        From 2 to 4. Four are not searched unless asked for: see ``scan_lens_search``.
     largest_diameter_mm : float or None
         None: 52 mm (two-inch lenses), or more where the light needs it.
     scanner : str or None
@@ -131,10 +132,10 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
             raise ValueError(f"The {name} must be more than 0")
     if request.scan_law not in SCAN_LAWS:
         raise ValueError(f"The scan law must be {' or '.join(SCAN_LAWS)}")
-    if request.fewest_lenses < FEWEST_LENSES:
+    if not FEWEST_LENSES <= request.fewest_lenses <= request.most_lenses <= MOST_SCAN_LENSES:
         raise ValueError(
-            f"The numbers of lenses must be from {FEWEST_LENSES} to {MOST_LENSES}. The best single "
-            "achromat is always shown beside the designs"
+            f"The numbers of lenses must be from {FEWEST_LENSES} to {MOST_SCAN_LENSES}, the fewest "
+            "no more than the most. The best single achromat is always shown beside the designs"
         )
     focal = request.focal_length_mm
     furthest = request.most_mirror_distance_mm
@@ -157,9 +158,10 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
         # Wider than the light at the first lens in any case: further back it is wider
         widest = max(WIDEST_LENS_MM, 1.5 * filled.clear_diameter_needed_mm)
         filled = replace(filled, largest_diameter_mm=widest)
-    result = checked(filled)
+    # ``checked`` knows no more than three lenses; the numbers have been seen to above
+    result = checked(replace(filled, fewest_lenses=1, most_lenses=1))
     assert isinstance(result, ScanLensRequest)
-    return result
+    return replace(result, fewest_lenses=request.fewest_lenses, most_lenses=request.most_lenses)
 
 
 def mirror_sentence(request: ScanLensRequest) -> str:

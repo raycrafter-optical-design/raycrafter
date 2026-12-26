@@ -231,6 +231,16 @@ W: on Zemax rays in neither fit, the RMS errors inside the old range are 3 to 10
 followed as well or better (evaluation log, 2026-12-26). At the usual orders they were up to twice as large inside the old range. The
 drawn size came from the edge rays of the range, which the lens now stops, so the TL200-2P2 came out 31 mm in half-width, wider than the lens (28 mm).
 
+### 261226 The found tube lens has the focal length asked for (#593, review)
+D: the focal length is held wherever a gap gives it; its tolerance is used only where none does, and the design says so.
+W: with the tolerance free every design ended at its long end (202 mm for 200), where the beam is slower and everything
+easier, beside an achromat and a bought lens of 200. Changes `refine` (it moved the focal length too).
+D: medians too close to call for the number of builds, or within 0.02, share a rank. W: 60 builds leave the median
+uncertain by some 0.005 to 0.01, and the first nine of ten near-infrared designs lay within 0.05.
+D: a design clearly behind the best after 20 builds gets no more; the two to compare with always get all.
+D: the builds take each lens to be in a mount of its own diameter, and a design with lenses of different diameters says so. W: a 50 mm
+Edmund lens in a 2 inch tube can lie 0.4 mm further off the axis than the default 0.15 mm allows.
+
 ### 261226 A tube lens searched for among catalogue lenses (#593, recipe E)
 D: every pair is traced; every triple has its third-order sums taken over the real surfaces at the real gaps, colour
 included, and only the best 20,000 are traced, the best 1,500 refined (`c.lens_search`). Every number shown is RaCr's own

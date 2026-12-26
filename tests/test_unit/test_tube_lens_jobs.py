@@ -2,13 +2,16 @@
 ``load_project`` opens."""
 
 import json
+import tempfile
 import time
 from dataclasses import asdict
+from pathlib import Path
 
 import anyio
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from raycrafter.control.tube_lens_jobs import TubeLensJobs
 from raycrafter.control.tube_lens_worker import request_from_plain
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
@@ -82,9 +85,63 @@ def test_a_job_finds_designs_that_load_project_opens(server, tmp_path):
     assert [element["part_number"] for element in opened["elements"]] == ["ACT508-200-B"]
 
 
-def test_what_cannot_be_done_is_refused_at_once_or_fails_with_the_reason(server):
+def test_the_temporary_folder_goes_with_the_server_but_not_a_design_saved_again(
+    monkeypatch, tmp_path
+):
+    """A window's Save writes to the file it opened: that work must outlast the server."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    server = build_server(OpticalModel(empty=True))
+    assert not list(tmp_path.glob("raycrafter_tube_lens_*"))  # made for the first search only
+    started = call(server, "start_tube_lens_search", ASKED)
+    status = wait_until_not_running(server, started["job_id"])
+    assert status["state"] == "done", status
+    result = call(server, "tube_lens_search_result", {"job_id": started["job_id"]})
+    assert "removed when this server ends" in result["save_note"]
+    (design,), bought = result["designs"], result["bought_lens"]
+    opened = OpticalModel(empty=True)
+    opened.load_project(design["project_file"])
+    opened.save_project()
+    server.tube_lens_jobs.close()
+    left = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert left == [Path(design["project_file"])] and not Path(bought["project_file"]).exists()
+    opened.load_project(design["project_file"])
+
+
+def test_a_search_under_way_when_the_server_ends_leaves_nothing(monkeypatch, tmp_path):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    jobs = TubeLensJobs()
+    job_id = jobs.start(TubeLensRequest(200.0, 20.0, 3.0, (980.0,)))
+    while jobs.status(job_id)["doing"] == "Starting":
+        time.sleep(0.2)
+    process = jobs._jobs[job_id].worker._process
+    jobs.close()
+    assert process.poll() is not None  # the worker is gone
+    assert jobs.status(job_id)["state"] == "cancelled" and list(tmp_path.iterdir()) == []
+
+
+def test_a_worker_that_dies_is_a_failed_search(monkeypatch, tmp_path):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    jobs = TubeLensJobs()
+    job_id = jobs.start(TubeLensRequest(200.0, 20.0, 3.0, (980.0,)))
+    while jobs.status(job_id)["doing"] == "Starting":
+        time.sleep(0.2)
+    jobs._jobs[job_id].worker._process.kill()
+    deadline = time.monotonic() + 20
+    while jobs.status(job_id)["state"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.1)
+    status = jobs.status(job_id)
+    assert status["state"] == "failed"
+    assert status["error"] == "The tube lens search process stopped"
+    jobs.close()
+
+
+def test_what_cannot_be_done_is_refused_at_once_or_fails_with_the_reason(server, tmp_path):
     with pytest.raises(ToolError, match="numbers of lenses must be from 1 to 3"):
         call(server, "start_tube_lens_search", {**ASKED, "most_lenses": 5})
+    a_file = tmp_path / "notes.txt"
+    a_file.touch()
+    with pytest.raises(ToolError, match="cannot be saved in"):  # not after the search
+        call(server, "start_tube_lens_search", {**ASKED, "save_folder": str(a_file)})
     started = call(server, "start_tube_lens_search", {**ASKED, "beam_diameter_mm": 300.0})
     status = wait_until_not_running(server, started["job_id"])
     assert status["state"] == "failed" and "No lens of" in status["error"]

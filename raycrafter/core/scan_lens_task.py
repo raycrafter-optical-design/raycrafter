@@ -13,7 +13,8 @@ A scan lens differs from a tube lens in four ways, and all are here:
   whose spot does not move in step with the mirror is useless in front of a tube lens, however
   sharp its points. Both have limits, and what is over a limit is added to the merit.
 - **The focal length is held.** The last gap is always set so that the focal length is the one
-  asked for (``focal_tolerance`` only lets through what no gap can reach exactly).
+  asked for. ``focal_tolerance`` only lets through what no last gap can give; a cost for every
+  per cent then has the other gaps moved until one can, if any does.
 
 It has no Qt code.
 """
@@ -31,6 +32,7 @@ from raycrafter.core.lens_search import NOT_ALLOWED, SearchTask, Stop
 # Waves of merit added for each degree, or each per cent, over a limit ...
 WAVES_PER_DEGREE_OVER = 0.1
 WAVES_PER_PERCENT_OVER = 0.05
+WAVES_PER_PERCENT_OF_FOCAL_LENGTH = 0.1  # for a focal length that is not the one asked for
 # ... and for each degree within it: of two designs as sharp, the more telecentric is first
 WAVES_PER_DEGREE_WITHIN = 0.002
 F_THETA = "f-theta"
@@ -61,6 +63,8 @@ class ScanTask(SearchTask):
         (times its tangent, as a camera lens).
     scan_error_limit_percent : float
         How far the spot's height at any angle may be from the law.
+    focal_length_waves : float
+        Waves of merit added for each per cent that the focal length is off.
     """
 
     least_mirror_room_mm: float = 18.0
@@ -68,6 +72,7 @@ class ScanTask(SearchTask):
     telecentric_limit_deg: float = 1.0
     scan_law: str = F_THETA
     scan_error_limit_percent: float = 3.0
+    focal_length_waves: float = WAVES_PER_PERCENT_OF_FOCAL_LENGTH
 
     @property
     def mirror_slack_mm(self) -> float:
@@ -79,13 +84,8 @@ class ScanTask(SearchTask):
     def telecentric_distances(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
         """The front focal distance of each combination: from the mirror to the first vertex
         for beams that leave square to the image, to first order."""
-        lenses, reference = self.lenses, self.light.reference
-        matrix = lenses.matrices[combination[:, 0], reference]
-        for place in range(1, combination.shape[1]):
-            matrix = fast_trace.multiply(
-                lenses.matrices[combination[:, place], reference],
-                fast_trace.with_gap(matrix, gaps_mm[:, place - 1]),
-            )
+        reference = self.light.reference
+        matrix = fast_trace.whole_matrix(self.lenses, combination, gaps_mm, reference)
         with np.errstate(all="ignore"):
             return -matrix[:, 3] / matrix[:, 2]
 
@@ -102,6 +102,15 @@ class ScanTask(SearchTask):
         wanted = np.where(np.isfinite(wanted), wanted, nearest)
         return np.clip(wanted, nearest, np.maximum(nearest, self.most_mirror_distance_mm))
 
+    def _focal_length_cost(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
+        """Waves of merit for a focal length that is not the one asked for."""
+        focal, _ = fast_trace.focal_and_back_focal_length(
+            self.lenses, combination, gaps_mm, self.light.reference
+        )
+        off_percent = 100.0 * np.abs(focal / self.focal_length_mm - 1.0)
+        off_percent = np.where(np.isfinite(off_percent), off_percent, 100.0)
+        return self.focal_length_waves * np.maximum(0.0, off_percent - 1e-4)
+
     def _over(self, slope_deg: np.ndarray, scan_error: np.ndarray) -> np.ndarray:
         """Waves of merit for the angle at the image and the error of the scan."""
         return (
@@ -113,14 +122,16 @@ class ScanTask(SearchTask):
     def penalty(
         self, combination: np.ndarray, gaps_mm: np.ndarray, pupil_distance_mm: np.ndarray
     ) -> np.ndarray:
-        """To first order: only the angle at the image, from how far the mirror is from the
-        front focal point. (The error of the scan is a matter of real rays.)"""
+        """To first order: the focal length, and the angle at the image, from how far the mirror
+        is from the front focal point. (The error of the scan is a matter of real rays.)"""
         off = np.abs(pupil_distance_mm - self.telecentric_distances(combination, gaps_mm))
         with np.errstate(all="ignore"):
             tan_field = np.tan(np.deg2rad(self.light.field_deg))
             slope_deg = np.rad2deg(np.arctan(off * tan_field / self.focal_length_mm))
         slope_deg = np.where(np.isfinite(slope_deg), slope_deg, 90.0)
-        return self._over(slope_deg, np.zeros(len(combination)))
+        return self._over(slope_deg, np.zeros(len(combination))) + self._focal_length_cost(
+            combination, gaps_mm
+        )
 
     def scan_error_percent(self, traced: Traced) -> np.ndarray:
         """How far the spot is from where the law puts it, at the worst angle and wavelength,
@@ -144,10 +155,11 @@ class ScanTask(SearchTask):
     ) -> tuple[Traced, np.ndarray]:
         """Real rays with the mirror at a given distance, at the plane that is best for the
         worst point of the field, and the merit: ``EVENNESS_POWER``'s mean of the wavefront
-        errors, plus what the angle at the image and the error of the scan add."""
+        errors, plus what the focal length, the angle at the image and the error of the scan
+        add."""
         traced = fast_trace.trace(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
         even_focus(traced)
-        merit = even_merit(traced.rms_waves)
+        merit = even_merit(traced.rms_waves) + self._focal_length_cost(combination, gaps_mm)
         error = self.scan_error_percent(traced)
         merit = merit + self._over(
             self.slope_deg(traced), np.where(np.isfinite(error), error, 100.0)

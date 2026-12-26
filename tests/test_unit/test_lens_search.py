@@ -55,6 +55,8 @@ def test_two_and_three_lenses_beat_one_and_keep_every_limit(lenses, task):
         )
         good = found.merit < lens_search.NOT_ALLOWED
         assert np.all(np.abs(focal_mm[good] / 200.0 - 1.0) <= 0.01 + 1e-9)
+        assert np.mean(np.abs(focal_mm / 200.0 - 1.0) < 1e-6) > 0.9  # held where it can be
+        assert focal_mm[0] == pytest.approx(200.0, rel=1e-6)
         assert np.all(found.gaps_mm[good] >= task.smallest_gaps(found.combination)[good] - 1e-9)
         assert np.all(back_focal_mm[good] >= 20.0 - 0.5)
         traced = fast_trace.trace(
@@ -74,7 +76,39 @@ def test_two_and_three_lenses_beat_one_and_keep_every_limit(lenses, task):
     assert found.merit[0] == pytest.approx(0.0194, abs=0.001)
     assert names(lenses, found, 1) == ["47319", "AC508-180-AB r", "49539"]
     assert found.merit[1] == pytest.approx(0.0206, abs=0.001)
-    np.testing.assert_allclose(found.gaps_mm[1], [101.54, 14.9], atol=0.3)
+    np.testing.assert_allclose(found.gaps_mm[1], [102.88, 14.46], atol=0.3)  # f = 200 mm
+
+
+def test_the_tolerance_is_used_only_where_no_gap_gives_the_focal_length(lenses):
+    task = SearchTask(lenses.oriented, LIGHT, 200.0, 0.05, 150.0, 300.0, 20.0)
+    first_gaps_mm = np.linspace(0.0, 300.0, 601)
+    counts = {}
+    for lens_count in (2, 3):
+        found, _ = search(task, lens_count)
+        off = np.where(~task.has_focal_length(found.combination, found.gaps_mm))[0]
+        counts[lens_count] = len(off)
+        for row in off:  # every first gap, the last one set by the focal length
+            combination = np.tile(found.combination[row], (len(first_gaps_mm), 1))
+            gaps_mm = np.zeros((len(first_gaps_mm), lens_count - 1))
+            gaps_mm[:, 0] = first_gaps_mm
+            allowed, gaps_mm = task.complete(combination, gaps_mm)
+            reached = allowed & task.has_focal_length(combination, gaps_mm)
+            if reached.any():  # only where light is then at a rim
+                _, merit = task.trace(combination[reached], gaps_mm[reached])
+                assert np.all(merit >= lens_search.NOT_ALLOWED)
+    assert counts[2] > 0  # the tolerance is of use
+
+
+def test_a_gap_is_found_for_a_triple_that_starts_beside_the_focal_length(lenses, task):
+    found, _ = search(task, 3)
+    combination, right = found.combination[:20], found.gaps_mm[:20]
+    # Lenses as close as they go behind, and a first gap that then gives another focal length
+    wrong = np.stack([right[:, 0] + 3.0, task.smallest_gaps(combination)[:, 1]], axis=1)
+    assert not task.has_focal_length(combination, wrong).any()
+    mended = task.reach(combination, wrong)
+    assert task.has_focal_length(combination, mended).all()
+    assert task.allowed(combination, mended).all()
+    np.testing.assert_array_equal(task.reach(combination, right), right)  # nothing to mend
 
 
 def test_a_repeat_gives_the_same_answer(task, monkeypatch):
@@ -95,8 +129,9 @@ def test_a_stopped_search_says_so_and_still_answers(task):
 
     found, coverage = search(task, 3, stop=stop)
     assert not coverage.finished
-    assert 0 < coverage.looked_at < coverage.combinations
+    assert 0 < coverage.looked_at < coverage.combinations == len(task.lenses) ** 3
     assert len(found) > 0
+    assert task.has_focal_length(found.combination, found.gaps_mm).mean() > 0.9
 
 
 def test_a_focal_length_no_combination_has_finds_nothing(lenses):

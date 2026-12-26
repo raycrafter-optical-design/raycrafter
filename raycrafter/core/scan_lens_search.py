@@ -70,7 +70,6 @@ from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
     SINGLE_ACHROMAT,
-    FoundDesign,
     give_ranks,
     left_out_sentence,
     tie_sentence,
@@ -99,8 +98,8 @@ from raycrafter.core.tube_lens_search import (
     _promise,
     _promise_measured,
     _truly_different,
-    _why_dropped,
     _wholly_of,
+    _why_dropped,
     as_built_wavelengths,
 )
 from raycrafter.lenscatalog import whitebox

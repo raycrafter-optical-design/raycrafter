@@ -15,11 +15,11 @@ from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.searched_design import (
     PLANE_STEP_DEPTHS_OF_FOCUS,
-    REPORTED_FIELDS,
     DesignMeasures,
     _each_field,
     _plain,
     _selected,
+    reported_fields,
 )
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
@@ -85,9 +85,13 @@ def refocus_evenly(state: OpticalState, light: Light) -> float:
         squared = []
         for offset in offsets:
             focusing.set_image_z(state, middle + offset)
-            squared.append([compute_psf(each).rms_wavefront_waves ** 2 for each in _each_field(state)])
+            squared.append(
+                [compute_psf(each).rms_wavefront_waves ** 2 for each in _each_field(state)]
+            )
         curves = np.polyfit(offsets, np.array(squared), 2)  # [3, points]
-        worst = np.max(curves[0] * trials[:, None] ** 2 + curves[1] * trials[:, None] + curves[2], 1)
+        worst = np.max(
+            curves[0] * trials[:, None] ** 2 + curves[1] * trials[:, None] + curves[2], 1
+        )
         moved = float(trials[int(np.nanargmin(worst))]) if np.isfinite(worst).any() else 0.0
         focusing.set_image_z(state, middle + moved)
         if abs(moved) < 1.5 * step_mm:
@@ -101,7 +105,7 @@ def scan_measures(
     """The scan lens's own measures of a design whose fields are those of ``searched_design``
     (the axis, half and full scan at each wavelength), on the image plane it has."""
     wavelength_count = len(light.wavelengths_nm)
-    edge = (len(REPORTED_FIELDS) - 1) * wavelength_count
+    edge = (len(reported_fields(light)) - 1) * wavelength_count
     telecentric, f_theta, f_tan = [], [], []
     for number in range(wavelength_count):
         at_edge = _selected(state, edge + number)

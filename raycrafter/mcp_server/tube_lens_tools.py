@@ -47,7 +47,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a tube lens made of 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that is
-        better than one achromat. Runs in the background, 10 to 25 minutes (2 or 3 with
+        better than one achromat. Runs in the background, 5 to 15 minutes (about 2 with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
 
@@ -57,23 +57,26 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         colours_together: true if the wavelengths form one image at once (lateral colour then
         counts), false if they are used one at a time. One flat image plane serves all.
 
-        Starting values of the rest: focal_tolerance_percent 1; pupil_distance_mm (pupil to
-        first lens) 0.75 x focal length; longest_mm (first glass to image) 1.5 x focal length;
-        least_room_behind_mm (last glass to image) 0.1 x focal length; suppliers both
-        ("Thorlabs", "Edmund Optics"; give one for that supplier only); preferred_supplier: a
-        design with another supplier's lens is listed only if better than the preferred one's
-        best by more than preference_margin_percent (5) of the Strehl ratio; lens diameters:
-        every lens wide enough for the whole light at the first lens, up to 2.2 x that width;
-        any_coating false: only parts sold with a coating made for all the wavelengths (true:
-        any part, and each design's transmission shows the loss); leave_out: part numbers not
-        to use; designs: how many to return (10). as_built false skips the tolerance analysis
-        of each design, which takes most of the time: a quick look, ranked on paper only.
+        Every design has the focal length asked for wherever a gap can give it; where none
+        can, up to focal_tolerance_percent (1) off is taken, and its notes say so. Starting
+        values of the rest: pupil_distance_mm (pupil to first lens) 0.75 x focal length;
+        longest_mm (first glass to image) 1.5 x focal length; least_room_behind_mm (last
+        glass to image) 0.1 x focal length; suppliers both ("Thorlabs", "Edmund Optics";
+        give one for that supplier only); preferred_supplier: a design with another
+        supplier's lens is listed only if better than the preferred one's best by more than
+        preference_margin_percent (5) of the Strehl ratio; lens diameters: every lens wide
+        enough for the whole light at the first lens, up to 2.2 x that width; any_coating
+        false: only parts sold with a coating made for all the wavelengths (true: any part,
+        and each design's transmission shows the loss); leave_out: part numbers not to use;
+        designs: how many to return (10). as_built false skips the tolerance analysis of
+        each design, which takes most of the time: a quick look, ranked on paper only.
 
         Then tube_lens_search_status(job_id) now and then, and tube_lens_search_result(job_id)
         once it is done. finish_tube_lens_search(job_id) ends it early with the best so far;
         cancel_tube_lens_search(job_id) stops it with no result. Each design of the result has
-        a project_file: load_project(project_file) puts it on the bench as an ordinary design
-        (saved in save_folder, else in a temporary folder that lasts until this server ends).
+        a project_file: load_project(project_file) puts it on the bench as an ordinary design.
+        Give save_folder to keep the files; without it they are in a temporary folder that is
+        removed when this server ends, so save an opened design elsewhere with save_project.
         """
         request = TubeLensRequest(
             focal_length_mm=focal_length_mm,
@@ -108,30 +111,37 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
     def tube_lens_search_result(job_id: str) -> dict:
         """The result of a finished tube lens search.
 
-        designs: best first, each with name (the parts front to back), parts (vendor,
-        part_number, reversed: turned round from the catalogue's orientation), gaps_mm between
-        the lenses (vertex to vertex), pupil_distance_mm, lenses, suppliers, coatings, and
-        RayCrafter's own analyses at the best flat image plane, given at the axis, half field
-        and full field, each the worst of the wavelengths: rms_spot_um, strehl,
-        rms_wavefront_waves; then focal_length_mm, airy_radius_um, tangential_focus_mm and
-        sagittal_focus_mm (field curvature at full field), lateral_colour_um, length_mm (first
-        glass to image), room_behind_mm, transmission (glass and coatings, per wavelength; null
-        if unknown) and as_built: median_strehl, low_strehl (nine builds in ten reach it) and
-        share_good (builds with a Strehl ratio of 0.8 or more) from the tolerance analysis with
-        the default tolerances; a build counts by its worst point of the field at its worst
-        wavelength, refocused to one plane; design_strehl is the same measure without errors.
-        spherical_sizes_waves is a warning sign: a design whose surfaces cancel more than
-        about 2.5 waves of spherical aberration among themselves is hard to build. The designs are ranked by
-        as_built.median_strehl: a design that is best on paper is often hard to build.
+        designs: best first, each with rank (designs with the same rank are a tie: present
+        them as equal, and let lens count, length or room decide), name (the parts front to
+        back), parts (vendor, part_number, reversed: turned round from the catalogue's
+        orientation), gaps_mm between the lenses (vertex to vertex), pupil_distance_mm,
+        lenses, suppliers, coatings, and RayCrafter's own analyses at the best flat image
+        plane, given at the axis, half field and full field, each the worst of the
+        wavelengths: rms_spot_um, strehl, rms_wavefront_waves; then focal_length_mm,
+        airy_radius_um, tangential_focus_mm and sagittal_focus_mm (field curvature at full
+        field), lateral_colour_um, length_mm (first glass to image), room_behind_mm,
+        transmission (glass and coatings, per wavelength; null if unknown) and as_built:
+        median_strehl, low_strehl (nine builds in ten reach it) and share_good (builds with
+        a Strehl ratio of 0.8 or more) from the tolerance analysis with the default
+        tolerances (covered says which errors that takes), median_error (standard error of
+        the median), builds (fewer for a design clearly behind the best); a build counts by
+        its worst point of the field at its worst wavelength, refocused to one plane;
+        design_strehl is the same measure without errors. Each Strehl ratio is of one
+        wavelength at a time: lateral_colour_um counts beside it if the wavelengths are
+        used together. spherical_sizes_waves is a warning sign: a design whose surfaces
+        cancel more than about 2.5 waves of spherical aberration among themselves is hard
+        to build. The designs are ranked by as_built.median_strehl: a design that is best
+        on paper is often hard to build.
 
         single_achromat: the best single achromat for the same light, the design to beat.
         bought_lens: the catalogue's tube lens nearest in focal length that covers the
-        wavelengths, set up the same way (its transmission is unknown); comparison_notes says
-        so if there is none. covered: sentences to pass on, saying what was searched (all
-        pairs, all triples among how many lens shapes), what was left out and whether it was
-        stopped; with no design, why. notes of a design: e.g. a coating not made for the
-        wavelengths. project_file: open it with load_project. An error says so if the job is
-        still running, failed or was cancelled.
+        wavelengths, set up the same way (its transmission is unknown); comparison_notes
+        says so if there is none. covered: sentences to pass on, saying what was searched
+        (all pairs, all triples among how many lens shapes), what was left out and whether
+        it was stopped; with no design, why. notes of a design: e.g. a coating not made for
+        the wavelengths, a focal length that is not the one asked for. project_file: open
+        it with load_project; save_note says how long the files last. An error says so if
+        the job is still running, failed or was cancelled.
         """
         return jobs.result(job_id)
 
