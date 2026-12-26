@@ -75,12 +75,14 @@ class GapSearchMethods:
             ``notes()`` says what to know: targets that are not met, gaps that the request does not
             settle, starting points that ended at other designs. ``changes`` has each gap
             before and after, ``before`` and ``after`` the quality and the targets.
-            Where a target is not met, another design may come nearer to it than this one.
+            Where the targets cannot be met, it is the design with the best light of those nearest
+            to them (within a tolerance, or a tenth of the miss), as far as the search has found.
 
         Raises
         ------
         ValueError
-            If the request makes no sense for the design, or a gap cannot be moved.
+            If the request makes no sense for the design, or a gap cannot be moved; or if the design
+            in a connected window was changed during the search, so that the gaps were not set.
 
         Example
         -------
@@ -105,5 +107,6 @@ class GapSearchMethods:
         result = optimise_gaps(state, request, progress, stop)
         if apply and result.improved:
             plain = result_to_plain(result)
-            self._call("apply_optimised_gaps", task=plain["task"], gaps=plain["gaps"])
+            asked = {name: plain[name] for name in ("task", "gaps", "design")}
+            self._call("apply_optimised_gaps", **asked)
         return result

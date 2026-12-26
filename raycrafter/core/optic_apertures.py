@@ -119,6 +119,11 @@ class _InclusivePolygon(BaseAperture):
         """True for each point inside the polygon, to ``RIM_TOLERANCE_MM``."""
         return self._outline.contains(x, y)
 
+    def reach_over_edge_mm(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """How far each point is outside the nearest edge's line (mm), below 0 inside."""
+        normals = self._outline.normals
+        return (self._outline.offsets - np.stack([x, y], axis=-1) @ normals.T).max(axis=-1)
+
     def scale(self, scale_factor: float) -> None:
         """Not used: RayCrafter rebuilds the system rather than scaling it."""
         raise NotImplementedError("A polygon outline is not scaled")
@@ -153,6 +158,29 @@ def face_outline(mirror: PlacedMirror) -> BaseAperture:
     if free or centre_y != 0.0:  # a round face off centre too
         return _InclusiveEllipse(a=half_width, b=half_length, offset_y=centre_y)
     return radial_aperture(half_width)
+
+
+def reach_over_rim_mm(aperture: BaseAperture, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """How far each point is outside an opening (mm), below 0 inside it: a measure that is smooth
+    enough to follow back to the rim, though for an ellipse only close to the true distance.
+    -inf for an obstruction, which is not an opening."""
+    if isinstance(aperture, ObstructionAperture):
+        return np.full(np.shape(x), -np.inf)
+    if isinstance(aperture, RadialAperture) and aperture.r_min == 0:
+        return np.hypot(x, y) - aperture.r_max
+    if isinstance(aperture, EllipticalAperture):
+        half_width, half_height = aperture.a, aperture.b
+        across = np.hypot(
+            (x - aperture.offset_x) / half_width, (y - aperture.offset_y) / half_height
+        )
+        return (across - 1.0) * min(half_width, half_height)
+    if isinstance(aperture, RectangularAperture):
+        beside = np.maximum(aperture.x_min - x, x - aperture.x_max)
+        return np.maximum(beside, np.maximum(aperture.y_min - y, y - aperture.y_max))
+    if isinstance(aperture, _InclusivePolygon):
+        return aperture.reach_over_edge_mm(x, y)
+    outside = ~np.asarray(aperture.contains(x, y), dtype=bool)
+    return np.where(outside, np.inf, -np.inf)
 
 
 class ObstructionAperture(BaseAperture):

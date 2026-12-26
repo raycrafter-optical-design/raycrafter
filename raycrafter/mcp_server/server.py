@@ -325,7 +325,7 @@ def _gap_search_job_tools(
         lost at a rim, and none comes to a focus inside glass.
 
         Then gap_search_status(job_id) now and then, gap_search_result(job_id) once it is done, and
-        apply_optimised_gaps(task, gaps) with the result's task and gaps to set them.
+        apply_optimised_gaps(task, gaps, design) with the result's own to set them.
         cancel_gap_search(job_id) stops it, with no result. At most two run at once.
         """
         state_data, connected_to = _design_now(tools, link_client, model_lock)
@@ -352,9 +352,10 @@ def _gap_search_job_tools(
         """The result of a finished gap search: gaps (before_mm and after_mm of each), before and
         after (quality and targets, each with met and text), improved (false: nothing better was
         found) and notes to pass on: targets not met, gaps the request does not settle, starting
-        points that ended at other designs. Where a target is not met, another design may come
-        nearer to it than this one. The design is not changed: apply_optimised_gaps
-        does that. An error says so if the job is still running, failed or was cancelled."""
+        points that ended at other designs. Where the targets cannot be met, it is the design with
+        the best light of those nearest to them (within a tolerance, or a tenth of the miss), as far as the search has
+        found. The design is not changed: apply_optimised_gaps does that, unless it was changed
+        after the search began. An error says so if the job is still running, failed or was cancelled."""
         return jobs.result(job_id)
 
     def cancel_gap_search(job_id: str) -> dict:

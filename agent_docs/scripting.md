@@ -178,7 +178,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - Several gaps at once (#593, `c.gap_search`): `ct.gap_search_jobs` `GapSearchJobs`, worker `ct.gap_search_worker`;
   `m.server` publishes `start_gap_search`, `gap_search_status`, `gap_search_result`, `cancel_gap_search`
   (`GAP_SEARCH_TOOL_NAMES`), as for tolerance jobs. `ct.gap_search_tools`: `request_for`, `result_to_plain`, and the
-  editing tool `apply_optimised_gaps(task, gaps)`, one undo step. Bench side: `raycrafter.gap_search_methods`
+  editing tool `apply_optimised_gaps(task, gaps, design)`, one undo step. Bench side: `raycrafter.gap_search_methods`
   `optimise_gaps` (runs locally, `stop` and `progress` callables). `ct.background_jobs` `BackgroundJobs`: what both kinds share.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it

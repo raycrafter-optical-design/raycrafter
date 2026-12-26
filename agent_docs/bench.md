@@ -2,10 +2,10 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_check` `c.gap_trials` `c.gap_search` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
-`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_undo` `test_unsaved_changes`
+`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
@@ -388,10 +388,16 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - Several gaps at once, lenses fixed (#593 step 1; no window yet). `c.design_request`: the form (`DesignRequest`:
   task, gaps, magnification, longest length, smallest gap) and `checked_request` (refusals; which gap can move is
   `gap_optimisation.check_can_optimise`). `c.design_check`: the full check (`check_design` -> `DesignCheck`: quality,
-  `TargetResult`s, light, `glass_foci`) and `DesignCheck.order` (task, other targets, quality), which alone decides what
-  is better. `c.gap_trials`: one quick trial (`GapTrials.evaluate`; rims seen through, so that least squares finds
-  its way back from one). `c.gap_search`: `optimise_gaps(OS, request, progress, stop)` -> `GapsOptimisation`
-  (`changes`, `notes()`), `apply_optimised_gaps` (all or none, refused if the gaps have changed since).
+  `TargetResult`s, light, `glass_foci`), and `best_of`, which alone decides what is better: the task, then the
+  nearest to the other targets (`as_near`: within `NEAR` tolerances or `NEAR_SHARE` of the miss), then the best light.
+  `c.gap_trials`: one quick trial (`GapTrials.evaluate`; rims seen through) -> `Trial`: residuals and, as smooth
+  numbers, how far each limit is kept or broken (`Trial.place(Aims)`). `c.gap_descent` `descend`: numbers only,
+  Gauss-Newton steps with the limits made linear, in groups (limits, task, targets). `c.first_order_gaps`: starting points
+  that do the task and have the magnification to first order. `c.gap_search`: `optimise_gaps(OS, request, progress,
+  stop)` -> `GapsOptimisation` (`changes`, `notes()`, `design`), `apply_optimised_gaps` (all or none).
+- `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
+  (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
+  `design` is not the bench's. A new state field counts unless it is left out in one of these two.
 - `c.focusing`: where the IP belongs. Moved by hand: `image_z_within_limits` (side view and
   Focus rays drags; `behind_last_element_z` the nearest) and `set_image_z` (OM, MCP: refuses a
   locked image gap or a z too near). `focus_z` (the IP only, as "Lock focus" uses): a real
@@ -627,7 +633,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `gap_optimisation` builds the OL system once per search and changes thicknesses; never call it
   on the fast path. `gap_search` does the same and takes seconds to a minute: a worker or a script only.
 - `gap_search`: a rule about one gap (limits, what moves, how light is measured) belongs in `gap_optimisation`,
-  which it calls; a new target needs a `TargetResult` in `check_design` and a residual in `GapTrials`.
+  which it calls; a new target needs a `TargetResult` in `check_design` and an entry in `Trial.place`'s targets,
+  a new limit an entry in `Trial.limits_mm` that is smooth on both sides of 0 (never inf where it is broken).
 
 ## Log
 In `log/bench.md`: read it only before changing or reversing a decision; add new entries there.

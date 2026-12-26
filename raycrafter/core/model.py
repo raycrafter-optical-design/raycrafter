@@ -642,10 +642,10 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @keeps_instruments
     def apply_optimised_gaps(
-        self, request: DesignRequest, changes: Sequence[gap_search.GapChange]
+        self, request: DesignRequest, changes: Sequence[gap_search.GapChange], design: str
     ) -> None:
         """Set the gaps that were found (see ``gap_search.apply_optimised_gaps``)."""
-        gap_search.apply_optimised_gaps(self.state, request, changes)
+        gap_search.apply_optimised_gaps(self.state, request, changes, design)
 
     # ---------------------------------------------------------------- the source plane
 

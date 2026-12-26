@@ -69,6 +69,7 @@ from raycrafter.core import (
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.fields import has_one_beam_angle
+from raycrafter.core.plate_tilt import turn_tilted_plates
 from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import (
     launch_rays,
@@ -498,13 +499,15 @@ def set_air_thicknesses(optic: Optic, state: OpticalState) -> None:
 
     Only the air gaps can have changed. Optiland's thickness of a surface is the distance to
     the next one, so each is set on the last surface of an element: the distance to the next
-    element that has surfaces (open apertures have none), or to the image plane.
+    element that has surfaces (open apertures have none), or to the image plane. This puts every
+    surface back where it is without a tilt, so the tilted plates are then tilted again.
     """
     surfaced = [index for index, element in enumerate(state.elements) if element.surface_count]
     next_front_z = [state.elements[index].z for index in surfaced[1:]] + [state.image_z]
     for index, front_z in zip(surfaced, next_front_z):
         last_surface = state.surface_range(index)[1]
         optic.updater.set_thickness(front_z - state.elements[index].back_z, last_surface)
+    turn_tilted_plates(optic, state)
 
 
 def optimise_gap(

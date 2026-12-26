@@ -5,15 +5,20 @@ import copy
 import pytest
 
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import analysis
+from raycrafter.core import analysis, gaps
 from raycrafter.core.gap_optimisation import (
     COLLIMATE,
     FOCUS,
     element_end_behind_gap,
     optimise_gap,
+    set_air_thicknesses,
 )
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.windows import make_window
 
 
 @pytest.fixture(scope="module")
@@ -291,3 +296,25 @@ def test_agents_choose_where_to_measure(catalog):
     assert result["optimisation"]["measured_after_element_index"] == 0
     with pytest.raises(ValueError, match="no element 5"):
         tools.optimise_gap(0, "collimate", measure_after_element=5)
+
+
+def test_a_tilted_plate_stays_as_thick_while_the_gaps_are_tried():
+    """The search moves the surfaces of one Optiland system; Optiland then put the faces of a plate
+    at 45 degrees back a whole thickness apart along the axis, so that it was too thick (#593)."""
+    state = OpticalState(
+        elements=[
+            make_paraxial_lens(75.0, 100.0, 50.0),
+            make_window(25.4, 5.0, "N-BK7", z=140.0),
+        ],
+        fields=[BeamField(diameter_mm=8.0)],
+        image_z=178.0,
+    )
+    state.elements[1].tilt_x_deg = 45.0
+    optic = build_optic(state)
+    gaps.set_gap(state, 0, 45.0)
+    set_air_thicknesses(optic, state)
+    fresh = build_optic(state)
+    for moved, built in zip(list(optic.surfaces)[1:], list(fresh.surfaces)[1:], strict=True):
+        for name in ("x", "y", "z", "rx", "ry", "rz"):
+            there, wanted = (float(getattr(each.geometry.cs, name)) for each in (moved, built))
+            assert there == pytest.approx(wanted, abs=1e-9)

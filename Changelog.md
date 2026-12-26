@@ -8,7 +8,11 @@ Each release also has a release message on
 
 **New**
 
-- **Set several gaps at once**, from scripts and for agents (no window yet): say what the design is to do (expand a beam, relay an image, focus to a spot or collimate a source), which gaps may change and, if you like, the magnification and the longest total length. RayCrafter finds the gaps with the smallest spot, or the best collimated light, over all the fields. It loses no light at a rim that got through before, puts no focus inside glass and is never worse than what you had. It says which target cannot be met, and when different starting points end at different designs. `Bench.optimise_gaps`; for agents `start_gap_search` and `apply_optimised_gaps` ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
+- **Set several gaps at once**, from scripts and for agents (no window yet): say what the design is to do (expand a beam, relay an image, focus to a spot or collimate a source), which gaps may change and, if you like, the magnification and the longest total length. RayCrafter finds the gaps with the smallest spot, or the best collimated light, over all the fields. It loses no light at a rim that got through before, puts no focus inside glass and is never worse than what you had. Where a target cannot be met you get the design nearest to it (the best light among those about as near), and it says how near. It also says when different starting points end at different designs. The gaps are not set if the design has changed since the search began. `Bench.optimise_gaps`; for agents `start_gap_search` and `apply_optimised_gaps` ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
+
+**Fixes**
+
+- **Optimising a gap with a tilted plate on the bench** traced the plate too thick (at 45°, by 41 %), so the gap found was a little off ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
 
 
 ## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)

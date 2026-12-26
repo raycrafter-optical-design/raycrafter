@@ -9,21 +9,20 @@ search, which has more starting points, finds a better valley.
 The search
 ----------
 1. The bench as it is is checked in full (``design_check``).
-2. Lengths spread over the allowed ranges are tried (``gap_trials``), and the best few that are
-   unlike each other become starting points, with the bench as it is.
-3. From each, a least-squares search (Gauss-Newton steps within a trust region) makes the rays'
-   deviations small, with the targets and limits as heavily weighted terms of the sum. Where it
-   ended just over a limit, a second one with a stiffer limit goes close to it. Where it
-   met something it can only turn back from (a focus inside glass, a beam that was cut already),
-   a search that needs no slopes goes on from there.
-4. If the task itself cannot be done with all the targets, it is searched for without the magnification
-   and then also without the length: the task comes first, and the result names what is missed.
+2. Lengths spread over the allowed ranges are tried (``gap_trials``), and with them lengths that do
+   the task and have the magnification to first order (``first_order_gaps``). The best few of
+   both that are unlike each other become starting points, with the bench as it is.
+3. From each, a search downhill (``gap_descent``) goes to the best light within the limits, along
+   them if need be. The limits come first, then the task, then the targets, then the light. If the
+   first few starting points all lead to designs as good that meet every target, the rest are left.
+4. If the targets cannot all be met, the search goes on from the nearest designs, for the best light
+   among those as near (``design_check``). If the task cannot be done, it is for the best light.
 5. The best few ends are checked in full. One replaces the bench as it is only if it is better there
    and breaks no limit, so the result is never worse than the start. (With one gap, more light
    counts as better before the quality does, as it does in ``gap_optimisation``.)
 
 Ends that are equally good but have different gaps mean that the request does not settle those
-gaps; ends that are worse are other valleys. The result says both.
+gaps; ends that are worse are other valleys, each the best for some way around. The result says both.
 """
 
 from __future__ import annotations
@@ -34,11 +33,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from scipy.optimize import least_squares, minimize
 
 from raycrafter.core import gaps, return_pass
-from raycrafter.core.design_check import DesignCheck, check_design
+from raycrafter.core.design_check import DesignCheck, as_near, best_of, check_design, still_near
+from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import DesignRequest, checked_request
+from raycrafter.core.first_order_gaps import first_order_gaps
+from raycrafter.core.gap_descent import Place, descend
 from raycrafter.core.gap_optimisation import (
     AT_BOUND_TOLERANCE_MM,
     COARSE_STEPS,
@@ -48,29 +49,17 @@ from raycrafter.core.gap_optimisation import (
     gap_limits_mm,
     place_planes_for_collimated_output,
 )
-from raycrafter.core.gap_trials import (
-    LIMIT_PENALTY,
-    STIFF_PENALTY,
-    Aims,
-    GapTrials,
-    Trial,
-    set_gaps,
-)
+from raycrafter.core.gap_trials import FREE_TOLERANCE, Aims, GapTrials, Trial, set_gaps
 from raycrafter.core.state import OpticalState
 
-SAMPLES_PER_GAP = 60  # lengths tried to choose the starting points from, for each of several gaps
-STARTING_POINTS = 8  # with the bench as it is
+SAMPLES_PER_GAP = 30  # lengths tried to choose the starting points from, of each of two kinds
+STARTING_POINTS = 12  # with the bench as it is
 UNLIKE_FRACTION = 0.1  # starting points differ by at least this much of their lengths
-ENOUGH_ENDS = 4  # if so many starting points all end at the same design, no more are tried
-MOST_STEPS = 60  # of one least-squares search
-STEP_TOLERANCE = 1e-9  # it ends when a step changes the gaps, or the sum, by less than this share
-WALL_TRIALS_PER_GAP = 60  # of the search without slopes
+ENOUGH_ENDS = 4  # if so many starting points all end at designs as good, no more are tried
 SAME_GAPS_MM = 0.1  # ends whose gaps differ by no more are the same design
 SAME_QUALITY_FRACTION = 0.01  # ends whose qualities differ by no more are equally good
 SAME_QUALITY = 0.01  # or by no more than this (µm or µrad)
 ENDS_CHECKED = 4  # different ends that are checked in full
-REFUSED = 1e9  # each residual of a trial to turn back from
-UNCHANGED_MM = 1e-3  # a gap this near to what it was has not changed
 SAMPLE_SEED = 593  # the same request always gives the same result
 
 Progress = Callable[[float, str], None]
@@ -103,13 +92,16 @@ class GapsOptimisation:
     starting_points : int
         How many starting points were searched from.
     same_design : int
-        How many of them ended at the best design.
+        How many of them ended at the best design, or one as good with other lengths for the
+        ``unsettled_gaps``.
     unsettled_gaps : tuple of int
         Gaps (by the element in front) for which equally good designs have different lengths.
     gaps_at_limit : tuple of int
         Gaps that ended at the shortest or longest they may be.
     trials : int
         How many designs were traced.
+    design : str
+        The ``design_fingerprint`` of the bench it was worked out for.
     """
 
     request: DesignRequest
@@ -122,6 +114,7 @@ class GapsOptimisation:
     unsettled_gaps: tuple[int, ...]
     gaps_at_limit: tuple[int, ...]
     trials: int
+    design: str
 
     @property
     def improved(self) -> bool:
@@ -130,12 +123,16 @@ class GapsOptimisation:
 
     @property
     def starts_agree(self) -> bool:
-        """True if every starting point ended at the best design."""
+        """True if every starting point ended at the best design or one as good."""
         return self.same_design == self.starting_points
 
     def notes(self) -> list[str]:
         """What the user should know about the result, in sentences."""
         notes = [f"Target not met: {target.describe()}" for target in self.after.missed]
+        if self.after.task.met and self.after.missed:
+            notes.append(
+                "Of the designs found that are nearest to the targets, this one has the best light"
+            )
         if self.stopped:
             notes.append("It was stopped before it was done: this is the best so far")
         if not self.improved:
@@ -152,8 +149,8 @@ class GapsOptimisation:
             )
         if self.starting_points > 1 and not self.starts_agree:
             notes.append(
-                f"The starting points did not all end at the same design: {self.same_design} of "
-                f"{self.starting_points} ended at the best one"
+                f"The starting points did not all end at designs as good: {self.same_design} of "
+                f"{self.starting_points} ended at the best"
             )
         if self.gaps_at_limit:
             notes.append(f"At the end of its range: {_gap_list(self.gaps_at_limit)}")
@@ -180,13 +177,8 @@ class _Search:
     shortest_mm: np.ndarray
     longest_mm: np.ndarray
     stop: Callable[[], bool] | None
-    best_seen: Trial | None = None
+    seen: list[Trial] = field(default_factory=list)  # those allowed that were once the best
     ends: list[Trial] = field(default_factory=list)
-    # Of the latest run: its cheapest allowed trial, and whether it was turned back.
-    run_best: tuple[float, Trial | None] = (math.inf, None)
-    turned_back: bool = False
-    over_limit_cost: float = math.inf  # the lowest cost of its trials that are not allowed
-    limit_penalty: float = LIMIT_PENALTY
 
     def evaluate(self, gaps_mm: np.ndarray) -> Trial | None:
         """A trial, unless the caller has asked to stop."""
@@ -194,78 +186,29 @@ class _Search:
             raise _Stopped
         trial = self.trials.evaluate(gaps_mm)
         if trial is not None and trial.allowed:
-            if self.best_seen is None or trial.order < self.best_seen.order:
-                self.best_seen = trial
+            if not self.seen or best_of([self.seen[-1].order, trial.order]) == 1:
+                self.seen.append(trial)
         return trial
 
     def run(self, start_mm: np.ndarray, aims: Aims) -> Trial | None:
-        """Search from one starting point; the best allowed trial met, or None."""
-        self.run_best, self.turned_back = (math.inf, None), False
-        self.over_limit_cost, self.limit_penalty = math.inf, LIMIT_PENALTY
-        first = self._cost_of(start_mm, aims)[1]
-        if first is None:
-            return None
-        self._least_squares(start_mm, first.size, aims)
-        if self.run_best[1] is not None and self.over_limit_cost < self.run_best[0]:
-            self.limit_penalty = STIFF_PENALTY  # it ended just over a limit: go close to it
-            self._least_squares(self.run_best[1].gaps_mm, first.size, aims)
-        if self.turned_back and self.run_best[1] is not None:
-            self._without_slopes(self.run_best[1].gaps_mm, aims)
-        self._try_limits(aims)
-        return self.run_best[1]
+        """Search downhill from one starting point; the best allowed trial met, or None."""
+        lowest, best = math.inf, None
 
-    def _cost_of(self, gaps_mm: np.ndarray, aims: Aims) -> tuple[float, np.ndarray | None]:
-        """The cost and residuals of a trial of this run (inf and None to turn back from)."""
-        trial = self.evaluate(gaps_mm)
-        residuals = None if trial is None else trial.residuals(aims, self.limit_penalty)
-        if trial is None or residuals is None:
-            self.turned_back = True
-            return math.inf, None
-        cost = float(residuals @ residuals)
-        if trial.allowed and cost < self.run_best[0]:
-            self.run_best = (cost, trial)
-        if not trial.allowed:
-            self.over_limit_cost = min(self.over_limit_cost, cost)
-        return cost, residuals
+        def look(gaps_mm: np.ndarray) -> Place | None:
+            nonlocal lowest, best
+            trial = self.evaluate(gaps_mm)
+            place = None if trial is None else trial.place(aims)
+            if trial is None or place is None:
+                return None
+            if trial.allowed:
+                if place.height < lowest:
+                    lowest, best = place.height, trial
+            elif (trial.limits_mm <= 0.0).all():
+                return None  # it loses light in a way that no rim shows
+            return place
 
-    def _least_squares(self, start_mm: np.ndarray, size: int, aims: Aims) -> None:
-        def residuals(gaps_mm: np.ndarray) -> np.ndarray:
-            values = self._cost_of(gaps_mm, aims)[1]
-            return np.full(size, REFUSED) if values is None else values
-
-        least_squares(
-            residuals,
-            start_mm,
-            bounds=(self.shortest_mm, self.longest_mm),
-            x_scale=np.maximum(start_mm, 10.0),
-            xtol=STEP_TOLERANCE,
-            ftol=STEP_TOLERANCE,
-            max_nfev=MOST_STEPS,
-        )
-
-    def _without_slopes(self, start_mm: np.ndarray, aims: Aims) -> None:
-        def cost(gaps_mm: np.ndarray) -> float:
-            return min(self._cost_of(gaps_mm, aims)[0], REFUSED**2)
-
-        minimize(
-            cost,
-            start_mm,
-            method="Nelder-Mead",
-            bounds=list(zip(self.shortest_mm, self.longest_mm)),
-            options={"maxfev": WALL_TRIALS_PER_GAP * start_mm.size, "xatol": 1e-3, "fatol": 1e-6},
-        )
-
-    def _try_limits(self, aims: Aims) -> None:
-        """Put a gap that ended next to its limit on it, as the steps never quite get there."""
-        best = self.run_best[1]
-        if best is None:
-            return
-        on_limit = best.gaps_mm.copy()
-        for limit_mm in (self.shortest_mm, self.longest_mm):
-            near = np.abs(best.gaps_mm - limit_mm) < AT_BOUND_TOLERANCE_MM
-            on_limit[near] = limit_mm[near]
-        if (on_limit != best.gaps_mm).any():
-            self._cost_of(on_limit, aims)
+        descend(look, start_mm, self.shortest_mm, self.longest_mm)
+        return best
 
 
 def gap_ranges_mm(state: OpticalState, request: DesignRequest) -> tuple[np.ndarray, np.ndarray]:
@@ -329,6 +272,8 @@ def optimise_gaps(
         no light can be measured with any gaps that were tried.
     """
     request = checked_request(state, request)
+    design = design_fingerprint(state)
+    state = copy.deepcopy(replace(state, imported_from=None))  # it may be changed meanwhile
     report = progress if progress is not None else lambda _fraction, _text: None
     report(0.0, "Checking the design as it is")
     before = check_design(state, request)
@@ -341,21 +286,18 @@ def optimise_gaps(
         starting_points = _search_all(search, current, report)
     except _Stopped:
         starting_points, stopped = len(search.ends), True
-    if not search.ends and search.best_seen is None and not stopped:
+    if not search.ends and not search.seen and not stopped:
         raise ValueError("Too little light gets through to measure, with any gaps that were tried")
 
     report(0.95, "Checking the best designs in full")
-    candidates = _in_order(search, current, stopped)
-    chosen, after = current, before
-    for candidate in _different(candidates)[:ENDS_CHECKED]:
-        applied = copy.deepcopy(replace(state, imported_from=None))
+    checked = [(current, before)]
+    for candidate in _different(_ranked(search, stopped))[:ENDS_CHECKED]:
+        applied = copy.deepcopy(state)
         _set(applied, request, candidate.gaps_mm)
-        checked = check_design(applied, request)
-        if after is not before and _equally_good(checked, after):
-            if sum(checked.rays_through) <= sum(after.rays_through):
-                continue  # those nearest to the bench as it is come first
-        if checked.keeps_limits_of(before) and _is_better(checked, after, len(current) == 1):
-            chosen, after = candidate.gaps_mm, checked
+        check = check_design(applied, request)
+        if check.keeps_limits_of(before):
+            checked.append((candidate.gaps_mm, check))
+    chosen, after = _best_checked(checked)
     same, unsettled = _agreement(search.ends, chosen)
     at_limit = np.minimum(chosen - shortest, longest - chosen) < AT_BOUND_TOLERANCE_MM
     report(1.0, "Done")
@@ -373,78 +315,117 @@ def optimise_gaps(
         unsettled_gaps=tuple(np.array(request.gap_indices)[unsettled].tolist()),
         gaps_at_limit=tuple(np.array(request.gap_indices)[at_limit].tolist()),
         trials=trials.count,
+        design=design,
     )
 
 
-def _is_better(design: DesignCheck, other: DesignCheck, one_gap: bool) -> bool:
-    """True if a design is better than another that it loses no light to.
+def _best_checked(checked: list[tuple[np.ndarray, DesignCheck]]) -> tuple[np.ndarray, DesignCheck]:
+    """The best of the designs checked in full, the first of which is the bench as it is.
 
-    For one gap the light counts before the quality, as in ``gap_optimisation``: a rim that cuts
-    a beam down makes its spot or its angle small, which is no merit. No target may be lost by it.
+    Of others that are as good, it is the one that lets the most light through, and of these the
+    nearest to the bench as it is. For one gap the light counts before the quality, as in
+    ``gap_optimisation``: a rim that cuts a beam down makes its spot or its angle small, which is no
+    merit. No target may be lost by it.
     """
-    if one_gap and sum(design.rays_through) != sum(other.rays_through):
-        more_light = sum(design.rays_through) > sum(other.rays_through)
-        missed, missed_before = ({t.name for t in each.missed} for each in (design, other))
-        return more_light and missed <= missed_before
-    return design.order < other.order
+    current, before = checked[0]
+    others = checked[1:]
+    if current.size == 1:
+        missed = {target.name for target in before.missed}
+        lighter = [
+            each
+            for each in others
+            if sum(each[1].rays_through) > sum(before.rays_through)
+            and {target.name for target in each[1].missed} <= missed
+        ]
+        if lighter:
+            most = max(sum(check.rays_through) for _gaps, check in lighter)
+            checked = [each for each in lighter if sum(each[1].rays_through) == most]
+    best = checked[best_of([check.order for _gaps, check in checked])]
+    if best[1] is before:
+        return best
+    nearest = min(check.order[1] for _gaps, check in checked if check.order[0] <= best[1].order[0])
+    as_good = [
+        each
+        for each in checked
+        if each[1] is not before
+        and each[1].order[0] <= best[1].order[0]
+        and as_near(each[1].order[1], nearest)
+        and _equally_good(each[1].quality, best[1].quality)
+    ]
+    return min(
+        as_good,
+        key=lambda each: (-sum(each[1].rays_through), float(np.abs(each[0] - current).sum())),
+    )
 
 
 def _search_all(search: _Search, current: np.ndarray, report: Progress) -> int:
-    """Try the starting points, with all the targets and, if the task cannot be done so, with
-    fewer. Fills ``search.ends``, and returns how many starting points they come from."""
-    samples = _samples(search, current)
-    request = search.trials.request
+    """Search from every starting point, and again from the designs nearest to the targets if these
+    cannot be met. Fills ``search.ends``, and returns how many starting points they come from."""
     first = search.evaluate(current)
     # No light may be lost that gets through now. For one gap, and where nothing can be measured
-    # now, it is as in ``gap_optimisation``: of all the light any trial lets through, none may.
+    # now, it is as in ``gap_optimisation``: of the most light any trial lets through, none may.
     as_for_one_gap = current.size == 1 or first is None or not math.isfinite(first.quality)
     if first is not None and not as_for_one_gap:
-        search.trials.require_light(first.light, first.over_rims_mm)
+        search.trials.require_light(first)
         first = search.evaluate(current)
     tried = [first]
+    samples = _samples(search, current)
+    solved = _first_order_samples(search, current)
+    samples += solved
     for number, gaps_mm in enumerate(samples):
         tried.append(search.evaluate(gaps_mm))
         report(0.3 * number / len(samples), "Looking for starting points")
     measured = [trial for trial in tried if trial is not None and math.isfinite(trial.quality)]
     if as_for_one_gap and measured:
-        light = np.max([trial.light for trial in measured], axis=0)
-        search.trials.require_light(light, np.zeros(1))
-        search.best_seen = None  # it may have lost light
-        measured = [
-            again for trial in measured if (again := search.evaluate(trial.gaps_mm)) is not None
-        ]
+        search.trials.require_light(max(measured, key=lambda trial: float(trial.light.sum())))
+        search.seen.clear()  # they may have lost light
+        again = [search.evaluate(trial.gaps_mm) for trial in measured]
+        measured = [trial for trial in again if trial is not None]
 
-    choices = [Aims()]
-    if request.magnification is not None:
-        choices.append(Aims(magnification=False))
-    if request.longest_mm is not None:
-        choices.append(Aims(magnification=False, length=False))
-    kept: list[Trial] = []
-    count, total = 0, 0
-    for number, aims in enumerate(choices):
-        starts = _starting_points(search, measured, current, aims)
-        search.ends = []
-        for index, start_mm in enumerate(starts):
-            done = (number + index / len(starts)) / len(choices)
-            report(0.3 + 0.65 * done, f"Searching from starting point {index + 1}")
-            end = search.run(start_mm, aims)
-            count = index + 1
+    starts = _starting_points(search, measured, current, Aims(), solved)
+    for number, start_mm in enumerate(starts):
+        report(0.3 + 0.5 * number / len(starts), f"Searching from starting point {number + 1}")
+        end = search.run(start_mm, Aims())
+        if end is not None:
+            search.ends.append(end)
+        count = number + 1
+        if count == ENOUGH_ENDS == len(search.ends) == len(_as_good(search.ends)):
+            if search.ends[0].order[:2] == (0.0, 0.0):  # else more are tried to meet the targets
+                break
+    if not any(end.order[0] == 0.0 for end in search.ends):
+        # The task cannot be done: the best light is the nearest to doing it.
+        light_only = Aims(light_only=True)
+        starts = _starting_points(search, measured, current, light_only)
+        for number, start_mm in enumerate(starts):
+            report(0.8 + 0.15 * number / len(starts), "Looking for the best light")
+            end = search.run(start_mm, light_only)
             if end is not None:
                 search.ends.append(end)
-            if count == ENOUGH_ENDS == len(search.ends) and len(_different(search.ends)) == 1:
-                break
-        if search.ends and min(end.order for end in search.ends)[0] == 0.0:
-            break
-        kept += search.ends
-        total += count
-    else:  # the task cannot be done: the ends of every set of targets
-        search.ends, count = kept, total
+        return count + len(starts)
+    _improve_nearest(search, report)
     return count
 
 
+def _improve_nearest(search: _Search, report: Progress) -> None:
+    """If the task can be done but not with all the targets, look for the best light among the designs
+    ``as_near`` to them as the nearest end; the ends that are become what is found from them."""
+    doing_it = [end for end in search.ends if end.order[0] == 0.0]
+    if not doing_it or min(end.order[1] for end in doing_it) == 0.0:
+        return
+    nearest = min(end.order[1] for end in doing_it)
+    aims = Aims(missed_by=nearest + FREE_TOLERANCE * (still_near(nearest) - nearest))
+    near = [end for end in doing_it if as_near(end.order[1], nearest)]
+    for number, end in enumerate(_different(near)):
+        report(0.8 + 0.15 * number / len(near), "Looking for the best light near the targets")
+        better = search.run(end.gaps_mm, aims)
+        if better is not None:
+            search.ends = [better if _same_design(each, end) else each for each in search.ends]
+
+
 def _samples(search: _Search, current: np.ndarray) -> list[np.ndarray]:
-    """Lengths spread over the ranges: evenly for one gap; for more, at random but with every part
-    of each gap's range visited, half of them more closely among the short gaps."""
+    """Lengths to choose the starting points from: evenly spread for one gap; for more, at random
+    but with every part of each gap's range visited, half of them more closely among the short
+    gaps."""
     low, high = search.shortest_mm, search.longest_mm
     if current.size == 1:
         return [np.array([value]) for value in np.linspace(low[0], high[0], COARSE_STEPS)]
@@ -458,21 +439,47 @@ def _samples(search: _Search, current: np.ndarray) -> list[np.ndarray]:
     return [by_ratio[row] if row % 2 else evenly[row] for row in range(count)]
 
 
+def _first_order_samples(search: _Search, current: np.ndarray) -> list[np.ndarray]:
+    """As many lengths that do the task, and have the magnification asked for if that can be, to
+    first order (``first_order_gaps``); none for one gap, whose whole range is looked at."""
+    if current.size == 1:
+        return []
+    count = SAMPLES_PER_GAP * current.size
+    generator = np.random.default_rng(SAMPLE_SEED)
+    return first_order_gaps(search.trials, search.shortest_mm, search.longest_mm, count, generator)
+
+
 def _starting_points(
-    search: _Search, tried: list[Trial], current: np.ndarray, aims: Aims
+    search: _Search,
+    tried: list[Trial],
+    current: np.ndarray,
+    aims: Aims,
+    solved: Sequence[np.ndarray] = (),
 ) -> list[np.ndarray]:
-    """The bench as it is and the best of what was tried, each unlike those before it."""
-    usable = [trial for trial in tried if math.isfinite(trial.cost(aims))]
-    usable.sort(key=lambda trial: trial.cost(aims))
+    """The bench as it is and the best of what was tried, each unlike those before it. Every other
+    one is the best of those ``solved`` to first order: they may break a limit by a little, and rank
+    low for it, and yet be the only ones near a design that meets the targets."""
     starts = [np.clip(current, search.shortest_mm, search.longest_mm)]
-    if current.size == 1 and usable:
-        starts.append(usable[0].gaps_mm)  # the valley that one gap's own optimisation takes
-    for trial in usable:
-        if len(starts) >= STARTING_POINTS:
-            break
-        if all(_unlike(trial.gaps_mm, other) for other in starts):
-            starts.append(trial.gaps_mm)
+    in_order = _best_first(tried, aims)
+    if current.size == 1 and in_order:
+        starts.append(in_order[0])  # the valley that one gap's own optimisation takes
+    solutions = {gaps_mm.tobytes() for gaps_mm in solved}
+    from_solved = [gaps_mm for gaps_mm in in_order if gaps_mm.tobytes() in solutions]
+    queues = [iter(from_solved), iter(in_order)]
+    while queues and len(starts) < STARTING_POINTS:
+        queue = queues.pop(0)
+        for gaps_mm in queue:
+            if all(_unlike(gaps_mm, other) for other in starts):
+                starts.append(gaps_mm)
+                queues.append(queue)
+                break
     return starts
+
+
+def _best_first(tried: list[Trial], aims: Aims) -> list[np.ndarray]:
+    """The gaps of the trials that a search can start from, the most promising first."""
+    heights = [(trial.height(aims), number) for number, trial in enumerate(tried)]
+    return [tried[number].gaps_mm for height, number in sorted(heights) if math.isfinite(height)]
 
 
 def _unlike(first_mm: np.ndarray, second_mm: np.ndarray) -> bool:
@@ -481,59 +488,59 @@ def _unlike(first_mm: np.ndarray, second_mm: np.ndarray) -> bool:
     return bool(share.max() > UNLIKE_FRACTION)
 
 
-def _in_order(search: _Search, current: np.ndarray, stopped: bool) -> list[Trial]:
-    """The ends (and the best trial of a search that was stopped), best first; of those equally
-    good, the one that lets the most light through and then the nearest to
-    the bench as it is first."""
-    found = list(search.ends)
-    if stopped and search.best_seen is not None:
-        found.append(search.best_seen)
-    if not found:
-        return []
-    best = min(found, key=lambda trial: trial.order)
-    as_good = [trial for trial in found if _equally_good(trial, best)]
-    as_good.sort(
-        key=lambda trial: (
-            -round(float(trial.light.sum())),
-            float(np.abs(trial.gaps_mm - current).sum()),
-        )
-    )
-    others = sorted(
-        (trial for trial in found if not _equally_good(trial, best)), key=lambda trial: trial.order
-    )
-    return as_good + others
+def _ranked(search: _Search, stopped: bool) -> list[Trial]:
+    """The ends (and the best trial of a search that was stopped), best first."""
+    left = list(search.ends)
+    if stopped and search.seen:
+        left.append(search.seen[-1])
+    ranked = []
+    while left:
+        ranked.append(left.pop(best_of([trial.order for trial in left])))
+    return ranked
 
 
-def _equally_good(trial: Trial | DesignCheck, best: Trial | DesignCheck) -> bool:
-    """True if two designs meet the same targets, and their qualities hardly differ."""
-    if not np.allclose(trial.order[:2], best.order[:2], atol=1e-3):
-        return False
-    return trial.quality - best.quality <= SAME_QUALITY + SAME_QUALITY_FRACTION * best.quality
+def _equally_good(quality: float, best: float) -> bool:
+    """True if two designs' qualities hardly differ."""
+    return quality - best <= SAME_QUALITY + SAME_QUALITY_FRACTION * best
+
+
+def _same_design(first: Trial, second: Trial) -> bool:
+    return bool(np.abs(first.gaps_mm - second.gaps_mm).max() <= SAME_GAPS_MM)
 
 
 def _different(candidates: list[Trial]) -> list[Trial]:
     """The candidates without those that are the same design as an earlier one."""
     kept: list[Trial] = []
     for trial in candidates:
-        if all(np.abs(trial.gaps_mm - other.gaps_mm).max() > SAME_GAPS_MM for other in kept):
+        if not any(_same_design(trial, other) for other in kept):
             kept.append(trial)
     return kept
 
 
-def _agreement(ends: list[Trial], chosen: np.ndarray) -> tuple[int, np.ndarray]:
-    """How many starting points ended at the design chosen, and which gaps (a mask) differ among
-    ends that are as good as it."""
-    unsettled = np.zeros(chosen.size, dtype=bool)
+def _as_good(ends: list[Trial]) -> list[Trial]:
+    """The ends that are as good as the best of them, itself included."""
     if not ends:
-        return 0, unsettled
-    best = min(ends, key=lambda end: end.order)
-    same = 0
-    for end in ends:
-        apart = np.abs(end.gaps_mm - chosen) > SAME_GAPS_MM
-        same += not apart.any()
-        if _equally_good(end, best):
-            unsettled |= apart
-    return same, unsettled
+        return []
+    best = ends[best_of([end.order for end in ends])]
+    return [
+        end
+        for end in ends
+        if end.order[0] <= best.order[0]
+        and as_near(end.order[1], best.order[1])
+        and _equally_good(end.quality, best.quality)
+    ]
+
+
+def _agreement(ends: list[Trial], chosen: np.ndarray) -> tuple[int, np.ndarray]:
+    """How many starting points ended at the design chosen or one as good, and which gaps (a mask)
+    differ among these."""
+    unsettled = np.zeros(chosen.size, dtype=bool)
+    best = _as_good(ends)
+    if not any(np.abs(end.gaps_mm - chosen).max() <= SAME_GAPS_MM for end in best):
+        return 0, unsettled  # the bench as it is was better, or it was stopped
+    for end in best:
+        unsettled |= np.abs(end.gaps_mm - chosen) > SAME_GAPS_MM
+    return len(best), unsettled
 
 
 # -------------------------------------------------------------------------- applying
@@ -555,7 +562,7 @@ def _set(state: OpticalState, request: DesignRequest, gaps_mm: np.ndarray) -> No
 
 
 def apply_optimised_gaps(
-    state: OpticalState, request: DesignRequest, changes: Sequence[GapChange]
+    state: OpticalState, request: DesignRequest, changes: Sequence[GapChange], design: str
 ) -> None:
     """Set the gaps that ``optimise_gaps`` found: all of them or, if it raises, none.
 
@@ -567,14 +574,17 @@ def apply_optimised_gaps(
         The request they were found for; its task says what the image plane does.
     changes : sequence of GapChange
         The result's ``changes``.
+    design : str
+        The result's ``design``.
 
     Raises
     ------
     ValueError
-        If the design's gaps are no longer those the changes were worked out from, or a gap
-        cannot be set, e.g. as it has been locked since.
+        If anything the result depends on has changed since (``design_fingerprint``: a lens, a
+        field, a gap, a medium, a mirror, the stop, ...), or a gap cannot be set, as it has been
+        locked since.
     """
-    if not all(_still_as_before(state, change) for change in changes):
+    if design != design_fingerprint(state):
         raise ValueError("The design has changed since these gaps were found: optimise it again")
     if all(change.after_mm == change.before_mm for change in changes):
         return
@@ -584,13 +594,3 @@ def apply_optimised_gaps(
     gaps_mm = np.array([change.after_mm for change in ordered])
     _set(copy.deepcopy(state), request, gaps_mm)  # raises here if it cannot be done
     _set(state, request, gaps_mm)
-
-
-def _still_as_before(state: OpticalState, change: GapChange) -> bool:
-    """True if a gap is where, and as long as, it was when its change was found."""
-    index = change.element_index
-    if index != gaps.SOURCE_GAP_INDEX and not 0 <= index < len(state.elements):
-        return False
-    if not state.elements or _front_id(state, index) != change.front_id:
-        return False
-    return abs(current_gap_mm(state, index) - change.before_mm) <= UNCHANGED_MM

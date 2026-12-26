@@ -18,7 +18,7 @@ from raycrafter.core.design_request import (
     SMALLEST_GAP_MM,
     DesignRequest,
 )
-from raycrafter.core.gap_optimisation import FOCUS
+from raycrafter.core.gap_optimisation import FOCUS, current_gap_mm
 from raycrafter.core.gap_search import GapChange, GapsOptimisation
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
@@ -81,6 +81,7 @@ def result_to_plain(result: GapsOptimisation) -> dict:
     """A result as plain data, for JSON."""
     return {
         "task": result.request.task,
+        "design": result.design,
         "improved": result.improved,
         "gaps": [
             {
@@ -113,29 +114,29 @@ class GapSearchTools:
 
         def image_plane_placed(self) -> None: ...
 
-    def apply_optimised_gaps(self, task: str, gaps: list[dict]) -> dict:
+    def apply_optimised_gaps(self, task: str, gaps: list[dict], design: str) -> dict:
         """Set the gaps a gap search found (start_gap_search), all in one edit.
 
-        ``task`` and ``gaps`` are those of gap_search_result: each gap has ``element`` (the id of
-        the element in front, or -1 for the gap from the source plane), ``before_mm`` and
-        ``after_mm``. For "relay" and "focus" the image plane stays where it is unless its gap is
-        one of them; for "expand" and "collimate" it goes where ``autofocus`` would put it for a
-        collimated output. Refused, with nothing changed, if a gap is no longer
-        ``before_mm`` long, as the design has then changed since the search.
+        ``task``, ``gaps`` and ``design`` are those of gap_search_result: each gap has ``element``
+        (the id of the element in front, or -1 for the gap from the source plane) and
+        ``after_mm``; ``design`` says which design they were found for. For "relay" and "focus" the
+        image plane stays where it is unless its gap is one of them; for "expand" and "collimate"
+        it goes where ``autofocus`` would put it for a collimated output. Refused, with nothing
+        changed, if a lens, a field, a gap or anything else that the light depends on has changed
+        since the search.
         """
         state = self.model.state
         changes = []
         for gap in gaps:
-            missing = {"element", "before_mm", "after_mm"} - set(gap)
+            missing = {"element", "after_mm"} - set(gap)
             if missing:
                 raise ValueError(f"A gap needs {', '.join(sorted(missing))}")
             index = gap_index(state, gap["element"])
             front_id = "" if index == SOURCE_GAP_INDEX else state.elements[index].element_id
-            changes.append(
-                GapChange(index, front_id, float(gap["before_mm"]), float(gap["after_mm"]))
-            )
+            before_mm = current_gap_mm(state, index)
+            changes.append(GapChange(index, front_id, before_mm, float(gap["after_mm"])))
         request = DesignRequest(task, tuple(change.element_index for change in changes))
-        self.model.apply_optimised_gaps(request, changes)
+        self.model.apply_optimised_gaps(request, changes, design)
         if request.goal == FOCUS:  # for the image plane where it is
             self.image_plane_placed()
         return self.get_design()

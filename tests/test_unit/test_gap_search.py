@@ -11,7 +11,7 @@ import pytest
 
 from raycrafter.core import assemblies, examples, gaps, return_pass
 from raycrafter.core.analysis import trace_spot
-from raycrafter.core.design_check import check_design
+from raycrafter.core.design_check import best_of, check_design
 from raycrafter.core.design_request import (
     COLLIMATE_SOURCE,
     EXPAND,
@@ -20,9 +20,10 @@ from raycrafter.core.design_request import (
     DesignRequest,
 )
 from raycrafter.core.fold_mirrors import make_mirror
+from raycrafter.core.gap_descent import descend
 from raycrafter.core.gap_optimisation import COLLIMATE, FOCUS, optimise_gap
 from raycrafter.core.gap_search import apply_optimised_gaps, optimise_gaps
-from raycrafter.core.gap_trials import GapTrials, set_gaps
+from raycrafter.core.gap_trials import Aims, GapTrials, set_gaps
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
@@ -109,7 +110,7 @@ def test_a_4f_relay_of_scanned_beams_puts_the_image_at_the_image_of_the_source_p
     state = thin((50.0, 100.0), (100.0, 200.0), fields=beams, image_z=300.0, source_z=50.0)
     request = DesignRequest(EXPAND, (0,), 2.0)
     result = optimise_gaps(state, request)
-    apply_optimised_gaps(state, request, result.changes)
+    apply_optimised_gaps(state, request, result.changes, result.design)
     assert after_mm(result) == pytest.approx([150.0], abs=1e-3)
     assert state.image_z - state.elements[1].z == pytest.approx(100.0, abs=0.01)
 
@@ -120,9 +121,9 @@ def test_a_4f_relay_with_the_object_on_the_focus_does_not_settle_the_lens_gap():
     result = optimise_gaps(state, DesignRequest(RELAY, (0, 1), 2.0))
     assert after_mm(result)[1] == pytest.approx(100.0, abs=0.01)
     assert result.unsettled_gaps == (0,)
-    assert not result.starts_agree
+    assert result.starts_agree  # at designs as good, which is what counts
     assert any("does not settle" in note for note in result.notes())
-    assert any("did not all end at the same design" in note for note in result.notes())
+    assert not any("did not all end" in note for note in result.notes())
 
 
 # --------------------------------------------------------- as today's optimisation of one gap
@@ -179,7 +180,7 @@ def test_a_magnification_that_cannot_be_had_is_named_and_the_task_still_done():
     result = optimise_gaps(state, DesignRequest(EXPAND, (0,), 4.0))
     assert after_mm(result) == pytest.approx([200.0], abs=1e-3)
     assert [target.name for target in result.after.missed] == ["magnification"]
-    assert "Target not met: magnification: 3x, not within 0.04x of 4x" in result.notes()
+    assert "Target not met: magnification: 3x, not within 0.04x of 4x (25 % off)" in result.notes()
 
 
 def test_a_length_that_cannot_be_had_is_named():
@@ -276,7 +277,7 @@ def test_the_result_is_never_worse_than_the_start_on_the_full_check(catalogue):
     state = doublets(catalogue, *lenses, fields=points, image_z=290.0)
     request = DesignRequest(RELAY, (0, 1), 2.0)
     first = optimise_gaps(state, request)
-    apply_optimised_gaps(state, request, first.changes)
+    apply_optimised_gaps(state, request, first.changes, first.design)
     # What was reported is what the design now has, by the spots the window shows.
     spots_um = [
         1e3 * trace_spot(replace(state, selected_field_index=number)).rms_radius
@@ -404,7 +405,7 @@ def test_a_scan_relay_with_a_scanner_keeps_its_scan():
     model.state = state
     request = DesignRequest(COLLIMATE_SOURCE, (lens,))
     result = model.optimise_gaps(request)
-    model.apply_optimised_gaps(request, result.changes)
+    model.apply_optimised_gaps(request, result.changes, result.design)
     assert result.after.order <= result.before.order
     assert model.state.fields == fields_before
 
@@ -423,7 +424,7 @@ def test_a_gap_of_a_return_pass_moves_both_passes():
     request = DesignRequest(COLLIMATE_SOURCE, (on_the_way_back,))
     result = model.optimise_gaps(request)
     assert [change.element_index for change in result.changes] == [gap]
-    model.apply_optimised_gaps(result.request, result.changes)
+    model.apply_optimised_gaps(result.request, result.changes, result.design)
     assert return_pass.difference(model.state) is None
     assert model.air_gaps()[gap].width_mm == pytest.approx(after_mm(result)[0])
     one = optimise_gap(double_pass_bench(behind=False).model.state, gap, COLLIMATE, False)
@@ -473,7 +474,8 @@ def test_applying_is_one_undo_step():
     model.clear_undo_history()
     before = copy.deepcopy(model.state)
     request = DesignRequest(RELAY, (0, 1), 2.0)
-    model.apply_optimised_gaps(request, model.optimise_gaps(request).changes)
+    result = model.optimise_gaps(request)
+    model.apply_optimised_gaps(request, result.changes, result.design)
     model.record_undo_step()
     assert model.state != before
     assert model.undo()
@@ -488,7 +490,7 @@ def test_a_result_is_not_applied_to_a_design_that_has_changed():
     gaps.set_gap(state, 1, 170.0)
     changed = copy.deepcopy(state)
     with pytest.raises(ValueError, match="has changed since"):
-        apply_optimised_gaps(state, request, result.changes)
+        apply_optimised_gaps(state, request, result.changes, result.design)
     assert state == changed
 
 
@@ -500,5 +502,150 @@ def test_a_result_that_can_no_longer_be_set_changes_nothing():
     state.image_gap_locked = True
     changed = copy.deepcopy(state)
     with pytest.raises(ValueError, match="locked"):
-        apply_optimised_gaps(state, request, result.changes)
+        apply_optimised_gaps(state, request, result.changes, result.design)
     assert state == changed
+
+
+# ----------------------------------------------------------- finding the best (the review)
+
+
+def three_lens_relay(catalogue) -> OpticalState:
+    """Points imaged by three doublets, f 50, 100 and 200 mm."""
+    fields = [
+        ObjectPoint(height_y_mm=height_mm, numerical_aperture=0.05, wavelength_nm=wavelength_nm)
+        for height_mm in (0.0, 2.0, 4.0)
+        for wavelength_nm in (486.0, 555.0, 656.0)
+    ]
+    lenses = (
+        ("AC254-050-A", 50.0, True),
+        ("AC254-100-A", 160.0, False),
+        ("AC254-200-A", 230.0, False),
+    )
+    return doublets(catalogue, *lenses, fields=fields, image_z=390.0)
+
+
+def test_a_three_lens_relay_that_can_magnify_twice_does(catalogue):
+    """It was reported to reach 1.56x at most: the searches stopped beside the rims. The design found
+    was checked with a ray trace of its own: 2.02x, all light through, a 37.5 um spot."""
+    state = three_lens_relay(catalogue)
+    result = optimise_gaps(state, DesignRequest(RELAY, (0, 1, 2), 2.0))
+    assert result.after.missed == ()
+    assert result.after.targets[0].reached == pytest.approx(2.0, abs=0.02)
+    assert result.after.quality < 38.0
+    assert result.after.rays_through == result.after.rays_launched
+
+
+def test_a_three_lens_expander_is_searched_from_enough_places(catalogue):
+    """It has three real minima (768, 430 and 368 urad); the search used to give the second."""
+    fields = [
+        BeamField(diameter_mm=6.0, wavelength_nm=wavelength_nm)
+        for wavelength_nm in (486.0, 555.0, 656.0)
+    ]
+    lenses = (
+        ("AC254-050-A", 100.0, False),
+        ("AC254-100-A", 180.0, False),
+        ("AC508-150-A", 320.0, False),
+    )
+    state = doublets(catalogue, *lenses, fields=fields, image_z=500.0)
+    result = optimise_gaps(state, DesignRequest(EXPAND, (0, 1), 3.0))
+    assert result.after.missed == ()
+    assert result.after.quality < 375.0
+    assert not result.starts_agree
+    assert any("designs as good" in note for note in result.notes())
+
+
+def test_of_the_designs_nearest_to_the_targets_the_best_light_is_taken():
+    """2 and 2.5 tolerances off are as near; 3.2 is not, though its light is better. A design that
+    meets the targets has no equals among those that do not."""
+    orders = [(0.0, 2.0, 9.0), (0.0, 2.5, 5.0), (0.0, 3.2, 1.0)]
+    assert best_of(orders) == 1
+    assert best_of([*orders, (0.0, 0.0, 50.0)]) == 3
+    assert best_of([*orders, (7.0, 0.0, 7.0)]) == 1  # this one does not do the task
+    # Far off, a tenth of the miss counts as near.
+    assert best_of([(0.0, 25.0, 900.0), (0.0, 27.4, 1.0), (0.0, 27.6, 0.0)]) == 1
+
+
+def test_the_result_says_how_near_it_comes(catalogue):
+    state = thin((50.0, 40.0), (150.0, 200.0), fields=[BEAM], image_z=400.0)
+    result = optimise_gaps(state, DesignRequest(EXPAND, (0,), 4.0, longest_mm=150.0))
+    text = "; ".join(result.notes())
+    assert "% off)" in text and "mm too long)" in text and "nearest to the targets" in text
+
+
+def test_a_search_goes_along_a_rim_and_does_not_stop_beside_it(catalogue):
+    """From the design the old search stopped at (gaps 148.23, 17.15 and 37.37 mm, 7.4 um), light as
+    good as 5.8 um is a way along the rim that the first lens's gap is held at."""
+    state = three_lens_relay(catalogue)
+    trials = GapTrials(state, DesignRequest(RELAY, (0, 1, 2)), frozenset())
+    trials.require_light(trials.evaluate(np.array([100.0, 63.5, 153.5])))
+    start = np.array([148.2, 17.15, 37.37])
+    ends = []
+
+    def look(gaps_mm):
+        trial = trials.evaluate(gaps_mm)
+        if trial is None:
+            return None
+        if trial.allowed:
+            ends.append(trial.quality)
+        return trial.place(Aims())
+
+    descend(look, start, np.array([0.5, 0.5, 1.0]), np.array([400.0, 400.0, 400.0]))
+    assert min(ends) < 5.9 < ends[0]
+
+
+def test_with_no_light_at_the_start_the_brightest_trial_says_what_is_possible(catalogue):
+    """With several gaps each field's light was compared with the most that any trial let through of
+    that field, which no one design need reach: nothing was then allowed."""
+    state = doublets(
+        catalogue,
+        ("AC254-050-A", 45.0, True),
+        ("AC254-100-A", 900.0, False),
+        fields=POINTS,
+        image_z=1000.0,
+    )
+    result = optimise_gaps(state, DesignRequest(RELAY, (0, 1), 2.0))
+    assert result.improved and result.after.missed == ()
+
+
+def test_which_field_is_selected_does_not_matter(catalogue):
+    """The magnification was that at the selected field's wavelength."""
+    fields = [
+        ObjectPoint(height_y_mm=height_mm, numerical_aperture=0.05, wavelength_nm=wavelength_nm)
+        for height_mm, wavelength_nm in ((0.0, 486.0), (2.0, 656.0))
+    ]
+    lenses = ("LA1509-A", 110.0, True), ("LA1509-A", 330.0, False)
+    state = doublets(catalogue, *lenses, fields=fields, image_z=430.0)
+    request = DesignRequest(RELAY, (0, 1), 1.0)
+    first = check_design(state, request)
+    state.selected_field_index = 1
+    assert check_design(state, request) == first
+
+
+def test_a_stop_in_the_middle_gives_the_best_so_far(catalogue):
+    state = three_lens_relay(catalogue)
+    request = DesignRequest(RELAY, (0, 1, 2), 2.0)
+    before = copy.deepcopy(state)
+    asked = 0
+
+    def stop() -> bool:
+        nonlocal asked
+        asked += 1
+        return asked > 250
+
+    result = optimise_gaps(state, request, stop=stop)
+    assert result.stopped and result.trials == 250 and state == before
+    assert any("stopped before it was done" in note for note in result.notes())
+    assert best_of([result.before.order, result.after.order]) == 1 and result.improved
+
+
+def test_the_bench_may_change_while_the_search_runs():
+    """A script's bench may: the result is for the one that was asked about."""
+    state = thin((50.0, 40.0), (150.0, 200.0), fields=[BEAM], image_z=400.0)
+    request = DesignRequest(EXPAND, (0,), 3.0)
+    alone = optimise_gaps(state, request)
+
+    def change(_fraction: float, _text: str) -> None:
+        state.elements[1] = make_paraxial_lens(75.0, state.elements[1].z, 50.0)
+
+    changed = optimise_gaps(state, request, progress=change)
+    assert changed.changes == alone.changes and changed.design == alone.design

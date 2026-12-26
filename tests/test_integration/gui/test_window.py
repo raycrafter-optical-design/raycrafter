@@ -275,6 +275,7 @@ def test_an_agent_adds_a_fold_mirror_to_the_open_window_and_it_can_be_undone(app
 
 def test_gaps_an_agent_sets_together_are_one_undo_step(application, tmp_path):
     from raycrafter.control.link import LinkClient
+    from raycrafter.core.design_fingerprint import design_fingerprint
     from raycrafter.gui.agent_link import AgentLink
 
     model = OpticalModel(empty=True)
@@ -295,7 +296,7 @@ def test_gaps_an_agent_sets_together_are_one_undo_step(application, tmp_path):
             application,
             LinkClient(endpoint_path),
             "apply_optimised_gaps",
-            {"task": "collimate", "gaps": gaps},
+            {"task": "collimate", "gaps": gaps, "design": design_fingerprint(model.state)},
         )
         widths_mm = [gap.width_mm for gap in window.model.air_gaps()]
         assert widths_mm[:2] == pytest.approx([90.0, 120.0])

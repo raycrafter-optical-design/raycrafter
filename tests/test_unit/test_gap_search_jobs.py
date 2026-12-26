@@ -55,16 +55,17 @@ def test_a_job_finds_the_gap_and_another_tool_sets_it(server):
     assert all(target["met"] for target in result["after"]["targets"])
     assert call(server, "get_design", {})["elements"][0]["gap_after_mm"] == pytest.approx(180.0)
 
-    to_set = {"task": result["task"], "gaps": result["gaps"]}
+    to_set = {name: result[name] for name in ("task", "gaps", "design")}
     design = call(server, "apply_optimised_gaps", to_set)
     assert design["elements"][0]["gap_after_mm"] == pytest.approx(200.0, abs=1e-3)
     with pytest.raises(ToolError, match="has changed since"):
         call(server, "apply_optimised_gaps", to_set)
+    assert call(server, "get_design", {}) == design  # nothing was changed by the refusal
     with pytest.raises(ToolError, match="A gap needs after_mm"):
         call(
             server,
             "apply_optimised_gaps",
-            {"task": "expand", "gaps": [{"element": 0, "before_mm": 1.0}]},
+            {"task": "expand", "gaps": [{"element": 0, "before_mm": 1.0}], "design": ""},
         )
 
 
@@ -86,6 +87,17 @@ def test_cancel_stops_the_job_and_kills_its_process(server):
     assert process.poll() is not None
     with pytest.raises(ToolError, match="cancelled"):
         call(server, "gap_search_result", {"job_id": job_id})
+
+
+def test_a_job_whose_process_is_killed_has_failed(server):
+    job_id = call(server, "start_gap_search", {"task": "expand", "gaps": [0]})["job_id"]
+    worker = server.gap_search_jobs._jobs[job_id].worker
+    deadline = time.monotonic() + 60
+    while worker._process is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    worker._process.kill()
+    status = wait_until_not_running(server, job_id)
+    assert status["state"] == "failed" and "gap search process stopped" in status["error"]
 
 
 def test_an_unknown_job_id_is_a_tool_error(server):
