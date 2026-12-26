@@ -167,6 +167,7 @@ def mirror_sentence(request: ScanLensRequest) -> str:
     scanner. The mirror is taken to stand at 45 degrees to the beam at rest."""
     if request.scanner is None:
         return ""
+    assert request.field_deg is not None  # filled in by ``checked_scan``
     entry = _scanner(request.scanner)
     outline = entry.mirrors[0].outline
     width_mm, length_mm = outline.width_mm, outline.length_mm

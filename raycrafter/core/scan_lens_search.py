@@ -70,6 +70,7 @@ from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
     SINGLE_ACHROMAT,
+    FoundDesign,
     give_ranks,
     left_out_sentence,
     tie_sentence,
@@ -472,8 +473,8 @@ def _shortlist(
 
 
 def _judge_as_built(
-    designs: list[ScanDesign],
-    compared: list[ScanDesign],
+    designs: list[FoundDesign],
+    compared: list[FoundDesign],
     request: ScanLensRequest,
     progress: Progress,
     stop: Stop,
@@ -605,7 +606,7 @@ def find_scan_lenses(
 
     shortlist = _shortlist(candidates, request, stopped)
     check_share = (1.0 - as_built_share) - search_share
-    designs: list[ScanDesign] = []
+    designs: list[FoundDesign] = []
     dropped: Counter = Counter()
     for number, candidate in enumerate(shortlist):
         if len(designs) >= request.designs and stop():  # enough to answer with
@@ -636,7 +637,9 @@ def find_scan_lenses(
     stopped = stopped or (request.as_built and stop())
     if request.as_built and not stopped:
         to_build = _designs_to_build(designs, request)
-        compared = [design for design in (achromat, pair, bought) if design is not None]
+        compared: list[FoundDesign] = [
+            design for design in (achromat, pair, bought) if design is not None
+        ]
         stopped = _judge_as_built(
             to_build,
             compared,

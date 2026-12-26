@@ -38,8 +38,9 @@ import math
 import re
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TypeVar
 
 import numpy as np
 
@@ -213,6 +214,9 @@ class _Candidate:
         return [glass_key(shape) for shape in self.shapes]
 
 
+_AnyCandidate = TypeVar("_AnyCandidate", bound=_Candidate)  # a scan lens's has more to it
+
+
 def _candidates(found: Found, lenses: SearchLenses, request: TubeLensRequest) -> list[_Candidate]:
     """The search's combinations as parts to buy, best first."""
     oriented = lenses.oriented
@@ -259,9 +263,9 @@ def are_alike(one: list[tuple], other: list[tuple]) -> bool:
     return len(one) - shared < math.ceil(len(one) / 2)
 
 
-def _truly_different(candidates: list[_Candidate], most: int) -> list[_Candidate]:
+def _truly_different(candidates: Sequence[_AnyCandidate], most: int) -> list[_AnyCandidate]:
     """The first ``most`` candidates that are not alike any taken before them."""
-    taken: list[_Candidate] = []
+    taken: list[_AnyCandidate] = []
     for candidate in candidates:
         if len(taken) >= most:
             break
