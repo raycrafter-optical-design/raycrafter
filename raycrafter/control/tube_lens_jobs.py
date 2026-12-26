@@ -11,6 +11,7 @@ import tempfile
 import uuid
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from raycrafter.control.background_jobs import BackgroundJobs
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
@@ -37,23 +38,51 @@ def _times_when_found(folder: Path) -> dict[str, int] | None:
         return None
 
 
+def remove_unless_saved_again(folder: Path) -> None:
+    """Remove the temporary folder of a kind of search (a folder of projects for each search,
+    and stop files), but for any project saved again since ``note_times_when_found``."""
+    for stop_file in folder.glob("*.stop"):
+        stop_file.unlink(missing_ok=True)
+    for search_folder in folder.iterdir():
+        as_found = _times_when_found(search_folder)
+        if as_found is None:  # stopped before its designs were all saved
+            shutil.rmtree(search_folder, ignore_errors=True)
+            continue
+        for file_path in search_folder.iterdir():
+            if as_found.get(file_path.name) == file_path.stat().st_mtime_ns:
+                file_path.unlink()
+        (search_folder / FOUND_TIMES_FILE).unlink()
+    for emptied in (*folder.iterdir(), folder):
+        with contextlib.suppress(OSError):  # a design was kept there
+            emptied.rmdir()
+
+
 class TubeLensJobs(BackgroundJobs):
     """Starts, follows and stops searches for a tube lens. Thread-safe.
 
     A job's ``result`` is ``TubeLensResult.to_plain``'s, each design saved as a project file.
+    Another search of the same kind says so in ``KIND`` (its name in words, in tool names and in
+    its worker's) and ``_checked`` (``scan_lens_jobs``).
     """
 
+    KIND = "tube lens"
+
     def __init__(self) -> None:
+        words = self.KIND.replace(" ", "_")
         super().__init__(
-            "raycrafter.control.tube_lens_worker",
-            "tube lens search",
-            "tube lens searches",
-            "tube_lens_search_status",
-            "cancel_tube_lens_search",
+            f"raycrafter.control.{words}_worker",
+            f"{self.KIND} search",
+            f"{self.KIND} searches",
+            f"{words}_search_status",
+            f"cancel_{words}_search",
         )
         self._temporary: Path | None = None  # made for the first search, removed by ``close``
         self._stop_files: dict[str, Path] = {}  # by job; a search ends once its file exists
         self._save_folders: dict[str, Path] = {}  # by job
+
+    def _checked(self, request: Any) -> Any:
+        """The request with every value filled in; ``ValueError`` if it makes no sense."""
+        return checked(request)
 
     def start(self, request: TubeLensRequest, save_folder: str | None = None) -> str:
         """Start a search and return its job id. The designs it finds are saved as projects in
@@ -65,7 +94,7 @@ class TubeLensJobs(BackgroundJobs):
             If the request makes no sense, ``save_folder`` cannot be made, or
             ``background_jobs.MAX_RUNNING_JOBS`` are running already.
         """
-        request = checked(request)  # what cannot be done is refused at once
+        request = self._checked(request)  # what cannot be done is refused at once
         name = uuid.uuid4().hex[:8]
         temporary = self._temporary_folder()
         stop_file = temporary / f"{name}.stop"
@@ -95,27 +124,15 @@ class TubeLensJobs(BackgroundJobs):
         that was saved again since, as someone who opened it there may have done."""
         super().close()
         folder, self._temporary = self._temporary, None
-        if folder is None or not folder.exists():
-            return
-        for stop_file in folder.glob("*.stop"):
-            stop_file.unlink(missing_ok=True)
-        for search_folder in folder.iterdir():
-            as_found = _times_when_found(search_folder)
-            if as_found is None:  # stopped before its designs were all saved
-                shutil.rmtree(search_folder, ignore_errors=True)
-                continue
-            for file_path in search_folder.iterdir():
-                if as_found.get(file_path.name) == file_path.stat().st_mtime_ns:
-                    file_path.unlink()
-            (search_folder / FOUND_TIMES_FILE).unlink()
-        for emptied in (*folder.iterdir(), folder):
-            with contextlib.suppress(OSError):  # a design was kept there
-                emptied.rmdir()
+        if folder is not None and folder.exists():
+            remove_unless_saved_again(folder)
 
     def _temporary_folder(self) -> Path:
         with self._lock:
             if self._temporary is None or not self._temporary.exists():  # cleared by the system
-                self._temporary = Path(tempfile.mkdtemp(prefix="raycrafter_tube_lens_"))
+                self._temporary = Path(
+                    tempfile.mkdtemp(prefix=f"raycrafter_{self.KIND.replace(' ', '_')}_")
+                )
             return self._temporary
 
     def finish_early(self, job_id: str) -> dict:

@@ -182,6 +182,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
   fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
+- `r.parts_list_report` (#594): `parts_list_card`, the "Parts list" section (`c.parts_list`); element numbers
+  from 1, as the report's Parts table.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason. A geometric MTF
@@ -199,7 +201,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   delivered, rims/apertures/detector only, glass and coatings behind, where the rest is lost; notes), text helpers
   `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
   No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
-- `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
+- `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
+- `r.wavefront_figures`: `draw_psf` (against the angle for a collimated output, #596: that card is no longer left out), `draw_wavefront_vs_field`.
 - `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The
   "footprint" card is titled "Field of view".

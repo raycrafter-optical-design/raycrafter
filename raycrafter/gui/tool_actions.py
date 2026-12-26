@@ -31,7 +31,8 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add window: the same as a mirror, for a window of the diameter, thickness, material and
   coating in the context bar (``window_settings``).
 - Add beam splitter cube (the Mirror button's menu, #592): the same as a window (``cube_actions``).
-- Add wave plate or polariser (the Window button's menu, #592): the same (``polarisation_actions``).
+- Add half-wave plate, quarter-wave plate or linear polariser (the button under Window, #592): the
+  same (``polarisation_actions``).
 - Add objective: a datasheet objective (#355) of the values in its own drawer, which opens
   again for a selected one (``objective_actions``, #587). Its principal plane is where the click
   is; the body is drawn out in front of it to the object's working distance.
@@ -89,7 +90,7 @@ from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.objective_actions import ObjectiveActions, is_objective
 from raycrafter.gui.polarisation_actions import PolarisationActions
 from raycrafter.gui.scanner_actions import ScannerActions
-from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
+from raycrafter.gui.tool_palette import CUSTOM_FAMILY, POLARISATION_FAMILY, Tool
 from raycrafter.gui.window_settings import changed_window_settings, window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -253,7 +254,7 @@ class ToolActions:
             self.start_window_placement()
         elif tool == Tool.ADD_BEAM_SPLITTER_CUBE:
             self.cube_tool.start_placement()
-        elif tool == Tool.ADD_POLARISATION_PLATE:
+        elif tool in POLARISATION_FAMILY:
             self.polarisation_tool.start_placement()
         elif tool == Tool.ADD_OBJECTIVE:
             self.objectives.start_placement()

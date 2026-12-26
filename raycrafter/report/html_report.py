@@ -69,6 +69,7 @@ from raycrafter.core.strehl_bound import is_known
 from raycrafter.report import (
     chart_specs,
     figures,
+    parts_list_report,
     phantom_report,
     ray_diagram_figures,
     report_header,
@@ -104,6 +105,7 @@ from raycrafter.report.report_cards import (
     illumination_cards,
     scan_cards,
     spot_card,
+    two_photon_cards,
     wavefront_cards,
 )
 from raycrafter.report.theme import report_css
@@ -480,6 +482,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
 
     cards += field_sweep_cards(state, footprint, rms_vs_field, colours)
     cards += wavefront_cards(model, psf, sweep)
+    cards += two_photon_cards(model)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
     for card in (zernike_card(state), seidel_card(state)):
@@ -514,6 +517,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(card_html(**polarised))
     if afocal_phantom:
         cards = phantom_report.without_left_out_cards(cards)
+    cards.append(parts_list_report.parts_list_card(model))
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}
@@ -527,7 +531,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     elif collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
-            "Output in the Specification.</p>"
+            "Output in the Specification, and the PSF, which is given as an angle.</p>"
         )
 
     if state.light_guide is not None:

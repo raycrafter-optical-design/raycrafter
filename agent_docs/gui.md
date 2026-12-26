@@ -229,7 +229,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the Mirror button's menu (`MIRROR_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
-- Wave plates and polarisers (#592): `Tool.ADD_POLARISATION_PLATE` in the Window button's menu (`WINDOW_FAMILY`; no key), `polarisation_actions`
+- Wave plates and polarisers (#592): a button of their own under Window, `POLARISATION_FAMILY` (`Tool.ADD_HALF_WAVE_PLATE`, `ADD_QUARTER_WAVE_PLATE` (shown at start, `SHOWN_AT_START`), `ADD_POLARISER`; no keys; `POLARISATION_KINDS` gives the kind each adds; another kind chosen in the bar while placing changes the tool too), `polarisation_actions`
   (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
   (`PolarisationPlateSettings`). On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
@@ -405,6 +405,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
+- `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
+  list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
+  click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
+  (the slow path) while visible.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -427,7 +431,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
   Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
   brings a tab forward only if the mode shows it.
-- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49; at a line focus its stack
+- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49; angles and `FAR_FIELD_LINE` for light that leaves parallel, #596; at a line focus its stack
   shows `light_sheet_plot.LightSheetPlot` instead, #439, buttons greyed; worked out on a
   `_LightSheetWorker` thread, stopped on a change or on closing: `stop_light_sheet`); `QualityVsFieldPanel` (the
   "Quality" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
@@ -613,15 +617,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`, named in its tooltip after "Corner:",
   `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys);
   #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the Window button `WINDOW_FAMILY` (window, wave plate or polariser, #592), the Mirror
-  button `MIRROR_FAMILY`; Lens, Objective (#587) and Immersion have buttons of their own; chosen by corner click or right-click,
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, #592), the Mirror
+  button `MIRROR_FAMILY`; Lens, Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
   one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 40 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
   parts (#368) and the objective (#587) have no context bar page: their controls are in their drawers.
-- `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
+- `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The window cannot be made too short to show every tool (`shortest_below_bar_px`, the height of `MW.palette_room`; about 580 px with 13 buttons). The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
@@ -691,6 +695,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `undo_keys`.
+- `two_photon_panel` (#595): `TwoPhotonPanel`, the "Two-photon" tab: `SpotView` (`SpotPictures`: the side
+  view upright at the right, light from above, x/y at the top left, one scale; `SpotText` under x/y, headed FWHM) or `ScanView`, by the heading's buttons. `refresh` traces, then a `_Worker` thread
+  sums; `stop` on a change, a drag, closing, or hiding it (`showEvent` starts it again). A view gone back to is not worked out again.
+  `SpotView.arrange` gives the text the room it needs and the pictures the rest (none under
+  `SMALLEST_PICTURE_PX`; then the text scrolls if it must). Notices (what to put right; where a scan has no spot) are `_notice` labels. Its plots ask for no height (`Ignored`), else the workspace takes it from the bench. Only while in front, after changes settle. Greyed only with a light guide: `message`
+  says why there is nothing. `wait` is for tests.
 - `light_sheet_plot` (#439): `LightSheetPlot`, a light sheet's FWHM (solid) and 1/e^2 width (dashed)
   against z, the waist a dot, its length a band (`c.light_sheet`).
 - `section_switch` (#449): `SectionSwitch`, the y/z pill ("y/z" names the section shown,

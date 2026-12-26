@@ -18,6 +18,7 @@ SECTIONS = (
     ("colour", "Colour"),
     ("pupils", "Pupils and detector"),
     ("glass", "Glass"),
+    ("buy", "Parts list"),
 )
 # The order follows the way a design is read (#346): where the rays land, how that changes
 # across the field, the wavefront, then the image it makes. Within a section the cards are
@@ -34,7 +35,7 @@ CARDS_OF_SECTION = {
         "seidel",
         "incident_angles",
     ),
-    "image": ("psf", "encircled_energy", "mtf"),
+    "image": ("psf", "two_photon", "two_photon_scan", "encircled_energy", "mtf"),
     "colour": ("colour_spot", "colour_mtf", "focal_shift"),
     "pupils": (
         "footprint_diagram",
@@ -51,6 +52,7 @@ CARDS_OF_SECTION = {
         "detector",
     ),
     "glass": ("transmission", "polarisation", "dispersion"),
+    "buy": ("parts_list",),
 }
 OTHER = ("other", "More")  # a card nobody listed (a new analysis) is not lost
 EVALUATION = ("evaluation", "At the evaluation plane")  # its own part, after the others

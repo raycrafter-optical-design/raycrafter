@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.far_field import picture_scale, refocused_text
 from raycrafter.core.light_sheet import (
     LightSheetPlan,
     LightSheetResult,
@@ -56,6 +57,8 @@ from raycrafter.gui.style import (
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
+# In the PSF's picture (#596): short, to stay clear of the x axis's name in a small window.
+FAR_FIELD_LINE = "Far field, as an angle"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
 
 
@@ -105,7 +108,8 @@ class _LightSheetWorker(QThread):
 
 class PsfPanel(_SwitchedPanel):
     """The PSF face-on, linear or logarithmic, with the Airy radius dashed. The title gives the
-    Strehl ratio; hover for the other numbers.
+    Strehl ratio; hover for the other numbers. For light that leaves the design parallel it is
+    the far field: the axes are angles, and a line in the picture says so (``far_field``, #596).
 
     At the line focus of a cylindrical lens it shows instead the light sheet's thickness along
     the light (``LightSheetPlot``, #439), the Linear and Log buttons greyed. That is worked out
@@ -123,7 +127,9 @@ class PsfPanel(_SwitchedPanel):
         layout.addWidget(self.pictures, stretch=1)
         self.plot_widget.getPlotItem().setAspectLocked(True)
         SquareView(self.plot_widget)  # the axes against the black square
-        label_axes_inside(self.plot_widget, "x (µm)", "y (µm)", palette.ON_DARK, fill=None)
+        self.axis_names = label_axes_inside(
+            self.plot_widget, "x (µm)", "y (µm)", palette.ON_DARK, fill=None
+        )
         self.image = pg.ImageItem(axisOrder="row-major")
         self.image.setColorMap(pg.colormap.get("inferno", source="matplotlib"))
         self.result: PsfResult | None = None
@@ -206,34 +212,41 @@ class PsfPanel(_SwitchedPanel):
             return
         values, low, high = psf_levels(result.intensity, self.second_chosen)
         self.image.setImage(values, levels=(low, high))
-        step_x, step_y = result.x_um[1] - result.x_um[0], result.y_um[1] - result.y_um[0]
+        scale = picture_scale(result)  # µm on the image, or an angle
+        for name, label in zip(self.axis_names, (scale.x_label, scale.y_label)):
+            name.setText(label)
+        step_x, step_y = scale.x[1] - scale.x[0], scale.y[1] - scale.y[0]
         # The rectangle runs from the outer edges of the first and last pixels.
         self.image.setRect(
             QRectF(
-                result.x_um[0] - step_x / 2,
-                result.y_um[0] - step_y / 2,
-                step_x * result.x_um.size,
-                step_y * result.y_um.size,
+                scale.x[0] - step_x / 2,
+                scale.y[0] - step_y / 2,
+                step_x * scale.x.size,
+                step_y * scale.y.size,
             )
         )
         plot.addItem(self.image)
-        if np.isfinite(result.peak_um[0]):
-            circle_x, circle_y = circle_outline(result.airy_radius_um)
+        lines = [] if result.far_field is None else [FAR_FIELD_LINE]
+        if np.isfinite(scale.peak[0]):
+            circle_x, circle_y = circle_outline(1.0)  # an ellipse of an elliptical beam
             plot.plot(
-                circle_x + result.peak_um[0],
-                circle_y + result.peak_um[1],
+                scale.peak[0] + scale.airy_half_widths[0] * circle_x,
+                scale.peak[1] + scale.airy_half_widths[1] * circle_y,
                 pen=pg.mkPen(palette.PAPER, style=Qt.PenStyle.DashLine),
             )
             if result.airy_note:
-                note = pg.TextItem("Equivalent Airy circle", color=palette.PAPER, anchor=(0, 1))
-                note.setPos(result.x_um[0], result.y_um[0])
-                plot.addItem(note, ignoreBounds=True)
+                lines.append("Equivalent Airy circle")
+        if lines:
+            note = pg.TextItem("\n".join(lines), color=palette.PAPER, anchor=(0, 1))
+            note.setPos(scale.x[0], scale.y[0])
+            plot.addItem(note, ignoreBounds=True)
         plot.setRange(
-            xRange=(result.x_um[0], result.x_um[-1]),
-            yRange=(result.y_um[0], result.y_um[-1]),
+            xRange=(scale.x[0], scale.x[-1]),
+            yRange=(scale.y[0], scale.y[-1]),
             padding=0,
         )
         strehl = f"Strehl {result.strehl:.3f}" if np.isfinite(result.strehl) else "Strehl -"
+        strehl += refocused_text(result)
         plot.setTitle(f"{field_name(result.field_index)}: {strehl}", size="10pt")
         self.setToolTip("\n".join([psf_text(result), notes_tooltip(result.notes)]).strip())
 

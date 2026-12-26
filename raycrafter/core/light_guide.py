@@ -77,6 +77,8 @@ NOT_FOR_LIGHT_GUIDE = (
     "through_focus",
     "focal_rays",
     "psf",
+    "two_photon",
+    "two_photon_scan",
     "mtf",
     "ray_fan",
     "rms_vs_field",

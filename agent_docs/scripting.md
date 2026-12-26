@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.lens_swap_methods` `raycrafter.tube_lens_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.lens_swap_methods` `raycrafter.tube_lens_methods` `raycrafter.collection_search_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_mcp_unknown_arguments` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_lens_swap_jobs` `test_tube_lens_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_mcp_unknown_arguments` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_lens_swap_jobs` `test_tube_lens_jobs` `test_collection_search` (collection.md) `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -30,6 +30,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.user_part_tools`: `DesignTools` mixin: user parts (save, list, rename, delete, insert) and
   `insert_from_file`.
   HOT.
+- `ct.parts_list_tools`: `DesignTools` mixin `get_parts_list`; `raycrafter.parts_list_methods`:
+  `Bench.parts_list` (#594; rules in `c.parts_list`, catalog.md).
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector; `list_detectors` (the named ones, `c.detector_parts`).
 - `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
   (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
@@ -205,6 +207,15 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   found design is opened with `load_project(project_file)`, so the window's link needs nothing new. Bench side:
   `raycrafter.tube_lens_methods` `find_tube_lens` (runs locally, `progress` and `stop` callables) -> `TubeLensResult`,
   `open_found_design`.
+- A scan lens (#593 recipe C, `c.scan_lens_search`, catalog.md): the same with `ct.scan_lens_jobs` (`ScanLensJobs`, a
+  `TubeLensJobs` of another `KIND`), `ct.scan_lens_worker` (`tube_lens_worker.answer_search`), `m.scan_lens_tools`
+  (`SCAN_LENS_TOOL_NAMES`), `raycrafter.scan_lens_methods` `find_scan_lens`; `open_found_design` opens its designs too.
+- The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, threads,
+  time_limit_s)`, `finish_early`; temporary folder as `TubeLensJobs`, whose `note_times_when_found` and `remove_unless_saved_again` it
+  uses), worker `ct.collection_search_worker`. `m.collection_search_tools` `collection_search_job_tools` (`COLLECTION_SEARCH_TOOL_NAMES`):
+  `start_collection_search`, `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so
+  far), `cancel_collection_search`; a design is opened with `load_project(project_file)`. Bench side: `raycrafter.collection_search_methods`
+  `find_collection_lenses` (runs locally, on threads); `open_found_design` opens the designs of all these searches.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the
@@ -240,7 +251,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
   setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
   `_state()`; the setter's warnings are `UserWarning`s).
-- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`, `get_seidel` (#323:
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf` (`far_field` and `focal_length_mm` for light that leaves parallel, #596), `get_two_photon_spot` (#595), `get_wavefront_vs_field`, `get_seidel` (#323:
   `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `field_notes`, `note`
   = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes), `get_zernike`
   (#504: `ZernikeResult.to_dict()`, `note` = why none). Bench side:
