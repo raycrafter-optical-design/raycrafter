@@ -13,9 +13,9 @@ face is taken at its own angle of incidence instead (``face_reflection``):
   tilted, decentred or aspheric face needs nothing more.
 
 Only reflection is taken ray by ray. Absorption in the glass, black boxes and polarising parts
-stay as ``transmission`` has them along the central ray (the paths of the rays through the
-glass differ too little to matter: under 0.1 points for a thick condenser of crown glass in the
-visible). A ray totally reflected inside the glass is stopped by the trace, as before.
+stay as ``transmission`` has them along the central ray: the rays' different paths through
+the glass are not followed. A ray totally reflected inside the glass is stopped by the trace,
+as before.
 
 A maker's broadband coating is known only at normal incidence, so each ray carries three
 shares: the one assumed, and the least and most loss that is plausible
@@ -26,6 +26,7 @@ a coating. It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -81,39 +82,42 @@ def design_faces(
             continue
         source = coating_source_of(state, crossing, catalog)
         kind, _coating, reflectance = normal_reflection(crossing, source, wavelength, [])
-        known = dict(
+        bare = Face(
             surface_number=crossing.surface_number,
             element_index=crossing.element_index,
             index_before=float(refractive_index(crossing.material_before, wavelength)[0]),
             index_after=float(refractive_index(crossing.material_after, wavelength)[0]),
             wavelength_nm=float(wavelength_nm),
             normal_reflectance=float(reflectance[0]),
+            model=FRESNEL,
         )
         if kind != COATED:  # bare, cemented or against a medium
-            faces.append(Face(**known, model=FRESNEL))
+            faces.append(bare)
             continue
         assert source is not None  # a coated face has something that says so
         if isinstance(source, CalculatedCoating):
             design_nm = source.spec.design_wavelength_nm
             if design_nm is None:  # a reflectance the user fixed
-                faces.append(Face(**known, model=HELD))
+                faces.append(replace(bare, model=HELD))
             else:
-                faces.append(_single_layer(known, design_nm))
+                faces.append(_single_layer(bare, design_nm))
         elif source is DICHROIC_COATING:  # made for the tilt it is used at
-            faces.append(Face(**known, model=HELD))
+            faces.append(replace(bare, model=HELD))
         elif source.coating.startswith(SINGLE_LAYER_NAME):
-            faces.append(_single_layer(known, SINGLE_LAYER_DESIGN_NM))
+            faces.append(_single_layer(bare, SINGLE_LAYER_DESIGN_NM))
         else:
-            faces.append(Face(**known, model=BROADBAND, band_nm=_band_nm(source, wavelength_nm)))
+            band_nm = _band_nm(source, wavelength_nm)
+            faces.append(replace(bare, model=BROADBAND, band_nm=band_nm))
     return faces
 
 
-def _single_layer(known: dict, design_wavelength_nm: float) -> Face:
-    """A face with one layer of magnesium fluoride, a quarter wave thick at a wavelength."""
-    return Face(
-        **known,
+def _single_layer(face: Face, design_wavelength_nm: float) -> Face:
+    """The face with one layer of magnesium fluoride on it, a quarter wave thick at a
+    wavelength."""
+    return replace(
+        face,
         model=FILM,
-        film_index=float(mgf2_index(np.array([known["wavelength_nm"]]))[0]),
+        film_index=float(mgf2_index(np.array([face.wavelength_nm]))[0]),
         film_thickness_nm=quarter_wave_thickness_nm(design_wavelength_nm),
     )
 

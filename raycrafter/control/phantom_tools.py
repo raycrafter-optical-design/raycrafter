@@ -182,8 +182,9 @@ class PhantomTools:
         objective's own are not counted): ``of_emitted``, ``of_oba`` and ``range_of_oba``, the
         least and most by how a maker's coating does at an angle; null in front of the OBA and
         where a loss is not known (``losses_note`` says why). ``losses`` is where the light
-        leaving the objective is lost (as shares of it), ``escape`` the tissue's tally (shares of the light emitted: escaped by
-        the top, lost by the sides or bottom, absorbed, totally reflected above the tissue,
+        leaving the objective is lost (as shares of it), ``escape`` the tissue's tally (shares
+        of the light emitted: escaped by the top, lost by the sides or bottom, absorbed,
+        totally reflected above the tissue,
         stopped by a window's rim; ``mean_scatter_count`` of the light escaping), and
         ``outside_fit`` the light outside the fit of a black box in the objective. ``notes``
         say what was assumed; ``note`` why there is no result, if there is none.

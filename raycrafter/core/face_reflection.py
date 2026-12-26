@@ -36,9 +36,12 @@ What is known differs from face to face, so each has one of four models:
 
 In every model the value at normal incidence is exactly what ``transmission`` has for the
 face, so a beam near the axis loses what it did. Light is taken to be unpolarised at every
-face: the little by which one face polarises it for the next is left out (under half a point
-for four bare faces at 50 degrees, less for coated ones). Total internal reflection is 1 here,
-but the trace stops such a ray itself.
+face: that one face polarises it a little for the next is left out. Keeping s and p apart,
+a point's light in a 40-degree cone through four bare faces is 0.35 points more than is given
+here (0.15 at 30 degrees, 0.02 at 20), and less through coated ones. ``LEAST``, ``ASSUMED`` and
+``MOST`` are three guesses, not strictly in that order at every angle: the range shown is from
+the smallest to the largest of them. Total internal reflection is 1 here, but the trace stops
+such a ray itself.
 
 Everything works on arrays of rays at once. It has no Qt code.
 """

@@ -113,3 +113,28 @@ def test_the_phantom_line_shows_only_while_the_design_has_one(application):
     window.update_slow_plots()
     assert not readout.isVisible()
     window.close()
+
+
+def test_a_wide_cone_through_coated_lenses_shows_the_range_and_what_the_angles_cost(application):
+    """#540: each ray's own angle at the faces; a maker's coating at an angle is a range."""
+    from raycrafter.core.collection import range_text
+    from raycrafter.gui.main_window import MainWindow
+    from tests.test_unit.test_collection import guide_through_condensers
+
+    model = guide_through_condensers("ACL2520U-A")._tools.model
+    window = MainWindow(model)
+    window.show()
+    window.update_slow_plots()
+    readout, dialog = window.collection_readout, window.collection_readout.dialog
+    result = model.compute_collection()
+    assert result.range_matters
+    assert readout.text().endswith(f"({range_text(result)})")
+    shares = {
+        dialog.shares.item(row, 0).text(): dialog.shares.item(row, 1).text()
+        for row in range(dialog.shares.rowCount())
+    }
+    assert shares["By how the coatings do at an angle"] == range_text(result)
+    glass = [dialog.glass.item(row, 0).text() for row in range(dialog.glass.rowCount())]
+    assert glass == ["ACL2520U-A", "ACL2520U-A", "Faces met at an angle, not head-on"]
+    assert "head-on" in window.glass_readout.normal_tooltip  # the footer's is the central ray
+    window.close()

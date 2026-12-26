@@ -1,7 +1,7 @@
 # collection: light delivered to a detector, tissue phantoms and scattered light
 
 ## Scope
-`c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_rays_at` `c.scattered_paths`
+`c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_flux` `c.scattered_rays_at` `c.scattered_paths`
 `c.phantom_footprint`. Phantom settings on the design (`c.phantom_settings`) are bench.md.
 Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
 `test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint`.
@@ -14,9 +14,14 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   widened if the sampling collects at the cap's edge). Objective = elements up to the back aperture
   (`objective_element_index`), else the first element; collected = still going after its last surface. Rays leaving the
   objective are kept per objective (`_kept_result`, `KEPT_RESULTS`): a downstream edit traces only the rest
-  (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective multiply in from
-  `compute_transmission` (central ray of the fld nearest the axis, `leave_out` the objective; kept as
-  `WavelengthCollection.glass_behind`); NaN -> geometric only,
+  (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective (#540): each ray's reflection at
+  each face at its own angle (`c.ray_losses.RayLosses` in `_behind_objective`, `_Traced.passed`), times the rest from
+  `compute_transmission` (central ray of the fld nearest the axis, `leave_out` = `uncounted_elements`; kept as
+  `WavelengthCollection.glass_behind`, head-on): `transmission` = mean over the delivered rays, `transmission_range` /
+  `delivered_range` = least and most by how a maker's coating does at an angle, shown beside the share where >= `RANGE_SHOWN`
+  (`range_matters`, `r.collection_report.delivered_text`); `angle_share` = `transmission` over the head-on total. A light guide
+  with no back aperture marked has no objective: its first lens's losses count too (`uncounted_elements` empty; the objective's
+  faces traced in `_through_objective`, `_ObjectiveRays.passed`, in the kept key). NaN -> geometric only,
   `transmission_included`. `REPLICATES` samplings, each turned and shifted at random (randomised QMC: a turn alone
   left a round system's on-axis field with an uncertainty of 0) -> `standard_error`; rays outside a black box's fit
   (`BlackBoxInteraction.outside_fit`): behind the objective a loss "<box> (outside the beam it was fitted to)"
@@ -77,7 +82,11 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   depth at 5e5 photons), not `collection._kept_result`. `objective_trace`: one run, every photon (uncached, for
   inspection). Downstream `collection._behind_objective` unchanged on a copy with elements renamed by index
   (`_numbered`); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, "<name> (element i)" behind, `IMAGE_PLANE`,
-  `DETECTOR`), of emitted and of OBA, SE from replicates. Geometric only (no glass/coating/Fresnel in Stage B). Traced
+  `DETECTOR`), of emitted and of OBA, SE from replicates: photons counted (geometric). `PlaceArrival.with_losses`
+  (`c.scattered_flux.PlaceFlux`, #540): the same light less the glass and coating losses behind the objective, per photon at
+  each face (`_Traced.passed_by_element`, `_stopped_at` -> `place_fluxes`), the rest along the central ray at the phantom's
+  wavelength, cumulative per place (`CentralShares.up_to`); NaN in front of the OBA and where unknown
+  (`DepthCollection.losses_reason`); `DepthCollection.last_share` is what the footer and the report's tile show. Traced
   at `phantom.wavelength_nm`. Ballistic against scattered (`KindStats`, #336 #339): per kind the survival at each
   place, and the focus, measured about the ideal image of each photon's own emission point: at each plane behind the image
   plane position = A * emission point + b is fitted to the ballistic photons and the blur is the residual (RMS and

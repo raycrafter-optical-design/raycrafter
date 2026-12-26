@@ -119,10 +119,9 @@ def phantom_tile(result: ScatteredCollection) -> tuple[str, str]:
     the detector (or image plane)."""
     last = result.depths[0].places[-1]
     ballistic = result.depths[0].escape.get("ballistic_of_oba", math.nan)
-    note = (
-        f"of the light collected, onto the {last.place} "
-        f"({percent_text(last.fraction_of_emitted)} of emitted)"
-    )
+    known = math.isfinite(last.with_losses.of_emitted)
+    of_emitted = last.with_losses.of_emitted if known else last.fraction_of_emitted
+    note = f"of the light collected, onto the {last.place} ({percent_text(of_emitted)} of emitted)"
     if math.isfinite(ballistic):
         note += f"; {percent_text(ballistic)} of that collected is ballistic"
     return percent_text(result.depths[0].last_share), note

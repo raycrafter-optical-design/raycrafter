@@ -805,3 +805,10 @@ W: in step gave one number (e.g. 17.9 % where 17.9 to 24.3 % is possible) that l
 nearer to that than to a random phase, but its range is shown too, as a dielectric one may be anywhere in it.
 W (cube): what is not let through is turned, so Tp and Rs fix all four shares and energy adds up; the defaults (95 %, 99.5 %) are typical, no vendor's. A new cube is half and half.
 X: s and p with an added phase of pi at each fold (the same light, but two conventions to keep apart); Stokes and Mueller (no simpler, and no phase to add later); a warning for every polarised beam at a fold (s, p and unpolarised light are sure).
+
+### 261226 Reflection at each ray's own angle where light is counted; a maker's coating as a range (#540)
+D: `c.face_reflection` + `c.ray_losses`: in the light delivered and the phantom's light each ray loses at each face what an unpolarised ray does at its angle (Fresnel; a single layer by its matrix; a held value). The central-ray transmission (footer "Glass/coatings", glass card) stays head-on. Agent's choices, open to change.
+W: measured: a relay near the axis changes in no printed digit; a 3 mm guide of NA 0.59 through two ACL2520U loses 2.1 points more bare (83.8 -> 81.7 %) and 1.7 coated; behind an objective 0.02.
+D (broadband): only the head-on limit is published, so: assumed = limit + rise of a quarter-half-quarter design (band average) x 1.25, never negative; least = limit x bare glass's ratio; most = limit + 2 x the rise, capped at bare glass. The range is shown beside the share from 2 points.
+W: Thorlabs' -C6 -C7 -C11 -C13 files give 0 to 45 deg (polarisation not stated): rise 0.72 to 0.97 points at 45 deg, design alone 0.62 to 0.69, hence 1.25. Nothing is published beyond 45 deg. Rejected: one number; the published limit at every angle; a stack fitted per coating (the layers are not known).
+N: each face takes the light as unpolarised: s and p kept apart give up to 0.35 points more for a 40 deg cone through four bare faces. Absorption stays along the central ray.

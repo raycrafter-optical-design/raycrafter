@@ -40,3 +40,8 @@ of the scattered kind = EE50 minimum where the RMS is over 1.5 x the EE50 (wings
 W: the old RMS about the centroid included the emitter's own size: for a real-lens design a 2 mm disc moved the ballistic
 best focus from -7.3 to -3.6 mm. The tilt of off-axis chief rays shifted it. Sequential through-focus (field at the tissue top, NA 0.1) differs too:
 the ballistic light comes from the emitter's depth (longitudinal magnification) and fills the objective's whole aperture.
+
+### 261226 A light guide's first lens loses light like the others (#540)
+D: `collection.uncounted_elements`: with a light guide and no back aperture marked, no element's glass and coating losses are left out. Agent's choice, open to change (Rob has not seen it).
+W: a guide has no objective; its first condenser meets the steepest rays, and an optimiser choosing condensers (#593) must see their coatings. Shown share for a guide through two bare ACL2520U: 91.5 % before (first lens left out, head-on), 81.7 % now. Mark the first lens as the back aperture for the old meaning.
+N: the phantom's places keep both: photons counted (`fraction_of_*`) and the light less losses (`with_losses`); the footer and the tile show the latter where known. `c.scattered_collection` grew past its size limit again; the sums are in `c.scattered_flux`.
