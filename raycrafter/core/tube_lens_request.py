@@ -153,6 +153,50 @@ def _supplier(name: str) -> str:
     raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}, not {name!r}")
 
 
+def checked_wavelengths(wavelengths_nm: float | Iterable[float]) -> tuple[float, ...]:
+    """The wavelengths of a search in order.
+
+    Raises
+    ------
+    ValueError
+        With the reason, if there is none, one is given twice, or one makes no sense.
+    """
+    wavelengths = tuple(sorted(float(w) for w in as_list(wavelengths_nm)))
+    if not wavelengths:
+        raise ValueError("Give at least one wavelength")
+    for wavelength in wavelengths:
+        _positive("wavelength", wavelength)
+        if wavelength < SHORTEST_WAVELENGTH_NM:
+            raise ValueError(
+                f"The wavelengths are in nm: {wavelength:g} nm is shorter than any glass passes"
+            )
+    if len(set(wavelengths)) < len(wavelengths):
+        raise ValueError("Give each wavelength once")
+    return wavelengths
+
+
+def checked_suppliers(
+    names: str | Iterable[str], preferred_name: str | None
+) -> tuple[tuple[str, ...], str | None]:
+    """The suppliers of a search by their full names, and the preferred one, None if there is
+    nothing to prefer it to.
+
+    Raises
+    ------
+    ValueError
+        With the reason, if one is not known or the preferred one is not among them.
+    """
+    suppliers = tuple(dict.fromkeys(_supplier(name) for name in as_list(names)))
+    if not suppliers:
+        raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
+    preferred = _supplier(preferred_name) if preferred_name else None
+    if preferred is not None and preferred not in suppliers:
+        raise ValueError(
+            f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}"
+        )
+    return suppliers, preferred if len(suppliers) > 1 else None
+
+
 def checked(request: TubeLensRequest) -> TubeLensRequest:
     """The request with every value filled in and the wavelengths in order.
 
@@ -166,17 +210,7 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     _positive("field angle", request.field_deg, zero_too=True)
     if request.field_deg > LARGEST_FIELD_DEG:
         raise ValueError(f"The field angle must be at most {LARGEST_FIELD_DEG:g} degrees")
-    wavelengths = tuple(sorted(float(w) for w in as_list(request.wavelengths_nm)))
-    if not wavelengths:
-        raise ValueError("Give at least one wavelength")
-    for wavelength in wavelengths:
-        _positive("wavelength", wavelength)
-        if wavelength < SHORTEST_WAVELENGTH_NM:
-            raise ValueError(
-                f"The wavelengths are in nm: {wavelength:g} nm is shorter than any glass passes"
-            )
-    if len(set(wavelengths)) < len(wavelengths):
-        raise ValueError("Give each wavelength once")
+    wavelengths = checked_wavelengths(request.wavelengths_nm)
     _positive("focal length tolerance", request.focal_tolerance_percent, zero_too=True)
     if request.focal_tolerance_percent > LARGEST_TOLERANCE_PERCENT:
         raise ValueError(
@@ -194,16 +228,7 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         )
     request = checked_limits(request, wavelengths)
     fewest = fewest_with_space(request, request.fewest_lenses, request.most_lenses)
-    suppliers = tuple(dict.fromkeys(_supplier(name) for name in as_list(request.suppliers)))
-    if not suppliers:
-        raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
-    preferred = request.preferred_supplier and _supplier(request.preferred_supplier)
-    if preferred is not None and preferred not in suppliers:
-        raise ValueError(
-            f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}"
-        )
-    if len(suppliers) == 1:
-        preferred = None  # nothing to prefer it to
+    suppliers, preferred = checked_suppliers(request.suppliers, request.preferred_supplier)
     if not 1 <= request.designs <= MOST_DESIGNS:
         raise ValueError(f"The number of designs must be from 1 to {MOST_DESIGNS}")
     if request.as_built_builds < 10:

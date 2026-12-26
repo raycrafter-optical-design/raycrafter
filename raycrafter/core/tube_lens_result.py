@@ -273,8 +273,9 @@ def tie_sentence(designs: list[FoundDesign]) -> str:
     )
 
 
-def tolerance_sentence() -> str:
-    """The errors that the builds are given."""
+def tolerance_sentence(has_image: bool = True) -> str:
+    """The errors that the builds are given, and what is set again in each: the image plane, or
+    where there is none (a beam expander) the spacing."""
     mount = mount_presets.DEFAULT_MOUNT
     return (
         f"Each build has random errors: every lens up to {mount.decentre_mm:g} mm off the axis in "
@@ -282,8 +283,12 @@ def tolerance_sentence() -> str:
         "as in Thorlabs' lens tubes; the makers' tolerances on focal length, thickness and "
         f"centring; the beam up to {DEFAULT_SOURCE_DECENTRE_MM:g} mm and "
         f"{DEFAULT_SOURCE_TILT_DEG:.2g} deg off. This takes each lens to be in a mount made for its "
-        "diameter. The image plane is refocused in each build, and one gap is set for the best "
-        "image where that helps (as_built.shimmed_gap)."
+        "diameter. "
+    ) + (
+        "The image plane is refocused in each build, and one gap is set for the best image where "
+        "that helps (as_built.shimmed_gap)."
+        if has_image
+        else "In each build the spacing is set again for parallel light, as a user does."
     )
 
 

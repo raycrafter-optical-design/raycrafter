@@ -27,9 +27,9 @@ from __future__ import annotations
 import functools
 import math
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
 
@@ -46,6 +46,7 @@ from raycrafter.core.prescription import face_sag
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 if TYPE_CHECKING:
+    from raycrafter.core.expander_task import ExpanderTask
     from raycrafter.core.lens_search import SearchTask
 
 # Where a space may be kept free. "gap 1" is the gap behind the first lens, "gap 2" the next.
@@ -558,10 +559,11 @@ def limit_sentences(request: SearchLimits) -> list[str]:
     return said
 
 
-def _sample_combinations(task: SearchTask, lens_count: int) -> tuple[np.ndarray, np.ndarray]:
-    """Combinations and gaps to find out what stands in the way: every single lens or pair, and
-    the triples of ``LENSES_LOOKED_AT_AGAIN`` lenses on the grid of first gaps."""
-    count = len(task.lenses)
+def _sample_combinations(
+    count: int, lens_count: int, first_gaps_mm: Sequence[float]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Combinations of ``count`` lenses, and gaps, to find out what stands in the way: every
+    single lens or pair, and the triples of ``LENSES_LOOKED_AT_AGAIN`` lenses at each first gap."""
     if lens_count == 1:
         return np.arange(count)[:, None], np.zeros((count, 0))
     if lens_count == 2:
@@ -569,9 +571,9 @@ def _sample_combinations(task: SearchTask, lens_count: int) -> tuple[np.ndarray,
         combination = np.stack(np.meshgrid(pool, pool, indexing="ij"), axis=-1).reshape(-1, 2)
         return combination, np.zeros((len(combination), 1))
     pool = np.unique(np.linspace(0, count - 1, min(count, LENSES_LOOKED_AT_AGAIN)).astype(int))
-    grid = np.meshgrid(pool, pool, pool, np.asarray(task.first_gap_shares), indexing="ij")
+    grid = np.meshgrid(pool, pool, pool, np.asarray(first_gaps_mm), indexing="ij")
     combination = np.stack([each.ravel() for each in grid[:3]], axis=-1).astype(int)
-    first_gap = grid[3].ravel() * task.focal_length_mm
+    first_gap = grid[3].ravel()
     return combination, np.stack([first_gap, np.zeros(len(first_gap))], axis=1)
 
 
@@ -599,10 +601,10 @@ class _Reached:
 
 
 def limits_in_the_way(
-    task: SearchTask,
+    task: SearchTask | ExpanderTask,
     lens_counts: list[int],
     request: SearchLimits,
-    complete: Callable[[SearchTask, np.ndarray, np.ndarray], tuple] | None = None,
+    complete: Callable[[Any, np.ndarray, np.ndarray], tuple] | None = None,
 ) -> list[str]:
     """For a search that found nothing: which limit is in the way and what would help, in
     sentences; empty if no limit is the reason. It looks at first-order optics only, again
@@ -610,7 +612,7 @@ def limits_in_the_way(
 
     Parameters
     ----------
-    task : SearchTask
+    task : SearchTask or ExpanderTask
         The search's, with its limits, but among all the lenses there are without them.
     lens_counts : list of int
         The numbers of lenses that were searched.
@@ -624,8 +626,12 @@ def limits_in_the_way(
         return []
     free_task = replace(task, limits=None)
     reached = _Reached()
+    first_gaps_mm: Sequence[float] = (0.0,)  # ``complete`` sets its own
+    if complete is None:
+        lens_task = cast("SearchTask", task)
+        first_gaps_mm = [share * lens_task.focal_length_mm for share in lens_task.first_gap_shares]
     for lens_count in lens_counts:
-        combination, gaps_mm = _sample_combinations(task, lens_count)
+        combination, gaps_mm = _sample_combinations(len(task.lenses), lens_count, first_gaps_mm)
         for start in range(0, len(combination), 150_000):
             some = combination[start : start + 150_000]
             some_gaps = gaps_mm[start : start + 150_000]

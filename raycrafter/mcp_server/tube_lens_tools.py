@@ -42,6 +42,12 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         largest_diameter_mm: float | None = None,
         any_coating: bool = False,
         leave_out: list[str] | None = None,
+        free_space_mm: float | None = None,
+        free_space_at: str = "between",
+        largest_gdd_fs2: float | None = None,
+        pulse_fs: float | None = None,
+        longest_pulse_fs: float | None = None,
+        pulse_wavelength_nm: float | None = None,
         designs: int = 10,
         as_built: bool = True,
         save_folder: str | None = None,
@@ -71,6 +77,13 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         designs: how many to return (10). as_built false skips the tolerance analysis of
         each design, which takes most of the time: a quick look, ranked on paper only.
 
+        Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
+        cube or a mount (glass to glass, rims included), at free_space_at: "before" the first
+        lens, "between" any two, "behind" the last, "gap 1" or "gap 2". Pulse stretching:
+        largest_gdd_fs2, the most dispersion the glass may add, or pulse_fs with
+        longest_pulse_fs (FWHM in front and behind), at pulse_wavelength_nm (the middle one). Ask
+        for these rather than sort the designs yourself: the search finds the best WITH them.
+
         Then tube_lens_search_status(job_id) now and then, and tube_lens_search_result(job_id)
         once it is done. finish_tube_lens_search(job_id) ends it early with the best so far;
         cancel_tube_lens_search(job_id) stops it with no result. Each design of the result has
@@ -97,6 +110,12 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
             largest_diameter_mm=largest_diameter_mm,
             any_coating=any_coating,
             leave_out=tuple(leave_out or ()),
+            free_space_mm=free_space_mm,
+            free_space_at=free_space_at,
+            largest_gdd_fs2=largest_gdd_fs2,
+            pulse_fs=pulse_fs,
+            longest_pulse_fs=longest_pulse_fs,
+            pulse_wavelength_nm=pulse_wavelength_nm,
             designs=designs,
             as_built=as_built,
         )
@@ -132,6 +151,10 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         cancel more than about 2.5 waves of spherical aberration among themselves is hard
         to build. The designs are ranked by as_built.median_strehl: a design that is best
         on paper is often hard to build.
+
+        Of every design too: gdd_fs2 (the glass's dispersion at gdd_wavelength_nm; null if unknown,
+        gdd_note says why), pulse_behind_fs (if pulse_fs was given), and free_before_mm,
+        free_between_mm and free_behind_mm, the empty lengths from glass to glass.
 
         single_achromat: the best single achromat for the same light, the design to beat.
         bought_lens: the catalogue's tube lens nearest in focal length that covers the
