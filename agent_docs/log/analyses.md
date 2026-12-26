@@ -853,3 +853,7 @@ wrong beside its maker's figure, which is for a filled pupil: evenly filled it i
 (measured 0.69 and 5.97), 0.69 and 6.00 at 920.
 R: each row's name on a line above its numbers: larger pictures without a notice, but with one the text
 took nearly all their room, and it read less well. The third name goes on two lines instead when narrow.
+
+### 261226 The Cousa's black box has its correction collar fixed (#595, operator)
+D: the panel says so, and warns when the glass or water on the bench differs and the spot is poor (under 0.8 of the best peak); a poor spot at the right glass has another cause, such as a steep angle.
+W: the real collar takes 0 to 1 mm of glass. The maker's file is one configuration: 0.17 mm BK7, 0.35 mm sea water. So other glass spoils the model's spot (z 7.2 um at 0.5 mm of glass) where the user would turn the collar.

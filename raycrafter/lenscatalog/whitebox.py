@@ -108,6 +108,13 @@ BOX_TRANSMISSION = {
 BOX_NUMERICAL_APERTURE = {"Pacific Optica Cousa": 0.5}
 
 
+# The cover glass and the water behind it (mm) that a vendor's black box is corrected for, by part
+# number. The real objective has a correction collar; its black box has it fixed at one setting.
+# - Cousa: collar for 0 to 1 mm of glass (pacificoptica.com/cousa). Its file has 0.17 mm of BK7 and
+#   0.35 mm of sea water behind the box, one configuration.
+BOX_COLLAR_SETTING_MM = {"Pacific Optica Cousa": (0.17, 0.35)}
+
+
 # The stop (semi-diameter, mm) a vendor's black-box file has on the box's input plane, by part
 # number. A surrogate was fitted with it widened to the beam sampled (the stop's own radius plus
 # a margin), so it holds the box's own clipping only; RayCrafter stops rays beyond this radius
@@ -179,6 +186,11 @@ def transmission(part_number: str) -> BoxTransmission | None:
 def numerical_aperture(part_number: str) -> float | None:
     """The NA the maker of a packaged black box states, on its sample side; None if none is."""
     return BOX_NUMERICAL_APERTURE.get(part_number)
+
+
+def collar_setting_mm(part_number: str) -> tuple[float, float] | None:
+    """The cover glass and water (mm) at which a box's correction collar is fixed, or None."""
+    return BOX_COLLAR_SETTING_MM.get(part_number)
 
 
 def short_name(part_number: str) -> str:
