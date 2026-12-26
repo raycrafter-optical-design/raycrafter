@@ -1,0 +1,219 @@
+"""The spot of two-photon excitation (#595), against published fits, closed forms and direct sums."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from raycrafter.api import Bench
+from raycrafter.core import two_photon
+from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.polarisation import set_source
+from raycrafter.core.project_file import load_project
+from raycrafter.core.pupil_quadrature import polar_nodes
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.state import BeamField, BeamProfile, OpticalState
+from raycrafter.core.two_photon import compute_two_photon_scan, compute_two_photon_spot
+from raycrafter.core.wavefront_results import compute_psf
+
+WAVELENGTH_NM = 920.0
+WATER = 1.33
+GAUSS_FWHM = 2.0 * np.sqrt(np.log(2.0))  # full width at half maximum over the 1/e radius
+COUSA_BENCH = Path(__file__).parents[1] / "data" / "cousa_with_achromat_scan_engine.raycrafter"
+
+
+def ideal_bench(focal_length_mm: float, diameter_mm: float, **settings) -> OpticalState:
+    """A beam into an ideal lens, the image plane at its focus."""
+    beam = BeamField(diameter_mm=diameter_mm, wavelength_nm=WAVELENGTH_NM)
+    return OpticalState(
+        elements=[make_paraxial_lens(focal_length_mm, z=20.0)],
+        fields=[beam],
+        image_z=20.0 + focal_length_mm,
+        source_z=10.0,
+        **settings,
+    )
+
+
+def objective_light(numerical_aperture: float, polarisation=("unpolarised",)):
+    """The light of an evenly filled water immersion objective that obeys the sine condition."""
+    x, y, share = polar_nodes(20, 72)
+    points = PupilWave(
+        WAVELENGTH_NM,
+        phase_mm=np.zeros(x.size),
+        cosine_l=numerical_aperture * x,
+        cosine_m=numerical_aperture * y,
+        image_index=WATER,
+        row=np.arange(x.size),
+        column=np.arange(x.size),
+        pupil_x=x,
+        pupil_y=y,
+        image_mm=np.zeros((x.size, 2)),
+        amplitude=np.ones(x.size),
+        spot_rms_mm=0.0,
+    )
+    wave = replace(points, quadrature=points, quadrature_share=share, quadrature_spokes=72)
+    state = ideal_bench(10.0, 5.0)
+    set_source(state, *polarisation)
+    return two_photon._focused_light(state, state.fields[0], wave)
+
+
+def widths_um(light) -> np.ndarray:
+    return 1000.0 * two_photon._widths_mm(light, *two_photon._brightest_point(light))
+
+
+def published_widths_um(numerical_aperture: float) -> tuple[float, float]:
+    """Zipfel, Williams and Webb 2003 (Nat. Biotechnol. 21, 1369): full widths at half maximum of
+    the squared intensity across and along the light, from their 1/e radii."""
+    wavelength = 1e-3 * WAVELENGTH_NM / np.sqrt(2.0)
+    if numerical_aperture <= 0.7:
+        across = 0.320 * wavelength / numerical_aperture
+    else:
+        across = 0.325 * wavelength / numerical_aperture**0.91
+    along = 0.532 * wavelength / (WATER - np.sqrt(WATER**2 - numerical_aperture**2))
+    return GAUSS_FWHM * across, GAUSS_FWHM * along
+
+
+@pytest.mark.parametrize("numerical_aperture", [0.3, 0.5, 0.8, 1.05])
+def test_an_evenly_filled_objective_has_the_published_widths(numerical_aperture):
+    across_x, across_y, along = widths_um(objective_light(numerical_aperture))
+    across, published_along = published_widths_um(numerical_aperture)
+
+    assert across_x == pytest.approx(across_y, rel=1e-6)
+    assert across_x == pytest.approx(across, rel=0.03)
+    assert along == pytest.approx(published_along, rel=0.03)
+
+
+def test_the_spot_is_longer_along_linear_polarisation():
+    """The sizes of the vector effect the module's docstring gives."""
+    round_spot = widths_um(objective_light(1.05))
+    along_x = widths_um(objective_light(1.05, ("linear", 0.0)))
+    along_y = widths_um(objective_light(1.05, ("linear", 90.0)))
+
+    assert along_x[0] / along_x[1] == pytest.approx(0.3799 / 0.3118, rel=1e-3)
+    assert along_x[[1, 0, 2]] == pytest.approx(along_y, rel=1e-6)
+    assert along_x[1] < round_spot[0] < along_x[0]
+    assert widths_um(objective_light(1.05, ("right_circular",))) == pytest.approx(round_spot)
+
+
+def test_the_light_adds_up_the_same_in_every_plane():
+    light = objective_light(0.8)
+    step = 0.1e-3
+    points = step * np.arange(-150, 151)
+    sums = [
+        step**2 * light.intensity(0, 1, points, points, np.array([0.0, 0.0, z_mm])).sum()
+        for z_mm in (0.0, 1e-3, 3e-3)
+    ]
+    assert sums == pytest.approx([sums[0]] * 3, rel=0.01)
+
+
+def test_the_sum_over_the_volume_does_not_depend_on_how_far_it_goes():
+    light = objective_light(0.8)
+    assert two_photon._whole_signal(light) == pytest.approx(
+        two_photon._whole_signal(light, longer=2.0), rel=0.005
+    )
+
+
+def test_a_narrow_gaussian_beam_has_its_closed_form():
+    state = ideal_bench(20.0, 4.0, beam_profile=BeamProfile.GAUSSIAN, gaussian_fill_factor=0.4)
+    spot = compute_two_photon_spot(state)
+
+    wavelength_um = 1e-3 * WAVELENGTH_NM
+    waist_um = wavelength_um * 20.0 / (np.pi * 0.4 * 2.0)  # 1/e^2 radius
+    range_um = np.pi * waist_um**2 / wavelength_um
+    assert spot.width_um[0] == pytest.approx(waist_um * np.sqrt(np.log(2.0)), rel=0.015)
+    assert spot.width_um[1] == pytest.approx(spot.width_um[0], rel=1e-6)
+    assert spot.width_um[2] == pytest.approx(
+        2.0 * range_um * np.sqrt(np.sqrt(2.0) - 1.0), rel=0.02
+    )
+
+
+def test_an_ideal_lens_gives_its_own_best_spot_wherever_the_image_plane_is():
+    at_focus = compute_two_photon_spot(ideal_bench(10.0, 10.0))
+    moved = ideal_bench(10.0, 10.0)
+    moved.image_z += 0.4
+    away = compute_two_photon_spot(moved)
+
+    assert at_focus.width_um == pytest.approx(at_focus.best_width_um, rel=1e-6)
+    assert at_focus.focus_offset_um == pytest.approx(0.0, abs=1e-3)
+    assert at_focus.peak_share == pytest.approx(1.0)
+    assert away.width_um == pytest.approx(at_focus.width_um, rel=1e-4)
+    assert away.focus_offset_um == pytest.approx(-400.0, abs=0.05)
+
+
+def test_the_picture_is_the_square_of_the_psf():
+    """At an NA where the direction of the field does not matter."""
+    state = ideal_bench(10.0, 4.0)
+    psf, spot = compute_psf(state), compute_two_photon_spot(state)
+
+    middle = psf.intensity.shape[0] // 2
+    row = np.maximum(psf.intensity[middle - 1 : middle + 1].mean(axis=0), 0.0) / psf.strehl
+    shown = np.abs(psf.x_um) < 0.9 * spot.across_um[-1]
+    own_row = spot.face_on[spot.across_um.size // 2]
+    drawn = np.interp(psf.x_um[shown], spot.across_um, own_row)
+    assert drawn == pytest.approx(row[shown] ** 2, abs=0.02)
+    assert spot.face_on.max() == pytest.approx(1.0) and spot.side_on.max() == pytest.approx(1.0)
+
+
+def test_a_focus_in_water_is_longer_than_in_air():
+    in_air = compute_two_photon_spot(ideal_bench(10.0, 10.0))
+    state = ideal_bench(10.0, 10.0)
+    state.elements[0].medium_after = "WATER"
+    in_water = compute_two_photon_spot(state)
+    assert in_water.index == pytest.approx(1.327, abs=0.005)
+    assert in_water.width_um[2] > 1.2 * in_air.width_um[2]
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        (lambda state: setattr(state.fields[0], "wavelength_nm", 550.0), "longer than 700 nm"),
+        (lambda state: state.elements.clear(), "No lens"),
+        (
+            lambda state: setattr(state, "elements", [make_paraxial_lens(-50.0, z=20.0)]),
+            "no focus",
+        ),
+    ],
+)
+def test_where_there_is_no_spot_a_sentence_says_why(change, words):
+    state = ideal_bench(10.0, 5.0)
+    change(state)
+    for result in (compute_two_photon_spot(state), compute_two_photon_scan(state)):
+        assert words in result.unavailable_reason
+
+
+def test_across_the_scan_an_ideal_lens_changes_nothing():
+    scan = compute_two_photon_scan(ideal_bench(10.0, 6.0), max_angle_deg=5.0, points=3)
+    assert scan.angles_deg == pytest.approx([0.0, 2.5, 5.0])
+    assert scan.width_um == pytest.approx(np.repeat(scan.width_um[:, :1], 3, axis=1), rel=1e-3)
+    assert scan.signal == pytest.approx(1.0, rel=1e-3)
+    assert scan.peak_signal == pytest.approx(1.0, rel=1e-3)
+    assert scan.light_through == pytest.approx(1.0)
+
+
+def test_light_cut_off_lowers_the_signal_as_its_square():
+    """An iris at the lens that lets through a quarter of an even beam: the light of a beam of half
+    the diameter, at a quarter of its power."""
+    whole = two_photon._at_focus(ideal_bench(10.0, 5.0), [ideal_bench(10.0, 5.0).fields[0]])[0]
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.add_aperture(5.0, 5.0)
+    bench.add_paraxial_lens(10.0, 15.0)
+    bench.autofocus()
+    cut_state = bench.state()
+    (cut,) = two_photon._at_focus(cut_state, [cut_state.fields[0]])
+
+    assert cut.power == pytest.approx(0.25, rel=0.005)
+    assert widths_um(cut) == pytest.approx(widths_um(whole), rel=0.002)
+    assert two_photon._whole_signal(cut) == pytest.approx(
+        two_photon._whole_signal(whole) / 16.0, rel=0.01
+    )
+
+
+def test_a_real_scan_system_shows_what_its_lenses_cost():
+    """The Cousa behind a scan engine, in air with no coverslip: aberrated, so its spot is much
+    longer than the best the same light could make."""
+    state = load_project(COUSA_BENCH)
+    spot = compute_two_photon_spot(state)
+    assert spot.best_width_um[2] < 0.6 * spot.width_um[2]
+    assert spot.peak_share < 0.5

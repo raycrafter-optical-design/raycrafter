@@ -124,7 +124,7 @@ from raycrafter.core.pupil_fit import (
     find_light_box,
     get_through,
 )
-from raycrafter.core.pupil_quadrature import polar_nodes
+from raycrafter.core.pupil_quadrature import QUADRATURE_RINGS, QUADRATURE_SPOKES, polar_nodes
 from raycrafter.core.pupil_wave import ChiefRay, PupilWave
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -387,7 +387,11 @@ def with_edge_rays(state: OpticalState, light: AnyField, wave: PupilWave) -> Pup
 
 
 def with_quadrature(
-    state: OpticalState, lights: list[AnyField], waves: list[PupilWave]
+    state: OpticalState,
+    lights: list[AnyField],
+    waves: list[PupilWave],
+    rings: int = QUADRATURE_RINGS,
+    spokes: int = QUADRATURE_SPOKES,
 ) -> list[PupilWave]:
     """``waves`` (of ``lights``), each of an uncut pupil whose wavefront has no jumps from ray to ray
     (``PupilWave.has_no_jumps``), with the same field traced at the polar Gauss-Legendre points of
@@ -396,7 +400,8 @@ def with_quadrature(
     at 129 (#271), and the points are fewer than a grid of 33 across. The phases share the
     waves' own reference, so nothing else changes. A wave with no light, a cut pupil, a wavefront
     that jumps from ray to ray, or a quadrature ray that does not arrive is left on its grid. The
-    waves are changed and returned."""
+    waves are changed and returned. More ``rings`` and ``spokes`` are for sums over the pupil far
+    from the focus (``two_photon``)."""
     chosen = [
         number
         for number, wave in enumerate(waves)
@@ -408,8 +413,7 @@ def with_quadrature(
     ]
     if not chosen:
         return waves
-    x, y, share = polar_nodes()
-    spokes = int(np.count_nonzero(np.isclose(np.hypot(x, y), np.hypot(x[0], y[0]))))
+    x, y, share = polar_nodes(rings, spokes)
     number = np.arange(x.size)
     traced = _trace_lights(
         state,
