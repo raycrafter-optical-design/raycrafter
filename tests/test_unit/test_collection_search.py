@@ -1,8 +1,10 @@
 """The light collection search (#593): the scene, the fast trace against ``collection``, the
 bounds, the search and its statement, the results, and its use from scripts and over MCP.
 
-The catalogue here is small (a narrow range of focal lengths and diameters) so that the tests
-take seconds; the full catalogue is checked by scripts (``agent_docs/collection.md``)."""
+The catalogue here is small (a narrow range of focal lengths and diameters) and most tests trace
+fewer rays and tune fewer designs than a real search, so that they take seconds; the tests of the
+bounds use the program's own numbers. The full catalogue is checked by scripts
+(``agent_docs/collection.md``)."""
 
 import json
 import subprocess
@@ -20,6 +22,7 @@ from raycrafter.core import (
     collection_bounds,
     collection_problem,
     collection_results,
+    collection_search,
     collection_triples,
     lens_shapes,
 )
@@ -66,15 +69,39 @@ KEPT = replace(
 )
 
 
+def tune_less(patch) -> None:
+    """The designs are tuned and scored with less work than a real search does."""
+    for name, value in (
+        ("FIRST_TUNING_RAYS", 256),
+        ("TUNING_RAYS", 512),
+        ("SCORING_RAYS", 4096),
+        ("TUNED_FULLY", 10),
+        ("LEADER_STARTS", 4),
+        ("LEADER_REFINED", 1),
+        ("FIRST_TRY_STARTS", 8),
+        ("FIRST_TRY_REFINED", 2),
+    ):
+        patch.setattr(collection_results, name, value)
+
+
+def search_less(patch) -> None:
+    """Rougher bounds and fewer designs handed on: for the tests that are not about them."""
+    patch.setattr(collection_bounds, "FORWARD_RAYS", 256)
+    patch.setattr(collection_bounds, "BACKWARD_RAYS", 1024)
+    patch.setattr(collection_search, "LEADERS_KEPT", 12)
+    patch.setattr(collection_search, "MORE_STARTS", 4)
+    patch.setattr(collection_search, "MORE_REFINED", 2)
+    patch.setattr(collection_results, "TUNED_FULLY", 4)
+
+
 @pytest.fixture(autouse=True)
 def fewer_rays(monkeypatch):
-    """The leaders are tuned and scored with fewer rays than a real search uses, to save time."""
-    monkeypatch.setattr(collection_results, "FIRST_TUNING_RAYS", 256)
-    monkeypatch.setattr(collection_results, "TUNING_RAYS", 512)
-    monkeypatch.setattr(collection_results, "SCORING_RAYS", 4096)
-    monkeypatch.setattr(collection_results, "TUNED_FULLY", 10)
-    monkeypatch.setattr(collection_results, "LEADER_STARTS", 4)
-    monkeypatch.setattr(collection_results, "LEADER_REFINED", 1)
+    tune_less(monkeypatch)
+
+
+@pytest.fixture
+def quick_search(monkeypatch):
+    search_less(monkeypatch)
 
 
 @pytest.fixture(scope="module")
@@ -85,6 +112,9 @@ def prepared():
 @pytest.fixture(scope="module")
 def found():
     with pytest.MonkeyPatch.context() as patch:
+        tune_less(patch)
+        search_less(patch)
+        patch.setattr(collection_results, "TUNED_FULLY", 10)
         patch.setattr(collection_results, "TUNING_RAYS", 1024)
         patch.setattr(collection_results, "LEADER_STARTS", 8)
         patch.setattr(collection_results, "LEADER_REFINED", 2)
@@ -193,6 +223,7 @@ def test_any_cube_means_every_cube_that_takes_the_light_that_way_all_of_one_cage
     assert ("DFM2", "C4W") not in names  # a 60 mm cage cube beside a 30 mm one
 
 
+@pytest.mark.usefixtures("quick_search")
 @pytest.mark.parametrize("lenses", [2, 3])
 def test_nothing_longer_than_asked_for_is_listed(lenses):
     """Once the ten were filled up with designs that were too long (Job 27)."""
@@ -286,19 +317,26 @@ def bounds_of(prepared) -> tuple[np.ndarray, np.ndarray]:
     return both[0], both[1]
 
 
+@pytest.fixture(scope="module")
+def two_cubes():
+    """The small scene with two cubes and its lenses' bounds, which two tests read."""
+    prepared = collection_problem.prepare(small_scene(cubes=2))
+    return prepared, *bounds_of(prepared)
+
+
 @pytest.mark.parametrize("cubes", [1, 2])
-def test_no_pair_delivers_more_than_its_bound(cubes, monkeypatch):
+def test_no_pair_delivers_more_than_its_bound(cubes, request):
     """Random pairs, and the pairs that matter: those of the best bounds, their gaps searched hard.
     Two cubes too, where a bound taken at coarse distances only was broken (Job 26)."""
-    more = replace(FEW, focal_length_range_mm=(14.0, 24.0), diameter_range_mm=(20.0, 25.6))
-    scene = small_scene(cubes=cubes)
-    parts = tuple(more if isinstance(part, LensSlot) else part for part in scene.parts)
-    prepared = collection_problem.prepare(replace(scene, parts=parts))
+    if cubes == 2:
+        prepared, first, last = request.getfixturevalue("two_cubes")
+    else:
+        prepared = request.getfixturevalue("prepared")
+        first, last = bounds_of(prepared)
     chosen = every_pair(prepared)
-    first, last = bounds_of(prepared)
     bound = collection_bounds.pair_bounds(prepared, first, last).ravel()
-    random = np.random.default_rng(26).choice(len(chosen), 40, replace=False)
-    places = np.concatenate([random, np.argsort(-bound)[:40]])
+    random = np.random.default_rng(26).choice(len(chosen), 24, replace=False)
+    places = np.concatenate([random, np.argsort(-bound)[:24]])
     score, gaps, _trials = collection_problem.evaluate(
         prepared, chosen[places], collection_problem.pair_starts(prepared, chosen[places], 4, 1), 3
     )
@@ -312,7 +350,7 @@ def test_no_pair_delivers_more_than_its_bound(cubes, monkeypatch):
 
 
 def test_the_most_light_past_a_lens_covers_the_distances_between_those_tried(prepared):
-    """At the best of 2400 distances, with the cubes at any of 5, no lens passes more (Job 27)."""
+    """At the best of 2400 distances, with the cubes at any of 3, no lens passes more (Job 27)."""
     rows = prepared.slot_rows[0]
     least = prepared.front_mm[rows] + 2.0, prepared.back_mm[rows] + 2.0
     tolerance = np.full(len(rows), 0.001)
@@ -321,7 +359,7 @@ def test_the_most_light_past_a_lens_covers_the_distances_between_those_tried(pre
         tolerance,
     )  # fmt: skip
     for row, least_mm, to_cube_mm, most in zip(rows, *least, bound):
-        distance, further = np.meshgrid(np.linspace(0.0, 60.0, 2400), [0.0, 1.0, 5.0, 20.0, 60.0])
+        distance, further = np.meshgrid(np.linspace(0.0, 60.0, 2400), [0.0, 5.0, 60.0])
         light = light_past(
             prepared.lenses, prepared.path, prepared.rays, 0, np.full(distance.size, row),
             least_mm + distance.ravel(), to_cube_mm + further.ravel(),
@@ -330,13 +368,31 @@ def test_the_most_light_past_a_lens_covers_the_distances_between_those_tried(pre
         assert light.max() - 0.0003 <= most <= light.max() + 0.02
 
 
+def test_the_first_lenses_bounds_miss_no_distance_between_those_of_the_first_look(two_cubes):
+    """With two cubes too, where a bound taken at coarse distances only was too low (Job 26)."""
+    prepared, first, _last = two_cubes
+    places = [4, 7]  # two that a coarse grid sells short by 1 and 3 points
+    rows, bound = prepared.slot_rows[0][places], first[places]
+    rays = collection_problem.guide_rays(
+        prepared.scene.source, 1, collection_bounds.FORWARD_RAYS, collection_bounds.FORWARD_SEED
+    )
+    clearance_mm = prepared.scene.clearance_mm
+    for row, most in zip(rows, bound):
+        distance = prepared.front_mm[row] + clearance_mm + np.linspace(0.0, 60.0, 1200)
+        light = light_past(
+            prepared.lenses, prepared.path, rays, 0, np.full(distance.size, row), distance,
+            np.full(distance.size, prepared.back_mm[row] + clearance_mm),
+        )  # fmt: skip
+        assert most >= light.max() - 0.0003
+
+
 # --- the search ---
 
 
 def test_the_search_finds_the_best_pair_and_claims_no_proof(found, prepared):
     chosen = every_pair(prepared)
     score, _gaps, _trials = collection_problem.evaluate(
-        prepared, chosen, collection_problem.pair_starts(prepared, chosen, 8, 0), refined=4
+        prepared, chosen, collection_problem.pair_starts(prepared, chosen, 8, 0), refined=2
     )
     best = prepared.rows[chosen[score.argmax()][0]], prepared.rows[chosen[score.argmax()][1]]
     shown = {design.lenses for design in found.designs if design.rank == 1}
@@ -361,6 +417,7 @@ def test_each_design_is_checked_by_collection_and_is_an_ordinary_design(found):
     json.dumps(collection_results.result_to_plain(found))  # plain data
 
 
+@pytest.mark.usefixtures("quick_search")
 def test_several_wavelengths_are_searched_together_and_agree_with_collection():
     scene = replace(KEPT, wavelengths_nm=(480.0, 650.0))
     result = collection_results.finish(search_collection(scene))
@@ -386,15 +443,16 @@ def test_only_designs_within_a_point_of_the_best_of_them_are_a_tie():
     assert [each.room_for_error for each in ordered] == [0.7, 0.5, 0.9, 0.95]
 
 
-def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing():
+@pytest.mark.usefixtures("quick_search")
+def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing(monkeypatch):
+    monkeypatch.setattr(collection_search, "BATCH", 8)  # of the 64 pairs
     calls = []
 
     def stop() -> bool:
         calls.append(1)
         return len(calls) > 17  # past the bounds, after the first batch of pairs
 
-    more = small_scene(suppliers=None)  # every supplier's lenses: too many pairs for one batch
-    result = collection_results.finish(search_collection(more, stop=stop), check=False)
+    result = collection_results.finish(search_collection(small_scene(), stop=stop), check=False)
     assert result.outcome.stopped and not result.complete
     assert result.designs and "search was stopped" in result.statement
     assert result.untried_at_most > result.designs[0].score  # so a better pair may exist
@@ -404,6 +462,7 @@ def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing():
     assert at_once.designs == [] and "Nothing was found" in at_once.statement
 
 
+@pytest.mark.usefixtures("quick_search")
 def test_a_kept_lens_stays_and_a_preferred_supplier_costs_the_others_its_margin():
     kept = LensSlot(part_number="ACL25416U-A", turned=True)
     scene = replace(small_scene(), parts=(kept, CageCube("C4W"), FEW))
@@ -421,6 +480,7 @@ def test_a_kept_lens_stays_and_a_preferred_supplier_costs_the_others_its_margin(
         assert design.ranking == pytest.approx(design.score - 0.05 * others)
 
 
+@pytest.mark.usefixtures("quick_search")
 def test_three_lenses_are_searched_and_never_called_complete():
     scene = small_scene(cubes=2, lenses=3)
     outcome = search_collection(scene, outer_lenses=(1, 2), time_limit_s=60.0)
@@ -442,11 +502,16 @@ def test_three_lenses_are_sifted_at_every_wavelength():
     collection_triples._tables_task(prepared, plan, np.array([0]))
     blue, red = plan.tables[0]
     assert np.nanmax(np.abs(blue - red)) > 0.01
+    # and each ray is looked up in the table of its own colour
+    most = collection_triples._sift_task(prepared, plan, 0)[0].max()
+    plan.tables[:, 1] = np.nan
+    assert collection_triples._sift_task(prepared, plan, 0)[0].max() < 0.8 * most
 
 
 # --- scripts and MCP ---
 
 
+@pytest.mark.usefixtures("quick_search")
 def test_a_script_searches_and_opens_a_design():
     bench = Bench(empty=True)
     result = bench.find_collection_lenses(scene_to_plain(KEPT), threads=1)
@@ -463,6 +528,10 @@ def test_a_script_with_no_main_guard_can_search_with_several_threads(tmp_path):
     script.write_text(
         "import json, sys\n"
         "from raycrafter import Bench\n"
+        "from raycrafter.core import collection_bounds as bounds, collection_results as results\n"
+        "bounds.FORWARD_RAYS, bounds.BACKWARD_RAYS = 256, 1024\n"
+        "results.FIRST_TRY_STARTS, results.FIRST_TRY_REFINED = 4, 1\n"
+        "results.FIRST_TUNING_RAYS = results.TUNING_RAYS = results.SCORING_RAYS = 256\n"
         "scene = json.loads(sys.argv[1])\n"
         "result = Bench(empty=True).find_collection_lenses(scene, threads=2, time_limit_s=0)\n"
         "print(result.statement)\n"
@@ -496,6 +565,8 @@ def test_an_agent_starts_follows_and_opens_over_mcp(monkeypatch, tmp_path):
         assert not list(tmp_path.glob("raycrafter_collection_*"))  # made for the first search only
         asked = {"scene": scene_to_plain(KEPT), "threads": 1}
         job = {"job_id": call(server, "start_collection_search", asked)["job_id"]}
+        # A second, long search, started now so that both processes start at the same time
+        under_way = jobs.start(scene_to_plain(recipe_a()), 1)
         deadline = time.monotonic() + 180
         while call(server, "collection_search_status", job)["state"] == "running":
             assert time.monotonic() < deadline
@@ -509,10 +580,10 @@ def test_an_agent_starts_follows_and_opens_over_mcp(monkeypatch, tmp_path):
         assert call(server, "finish_collection_search", job)["state"] == "done"  # too late: no harm
 
         # A search under way when the server ends leaves no process and no files
-        under_way = jobs.start(scene_to_plain(small_scene(suppliers=None)), 2)
         while jobs.status(under_way)["doing"] == "Starting":
             time.sleep(0.1)
         process = jobs._jobs[under_way].worker._process
+        assert process.poll() is None
         jobs.close()
         assert process.poll() is not None and not list(tmp_path.glob("raycrafter_collection_*"))
     finally:

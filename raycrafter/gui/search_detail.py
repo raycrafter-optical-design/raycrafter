@@ -31,6 +31,7 @@ from raycrafter.core.search_report import (
     Part,
     ReportedDesign,
     SearchReport,
+    length_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture
 from raycrafter.gui.style import section_label, serif_family
@@ -44,18 +45,11 @@ ONLY_THE_FOCUS = (
 )
 
 
-def travel_text(length_mm: float) -> str:
-    """A length to set something by: "2 mm", "0.5 mm", or "80 µm" below a tenth."""
-    if length_mm < 0.095:
-        return f"{1000.0 * length_mm:.0f}\u00a0\u00b5m"
-    return f"{length_mm:.1f}\u00a0mm" if length_mm < 9.95 else f"{length_mm:.0f}\u00a0mm"
-
-
 def adjustment_words(adjustment: Adjustment) -> str:
     """One adjustment as rich text: what, how far and how finely."""
     return (
-        f"<b>{escape(adjustment.what)}</b>: \u00b1{travel_text(adjustment.travel_mm)}, "
-        f"set to within {travel_text(adjustment.precision_mm)}."
+        f"<b>{escape(adjustment.what)}</b>: \u00b1{length_words(adjustment.travel_mm)}, "
+        f"set to within {length_words(adjustment.precision_mm)}."
     )
 
 

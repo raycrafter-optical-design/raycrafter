@@ -71,8 +71,8 @@ def number(
     return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip)
 
 
-def colours_row(start: str) -> Row:
-    """The wavelengths, and whether they are used at the same time."""
+def colours_row(start: str, together: bool = TOGETHER) -> Row:
+    """The wavelengths, and whether they are used at the same time (``together`` to start with)."""
     return Row(
         "colours",
         "Colours",
@@ -81,7 +81,7 @@ def colours_row(start: str) -> Row:
             Box(
                 "together",
                 CHOICE,
-                TOGETHER,
+                together,
                 choices=((TOGETHER, "at the same time"), (ONE_BY_ONE, "one after another")),
                 tip="How they are used",
             ),
@@ -424,7 +424,7 @@ def scan_lens_form() -> SearchForm:
                 (number("to_lens_mm", 35.0, " mm", (1.0, 500.0)),),
                 "at least: room for the mirror and its mount",
             ),
-            colours_row("920, 1040"),
+            colours_row("920, 1040", ONE_BY_ONE),
             lenses_row(3, 3, fewest=2),
         ),
         more=(

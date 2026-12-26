@@ -7,7 +7,6 @@ from dataclasses import replace
 
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control import lens_search_jobs, lens_search_worker
 from raycrafter.core import (
     collection_adapter,
@@ -20,6 +19,7 @@ from raycrafter.core import (
 )
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import LensSlot
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.scan_lens_search import find_scan_lenses
@@ -112,7 +112,7 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     assert report.measure.name == "Strehl ratio when built"
     best = report.designs[0]
     assert best.tie_group == 1 and best.low <= best.value <= best.high
-    assert best.adjustments_known and best.advice and report.count_advice
+    assert best.adjustments_known and best.advice and report.summary
     assert {each.kind for each in report.beside} <= {SIMPLE, BOUGHT}
     assert [each.lenses for each in report.lens_counts] == [1, 2, 3]
     assert set(result.benches) == {each.key for each in report.everything}
@@ -171,9 +171,8 @@ def test_a_beam_expander_search_from_values_to_report(monkeypatch):
     assert best.low <= best.value <= best.high and best.drawing.image is None
     assert len(best.lengths) == best.lens_count - 1 and best.parts[-1].gap_after_mm is None
     facts = {fact.name: fact.value for fact in best.facts}
-    shown = Bench()
-    shown.model.state = result.benches[best.key]
-    assert facts["Beam behind"] == f"{shown.collimation().output_diameter_mm:.2f} mm"
+    shown = compute_collimation(result.benches[best.key])
+    assert facts["Beam behind"] == f"{shown.output_diameter_mm:.2f} mm"
     assert float(facts["Free space"].removesuffix(" mm")) >= 20.0
     assert float(facts["Pulses behind"].removesuffix(" fs")) <= 120.0
     assert [each.lenses for each in report.lens_counts] == [2]  # one cannot expand a beam

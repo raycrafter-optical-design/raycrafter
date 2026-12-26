@@ -39,7 +39,7 @@ from raycrafter.lenscatalog.scanners import find_scanner
 
 SINGLE_KEY, PAIR_KEY, BOUGHT_KEY = "single", "pair", "bought"
 # About what share of the time each stage takes
-TIMES = {READ: 0.01, FEW: 0.02, THREES: 0.20, CHECK: 0.07, BUILD: 0.60, ADJUST: 0.10}
+TIMES = {READ: 0.01, FEW: 0.01, THREES: 0.10, CHECK: 0.11, BUILD: 0.64, ADJUST: 0.13}
 THREES_WORDS = (
     "Every group of three of those that truly differ, by quick formulas at a few spacings"
 )

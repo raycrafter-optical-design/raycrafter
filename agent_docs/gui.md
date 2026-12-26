@@ -408,6 +408,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
+- `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
+  list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
+  click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
+  (the slow path) while visible.
 - `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
   (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
   not modal, goes on searching while closed, and emits `design_opened(OS)`. `search_actions` `SearchActions`
@@ -422,10 +426,6 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window`.
-- `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
-  list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
-  click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
-  (the slow path) while visible.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -536,7 +536,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
-  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
+  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), its size as
+  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel), so the
   plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field

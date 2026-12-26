@@ -5,6 +5,7 @@ Colours come from ``raycrafter.palette``, shared with the HTML report.
 
 from __future__ import annotations
 
+import math
 import tempfile
 import textwrap
 from collections.abc import Iterable
@@ -580,12 +581,16 @@ class WheelIgnorer(QObject):
         return event.type() == QEvent.Type.Wheel
 
 
+TITLE_ROW_PX = 30  # the height pyqtgraph gives a plot's title, of one line
+
+
 class TitleWidthCap(QObject):
     """Event filter that keeps a plot's title from making the plot wider than its panel.
 
     A long title (an "unavailable" reason) sets the plot's minimum width. The plot then spills
     past the panel's edge, and the legend, last tick label and axis label are cut off (#297).
-    The title is capped at what is left of the panel's width instead, and its own overflow is clipped.
+    The title is capped at what is left of the panel's width instead, and one that is longer goes on
+    to a second line: the plot gives up the height, and no word is cut off.
     """
 
     def __init__(self, widget: pg.PlotWidget) -> None:
@@ -595,6 +600,10 @@ class TitleWidthCap(QObject):
         # The y axis gets wider when its tick labels do (a result arrives after the panel is
         # shown, and a wider font gives wider ticks), which leaves less room for the title.
         widget.getPlotItem().getAxis("left").geometryChanged.connect(self.cap_title)
+        # Every new text asks its label for its size: then it is wrapped.
+        self.label = widget.getPlotItem().titleLabel
+        self.measure_label = self.label.updateMin
+        self.label.updateMin = self.wrap_title
 
     def eventFilter(self, watched_object: QObject, event: QEvent) -> bool:
         """Cap the title at the panel's width when the panel is resized; never swallow events."""
@@ -616,7 +625,29 @@ class TitleWidthCap(QObject):
             plot.titleLabel.setMaximumWidth(room)
             # The plot item shrinks only when told to fit the view again: a smaller minimum
             # width does not shrink it by itself.
+            self.label.updateMin()
             self.widget.centralWidget.setGeometry(self.widget.range)
+
+    def wrap_title(self) -> None:
+        """Break a title wider than its room into lines, and give it the height they need."""
+        text = self.label.item
+        room = self.label.maximumWidth()
+        text.setTextWidth(-1)  # its own width
+        wraps = text.boundingRect().width() > room > 1
+        if wraps:
+            options = text.document().defaultTextOption()
+            options.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            text.document().setDefaultTextOption(options)
+            text.setTextWidth(room)
+        if self.label.isVisible() and self.label.maximumHeight() > 0:
+            height = (
+                max(TITLE_ROW_PX, math.ceil(text.boundingRect().height()))
+                if wraps
+                else TITLE_ROW_PX
+            )
+            self.label.setMaximumHeight(height)
+            self.widget.getPlotItem().layout.setRowFixedHeight(0, height)
+        self.measure_label()
 
 
 def style_plot(

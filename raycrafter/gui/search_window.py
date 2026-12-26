@@ -149,7 +149,7 @@ class ComparePage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.report: SearchReport | None = None
-        self.count_advice = words_label()
+        self.summary = words_label()
         self.strip = CountStrip()
         self.designs = DesignList()
         self.heading = ScaleHeading(self.designs)
@@ -168,7 +168,7 @@ class ComparePage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        layout.addWidget(self.count_advice)
+        layout.addWidget(self.summary)
         layout.addWidget(self.strip)
         layout.addLayout(body, 1)
 
@@ -182,8 +182,8 @@ class ComparePage(QWidget):
         """Compare the designs of this report."""
         self.report = report
         self.heading.show_measure(report.measure)
-        self.count_advice.setText(report.count_advice)
-        self.count_advice.setVisible(bool(report.count_advice))
+        self.summary.setText(report.summary)
+        self.summary.setVisible(bool(report.summary))
         self.strip.show_report(report)
         measure = report.measure
         mark = (

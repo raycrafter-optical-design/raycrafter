@@ -270,8 +270,8 @@ class SearchReport:
         What they are compared with: the simple design, a bought lens, the present design.
     lens_counts : tuple of LensCount
         In order; empty if every design has as many lenses, as when one is swapped.
-    count_advice : str
-        How many lenses to take, in plain words; empty if the search does not say.
+    summary : str
+        What to take from it in a sentence or two, such as how many lenses to buy; may be empty.
     range_words : str
         What the range of each design is, e.g. "The bar holds nine builds in ten."
     order_words : str
@@ -292,7 +292,7 @@ class SearchReport:
     designs: tuple[ReportedDesign, ...]
     beside: tuple[ReportedDesign, ...] = ()
     lens_counts: tuple[LensCount, ...] = ()
-    count_advice: str = ""
+    summary: str = ""
     range_words: str = ""
     order_words: str = ""
     searched: tuple[str, ...] = ()
@@ -398,6 +398,13 @@ class Search(Protocol):
     def design(self, key: str) -> OpticalState:
         """The design of that key in the last report, as a bench to open."""
         ...
+
+
+def length_words(length_mm: float) -> str:
+    """A length to set something by: "2 mm", "0.5 mm", or "80 \u00b5m" below a tenth."""
+    if length_mm < 0.095:
+        return f"{1000.0 * length_mm:.0f}\u00a0\u00b5m"
+    return f"{length_mm:.1f}\u00a0mm" if length_mm < 9.95 else f"{length_mm:.0f}\u00a0mm"
 
 
 def drawing_of(

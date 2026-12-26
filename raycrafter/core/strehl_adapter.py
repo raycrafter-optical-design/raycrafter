@@ -41,6 +41,7 @@ from raycrafter.core.search_report import (
     SearchReport,
     SearchResult,
     drawing_of,
+    length_words,
 )
 from raycrafter.core.searched_design import GOOD_STREHL
 from raycrafter.core.state import OpticalState
@@ -367,7 +368,7 @@ class Reporter:
             designs=tuple(found),
             beside=tuple(others),
             lens_counts=_lens_counts(result.by_lens_count, found, others),
-            count_advice=result.lens_count_advice,
+            summary=result.lens_count_advice.replace("as built", "when built"),
             range_words="Eight builds in ten",
             order_words=(
                 "Equally good designs are too close to tell apart: choose by size or lens count."
@@ -542,7 +543,7 @@ def _advice(advice: AdjustmentAdvice, has_image: bool) -> tuple[str, ...]:
     else:
         said = [f"The light is always set parallel, by {advice.focus_what.split(',')[0]}"]
     said[0] += (
-        f": \u00b1{advice.focus_travel_mm:.2g} mm, to within {advice.focus_precision_mm:g} mm."
+        f": \u00b1{advice.focus_travel_mm:.2g} mm, to within {length_words(advice.focus_precision_mm)}."
     )
     if advice.fixed_gaps:
         named = " and ".join(f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps)

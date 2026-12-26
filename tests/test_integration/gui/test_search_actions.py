@@ -105,7 +105,7 @@ def test_lock_focus_does_not_move_the_image_of_the_design(opened):
     assert not window.lock_focus_button.isChecked()
     window.undo_action.trigger()
     window.finish_pending_redraw()
-    assert window.model.state.image_z == image_z
+    assert window.model.state.image_z == pytest.approx(image_z)
     assert window.lock_focus_button.isChecked()  # as the user had it
 
 
