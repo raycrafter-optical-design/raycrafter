@@ -9,6 +9,7 @@ output, because that is the channel the protocol itself uses.
 
 from __future__ import annotations
 
+import base64
 import copy
 import difflib
 import functools
@@ -218,19 +219,20 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
     return get_plot
 
 
-def _image_simulation_tool(get_png: Callable[..., bytes]) -> Callable:
-    """The get_image_simulation tool: as ``DesignTools``' method, its PNG bytes wrapped as the
-    Image MCP wants."""
+def _image_simulation_tool(get_result: Callable[..., dict]) -> Callable:
+    """The get_image_simulation tool: as ``DesignTools``' method, its PNG wrapped as the Image
+    MCP wants, followed by its numbers."""
 
     def get_image_simulation(
         picture_path: str | None = None,
         width: float | None = None,
         pixels: int = image_figures.PLOT_PIXELS,
-    ) -> Image:
-        data = get_png(picture_path=picture_path, width=width, pixels=pixels)
-        return Image(data=data, format="png")
+    ):  # no return annotation: a picture and a dictionary have no one schema
+        result = get_result(picture_path=picture_path, width=width, pixels=pixels)
+        picture = base64.b64decode(result.pop("png_base64"))
+        return [Image(data=picture, format="png"), result]
 
-    get_image_simulation.__doc__ = get_png.__doc__  # described once, on the method
+    get_image_simulation.__doc__ = get_result.__doc__  # described once, on the method
     return get_image_simulation
 
 

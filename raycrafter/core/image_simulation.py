@@ -76,7 +76,7 @@ from PIL import Image
 from scipy.ndimage import map_coordinates
 
 from raycrafter.core import obstructions, scanners
-from raycrafter.core.analysis import transmitted
+from raycrafter.core.analysis import trace_spot, transmitted
 from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.detector import pupil_points
@@ -199,11 +199,53 @@ class ImageSimulationResult:
     # the picture does: its first row is then at -y and its first column at +x.
     turned_upright: bool = False
     unavailable_reason: str = ""
+    # The RMS spot radius of the selected field, as the status bar gives it; None if no ray
+    # arrives or there is no image.
+    rms_spot_radius_um: float | None = None
 
     @property
     def shown(self) -> np.ndarray:
         """The image as a screen shows it (sRGB, 0 to 1); brighter than white is white."""
         return to_srgb(self.image)
+
+    @property
+    def shown_source(self) -> np.ndarray:
+        """The picture as it is shown beside the image: its light averaged over as many pixels
+        across as the image has (sRGB, 0 to 1), so that the two are compared alike. A picture
+        with fewer pixels, or with no image beside it, is shown as it is."""
+        rows, columns = self.source.shape[:2]
+        across = self.image.shape[1] if self.image.size else 0
+        if not 0 < across < columns:
+            return self.source
+        down = max(1, int(round(rows * across / columns)))
+        # However much finer the picture is, every pixel of it counts.
+        points = int(np.ceil(columns / across))
+        return to_srgb(_in_cells(to_light(self.source), down, across, most_points=points))
+
+    @property
+    def pixel_um(self) -> float | None:
+        """The side of one pixel of ``image`` on the image plane; None with no image."""
+        if not self.image.size:
+            return None
+        return 2000.0 * self.half_width_mm / self.image.shape[1]
+
+    @property
+    def spots_smaller_than_pixel(self) -> bool | None:
+        """True if the selected field's RMS spot radius is smaller than a pixel, so that the
+        lens's blur cannot be seen in the image; None if either is not known."""
+        if self.rms_spot_radius_um is None or self.pixel_um is None:
+            return None
+        return bool(self.rms_spot_radius_um < self.pixel_um)
+
+    def image_title(self, before_wavelengths: str = " ") -> str:
+        """The image's size on the image plane, its pixel's and the wavelengths; a figure with
+        little room gives a new line as ``before_wavelengths``."""
+        pixel = self.pixel_um
+        assert pixel is not None
+        size = f"{2 * self.half_width_mm:.3g} x {2 * self.half_height_mm:.3g} mm"
+        pixel_text = f"{pixel:.1f}" if pixel < 10 else f"{pixel:.0f}"
+        wavelengths = ", ".join(f"{value:g}" for value in self.wavelengths_nm)
+        return f"Image: {size}, pixels of {pixel_text} µm{before_wavelengths}at {wavelengths} nm"
 
 
 @dataclass
@@ -519,6 +561,9 @@ def prepare_image_simulation(
     result.half_width_mm = 0.5 * frame.columns * frame.pixel_mm
     result.half_height_mm = 0.5 * frame.rows * frame.pixel_mm
     result.rays_per_cell = rays
+    spot = trace_spot(state)  # of the selected field as it is, not as the scene lights it
+    if spot.has_light:
+        result.rms_spot_radius_um = float(spot.rms_radius) * 1000.0
     return ImagePlan(
         result,
         cells=cells,
@@ -933,11 +978,11 @@ def _frame(
     )
 
 
-def _in_cells(picture: np.ndarray, rows: int, columns: int) -> np.ndarray:
+def _in_cells(picture: np.ndarray, rows: int, columns: int, most_points: int = 8) -> np.ndarray:
     """The picture's mean colour over each of rows x columns cells."""
     # Points per cell along each side, enough to see every pixel of a finer picture.
-    across = int(np.clip(np.ceil(picture.shape[1] / columns), 1, 8))
-    down = int(np.clip(np.ceil(picture.shape[0] / rows), 1, 8))
+    across = int(np.clip(np.ceil(picture.shape[1] / columns), 1, most_points))
+    down = int(np.clip(np.ceil(picture.shape[0] / rows), 1, most_points))
     row = (np.arange(rows * down) + 0.5) * picture.shape[0] / (rows * down) - 0.5
     column = (np.arange(columns * across) + 0.5) * picture.shape[1] / (columns * across) - 0.5
     places = np.meshgrid(row, column, indexing="ij")

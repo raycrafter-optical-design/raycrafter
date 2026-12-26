@@ -99,9 +99,9 @@ class PhantomTools:
         none if not given), wavelength_nm (at which the light is traced) and fresnel (false:
         reflect at the faces above the tissue only by total internal reflection). With a
         preset, wavelength_nm (400 to 1300 nm) scales the preset's scattering from 520 nm: the
-        reduced scattering falls as (wavelength/520)^-1.611 (brain, Jacques 2013; an estimate, its
-        spread is large), g and the index are held, absorption is not scaled; the phantom's name says so. A changed
-        preset is renamed "Custom phantom" unless ``name`` is given.
+        reduced scattering falls as (wavelength/520)^-1.611 (brain, Jacques 2013; an estimate,
+        its spread is large), g and the index are held, absorption is not scaled; the phantom's
+        name says so. A changed preset is renamed "Custom phantom" unless ``name`` is given.
 
         Returns the design (``tissue_phantom``, ``tissue_top`` and ``emitter``) and
         ``warnings``: a source gap's medium put back, or why the phantom's light cannot be
@@ -180,15 +180,13 @@ class PhantomTools:
         counted. ``with_losses`` gives the same light less the glass and coating losses behind
         the objective (each photon's reflection at each face at its own angle, absorption along
         its own path; the objective's own are not counted): ``of_emitted``, ``of_oba`` and
-        ``range_of_oba``, the
-        least and most by how a maker's coating does at an angle; null in front of the OBA and
-        where a loss is not known (``losses_note`` says why). ``losses`` is where the light
-        leaving the objective is lost (as shares of it), ``escape`` the tissue's tally (shares
-        of the light emitted: escaped by the top, lost by the sides or bottom, absorbed,
-        totally reflected above the tissue, stopped by a window's rim;
-        ``mean_scatter_count`` of the light escaping), and
-        ``outside_fit`` the light outside the fit of a black box in the objective. ``notes``
-        say what was assumed; ``note`` why there is no result, if there is none.
+        ``range_of_oba``, the least and most by how a maker's coating does at an angle; null in
+        front of the OBA and where a loss is not known (``losses_note`` says why). ``losses``
+        is where the light leaving the objective is lost (as shares of it), ``escape`` the
+        tissue's tally (shares of the light emitted: escaped by the top, lost by the sides or
+        bottom, absorbed, totally reflected above the tissue, stopped by a window's rim;
+        ``mean_scatter_count`` of the light escaping), and ``outside_fit`` the light outside
+        the fit of a black box in the objective. ``notes`` say what was assumed; ``note`` why there is no result, if there is none.
         """
         result = self.model.compute_scattered_collection(
             depths_um, photons=photons, replicates=replicates
