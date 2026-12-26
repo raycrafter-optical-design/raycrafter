@@ -72,7 +72,7 @@ TUNING: tuple[dict[str, Any], ...] = (
 ROOM_LENS_SHARE = 0.9
 ROOM_DETECTOR_SHARE = 0.8
 # Pairs searched all the same, in nine scenes, and compared with their bound (log/collection.md)
-BOUND_CHECKS = 144_000
+BOUND_CHECKS = 27_000
 SAME_SHARE = 0.01  # designs that deliver within this of each other are a tie
 # Each leading pair's gaps are searched twice more from this many random starts, near the least
 # gaps and far from them, the best few refined: a pair may have two good arrangements, compact
@@ -434,7 +434,7 @@ def _check(design: FoundDesign) -> None:
     if result.unavailable_reason:
         design.notes.append(f"Not checked in full: {result.unavailable_reason}")
         return
-    design.notes += [each.text() for each in light_outside(design.state)]
+    design.notes += [f"The bench warns: {each.text()}" for each in light_outside(design.state)]
     design.checked = float(result.delivered)
     design.checked_range = tuple(float(each) for each in result.delivered_range)  # type: ignore[assignment]
     design.checked_error = float(result.standard_error * result.collected_of_all)
@@ -593,7 +593,8 @@ def _notes(outcome: SearchOutcome, designs: list[FoundDesign]) -> list[str]:
         "Each design has two shares. In a mount: only light inside every lens's stated clear aperture "
         "counts, as a mount may block the rest; the search and the order go by this one. Through the "
         "whole glass: light may use each lens out to its edge, as on the bench, so the opened design "
-        "shows this one.",
+        "shows this one. Its warning of light outside a clear aperture is for the worst point of the "
+        "guide and counts light that misses the detector, so it can be far more than the two shares differ.",
         "Lenses are taken as perfectly centred, the guide as even over its core and within its NA.",
         f"Designs with the same rank deliver within {100 * SAME_SHARE:g} point of each other: choose "
         "among them by room for error (they are in that order), length or lenses to buy.",

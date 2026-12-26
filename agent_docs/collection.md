@@ -85,7 +85,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   - **Another score or source** (recipes B to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
   - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,
-    the bound on 20,000 random and 800 leading pairs per kind of scene, the fast score against `collection` on 30 designs.
+    the bound on 2,600 random and 400 leading pairs per kind of scene (nine; `BOUND_CHECKS`: count anew when the score changes), the fast score against `collection` on 30 designs.
 - `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; tool `export_scattered_rays`, `Bench.export_scattered_rays`):
   `export_scattered_rays(state, phantom, emitter, path, format, where="tissue_top"|"oba", photons, seed)`: one Stage A run
   (one replicate, photons rounded up to a power of two) written with seed, phantom and emitter in the metadata; `oba` = the
