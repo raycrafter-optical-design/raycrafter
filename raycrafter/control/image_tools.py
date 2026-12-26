@@ -38,10 +38,10 @@ class ImageTools:
         picture only says that it does not apply (#331).
 
         With the picture come pixel_um, the side of one pixel of the image on the image plane,
-        and spots_smaller_than_pixel: true if the selected field's RMS spot radius is smaller
-        than that, so that the blur seen is the picture's and not the lens's (use a smaller
-        width or more pixels). Both are null where there is no image, and the second where no
-        ray of the field arrives.
+        and spots_smaller_than_pixel: true if the RMS spot radius is smaller than that for the
+        selected field and everywhere in the picture, so that the blur seen is the pixels' and
+        not the lens's (use a smaller width or more pixels). Both are null where there is no
+        image, and the second where no ray of the field arrives.
         """
         picture = None
         if picture_path is not None:

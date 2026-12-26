@@ -27,7 +27,7 @@ Each release also has a release message on
 
 **Fixes**
 
-- **Image simulation** no longer makes a good lens look blurred: the picture is shown on the same number of pixels as the image, the image's title gives the pixel's size, and a note says when the spots are smaller than a pixel. `get_image_simulation` and `Bench.image_simulation` give `pixel_um` and `spots_smaller_than_pixel` ([#538](https://github.com/raycrafter-optical-design/raycrafter/issues/538)).
+- **Image simulation** no longer makes a good lens look blurred: the picture is shown on the same number of pixels as the image, the image's title gives the pixel's size, and a note says when the spots are smaller than a pixel everywhere in the picture. `get_image_simulation` and `Bench.image_simulation` give `pixel_um` and `spots_smaller_than_pixel` ([#538](https://github.com/raycrafter-optical-design/raycrafter/issues/538)).
 - **Optimising a gap with a tilted plate on the bench** traced the plate too thick (at 45°, by 41 %), so the gap found was a little off ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
 - **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
 - **`get_mtf` and `get_polychromatic_mtf`** gave agents their frequencies to 0.01 cycles/mm, too coarse for a large spot, and 0 for lower ones; now to 0.0001. The 25 and 11 points they give by default are now those that follow the curve best (evenly picked, straight lines between them were up to 0.09 and 0.27 off) ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).

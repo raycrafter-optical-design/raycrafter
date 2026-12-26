@@ -167,8 +167,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_light_delivered` (#301, `c.collection`),
   `get_dispersion`. Bench side: `raycrafter.glass_methods` (`transmission`, `light_delivered`, `dispersion` and
   their spectra; local, on a copy).
-- `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
-  wraps it as an image); `get_star_field`, `get_star_test` (#379: the results' `summary()`; the
+- `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (a dict: `png_base64`, `pixel_um`, `spots_smaller_than_pixel`; `m.server`
+  gives the picture as an image, then the numbers); `get_star_field`, `get_star_test` (#379: the results' `summary()`; the
   pictures by `get_plot`; background tools); `get_eyepiece_view` (#417: a PNG of
   `r.star_figures.draw_eyepiece_view`, wrapped by `m.server`; background tool). Bench side:
   `raycrafter.image_methods` (`image_simulation`, `star_field`, `star_test`, `eyepiece_view`).

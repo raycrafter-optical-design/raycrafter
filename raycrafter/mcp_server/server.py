@@ -219,7 +219,7 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
     return get_plot
 
 
-def _image_simulation_tool(get_result: Callable[..., dict]) -> Callable:
+def _image_simulation_tool(get_result: Callable[..., dict | bytes]) -> Callable:
     """The get_image_simulation tool: as ``DesignTools``' method, its PNG wrapped as the Image
     MCP wants, followed by its numbers."""
 
@@ -229,6 +229,8 @@ def _image_simulation_tool(get_result: Callable[..., dict]) -> Callable:
         pixels: int = image_figures.PLOT_PIXELS,
     ):  # no return annotation: a picture and a dictionary have no one schema
         result = get_result(picture_path=picture_path, width=width, pixels=pixels)
+        if isinstance(result, bytes):  # from an open window of 0.1.8 or older: the picture only
+            return [Image(data=result, format="png")]
         picture = base64.b64decode(result.pop("png_base64"))
         return [Image(data=picture, format="png"), result]
 

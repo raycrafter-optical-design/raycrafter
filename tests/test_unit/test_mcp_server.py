@@ -75,6 +75,18 @@ def test_the_image_simulation_tool_takes_its_settings_and_returns_an_image():
     assert "pixel_um" in description and "spots_smaller_than_pixel" in description
 
 
+def test_the_image_simulation_of_an_older_open_window_is_still_shown():
+    """A window of 0.1.8, open while the server is newer, answers with the picture alone."""
+
+    class OldWindow(LinkClient):
+        def call(self, tool_name, arguments):
+            return b"a png"
+
+    server = build_server(link_client=OldWindow())
+    result = anyio.run(server.call_tool, "get_image_simulation", {})
+    assert [content.type for content in result.content] == ["image"]
+
+
 def test_the_eyepiece_view_tool_returns_an_image_of_the_telescopes_view():
     async def view():
         server = build_server()

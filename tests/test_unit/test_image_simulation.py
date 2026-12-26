@@ -620,7 +620,9 @@ def test_a_picture_with_fewer_pixels_than_the_image_is_shown_as_it_is():
     assert result.shown_source is result.source
 
 
-@pytest.mark.parametrize("half_width_mm, pixel", [(20.0, "200"), (0.9, "9.0"), (1.2, "12")])
+@pytest.mark.parametrize(
+    "half_width_mm, pixel", [(20.0, "200"), (0.9, "9.0"), (1.2, "12"), (0.003, "0.03")]
+)
 def test_the_title_gives_the_pixels_size(half_width_mm, pixel):
     result = ImageSimulationResult(
         image=np.zeros((10, 200, 3)),
@@ -656,3 +658,42 @@ def test_measuring_the_spot_does_not_change_the_rendered_image(monkeypatch):
     np.testing.assert_array_equal(with_it.image, without.image)
     np.testing.assert_array_equal(with_it.source, without.source)
     assert shown.shape[1] == PIXELS
+
+
+def test_sharp_on_the_axis_and_blurred_at_the_edge_is_not_called_the_pixels_blur():
+    """The note speaks of the whole picture: a selected axis field alone cannot answer for it."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    bench.set_field(0, diameter_mm=20.0)
+    bench.add_field(angle_deg=12.0)
+    bench.select_field(0)
+    bench.autofocus()
+    result = bench.image_simulation(pixels=PIXELS)
+    axis, edge = (1000.0 * spot.rms_radius for spot in bench.spots())
+    assert result.rms_spot_radius_um == pytest.approx(axis)
+    assert axis < result.pixel_um < edge
+    assert result.widest_rms_spot_um == pytest.approx(edge, rel=0.1)  # white light, not one colour
+    assert result.spots_smaller_than_pixel is False
+
+
+def test_colour_fringes_count_as_the_lenss_blur():
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    bench.set_field(0, diameter_mm=5.0)
+    bench.autofocus()
+    one_colour = bench.image_simulation(width=1.0, wavelengths_nm=ONE_WAVELENGTH, pixels=PIXELS)
+    white = bench.image_simulation(width=1.0, wavelengths_nm=(610.0, 550.0, 465.0), pixels=PIXELS)
+    assert white.widest_rms_spot_um > 2.0 * one_colour.widest_rms_spot_um
+
+
+def test_the_spot_is_that_of_the_evaluation_plane_while_it_is_set():
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.add_lens("AC254-100-A")
+    bench.autofocus()
+    at_focus = bench.image_simulation(width=5.0, pixels=PIXELS)
+    bench.evaluation_plane = bench.image_z_mm - 10.0  # an f/10 cone, 10 mm from its focus
+    at_plane = bench.image_simulation(width=5.0, pixels=PIXELS)
+    assert at_plane.rms_spot_radius_um == pytest.approx(1000.0 * bench.spots()[0].rms_radius)
+    assert at_plane.rms_spot_radius_um > 300.0 > at_focus.rms_spot_radius_um
+    assert at_focus.spots_smaller_than_pixel and not at_plane.spots_smaller_than_pixel

@@ -202,6 +202,8 @@ class ImageSimulationResult:
     # The RMS spot radius of the selected field, as the status bar gives it; None if no ray
     # arrives or there is no image.
     rms_spot_radius_um: float | None = None
+    # The largest RMS spot radius anywhere in the picture, its colours together.
+    widest_rms_spot_um: float | None = None
 
     @property
     def shown(self) -> np.ndarray:
@@ -231,11 +233,15 @@ class ImageSimulationResult:
 
     @property
     def spots_smaller_than_pixel(self) -> bool | None:
-        """True if the selected field's RMS spot radius is smaller than a pixel, so that the
-        lens's blur cannot be seen in the image; None if either is not known."""
-        if self.rms_spot_radius_um is None or self.pixel_um is None:
+        """True if the lens's blur cannot be seen anywhere in the image: the RMS spot radius is
+        smaller than a pixel for the selected field and at every place in the picture, its
+        colours together (an axis field alone would say nothing of blurred corners). None if
+        that is not known."""
+        if self.rms_spot_radius_um is None or self.widest_rms_spot_um is None:
             return None
-        return bool(self.rms_spot_radius_um < self.pixel_um)
+        if self.pixel_um is None:
+            return None
+        return bool(max(self.rms_spot_radius_um, self.widest_rms_spot_um) < self.pixel_um)
 
     def image_title(self, before_wavelengths: str = " ") -> str:
         """The image's size on the image plane, its pixel's and the wavelengths; a figure with
@@ -243,7 +249,9 @@ class ImageSimulationResult:
         pixel = self.pixel_um
         assert pixel is not None
         size = f"{2 * self.half_width_mm:.3g} x {2 * self.half_height_mm:.3g} mm"
-        pixel_text = f"{pixel:.1f}" if pixel < 10 else f"{pixel:.0f}"
+        pixel_text = (
+            f"{pixel:.2g}" if pixel < 1 else f"{pixel:.1f}" if pixel < 10 else f"{pixel:.0f}"
+        )
         wavelengths = ", ".join(f"{value:g}" for value in self.wavelengths_nm)
         return f"Image: {size}, pixels of {pixel_text} µm{before_wavelengths}at {wavelengths} nm"
 
@@ -413,8 +421,8 @@ def compute_image_simulation(
     wavelengths_nm: tuple[float, ...] | None = None,
     pixels: int = DEFAULT_PIXELS,
 ) -> ImageSimulationResult:
-    """The picture as the design images it, on the current image plane, or the evaluation plane (see the module
-    docstring). It takes a few seconds.
+    """The picture as the design images it, on the current image plane, or the evaluation plane
+    (see the module docstring). It takes a few seconds.
 
     Parameters
     ----------
@@ -561,6 +569,8 @@ def prepare_image_simulation(
     result.half_width_mm = 0.5 * frame.columns * frame.pixel_mm
     result.half_height_mm = 0.5 * frame.rows * frame.pixel_mm
     result.rays_per_cell = rays
+    corner = float(np.hypot(half_x, half_y))
+    result.widest_rms_spot_um = 1000.0 * _widest_rms_mm(probe, radii, corner)
     spot = trace_spot(state)  # of the selected field as it is, not as the scene lights it
     if spot.has_light:
         result.rms_spot_radius_um = float(spot.rms_radius) * 1000.0
@@ -976,6 +986,18 @@ def _frame(
         blur_pixels=2.0 * blur / pixel_mm,
         inverted=bool(height[1] < 0.0),
     )
+
+
+def _widest_rms_mm(traced: _Traced, radii: np.ndarray, corner: float) -> float:
+    """The largest RMS radius of the spots of the picture's points out to its corner, each
+    about the centre of its light in all the wavelengths together, so colour fringes count."""
+    widest = 0.0
+    for number in np.flatnonzero(radii <= corner):
+        arrived = traced.arrived[:, number] > 0
+        if arrived.any():
+            x_mm, y_mm = traced.x_mm[:, number][arrived], traced.y_mm[:, number][arrived]
+            widest = max(widest, float(np.sqrt(np.var(x_mm) + np.var(y_mm))))
+    return widest
 
 
 def _in_cells(picture: np.ndarray, rows: int, columns: int, most_points: int = 8) -> np.ndarray:

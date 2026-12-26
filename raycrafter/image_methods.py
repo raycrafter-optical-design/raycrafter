@@ -74,9 +74,10 @@ class ImageMethods:
         ``unavailable_reason`` says why.
 
         ``pixel_um`` is the side of one pixel of ``image`` on the image plane, and
-        ``spots_smaller_than_pixel`` is True if the field's RMS spot radius
-        (``rms_spot_radius_um``) is smaller than that, so that the lens's own blur cannot be
-        seen (a smaller ``width`` or more ``pixels`` shows it); both None where not known.
+        ``spots_smaller_than_pixel`` is True if the RMS spot radius is smaller than that for the
+        selected field (``rms_spot_radius_um``) and everywhere in the picture
+        (``widest_rms_spot_um``, its colours together), so that the lens's own blur cannot be
+        seen (a smaller ``width`` or more ``pixels`` shows it); None where not known.
         ``shown_source`` is the picture on the image's number of pixels, to set beside it.
 
         Parameters
