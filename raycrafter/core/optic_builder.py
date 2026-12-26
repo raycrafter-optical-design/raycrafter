@@ -739,6 +739,23 @@ class _QuietEvenAsphere(EvenAsphere):
             return super().distance(rays, aperture=aperture)
 
 
+def is_quiet_asphere(geometry: BaseGeometry) -> bool:
+    """Whether a surface is an even asphere with the geometry above."""
+    return type(geometry) is _QuietEvenAsphere
+
+
+def optiland_asphere(geometry: EvenAsphere) -> EvenAsphere:
+    """The same asphere as Optiland's own type, which its compiled trace takes."""
+    return EvenAsphere(
+        geometry.cs,
+        geometry.radius,
+        geometry.k,
+        tol=geometry.tol,
+        max_iter=geometry.max_iter,
+        coefficients=geometry.coefficients,
+    )
+
+
 def _quieten_asphere(optic: Optic, surface_index: int) -> None:
     """Give one even-asphere surface of the system the geometry above."""
     surface = optic.surfaces.surfaces[surface_index]
@@ -808,6 +825,14 @@ def _meet_overlapping_surfaces(optic: Optic, surface_index: int) -> None:
     geometry = surface.geometry
     if type(geometry) is StandardGeometry:  # not an even asphere, which has its own solve
         surface.geometry = _ConicNearestVertexPlane(geometry.cs, geometry.radius, geometry.k)
+
+
+def use_raycrafter_geometry(optic: Optic, surface_index: int) -> None:
+    """Give one sphere, conic or even asphere the geometry that ``build_optic`` gives it."""
+    if type(optic.surfaces.surfaces[surface_index].geometry) is EvenAsphere:
+        _quieten_asphere(optic, surface_index)
+    else:
+        _meet_overlapping_surfaces(optic, surface_index)
 
 
 class _MirrorFace(Plane):

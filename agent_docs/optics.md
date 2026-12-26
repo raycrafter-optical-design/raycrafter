@@ -248,12 +248,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   off target is aimed again from the linear start (a map of a system since changed). At most
   `MAX_KEPT_MAPS`; chief rays of other optics dropped. `Aim.launch_again` starts only the rays aimed
   last time from the last solution; one that was not is aimed as a fresh launch would (evaluation#318
-  Job 32), at most 12 steps while dragged: else a redraw's numbers depended on the edits before it.
+  Job 32), at most 12 steps while dragged. Near the edge of what can reach the stop, which rays are found can still depend on the start.
 - `c.compiled_trace`: rays traced in numba where only their ends are wanted: `CompiledTrace` (to the
   stop, `Aim.to_stop`) and `trace_to_image` (`c.pupil_fit`'s probes and fitted pattern, the plain
   grid of `c.spots`): no OPD, no records on the surfaces (it empties them). Runs of plain surfaces
   (`_is_plain`: `Plane` / `_ConicNearestVertexPlane` square to the axis, round rim or none, refracting,
-  uniform media) in one loop; any other surface by its own `trace`, in turn. It repeats OL's arithmetic
+  uniform media) in one loop; an even asphere through OL's compiled trace (`_asphere_alone`); any other surface by its own `trace`, in turn. It repeats OL's arithmetic
   and `_ConicNearestVertexPlane.distance` to the last bit (`test_compiled_trace`): **change either and
   change `_distance_to_conic`**. A new kind of face or rim is traced the slow way until added there.
   `compile_now` runs at start-up (`g.app`).

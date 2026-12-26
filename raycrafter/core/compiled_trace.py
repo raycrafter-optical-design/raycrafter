@@ -11,8 +11,9 @@ of them (``optic_builder._ConicNearestVertexPlane``).
 So runs of plain surfaces (planes, spheres and conics square to the axis, with a round rim or
 none, that refract light between uniform media) are traced here in one compiled loop. It repeats
 the arithmetic of ``Surface.trace`` with that geometry, step by step, so places and directions are
-the same to the last bit (``test_compiled_trace``). Every other surface (an asphere, a tilted
-plate, a mirror, a black box) is traced by its own ``trace``, in its turn. Nothing is approximated.
+the same to the last bit (``test_compiled_trace``). An even asphere goes
+through Optiland's compiled trace (``_asphere_alone``). Every other surface (a tilted plate, a
+mirror, a black box) is traced by its own ``trace``, in its turn. Nothing is approximated.
 
 What is not worked out is the optical path, and nothing is recorded on the surfaces. The light a
 ray carries is what tells whether it gets through (``field_launch.transmitted``): a rim takes it
@@ -22,6 +23,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -30,13 +32,20 @@ import numpy as np
 from optiland.geometries import Plane
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
 from optiland.optic import Optic
+from optiland.physical_apertures import RadialAperture
 from optiland.propagation.homogeneous import HomogeneousPropagation
 from optiland.rays import RealRays
 from optiland.surfaces.object_surface import ObjectSurface
 from optiland.surfaces.standard_surface import Surface
+from optiland.surfaces.surface_group import SurfaceGroup
 
 from raycrafter.core.optic_apertures import plain_rim_radius_mm
-from raycrafter.core.optic_builder import is_plain_conic
+from raycrafter.core.optic_builder import (
+    is_plain_conic,
+    is_quiet_asphere,
+    optiland_asphere,
+    use_raycrafter_geometry,
+)
 
 PLANE, CONIC = 0, 1  # the kinds of surface ``_trace_plain`` traces
 NO_RIM_MM = np.inf
@@ -73,7 +82,7 @@ class CompiledTrace:
         self, surfaces: Sequence[Surface], wavelengths_um: np.ndarray, keeps_light: bool
     ) -> None:
         self.keeps_light = keeps_light
-        self.stages: list[_PlainRun | Surface] = []
+        self.stages: list[_PlainRun | SurfaceGroup | Surface] = []
         plain: list[Surface] = []
         for surface in surfaces:
             if type(surface) is ObjectSurface:
@@ -84,7 +93,7 @@ class CompiledTrace:
             if plain:
                 self.stages.append(_plain_run(plain, wavelengths_um))
                 plain = []
-            self.stages.append(surface)
+            self.stages.append(_asphere_alone(surface) or surface)
         if plain:
             self.stages.append(_plain_run(plain, wavelengths_um))
 
@@ -109,6 +118,8 @@ class CompiledTrace:
                 )
                 for name, values in zip("xyzLMNi", state):
                     setattr(rays, name, values)
+            elif isinstance(stage, SurfaceGroup):
+                stage.trace(rays, skip=1, record=False)  # past the surface in front of it
             else:
                 stage.trace(rays, record=False)
 
@@ -126,18 +137,19 @@ def trace_to_image(optic: Optic, rays: RealRays, wavelength_um: float) -> RealRa
 
 
 def compile_now() -> None:
-    """Compile the trace, or load it from the disk, before it is first needed: a few seconds
+    """Compile the traces, or load them from the disk, before they are first needed: some seconds
     after an install, which would otherwise hold up the first design that fills its stop."""
-    _trace_plain(
-        np.array([[0.0], [0.0], [0.0], [0.0], [0.0], [1.0], [1.0]]),
-        np.zeros(1, dtype=np.int64),
-        np.array([PLANE]),
-        np.array([[0.0, 0.0, 1.0, np.inf, 1.0, NO_RIM_MM]]),
-        np.ones((1, 1)),
-        np.ones((1, 1)),
-        np.zeros((1, 1)),
-        True,
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(index=1, thickness=1.0, radius=50.0, is_stop=True)
+    optic.surfaces.add(
+        index=2, thickness=1.0, radius=50.0, surface_type="even_asphere", coefficients=[1e-9]
     )
+    optic.surfaces.add(index=3)
+    for number in (1, 2):
+        use_raycrafter_geometry(optic, number)
+    rays = RealRays(x=0.1, y=0.1, z=-1.0, L=0.0, M=0.0, N=1.0, intensity=1.0, wavelength=0.55)
+    trace_to_image(optic, rays, 0.55)
 
 
 def _is_plain(surface: Surface) -> bool:
@@ -157,6 +169,27 @@ def _is_plain(surface: Surface) -> bool:
         and type(surface.material_pre.propagation_model) is HomogeneousPropagation
         and type(surface.material_post.propagation_model) is HomogeneousPropagation
     )
+
+
+def _asphere_alone(surface: Surface) -> SurfaceGroup | None:
+    """An even asphere as Optiland's own types, behind the surface in front of it (whose medium
+    it needs), so that Optiland's compiled trace takes it; None for any other surface.
+
+    RayCrafter's asphere differs only in giving no warning for a ray that misses, and its rim in
+    being named after its nominal radius. Optiland's trace gives the bits of ``Surface.trace``,
+    and falls back to that itself where it cannot.
+    """
+    rim_mm = plain_rim_radius_mm(surface.aperture)
+    if type(surface) is not Surface or not is_quiet_asphere(surface.geometry) or rim_mm is None:
+        return None
+    if type(surface.interaction_model) is not RefractiveReflectiveModel:
+        return None
+    in_front, asphere = copy.copy(surface.previous_surface), copy.copy(surface)
+    asphere.geometry = optiland_asphere(surface.geometry)
+    asphere.aperture = None if rim_mm == NO_RIM_MM else RadialAperture(r_max=rim_mm)
+    asphere.interaction_model = copy.copy(surface.interaction_model)
+    asphere.interaction_model.parent_surface = asphere
+    return SurfaceGroup([in_front, asphere])
 
 
 def _plain_run(surfaces: Sequence[Surface], wavelengths_um: np.ndarray) -> _PlainRun:

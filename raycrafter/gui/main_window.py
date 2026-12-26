@@ -147,6 +147,8 @@ if TYPE_CHECKING:
     from raycrafter.gui.agent_link import AgentLink
 
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
+# The same after a redraw that held spots back, should their exact pass not come to an end.
+PLOTS_AFTER_SPOTS_MS = 5000
 # While the evaluation plane is dragged, the plots in view follow it live only if they took no
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
@@ -579,7 +581,12 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # redraw on release measures them exactly (#412).
         exact = not self.is_dragging()
         self.side_view.section_switch.refresh(state, self.folded.is_shown())
-        spots_within_s = self.redraw_budget.before_spots_s(dragging=not exact)
+        # A light guide has no exact pass that could measure its spots afterwards.
+        spots_within_s = (
+            self.redraw_budget.before_spots_s(dragging=not exact)
+            if state.light_guide is None
+            else None
+        )
         traces_start = time.perf_counter()
         fast_trace = self.model.trace_fast(
             self.detector_ray_count(),
@@ -692,7 +699,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             for panel in (self.ray_fan_panel, self.focal_rays_panel.plot_widget):
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
-            self.slow_timer.start(SLOW_PLOT_DELAY_MS)
+            # Spots held back come first: the plots would keep the window busy meanwhile.
+            held_back = evaluated_trace.spots_held_back
+            self.slow_timer.start(PLOTS_AFTER_SPOTS_MS if held_back else SLOW_PLOT_DELAY_MS)
             # Not with a light guide: its spot and RMS readout are the slow path's whole-core
             # ones, which the exact spots would only replace by the guide points' (#435).
             if self.model.state.light_guide is None:
@@ -722,12 +731,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.redraw_budget.took(
                 dragging=False, traces_ms=self.exact_spots.took_ms, held_back=False
             )
-            # Which plots apply was judged by the spot's pattern: judge again by the spot.
-            judged_before = self.unavailable
-            self.update_tab_availability()
-            if self.unavailable != judged_before:
-                with quick_light_cuts():
-                    self.update_shown_plots()
+            self.slow_timer.start(SLOW_PLOT_DELAY_MS)  # the plots, which waited for these spots
 
     def detector_ray_count(self) -> int:
         """How many rays per field to count the detector's light with: none unless its tab
