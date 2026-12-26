@@ -19,12 +19,16 @@ Each release also has a release message on
 **Results that change**
 
 - **The MTF far from focus**, or with large aberrations, is now the diffraction MTF where it fell back to the geometric one, unless the wavefront is too steep for that too: on 22 test fields the curves are within 0.004 of the exact ones, where they were up to 0.05 out. Nearer focus the values were right, but the drawn curve joined too few of them and could be 0.25 out in between (0.5 with a large central obstruction, 0.9 across the line focus of a cylindrical lens, 0.1 where the curve of a narrow slit ends); points are now added where the curve needs them, so the default frequencies of `mtf` / `get_mtf` may be unevenly spaced ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
+- **A tilt of the source in the tolerance analysis** now turns all the beams together, as one body, as Zemax does. It was added to each beam's x and y angles, which put beams off the axis in both x and y slightly out: by up to 2.4 µm at the image of a test scan lens (Airy radius 15 µm) with the default tolerance, ±5′ about each axis. Beams off centre at the source, converging or diverging also follow the turn. Beams on the axis, or off it in one direction and tilted that way, are as before ([#257](https://github.com/raycrafter-optical-design/raycrafter/issues/257)).
 
 **Fixes**
 
 - **Optimising a gap with a tilted plate on the bench** traced the plate too thick (at 45°, by 41 %), so the gap found was a little off ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
 - **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
 - **`get_mtf` and `get_polychromatic_mtf`** gave agents their frequencies to 0.01 cycles/mm, too coarse for a large spot, and 0 for lower ones; now to 0.0001. The 25 and 11 points they give by default are now those that follow the curve best (evenly picked, straight lines between them were up to 0.09 and 0.27 off) ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
+
+- **`evaluate_errors`** refused the errors of the source, which its help offers ("There is no element -1"). It takes them now ([#257](https://github.com/raycrafter-optical-design/raycrafter/issues/257)).
+- **A tilt of an object** is left out of the tolerance analysis, and the results now say so: it would bring points off the axis nearer to the lens or further from it ([#257](https://github.com/raycrafter-optical-design/raycrafter/issues/257)).
 
 
 ## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)
