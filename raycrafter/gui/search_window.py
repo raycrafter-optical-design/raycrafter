@@ -1,0 +1,567 @@
+"""The window that searches the catalogue for lenses (#593): one for every kind of search.
+
+It goes through the same four steps whatever is built: **choose** what to build from drawings, give
+a few **values**, watch it **search**, and **compare** about ten designs, of which one can be opened on the
+bench. "Find a better lens..." in a lens's menu starts at the second step.
+
+The window knows no optics and no search. It is given the searches (``core.search_report.Search``), each
+with its form, and shows the progress and the report they hand back; ``core.search_report`` is the whole
+interface. It is not modal: the main window stays usable while it searches, and nothing on the bench
+changes until a design is opened, which the main window does, as one undo step, when it gets
+``design_opened``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from PyQt6.QtCore import QPoint, QPointF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QCloseEvent, QColor, QKeyEvent, QPainter, QPaintEvent, QPen, QResizeEvent
+from PyQt6.QtWidgets import (
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from raycrafter import palette
+from raycrafter.core.folded_drawing import FoldedDrawing
+from raycrafter.core.search_report import RunningSearch, Search, SearchReport
+from raycrafter.gui.search_detail import CloseLook, DesignPane, words_label
+from raycrafter.gui.search_list import CountStrip, DesignList, ScaleHeading
+from raycrafter.gui.search_pages import ChoosePage, NothingPage, RunningPage
+from raycrafter.gui.search_values import FOLD_ICON_PX, ValuesPage, fold_icon
+from raycrafter.gui.style import section_label
+
+STEPS = ("What to build", "Values", "Search", "Compare")
+CHOOSE, VALUES, SEARCH, COMPARE = range(4)
+USUAL_SIZE = QSize(1180, 720)
+SMALLEST_SIZE = QSize(1040, 640)
+POLL_MS = 200
+CHOOSE_TITLE = "What would you like to build?"
+OPENED = "Opened on the bench. Undo there takes it back."
+
+
+class StepTrail(QWidget):
+    """The four steps, the one in hand in ink; one that was passed can be clicked to go back.
+
+    Signals
+    -------
+    step_wanted(int)
+    """
+
+    step_wanted = pyqtSignal(int)
+    DOT_PX = 20
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.step = CHOOSE
+        self.buttons: list[QPushButton] = []
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        for number, name in enumerate(STEPS):
+            if number:
+                row.addWidget(_Dash())
+            button = QPushButton(f"{number + 1}  {name}")
+            button.setObjectName("stepButton")
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _checked, step=number: self.step_wanted.emit(step))
+            row.addWidget(button)
+            self.buttons.append(button)
+
+    def show_step(self, step: int, open_steps: set[int]) -> None:
+        """Mark the step in hand; those in ``open_steps`` can be gone to."""
+        self.step = step
+        for number, button in enumerate(self.buttons):
+            button.setProperty("now", number == step)
+            button.setEnabled(number in open_steps and number != step)
+            style = button.style()
+            assert style is not None
+            style.unpolish(button)
+            style.polish(button)
+
+
+class _Dash(QWidget):
+    """The short line from one step to the next."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedSize(16, 20)
+
+    def paintEvent(self, event: QPaintEvent | None) -> None:
+        """A fine line."""
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor(palette.BORDER), 1.0))
+        painter.drawLine(QPointF(1, 10), QPointF(15, 10))
+        painter.end()
+
+
+class SearchedPanel(QFrame):
+    """What was searched and what was left out: folded away, it opens over the list's foot."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("searchedPanel")
+        self.words = words_label()
+        self.words.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        scroller = QScrollArea()
+        scroller.setObjectName("searchScroller")
+        scroller.setWidgetResizable(True)
+        scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroller.setWidget(self.words)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 8, 12)
+        layout.addWidget(scroller)
+        self.hide()
+
+    def height_for(self, width: int) -> int:
+        """As high as its sentences need at this width."""
+        return self.words.heightForWidth(width - 44) + 34
+
+    def show_report(self, report: SearchReport) -> None:
+        """Take the sentences of this report."""
+        parts = []
+        if report.stopped:
+            parts.append("<p><b>You ended the search early: there may be better designs.</b></p>")
+        for heading, lines in (("Searched", report.searched), ("Left out", report.left_out)):
+            if lines:
+                items = "".join(f'<p style="margin: 3px 0px 0px 0px;">{line}</p>' for line in lines)
+                parts.append(f'<p style="margin: 6px 0px 0px 0px;"><b>{heading}</b></p>{items}')
+        self.words.setText("".join(parts))
+
+
+class ComparePage(QWidget):
+    """The designs side by side: the strip, the list, and the one chosen."""
+
+    look_closer = pyqtSignal()
+    open_wanted = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.report: SearchReport | None = None
+        self.strip = CountStrip()
+        self.designs = DesignList()
+        self.heading = ScaleHeading(self.designs)
+        self.order_words = words_label("hintLabel")
+        self.pane = DesignPane()
+
+        left = QVBoxLayout()
+        left.setSpacing(3)
+        left.addWidget(self.heading)
+        left.addWidget(self.designs, 1)
+        left.addWidget(self.order_words)
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        body.addLayout(left, 11)
+        body.addWidget(self.pane, 9)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(self.strip)
+        layout.addLayout(body, 1)
+
+        self.strip.design_chosen.connect(self.designs.choose)
+        self.designs.design_chosen.connect(self._show_design)
+        self.designs.design_opened.connect(lambda _key: self.look_closer.emit())
+        self.pane.look_closer.connect(self.look_closer)
+        self.pane.open_wanted.connect(self.open_wanted)
+
+    def show_report(self, report: SearchReport) -> None:
+        """Compare the designs of this report."""
+        self.report = report
+        self.heading.show_measure(report.measure)
+        self.strip.show_report(report)
+        measure = report.measure
+        mark = (
+            ""
+            if measure.mark is None
+            else f"The dotted line is {measure.mark_name}: {measure.text(measure.mark)}."
+        )
+        self.order_words.setText(" ".join(words for words in (mark, report.order_words) if words))
+        self.designs.show_report(report)
+
+    def _show_design(self, key: str) -> None:
+        design = self.report.find(key) if self.report is not None else None
+        if self.report is not None and design is not None:
+            self.pane.show_design(self.report, design)
+            self.strip.mark(key)
+
+
+class SearchWindow(QDialog):
+    """The window (see the module docstring).
+
+    Parameters
+    ----------
+    searches : sequence of Search
+        In the order of the first page.
+    drawings : mapping of str to (FoldedDrawing, int or None)
+        For the first page: each form's drawing, by its key, and the element pointed out in it.
+    parent : QWidget, optional
+
+    Signals
+    -------
+    design_opened(object)
+        The ``OpticalState`` of a design to be opened on the bench.
+    """
+
+    design_opened = pyqtSignal(object)
+
+    def __init__(
+        self,
+        searches: Sequence[Search],
+        drawings: Mapping[str, tuple[FoldedDrawing, int | None]],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Find lenses")
+        self.searches = {search.form.key: search for search in searches}
+        self.search: Search | None = None
+        self.running: RunningSearch | None = None
+        self.report: SearchReport | None = None
+        self.values_pages: dict[str, ValuesPage] = {}
+        self.poll_timer = QTimer(self)
+        self.poll_timer.setInterval(POLL_MS)
+        self.poll_timer.timeout.connect(self.poll)
+        self._build_widgets(drawings)
+        self.setMinimumSize(SMALLEST_SIZE)
+        self.resize(USUAL_SIZE)
+        self.show_page(self.choose_page)
+
+    # ------------------------------------------------------------------ setup
+
+    def _build_widgets(self, drawings: Mapping[str, tuple[FoldedDrawing, int | None]]) -> None:
+        self.title = section_label(CHOOSE_TITLE, 23)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.asked = QLabel()
+        self.asked.setObjectName("sliderLabel")
+        self.asked.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.trail = StepTrail()
+        words = QVBoxLayout()
+        words.setSpacing(0)
+        words.addWidget(self.title)
+        words.addWidget(self.asked)
+        head = QHBoxLayout()
+        head.setSpacing(16)
+        head.addLayout(words, 1)
+        head.addWidget(self.trail, 0, Qt.AlignmentFlag.AlignTop)
+
+        self.choose_page = ChoosePage(
+            [search.form for search in self.searches.values()], dict(drawings)
+        )
+        self.running_page = RunningPage()
+        self.compare_page = ComparePage()
+        self.close_page = CloseLook()
+        self.nothing_page = NothingPage()
+        self.pages = QStackedWidget()
+        for page in (
+            self.choose_page,
+            self.running_page,
+            self.compare_page,
+            self.close_page,
+            self.nothing_page,
+        ):
+            self.pages.addWidget(page)
+
+        self.back_button = QPushButton("Back")
+        self.searched_button = QPushButton("What was searched")
+        self.searched_button.setObjectName("foldButton")
+        self.searched_button.setCheckable(True)
+        self.searched_button.setIconSize(QSize(FOLD_ICON_PX, FOLD_ICON_PX))
+        self.searched_button.setIcon(fold_icon(False))
+        self.message = QLabel()
+        self.message.setObjectName("sliderLabel")
+        self.main_button = QPushButton("Search")
+        self.main_button.setObjectName("mainButton")
+        self.close_button = QPushButton("Close")
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        buttons.addWidget(self.back_button)
+        buttons.addWidget(self.searched_button)
+        buttons.addWidget(self.message, 1)
+        buttons.addWidget(self.main_button)
+        buttons.addWidget(self.close_button)
+        for button in (self.back_button, self.searched_button, self.main_button, self.close_button):
+            button.setAutoDefault(False)  # Enter ends the typing of a number, and no more
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 14, 20, 14)
+        layout.setSpacing(12)
+        layout.addLayout(head)
+        layout.addWidget(self.pages, 1)
+        layout.addLayout(buttons)
+        self.searched_panel = SearchedPanel(self)
+
+        self.trail.step_wanted.connect(self.go_to_step)
+        self.choose_page.chosen.connect(self.choose)
+        self.nothing_page.change_wanted.connect(self.change_value)
+        self.compare_page.look_closer.connect(self.look_closer)
+        self.compare_page.open_wanted.connect(self.open_design)
+        self.close_page.step.connect(self._step_design)
+        self.back_button.clicked.connect(self.go_back)
+        self.main_button.clicked.connect(self._main_button)
+        self.close_button.clicked.connect(self.close)
+        self.searched_button.toggled.connect(self._show_searched)
+
+    # ------------------------------------------------------------------ the steps
+
+    @property
+    def page(self) -> QWidget:
+        """The page that shows."""
+        page = self.pages.currentWidget()
+        assert page is not None
+        return page
+
+    @property
+    def values_page(self) -> ValuesPage | None:
+        """The form of the search chosen."""
+        return self.values_pages.get(self.search.form.key) if self.search is not None else None
+
+    def show_page(self, page: QWidget) -> None:
+        """Go to a page: its title, what the buttons do, and the step it belongs to."""
+        self.pages.setCurrentWidget(page)
+        self.searched_button.setChecked(False)
+        self.message.setText("")
+        values = page is self.values_page
+        running = page is self.running_page
+        close_look = page is self.close_page
+        comparing = page is self.compare_page or close_look
+        step = (
+            CHOOSE
+            if page is self.choose_page
+            else VALUES
+            if values
+            else SEARCH
+            if running
+            else COMPARE
+        )
+        self.title.setText(
+            CHOOSE_TITLE if self.search is None or step == CHOOSE else self.search.form.name
+        )
+        asked = ""
+        if self.search is not None and step == VALUES:
+            asked = self.search.form.sentence
+        elif self.values_page is not None and self.search is not None and step > VALUES:
+            asked = self.search.form.asked(self.values_page.values())
+        self.asked.setText(asked)
+        self.asked.setToolTip(asked)
+        self.back_button.setVisible(step != CHOOSE)
+        self.back_button.setText(
+            "Cancel"
+            if running
+            else "All designs"
+            if close_look
+            else "Change the values"
+            if step == COMPARE
+            else "Back"
+        )
+        self.searched_button.setVisible(comparing)
+        self.main_button.setVisible(values or running or close_look)
+        self.main_button.setText(
+            "Finish now" if running else "Open on the bench" if close_look else "Search"
+        )
+        self.main_button.setEnabled(
+            self.values_page.is_ready if values and self.values_page is not None else True
+        )
+        open_steps = {CHOOSE}
+        if self.search is not None:
+            open_steps.add(VALUES)
+        if self.running is not None:
+            open_steps = {SEARCH}
+        elif self.report is not None:
+            open_steps.add(COMPARE)
+        self.trail.show_step(step, open_steps)
+        if page is self.choose_page:
+            self.choose_page.cards[0].setFocus()
+        elif page is self.compare_page:
+            self.compare_page.designs.setFocus()
+
+    def choose(self, key: str) -> None:
+        """Start on the search of that key: show its form, as it was left."""
+        if self.search is None or self.search.form.key != key:
+            self.report = None  # it was for another search
+        self.search = self.searches[key]
+        if key not in self.values_pages:
+            page = ValuesPage(self.search.form)
+            page.ready_changed.connect(self._ready_changed)
+            self.values_pages[key] = page
+            self.pages.addWidget(page)
+        page = self.values_pages[key]
+        self.show_page(page)
+        page.go_to(page.form.rows[0].key)
+
+    def change_value(self, key: str) -> None:
+        """Go back to the form, to one of its rows."""
+        page = self.values_page
+        if page is not None:
+            self.show_page(page)
+            page.go_to(key)
+
+    def go_to_step(self, step: int) -> None:
+        """Go to a step that was passed before."""
+        if step == CHOOSE:
+            self.show_page(self.choose_page)
+        elif step == VALUES and self.values_page is not None:
+            self.show_page(self.values_page)
+        elif step == COMPARE and self.report is not None:
+            self._show_report(self.report)
+
+    def go_back(self) -> None:
+        """What the button at the left does: a step back, or cancel the search."""
+        if self.page is self.running_page:
+            self.cancel()
+        elif self.page is self.close_page:
+            self.show_page(self.compare_page)
+        elif self.page is self.values_page:
+            self.show_page(self.choose_page)
+        elif self.values_page is not None:
+            self.show_page(self.values_page)
+
+    def _main_button(self) -> None:
+        if self.page is self.values_page:
+            self.start()
+        elif self.page is self.running_page:
+            self.finish_now()
+        elif self.page is self.close_page:
+            self.open_design()
+
+    def _ready_changed(self, is_ready: bool) -> None:
+        if self.page is self.values_page:
+            self.main_button.setEnabled(is_ready)
+
+    # ------------------------------------------------------------------ the search
+
+    def start(self) -> None:
+        """Start to search with the values as they are."""
+        page = self.values_page
+        if self.search is None or page is None or not page.is_ready or self.running is not None:
+            return
+        values: dict[str, Any] = page.values()
+        self.running = self.search.start(values)
+        self.show_page(self.running_page)
+        self.poll()
+        self.poll_timer.start()
+
+    def poll(self) -> None:
+        """Ask the search how far it is; show its report once it has one."""
+        if self.running is None:
+            return
+        try:
+            report = self.running.report()
+        except RuntimeError as problem:
+            self._end_search()
+            if self.values_page is not None:
+                self.show_page(self.values_page)
+            self.message.setText(f"The search failed: {problem}")
+            return
+        if report is not None:
+            self._end_search()
+            self.report = report
+            self._show_report(report)
+            return
+        progress = self.running.progress()
+        self.running_page.show_progress(progress)
+        self.main_button.setEnabled(progress.can_finish)
+
+    def finish_now(self) -> None:
+        """End the search soon, with the best designs so far."""
+        if self.running is not None:
+            self.running.finish_now()
+            self.main_button.setEnabled(False)
+            self.message.setText("Finishing with the best designs so far")
+            self.poll()
+
+    def cancel(self) -> None:
+        """End the search with nothing, and go back to the values."""
+        if self.running is not None:
+            self.running.cancel()
+            self._end_search()
+        if self.values_page is not None:
+            self.show_page(self.values_page)
+
+    def _end_search(self) -> None:
+        self.running = None
+        self.poll_timer.stop()
+
+    # ------------------------------------------------------------------ the designs
+
+    def _show_report(self, report: SearchReport) -> None:
+        self.searched_panel.show_report(report)
+        if report.designs:
+            self.compare_page.show_report(report)
+            self.show_page(self.compare_page)
+            return
+        form = self.search.form if self.search is not None else None
+        names = {row.key: row.name for row in form.every_row} if form is not None else {}
+        self.nothing_page.show_report(report, names)
+        self.show_page(self.nothing_page)
+
+    def look_closer(self) -> None:
+        """Show the chosen design on a page of its own."""
+        key = self.compare_page.designs.chosen_key
+        design = self.report.find(key) if self.report is not None else None
+        if self.report is not None and design is not None:
+            self.close_page.show_design(self.report, design)
+            self.show_page(self.close_page)
+
+    def _step_design(self, way: int) -> None:
+        """The design before or behind the one that is looked at."""
+        if self.report is None:
+            return
+        keys = [design.key for design in self.report.everything]
+        place = keys.index(self.compare_page.designs.chosen_key) + way
+        if 0 <= place < len(keys):
+            self.compare_page.designs.choose(keys[place])
+            self.look_closer()
+
+    def open_design(self) -> None:
+        """Hand the chosen design to the main window."""
+        key = self.compare_page.designs.chosen_key
+        if self.search is not None and key:
+            self.design_opened.emit(self.search.design(key))
+            self.message.setText(OPENED)
+
+    def _show_searched(self, is_open: bool) -> None:
+        self.searched_button.setIcon(fold_icon(is_open))
+        self.searched_panel.setVisible(is_open)
+        if is_open:
+            self._place_searched()
+            self.searched_panel.raise_()
+
+    def _place_searched(self) -> None:
+        """Put the panel over the foot of the list, above its button."""
+        width = min(620, self.width() - 40)
+        height = min(self.searched_panel.height_for(width), self.height() - 200)
+        foot = self.mapFromGlobal(self.searched_button.mapToGlobal(QPoint(0, 0))).y() - 8
+        self.searched_panel.setGeometry(20, foot - height, width, height)
+
+    # ------------------------------------------------------------------ Qt
+
+    def resizeEvent(self, event: QResizeEvent | None) -> None:
+        """Keep the panel above its button."""
+        super().resizeEvent(event)
+        if self.searched_button.isChecked():
+            self._place_searched()
+
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        """Escape closes what lies over the page, then goes a page back; it never closes the
+        window or cancels a search."""
+        if event is None or event.key() != Qt.Key.Key_Escape:
+            super().keyPressEvent(event)
+        elif self.searched_button.isChecked():
+            self.searched_button.setChecked(False)
+        elif self.page is self.close_page:
+            self.show_page(self.compare_page)
+
+    def closeEvent(self, event: QCloseEvent | None) -> None:
+        """Only hide: a search under way goes on, and is there when the window is shown again. The
+        main window calls ``cancel`` when the program ends."""
+        self.searched_button.setChecked(False)
+        super().closeEvent(event)

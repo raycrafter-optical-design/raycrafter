@@ -1,0 +1,353 @@
+"""One design of a search looked at (#593): beside the list, and closely on a page of its own.
+
+``DesignPane`` stands beside ``search_list.DesignList``: the chosen design's drawing, its figure in
+words, six facts behind it and what to make adjustable. ``CloseLook`` has the whole width: a large
+drawing with its lengths, every part, every fact, how to build it and what to know before.
+"""
+
+from __future__ import annotations
+
+from html import escape
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QResizeEvent
+from PyQt6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from raycrafter import palette
+from raycrafter.core.search_report import (
+    FOUND,
+    Adjustment,
+    Fact,
+    Part,
+    ReportedDesign,
+    SearchReport,
+)
+from raycrafter.gui.design_drawing import DesignPicture
+from raycrafter.gui.style import section_label, serif_family
+
+PAPER_MARGIN_PX = 18
+FACTS_BESIDE = 6
+FACT_COLUMNS = 3
+NOTHING_TO_ADJUST = "Nothing needs to be adjustable: fixed mounts will do."
+NOT_WORKED_OUT = "What to make adjustable has not been worked out."
+
+
+def travel_text(length_mm: float) -> str:
+    """A length to set something by: "2 mm", "0.5 mm", or "80 µm" below a tenth."""
+    if length_mm < 0.095:
+        return f"{1000.0 * length_mm:.0f}\u00a0\u00b5m"
+    return f"{length_mm:.1f}\u00a0mm" if length_mm < 9.95 else f"{length_mm:.0f}\u00a0mm"
+
+
+def adjustment_words(adjustment: Adjustment) -> str:
+    """One adjustment as rich text: what, how far and how finely."""
+    return (
+        f"<b>{escape(adjustment.what)}</b>: \u00b1{travel_text(adjustment.travel_mm)}, "
+        f"set to within {travel_text(adjustment.precision_mm)}."
+    )
+
+
+def words_label(object_name: str = "") -> QLabel:
+    """A label for text that wraps, from the top left."""
+    label = QLabel()
+    label.setObjectName(object_name)
+    label.setWordWrap(True)
+    label.setTextFormat(Qt.TextFormat.RichText)
+    label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+    label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+    return label
+
+
+def rule() -> QFrame:
+    """A fine line across."""
+    line = QFrame()
+    line.setObjectName("gapsRule")
+    line.setFixedHeight(1)
+    return line
+
+
+def empty(layout) -> None:
+    """Take everything out of a layout."""
+    while (item := layout.takeAt(0)) is not None:
+        widget = item.widget()
+        if widget is not None:
+            widget.hide()
+            widget.deleteLater()
+
+
+def part_words(part: Part) -> str:
+    """Whose part it is, and what."""
+    return ", ".join(word for word in (part.maker, part.what) if word)
+
+
+class FactGrid(QWidget):
+    """Facts, each a small name over its value, in columns of one width."""
+
+    def __init__(self, columns: int) -> None:
+        super().__init__()
+        self.columns = columns
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(7)
+        for column in range(columns):
+            self.grid.setColumnStretch(column, 1)
+
+    def show_facts(self, facts: tuple[Fact, ...]) -> None:
+        """Show these."""
+        empty(self.grid)
+        for number, fact in enumerate(facts):
+            label = words_label()
+            label.setText(
+                f'<span style="color: {palette.TEXT_MUTED}; font-size: 11px;">{escape(fact.name)}'
+                f"</span><br><b>{escape(fact.value)}</b>"
+            )
+            label.setToolTip(fact.detail)
+            self.grid.addWidget(label, number // self.columns, number % self.columns)
+
+
+class DesignPane(QFrame):
+    """The design chosen in the list (see the module docstring).
+
+    Signals
+    -------
+    look_closer()
+    open_wanted()
+    """
+
+    look_closer = pyqtSignal()
+    open_wanted = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("searchPaper")
+        self.title = section_label("", 16)
+        self.title.setWordWrap(True)
+        self.picture = DesignPicture(96)
+        self.verdict = words_label()
+        self.facts = FactGrid(FACT_COLUMNS)
+        self.build = words_label()
+        self.closer_button = QPushButton("Look closer")
+        self.open_button = QPushButton("Open on the bench")
+        self.open_button.setObjectName("mainButton")
+        for button in (self.closer_button, self.open_button):
+            button.setAutoDefault(False)
+
+        # What does not fit a small screen, or a wide font, is scrolled to; the buttons stay.
+        inside = QWidget()
+        column = QVBoxLayout(inside)
+        column.setContentsMargins(0, 0, 4, 0)
+        column.setSpacing(9)
+        column.addWidget(self.title)
+        column.addWidget(self.picture, 1)
+        column.addWidget(self.verdict)
+        column.addWidget(rule())
+        column.addWidget(self.facts)
+        column.addWidget(rule())
+        column.addWidget(self.build)
+        scroller = QScrollArea()
+        scroller.setObjectName("searchScroller")
+        scroller.setWidgetResizable(True)
+        scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroller.setWidget(inside)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.closer_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.open_button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 12, 12)
+        layout.setSpacing(10)
+        layout.addWidget(scroller, 1)
+        layout.addLayout(buttons)
+        self.closer_button.clicked.connect(self.look_closer)
+        self.open_button.clicked.connect(self.open_wanted)
+
+    def show_design(self, report: SearchReport, design: ReportedDesign) -> None:
+        """Show this design of the report."""
+        self.title.setText(design.name if not design.title else f"{design.title}: {design.name}")
+        self.picture.show_design(design.drawing)
+        self.verdict.setText(verdict_words(report, design))
+        self.facts.show_facts(design.facts[:FACTS_BESIDE])
+        self.build.setText(build_words(design, brief=True))
+
+
+def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
+    """The figure, how good that is, and its range, as rich text."""
+    measure = report.measure
+    word = measure.word(design.value)
+    text = (
+        f"<span style=\"font-family: '{serif_family()}'; font-size: 21px; font-weight: bold;\">"
+        f"{measure.text(design.value)}</span>&nbsp; {escape(measure.name)}"
+        + (f": <b>{escape(word)}</b>" if word else "")
+    )
+    if design.low is not None and design.high is not None and report.range_words:
+        limits = f"{measure.text(design.low)} to {measure.text(design.high)}"
+        text += (
+            f'<br><span style="color: {palette.TEXT_SECONDARY};">'
+            f"{escape(report.range_words)}: {limits}</span>"
+        )
+    return text
+
+
+def build_words(design: ReportedDesign, brief: bool) -> str:
+    """What to make adjustable, as rich text; with ``brief``, only the most useful."""
+    if design.adjustments:
+        first = "Make adjustable: " if brief else ""
+        chosen = design.adjustments[:1] if brief else design.adjustments
+        lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
+        return "".join(f'<p style="margin: 0px 0px 6px 0px;">{line}</p>' for line in lines)
+    return NOTHING_TO_ADJUST if design.adjustments_known else NOT_WORKED_OUT
+
+
+class CloseLook(QWidget):
+    """One design on a page of its own (see the module docstring).
+
+    Signals
+    -------
+    step(int)
+        The one before (-1) or behind (1) in the list is wanted.
+    """
+
+    step = pyqtSignal(int)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = section_label("", 19)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.verdict = words_label()
+        self.before_button = QPushButton("Previous design")
+        self.after_button = QPushButton("Next design")
+        for button, way in ((self.before_button, -1), (self.after_button, 1)):
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _checked, way=way: self.step.emit(way))
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        head.addWidget(self.title, 1)
+        head.addWidget(self.before_button)
+        head.addWidget(self.after_button)
+
+        self.picture = DesignPicture(110)
+        self.parts = QGridLayout()
+        self.parts.setHorizontalSpacing(16)
+        self.parts.setVerticalSpacing(5)
+        self.facts = FactGrid(2)
+        self.build = words_label()
+        self.notes = words_label("hintLabel")
+
+        columns = QHBoxLayout()
+        columns.setSpacing(28)
+        for heading, stretch, inside in (
+            ("The parts", 11, self.parts),
+            ("The figures", 9, self.facts),
+            ("When you build it", 9, None),
+        ):
+            column = QVBoxLayout()
+            column.setSpacing(8)
+            column.addWidget(section_label(heading, 15))
+            if inside is None:
+                column.addWidget(self.build)
+                column.addWidget(self.notes)
+            elif isinstance(inside, QWidget):
+                column.addWidget(inside)
+            else:
+                column.addLayout(inside)
+            column.addStretch(1)
+            columns.addLayout(column, stretch)
+        self.below = QWidget()
+        self.below.setLayout(columns)
+        self.scroller = QScrollArea()  # as high as its words need: the drawing has the rest
+        self.scroller.setObjectName("searchScroller")
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroller.setWidget(self.below)
+
+        paper = QFrame()
+        paper.setObjectName("searchPaper")
+        inside_paper = QVBoxLayout(paper)
+        inside_paper.setContentsMargins(PAPER_MARGIN_PX, 14, PAPER_MARGIN_PX, 14)
+        inside_paper.setSpacing(10)
+        inside_paper.addLayout(head)
+        inside_paper.addWidget(self.verdict)
+        inside_paper.addWidget(self.picture, 1)
+        inside_paper.addWidget(rule())
+        inside_paper.addWidget(self.scroller)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(paper)
+
+    def show_design(self, report: SearchReport, design: ReportedDesign) -> None:
+        """Show everything there is to know of this design."""
+        name = design.name if not design.title else f"{design.title}: {design.name}"
+        self.title.setText(name)
+        self.title.setToolTip(name)
+        self.verdict.setText(
+            verdict_words(report, design)
+            + f'<br><span style="color: {palette.TEXT_MUTED}; font-size: 11px;">'
+            f"{escape(report.measure.explanation)}</span>"
+        )
+        self.picture.show_design(design.drawing, design.lengths)
+        self._show_parts(design)
+        self.facts.show_facts(design.facts)
+        self.build.setText(build_words(design, brief=False))
+        self.notes.setText("<br><br>".join(escape(note) for note in design.notes))
+        self.notes.setVisible(bool(design.notes))
+        self._share_height()
+        everything = report.everything
+        place = everything.index(design)
+        self.before_button.setEnabled(place > 0)
+        self.after_button.setEnabled(place < len(everything) - 1)
+
+    def resizeEvent(self, event: QResizeEvent | None) -> None:
+        """Share the height anew."""
+        super().resizeEvent(event)
+        self._share_height()
+
+    def _share_height(self) -> None:
+        """Give the words the height they need, at most nearly half, and the drawing the rest."""
+        layout = self.below.layout()
+        assert layout is not None
+        layout.activate()
+        inside = self.width() - 2 * PAPER_MARGIN_PX
+        needed = max(layout.heightForWidth(inside), layout.minimumSize().height()) + 4
+        self.scroller.setFixedHeight(min(needed, int(0.46 * self.height())))
+
+    def _show_parts(self, design: ReportedDesign) -> None:
+        """A table: each lens, whose and what it is, and the air behind it."""
+        empty(self.parts)
+        for column, heading in enumerate(("", "Lens", "Air behind")):
+            label = QLabel(heading)
+            label.setObjectName("sliderLabel")
+            self.parts.addWidget(label, 0, column)
+        for number, part in enumerate(design.parts, start=1):
+            place = QLabel(str(number))
+            place.setObjectName("sliderLabel")
+            lens = words_label()
+            turned = " (turned round)" if part.turned else ""
+            new = (
+                f' <span style="color: {palette.TOOL_RAY};">new</span>'
+                if part.is_new and design.kind == FOUND
+                else ""
+            )
+            second = " \u00b7 ".join(word for word in (part_words(part), part.coating) if word)
+            lens.setText(
+                f"<b>{escape(part.part_number)}</b>{turned}{new}<br>"
+                f'<span style="color: {palette.TEXT_SECONDARY}; font-size: 11px;">'
+                f"{escape(second)}</span>"
+            )
+            air = QLabel("" if part.gap_after_mm is None else f"{part.gap_after_mm:.2f} mm")
+            top = Qt.AlignmentFlag.AlignTop
+            self.parts.addWidget(place, number, 0, top)
+            self.parts.addWidget(lens, number, 1)
+            self.parts.addWidget(air, number, 2, top | Qt.AlignmentFlag.AlignRight)
+        self.parts.setColumnStretch(1, 1)

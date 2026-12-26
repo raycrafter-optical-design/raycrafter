@@ -1,0 +1,793 @@
+"""The forms of the searches for lenses (#593): tube lens, scan lens, both together, beam expander,
+light onto a small detector, and a better lens for the present design.
+
+The people who fill them in build microscopes and need not know optics. So a form asks few things,
+in their words, each with a starting value; the words beside a value say what it means for them
+(an angle is also given as the size of the image). What all searches can be limited by is the same
+rows everywhere, folded away: whose lenses, coatings, lengths, a space to keep free
+(``space_row``), and how much a short pulse may be stretched (``pulse_row``).
+
+``search_form`` says what a form is made of. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from typing import Any
+
+from raycrafter.core.folded_drawing import FoldedDrawing
+from raycrafter.core.search_form import (
+    CHOICE,
+    JOINED,
+    NUMBER,
+    TEXT,
+    TICK,
+    Box,
+    Row,
+    SearchForm,
+    Values,
+    wavelengths_of,
+)
+from raycrafter.core.search_sketch import (
+    BEFORE,
+    BEHIND,
+    BETWEEN,
+    MIRROR,
+    Sketch,
+    add_space,
+    expander,
+    focusing_lens,
+    onto_detector,
+    scan_and_tube,
+)
+from raycrafter.lenscatalog import edmund_optics, thorlabs
+
+# The searches, in the order of the first page
+TUBE_LENS, SCAN_LENS, SCAN_AND_TUBE = "tube lens", "scan lens", "scan and tube lens"
+EXPANDER, ONTO_DETECTOR, BETTER_LENS = "beam expander", "onto detector", "better lens"
+
+NO_PREFERENCE = ""
+TOGETHER, ONE_BY_ONE = True, False
+FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
+GAUSSIAN = 4.0 * math.log(2.0)  # of the pulse length formula, for full widths at half maximum
+DETECTORS_MM = {"PMT5101/M": 5.0, "PDA45": 3.0}  # the width of each one's active area
+
+Ceiling = Callable[[Values], float | None]
+
+
+def greatest_gdd_fs2(pulse_fs: float, stretched_fs: float) -> float:
+    """The most group delay dispersion that leaves a Gaussian pulse of ``pulse_fs`` no longer than
+    ``stretched_fs`` (``dispersion.broadened_pulse_fs`` turned round)."""
+    if stretched_fs <= pulse_fs:
+        return 0.0
+    return pulse_fs**2 / GAUSSIAN * math.sqrt((stretched_fs / pulse_fs) ** 2 - 1.0)
+
+
+# ------------------------------------------------------------------- shared rows
+
+
+def number(
+    key: str,
+    start: float,
+    unit: str,
+    limits: tuple[float, float],
+    decimals: int = 0,
+    text: str = "",
+    tip: str = "",
+) -> Box:
+    """A number box."""
+    return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip)
+
+
+def colours_row(start: str) -> Row:
+    """The wavelengths, and whether they are used at the same time."""
+    return Row(
+        "colours",
+        "Colours",
+        (
+            Box("wavelengths", TEXT, start, "nm", tip="Wavelengths"),
+            Box(
+                "together",
+                CHOICE,
+                TOGETHER,
+                choices=((TOGETHER, "at the same time"), (ONE_BY_ONE, "one after another")),
+                tip="How they are used",
+            ),
+        ),
+    )
+
+
+def lenses_row(most: int, start: int, fewest: int = 1) -> Row:
+    """The greatest number of lenses."""
+    return Row(
+        "lenses",
+        "Lenses, at most",
+        (
+            Box(
+                "most_lenses",
+                JOINED,
+                start,
+                choices=tuple((count, str(count)) for count in range(fewest, most + 1)),
+                tip="The greatest number of lenses",
+            ),
+        ),
+        hint="designs with fewer are shown too" if start > fewest else "",
+    )
+
+
+def makers_row() -> Row:
+    """Whose lenses may be used, and whose are preferred."""
+    makers = (thorlabs.VENDOR_NAME, edmund_optics.VENDOR_NAME)
+    return Row(
+        "makers",
+        "Lenses from",
+        (
+            Box("thorlabs", TICK, True, text=makers[0]),
+            Box("edmund", TICK, True, text=makers[1]),
+            Box(
+                "preferred",
+                CHOICE,
+                NO_PREFERENCE,
+                choices=(
+                    (NO_PREFERENCE, "no preference"),
+                    (makers[0], f"rather {makers[0]}"),
+                    (makers[1], f"rather {makers[1]}"),
+                ),
+                tip="The other maker's lens only where it is clearly better",
+            ),
+        ),
+    )
+
+
+def coating_row() -> Row:
+    """Coatings made for the light, or any."""
+    return Row(
+        "coating",
+        "Coatings",
+        (
+            Box(
+                "any_coating",
+                CHOICE,
+                False,
+                choices=((False, "made for these colours"), (True, "any, or none")),
+                tip="Which coatings are taken",
+            ),
+        ),
+        hint="others lose more light at each lens",
+    )
+
+
+def longest_row(start_mm: float, hint: str, key: str = "longest") -> Row:
+    """The greatest length."""
+    return Row(key, "Longest design", (number(key, start_mm, " mm", (1.0, 5000.0)),), hint)
+
+
+def space_row(places: tuple[str, ...], start_mm: float) -> Row:
+    """A space to keep free, for a cube, a dichroic or a mount."""
+    names = {
+        BEFORE: "before the first lens",
+        BETWEEN: "between two lenses",
+        BEHIND: "behind the last lens",
+    }
+    return Row(
+        FREE_SPACE,
+        "Keep a space free",
+        (
+            number("free_mm", start_mm, " mm", (1.0, 1000.0), tip="How long"),
+            Box(
+                "free_where",
+                CHOICE,
+                places[0],
+                choices=tuple((place, names[place]) for place in places),
+                tip="Where",
+            ),
+        ),
+        hint="for a cube, a dichroic or a mount",
+        switch=False,
+    )
+
+
+def pulse_row() -> Row:
+    """How much a short laser pulse may be stretched by the glass."""
+    return Row(
+        PULSE,
+        "Short laser pulses",
+        (
+            number("pulse_fs", 100.0, " fs", (5.0, 5000.0), tip="Pulse length in front"),
+            number("stretched_fs", 120.0, " fs", (5.0, 9999.0), text="at most", tip="Behind"),
+        ),
+        switch=False,
+    )
+
+
+def shared_hints(values: Values) -> dict[str, str]:
+    """The words beside the rows that all forms share."""
+    limit = greatest_gdd_fs2(values["pulse_fs"], values["stretched_fs"])
+    return {PULSE: f"behind the lenses: up to {limit:,.0f} fs\u00b2 of glass"}
+
+
+def shared_problem(values: Values) -> tuple[str, str]:
+    """What is wrong with the rows that all forms share: the row and why, or two empty texts."""
+    if "wavelengths" in values:
+        try:
+            wavelengths_of(values["wavelengths"])
+        except ValueError as problem:
+            return "colours", str(problem)
+    if not (values["thorlabs"] or values["edmund"]):
+        return "makers", "Choose at least one maker"
+    if values[PULSE] and values["stretched_fs"] <= values["pulse_fs"]:
+        return PULSE, "Glass always stretches a pulse a little: allow more than it starts with"
+    return "", ""
+
+
+def shared_words(values: Values, says_longest: bool = True) -> str:
+    """What the folded rows say, in one line, such as "both makers, coated for these colours, up to
+    300 mm long". ``says_longest`` is False where the length is not one of them."""
+    makers = [
+        name
+        for key, name in (("thorlabs", thorlabs.VENDOR_NAME), ("edmund", edmund_optics.VENDOR_NAME))
+        if values[key]
+    ]
+    words = ["both makers" if len(makers) == 2 else f"{''.join(makers) or 'no maker'} only"]
+    words.append("any coating" if values["any_coating"] else "coated for these colours")
+    if "longest" in values and says_longest:
+        words.append(f"up to {values['longest']:g} mm long")
+    if values[FREE_SPACE]:
+        words.append(f"{values['free_mm']:g} mm kept free")
+    if values[PULSE]:
+        words.append(f"pulses at most {values['stretched_fs']:g} fs")
+    return ", ".join(words)
+
+
+def in_words(wavelengths: str) -> str:
+    """The wavelengths of a form in a few words, e.g. "920 to 1040 nm"."""
+    try:
+        found = wavelengths_of(wavelengths)
+    except ValueError:
+        return wavelengths
+    ends = f"{found[0]:g} to {found[-1]:g}" if len(found) > 1 else f"{found[0]:g}"
+    return f"{ends} nm"
+
+
+def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
+    """The width of the image that a lens makes of light at up to an angle either way."""
+    return 2.0 * focal_length_mm * math.tan(math.radians(angle_deg))
+
+
+def _minutes(most_lenses: int) -> str:
+    """About how long a tube or scan lens search takes."""
+    return {1: "less than a minute", 2: "about 5 minutes"}.get(most_lenses, "about 20 minutes")
+
+
+def _time_words(minutes: str) -> tuple[str, str]:
+    return (
+        f"It takes {minutes}",
+        "You can go on working meanwhile, and end it early with the best designs so far.",
+    )
+
+
+# -------------------------------------------------------------------- the forms
+
+
+def tube_lens_form() -> SearchForm:
+    """A tube lens behind an infinity-corrected objective."""
+
+    def sketch(values: Values) -> Sketch:
+        drawn = focusing_lens(
+            values["beam_mm"],
+            values["angle_deg"],
+            values["to_lens_mm"],
+            values["focal_mm"],
+            values["most_lenses"],
+            "objective\u2019s back",
+            "camera",
+        )
+        if values[FREE_SPACE]:
+            image_z = values["to_lens_mm"] + values["focal_mm"]
+            add_space(drawn, values["free_where"], values["free_mm"], image_z)
+        return drawn
+
+    def hints(values: Values) -> dict[str, str]:
+        image_mm = _image_mm(values["focal_mm"], values["angle_deg"])
+        return {**shared_hints(values), "angle": f"makes an image {image_mm:.1f} mm across"}
+
+    def problem(values: Values) -> tuple[str, str]:
+        if values["longest"] < 0.5 * values["focal_mm"]:
+            return "longest", "Too short for this focal length"
+        if values["room_mm"] >= values["longest"]:
+            return "room", "There must be more length than room behind"
+        return shared_problem(values)
+
+    return SearchForm(
+        TUBE_LENS,
+        "Tube lens",
+        "Makes the image behind an objective, on the camera.",
+        rows=(
+            Row(
+                "focal",
+                "Focal length",
+                (number("focal_mm", 200.0, " mm", (10.0, 1000.0)),),
+                "Nikon and Leica 200, Olympus 180, Zeiss 165",
+            ),
+            Row(
+                "beam",
+                "Width of the light",
+                (number("beam_mm", 20.0, " mm", (0.5, 100.0), 1),),
+                "at the back of the objective",
+            ),
+            Row("angle", "Largest angle", (number("angle_deg", 3.0, "\u00b0", (0.0, 30.0), 1),)),
+            Row(
+                "to_lens",
+                "Objective to first lens",
+                (number("to_lens_mm", 150.0, " mm", (0.0, 1000.0)),),
+                "from the back of the objective",
+            ),
+            colours_row("920, 980, 1040"),
+            lenses_row(3, 3),
+        ),
+        more=(
+            makers_row(),
+            coating_row(),
+            longest_row(300.0, "from the first glass to the camera"),
+            Row(
+                "room",
+                "Room behind, at least",
+                (number("room_mm", 20.0, " mm", (0.0, 1000.0)),),
+                "from the last glass to the camera",
+            ),
+            space_row((BEFORE, BETWEEN, BEHIND), 50.0),
+            pulse_row(),
+        ),
+        sketch=sketch,
+        asked=lambda values: (
+            f"f = {values['focal_mm']:g} mm, light {values['beam_mm']:g} mm wide, "
+            f"up to {values['angle_deg']:g}\u00b0, {in_words(values['wavelengths'])}"
+        ),
+        outlook=lambda values: [
+            (
+                "Every design is judged as built",
+                "Lenses are never quite centred or spaced as drawn. The search builds each good "
+                "design many times on paper, with the usual errors, and ranks by the result.",
+            ),
+            _time_words(_minutes(values["most_lenses"])),
+        ],
+        folded=shared_words,
+        hints=hints,
+        problem=problem,
+    )
+
+
+def scan_lens_form() -> SearchForm:
+    """A scan lens behind a scanning mirror."""
+
+    def sketch(values: Values) -> Sketch:
+        drawn = focusing_lens(
+            values["beam_mm"],
+            values["angle_deg"],
+            values["to_lens_mm"],
+            values["focal_mm"],
+            values["most_lenses"],
+            "scanner",
+            "flat image",
+            MIRROR,
+        )
+        if values[FREE_SPACE]:
+            image_z = values["to_lens_mm"] + values["focal_mm"]
+            add_space(drawn, values["free_where"], values["free_mm"], image_z)
+        return drawn
+
+    def hints(values: Values) -> dict[str, str]:
+        image_mm = _image_mm(values["focal_mm"], values["angle_deg"])
+        return {**shared_hints(values), "angle": f"scans a line {image_mm:.1f} mm long"}
+
+    return SearchForm(
+        SCAN_LENS,
+        "Scan lens",
+        "Turns the angles of a scanning mirror into places on a flat image.",
+        rows=(
+            Row(
+                "scanner",
+                "Scanner",
+                (
+                    Box(
+                        "scanner",
+                        CHOICE,
+                        "CRS 8 kHz",
+                        choices=(("CRS 8 kHz", "CRS 8 kHz"), ("", "another")),
+                        tip="The scanning mirror",
+                    ),
+                ),
+                "its mirror sets the widest beam",
+            ),
+            Row(
+                "beam",
+                "Width of the laser",
+                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
+                "on the scanning mirror",
+            ),
+            Row(
+                "angle",
+                "Scan angle, either way",
+                (number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1),),
+            ),
+            Row("focal", "Focal length", (number("focal_mm", 50.0, " mm", (10.0, 500.0)),)),
+            Row(
+                "to_lens",
+                "Scanner to first lens",
+                (number("to_lens_mm", 35.0, " mm", (1.0, 500.0)),),
+                "at least: room for the mirror and its mount",
+            ),
+            colours_row("920, 1040"),
+            lenses_row(5, 4, fewest=2),
+        ),
+        more=(
+            makers_row(),
+            coating_row(),
+            longest_row(120.0, "from the first glass to the image"),
+            space_row((BEFORE, BETWEEN, BEHIND), 25.0),
+            pulse_row(),
+        ),
+        sketch=sketch,
+        asked=lambda values: (
+            f"f = {values['focal_mm']:g} mm, laser {values['beam_mm']:g} mm wide, "
+            f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values['wavelengths'])}"
+        ),
+        outlook=lambda values: [
+            (
+                "The light leaves it square to the image",
+                "So that it works with a tube lens behind it, not only on paper.",
+            ),
+            _time_words(_minutes(values["most_lenses"])),
+        ],
+        folded=shared_words,
+        hints=hints,
+        problem=shared_problem,
+    )
+
+
+def scan_and_tube_form() -> SearchForm:
+    """A scan lens and a tube lens chosen as one system."""
+
+    def sketch(values: Values) -> Sketch:
+        ratio = values["back_mm"] / values["beam_mm"]
+        scan_f_mm = values["longest"] / (2.0 * (1.0 + ratio)) * 0.92
+        drawn = scan_and_tube(
+            values["beam_mm"], values["angle_deg"], scan_f_mm, ratio * scan_f_mm, 2
+        )
+        if values[FREE_SPACE]:
+            add_space(drawn, values["free_where"], values["free_mm"], drawn.planes[1].z)
+        return drawn
+
+    def hints(values: Values) -> dict[str, str]:
+        ratio = values["back_mm"] / values["beam_mm"]
+        return {
+            **shared_hints(values),
+            "back": f"the laser is made {ratio:.1f} times wider, to fill it",
+            "angle": f"becomes \u00b1{values['angle_deg'] / ratio:.1f}\u00b0 at the objective",
+        }
+
+    return SearchForm(
+        SCAN_AND_TUBE,
+        "Scan and tube lens together",
+        "Brings a scanned laser into an objective, still and filling its back.",
+        rows=(
+            Row(
+                "beam",
+                "Width of the laser",
+                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
+                "on the scanning mirror",
+            ),
+            Row(
+                "angle",
+                "Scan angle, either way",
+                (number("angle_deg", 10.0, "\u00b0", (0.5, 40.0), 1),),
+            ),
+            Row(
+                "back",
+                "Back of the objective",
+                (number("back_mm", 14.0, " mm", (1.0, 60.0), 1),),
+            ),
+            colours_row("920, 1040"),
+            Row(
+                "lenses",
+                "Lenses in each, at most",
+                (
+                    Box(
+                        "most_lenses",
+                        JOINED,
+                        3,
+                        choices=((1, "1"), (2, "2"), (3, "3"), (4, "4")),
+                        tip="The greatest number of lenses in the scan lens and in the tube lens",
+                    ),
+                ),
+            ),
+        ),
+        more=(
+            makers_row(),
+            coating_row(),
+            longest_row(500.0, "from the scanner to the objective"),
+            space_row((BEHIND, BETWEEN, BEFORE), 60.0),
+            pulse_row(),
+        ),
+        sketch=sketch,
+        asked=lambda values: (
+            f"laser {values['beam_mm']:g} mm wide at \u00b1{values['angle_deg']:g}\u00b0 onto "
+            f"{values['back_mm']:g} mm, {in_words(values['wavelengths'])}"
+        ),
+        outlook=lambda values: [
+            (
+                "The two are chosen as one",
+                "What one lens does wrong the other may put right. The best pair chosen one by "
+                "one stands beside the result.",
+            ),
+            _time_words("about 20 minutes"),
+        ],
+        folded=shared_words,
+        hints=hints,
+        problem=shared_problem,
+    )
+
+
+def expander_form() -> SearchForm:
+    """A beam expander, or reducer."""
+
+    def sketch(values: Values) -> Sketch:
+        drawn = expander(
+            values["in_mm"],
+            values["out_mm"],
+            values["longest"],
+            values["focus"],
+            values["most_lenses"],
+        )
+        if values[FREE_SPACE]:
+            add_space(drawn, values["free_where"], values["free_mm"], drawn.z_range[1])
+        return drawn
+
+    def hints(values: Values) -> dict[str, str]:
+        focus = (
+            "a strong laser can spark in air at the focus"
+            if values["focus"]
+            else "safe for strong pulses, and shorter"
+        )
+        ratio = values["out_mm"] / values["in_mm"]
+        wider = f"{ratio:.2g} times wider" if ratio >= 1.0 else f"{1.0 / ratio:.2g} times narrower"
+        return {**shared_hints(values), "out": wider, "focus": focus}
+
+    return SearchForm(
+        EXPANDER,
+        "Beam expander",
+        "Makes a laser beam wider or narrower, and keeps it parallel.",
+        rows=(
+            Row("in", "Beam before", (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),), "its width"),
+            Row("out", "Beam behind", (number("out_mm", 6.0, " mm", (0.1, 100.0), 1),)),
+            Row(
+                "wavelengths",
+                "Colours",
+                (Box("wavelengths", TEXT, "920", "nm", tip="Wavelengths"),),
+            ),
+            longest_row(200.0, "from the first glass to the last"),
+            Row(
+                "focus",
+                "Focus between the lenses",
+                (
+                    Box(
+                        "focus",
+                        CHOICE,
+                        False,
+                        choices=((False, "none"), (True, "allowed")),
+                        tip="Whether the light may come to a focus on the way",
+                    ),
+                ),
+            ),
+            lenses_row(3, 2, fewest=2),
+        ),
+        more=(
+            makers_row(),
+            coating_row(),
+            space_row((BETWEEN, BEFORE, BEHIND), 30.0),
+            pulse_row(),
+        ),
+        sketch=sketch,
+        asked=lambda values: (
+            f"{values['in_mm']:g} mm to {values['out_mm']:g} mm, "
+            f"{in_words(values['wavelengths'])}, at most {values['longest']:g} mm long"
+        ),
+        outlook=lambda values: [
+            _time_words("one to two minutes" if values["most_lenses"] == 2 else "about 10 minutes")
+        ],
+        folded=lambda values: shared_words(values, says_longest=False),
+        hints=hints,
+        problem=shared_problem,
+    )
+
+
+def onto_detector_form(ceiling: Ceiling) -> SearchForm:
+    """Light from a guide, or from the back of an objective, onto a small detector.
+
+    Parameters
+    ----------
+    ceiling : callable
+        From the values, the most of the light (0 to 1) that any lenses could bring to the
+        detector; None if it is not known.
+    """
+
+    def sketch(values: Values) -> Sketch:
+        return onto_detector(
+            values["source_mm"],
+            values["aperture"],
+            values["cubes"],
+            DETECTORS_MM[values["detector"]],
+            values["most_lenses"],
+            "light guide",
+            values["detector"],
+        )
+
+    def hints(values: Values) -> dict[str, str]:
+        half_deg = math.degrees(math.asin(min(values["aperture"], 1.0)))
+        return {
+            **shared_hints(values),
+            "aperture": f"light leaves it at up to {half_deg:.0f}\u00b0",
+        }
+
+    def outlook(values: Values) -> list[tuple[str, str]]:
+        lines = [_time_words("one to three minutes")]
+        most = ceiling(values)
+        if most is not None:
+            best = f"At best {100.0 * most:.0f} % of the light can land"
+            why = "No lens can squeeze light into less space and angle than the detector takes."
+            lines.insert(0, (best, why))
+        return lines
+
+    return SearchForm(
+        ONTO_DETECTOR,
+        "Light onto a small detector",
+        "Collects light from a guide or an objective, through cage cubes.",
+        rows=(
+            Row(
+                "source",
+                "The light comes from",
+                (
+                    Box(
+                        "source",
+                        CHOICE,
+                        "guide",
+                        choices=(("guide", "a light guide"), ("objective", "an objective")),
+                        tip="Where the light comes from",
+                    ),
+                ),
+            ),
+            Row(
+                "source_mm",
+                "Width of its core",
+                (number("source_mm", 5.0, " mm", (0.1, 50.0), 1),),
+            ),
+            Row("aperture", "Its NA", (number("aperture", 0.59, "", (0.02, 0.95), 2),)),
+            Row(
+                "wavelengths",
+                "Colours",
+                (Box("wavelengths", TEXT, "555", "nm", tip="Wavelengths"),),
+            ),
+            Row(
+                "cubes",
+                "Cage cubes on the way",
+                (
+                    Box("cubes", JOINED, 1, choices=((0, "0"), (1, "1"), (2, "2"))),
+                    Box(
+                        "cube",
+                        CHOICE,
+                        "C4W",
+                        choices=(("any", "whichever is best"), ("C4W", "C4W"), ("DFM1", "DFM1")),
+                        tip="Which cube",
+                    ),
+                ),
+                "the first turns the light",
+            ),
+            Row(
+                "detector",
+                "Detector",
+                (
+                    Box(
+                        "detector",
+                        CHOICE,
+                        "PDA45",
+                        choices=(("PMT5101/M", "PMT5101/M"), ("PDA45", "PDA45")),
+                        tip="The detector",
+                    ),
+                ),
+                "its housing is kept clear",
+            ),
+            lenses_row(3, 2, fewest=2),
+        ),
+        more=(
+            makers_row(),
+            coating_row(),
+            longest_row(200.0, "from the guide to the detector"),
+            space_row((BETWEEN, BEFORE, BEHIND), 20.0),
+            pulse_row(),
+        ),
+        sketch=sketch,
+        asked=lambda values: (
+            f"{values['source_mm']:g} mm guide of NA {values['aperture']:g} onto "
+            f"{values['detector']}, {values['cubes']} cube"
+            f"{'' if values['cubes'] == 1 else 's'}, {in_words(values['wavelengths'])}"
+        ),
+        outlook=outlook,
+        folded=shared_words,
+        hints=hints,
+        problem=shared_problem,
+    )
+
+
+def better_lens_form(
+    lenses: tuple[tuple[int, str], ...], chosen: int, task: str, drawing: FoldedDrawing
+) -> SearchForm:
+    """Another lens in the place of one lens of the present design.
+
+    Parameters
+    ----------
+    lenses : tuple of (int, str)
+        The lenses that can be swapped: each one's place among the elements, and its name.
+    chosen : int
+        The place of the lens whose menu was used.
+    task : str
+        What the design does, in words, e.g. "expand the beam 3 times".
+    drawing : FoldedDrawing
+        The present design's (``search_report.drawing_of``).
+    """
+    names: dict[Any, str] = dict(lenses)
+
+    def sketch(values: Values) -> Sketch:
+        return Sketch(design=drawing, chosen=values["lens"])
+
+    return SearchForm(
+        BETTER_LENS,
+        "A better lens",
+        "Tries every other lens in the place of one of yours.",
+        rows=(
+            Row(
+                "lens",
+                "Lens to swap",
+                (Box("lens", CHOICE, chosen, choices=lenses, tip="Which lens"),),
+                "marked in the drawing",
+            ),
+            Row(
+                "task",
+                "The design is to",
+                (Box("task", CHOICE, task, choices=((task, task),), tip="What it is judged by"),),
+            ),
+            Row(
+                "keep",
+                "What may change",
+                (
+                    Box(
+                        "gaps",
+                        CHOICE,
+                        True,
+                        choices=((True, "the lens and the gaps"), (False, "only the lens")),
+                        tip="What may change",
+                    ),
+                ),
+                "the other lenses always stay",
+            ),
+        ),
+        more=(
+            makers_row(),
+            coating_row(),
+            longest_row(300.0, "from the first glass to the last"),
+            space_row((BETWEEN, BEFORE, BEHIND), 30.0),
+            pulse_row(),
+        ),
+        sketch=sketch,
+        asked=lambda values: f"in place of {names[values['lens']]}, to {values['task']}",
+        outlook=lambda values: [
+            (
+                "Your own lens stays in the list",
+                "Also turned round, which alone is often much better.",
+            ),
+            _time_words("one to six minutes"),
+        ],
+        folded=shared_words,
+        hints=shared_hints,
+        problem=shared_problem,
+    )

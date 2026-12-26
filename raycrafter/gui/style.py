@@ -110,6 +110,42 @@ QProgressBar#gapsBar { background: $paper; border: 1px solid $border; border-rad
 QProgressBar#gapsBar::chunk { background: $accent; border-radius: 3px; }
 QFrame#gapsRule { background: $border_soft; border: none; }
 QScrollArea#gapsMessage, QScrollArea#gapsMessage > QWidget > QWidget { background: transparent; }
+/* The search for lenses (gui.search_window, #593): sheets of paper on the parchment. */
+QFrame#searchPaper { background: $paper; border: 1px solid $border; border-radius: 6px; }
+QScrollArea#searchScroller { border: none; background: transparent; }
+QScrollArea#searchScroller > QWidget > QWidget { background: transparent; }
+QFrame#searchedPanel { background: $paper; border: 1px solid $medallion_ring; border-radius: 6px; }
+QListWidget#designList { background: $paper; border: 1px solid $border; border-radius: 6px;
+    outline: 0; }
+QListWidget#designList QScrollBar:vertical { width: 10px; background: $paper; border: none; }
+QListWidget#designList QScrollBar::handle:vertical { background: $border; border-radius: 3px;
+    min-height: 24px; margin: 1px 2px; }
+QListWidget#designList QScrollBar::add-line:vertical, QListWidget#designList QScrollBar::sub-line:vertical {
+    height: 0px; }
+QListWidget#designList QScrollBar::add-page:vertical, QListWidget#designList QScrollBar::sub-page:vertical {
+    background: none; }
+QScrollArea#searchScroller QScrollBar:vertical { width: 10px; background: transparent; border: none; }
+QScrollArea#searchScroller QScrollBar::handle:vertical { background: $border; border-radius: 3px;
+    min-height: 24px; margin: 1px 2px; }
+QScrollArea#searchScroller QScrollBar::add-line:vertical, QScrollArea#searchScroller QScrollBar::sub-line:vertical {
+    height: 0px; }
+QScrollArea#searchScroller QScrollBar::add-page:vertical, QScrollArea#searchScroller QScrollBar::sub-page:vertical {
+    background: none; }
+QPushButton#mainButton { color: $paper; background: $accent_dark; border-color: $accent_dark;
+    font-weight: bold; padding: 6px 18px; }
+QPushButton#mainButton:hover, QPushButton#mainButton:focus { background: $accent; }
+QPushButton#mainButton:disabled { color: $text_disabled; background: $window;
+    border-color: $border; }
+QPushButton#foldButton { background: transparent; border: 1px solid transparent; padding: 5px 8px 5px 4px;
+    font-weight: 600; color: $text_secondary; text-align: left; }
+QPushButton#foldButton:hover { background: $accent_tint; }
+QPushButton#foldButton:focus { border-color: $accent; }
+QPushButton#stepButton { background: transparent; border: none; border-radius: 9px;
+    padding: 2px 8px; color: $accent_dark; }
+QPushButton#stepButton:hover, QPushButton#stepButton:focus { background: $accent_tint; }
+QPushButton#stepButton:disabled { color: $text_disabled; background: transparent; }
+QPushButton#stepButton[now="true"]:disabled { background: $text; color: $paper; }
+QLineEdit[slim="true"] { padding: 0px 6px; border-radius: 6px; }
 QScrollArea#figureList { border: 1px solid $border; border-radius: 5px; }
 QWidget#figureChoices { background: $paper; }
 QWidget#figureChoices QCheckBox { padding: 5px; border-radius: 4px; }
@@ -135,6 +171,8 @@ QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
     border-bottom-right-radius: 6px; }
 QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
 QPushButton#modeButton:checked { background: $text; color: $paper; }
+QWidget#searchFields QPushButton#modeButton:focus { color: $accent_dark; background: $accent_tint; }
+QWidget#searchFields QPushButton#modeButton:checked:focus { background: $accent_dark; color: $paper; }
 QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
 /* Bench and 3D (gui.docked_views): each a button of its own, rounded all round, in dark blue, as
    each is switched on and off; the joined ones are a choice of one. */

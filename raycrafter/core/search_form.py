@@ -1,0 +1,178 @@
+"""The form of a search for lenses, as plain data (#593): what is asked, in which words, with which
+starting values, and what the window says beside each value.
+
+Each search describes its form with a ``SearchForm``; the window (``raycrafter.gui.search_values``)
+draws it. A form has a few rows that must be right, and more rows, folded away, whose starting
+values suit most designs. ``search_forms`` holds the forms, and the rows that all of them share.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from raycrafter.core.search_sketch import Sketch
+
+# The kinds of box
+NUMBER = "number"  # a number box
+CHOICE = "choice"  # a drop-down
+JOINED = "joined"  # joined buttons, for two to four short choices
+TICK = "tick"  # a tick box with its own text
+TEXT = "text"  # a line of text, such as a list of wavelengths
+
+Values = Mapping[str, Any]
+
+SHORTEST_WAVELENGTH_NM = 180.0  # of the light that catalogue lenses are made for
+LONGEST_WAVELENGTH_NM = 12000.0
+
+
+@dataclass(frozen=True)
+class Box:
+    """One box of a row.
+
+    Attributes
+    ----------
+    key : str
+        Its value's name in the values of the form.
+    kind : str
+        ``NUMBER``, ``CHOICE``, ``JOINED``, ``TICK`` or ``TEXT``.
+    start : Any
+        The starting value: a number, the value of a choice, True or False, or a text.
+    unit : str
+        After the number, with its space; for a text box, a label behind it.
+    limits : (float, float)
+        Of a number.
+    decimals : int
+    choices : tuple of (Any, str)
+        Each value and what it is called.
+    text : str
+        Of a tick box; for any other box, the words in front of it.
+    tip : str
+        A few words that name the box.
+    """
+
+    key: str
+    kind: str
+    start: Any
+    unit: str = ""
+    limits: tuple[float, float] = (0.0, 10000.0)
+    decimals: int = 0
+    choices: tuple[tuple[Any, str], ...] = ()
+    text: str = ""
+    tip: str = ""
+
+
+@dataclass(frozen=True)
+class Row:
+    """A row of the form: a name, one or more boxes, and a few words beside them.
+
+    Attributes
+    ----------
+    key : str
+    name : str
+    boxes : tuple of Box
+    hint : str
+        Shown beside the boxes, unless ``SearchForm.hints`` has something for these values.
+    switch : bool or None
+        True or False for a row that is switched on by a tick box in front of its name (its
+        value is under the row's own key), and starts so; None for a row that always counts.
+    """
+
+    key: str
+    name: str
+    boxes: tuple[Box, ...]
+    hint: str = ""
+    switch: bool | None = None
+
+
+def _no_hints(_values: Values) -> dict[str, str]:
+    return {}
+
+
+def _no_problem(_values: Values) -> tuple[str, str]:
+    return "", ""
+
+
+@dataclass(frozen=True)
+class SearchForm:
+    """The form of one search.
+
+    Attributes
+    ----------
+    key : str
+        The search's name in the program.
+    name : str
+        What is built, e.g. "Tube lens".
+    sentence : str
+        What it does, in one short sentence, for the first page.
+    rows, more : tuple of Row
+        The few that must be right, and those folded away.
+    sketch : callable
+        The drawing of what the values mean, from the values.
+    asked : callable
+        From the values, what is asked for in one line.
+    outlook : callable
+        From the values, what can be said before the search: how long it takes, and the most that
+        any lenses could do. Each a heading and a sentence.
+    folded : callable
+        From the values, what the folded rows say, in one line.
+    hints : callable
+        From the values, the words beside a row, by its key.
+    problem : callable
+        From the values, the key of the row that makes no sense and why; two empty texts if the
+        search can start.
+    """
+
+    key: str
+    name: str
+    sentence: str
+    rows: tuple[Row, ...]
+    more: tuple[Row, ...]
+    sketch: Callable[[Values], Sketch]
+    asked: Callable[[Values], str]
+    outlook: Callable[[Values], list[tuple[str, str]]]
+    folded: Callable[[Values], str]
+    hints: Callable[[Values], dict[str, str]] = _no_hints
+    problem: Callable[[Values], tuple[str, str]] = _no_problem
+
+    @property
+    def every_row(self) -> tuple[Row, ...]:
+        """All rows, the folded ones last."""
+        return self.rows + self.more
+
+    def starting_values(self) -> dict[str, Any]:
+        """Every value as the form starts with it."""
+        values: dict[str, Any] = {}
+        for row in self.every_row:
+            if row.switch is not None:
+                values[row.key] = row.switch
+            for box in row.boxes:
+                values[box.key] = box.start
+        return values
+
+
+def wavelengths_of(text: str) -> tuple[float, ...]:
+    """The wavelengths (nm) in a text such as "920, 980 and 1040 nm", in order, each once.
+
+    Raises
+    ------
+    ValueError
+        If there is none, or one that no lens is made for.
+    """
+    for word in ("and", "nm", ";", "/", ","):
+        text = text.replace(word, " ")
+    found = set()
+    for part in text.split():
+        try:
+            wavelength_nm = float(part)
+        except ValueError:
+            raise ValueError(f"\u201c{part}\u201d is not a wavelength") from None
+        if not SHORTEST_WAVELENGTH_NM <= wavelength_nm <= LONGEST_WAVELENGTH_NM:
+            raise ValueError(f"No lenses are made for {wavelength_nm:g} nm")
+        found.add(wavelength_nm)
+    if not found:
+        raise ValueError("Give at least one wavelength")
+    return tuple(sorted(found))

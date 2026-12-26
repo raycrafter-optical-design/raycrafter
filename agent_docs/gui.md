@@ -405,6 +405,16 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
+- `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
+  (choose, values, search, compare); not joined to `MW` or to a search yet. It knows only `c.search_report` (bench.md), is
+  not modal, goes on searching while closed, and emits `design_opened(OS)` for `MW` to open as one undo step. Its parts:
+  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `search_values` (`ValuesPage`: any
+  `SearchForm`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
+  heading; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`).
+  `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
+  side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
+  `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
+  `test_search_window`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads

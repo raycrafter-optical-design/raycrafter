@@ -437,6 +437,16 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
   cannot move, from `check_can_optimise`), `design_now`, `starting_magnification` (the present one if the bench does
   the task by the full check, else any). Tests `test_design_form`.
+- **The searches for lenses, as the window sees them** (#593; the window is `g.search_window`, gui.md). `c.search_report` is
+  the whole interface: a search is a `Search` (`form`, `start(values)` -> `RunningSearch`: `progress`, `finish_now`,
+  `cancel`, `report`; `design(key)` -> the `OS` to open) and hands back a `SearchReport`: one `Measure`, about ten
+  `ReportedDesign` by `tie_group`, what stands `beside` them, `LensCount`, `Adjustment`, what was searched and left out,
+  or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`c.folded_drawing`, turned so that the light ends to the
+  right); `report_to_plain` for another process or a file. So a search needs only an adapter from its own result.
+- `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
+  `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
+  space to keep free, `greatest_gdd_fs2` for pulses). `c.search_sketch`: the drawing beside a form, ideal lenses with
+  the values in it (`Sketch`, `ray_through`). Tests `test_search_forms`.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
   (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.

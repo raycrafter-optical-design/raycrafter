@@ -447,7 +447,7 @@ def test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor(application
 
 
 def test_glass_hatching_uses_each_pieces_dispersion(application):
-    from raycrafter.gui.lens_shapes import _hatch, hatch_pitch
+    from raycrafter.gui.lens_shapes import glass_hatch, hatch_pitch
 
     window = MainWindow()
     window.show()
@@ -456,7 +456,7 @@ def test_glass_hatching_uses_each_pieces_dispersion(application):
     fill = window.side_view.element_graphics[0].shape.fill
     assert len(fill.bodies) == 2
     assert fill.pitches == [9, 6]
-    assert _hatch(9, False).transform().m11() == -_hatch(6, True).transform().m11()
+    assert glass_hatch(9, False).transform().m11() == -glass_hatch(6, True).transform().m11()
     window.model.state.selected_field_index = 0
     window.side_view.set_glass_hatching(window.model.compute_dispersion().pieces)
     assert fill.pitches == [6, 5]

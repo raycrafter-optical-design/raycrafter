@@ -1,0 +1,249 @@
+"""The window that searches for lenses (#593), with example data in place of the searches."""
+
+import dataclasses
+
+import pytest
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtGui import QFont, QFontMetrics
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QAbstractButton
+
+from raycrafter.core import search_forms as forms
+from raycrafter.gui.search_list import two_lines
+from raycrafter.gui.search_pages import time_left_text
+from raycrafter.gui.search_window import SMALLEST_SIZE
+
+from .search_examples import NOTHING, example_report, example_window
+
+
+@pytest.fixture
+def opened(application):
+    window, searches = example_window()
+    window.show()
+    application.processEvents()
+    yield window, searches
+    window.close()
+    window.deleteLater()
+    application.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def search_to_the_end(window, key):
+    window.choose(key)
+    window.start()
+    window.finish_now()
+
+
+def cut_off(window) -> list[str]:
+    """The buttons that are not wholly in the window, or narrower than their own text."""
+    found = []
+    for button in window.findChildren(QAbstractButton):
+        if not button.isVisible() or not button.text():
+            continue
+        corner = button.mapTo(window, button.rect().topRight())
+        if not 0 <= corner.x() <= window.width():
+            found.append(f"outside: {button.text()}")
+        if button.width() < QFontMetrics(button.font()).horizontalAdvance(button.text()):
+            found.append(f"cut: {button.text()}")
+    return found
+
+
+def test_a_search_goes_from_choice_to_bench(opened):
+    window, searches = opened
+    taken = []
+    window.design_opened.connect(taken.append)
+    window.choose_page.cards[0].click()
+    assert window.page is window.values_page
+    window.values_page.set_values({"focal_mm": 180.0})
+    window.main_button.click()
+    search = searches[forms.TUBE_LENS]
+    assert search.values["focal_mm"] == 180.0
+    assert window.page is window.running_page and not window.main_button.isEnabled()
+
+    search.run.fraction = 0.6
+    window.poll()
+    assert window.main_button.isEnabled()
+    search.run.fraction = 1.0
+    window.poll()
+    assert window.page is window.compare_page
+    window.compare_page.pane.open_button.click()
+    assert taken == [search.report.designs[0].key]
+
+
+def test_a_search_can_be_finished_early_or_cancelled(opened):
+    window, searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    assert searches[forms.TUBE_LENS].run.ended == "finished early"
+    window.go_to_step(1)
+    window.start()
+    window.back_button.click()
+    assert searches[forms.TUBE_LENS].run.ended == "cancelled"
+    assert window.page is window.values_page and window.running is None
+
+
+def test_a_search_goes_on_when_the_window_is_closed(opened):
+    window, searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    window.close()
+    assert searches[forms.TUBE_LENS].run.ended == ""
+    searches[forms.TUBE_LENS].run.fraction = 1.0
+    window.poll()
+    window.show()
+    assert window.page is window.compare_page
+
+
+def test_a_search_that_fails_says_so_at_the_values(opened):
+    window, searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    searches[forms.TUBE_LENS].run.problem = "the catalogue cannot be read"
+    window.poll()
+    assert window.page is window.values_page
+    assert "the catalogue cannot be read" in window.message.text()
+
+
+def test_values_that_cannot_be_searched_with_stop_the_search_button(opened):
+    window, _searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.values_page.set_values({"wavelengths": "blue"})
+    assert not window.main_button.isEnabled()
+    window.values_page.set_values({"wavelengths": "920"})
+    assert window.main_button.isEnabled()
+
+
+def test_the_keyboard_alone_is_enough(opened, application):
+    window, _searches = opened
+    window.activateWindow()
+    application.processEvents()
+    cards = window.choose_page.cards
+    assert cards[0].hasFocus()
+    QTest.keyClick(cards[0], Qt.Key.Key_Down)
+    assert cards[3].hasFocus()
+    QTest.keyClick(cards[3], Qt.Key.Key_Up)
+    QTest.keyClick(cards[0], Qt.Key.Key_Return)
+    assert window.page is window.values_page
+    window.main_button.setFocus()
+    QTest.keyClick(window.main_button, Qt.Key.Key_Space)
+    window.finish_now()
+    designs = window.compare_page.designs
+    first = designs.chosen_key
+    QTest.keyClick(designs, Qt.Key.Key_Down)
+    assert designs.chosen_key and designs.chosen_key != first
+    window.look_closer()
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    assert window.page is window.compare_page
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    assert window.isVisible() and window.page is window.compare_page
+
+
+def test_enter_in_a_number_does_not_start_the_search(opened, application):
+    window, _searches = opened
+    window.activateWindow()
+    application.processEvents()
+    window.choose(forms.TUBE_LENS)
+    QTest.keyClick(window.focusWidget(), Qt.Key.Key_Return)
+    assert window.page is window.values_page and window.running is None
+
+
+@pytest.mark.parametrize("wide_text", [False, True])
+def test_nothing_is_cut_off_at_the_smallest_size(opened, application, wide_text):
+    window, searches = opened
+    if wide_text:  # as on Linux, about a fifth wider
+        font = QFont(window.font())
+        font.setStretch(120)
+        window.setFont(font)
+    window.resize(SMALLEST_SIZE)
+
+    def check():
+        application.processEvents()
+        assert window.size() == SMALLEST_SIZE
+        assert cut_off(window) == []
+
+    for key in searches:
+        window.choose(key)
+        window.values_page.show_more(True)
+        check()
+        window.start()
+        check()
+        window.finish_now()
+        check()
+        window.look_closer()
+        check()
+
+
+def test_the_list_keeps_ties_together_and_marks_what_stands_beside(opened):
+    window, searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    designs = window.compare_page.designs
+    texts = [designs.item(row).text() for row in range(designs.count())]
+    headings = [text for text in texts if text]
+    ties = sum(each.tie_group == 1 for each in searches[forms.TUBE_LENS].report.designs)
+    assert headings[0] == f"The best {ties}: equally good"
+    assert headings[-1] == "To compare with"
+
+
+def test_a_tile_of_the_strip_chooses_its_design(opened):
+    window, searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    single = searches[forms.TUBE_LENS].report.lens_counts[0].key
+    window.compare_page.strip.tiles[single].click()
+    assert window.compare_page.designs.chosen_key == single
+    assert window.compare_page.strip.tiles[single].isChecked()
+
+
+def renamed(design, part_number):
+    parts = tuple(dataclasses.replace(part, part_number=part_number) for part in design.parts)
+    return dataclasses.replace(design, parts=parts)
+
+
+def test_long_names_run_on_in_the_second_line(application):
+    design = renamed(example_report(forms.TUBE_LENS).designs[0], "ACT508-1000-B-ML")
+    metrics = QFontMetrics(application.font())
+    width = metrics.horizontalAdvance("ACT508-1000-B-ML + ACT508-1000-B-ML")
+    first, second = two_lines(design, width, metrics)
+    assert first.count("ACT508") == 2 and second.count("ACT508") == 1
+    assert metrics.horizontalAdvance(first) <= width
+
+
+def test_a_very_long_name_does_not_widen_the_window(opened, application):
+    window, searches = opened
+    search = searches[forms.TUBE_LENS]
+    first, *others = search.report.designs
+    designs = (renamed(first, "W" * 60), *others)
+    search.report = dataclasses.replace(search.report, designs=designs)
+    window.resize(SMALLEST_SIZE)
+    search_to_the_end(window, forms.TUBE_LENS)
+    application.processEvents()
+    assert window.size() == SMALLEST_SIZE
+    window.look_closer()
+    application.processEvents()
+    assert window.size() == SMALLEST_SIZE
+
+
+def test_when_nothing_is_found_each_advice_leads_to_its_value(opened):
+    window, searches = opened
+    report = example_report(NOTHING)
+    searches[forms.TUBE_LENS].report = report
+    search_to_the_end(window, forms.TUBE_LENS)
+    assert window.page is window.nothing_page
+    keys = [key for key, _words in report.try_instead]
+    window.nothing_page.buttons[keys.index("coating")].click()  # one that is folded away
+    assert window.page is window.values_page
+    assert window.focusWidget() is not None and window.focusWidget().isVisible()
+
+
+def test_what_was_not_worked_out_is_not_called_unnecessary(opened):
+    window, searches = opened
+    search = searches[forms.TUBE_LENS]
+    first = search.report.designs[0]
+    unknown = dataclasses.replace(first, adjustments=(), adjustments_known=False)
+    search.report = dataclasses.replace(search.report, designs=(unknown,), lens_counts=())
+    search_to_the_end(window, forms.TUBE_LENS)
+    assert "not been worked out" in window.compare_page.pane.build.text()
+
+
+def test_the_time_left_is_said_in_round_numbers():
+    assert time_left_text(None) == "Working out how long it takes"
+    assert time_left_text(33.0) == "About 30 seconds left"
+    assert time_left_text(62.0) == "About 1 minute left"
+    assert time_left_text(431.0) == "About 7 minutes left"

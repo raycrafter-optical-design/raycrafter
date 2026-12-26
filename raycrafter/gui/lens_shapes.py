@@ -214,7 +214,7 @@ def hatch_pitch(gdd_fs2: float) -> int | None:
 
 
 @lru_cache(maxsize=18)
-def _hatch(pitch: int, reverse: bool) -> QBrush:
+def glass_hatch(pitch: int, reverse: bool) -> QBrush:
     """Mirror alternate pieces so adjacent hatching meets at right angles."""
     tile = QPixmap(pitch * 2, pitch * 2)
     tile.fill(Qt.GlobalColor.transparent)
@@ -249,7 +249,7 @@ class GlassFill(QGraphicsPathItem):
                 continue
             outline = transform.map(body)
             if outline.boundingRect().width() >= 4:
-                painter.fillPath(outline, _hatch(pitch, reverse=bool(index % 2)))
+                painter.fillPath(outline, glass_hatch(pitch, reverse=bool(index % 2)))
         painter.restore()
 
 

@@ -1,0 +1,339 @@
+"""The second page of the search window (#593): a few values, with a drawing of what they mean.
+
+``ValuesPage`` draws any ``core.search_form.SearchForm``: the rows that must be right, the others
+folded away under "More choices", and beside them the form's sketch, which follows the typing, and
+what can be said before the search. Opening "More choices" moves nothing else. A value that makes
+no sense is said beside its own row, and the search cannot be started until it is put right.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from PyQt6.QtCore import QPointF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap, QPolygonF
+from PyQt6.QtWidgets import (
+    QAbstractButton,
+    QAbstractSpinBox,
+    QButtonGroup,
+    QCheckBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from raycrafter import palette
+from raycrafter.core.search_form import CHOICE, JOINED, NUMBER, TEXT, TICK, Box, Row, SearchForm
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, SLIM_PROPERTY, drop_down, number_box
+from raycrafter.gui.search_sketch_view import SketchView
+from raycrafter.gui.style import check_box, section_label
+
+NUMBER_WIDTH_PX = 104
+TEXT_WIDTH_PX = 150
+CHOICE_PADDING_PX = 46  # a drop-down's edges and arrow, beside its longest text
+ROW_HEIGHT_PX = 30
+SCROLL_BAR_PX = 12
+WIDEST_FORM_PX = 640
+FORM_WIDTH_PX = 548
+FOLD_ICON_PX = 12
+
+
+def fold_icon(is_open: bool) -> QIcon:
+    """The small triangle of something folded: to the right when closed, down when open."""
+    scale = 4
+    pixmap = QPixmap(FOLD_ICON_PX * scale, FOLD_ICON_PX * scale)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(scale, scale)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(palette.TEXT_SECONDARY))
+    corners = [(1.5, 3.5), (10.5, 3.5), (6, 9)] if is_open else [(3.5, 1.5), (3.5, 10.5), (9, 6)]
+    painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in corners]))
+    painter.end()
+    return QIcon(pixmap)
+
+
+class _BoxWidget:
+    """One box of a row on the screen: its widget, and how to read and set its value."""
+
+    def __init__(self, box: Box, changed: Callable[[], None]) -> None:
+        self.box = box
+        self.widget: QWidget
+        self.value: Callable[[], Any]
+        self.set_value: Callable[[Any], object]
+        if box.kind == NUMBER:
+            number = number_box(NUMBER_WIDTH_PX, box.limits, box.decimals, box.unit)
+            number.setKeyboardTracking(True)  # the drawing follows the typing
+            number.valueChanged.connect(changed)
+            self.widget, self.value, self.set_value = number, number.value, number.setValue
+        elif box.kind == CHOICE:
+            self._make_choice(changed)
+        elif box.kind == JOINED:
+            self._make_joined(changed)
+        elif box.kind == TICK:
+            tick = check_box(box.text)
+            tick.toggled.connect(changed)
+            self.widget, self.value, self.set_value = tick, tick.isChecked, tick.setChecked
+        else:
+            assert box.kind == TEXT
+            line = QLineEdit()
+            line.setFixedSize(TEXT_WIDTH_PX, BOX_HEIGHT_PX)
+            line.setProperty(SLIM_PROPERTY, True)
+            line.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            line.textChanged.connect(changed)
+            self.widget, self.value, self.set_value = line, line.text, line.setText
+        self.widget.setToolTip(box.tip)
+        self.set_value(box.start)
+
+    def _make_choice(self, changed: Callable[[], None]) -> None:
+        combo = drop_down(100)
+        for value, name in self.box.choices:
+            combo.addItem(name, value)
+        metrics = combo.fontMetrics()
+        longest = max(metrics.horizontalAdvance(name) for _value, name in self.box.choices)
+        combo.setFixedWidth(longest + CHOICE_PADDING_PX)
+        combo.currentIndexChanged.connect(changed)
+        values = [value for value, _name in self.box.choices]
+        self.widget, self.value = combo, combo.currentData
+        self.set_value = lambda value: combo.setCurrentIndex(values.index(value))
+
+    def _make_joined(self, changed: Callable[[], None]) -> None:
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        group = QButtonGroup(holder)
+        choices = self.box.choices
+        for number, (_value, name) in enumerate(choices):
+            button = QPushButton(name)
+            button.setObjectName("modeButton")
+            button.setCheckable(True)
+            place = "first" if number == 0 else "last" if number == len(choices) - 1 else "middle"
+            button.setProperty("position", place)
+            button.setFixedSize(34, BOX_HEIGHT_PX)
+            button.setAutoDefault(False)
+            group.addButton(button, number)
+            row.addWidget(button)
+        group.idToggled.connect(lambda _number, is_on: changed() if is_on else None)
+        values = [value for value, _name in choices]
+        self.widget = holder
+        self.value = lambda: values[group.checkedId()]
+
+        def set_value(value: Any) -> None:
+            button = group.button(values.index(value))
+            assert button is not None
+            button.setChecked(True)
+
+        self.set_value = set_value
+
+
+class _RowWidget(QWidget):
+    """The boxes of one row, and the words beside them; its name is in the form's first column."""
+
+    def __init__(self, row: Row, changed: Callable[[], None]) -> None:
+        super().__init__()
+        self.row = row
+        self.name: QLabel | QCheckBox
+        if row.switch is None:
+            self.name = QLabel(row.name)
+        else:
+            self.name = check_box(row.name)
+            self.name.setChecked(row.switch)
+            self.name.toggled.connect(self._switched)
+            self.name.toggled.connect(changed)
+        self.boxes = [_BoxWidget(box, changed) for box in row.boxes]
+        self.hint = QLabel()
+        self.hint.setObjectName("hintLabel")
+        self.hint.setWordWrap(True)
+        self.setFixedHeight(ROW_HEIGHT_PX)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        for box in self.boxes:
+            if box.box.text and box.box.kind != TICK:
+                layout.addWidget(QLabel(box.box.text))
+            layout.addWidget(box.widget)
+            if box.box.kind == TEXT and box.box.unit:
+                layout.addWidget(QLabel(box.box.unit))
+        layout.addWidget(self.hint, 1)
+        self._switched(row.switch is not False)
+
+    def _switched(self, is_on: bool) -> None:
+        for box in self.boxes:
+            box.widget.setEnabled(is_on)
+
+    def values(self) -> dict[str, Any]:
+        """The values of the row's boxes, and of its switch."""
+        found = {box.box.key: box.value() for box in self.boxes}
+        if isinstance(self.name, QCheckBox):
+            found[self.row.key] = self.name.isChecked()
+        return found
+
+    def set_values(self, values: dict[str, Any]) -> None:
+        """Set those of the values that are this row's."""
+        if isinstance(self.name, QCheckBox) and self.row.key in values:
+            self.name.setChecked(values[self.row.key])
+        for box in self.boxes:
+            if box.box.key in values:
+                box.set_value(values[box.box.key])
+
+    def say(self, words: str, is_problem: bool) -> None:
+        """Show these words beside the boxes, in red where something is wrong."""
+        self.hint.setText(words)
+        self.hint.setStyleSheet(f"color: {palette.WARNING_TEXT};" if is_problem else "")
+
+    def take_focus(self) -> None:
+        """Put the keyboard in the row's first box, its number or text marked to be typed over."""
+        widget = self.boxes[0].widget
+        if isinstance(widget, QWidget) and widget.focusPolicy() == Qt.FocusPolicy.NoFocus:
+            inside = widget.findChild(QAbstractButton)
+            widget = inside if inside is not None else widget
+        widget.setFocus(Qt.FocusReason.OtherFocusReason)
+        if isinstance(widget, (QAbstractSpinBox, QLineEdit)):
+            widget.selectAll()
+
+
+class ValuesPage(QWidget):
+    """The form of one search (see the module docstring).
+
+    Signals
+    -------
+    ready_changed(bool)
+        Whether the search can be started with the values as they are.
+    """
+
+    ready_changed = pyqtSignal(bool)
+
+    def __init__(self, form: SearchForm) -> None:
+        super().__init__()
+        self.form = form
+        self.rows: dict[str, _RowWidget] = {}
+
+        fields = QWidget()
+        fields.setObjectName("searchFields")
+        self.grid = QGridLayout(fields)
+        self.grid.setContentsMargins(4, 0, 8, 4)
+        self.grid.setHorizontalSpacing(12)
+        self.grid.setVerticalSpacing(2)
+        for row in form.rows:
+            self._add_row(row)
+        self.more_button = QPushButton("More choices")
+        self.more_button.setObjectName("foldButton")
+        self.more_button.setCheckable(True)
+        self.more_button.setAutoDefault(False)
+        self.more_button.setIconSize(QSize(FOLD_ICON_PX, FOLD_ICON_PX))
+        self.more_words = QLabel()
+        self.more_words.setObjectName("hintLabel")
+        self.more_words.setWordWrap(True)
+        line = self.grid.rowCount()
+        self.grid.setRowMinimumHeight(line, 42)
+        self.grid.addWidget(self.more_button, line, 0, Qt.AlignmentFlag.AlignLeft)
+        self.grid.addWidget(self.more_words, line, 1)
+        for row in form.more:
+            self._add_row(row)
+        self.grid.setRowStretch(self.grid.rowCount(), 1)
+        self.grid.setColumnStretch(1, 1)
+
+        self.scroller = QScrollArea()
+        self.scroller.setObjectName("searchScroller")
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroller.setWidget(fields)
+
+        self.sketch = SketchView()
+        self.outlook = QLabel()
+        self.outlook.setWordWrap(True)
+        self.outlook.setTextFormat(Qt.TextFormat.RichText)
+        self.outlook.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        paper = QFrame()
+        paper.setObjectName("searchPaper")
+        beside = QVBoxLayout(paper)
+        beside.setContentsMargins(16, 12, 16, 14)
+        beside.setSpacing(8)
+        beside.addWidget(section_label("What the values mean"))
+        beside.addWidget(self.sketch, 1)
+        beside.addWidget(self.outlook)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(18)
+        layout.addWidget(self.scroller, 6)
+        layout.addWidget(paper, 7)
+
+        self.more_button.toggled.connect(self.show_more)
+        self.show_more(False)
+        self._changed()
+
+    def _add_row(self, row: Row) -> None:
+        widget = _RowWidget(row, self._changed)
+        line = self.grid.rowCount()
+        self.grid.addWidget(widget.name, line, 0)
+        self.grid.addWidget(widget, line, 1)
+        self.rows[row.key] = widget
+
+    def show_more(self, is_open: bool) -> None:
+        """Unfold the further rows, or fold them away."""
+        self.more_button.setChecked(is_open)
+        self.more_button.setIcon(fold_icon(is_open))
+        self.more_words.setVisible(not is_open)
+        for row in self.form.more:
+            self.rows[row.key].setVisible(is_open)
+            self.rows[row.key].name.setVisible(is_open)
+        # As wide as the boxes need, which in a wide font is more than the share it would get
+        self.grid.activate()
+        needed = self.grid.minimumSize().width() + SCROLL_BAR_PX
+        self.scroller.setMinimumWidth(min(max(needed, FORM_WIDTH_PX), WIDEST_FORM_PX))
+
+    def values(self) -> dict[str, Any]:
+        """Every value of the form."""
+        found: dict[str, Any] = {}
+        for row in self.rows.values():
+            found.update(row.values())
+        return found
+
+    def set_values(self, values: dict[str, Any]) -> None:
+        """Set these values; the others stay."""
+        for row in self.rows.values():
+            row.set_values(values)
+
+    @property
+    def is_ready(self) -> bool:
+        """True if the search can be started with the values as they are."""
+        return not self.form.problem(self.values())[0]
+
+    def _changed(self) -> None:
+        """Bring the drawing and all the words up to date with the values."""
+        if not hasattr(self, "sketch"):  # the first boxes are still being filled in
+            return
+        values = self.values()
+        hints = self.form.hints(values)
+        wrong, why = self.form.problem(values)
+        for key, row in self.rows.items():
+            is_wrong = key == wrong
+            row.say(why if is_wrong else hints.get(key, row.row.hint), is_wrong)
+        self.more_words.setText(self.form.folded(values))
+        self.sketch.show_sketch(self.form.sketch(values))
+        self.outlook.setText(
+            "".join(
+                f'<p style="margin: 6px 0px 0px 0px;"><b>{heading}.</b> {words}</p>'
+                for heading, words in self.form.outlook(values)
+            )
+        )
+        self.ready_changed.emit(not wrong)
+
+    def go_to(self, key: str) -> None:
+        """Put the keyboard in a row, unfolding it if need be."""
+        if key in {row.key for row in self.form.more}:
+            self.show_more(True)
+        row = self.rows.get(key)
+        if row is not None:
+            self.scroller.ensureWidgetVisible(row)
+            row.take_focus()

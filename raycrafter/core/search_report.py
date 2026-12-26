@@ -1,0 +1,501 @@
+"""What a search for lenses tells the search window (#593): its progress and its designs.
+
+Every search over the catalogue (tube lens, scan lens, light onto a small detector, swapping one
+lens, ...) has its own request, engine and result. The window (``raycrafter.gui.search_window``)
+knows none of them. It shows what is written down here, so that all searches look and work alike:
+
+- ``SearchReport``: the designs to compare, with what stands beside them;
+- ``SearchProgress``: how far a search is, and the best design so far;
+- ``Search`` and ``RunningSearch``: what a search must offer. A search joins the window with one
+  short adapter that has these methods and turns its own result into a ``SearchReport``.
+
+``drawing_of`` makes the small drawing of a design from RayCrafter's own drawing code.
+``report_to_plain`` and ``report_from_plain`` carry a report between processes, or to a file.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import copy
+import types
+import typing
+from collections.abc import Mapping
+from dataclasses import dataclass, fields, is_dataclass, replace
+from typing import Any, Protocol
+
+import numpy as np
+
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
+from raycrafter.core.search_form import SearchForm
+from raycrafter.core.state import OpticalState
+
+# The kinds of design in a report
+FOUND = "found"  # by the search
+SIMPLE = "simple"  # what a person would try first: the design to beat
+BOUGHT = "bought"  # a lens sold whole for the task
+PRESENT = "present"  # the design on the bench, when one of its lenses is to be swapped
+
+DRAWING_RAYS = 5  # of each field, in a design's drawing
+NO_VALUE = "\u2014"
+
+
+@dataclass(frozen=True)
+class Measure:
+    """The one figure the designs are compared by.
+
+    Attributes
+    ----------
+    name : str
+        In plain words, e.g. "Sharpness when built".
+    explanation : str
+        One short line: what opticians call the figure, and how to read it.
+    lowest, highest : float
+        The ends of the scale it is drawn on.
+    decimals : int
+    unit : str
+        With its space, e.g. " %"; empty for a ratio.
+    higher_is_better : bool
+    mark : float or None
+        Where a line is drawn on the scale, such as the most that any lenses could reach.
+    mark_name : str
+        What that line is.
+    words : tuple of (float, str)
+        A word for each stretch of the scale, best first: the word of the first value that the
+        figure is as good as. Empty for none.
+    """
+
+    name: str
+    explanation: str
+    lowest: float
+    highest: float
+    decimals: int = 2
+    unit: str = ""
+    higher_is_better: bool = True
+    mark: float | None = None
+    mark_name: str = ""
+    words: tuple[tuple[float, str], ...] = ()
+
+    def text(self, value: float | None) -> str:
+        """The value with its unit; a dash if there is none."""
+        if value is None or not np.isfinite(value):
+            return NO_VALUE
+        return f"{value:.{self.decimals}f}{self.unit}"
+
+    def word(self, value: float | None) -> str:
+        """How good the value is, in a word; empty if there is none for it."""
+        if value is None or not np.isfinite(value):
+            return ""
+        for limit, word in self.words:
+            if value >= limit if self.higher_is_better else value <= limit:
+                return word
+        return ""
+
+
+@dataclass(frozen=True)
+class Part:
+    """One catalogue part of a design.
+
+    Attributes
+    ----------
+    part_number, maker : str
+    turned : bool
+        True if it stands turned round from how the catalogue has it.
+    what : str
+        What it is, e.g. "achromat, f = 200 mm".
+    coating : str
+    gap_after_mm : float or None
+        The air behind it, along the axis.
+    is_new : bool
+        True for the lens that was swapped in, and for the one it is to replace: the list then
+        names only this one.
+    """
+
+    part_number: str
+    maker: str
+    turned: bool = False
+    what: str = ""
+    coating: str = ""
+    gap_after_mm: float | None = None
+    is_new: bool = False
+
+
+@dataclass(frozen=True)
+class Fact:
+    """One figure behind the main one, e.g. ("Length", "237 mm", "first glass to image")."""
+
+    name: str
+    value: str
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Adjustment:
+    """What to make adjustable, so that the design comes back to its best once it is built.
+
+    Attributes
+    ----------
+    what : str
+        What moves, e.g. "Lens 3, along the axis".
+    travel_mm : float
+        How far it must be able to go, either way.
+    precision_mm : float
+        How finely it must be set.
+    gain : str
+        What it brings, in a sentence; may be empty.
+    """
+
+    what: str
+    travel_mm: float
+    precision_mm: float
+    gain: str = ""
+
+
+@dataclass(frozen=True)
+class Length:
+    """A length marked under a design's drawing, from one z to another (mm)."""
+
+    start_mm: float
+    end_mm: float
+    text: str
+
+
+@dataclass(frozen=True)
+class ReportedDesign:
+    """One design, as the window shows it.
+
+    Attributes
+    ----------
+    key : str
+        Its name for the search (``Search.design``); no other design of the report has it.
+    kind : str
+        ``FOUND``, ``SIMPLE``, ``BOUGHT`` or ``PRESENT``.
+    parts : tuple of Part
+        The lenses, in the order the light meets them.
+    value : float or None
+        The report's ``Measure``; None if it cannot be worked out.
+    low, high : float or None
+        The range it is likely to be in: nine builds in ten, or what the coatings may do.
+    drawing : FoldedDrawing
+        ``drawing_of`` the design.
+    tie_group : int
+        Designs of one group cannot be told apart; 1 is the best group, 0 is for a design that
+        stands beside the list.
+    facts : tuple of Fact
+        The first six are shown beside the drawing, all of them in the close look.
+    adjustments : tuple of Adjustment
+        The most useful first; empty if nothing needs to be adjustable.
+    adjustments_known : bool
+        False if the search did not work out what to make adjustable: the window then says so.
+    lengths : tuple of Length
+        For the close look; empty for a design with a bent path.
+    notes : tuple of str
+        What to know before building it.
+    title : str
+        For a design beside the list, what it is: "Best single lens". Empty for one found.
+    """
+
+    key: str
+    kind: str
+    parts: tuple[Part, ...]
+    value: float | None
+    low: float | None
+    high: float | None
+    drawing: FoldedDrawing
+    tie_group: int = 0
+    facts: tuple[Fact, ...] = ()
+    adjustments: tuple[Adjustment, ...] = ()
+    adjustments_known: bool = True
+    lengths: tuple[Length, ...] = ()
+    notes: tuple[str, ...] = ()
+    title: str = ""
+
+    @property
+    def lens_count(self) -> int:
+        """How many lenses there are to buy."""
+        return len(self.parts)
+
+    @property
+    def name(self) -> str:
+        """Its part numbers, front to back."""
+        return " + ".join(part.part_number for part in self.parts)
+
+    @property
+    def swapped(self) -> Part | None:
+        """The one lens it is about, where only that one differs from design to design."""
+        return next((part for part in self.parts if part.is_new), None)
+
+    @property
+    def makers(self) -> str:
+        """Whose lenses it is made of, each once."""
+        return ", ".join(dict.fromkeys(part.maker for part in self.parts))
+
+
+@dataclass(frozen=True)
+class LensCount:
+    """The best design with one number of lenses, for quality against number of lenses.
+
+    Attributes
+    ----------
+    lenses : int
+    key : str
+        The best design's; empty if there is none.
+    words : str
+        Why there is none ("not searched", "none reaches the focal length").
+    """
+
+    lenses: int
+    key: str = ""
+    words: str = ""
+
+
+@dataclass(frozen=True)
+class SearchReport:
+    """What a search found.
+
+    Attributes
+    ----------
+    asked : str
+        What was asked for, in one line.
+    measure : Measure
+    designs : tuple of ReportedDesign
+        About ten, in the order to show them: by ``tie_group``, and within a group the one to
+        try first at the top.
+    beside : tuple of ReportedDesign
+        What they are compared with: the simple design, a bought lens, the present design.
+    lens_counts : tuple of LensCount
+        In order; empty if every design has as many lenses, as when one is swapped.
+    range_words : str
+        What the range of each design is, e.g. "The bar holds nine builds in ten."
+    order_words : str
+        How designs that are equally good are ordered.
+    searched, left_out : tuple of str
+        What was searched and what was not, in short sentences.
+    stopped : bool
+        True if the user ended the search early.
+    why_nothing : str
+        If there is no design: why.
+    try_instead : tuple of (str, str)
+        If there is no design, what would help: the key of the row of the form to change
+        (``search_form.Row.key``), and the advice.
+    """
+
+    asked: str
+    measure: Measure
+    designs: tuple[ReportedDesign, ...]
+    beside: tuple[ReportedDesign, ...] = ()
+    lens_counts: tuple[LensCount, ...] = ()
+    range_words: str = ""
+    order_words: str = ""
+    searched: tuple[str, ...] = ()
+    left_out: tuple[str, ...] = ()
+    stopped: bool = False
+    why_nothing: str = ""
+    try_instead: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def everything(self) -> tuple[ReportedDesign, ...]:
+        """The designs found, then those beside them."""
+        return self.designs + self.beside
+
+    def find(self, key: str) -> ReportedDesign | None:
+        """The design of that key, if there is one."""
+        return next((design for design in self.everything if design.key == key), None)
+
+
+@dataclass(frozen=True)
+class SearchProgress:
+    """How far a search is.
+
+    Attributes
+    ----------
+    fraction : float
+        0 to 1.
+    stages : tuple of str
+        What the search does, in order.
+    stage : int
+        Which of them it is at.
+    doing : str
+        What it is doing now, in a few words.
+    seconds_left : float or None
+        None while it cannot be said.
+    best : ReportedDesign or None
+        The best so far, with what is known of it.
+    measure : Measure or None
+        That of ``best``, which may be a quicker figure than the report's.
+    can_finish : bool
+        True once ending now would give designs.
+    """
+
+    fraction: float
+    stages: tuple[str, ...]
+    stage: int
+    doing: str = ""
+    seconds_left: float | None = None
+    best: ReportedDesign | None = None
+    measure: Measure | None = None
+    can_finish: bool = False
+
+
+class RunningSearch(Protocol):
+    """A search under way, in a process of its own; the window asks it for news as it runs."""
+
+    def progress(self) -> SearchProgress:
+        """How far it is."""
+        ...
+
+    def finish_now(self) -> None:
+        """End it soon, with the best designs so far."""
+        ...
+
+    def cancel(self) -> None:
+        """End it at once, with nothing."""
+        ...
+
+    def report(self) -> SearchReport | None:
+        """The result; None while it runs.
+
+        Raises
+        ------
+        RuntimeError
+            If the search failed, with the reason in words for the user.
+        """
+        ...
+
+
+class Search(Protocol):
+    """One kind of search, for the window."""
+
+    form: SearchForm
+
+    def start(self, values: Mapping[str, Any]) -> RunningSearch:
+        """Start to search. ``values`` has every value of the form, by its box's key."""
+        ...
+
+    def design(self, key: str) -> OpticalState:
+        """The design of that key in the last report, as a bench to open."""
+        ...
+
+
+def drawing_of(
+    state: OpticalState, wavelength_nm: float | None = None, with_image: bool = True
+) -> FoldedDrawing:
+    """A design's drawing: the parts true to scale and a few rays of each field. A bent path is
+    turned so that its last leg runs to the right, as drawings are wider than high.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design; it is not changed.
+    wavelength_nm : float, optional
+        Draw only the beams of this wavelength, where those of the others lie over them.
+    with_image : bool
+        False to leave out the image plane, for a design whose light ends parallel.
+    """
+    drawn = copy.deepcopy(state)
+    if wavelength_nm is not None:
+        kept = [light for light in drawn.fields if light.wavelength_nm == wavelength_nm]
+        if kept:
+            drawn.fields = kept
+            drawn.selected_field_index = 0
+    trace = trace_fast(drawn, ray_count=DRAWING_RAYS, exact_lit_pupil=False)
+    drawing = folded_drawing(drawn, trace.paths, trace.aperture_open_diameters_mm)
+    # Where parallel light starts says nothing; a guide or an object is drawn as wide as it shines
+    starts = np.array([[ray[0][0], ray[1][0]] for rays in drawing.rays for ray in rays])
+    source = [(starts[[0, 0], 0], np.array([starts[:, 1].min(), starts[:, 1].max()]))]
+    drawing = _levelled(replace(drawing, source=source if drawn.has_finite_object else []))
+    return drawing if with_image else replace(drawing, image=None)
+
+
+def _levelled(drawing: FoldedDrawing) -> FoldedDrawing:
+    """The drawing turned so that the light ends to the right; as it is, if it does already."""
+    if drawing.axis is None:
+        return drawing
+    along, up = (float(np.diff(each)[-1]) for each in drawing.axis)
+    length = np.hypot(along, up)
+    if length == 0.0 or up == 0.0 and along > 0.0:
+        return drawing
+    cosine, sine = along / length, up / length
+
+    def turned(piece: Polyline) -> Polyline:
+        across, height = piece
+        return cosine * across + sine * height, cosine * height - sine * across
+
+    def all_turned(pieces: list[Polyline]) -> list[Polyline]:
+        return [turned(piece) for piece in pieces]
+
+    return replace(
+        drawing,
+        elements=[
+            replace(
+                element,
+                bodies=all_turned(element.bodies),
+                lines=all_turned(element.lines),
+                thin_lines=all_turned(element.thin_lines),
+                stamp=None,  # a name stamped across a box would lie on its side
+            )
+            for element in drawing.elements
+        ],
+        rays=[all_turned(field) for field in drawing.rays],
+        axis=turned(drawing.axis),
+        source=all_turned(drawing.source),
+        image=None if drawing.image is None else turned(drawing.image),
+        detector=None if drawing.detector is None else turned(drawing.detector),
+        housing=all_turned(drawing.housing),
+    )
+
+
+# ---------------------------------------------------------------- plain data
+
+
+def report_to_plain(report: SearchReport) -> dict:
+    """A report as plain data, for JSON or another process. Drawings are kept to 0.01 mm."""
+    return _to_plain(report)
+
+
+def report_from_plain(plain: dict) -> SearchReport:
+    """The report that ``report_to_plain`` was given."""
+    return _from_plain(SearchReport, plain)
+
+
+def drawing_to_plain(drawing: FoldedDrawing) -> dict:
+    """A drawing as plain data (see ``report_to_plain``)."""
+    return _to_plain(drawing)
+
+
+def drawing_from_plain(plain: dict) -> FoldedDrawing:
+    """The drawing that ``drawing_to_plain`` was given."""
+    return _from_plain(FoldedDrawing, plain)
+
+
+def _to_plain(value: Any) -> Any:
+    if is_dataclass(value):
+        return {each.name: _to_plain(getattr(value, each.name)) for each in fields(value)}
+    if isinstance(value, np.ndarray):
+        return [None if not np.isfinite(number) else round(float(number), 2) for number in value]
+    if isinstance(value, (list, tuple)):
+        return [_to_plain(item) for item in value]
+    return value.item() if isinstance(value, np.generic) else value
+
+
+def _from_plain(kind: Any, plain: Any) -> Any:
+    """Plain data as the type that a dataclass's annotation asks for."""
+    if plain is None:
+        return None
+    origin, arguments = typing.get_origin(kind), typing.get_args(kind)
+    if origin in (types.UnionType, typing.Union):
+        return _from_plain(next(each for each in arguments if each is not type(None)), plain)
+    if is_dataclass(kind):
+        hints = typing.get_type_hints(kind)
+        values = {name: _from_plain(hints[name], item) for name, item in plain.items()}
+        return typing.cast(type, kind)(**values)
+    if kind is np.ndarray:
+        return np.array([np.nan if number is None else number for number in plain], dtype=float)
+    if origin is list:
+        return [_from_plain(arguments[0], item) for item in plain]
+    if origin is tuple:
+        if len(arguments) == 2 and arguments[1] is Ellipsis:
+            return tuple(_from_plain(arguments[0], item) for item in plain)
+        return tuple(_from_plain(each, item) for each, item in zip(arguments, plain, strict=True))
+    return plain

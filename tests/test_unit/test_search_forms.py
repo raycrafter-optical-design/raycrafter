@@ -1,0 +1,117 @@
+"""The forms of the lens searches (#593), and the plain data of their reports."""
+
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter.core import search_forms as forms
+from raycrafter.core.dispersion import broadened_pulse_fs
+from raycrafter.core.folded_drawing import FoldedDrawing
+from raycrafter.core.search_form import wavelengths_of
+from raycrafter.core.search_report import (
+    FOUND,
+    Adjustment,
+    Fact,
+    Length,
+    LensCount,
+    Measure,
+    Part,
+    ReportedDesign,
+    SearchReport,
+    report_from_plain,
+    report_to_plain,
+)
+
+LINE = (np.array([0.0, 1.0, math.nan]), np.array([2.0, 3.0, math.nan]))
+DRAWING = FoldedDrawing(
+    elements=[],
+    rays=[[LINE]],
+    axis=LINE,
+    source=[LINE],
+    image=None,
+    detector=None,
+    housing=[],
+    in_side_plane=True,
+)
+ALL_FORMS = [
+    forms.tube_lens_form(),
+    forms.scan_lens_form(),
+    forms.scan_and_tube_form(),
+    forms.expander_form(),
+    forms.onto_detector_form(lambda _values: 0.5),
+    forms.better_lens_form(((0, "LA1131-A"), (1, "AC508-150-A")), 1, "focus", DRAWING),
+]
+
+
+@pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
+def test_every_form_can_be_searched_with_as_it_starts(form):
+    values = form.starting_values()
+    assert form.problem(values) == ("", "")
+    assert form.asked(values) and form.folded(values) and form.outlook(values)
+    assert form.sketch(values) is not None
+    keys = [row.key for row in form.every_row]
+    assert len(keys) == len(set(keys))
+    assert set(form.hints(values)) <= set(keys)
+
+
+@pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
+def test_every_form_has_the_limits_that_all_share(form):
+    keys = {row.key for row in form.every_row}
+    assert {"makers", "coating", forms.FREE_SPACE, forms.PULSE} <= keys
+
+
+def test_a_pulse_limit_is_the_dispersion_that_stretches_a_pulse_to_it():
+    limit = forms.greatest_gdd_fs2(100.0, 120.0)
+    assert broadened_pulse_fs(100.0, limit) == pytest.approx(120.0)
+    assert forms.greatest_gdd_fs2(100.0, 100.0) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("changes", "row"),
+    [
+        ({"wavelengths": "blue"}, "colours"),
+        ({"thorlabs": False, "edmund": False}, "makers"),
+        ({"pulse": True, "pulse_fs": 100.0, "stretched_fs": 90.0}, forms.PULSE),
+        ({"longest": 50.0}, "longest"),
+    ],
+)
+def test_what_cannot_be_searched_for_is_said_at_its_row(changes, row):
+    form = ALL_FORMS[0]
+    where, why = form.problem({**form.starting_values(), **changes})
+    assert where == row and why
+
+
+def test_wavelengths_are_read_with_commas_or_spaces():
+    assert wavelengths_of("1040, 920") == wavelengths_of("920 1040") == (920.0, 1040.0)
+
+
+def test_a_report_comes_back_from_plain_data_as_it_was():
+    design = ReportedDesign(
+        "a",
+        FOUND,
+        (Part("LA1131-A", "Thorlabs", True, "singlet", "A", None),),
+        0.9,
+        0.8,
+        None,
+        DRAWING,
+        1,
+        (Fact("Length", "20 mm"),),
+        (Adjustment("The camera", 1.0, 0.1),),
+        lengths=(Length(0.0, 1.0, "1.0 mm"),),
+    )
+    measure = Measure("Sharpness", "", 0.0, 1.0, words=((0.8, "sharp"),))
+    report = SearchReport("asked", measure, (design,), lens_counts=(LensCount(1, "a"),))
+    back = report_from_plain(report_to_plain(report))
+    assert back.measure == measure and back.lens_counts == report.lens_counts
+    again = back.designs[0]
+    assert again.parts == design.parts and again.facts == design.facts
+    assert again.adjustments == design.adjustments and again.lengths == design.lengths
+    np.testing.assert_array_equal(again.drawing.rays[0][0][1], LINE[1])
+
+
+def test_a_measure_has_a_word_for_each_stretch_whichever_way_is_better():
+    more = Measure("", "", 0, 1, words=((0.9, "very sharp"), (0.8, "sharp")))
+    less = Measure("", "", 0, 9, words=((2, "fine"), (5, "poor")), higher_is_better=False)
+    assert [more.word(each) for each in (0.95, 0.85, 0.5, None)] == ["very sharp", "sharp", "", ""]
+    assert [less.word(each) for each in (1, 4, 8)] == ["fine", "poor", ""]
