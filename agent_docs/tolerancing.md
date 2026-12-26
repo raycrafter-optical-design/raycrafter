@@ -28,7 +28,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `LINE_POINTS` along its scan only (#388), the focal surface then fitted along the line
   (`LINE_FOCI_SPREAD`); `half_field_mm` = half the distance between the +-y points' images
   (along the scan, also in x), wherever they are in the grid.
-- `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
+- `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` (`holder_spec=False`
+  leaves the holder spec out, about half the time: `c.searched_design.as_built`, #593) ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
   (`SensitivityRow`, x/y twins of a round design computed once, `is_round`: never with a
   fold, else by the one rule `c.zmx_export_fields.is_round_about_axis`: tilted plate, OAP, obstruction,

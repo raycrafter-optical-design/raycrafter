@@ -64,9 +64,7 @@ def test_the_last_gap_gives_the_focal_length_and_the_sums_follow_the_trace(lense
     first = oriented_index(lenses, "ACT508-400-B", True)
     second = oriented_index(lenses, "ACT508-400-B", False)
     combination = np.array([[first, second]])
-    front = fast_trace.front_matrix(
-        lenses.oriented, combination, np.zeros((1, 0)), LIGHT.reference
-    )
+    front = fast_trace.front_matrix(lenses.oriented, combination, np.zeros((1, 0)), LIGHT.reference)
     gap = fast_trace.last_gap_for_focal_length(
         front, lenses.oriented.matrices[[second], LIGHT.reference], 205.0
     )

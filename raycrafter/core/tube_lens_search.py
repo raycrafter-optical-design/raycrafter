@@ -18,14 +18,18 @@ paper value. That analysis takes most of the time, so it is run on the most prom
 
 **What is not searched.** Lenses narrower than the whole light at the first lens (one further
 back could be narrower); aspheres, cylinders and complete designs; parts without a coating made
-for the wavelengths, unless any coating is allowed; with very many lenses, triples among the
-widest (``MOST_LENSES_FOR_TRIPLES``). The result says all of this in ``covered``.
+for the wavelengths, unless any coating is allowed; with very many lenses, triples with the
+widest of them (only the ``MOST_LENSES_FOR_TRIPLES`` narrowest are tried). A triple's first gap
+starts at a few lengths (``lens_search.FIRST_GAP_SHARES``) and only the best have their gaps
+moved, so a design that is poor at all of those and good in between is missed. The result says
+what was covered in ``covered``.
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
+import gc
 import math
 import time
 from collections import Counter
@@ -77,7 +81,7 @@ CLEAR_SHARE_NEEDED = 0.995  # of the light's width at the first lens: allows for
 # How many designs RayCrafter measures, and how many more than are returned get the tolerance
 # analysis, so that its ranking has something to choose from
 MEASURED_PER_DESIGN = 2.4
-EXTRA_AS_BUILT = 4
+EXTRA_AS_BUILT = 2
 BEST_OF_EACH_COUNT = 2  # designs of each number of lenses that are always checked
 # The single achromat to beat may be this far from the focal length (the catalogue's 200 mm
 # achromats are 199 to 202 mm at other wavelengths) ...
@@ -85,8 +89,14 @@ ACHROMAT_FOCAL_TOLERANCE = 0.025
 ACHROMAT_FOCAL_REACH = 0.25  # the nearest achromat is shown if it is no further off than this
 # ... and a bought lens is "nearest" only within this much of it
 BOUGHT_FOCAL_REACH = 0.5
-# Waves of error as built for each wave of spherical aberration that the surfaces cancel
+# Waves of RMS error as built for each wave of spherical aberration that the surfaces cancel
+# among themselves (``Sums.spherical_sizes_waves``). Measured on 55 pairs and triples for
+# f = 200 mm in two bands, 60 builds each (#593): the weight that explains each design's loss
+# has a median of 0.037 (quartiles 0.029 and 0.049). It is a warning sign and no more: alone it
+# does not rank the designs (rank correlation with the built median -0.06); added to the error
+# on paper it raises that from 0.71 to 0.76. So it only chooses which designs are analysed.
 SPHERICAL_SIZE_WEIGHT = 0.03
+MOST_AS_BUILT_WAVELENGTHS = 3
 
 FOUND = "found"
 SINGLE_ACHROMAT = "single achromat"
@@ -115,6 +125,10 @@ class FoundDesign:
     merit_waves : float or None
         The search's own measure (``fast_trace``): the RMS wavefront error over fields and
         wavelengths. None for a bought lens.
+    spherical_sizes_waves : float or None
+        The sizes of the third-order spherical aberration of its surfaces, added up without
+        their signs, in waves: a warning sign. A design whose surfaces cancel several waves
+        among themselves is hard to build, whatever its quality on paper.
     measures : DesignMeasures
         What RayCrafter's analyses say, ``as_built`` included once it is worked out.
     notes : list of str
@@ -135,6 +149,7 @@ class FoundDesign:
     pupil_distance_mm: float
     suppliers: list[str]
     merit_waves: float | None
+    spherical_sizes_waves: float | None
     measures: DesignMeasures
     notes: list[str] = field(default_factory=list)
     state: OpticalState | None = None
@@ -181,6 +196,7 @@ class FoundDesign:
             "pupil_distance_mm": self.pupil_distance_mm,
             "suppliers": self.suppliers,
             "merit_waves": self.merit_waves,
+            "spherical_sizes_waves": self.spherical_sizes_waves,
             **self.measures.to_plain(),
             "notes": self.notes,
             "project_file": self.project_file,
@@ -440,6 +456,7 @@ def _measured(
         candidate.focus_mm,
     )
     refocus(state, light)
+    gc.collect()  # the analyses' optics, which Python would free only now and then
     return FoundDesign(
         kind=kind,
         name=_name(candidate.parts),
@@ -450,6 +467,7 @@ def _measured(
         pupil_distance_mm=request.pupil_distance_mm,
         suppliers=sorted({part.vendor for part in candidate.parts}),
         merit_waves=candidate.merit_waves,
+        spherical_sizes_waves=candidate.spherical_sizes_waves,
         measures=measure(state, light, catalog),
         notes=list(candidate.any_coating_notes),
         state=state,
@@ -471,28 +489,46 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
     return ""
 
 
+def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
+    """The wavelengths a design is judged at as built: all of them, or of more than
+    ``MOST_AS_BUILT_WAVELENGTHS`` the shortest, the middle one and the longest. (One wavelength
+    alone would hide the colour: each build is refocused.)"""
+    wavelengths = list(request.wavelengths_nm)
+    if len(wavelengths) > MOST_AS_BUILT_WAVELENGTHS:
+        wavelengths = [wavelengths[0], wavelengths[len(wavelengths) // 2], wavelengths[-1]]
+    return wavelengths
+
+
 def _add_as_built(design: FoundDesign, request: TubeLensRequest, progress: Progress) -> None:
-    """Work out a design's quality as built, at the middle wavelength; a design that cannot be
-    toleranced gets a note instead."""
+    """Work out a design's quality as built; one that cannot be toleranced gets a note."""
     assert design.state is not None
-    middle = request.wavelengths_nm[len(request.wavelengths_nm) // 2]
     try:
         design.measures.as_built = as_built(
-            design.state, [middle], request.as_built_builds, progress
+            design.state, as_built_wavelengths(request), request.as_built_builds, progress
         )
     except ValueError as reason:
         design.notes.append(f"Not judged as built: {reason}")
 
 
+def _expected_error(error_waves: float, spherical_sizes_waves: float) -> float:
+    """A guess of the RMS wavefront error of a design as built, in waves: its error on paper,
+    with ``SPHERICAL_SIZE_WEIGHT`` waves for each wave of spherical aberration that its
+    surfaces cancel among themselves (a design that balances several waves is spoilt by a small
+    decentre). It only decides which designs are looked at more closely: see the constant."""
+    return math.hypot(error_waves, SPHERICAL_SIZE_WEIGHT * spherical_sizes_waves)
+
+
 def _promise(candidate: _Candidate) -> float:
-    """How promising a candidate is as built, lower is better: its wavefront error on paper,
-    made worse by the sizes of the spherical aberration its surfaces cancel (a design that
-    balances several waves is spoilt by a small decentre). Measured on 70 designs (#593): the
-    order of this value follows the median Strehl ratio as built far better than the paper
-    merit alone does."""
-    return math.hypot(
-        candidate.merit_waves, SPHERICAL_SIZE_WEIGHT * candidate.spherical_sizes_waves
-    )
+    """How promising a combination of the search is as built; lower is better."""
+    return _expected_error(candidate.merit_waves, candidate.spherical_sizes_waves)
+
+
+def _promise_measured(design: FoundDesign) -> float:
+    """The same of a design RayCrafter has measured, from its worst Strehl ratio on paper
+    (as an RMS wavefront error, by Marechal's rule)."""
+    worst = max(min(design.measures.strehl), 1e-6)
+    error_waves = math.sqrt(-math.log(worst)) / (2.0 * math.pi)
+    return _expected_error(error_waves, design.spherical_sizes_waves or 0.0)
 
 
 def _single_achromat(
@@ -608,6 +644,7 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
         pupil_distance_mm=request.pupil_distance_mm,
         suppliers=[entry.vendor],
         merit_waves=None,
+        spherical_sizes_waves=None,
         measures=measures,
         notes=notes,
         state=state,
@@ -785,7 +822,7 @@ def find_tube_lenses(
     bought, bought_note = _bought_lens(request, catalog)
     comparison_notes = [note for note in (achromat_note, bought_note) if note]
 
-    candidates.sort(key=lambda candidate: candidate.merit_waves)
+    candidates.sort(key=_promise)
     wanted = math.ceil(MEASURED_PER_DESIGN * request.designs)
     shortlist = _truly_different(candidates, wanted)
     # The best of each number of lenses is wanted too: two lenses cost less than three
@@ -805,6 +842,9 @@ def find_tube_lenses(
     dropped: Counter = Counter()
     clearance_mm = 1.0
     for number, candidate in enumerate(shortlist):
+        if len(designs) >= request.designs and stop():  # enough to answer with
+            stopped = True
+            break
         report(
             done + check_share * number / max(len(shortlist), 1),
             f"Checking design {number + 1} of {len(shortlist)} with RayCrafter's analyses",
@@ -826,6 +866,7 @@ def find_tube_lenses(
             + "."
         )
     done += check_share
+    designs.sort(key=_promise_measured)  # the tolerance analysis takes these in this order
 
     if request.as_built and not stopped:
         to_build = _first_with_each_count(designs, request.designs + EXTRA_AS_BUILT)
@@ -869,8 +910,9 @@ def find_tube_lenses(
     elif request.as_built and not stopped:
         covered.append(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds with the "
-            f"default tolerances (worst point of the field, at "
-            f"{request.wavelengths_nm[len(request.wavelengths_nm) // 2]:g} nm, refocused); "
+            f"default tolerances (each build refocused to one plane; its worst point of the "
+            f"field and worst wavelength of "
+            f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm counts); "
             f"a build counts as good from {GOOD_STREHL:g}."
         )
     report(1.0, "Done")

@@ -367,7 +367,7 @@ def third_order(
     gaps_mm: np.ndarray,
     pupil_distance_mm: np.ndarray | float,
     light: Light,
-    chunk: int = 200_000,
+    chunk: int = 100_000,
 ) -> Sums:
     """The third-order aberrations and the paraxial colour of each combination, summed over its
     surfaces. Parameters as ``trace``."""

@@ -47,8 +47,9 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a tube lens made of 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that is
-        better than one achromat. Runs in the background, 1 to 15 minutes; returns a job_id at
-        once. It does not use or change the design on the bench.
+        better than one achromat. Runs in the background, 10 to 25 minutes (2 or 3 with
+        as_built false); returns a job_id at once. It does not use or change the design on the
+        bench.
 
         Needed: focal_length_mm; beam_diameter_mm, the collimated beam at the pupil (the
         objective's back aperture); field_deg, the largest angle of the beam to the axis (half
@@ -66,7 +67,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         any_coating false: only parts sold with a coating made for all the wavelengths (true:
         any part, and each design's transmission shows the loss); leave_out: part numbers not
         to use; designs: how many to return (10). as_built false skips the tolerance analysis
-        of each design: a quick look in a minute or two, ranked on paper only.
+        of each design, which takes most of the time: a quick look, ranked on paper only.
 
         Then tube_lens_search_status(job_id) now and then, and tube_lens_search_result(job_id)
         once it is done. finish_tube_lens_search(job_id) ends it early with the best so far;
@@ -117,8 +118,10 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         glass to image), room_behind_mm, transmission (glass and coatings, per wavelength; null
         if unknown) and as_built: median_strehl, low_strehl (nine builds in ten reach it) and
         share_good (builds with a Strehl ratio of 0.8 or more) from the tolerance analysis with
-        the default tolerances, at the middle wavelength; design_strehl is the same measure
-        (worst point of the field) without errors. The designs are ranked by
+        the default tolerances; a build counts by its worst point of the field at its worst
+        wavelength, refocused to one plane; design_strehl is the same measure without errors.
+        spherical_sizes_waves is a warning sign: a design whose surfaces cancel more than
+        about 2.5 waves of spherical aberration among themselves is hard to build. The designs are ranked by
         as_built.median_strehl: a design that is best on paper is often hard to build.
 
         single_achromat: the best single achromat for the same light, the design to beat.

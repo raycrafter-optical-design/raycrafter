@@ -14,6 +14,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import gc
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
@@ -36,6 +37,7 @@ from raycrafter.lenscatalog.catalog import LensCatalog
 REPORTED_FIELDS = (0.0, 0.5, 1.0)  # the axis, half field and full field
 AS_BUILT_BUILDS = 60  # of the Monte Carlo behind ``AsBuilt``
 GOOD_STREHL = 0.8  # a build at or above this counts as good
+TRIALS_BETWEEN_COLLECTIONS = 8  # of the tolerance analysis, between two ``gc.collect()``
 # The image plane is put where the mean square wavefront error over the fields is least, from
 # three planes this many depths of focus (wavelength x f-number squared) apart.
 PLANE_STEP_DEPTHS_OF_FOCUS = 2.0
@@ -370,7 +372,22 @@ def as_built(
         "monte_carlo_builds": int(builds),
         "wavelengths_nm": [float(w) for w in wavelengths_nm],
     }
-    result = run_tolerance_analysis(with_tolerances(state, settings), progress, holder_spec=False)
+    steps = [0]
+
+    def tidy_and_tell(fraction: float, text: str) -> None:
+        # Every trial builds an Optiland optic, whose parts refer to each other: Python frees
+        # such objects only now and then, and with their rays a search's analyses, one after
+        # another, came to 3 GB. Collected every few trials, they stay under 100 MB.
+        steps[0] += 1
+        if steps[0] % TRIALS_BETWEEN_COLLECTIONS == 0:
+            gc.collect()
+        if progress is not None:
+            progress(fraction, text)
+
+    result = run_tolerance_analysis(
+        with_tolerances(state, settings), tidy_and_tell, holder_spec=False
+    )
+    gc.collect()
     monte_carlo = result.monte_carlo
     assert monte_carlo is not None
     strehls = monte_carlo.worst_strehl[np.isfinite(monte_carlo.worst_strehl)]

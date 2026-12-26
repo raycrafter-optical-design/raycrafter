@@ -59,3 +59,9 @@ W: on the grid the RMS fell by 1 % as soon as a rim cut a sliver, so an error th
 ### 261226 A tilted source turns as one body; an object's tilt stays left out, and is said to be (#257)
 D: `moved_light` turns a beam's direction, start and common point about the axis at the SP (`rotation_xy`, x then y, as a lens), then decentres it. An object's tilt is still not applied; the results' notes say so.
 W: adding the tilt to the field's x and y angles was out by about tilt x tan(x) x tan(y) (2.4 um on scan lens D at 0.08 deg), and Zemax's coordinate break turns one body. A tilted object needs a z for each point: every OP is on `OS.source_z`, which the launch, the aiming, the wavefront's reference and the pupil all read. Rejected: moving `source_z` for each point, traced alone (it also changes the size of its cone).
+
+### 261226 The analysis can leave the holder spec out (#593)
+D: `run_tolerance_analysis(holder_spec=False)`. W: a search ranks some 15 designs by their builds and has no use for
+the holder spec, which takes about half the time. N: many analyses in one process need `gc.collect()` between trials
+(`c.searched_design.as_built`): Optiland's optics are freed by the cyclic collector only, and came to 3 GB.
+

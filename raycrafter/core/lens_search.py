@@ -43,7 +43,7 @@ KEPT_PER_FIRST_LENS = 3000  # the best sums kept of the triples that start with 
 REFINED = {1: 0, 2: 600, 3: 1500}  # how many have their gaps moved, by number of lenses
 REFINE_ROUNDS = 36
 RIM_USE_BY_SUMS = 1.05  # paraxial rays may say a little over 1 and real rays still pass
-ROWS_AT_A_TIME = 400_000  # combinations held at once, which bounds the memory
+ROWS_AT_A_TIME = 200_000  # combinations held at once, which bounds the memory
 # For three lenses, where the first gap starts, as shares of the focal length (0: the smallest
 # gap the two lenses allow). The gaps of the best are then moved freely.
 FIRST_GAP_SHARES = (0.0, 0.04, 0.125, 0.25, 0.45, 0.65)

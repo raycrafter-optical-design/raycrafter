@@ -140,7 +140,9 @@ def test_a_stopped_search_answers_with_what_it_has():
 
 def test_the_designs_are_ranked_as_built(monkeypatch):
     monkeypatch.setattr(tube_lens_search, "EXTRA_AS_BUILT", 0)
-    asked = replace(ASKED, most_lenses=1, designs=1, as_built=True, as_built_builds=10)
+    asked = replace(
+        ASKED, wavelengths_nm=(980.0,), most_lenses=1, designs=1, as_built=True, as_built_builds=10
+    )
     told = []
     built = find_tube_lenses(asked, small_catalog(), lambda fraction, text: told.append(fraction))
     assert told == sorted(told) and told[-1] == 1.0
