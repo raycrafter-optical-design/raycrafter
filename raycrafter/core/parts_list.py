@@ -1,0 +1,441 @@
+"""The parts list (#594): everything to buy for the design on the bench.
+
+``parts_list`` gives two lists. **To order**: what has a supplier and a part number, i.e.
+catalogue lenses and mirrors, black boxes (the maker is the first words of their name),
+scanners, cage cubes and named detectors. **Not to be ordered as it stands**: ideal lenses,
+datasheet objectives, windows, wave plates, cubes and mirrors given only by size and glass,
+lenses that match no catalogue part, designs from patents and books (vendor "Other"), and
+custom detectors, each with what is known and the reason.
+
+Equal parts are one row with a quantity, in the order of their first element; a detector comes
+last. The elements of a return pass (#588) are left out, so a part the light meets twice is
+counted once. A scanner pair is one unit, a cage cube one cube however many of its sections are
+on the path. Apertures, obstructions, tissue phantoms and fibres have no part and are left out,
+as is the observer's eye of a telescope.
+
+No prices, stock or mounts. The catalogue names no replacement for a discontinued part, so
+``OrderRow.replacement`` is None until it does.
+
+``link_for`` gives a supplier's page from the part number alone, and only for suppliers whose
+address pattern was seen to show the right part (``LINK_PATTERNS``). Nothing here goes on the
+network. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Hashable
+from dataclasses import astuple, dataclass
+from urllib.parse import quote
+
+from raycrafter.core import detector_parts, diode_windows, replacement, return_pass
+from raycrafter.core.element_drawing import mirror_size_text
+from raycrafter.core.materials import material_label
+from raycrafter.core.state import (
+    OpticalState,
+    PlacedCubeSection,
+    PlacedLens,
+    PlacedMirror,
+)
+from raycrafter.lenscatalog import scanners, whitebox
+from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, CatalogEntry, LensCatalog
+from raycrafter.optomech import load_part
+
+MOUNTS_NOTE = "Mounts, posts and prices are not included."
+EMPTY_NOTE = "Nothing on the bench has to be bought yet."
+
+# Cage cubes carry no maker of their own: every packaged one is Thorlabs' (raycrafter.optomech).
+CAGE_CUBE_SUPPLIER = "Thorlabs"
+# A black box is named "Maker Model" (the catalogue's vendor for it is "Whitebox").
+BLACK_BOX_MAKERS = ("Pacific Optica", "Thorlabs")
+# Catalogue designs from patents and books: there is nothing to order.
+DESIGN_ONLY_VENDOR = "Other"
+
+# Supplier -> page address, "{part}" being the part number as the catalogue has it. Only a
+# pattern opened by hand for three parts of the supplier, which each showed the right part.
+LINK_PATTERNS: dict[str, str] = {}
+
+
+@dataclass(frozen=True)
+class OrderRow:
+    """Parts to order, equal ones together.
+
+    Attributes
+    ----------
+    quantity : int
+        How many to buy.
+    supplier, part_number, description : str
+        Who sells it, under what number, and what it is in a few words.
+    elements : tuple of int
+        The indices of the bench elements it is; empty for the detector, which is not one.
+    link : str or None
+        The supplier's page, where the address follows from the part number.
+    discontinued : bool
+        True if the maker no longer sells it.
+    replacement : str or None
+        What is sold in its place, where the catalogue says; it names none yet.
+    """
+
+    quantity: int
+    supplier: str
+    part_number: str
+    description: str
+    elements: tuple[int, ...]
+    link: str | None = None
+    discontinued: bool = False
+    replacement: str | None = None
+
+
+@dataclass(frozen=True)
+class OtherRow:
+    """Parts that cannot be ordered as they stand, equal ones together.
+
+    Attributes
+    ----------
+    quantity : int
+        How many there are.
+    description : str
+        What it is.
+    elements : tuple of int
+        The indices of the bench elements it is; empty for the detector.
+    focal_length_mm : float or None
+        Of a lens or curved mirror; None for what has no focal length.
+    size : str
+        The diameter or other size, e.g. "\u230025.4 mm"; empty if unknown.
+    glass : str
+        The glasses of a lens or plate, front to back; empty for a mirror or an ideal lens.
+    reason : str
+        Why it is not on the list to order, in plain words.
+    """
+
+    quantity: int
+    description: str
+    elements: tuple[int, ...]
+    focal_length_mm: float | None
+    size: str
+    glass: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class PartsList:
+    """What to buy for a design (``parts_list``)."""
+
+    to_order: tuple[OrderRow, ...] = ()
+    not_to_order: tuple[OtherRow, ...] = ()
+
+    @property
+    def is_empty(self) -> bool:
+        """True if the design holds no part at all."""
+        return not self.to_order and not self.not_to_order
+
+
+def link_for(supplier: str, part_number: str) -> str | None:
+    """The supplier's page for a part, or None if no pattern is known to work for it."""
+    pattern = LINK_PATTERNS.get(supplier)
+    if pattern is None:
+        return None
+    return pattern.format(part=quote(part_number, safe=""))
+
+
+class _Collector:
+    """Rows being gathered: each under a key, equal keys counted together."""
+
+    def __init__(self) -> None:
+        self.order: dict[Hashable, dict] = {}
+        self.other: dict[Hashable, dict] = {}
+
+    def add_order(self, key: Hashable, elements: tuple[int, ...], **values: object) -> None:
+        row = self.order.setdefault(key, {"quantity": 0, "elements": (), **values})
+        row["quantity"] += 1
+        row["elements"] += elements
+
+    def add_other(self, key: Hashable, elements: tuple[int, ...], **values: object) -> None:
+        row = self.other.setdefault(key, {"quantity": 0, "elements": (), **values})
+        row["quantity"] += 1
+        row["elements"] += elements
+
+
+def parts_list(state: OpticalState, catalog: LensCatalog) -> PartsList:
+    """Everything to buy for the design (module docstring).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design.
+    catalog : LensCatalog
+        The catalogue the lenses and mirrors are looked up in.
+    """
+    rows = _Collector()
+    layout = return_pass.layout(state)
+    scanner_mirrors: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    cube_sections: dict[str, list[tuple[int, PlacedCubeSection]]] = {}
+
+    for index, element in enumerate(state.elements):
+        if layout is not None and layout.is_return(index):
+            continue  # the same part, seen on the way back
+        if isinstance(element, PlacedCubeSection):
+            cube_sections.setdefault(element.part_number, []).append((index, element))
+        elif isinstance(element, PlacedMirror):
+            part = None if element.scan is None else element.scan.part
+            if part is not None:
+                key = (part.maker, part.part_number)
+                scanner_mirrors.setdefault(key, []).append((index, part.mirror_index))
+            else:
+                _add_mirror(rows, catalog, index, element)
+        elif isinstance(element, PlacedLens):
+            _add_lens(rows, catalog, state, index, element)
+
+    _add_scanners(rows, scanner_mirrors)
+    _add_cage_cubes(rows, cube_sections)
+
+    # Scanners and cubes were gathered apart: put every row back in the order along the bench.
+    to_order = sorted(rows.order.values(), key=lambda row: min(row["elements"]))
+    not_to_order = sorted(rows.other.values(), key=lambda row: min(row["elements"]))
+    orders = [OrderRow(**row) for row in to_order]
+    others = [OtherRow(**row) for row in not_to_order]
+    _add_detector(orders, others, state)
+    return PartsList(tuple(orders), tuple(others))
+
+
+# -------------------------------------------------------------------------------- lenses
+
+
+def _add_lens(
+    rows: _Collector,
+    catalog: LensCatalog,
+    state: OpticalState,
+    index: int,
+    lens: PlacedLens,
+) -> None:
+    """A lens, window, cube or plate: to order if the catalogue has it, else not."""
+    if lens.is_paraxial and not lens.is_objective and lens.part_number == "Eye":
+        return  # a telescope's picture of the observer's eye
+    entry = None
+    if lens.vendor is not None and lens.cube is None and lens.window is None:
+        entry = catalog.get(lens.part_number, lens.vendor)
+    if entry is not None and entry.vendor != DESIGN_ONLY_VENDOR:
+        _add_catalogue_part(rows, entry, index)
+        return
+
+    name, glass = lens.part_number, _glasses(lens)
+    size = _lens_size_text(lens)
+    focal_mm = _lens_focal_length_mm(state, lens)
+    if lens.cube is not None:
+        reason = "A beam splitter cube given only by its size and glass."
+    elif lens.polarisation is not None:
+        reason = "A wave plate or polariser with no part number."
+    elif lens.window is not None:
+        if _is_diode_window(state, catalog, lens):
+            reason = "The window of the laser diode: it comes with the diode."
+        else:
+            reason = "A window given only by its size and glass."
+    elif lens.is_objective:
+        name = lens.label or "Objective"
+        reason = "An objective entered from a datasheet, with no part number."
+    elif lens.is_paraxial:
+        name, glass = "Ideal lens", ""
+        reason = "An ideal lens: choose a real one."
+    elif entry is not None:
+        reason = "A design from a patent or a book, not a product."
+    elif lens.vendor is not None:
+        reason = f"Recorded as {lens.vendor} {name}, which is not in the catalogue."
+    else:
+        reason = "Matches no catalogue part (imported, saved by you or designed here)."
+
+    key = (
+        "lens",
+        reason,
+        name,
+        lens.semi_aperture,
+        lens.rectangle_mm,
+        lens.paraxial_focal_length_mm,
+        lens.cube is not None and (lens.cube.kind, lens.cube.turned_share),
+        tuple(astuple(surface) for surface in lens.surfaces),
+    )
+    rows.add_other(
+        key,
+        (index,),
+        description=name,
+        focal_length_mm=focal_mm,
+        size=size,
+        glass=glass,
+        reason=reason,
+    )
+
+
+def _add_catalogue_part(rows: _Collector, entry: CatalogEntry, index: int) -> None:
+    supplier, part_number = entry.vendor, entry.part_number
+    if entry.vendor == whitebox.VENDOR_NAME:
+        for maker in BLACK_BOX_MAKERS:
+            if part_number.startswith(maker + " "):
+                supplier, part_number = maker, part_number.removeprefix(maker + " ")
+    rows.add_order(
+        (supplier, part_number),
+        (index,),
+        supplier=supplier,
+        part_number=part_number,
+        description=_entry_description(entry),
+        link=link_for(supplier, part_number),
+        discontinued=entry.discontinued,
+    )
+
+
+def _entry_description(entry: CatalogEntry) -> str:
+    """E.g. "Achromatic doublets, f = 200 mm, \u230050.8 mm, A: 400-700 nm"."""
+    if entry.rectangle_mm is not None:
+        size = f"{entry.rectangle_mm[0]:g} x {entry.rectangle_mm[1]:g} mm"
+    else:
+        size = f"\u2300{entry.outside_diameter_mm or 2.0 * entry.semi_aperture:g} mm"
+    words = [entry.family]
+    if math.isfinite(entry.focal_length) and entry.focal_length != 0.0:
+        words.append(f"f = {entry.focal_length:.4g} mm")
+    words += [size, "" if entry.coating == COATING_NOT_STATED else entry.coating]
+    return ", ".join(word for word in words if word)
+
+
+def _lens_size_text(lens: PlacedLens) -> str:
+    if lens.rectangle_mm is not None:
+        return f"{lens.rectangle_mm[0]:g} x {lens.rectangle_mm[1]:g} mm"
+    return f"\u2300{2.0 * lens.outside_semi_diameter_mm:g} mm"
+
+
+def _glasses(lens: PlacedLens) -> str:
+    """The glasses of the lens front to back, e.g. "N-BK7 + N-SF5"."""
+    materials = [
+        material_label(surface.material_after)
+        for surface in lens.surfaces
+        if surface.material_after.lower() != "air"
+    ]
+    return " + ".join(materials)
+
+
+def _lens_focal_length_mm(state: OpticalState, lens: PlacedLens) -> float | None:
+    """At the selected field's wavelength, as the bench viewer shows it; None for a plate."""
+    if lens.window is not None:
+        return None
+    focal_mm = replacement.focal_length_mm(lens, state.selected_field.wavelength_nm)
+    return focal_mm if math.isfinite(focal_mm) else None
+
+
+def _is_diode_window(state: OpticalState, catalog: LensCatalog, plate: PlacedLens) -> bool:
+    """True if the window is the one in the file of a collimating asphere it is assembled with."""
+    if plate.assembly_id is None:
+        return False
+    for lens in state.lenses:
+        if lens.assembly_id != plate.assembly_id or lens.vendor is None:
+            continue
+        entry = catalog.get(lens.part_number, lens.vendor)
+        window = None if entry is None else diode_windows.diode_window(entry)
+        if window is not None and window.spec == plate.window:
+            return True
+    return False
+
+
+# -------------------------------------------------------------------------------- mirrors
+
+
+def _add_mirror(rows: _Collector, catalog: LensCatalog, index: int, mirror: PlacedMirror) -> None:
+    part = mirror.oap_part
+    if part is not None:
+        entry = catalog.get(part.part_number, part.vendor)
+        if entry is not None:
+            _add_catalogue_part(rows, entry, index)
+            return
+
+    focal_mm = mirror.focal_length_mm if mirror.is_curved else None
+    size = mirror_size_text(mirror)
+    name = mirror.usual_name
+    if part is not None:
+        reason = f"Recorded as {part.vendor} {part.part_number}, which is not in the catalogue."
+    elif mirror.scan is not None:
+        reason = "A scanning mirror of no catalogue scanner."
+    else:
+        reason = "A mirror given only by its size and shape."
+    rows.add_other(
+        ("mirror", reason, name, size, mirror.radius_mm, mirror.conic),
+        (index,),
+        description=name,
+        focal_length_mm=focal_mm,
+        size=size,
+        glass="",
+        reason=reason,
+    )
+
+
+def _add_scanners(
+    rows: _Collector, mirrors_of_part: dict[tuple[str, str], list[tuple[int, int]]]
+) -> None:
+    """One unit for each mirror 0 (or mirror 1, if there are more of those): a pair is one."""
+    catalogue = scanners.load_scanners()
+    for (maker, part_number), mirrors in mirrors_of_part.items():
+        entry = catalogue.get(part_number)
+        numbers = [number for _, number in mirrors]
+        units = max(numbers.count(number) for number in set(numbers))
+        indices = tuple(index for index, _ in mirrors)
+        for unit in range(units):
+            rows.add_order(
+                (maker, part_number),
+                indices if unit == 0 else (),
+                supplier=maker,
+                part_number=part_number,
+                description="Scanner" if entry is None else entry.description,
+                link=link_for(maker, part_number),
+            )
+
+
+def _add_cage_cubes(
+    rows: _Collector, sections_of_part: dict[str, list[tuple[int, PlacedCubeSection]]]
+) -> None:
+    """A cube has a section in front of its centre and one behind it: count the cubes."""
+    for part_number, sections in sections_of_part.items():
+        fronts = sum(section.from_mm == 0.0 for _, section in sections)
+        indices = tuple(index for index, _ in sections)
+        for unit in range(max(fronts, len(sections) - fronts)):
+            rows.add_order(
+                (CAGE_CUBE_SUPPLIER, part_number),
+                indices if unit == 0 else (),
+                supplier=CAGE_CUBE_SUPPLIER,
+                part_number=part_number,
+                description=f"Cage cube, {load_part(part_number).cage}",
+                link=link_for(CAGE_CUBE_SUPPLIER, part_number),
+            )
+
+
+# -------------------------------------------------------------------------------- detector
+
+
+def _add_detector(orders: list[OrderRow], others: list[OtherRow], state: OpticalState) -> None:
+    """The sensor on the image plane, which is no element of the bench."""
+    detector = state.detector
+    if detector is None:
+        return
+    part = detector_parts.part_of(detector)
+    if part is None:
+        others.append(
+            OtherRow(
+                quantity=1,
+                description="Detector",
+                elements=(),
+                focal_length_mm=None,
+                size=detector.size_text,
+                glass="",
+                reason="A custom detector, with no part number.",
+            )
+        )
+        return
+    orders.append(
+        OrderRow(
+            quantity=1,
+            supplier=part.maker,
+            part_number=part.part_number,
+            description=part.description,
+            elements=(),
+            link=link_for(part.maker, part.part_number),
+        )
+    )
+
+
+def element_texts(elements: tuple[int, ...]) -> str:
+    """The element numbers as shown in the list, e.g. "0, 3"; "image" for the detector."""
+    return ", ".join(str(index) for index in elements) if elements else "image"
