@@ -453,8 +453,8 @@ def test_the_body_and_the_stop_of_a_turned_round_box_are_drawn_the_other_way_rou
     box.flipped = True
     turned = lens_outline(box)
     assert len(straight.bodies) == len(turned.bodies) == 1
-    straight_stop_z = {round(float(z[0]), 6) for z, _ in straight.lines if z[0] == z[1]}
-    turned_stop_z = {round(float(z[0]), 6) for z, _ in turned.lines if z[0] == z[1]}
+    straight_stop_z = {round(float(z[0]), 6) for z, _ in straight.blades}
+    turned_stop_z = {round(float(z[0]), 6) for z, _ in turned.blades}
     # the stop is on the input plane: 1 mm behind the front, or 1 mm in front of the far end
     assert 101.0 in straight_stop_z
     assert round(box.z + box.thickness - 1.0, 6) in turned_stop_z

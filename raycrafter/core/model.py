@@ -217,6 +217,9 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         # What the window's Focus button and "Lock focus" go by; a choice of the session's, not
         # part of the design, so it is neither saved nor undone.
         self.focus_criterion: str = focusing.FOCUS_ON_SPOT
+        # The window's "Lock focus": it puts the image plane in focus after every edit, so the
+        # image plane is not in the way of what is moved (``image_gives_way``). Neither saved.
+        self.focus_is_locked: bool = False
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
         # The variants of the design kept with it (``named_designs``), as last saved.

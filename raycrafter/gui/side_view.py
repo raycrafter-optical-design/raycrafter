@@ -45,7 +45,7 @@ from PyQt6.QtGui import QCursor, QFont, QPainter
 from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
-from raycrafter.core import moving, return_pass, return_pass_edits
+from raycrafter.core import image_gives_way, moving, return_pass, return_pass_edits
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
@@ -188,6 +188,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         )
 
         self.placement: Placement | None = None  # set while new lenses follow the pointer
+        self.ghosts_turned = False  # they come turned round ("F"), until the tool is put away
         self.last_placed_elements: list[AnyElement] = []  # put on the bench by the last click
         self.gap_editor: GapEditor | None = None  # set while a gap is being typed
 
@@ -863,9 +864,12 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         if new_order is None and abs(element.z - wanted_z) > 1e-6:
             # Held back: if a black box is the reason (it needs air on both sides), say so (#270)
             # or the return pass, which cannot follow (#588)
-            reason = moving.box_move_refusal(
-                self.model.state, index, wanted_z
-            ) or return_pass_edits.drag_refusal(self.model.state, index, wanted_z)
+            state = self.model.state
+            asked = {"element_index": index, "requested_front_z": wanted_z}
+            with image_gives_way.for_edit(state, self.model.focus_is_locked, "move_element", asked):
+                reason = moving.box_move_refusal(
+                    state, index, wanted_z
+                ) or return_pass_edits.drag_refusal(state, index, wanted_z)
             if reason is not None:
                 self.message_requested.emit(reason)
         if new_order is not None:
