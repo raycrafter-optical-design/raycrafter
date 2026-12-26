@@ -45,6 +45,7 @@ from typing import TypeVar
 import numpy as np
 
 from raycrafter.core import fast_trace
+from raycrafter.core.adjustments import AdjustmentAdvice, imaging_advice
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
 from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
@@ -54,6 +55,11 @@ from raycrafter.core.oriented_lenses import (
     glass_key,
     has_coating_for,
     lenses_for_search,
+)
+from raycrafter.core.search_finish import (
+    adjustments_share,
+    advise_designs,
+    compare_lens_counts,
 )
 from raycrafter.core.search_limits import (
     compared_notes,
@@ -453,6 +459,14 @@ def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
     return wavelengths
 
 
+def advice_for_image(
+    design: FoundDesign, request: TubeLensRequest, progress: Progress, stop: Stop
+) -> AdjustmentAdvice:
+    """What to make adjustable in a design with an image, judged as its builds are."""
+    assert design.state is not None
+    return imaging_advice(design.state, as_built_wavelengths(request), progress=progress, stop=stop)
+
+
 def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
     """True if a design's builds so far put it clearly behind the best design yet."""
     if best is None:
@@ -752,8 +766,9 @@ def find_tube_lenses(
     ]
 
     # What share of the time each part takes, roughly: the triples and the builds
-    as_built_share = 0.75 if request.as_built else 0.0
-    search_share = (1.0 - as_built_share) * 0.55
+    adjust_share = adjustments_share(request.as_built, request.adjustments)
+    as_built_share = 0.75 - adjust_share if request.as_built else 0.0
+    search_share = (1.0 - as_built_share - adjust_share) * 0.55
     weights = {1: 0.01, 2: 0.05, 3: 0.94}
     total_weight = sum(weights[count] for count in counts)
     coverage: list[Coverage] = []
@@ -813,7 +828,7 @@ def find_tube_lenses(
     shortlist.sort(key=_promise)
     if stopped:
         shortlist = shortlist[: request.designs]
-    check_share = (1.0 - as_built_share) - search_share
+    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     dropped: Counter = Counter()
     clearance_mm = 1.0
@@ -889,6 +904,7 @@ def find_tube_lenses(
     designs, preference_note = _apply_preference(designs, request)
     if preference_note:
         covered.append(preference_note)
+    judged = list(designs)
     in_order = {design.name for design in designs[: request.designs]}
     designs = _first_with_each_count(designs, request.designs)
     if any(design.name not in in_order for design in designs):
@@ -915,8 +931,17 @@ def find_tube_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
+    if not stopped:
+        stopped = advise_designs(
+            designs,
+            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            (request.as_built, request.adjustments),
+            covered,
+            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            stop,
+        )
     report(1.0, "Done")
-    return TubeLensResult(
+    result = TubeLensResult(
         request=request,
         designs=designs,
         single_achromat=achromat,
@@ -927,3 +952,5 @@ def find_tube_lenses(
         stopped=stopped,
         seconds=time.monotonic() - started,
     )
+    compare_lens_counts(result, judged, [(achromat, "the best single achromat")], counts)
+    return result

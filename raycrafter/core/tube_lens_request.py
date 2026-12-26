@@ -106,6 +106,9 @@ class TubeLensRequest(SearchLimits):
         with the default tolerances), which takes most of the time, and rank by it.
     as_built_builds : int
         The builds of each Monte Carlo (fewer for a design clearly behind the best).
+    adjustments : bool
+        True to say for each design what to make adjustable (``adjustments``): some 5 s each. It
+        needs ``as_built``.
     """
 
     focal_length_mm: float
@@ -129,6 +132,7 @@ class TubeLensRequest(SearchLimits):
     designs: int = 10
     as_built: bool = True
     as_built_builds: int = 60
+    adjustments: bool = True
 
     @property
     def clear_diameter_needed_mm(self) -> float:

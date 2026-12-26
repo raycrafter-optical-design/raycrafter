@@ -65,6 +65,11 @@ from raycrafter.core.scan_lens_result import (
     scan_coverage_sentence,
 )
 from raycrafter.core.scan_lens_task import ScanTask, polish
+from raycrafter.core.search_finish import (
+    adjustments_share,
+    advise_designs,
+    compare_lens_counts,
+)
 from raycrafter.core.search_limits import (
     compared_notes,
     each_place,
@@ -119,6 +124,7 @@ from raycrafter.core.tube_lens_search import (
     _truly_different,
     _wholly_of,
     _why_dropped,
+    advice_for_image,
     as_built_wavelengths,
     refuse_unknown_parts,
     rms_error_waves,
@@ -789,8 +795,9 @@ def find_scan_lenses(
     covered = _what_was_searched(request, lenses, task.light)
 
     # What share of the time each part takes, roughly
-    as_built_share = 0.7 if request.as_built else 0.0
-    search_share = (1.0 - as_built_share) * 0.65
+    adjust_share = adjustments_share(request.as_built, request.adjustments)
+    as_built_share = 0.7 - adjust_share if request.as_built else 0.0
+    search_share = (1.0 - as_built_share - adjust_share) * 0.65
     total_weight = sum(STAGE_WEIGHTS[count] for count in counts)
     coverage: list[Coverage] = []
     candidates: list[_ScanCandidate] = []
@@ -821,7 +828,7 @@ def find_scan_lenses(
     comparison_notes = [note for note in (achromat_note, pair_note, *bought_notes) if note]
 
     shortlist = _shortlist(candidates, request, stopped)
-    check_share = (1.0 - as_built_share) - search_share
+    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     dropped: Counter = Counter()
     for number, candidate in enumerate(shortlist):
@@ -880,6 +887,7 @@ def find_scan_lenses(
     designs, preference_note = _apply_preference(designs, request)
     if preference_note:
         covered.append(preference_note)
+    judged = list(designs)
     designs = _first_with_each_count(designs, request.designs)
     give_ranks(designs)
     if len(designs) > 1:
@@ -903,8 +911,17 @@ def find_scan_lenses(
             for design in (bought, *others_to_buy)
             if design is not None
         ]
+    if not stopped:
+        stopped = advise_designs(
+            designs,
+            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            (request.as_built, request.adjustments),
+            covered,
+            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            stop,
+        )
     report(1.0, "Done")
-    return ScanLensResult(
+    result = ScanLensResult(
         request=request,
         designs=designs,
         single_achromat=achromat,
@@ -917,3 +934,6 @@ def find_scan_lenses(
         achromat_pair=pair,
         others_to_buy=others_to_buy,
     )
+    beside = [(achromat, "the best single achromat"), (pair, "the best pair of one achromat")]
+    compare_lens_counts(result, judged, beside, counts)
+    return result
