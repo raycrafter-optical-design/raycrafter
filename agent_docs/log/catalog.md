@@ -231,6 +231,22 @@ W: on Zemax rays in neither fit, the RMS errors inside the old range are 3 to 10
 followed as well or better (evaluation log, 2026-12-26). At the usual orders they were up to twice as large inside the old range. The
 drawn size came from the edge rays of the range, which the lens now stops, so the TL200-2P2 came out 31 mm in half-width, wider than the lens (28 mm).
 
+### 261226 A beam expander searched for among catalogue lenses (#593)
+D: the gaps follow from the task and are not searched: two lenses have one gap that leaves the light parallel, three have two that
+give the exact ratio too. W: closed form; 228 million triples in about 20 s, and nothing is left for a polish to trade against the ratio.
+D: designs expected to be within 0.02 waves are taken as equally good: the ratio, fewer lenses and length then decide.
+W: at 3x, 4 mm, 920 to 1040 nm all of the first ten had a Strehl ratio of 1.00, and the list was of long triples while a pair of 105 mm did as well.
+D: no focus between the lenses unless asked for. W: longer, and a strong pulse can ionise air there (the operator, #593).
+D: the ratio of two lenses: the narrowest of 0.2, 0.5, 1, 2, 5 % that has four good pairs. W: a pair gives what its focal lengths give.
+D: judged for an evenly lit beam, lenses clear over 1.5 times the light. W: strict for a Gaussian of that 1/e^2 width, which loses 1.1 % per lens.
+D: own Monte Carlo, the spacing reset by moving the lens. W: `field_grid` refuses parallel light, and a user sets the spacing.
+
+### 261226 A space kept free and a limit on pulse stretching (#593)
+D: both hold inside the search (least gaps, first-order sifting, lenses left out), not on its result. W: with 60 mm asked for behind
+the second of three lenses (f = 200 mm) not one of the ten best without the limit had it; the best with it is as good (0.97 on paper).
+D: "between" is one search for each gap. W: a least gap must be known before the gaps are worked out.
+D: a glass whose dispersion is not known is over any limit, and the value is None. W: taken as 0 it would be the best of all.
+
 ### 261226 A scan lens searched for among catalogue lenses (#593, recipe C)
 D: at most three lenses. W: measured at f = 40, 50, 60, 75 mm (4 mm beam, 13 deg, 920 to 1040 nm), the worst Strehl ratio of
 the field on paper is .83/.92/.94/.98 with three and .87/.92/.95/.99 with four; the few built have medians .78/.88/-/.94

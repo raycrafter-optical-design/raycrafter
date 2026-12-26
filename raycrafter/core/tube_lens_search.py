@@ -77,7 +77,7 @@ from raycrafter.core.searched_design import (
     measure,
     refocus,
 )
-from raycrafter.core.tube_lens_request import TubeLensRequest, checked
+from raycrafter.core.tube_lens_request import LensChoice, TubeLensRequest, checked
 from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
@@ -242,7 +242,7 @@ class _Candidate:
 _AnyCandidate = TypeVar("_AnyCandidate", bound=_Candidate)  # a scan lens's has more to it
 
 
-def _candidates(found: Found, lenses: SearchLenses, request: TubeLensRequest) -> list[_Candidate]:
+def _candidates(found: Found, lenses: SearchLenses, request: LensChoice) -> list[_Candidate]:
     """The search's combinations as parts to buy, best first."""
     oriented = lenses.oriented
     candidates = []
@@ -317,7 +317,7 @@ def _first_with_each_count(designs: list[FoundDesign], most: int) -> list[FoundD
     return kept
 
 
-def _designs_to_build(designs: list[FoundDesign], request: TubeLensRequest) -> list[FoundDesign]:
+def _designs_to_build(designs: list[FoundDesign], request: LensChoice) -> list[FoundDesign]:
     """The most promising of the measured designs (given in that order), to be judged as built.
     With a preferred supplier those of its lenses alone fill the list, and only the most
     promising of the others are tried against them."""
@@ -633,7 +633,7 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
     return design, ""
 
 
-def _apply_preference(designs: list[FoundDesign], request: TubeLensRequest) -> tuple[list, str]:
+def _apply_preference(designs: list[FoundDesign], request: LensChoice) -> tuple[list, str]:
     """With a preferred supplier: drop the designs with a lens of another supplier that do not
     beat the best design of the preferred one alone by the margin."""
     preferred = request.preferred_supplier

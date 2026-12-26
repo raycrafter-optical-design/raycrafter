@@ -357,18 +357,17 @@ def _inner_focus(
     return None
 
 
-def _decentre_errors(
-    state: OpticalState, lights: Sequence[AnyField], spacing: Spacing, setting: Setting
-) -> list[float]:
+def _decentre_errors(state: OpticalState, light: AnyField, spacing: Spacing) -> list[float]:
     """How far each lens may be off the axis before that alone adds ``NOTICEABLE_WAVES``, the
     spacing set again, up to
-    ``LARGEST_DECENTRE_MM``. A small decentre adds aberration in proportion to it."""
-    without = np.square(setting.rms_waves)
+    ``LARGEST_DECENTRE_MM``. A small decentre adds aberration in proportion to
+    it, much the same at every wavelength: the middle one's ``light`` is looked at."""
+    _, centred, _ = set_spacing(state, [light], spacing)
     allowed_mm = []
     for index in range(len(state.elements)):
         moved = perturbed(state, {index: ElementErrors(decentre_y_mm=TRIAL_DECENTRE_MM)})
-        _, reset, _ = set_spacing(moved, lights, spacing)
-        added = math.sqrt(max(float(np.nanmax(np.square(reset.rms_waves) - without)), 1e-12))
+        _, reset, _ = set_spacing(moved, [light], spacing)
+        added = math.sqrt(max(reset.rms_waves[0] ** 2 - centred.rms_waves[0] ** 2, 1e-12))
         allowed_mm.append(min(TRIAL_DECENTRE_MM * NOTICEABLE_WAVES / added, LARGEST_DECENTRE_MM))
     return allowed_mm
 
@@ -449,7 +448,7 @@ def measure_expander(
         spacing_change_mm=[float(change_mm) for _, _, change_mm in each],
         strehl_each_refocused=strehl_each,
         spacing_error_mm=NOTICEABLE_WAVES / per_mm,
-        decentre_error_mm=_decentre_errors(state, lights, spacing, setting),
+        decentre_error_mm=_decentre_errors(state, lights[middle], spacing),
         inner_focus=_inner_focus(state, catalog, parts),
         gaussian_through=gaussian_through,
     )

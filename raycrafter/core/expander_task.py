@@ -97,9 +97,7 @@ class ExpanderTask:
     def wavelengths_mm(self) -> np.ndarray:
         return self.lenses.wavelengths_nm * 1e-6
 
-    def solved(
-        self, combination: np.ndarray, sign: float = 1.0
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def solved(self, combination: np.ndarray, sign: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
         """The gaps that leave the light parallel at the reference wavelength, to first order.
 
         Parameters

@@ -11,8 +11,8 @@ parallel light, and they are measured (``expander_measures``). Then, as for a tu
 ratio of their builds.
 
 **Many are as good as perfect** where the beam is narrow and the expander may be long. Which of
-them has the smallest error then says nothing, so those with fewer lenses, then the shorter ones,
-are taken first (``AS_GOOD_AS_PERFECT_WAVES``), and designs that share a rank are listed so.
+them has the smallest error then says nothing, so those near the ratio, then with fewer lenses,
+then the shorter ones are taken first (``AS_GOOD_AS_PERFECT_WAVES``), and designs that share a rank are listed so.
 
 **The ratio** is exact with three lenses. Two lenses give what their focal lengths give: of the
 steps ``RATIO_STEPS`` up to the tolerance, the narrowest is taken that has enough good pairs, and
@@ -48,6 +48,7 @@ from raycrafter.core.expander_request import (
     checked_expander,
 )
 from raycrafter.core.expander_result import (
+    PARALLEL_SPACE_SENTENCE,
     SIMPLE_PAIR,
     BeamExpanderResult,
     ExpanderDesign,
@@ -113,6 +114,7 @@ RATIO_STEPS = (0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2)
 # A step has enough pairs with this many that differ and are expected to be this good as built
 ENOUGH_PAIRS = 4
 GOOD_ERROR_WAVES = 1.0 / 14.0  # RMS: a Strehl ratio of 0.8
+RATIO_NEAR = 0.01  # nearer than this, as a share, no two ratios are told apart in a tie
 RATIO_SHOWN = 3e-3  # a ratio further off than this, as a share, gets a note
 # Designs expected to be this good as built (waves RMS, a Strehl ratio of 0.98) are all as good as
 # a perfect one for any use: among them fewer lenses, then a shorter design, come first
@@ -135,6 +137,8 @@ class _ExpanderCandidate(_Candidate):
         whose lenses are alike are not worth listing twice.
     length_mm : float
         From the first vertex to the last.
+    ratio_is_near : bool
+        Whether the ratio is within ``RATIO_NEAR`` of the one asked for.
     """
 
     rim_room: float = 0.0
@@ -142,28 +146,30 @@ class _ExpanderCandidate(_Candidate):
     twins: tuple[int, ...] = ()
 
     length_mm: float = 0.0
+    ratio_is_near: bool = True
 
     @property
     def glasses(self) -> list[tuple]:
         return [(twin,) for twin in self.twins]
 
     @property
-    def promise(self) -> tuple[float, int, float]:
+    def promise(self) -> tuple[float, bool, int, float]:
         """What the candidates are sorted by, the most promising first."""
         return (
             max(_promise(self), AS_GOOD_AS_PERFECT_WAVES),
+            not self.ratio_is_near,
             len(self.parts),
             self.length_mm,
         )
 
 
-def _measured_promise(design: FoundDesign) -> tuple[float, int, float]:
-    """The same of a design that RayCrafter has measured."""
-    return (
-        max(_promise_measured(design), AS_GOOD_AS_PERFECT_WAVES),
-        len(design.parts),
-        design.measures.length_mm,
-    )
+def _among_equals(design: FoundDesign, request: ExpanderRequest) -> tuple[bool, int, float]:
+    """How measured designs that are equally good are sorted: the ratio, then as
+    ``_ExpanderCandidate.promise``."""
+    assert isinstance(design, ExpanderDesign) and design.expander is not None
+    assert request.ratio is not None
+    is_far = abs(design.expander.ratio / request.ratio - 1.0) > RATIO_NEAR
+    return is_far, len(design.parts), design.measures.length_mm
 
 
 def _lenses_for(
@@ -265,13 +271,15 @@ def _candidates(
             foci=int(foci),
             twins=tuple(twins[combination].tolist()),
             length_mm=float(length_mm),
+            ratio_is_near=abs(abs(ratio) / task.ratio - 1.0) <= RATIO_NEAR,
         )
-        for candidate, rim_use, foci, combination, length_mm in zip(
+        for candidate, rim_use, foci, combination, length_mm, ratio in zip(
             _found_candidates(as_found, lenses, request),
             rays.rim_use,
             found.foci,
             found.combination,
             lengths_mm,
+            found.ratio,
             strict=True,
         )
     ]
@@ -422,7 +430,7 @@ def _simple_lenses(lenses: SearchLenses) -> SearchLenses:
     shapes = lenses.oriented.shapes
     kept = [number for number, shape in enumerate(shapes) if shape.kind == SPHERICAL_LENSES]
     return SearchLenses(
-        OrientedLenses([shapes[number] for number in kept], lenses.oriented.wavelengths_nm),
+        OrientedLenses([shapes[number] for number in kept], tuple(lenses.oriented.wavelengths_nm)),
         [lenses.parts[number] for number in kept],
         Counter(),
     )
@@ -556,6 +564,7 @@ def find_beam_expanders(
     started = time.monotonic()
     report = progress or (lambda fraction, text: None)
     stop = stop or (lambda: False)
+    space_asked_mm = request.free_space_mm
     request = checked_expander(request)
     if catalog is None or catalog is load_catalog():
         catalog, table = load_catalog(), lens_shape_table()  # read once, then shared
@@ -573,6 +582,8 @@ def find_beam_expanders(
             + left_out_sentence(lenses.left_out)
         )
     covered = _what_was_searched(request, lenses)
+    if space_asked_mm is not None and request.free_space_mm is None:
+        covered.append(PARALLEL_SPACE_SENTENCE)
     as_built_share = 0.6 if request.as_built else 0.0
     search_share = (1.0 - as_built_share) * 0.7
     total_weight = sum(STAGE_WEIGHTS[count] for count in counts)
@@ -643,18 +654,25 @@ def find_beam_expanders(
             + "."
         )
     done += check_share
-    designs.sort(key=_measured_promise)
+    designs.sort(
+        key=lambda design: (
+            max(_promise_measured(design), AS_GOOD_AS_PERFECT_WAVES),
+            *_among_equals(design, request),
+        )
+    )
     stopped = stopped or (request.as_built and stop())
     if request.as_built and not stopped:
         to_build = _with_each_kind(_designs_to_build(designs, request), designs)
-        jobs = [(design, spacings[id(design)]) for design in to_build]
+        jobs: list[tuple[FoundDesign, Spacing]] = [
+            (design, spacings[id(design)]) for design in to_build
+        ]
         if simple is not None and simple_spacing is not None:
             jobs.append((simple, simple_spacing))
         best: AsBuilt | None = None
-        for number, (design, spacing) in enumerate(jobs):
+        for number, (job_design, spacing) in enumerate(jobs):
 
             def tell_build(
-                fraction: float, text: str, number: int = number, name: str = design.name
+                fraction: float, text: str, number: int = number, name: str = job_design.name
             ) -> None:
                 report(
                     done + as_built_share * (number + fraction) / len(jobs),
@@ -663,7 +681,7 @@ def find_beam_expanders(
 
             try:
                 _add_as_built(
-                    design,
+                    job_design,
                     spacing,
                     request,
                     tell_build,
@@ -673,7 +691,7 @@ def find_beam_expanders(
             except Stopped:
                 stopped = True
                 break
-            built = design.measures.as_built
+            built = job_design.measures.as_built
             if built is not None and (best is None or built.median_strehl > best.median_strehl):
                 best = built
         if not stopped and len(designs) > len(to_build):
@@ -694,7 +712,7 @@ def find_beam_expanders(
         covered.append(preference_note)
     designs = _with_each_kind(_first_with_each_count(designs, request.designs), designs)
     give_ranks(designs)
-    designs.sort(key=lambda design: (design.rank, len(design.parts), design.measures.length_mm))
+    designs.sort(key=lambda design: (design.rank, *_among_equals(design, request)))
     if len(designs) > 1:
         covered.append(tie_sentence(designs))
     if not designs:

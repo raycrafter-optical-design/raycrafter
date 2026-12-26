@@ -13,7 +13,7 @@ from pathlib import Path
 
 from raycrafter.core import mount_presets, project_file
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
-from raycrafter.core.search_limits import SpaceAndPulse
+from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
 from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import DEFAULT_SOURCE_DECENTRE_MM, DEFAULT_SOURCE_TILT_DEG
@@ -148,7 +148,7 @@ class TubeLensResult:
     Attributes
     ----------
     request : TubeLensRequest
-        What was asked, every value filled in.
+        What was asked (or another search's request), every value filled in.
     designs : list of FoundDesign
         Best first (``FoundDesign.score``); those with the same ``rank`` are a tie. Empty if
         nothing meets the request: ``covered`` then says why.
@@ -167,7 +167,7 @@ class TubeLensResult:
     seconds : float
     """
 
-    request: TubeLensRequest
+    request: SearchLimits
     designs: list[FoundDesign]
     single_achromat: FoundDesign | None
     bought_lens: FoundDesign | None

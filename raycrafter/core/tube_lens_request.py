@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 from raycrafter.core.search_limits import SearchLimits, checked_limits, fewest_with_space
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -28,6 +29,22 @@ LONGEST_SHARE = 1.5
 ROOM_BEHIND_SHARE = 0.1
 # ... and from the light: the widest lens taken, as a multiple of the clear diameter needed
 WIDEST_LENS_FACTOR = 2.2
+
+
+class LensChoice(Protocol):
+    """What the parts shared by all the searches need to know of a request."""
+
+    @property
+    def wavelengths_nm(self) -> tuple[float, ...]: ...
+
+    @property
+    def designs(self) -> int: ...
+
+    @property
+    def preferred_supplier(self) -> str | None: ...
+
+    @property
+    def preference_margin_percent(self) -> float: ...
 
 
 @dataclass(frozen=True)
@@ -268,6 +285,6 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     assert filled.least_room_behind_mm is not None and filled.longest_mm is not None
     if filled.least_room_behind_mm >= filled.longest_mm:
         raise ValueError("The room behind the last lens must be less than the greatest length")
-    if filled.lenses_for_space > 1 and filled.free_space_mm >= filled.longest_mm:
+    if filled.lenses_for_space > 1 and (filled.free_space_mm or 0.0) >= filled.longest_mm:
         raise ValueError("The free space must be less than the greatest length")
     return replace(filled, largest_diameter_mm=largest)

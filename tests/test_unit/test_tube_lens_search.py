@@ -114,6 +114,8 @@ def test_the_table_has_a_line_for_each_design(result):
         "mm",
         "room",
         "mm",
+        "GDD",
+        "fs2",
         "parts",
     ]
     assert first.startswith("1 ") and "200.0" in first and first.endswith(result.designs[0].name)

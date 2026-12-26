@@ -330,8 +330,8 @@ class TaskLimits:
             free = self.free_in_gaps(lenses, combination, gaps_mm)
             if self.place == BETWEEN:
                 within &= free.max(axis=1) >= self.free_mm - ROUNDING_MM
-            elif self.place < free.shape[1]:
-                within &= free[:, self.place] >= self.free_mm - ROUNDING_MM
+            elif int(self.place) < free.shape[1]:
+                within &= free[:, int(self.place)] >= self.free_mm - ROUNDING_MM
             else:
                 within[:] = False
         return within
@@ -392,7 +392,9 @@ def lenses_within_limits(lenses: SearchLenses, request: SearchLimits) -> SearchL
         )
     kept = np.flatnonzero(keep)
     return SearchLenses(
-        OrientedLenses([oriented.shapes[number] for number in kept], oriented.wavelengths_nm),
+        OrientedLenses(
+            [oriented.shapes[number] for number in kept], tuple(oriented.wavelengths_nm)
+        ),
         [lenses.parts[number] for number in kept],
         left_out,
     )
@@ -600,6 +602,16 @@ class _Reached:
         self.least_gdd = min(self.least_gdd, float(gdd[has_space].min(initial=math.inf)))
 
 
+def _complete_lens(task: SearchTask, combination: np.ndarray, gaps_mm: np.ndarray) -> tuple:
+    """Of a lens that focuses: what is allowed, the gaps completed for the focal length, and the
+    room behind the last lens."""
+    allowed, gaps_mm = task.complete(combination, gaps_mm)
+    _, behind_mm = fast_trace.focal_and_back_focal_length(
+        task.lenses, combination, gaps_mm, task.light.reference
+    )
+    return allowed, gaps_mm, behind_mm
+
+
 def limits_in_the_way(
     task: SearchTask | ExpanderTask,
     lens_counts: list[int],
@@ -626,6 +638,7 @@ def limits_in_the_way(
         return []
     free_task = replace(task, limits=None)
     reached = _Reached()
+    work_out: Callable[[Any, np.ndarray, np.ndarray], tuple] = complete or _complete_lens
     first_gaps_mm: Sequence[float] = (0.0,)  # ``complete`` sets its own
     if complete is None:
         lens_task = cast("SearchTask", task)
@@ -635,13 +648,7 @@ def limits_in_the_way(
         for start in range(0, len(combination), 150_000):
             some = combination[start : start + 150_000]
             some_gaps = gaps_mm[start : start + 150_000]
-            if complete is None:
-                allowed, some_gaps = free_task.complete(some, some_gaps)
-                _, behind_mm = fast_trace.focal_and_back_focal_length(
-                    task.lenses, some, some_gaps, task.light.reference
-                )
-            else:
-                allowed, some_gaps, behind_mm = complete(free_task, some, some_gaps)
+            allowed, some_gaps, behind_mm = work_out(free_task, some, some_gaps)
             some, some_gaps, behind_mm = some[allowed], some_gaps[allowed], behind_mm[allowed]
             reached.add(
                 _free_at_place(limits, task.lenses, some, some_gaps, behind_mm),

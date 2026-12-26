@@ -157,6 +157,12 @@ class BeamExpanderResult(TubeLensResult):
         return written
 
 
+PARALLEL_SPACE_SENTENCE = (
+    "In front of the first lens and behind the last the light is parallel: any space there can be "
+    "left free, whatever the design."
+)
+
+
 def kinds_sentence(request: ExpanderRequest) -> str:
     """Which kinds were searched."""
     if request.focus == NO_FOCUS:

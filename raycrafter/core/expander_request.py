@@ -10,7 +10,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from raycrafter.core.search_limits import SearchLimits, checked_limits, fewest_with_space
+from raycrafter.core.search_limits import (
+    BEFORE,
+    BEHIND,
+    SearchLimits,
+    checked_limits,
+    fewest_with_space,
+)
 from raycrafter.core.tube_lens_request import (
     MOST_DESIGNS,
     SUPPLIERS,
@@ -174,6 +180,8 @@ def checked_expander(request: ExpanderRequest) -> ExpanderRequest:
         raise ValueError("At least 10 builds are needed to say how a design is as built")
     suppliers, preferred = checked_suppliers(request.suppliers, request.preferred_supplier)
     request = checked_limits(request, wavelengths)
+    if request.free_space_at in (BEFORE, BEHIND):  # free anyway (``PARALLEL_SPACE_SENTENCE``)
+        request = replace(request, free_space_mm=None)
     wider_mm = max(beam_out_mm, request.beam_in_mm)
     longest_mm = request.longest_mm or max(LONGEST_MM, LONGEST_BEAMS * wider_mm)
     if request.lenses_for_space > 1 and (request.free_space_mm or 0.0) >= longest_mm:
