@@ -442,3 +442,4 @@ N: 0.1.8 was given the key before its release (kept and written back, not used),
 D: `c.zmx_cube` hands the fold export a bench with the diagonal as a mirror inside the block; the import makes a cube of exactly that shape again, one that turns all of the light (the file has no share), and says so.
 W: the fold export then needs no signs of its own for cubes. Reading back as glass and a mirror is not possible: no mirror stands inside an element on the bench.
 X: a marker comment that carries the share, kind and return pass: a second file format inside the ZMX, for a file meant for checking in Zemax.
+N: only a mirror with our comment on it is read as a cube: a right-angle prism has the same surfaces, and would become a cube without a word.

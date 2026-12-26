@@ -6,13 +6,14 @@ must give the rays, optical paths and stopped rays of RayCrafter's own trace, in
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 
 import numpy as np
 import pytest
 
-from raycrafter.core.arm_clashes import clash_warnings
+from raycrafter.core.arm_clashes import clash_warnings, clashes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import PlacedMirror, is_beam_splitter_cube
 from raycrafter.core.zmx_export import save_zmx
@@ -176,6 +177,8 @@ def test_what_comes_back_and_what_is_said(tmp_path):
     notes = model.load_zmx(tmp_path / "design.zmx")
     (note,) = [each for each in notes if "beam splitter cube" in each]
     assert "turns all of the light" in note and "N-SF1" in note
+    # Of its two blocks of glass only the pass straight through is an "Imported lens"
+    assert any(each.startswith("1 lens(es) are not in the catalogue") for each in notes)
     (cube,) = [each for each in model.state.elements if is_beam_splitter_cube(each)]
     assert cube.cube.turns and cube.cube.turned_share == 1.0
     assert cube.cube.turn_deg == 270.0 and cube.thickness == 20.0
@@ -183,6 +186,16 @@ def test_what_comes_back_and_what_is_said(tmp_path):
     assert len(mirrors) == 1  # the one that sends the light back
     # The parts met twice are now two elements each, in one place: no clash of two arms
     assert clash_warnings(model.state) == []
+
+    # Unlike parts in one place are two, and so is a lens met the wrong way round
+    lens, again = model.state.elements[2], model.state.elements[4]
+    glass_index = lens.surfaces[0]
+    lens.surfaces[0] = dataclasses.replace(glass_index, material_after="N-SF11")
+    assert clashes(model.state) == [(2, 4)]
+    lens.surfaces[0] = glass_index
+    assert clashes(model.state) == []
+    again.flipped = not again.flipped
+    assert clashes(model.state) == [(2, 4)]
 
     straight = cube_bench(turns=False, turns_back=False).model.state
     assert "written as a mirror" not in " ".join(left_out_of_zmx(straight))
@@ -203,6 +216,57 @@ def test_the_side_a_beam_leans_to_is_kept_where_a_cube_turns_the_light(tmp_path)
     assert not any("which side of the axis" in each for each in left_out_of_zmx(tools.model.state))
 
 
+def stop_lines(text: str) -> list[str]:
+    """The lines of the file's stop surface."""
+    (block,) = [each for each in text.split("SURF ")[1:] if "\n  STOP" in each]
+    return block.splitlines()
+
+
+def test_a_cube_that_is_the_stop_is_filled_as_far_as_its_sides(tmp_path):
+    """Zemax fills a floating stop's semi-diameter (evaluation ``floating_stop_diam5_clap12p7``):
+    the square's corner there would be a beam 1.4 times too wide."""
+    tools = tools_for_empty_bench()
+    tools.add_beam_splitter_cube(size_mm=20.0, turns=True)
+    tools.add_lens("AC254-100-A")
+    tools.set_gap(0, 20.0)
+    tools.set_stop(0)
+    tools.set_fields_fill_stop(True)
+    for fraction in (1.0, 0.6):
+        tools.set_stop_fill_fraction(fraction)
+        lines = stop_lines(written(tools.model.state, tmp_path))
+        (semi_diameter,) = [each for each in lines if each.startswith("  DIAM ")]
+        assert float(semi_diameter.split()[1]) == pytest.approx(10.0 * fraction)
+        assert "  SQAP 10.0 10.0 0" in lines
+        model = OpticalModel()
+        model.load_zmx(tmp_path / "design.zmx")
+        assert model.state.fields_fill_stop
+        assert model.state.stop_fill_fraction == pytest.approx(fraction)
+
+
+@pytest.mark.parametrize("gap_mm", [0.0, 20.0])
+def test_a_tilted_plate_in_front_with_the_source_on_it(gap_mm, tmp_path):
+    """Its front face crosses the axis in front of or behind where it stands untilted, so the
+    beams pivot at the source plane, on a surface of its own, and not on the plate."""
+    tools = tools_for_empty_bench()
+    tools.add_window(diameter_mm=40.0, thickness_mm=3.0)
+    tools.add_beam_splitter_cube(size_mm=20.0, side_deg=0.0, turns=True)
+    tools.set_gap(0, 30.0)
+    tools.set_plate_tilt(0, tilt_deg=45.0)
+    tools.lock_source_gap(False)
+    tools.set_source_gap(gap_mm)
+    tools.set_image_z(tools.model.state.elements[-1].back_z + 40.0)
+    state = tools.model.state
+    text = written(state, tmp_path)
+    assert "  TYPE STANDARD" in stop_lines(text) and "  CURV 0.0" in stop_lines(text)
+    assert read_surfaces(text)[2].kind == "COORDBRK"  # the stop is surface 1, the plate behind
+    for name in BEAMS:
+        points, directions = beam_rays(name, 4.0)
+        points[:, 2] = state.source_z
+        in_file = traced_through_file(text, points, directions, state.source_z)
+        on_bench = traced_through_bench(state, points, directions, state.source_z)
+        assert largest_difference(in_file, on_bench) < TOLERANCE_MM, name
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [
@@ -211,6 +275,7 @@ def test_the_side_a_beam_leans_to_is_kept_where_a_cube_turns_the_light(tmp_path)
         ("  DISZ -10.0\n", "  DISZ -12.0\n"),  # the mirror is not in the middle
         ("  PARM 3 -45.0", "  PARM 3 -44.0"),  # not at 45 degrees
         ("  GLAS N-BK7", "  GLAS N-LAK22"),  # not the glass of a cube RayCrafter offers
+        ("  COMM Beam splitter cube diagonal", "  COMM Hypotenuse"),  # a prism: the same surfaces
     ],
 )
 def test_any_other_mirror_in_glass_is_still_refused(old, new, tmp_path):

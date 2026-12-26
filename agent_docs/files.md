@@ -272,15 +272,16 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `with_diagonals` (first thing in `save_zmx`, after `check_foldable`) gives the bench with each diagonal as a fold mirror behind
   its cube in `elements`, its z in the middle of the glass, so signs, `signs_matter` and mirror counts are any fold's;
   `is_diagonal` is what `insert_folds` lets stand in glass. Import: `cubes_from_folds` (before `refuse_folds_in_glass`) makes a
-  cube of a flat square block of cube glass with a full 45-degree diagonal in its middle, `turned_share` 1, with a note; any other mirror
-  in glass is refused. A straight pass is a square window, both ways. An imported return pass has each part twice in one place:
-  `arm_clashes` leaves such pairs out.
+  cube of a flat square block of cube glass with a full 45-degree diagonal in its middle whose comment is `DIAGONAL_COMMENT` (a mirrored
+  right-angle prism has the same surfaces), `turned_share` 1, with a note; any other mirror in glass is refused. A straight pass is a square window, both ways. An imported return pass has each part twice in one place:
+  `arm_clashes` leaves such pairs out, if they are also alike (faces and glass).
 - `c.zmx_plate_export` (#425): the file is written with the plates untilted (`untilted_plates`), each
   front face marked (`mark_plates`, `MARKER`); after `insert_folds`, `write_plate_tilts` puts a
   COORDBRK of the tilt in front (thickness 0, the surface in front shortened so the front vertex is where
   the bench's front face crosses the axis), the back face's thickness 0, and a COORDBRK behind that
   decentres back onto the axis then tilts back (`recentring_decentre_mm`) and carries the distance on.
   Behind an odd number of mirrors the tilts and thicknesses change sign. Plates tilt about one axis only.
+  A source on a tilted first plate gets a stop surface of its own (`source_plane_stop_gap_mm`): the plate's face is elsewhere.
 - `c.zmx_out_of_order` (#151): a flat dummy surface in air that the file reaches by a step backwards
   (or that steps back itself) is left out, its distances merged into its neighbour's (`is_dummy_in_air`,
   `left_out_note`; the walk is `_Unfolder._keep`, `UnfoldedZmx.out_of_order_notes`). Unfolded files only.
@@ -413,7 +414,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   every lens, where they are aimed, `_stop_where_points_aim`, #547: an OAP's is the flat stop at
   P) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`; `write_filled_part_of_stop`: with `stop_fill_fraction` < 1 the STOP's DIAM is the
-  filled radius under the rim's CLAP, which Zemax fills and the import reads back, #557; `set_glass_catalogues` from the vendors' files and, for lenses with none,
+  filled radius under the rim's CLAP, which Zemax fills and the import reads back, #557; so is a SQAP stop's at any fraction, as its
+  DIAM would be the corner's, #592; `set_glass_catalogues` from the vendors' files and, for lenses with none,
   the catalogue `find_glass` finds each glass in; see `optiland_fix.md`; OL writes a PARAXIAL
   surface's `PARM 2 1` itself from 0.7.0), then `set_gaussian_apodization` (`GFAC 1 1`)
   where `is_gaussian` (not object points), then `set_afocal_image_space` if the output is

@@ -106,6 +106,7 @@ from raycrafter.core.optic_builder import (
     object_distance_mm,
     unfilled_stop_element,
 )
+from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.prescription import surfaces_in_air
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import filled_stop
@@ -219,9 +220,9 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
     lines = write_obscurations(lines, straight)
     lines = fix_semi_diameters(lines)
-    lines = write_filled_part_of_stop(lines, straight)
     lines = write_lens_toroids(lines, toroids)
     lines = write_rectangles(lines, rectangles)
+    lines = write_filled_part_of_stop(lines, straight)  # after the rectangles' semi-diameters
     lines = write_outside_sizes(lines, straight)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
@@ -391,9 +392,13 @@ def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) 
         return gap_mm
     # On the first surface, the stop is there already, unless that surface is an aperture in
     # front of the lens that carries it (a cage cube's entry face, #549): the beams would pivot
-    # at the lens.
+    # at the lens. Nor is it on a tilted plate, whose front face crosses the axis elsewhere
+    # (``zmx_plate_export``).
     first_surfaced = next(element for element in state.elements if element.surface_count)
-    if abs(gap_mm) <= MIN_SOURCE_GAP_MM and first_surfaced is not unfilled_stop_element(state):
+    is_elsewhere = first_surfaced is not unfilled_stop_element(state) or any(
+        first_surfaced is plate for plate in tilted_plates(state)
+    )
+    if abs(gap_mm) <= MIN_SOURCE_GAP_MM and is_elsewhere:
         return 0.0
     if gap_mm < -MIN_SOURCE_GAP_MM and _stop_fits_behind_front_surfaces(state):
         return gap_mm
@@ -787,9 +792,10 @@ def write_outside_sizes(lines: list[str], state: OpticalState) -> list[str]:
 
 
 def write_filled_part_of_stop(lines: list[str], state: OpticalState) -> list[str]:
-    """Where the fields fill only part of the stop (``stop_fill_fraction`` below 1), give the
-    stop surface that part as its fixed semi-diameter (``DIAM``); its clear aperture
-    (``CLAP``) stays the stop's rim (#557).
+    """Where the fields fill only part of the stop (``stop_fill_fraction`` below 1), or the disc
+    inside a square or rectangular one (a cube, a window), give the stop surface that disc as its
+    fixed semi-diameter (``DIAM``); its clear aperture (``CLAP``, ``SQAP``) stays the stop's
+    rim (#557, #592).
 
     The file's aperture is "float by stop size", and Zemax fills the stop surface's
     semi-diameter, whatever its clear aperture (evaluation ``floating_stop_diam5_clap12p7``), so
@@ -798,14 +804,16 @@ def write_filled_part_of_stop(lines: list[str], state: OpticalState) -> list[str
     gets it in ``zmx_fold_export``.
     """
     stop = filled_stop(state)
-    if stop is None or stop.fill_fraction >= 1.0:
+    if stop is None:
         return lines
     diameter_line = f'  DIAM {stop.filled_radius_mm!r} 1 0 0 1 ""'
     corrected: list[str] = []
     for block in _surface_blocks(lines):
         if block[0].startswith("SURF ") and "  STOP" in block:
-            kept = [line for line in block if not line.startswith("  DIAM ")]
-            block = [*kept, diameter_line]
+            is_rectangle = any(line.startswith("  SQAP ") for line in block)
+            if stop.fill_fraction < 1.0 or is_rectangle:
+                kept = [line for line in block if not line.startswith("  DIAM ")]
+                block = [*kept, diameter_line]
         corrected += block
     return corrected
 

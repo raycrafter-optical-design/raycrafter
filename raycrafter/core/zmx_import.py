@@ -314,6 +314,11 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         refuse_folds_in_glass(
             [face for index, face in enumerate(faces) if index not in diagonals], grouping
         )
+        if grouping.unmatched_count:
+            notes.append(
+                f"{grouping.unmatched_count} lens(es) are not in the catalogue and were named "
+                '"Imported lens N".'
+            )
 
         ray_extent = traced_ray_extent(optic, faces)
         reach = None if ray_extent is None else ray_extent.radius

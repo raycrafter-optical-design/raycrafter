@@ -19,13 +19,13 @@ from scipy.optimize import linprog
 from raycrafter.core import fold_path
 from raycrafter.core.return_pass import return_of
 from raycrafter.core.scene import in_space, lens_object
-from raycrafter.core.state import OpticalState, PlacedLens, is_beam_splitter_cube
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_beam_splitter_cube
 
 # Each part is made smaller by this fraction first, so that parts that only touch do not clash.
 SHRUNK_BY = 1e-3
 # Two parts further apart than this (mm) do not overlap: it is only rounding.
 SEPARATION_TOLERANCE_MM = 1e-7
-SAME_PLACE_MM = 1e-6  # two parts whose boxes in space agree to this are one
+SAME_PLACE_MM = 1e-6  # two like parts whose boxes in space agree to this are one
 
 
 def clashes(state: OpticalState) -> list[tuple[int, int]]:
@@ -34,12 +34,20 @@ def clashes(state: OpticalState) -> list[tuple[int, int]]:
     if not any(map(is_beam_splitter_cube, state.elements)):
         return []
     parts = _glass_in_space(state)
+    legs_list = fold_path.legs(state)
+
+    def is_one_part(first: int, leg: int, second: int, other_leg: int) -> bool:
+        away = legs_list[leg].frame[:, 2] @ legs_list[other_leg].frame[:, 2] < -0.5
+        return _is_like(state.elements[first], state.elements[second], from_behind=away)
+
     return [
         (first, second)
         for number, (first, leg, corners) in enumerate(parts)
         for second, other_leg, other_corners in parts[number + 1 :]
         if leg != other_leg
-        and not _in_one_place(corners, other_corners)
+        and not (
+            _in_one_place(corners, other_corners) and is_one_part(first, leg, second, other_leg)
+        )
         and _overlap(corners, other_corners)
     ]
 
@@ -84,10 +92,27 @@ def _glass_in_space(state: OpticalState) -> list[tuple[int, int, np.ndarray]]:
 
 
 def _in_one_place(first: np.ndarray, second: np.ndarray) -> bool:
-    """True if two pieces of glass fill the same box in space: one part that the light meets twice,
-    in a design with no return pass to say so (one read from a ZMX file)."""
+    """True if two pieces of glass fill the same box in space."""
     ends = [np.array([each.min(axis=0), each.max(axis=0)]) for each in (first, second)]
     return bool(np.abs(ends[0] - ends[1]).max() < SAME_PLACE_MM)
+
+
+def _is_like(first: AnyElement, second: AnyElement, from_behind: bool) -> bool:
+    """True if two lenses have the same faces and glass, the second met from the other side if
+    ``from_behind``. In one place they are then one part that the light meets twice, in a design
+    with no return pass to say so (one read from a ZMX file)."""
+    assert isinstance(first, PlacedLens) and isinstance(second, PlacedLens)
+    faces, others = first.surfaces_in_use(), second.surfaces_in_use()
+    curvatures, their_curvatures = [
+        [1.0 / face.radius for face in each] for each in (faces, others)
+    ]
+    glasses, their_glasses = [
+        [face.material_after for face in each[:-1]] for each in (faces, others)
+    ]
+    if from_behind:
+        their_curvatures = [-curvature for curvature in reversed(their_curvatures)]
+        their_glasses = their_glasses[::-1]
+    return glasses == their_glasses and np.allclose(curvatures, their_curvatures, atol=1e-9)
 
 
 def _overlap(first: np.ndarray, second: np.ndarray) -> bool:

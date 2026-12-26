@@ -27,6 +27,8 @@ Each release also has a release message on
 - **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
 - **`get_mtf` and `get_polychromatic_mtf`** gave agents their frequencies to 0.01 cycles/mm, too coarse for a large spot, and 0 for lower ones; now to 0.0001. The 25 and 11 points they give by default are now those that follow the curve best (evenly picked, straight lines between them were up to 0.09 and 0.27 off) ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
 
+- **Save ZMX, with a square or rectangular window as the filled aperture stop**: Zemax was told to fill it to its corners, a beam 1.4 times too wide for a square. It now fills the disc inside, as RayCrafter does ([#592](https://github.com/raycrafter-optical-design/raycrafter/issues/592)). Export such files again.
+- **Save ZMX, with a tilted plate as the first element and the source on it**: fields at an angle pivoted on the plate's tilted face, not at the source, up to 10 µm off at the image of a test design. Export such files again.
 - **`evaluate_errors`** refused the errors of the source, which its help offers ("There is no element -1"). It takes them now ([#257](https://github.com/raycrafter-optical-design/raycrafter/issues/257)).
 - **A tilt of an object** is left out of the tolerance analysis, and the results now say so: it would bring points off the axis nearer to the lens or further from it ([#257](https://github.com/raycrafter-optical-design/raycrafter/issues/257)).
 

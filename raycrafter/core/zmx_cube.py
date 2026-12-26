@@ -20,9 +20,10 @@ return pass is met twice and so written twice, once as each of the two; where bo
 follows from the folds and distances between them.
 
 **Read back**, a mirror at 45 degrees in the middle of a cube of glass is a cube that turns the
-light (``cubes_from_folds``). The file says nothing of how a real diagonal shares the light, and its
-mirror turns all of it, so the cube does too. Any other mirror inside glass is refused
-(``zmx_folds.refuse_folds_in_glass``).
+light (``cubes_from_folds``), if its comment is the one written here: the surfaces of a right-angle
+prism with a mirror on its long face are the same. The file says nothing of how a real diagonal
+shares the light, and its mirror turns all of it, so the cube does too. Any other mirror inside
+glass is refused (``zmx_folds.refuse_folds_in_glass``).
 
 It has no Qt code and does not use Optiland.
 """
@@ -51,7 +52,7 @@ if TYPE_CHECKING:  # both import ``zmx_fold_export``, which imports this module
     from raycrafter.core.zmx_import_surfaces import SurfaceGrouping
 
 DIAGONAL_DEG = 45.0  # the light's angle of incidence on it
-DIAGONAL_COMMENT = "Beam splitter cube diagonal"  # the mirror surface's, for the reader in Zemax
+DIAGONAL_COMMENT = "Beam splitter cube diagonal"  # the mirror surface's: a cube, not a prism
 SAME_MM = 1e-6  # sizes and places of a file's cube this close are the same
 SAME_DEG = 1e-6
 
@@ -139,6 +140,8 @@ def cubes_from_folds(
         cube = _cube(lens, face)
         if cube is None:
             continue
+        if lens.part_number.startswith("Imported lens"):  # a name the cube does not keep
+            grouping.unmatched_count -= 1
         grouping.lenses[lens_index] = cube
         diagonals.add(inside[0])
         notes.append(
@@ -150,8 +153,11 @@ def cubes_from_folds(
 
 
 def _cube(lens: PlacedLens, face: MirrorFace) -> PlacedLens | None:
-    """The beam splitter cube that a lens with a mirror inside it is, or None if it is none."""
+    """The beam splitter cube that a lens with a mirror inside it is, or None if it is none, or
+    if the file does not say that it is one."""
     fold = face.fold
+    if fold.label.strip() != DIAGONAL_COMMENT:
+        return None
     if len(lens.surfaces) != 2 or not all(surface.is_flat for surface in lens.surfaces):
         return None
     if lens.rectangle_mm is None or fold.shape != MirrorShape.RECTANGLE or fold.notes:

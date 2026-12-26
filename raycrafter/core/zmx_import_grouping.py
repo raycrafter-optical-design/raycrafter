@@ -339,9 +339,6 @@ def lenses_from_surfaces(
     grouping.diode_window_pairs = diode_windows.join_imported_windows(grouping.lenses, catalog)
     joined = [element for pair in grouping.diode_window_pairs for element in pair[:2]]
     unmatched_count -= sum(1 for lens in imported if any(lens is each for each in joined))
-    if unmatched_count:
-        notes.append(
-            f'{unmatched_count} lens(es) are not in the catalogue and were named "Imported lens N".'
-        )
+    grouping.unmatched_count = unmatched_count
     grouping.image_z = z
     return grouping
