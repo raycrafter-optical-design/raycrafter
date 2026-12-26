@@ -1,0 +1,472 @@
+"""A fast judgement of many lens combinations at once, in numpy (#593).
+
+A search over catalogue lenses looks at millions of combinations, far too many for RayCrafter's
+analyses, which take a tenth of a second or more each. This module judges thousands of
+combinations per second, all with the same number of lenses, as arrays:
+
+- ``third_order``: the third-order (Seidel) aberrations summed over the REAL surfaces at the REAL
+  gaps, with the paraxial colour, as an RMS wavefront error. It ranks combinations almost as real
+  rays do (rank correlation 0.99 for tube lenses), a few million a minute. A share worked out
+  once per lens and then added fails, and so does leaving out the colour (measured, #593).
+- ``trace``: real rays, the RMS wavefront error of each field and wavelength at the best common
+  flat image plane. Some ten thousand combinations a second.
+
+Both give ``merit``: the RMS, over the fields and the wavelengths, of the RMS wavefront error in
+waves, piston and tilt taken out, with ONE flat image plane for all of them. With
+``Light.colours_together`` one tilt is taken out per field for all wavelengths, so that lateral
+colour counts; without it, one per field and wavelength (colours used one at a time).
+
+The light is a collimated beam through a pupil (a stop in air) in front of the first lens, as
+the back aperture of an objective or a scan mirror. Lenses are centred spheres
+(``oriented_lenses.OrientedLenses``). This is a ranking tool: every design a search returns is
+checked with RayCrafter's own analyses. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
+
+# The pupil: 3 rings by 4 azimuths over half the pupil (the light is symmetric about the plane
+# of the field), which gives the variance of any third-order wavefront exactly; then three rays
+# at the rim, of no weight, that only say how wide the light gets.
+_RING_NODES, _RING_WEIGHTS = np.polynomial.legendre.leggauss(3)
+_RING_RADII = np.sqrt((_RING_NODES + 1.0) / 2.0)
+_AZIMUTHS = np.deg2rad([22.5, 67.5, 112.5, 157.5])
+PUPIL_X = np.r_[np.outer(_RING_RADII, np.sin(_AZIMUTHS)).ravel(), 0.0, 0.0, 1.0]
+PUPIL_Y = np.r_[np.outer(_RING_RADII, np.cos(_AZIMUTHS)).ravel(), 1.0, -1.0, 0.0]
+PUPIL_WEIGHTS = np.r_[np.repeat(_RING_WEIGHTS / 2.0 / 4.0, 4), 0.0, 0.0, 0.0]
+_WEIGHTED = 12  # the rays that have a weight
+
+RELATIVE_FIELDS = (0.0, 0.5, 0.75, 1.0)
+NO_RESULT = 99.0  # the merit of a combination whose rays miss a surface
+
+# The covariances over the unit disc of the five third-order shapes of a wavefront:
+# rho^4, rho^3 cos, rho^2 cos^2, rho^2, rho cos (piston taken out)
+_radius_squared = PUPIL_X**2 + PUPIL_Y**2
+_shapes = np.stack(
+    [_radius_squared**2, _radius_squared * PUPIL_Y, PUPIL_Y**2, _radius_squared, PUPIL_Y]
+)[:, :_WEIGHTED]
+_shapes = _shapes - (_shapes * PUPIL_WEIGHTS[:_WEIGHTED]).sum(axis=1, keepdims=True)
+SHAPE_COVARIANCE = (_shapes * PUPIL_WEIGHTS[:_WEIGHTED]) @ _shapes.T
+
+
+@dataclass(frozen=True)
+class Light:
+    """The light a combination is judged with.
+
+    Attributes
+    ----------
+    semi_diameter_mm : float
+        Half the beam's diameter at the pupil.
+    field_deg : float
+        The largest angle of the beam to the axis.
+    wavelengths_nm : tuple of float
+        Shortest first. The middle one is the reference (focal length, third-order sums).
+    colours_together : bool
+        True if the wavelengths form one image, so that lateral colour counts.
+    relative_fields : tuple of float
+        The field angles that are judged, as shares of ``field_deg``.
+    """
+
+    semi_diameter_mm: float
+    field_deg: float
+    wavelengths_nm: tuple[float, ...]
+    colours_together: bool = True
+    relative_fields: tuple[float, ...] = RELATIVE_FIELDS
+
+    @property
+    def reference(self) -> int:
+        """The index of the reference wavelength: the middle one."""
+        return len(self.wavelengths_nm) // 2
+
+    @property
+    def wavelengths_mm(self) -> np.ndarray:
+        return np.asarray(self.wavelengths_nm, dtype=float) * 1e-6
+
+
+@dataclass
+class Traced:
+    """What real rays say of each combination.
+
+    Attributes
+    ----------
+    rms_waves : ndarray [n, fields, wavelengths]
+        The RMS wavefront error at the common image plane; ``NO_RESULT`` where rays are lost.
+    focus_mm : ndarray [n]
+        That image plane, behind the last vertex.
+    rim_use : ndarray [n]
+        The widest the light gets at any surface, as a share of the clear radius there:
+        above 1, light is at a rim.
+    """
+
+    rms_waves: np.ndarray
+    focus_mm: np.ndarray
+    rim_use: np.ndarray
+
+    @property
+    def merit(self) -> np.ndarray:
+        """The RMS of ``rms_waves`` over fields and wavelengths."""
+        return merit_of(self.rms_waves)
+
+
+@dataclass
+class Sums:
+    """What the third-order sums say of each combination.
+
+    Attributes
+    ----------
+    merit : ndarray [n]
+        As ``Traced.merit``, to third order.
+    rim_use : ndarray [n]
+        As ``Traced.rim_use``, from the paraxial marginal and chief rays.
+    spherical_sizes_waves : ndarray [n]
+        The SIZES of the surfaces' spherical aberration added up (as wavefront error at the rim
+        of the pupil, in waves). A design whose surfaces cancel large amounts has a small
+        ``merit`` and a large value here, and tends to be hard to build.
+    """
+
+    merit: np.ndarray
+    rim_use: np.ndarray
+    spherical_sizes_waves: np.ndarray
+
+
+def merit_of(rms_waves: np.ndarray) -> np.ndarray:
+    """The RMS over fields and wavelengths of RMS wavefront errors [n, fields, wavelengths]."""
+    return np.sqrt((rms_waves**2).mean(axis=(1, 2)))
+
+
+def sag(curvature: np.ndarray, radius: np.ndarray) -> np.ndarray:
+    """How far a spherical surface is from its vertex plane at a radius, along the axis."""
+    inside = np.maximum(1e-9, 1.0 - (curvature * radius) ** 2)
+    return curvature * radius * radius / (1.0 + np.sqrt(inside))
+
+
+def smallest_gaps(
+    lenses: OrientedLenses, front: np.ndarray, back: np.ndarray, clearance_mm: float
+) -> np.ndarray:
+    """The vertex gap between two lenses that leaves ``clearance_mm`` of air on the axis and at
+    the rim of the narrower one."""
+    radius = np.minimum(lenses.outer_radius[front], lenses.outer_radius[back])
+    closer_at_rim = sag(lenses.back_curvature[front], radius) - sag(
+        lenses.front_curvature[back], radius
+    )
+    return clearance_mm + np.maximum(0.0, closer_at_rim)
+
+
+def multiply(second: np.ndarray, first: np.ndarray) -> np.ndarray:
+    """The paraxial matrix (..., 4: A, B, C, D) of ``first`` followed by ``second``."""
+    a1, b1, c1, d1 = np.moveaxis(first, -1, 0)
+    a2, b2, c2, d2 = np.moveaxis(second, -1, 0)
+    return np.stack(
+        [a2 * a1 + b2 * c1, a2 * b1 + b2 * d1, c2 * a1 + d2 * c1, c2 * b1 + d2 * d1], axis=-1
+    )
+
+
+def with_gap(matrix: np.ndarray, gap_mm: np.ndarray) -> np.ndarray:
+    """A paraxial matrix (..., 4) followed by a gap of air."""
+    moved = matrix.copy()
+    moved[..., 0] += gap_mm * matrix[..., 2]
+    moved[..., 1] += gap_mm * matrix[..., 3]
+    return moved
+
+
+def front_matrix(
+    lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray, wavelength: int
+) -> np.ndarray:
+    """The paraxial matrix [n, 4] of all lenses but the last, with the gaps between them."""
+    return whole_matrix(lenses, combination[:, :-1], gaps_mm[:, :-1], wavelength)
+
+
+def whole_matrix(
+    lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray, wavelength: int
+) -> np.ndarray:
+    """The paraxial matrix [n, 4] of each combination, first vertex to last."""
+    matrix = lenses.matrices[combination[:, 0], wavelength]
+    for place in range(1, combination.shape[1]):
+        matrix = multiply(
+            lenses.matrices[combination[:, place], wavelength],
+            with_gap(matrix, gaps_mm[:, place - 1]),
+        )
+    return matrix
+
+
+def last_gap_for_focal_length(
+    front: np.ndarray, last: np.ndarray, focal_length_mm: np.ndarray | float
+) -> np.ndarray:
+    """The gap between a front group and a last lens (matrices [n, 4]) that gives the whole a
+    focal length; not finite where no gap does."""
+    with np.errstate(all="ignore"):
+        return ((-1.0 / focal_length_mm - last[..., 3] * front[..., 2]) / last[..., 2]) / front[
+            ..., 2
+        ] - front[..., 0] / front[..., 2]
+
+
+def focal_and_back_focal_length(
+    lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray, wavelength: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """The focal length and the back focal length (last vertex to focus) of each combination."""
+    matrix = whole_matrix(lenses, combination, gaps_mm, wavelength)
+    with np.errstate(all="ignore"):
+        return -1.0 / matrix[:, 2], -matrix[:, 0] / matrix[:, 2]
+
+
+def _stack(lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray) -> tuple:
+    """The surfaces of each combination in a row of slots: curvatures [n, s], thicknesses
+    [n, s], indices [n, s, wavelengths] and clear radii [n, s]."""
+    count = len(combination)
+    curvatures = lenses.curvatures[combination].reshape(count, -1)
+    thicknesses = lenses.thicknesses[combination].copy()
+    thicknesses[:, :-1, -1] += gaps_mm  # a gap follows the last slot of the lens in front
+    indices = lenses.indices[combination].reshape(count, -1, lenses.indices.shape[-1])
+    clear = np.repeat(lenses.clear_radius[combination], MAX_SURFACES, axis=1)
+    return curvatures, thicknesses.reshape(count, -1), indices, clear
+
+
+def _rms_at_common_focus(
+    eikonal: np.ndarray, sine: np.ndarray, cosine: np.ndarray, light: Light
+) -> tuple[np.ndarray, np.ndarray]:
+    """The RMS wavefront error [n, fields, wavelengths] in waves at the best common image plane,
+    and that plane's distance behind the last vertex.
+
+    ``eikonal`` [n, fields, wavelengths, rays] is each ray's optical path to the last vertex
+    plane less what a plane wave in its direction would add there; for light converging on a
+    point it is a constant less the point's y times ``sine`` and its z times ``cosine`` (the
+    ray's direction cosines). So taking out the part that goes as ``sine`` is taking out the
+    tilt, and the part that goes as ``cosine`` gives the focus.
+    """
+    weights = PUPIL_WEIGHTS
+    wavelengths = light.wavelengths_mm[None, None, :, None]
+
+    def centred(values: np.ndarray) -> np.ndarray:
+        return values - (values * weights).sum(axis=-1, keepdims=True)
+
+    eikonal = centred(eikonal) / wavelengths
+    sine = centred(sine) / wavelengths
+    cosine = centred(cosine) / wavelengths
+    if light.colours_together:  # one image point for all wavelengths of a field
+
+        def product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+            return (a * b * weights).sum(axis=(-1, -2))[..., None, None]
+    else:
+
+        def product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+            return (a * b * weights).sum(axis=-1)[..., None]
+
+    tilt_size = product(sine, sine)
+    eikonal = eikonal - product(eikonal, sine) / tilt_size * sine
+    cosine = cosine - product(cosine, sine) / tilt_size * sine
+
+    def over_all(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return (a * b * weights).sum(axis=(1, 2, 3))
+
+    focus_mm = -over_all(eikonal, cosine) / over_all(cosine, cosine)
+    residual = eikonal + focus_mm[:, None, None, None] * cosine
+    return np.sqrt((residual * residual * weights).sum(axis=-1)), focus_mm
+
+
+def trace(
+    lenses: OrientedLenses,
+    combination: np.ndarray,
+    gaps_mm: np.ndarray,
+    pupil_distance_mm: np.ndarray | float,
+    light: Light,
+    chunk: int = 1500,
+) -> Traced:
+    """Real rays through each combination.
+
+    Parameters
+    ----------
+    lenses : OrientedLenses
+        The lenses, at ``light``'s wavelengths.
+    combination : ndarray [n, k] of int
+        The lenses of each combination, front to back.
+    gaps_mm : ndarray [n, k - 1]
+        The vertex gaps between them.
+    pupil_distance_mm : ndarray [n] or float
+        From the pupil to the first vertex.
+    light : Light
+        The beam, its field and wavelengths.
+    chunk : int
+        How many combinations are traced at a time (which bounds the memory).
+    """
+    total = len(combination)
+    pupil_distance = np.broadcast_to(np.asarray(pupil_distance_mm, dtype=float), (total,))
+    angles = np.deg2rad(light.field_deg * np.asarray(light.relative_fields))
+    field_count, wavelength_count, ray_count = len(angles), len(light.wavelengths_nm), len(PUPIL_X)
+    rms_parts, focus_parts, use_parts = [], [], []
+    for start in range(0, total, chunk):
+        part = slice(start, start + chunk)
+        curvatures, thicknesses, indices, clear = _stack(lenses, combination[part], gaps_mm[part])
+        count = len(curvatures)
+        shape = (count, field_count, wavelength_count, ray_count)
+        direction_x = np.zeros(shape)
+        direction_y = np.broadcast_to(np.sin(angles)[None, :, None, None], shape).copy()
+        direction_z = np.broadcast_to(np.cos(angles)[None, :, None, None], shape).copy()
+        x = np.broadcast_to(light.semi_diameter_mm * PUPIL_X, shape).copy()
+        y = np.broadcast_to(light.semi_diameter_mm * PUPIL_Y, shape).copy()
+        # z from the vertex of the surface that comes next; the rays start in the pupil plane
+        z = np.broadcast_to(-pupil_distance[part][:, None, None, None], shape).copy()
+        path = y * direction_y  # a plane wave leaning by the field angle, at the pupil plane
+        index_before = np.ones((count, 1, wavelength_count, 1))
+        widest = np.zeros((count, field_count))
+        with np.errstate(all="ignore"):
+            for slot in range(curvatures.shape[1]):
+                curvature = curvatures[:, slot][:, None, None, None]
+                index_after = indices[:, slot][:, None, :, None]
+                thickness = thicknesses[:, slot][:, None, None, None]
+                if not (
+                    np.any(curvatures[:, slot])
+                    or np.any(index_after != 1.0)
+                    or np.any(index_before != 1.0)
+                ):  # an empty slot in every combination: only the distance counts
+                    z = z - thickness
+                    continue
+                # To the vertex plane, then on to the sphere
+                step = -z / direction_z
+                x += step * direction_x
+                y += step * direction_y
+                path += index_before * step
+                along = direction_z - curvature * (x * direction_x + y * direction_y)
+                off_axis = curvature * (x * x + y * y)
+                step = off_axis / (along + np.sqrt(along * along - curvature * off_axis))
+                x += step * direction_x
+                y += step * direction_y
+                z = step * direction_z
+                path += index_before * step
+                radius = np.sqrt(x * x + y * y).max(axis=(2, 3))
+                widest = np.maximum(widest, radius / clear[:, slot][:, None])
+                # Refraction, with the surface normal (towards +z)
+                normal_x, normal_y, normal_z = -curvature * x, -curvature * y, 1.0 - curvature * z
+                cos_in = normal_x * direction_x + normal_y * direction_y + normal_z * direction_z
+                ratio = index_before / index_after
+                cos_out = np.sqrt(1.0 - ratio * ratio * (1.0 - cos_in * cos_in))
+                bend = cos_out - ratio * cos_in
+                direction_x = ratio * direction_x + bend * normal_x
+                direction_y = ratio * direction_y + bend * normal_y
+                direction_z = ratio * direction_z + bend * normal_z
+                z = z - thickness
+                index_before = index_after
+            eikonal = path - (direction_x * x + direction_y * y + direction_z * z)
+            rms, focus_mm = _rms_at_common_focus(eikonal, direction_y, direction_z, light)
+        rms_parts.append(rms)
+        focus_parts.append(focus_mm)
+        use_parts.append(np.where(np.isfinite(widest), widest, 9.0).max(axis=1))
+    rms = np.concatenate(rms_parts) if rms_parts else np.zeros((0, field_count, wavelength_count))
+    return Traced(
+        np.where(np.isfinite(rms), rms, NO_RESULT),
+        np.concatenate(focus_parts) if focus_parts else np.zeros(0),
+        np.concatenate(use_parts) if use_parts else np.zeros(0),
+    )
+
+
+def third_order(
+    lenses: OrientedLenses,
+    combination: np.ndarray,
+    gaps_mm: np.ndarray,
+    pupil_distance_mm: np.ndarray | float,
+    light: Light,
+    chunk: int = 50_000,
+) -> Sums:
+    """The third-order aberrations and the paraxial colour of each combination, summed over its
+    surfaces. Parameters as ``trace``."""
+    total = len(combination)
+    pupil_distance = np.broadcast_to(np.asarray(pupil_distance_mm, dtype=float), (total,))
+    fields = np.asarray(light.relative_fields)
+    wavelength_count, reference = len(light.wavelengths_nm), light.reference
+    tan_field = np.tan(np.deg2rad(light.field_deg))
+    invariant = light.semi_diameter_mm * tan_field  # the Lagrange invariant
+    wavelengths = light.wavelengths_mm[None, None, :]
+    merits, uses, sizes = [], [], []
+    for start in range(0, total, chunk):
+        part = slice(start, start + chunk)
+        curvatures, thicknesses, indices, clear = _stack(lenses, combination[part], gaps_mm[part])
+        count = len(curvatures)
+        # The marginal ray (height, angle) and the chief ray, at each wavelength
+        height = np.full((count, wavelength_count), float(light.semi_diameter_mm))
+        angle = np.zeros((count, wavelength_count))
+        chief_height = np.repeat(pupil_distance[part][:, None] * tan_field, wavelength_count, 1)
+        chief_angle = np.full((count, wavelength_count), tan_field)
+        index_before = np.ones((count, wavelength_count))
+        spherical, coma, astigmatism, petzval = (np.zeros(count) for _ in range(4))
+        spherical_sizes = np.zeros(count)
+        rim_use = np.zeros(count)
+        with np.errstate(all="ignore"):
+            for slot in range(curvatures.shape[1]):
+                curvature = curvatures[:, slot, None]
+                index_after = indices[:, slot]
+                refracts = index_after - index_before
+                incidence = (index_before * (angle + height * curvature))[:, reference]
+                chief_incidence = (index_before * (chief_angle + chief_height * curvature))[
+                    :, reference
+                ]
+                angle_after = (index_before * angle - refracts * curvature * height) / index_after
+                chief_angle = (
+                    index_before * chief_angle - refracts * curvature * chief_height
+                ) / index_after
+                change = -(height * (angle_after / index_after - angle / index_before))[
+                    :, reference
+                ]
+                spherical += incidence * incidence * change
+                spherical_sizes += np.abs(incidence * incidence * change)
+                coma += incidence * chief_incidence * change
+                astigmatism += chief_incidence * chief_incidence * change
+                petzval -= (
+                    invariant**2
+                    * curvature[:, 0]
+                    * (1.0 / index_after - 1.0 / index_before)[:, reference]
+                )
+                angle = angle_after
+                reach = np.abs(height[:, reference]) + np.abs(chief_height[:, reference])
+                rim_use = np.maximum(rim_use, reach / clear[:, slot])
+                height = height + thicknesses[:, slot, None] * angle
+                chief_height = chief_height + thicknesses[:, slot, None] * chief_angle
+                index_before = index_after
+            back_focus = -(height / angle)  # of each wavelength
+            image_at = back_focus[:, reference : reference + 1]
+            chief_at_image = chief_height + image_at * chief_angle
+            # The wavefront of each field and wavelength as amounts of the five shapes
+            wave = np.zeros((count, len(fields), wavelength_count, 5))
+            relative = fields[None, :]
+            wave[..., 0] = (-spherical / 8.0)[:, None, None]
+            wave[..., 1] = -(coma[:, None] / 2.0 * relative)[:, :, None]
+            wave[..., 2] = -(astigmatism[:, None] / 2.0 * relative**2)[:, :, None]
+            wave[..., 3] = (
+                -((astigmatism + petzval)[:, None] / 4.0 * relative**2)[:, :, None]
+                + (-0.5 * angle**2 * (image_at - back_focus))[:, None, :]  # axial colour
+            )
+            lateral_colour = chief_at_image - chief_at_image[:, reference : reference + 1]
+            wave[..., 4] = -(angle * lateral_colour)[:, None, :] * relative[:, :, None]
+            wave /= wavelengths[..., None]
+            tilt = np.zeros_like(wave)
+            tilt[..., 4] = angle[:, None, :] / wavelengths
+            defocus = np.zeros_like(wave)
+            defocus[..., 3] = -0.5 * angle[:, None, :] ** 2 / wavelengths
+            if light.colours_together:
+
+                def product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+                    summed = np.einsum("nfwi,ij,nfwj->nf", a, SHAPE_COVARIANCE, b, optimize=True)
+                    return summed[..., None, None]
+            else:
+
+                def product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+                    summed = np.einsum("nfwi,ij,nfwj->nfw", a, SHAPE_COVARIANCE, b, optimize=True)
+                    return summed[..., None]
+
+            wave = wave - product(wave, tilt) / product(tilt, tilt) * tilt
+
+            def over_all(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+                return np.einsum("nfwi,ij,nfwj->n", a, SHAPE_COVARIANCE, b, optimize=True)
+
+            focus = -over_all(wave, defocus) / over_all(defocus, defocus)
+            wave = wave + focus[:, None, None, None] * defocus
+            merit = np.sqrt(over_all(wave, wave) / (wavelength_count * len(fields)))
+        merits.append(np.where(np.isfinite(merit), merit, NO_RESULT))
+        uses.append(np.where(np.isfinite(rim_use), rim_use, 9.0))
+        sizes.append(spherical_sizes / 8.0 / light.wavelengths_mm[reference])
+    if not merits:
+        return Sums(np.zeros(0), np.zeros(0), np.zeros(0))
+    return Sums(np.concatenate(merits), np.concatenate(uses), np.concatenate(sizes))

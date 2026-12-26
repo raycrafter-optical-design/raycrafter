@@ -309,7 +309,15 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
         if number in toroids:
             lens_surface = replace(lens_surface, is_cylinder=True)
         lens_surfaces.append(lens_surface)
+    return own_surfaces(lens_surfaces, zmx_text, surface_apertures)
 
+
+def own_surfaces(
+    lens_surfaces: list[LensSurface], zmx_text: str, surface_apertures: bool
+) -> list[LensSurface]:
+    """The lens's own surfaces, from all those of its file between object and image: without the
+    dummy ones, and in a complete design with their apertures and stop (see
+    ``prescription_from_zmx_text``, also for the parameters)."""
     if surface_apertures:
         _read_design_surfaces(zmx_text, lens_surfaces)
 
