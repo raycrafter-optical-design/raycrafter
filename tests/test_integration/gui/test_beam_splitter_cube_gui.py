@@ -194,5 +194,5 @@ def test_lenses_in_one_anothers_way_are_named_in_the_status_bar(application):
     window.show()
     window.recompute_and_redraw()
     readouts = window.status_label
-    assert readouts.text().startswith("Elements 1 and 5 overlap in space")  # first: never cut off
+    assert readouts.text().startswith("Elements 1 and 5 overlap")  # first: never cut off
     assert "AC508-075-A (element 5) overlaps AC508-100-A (element 1)" in readouts.toolTip()

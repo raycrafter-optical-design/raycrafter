@@ -66,12 +66,12 @@ def clash_text(state: OpticalState, first: int, second: int) -> str:
 
 
 def short_clash_text(found: list[tuple[int, int]]) -> str:
-    """The clashes in a few words, for the status bar, e.g. "Elements 1 and 5 overlap in space";
+    """The clashes in a few words, for the status bar, e.g. "Elements 1 and 5 overlap";
     "" for none."""
     if not found:
         return ""
     more = f" (and {len(found) - 1} more)" if len(found) > 1 else ""
-    return f"Elements {found[0][0]} and {found[0][1]} overlap in space{more}"
+    return f"Elements {found[0][0]} and {found[0][1]} overlap{more}"
 
 
 def _glass_in_space(state: OpticalState) -> list[tuple[int, int, np.ndarray]]:
