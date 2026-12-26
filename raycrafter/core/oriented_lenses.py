@@ -22,7 +22,12 @@ import numpy as np
 
 from raycrafter.core.glass_path import AIR, dispersion_range_nm
 from raycrafter.core.lens_shape_arrays import surface_arrays
-from raycrafter.core.lens_shapes import LensShape, LensShapeTable, absorption_per_mm
+from raycrafter.core.lens_shapes import (
+    NO_LONGER_SOLD,
+    LensShape,
+    LensShapeTable,
+    absorption_per_mm,
+)
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, UNCOATED, CatalogEntry
 
 MAX_SURFACES = 4  # a cemented triplet, or an air-spaced doublet
@@ -32,7 +37,6 @@ LEAST_GLASS_TRANSMISSION = 0.5  # a lens whose glass passes less along the axis 
 
 # Why a part is not among the lenses of a search (the keys of ``SearchLenses.left_out``)
 NOT_A_ROUND_SPHERICAL_LENS = "not a round lens with spherical surfaces"
-NO_LONGER_SOLD = "no longer sold"
 COATING_UNKNOWN = "coating not stated"
 COATING_UNSUITABLE = "no coating made for these wavelengths"
 GLASS_UNSUITABLE = "a glass that does not pass these wavelengths"

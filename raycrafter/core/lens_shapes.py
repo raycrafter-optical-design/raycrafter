@@ -95,6 +95,7 @@ DIAMETER_OUTSIDE = "diameter outside the range"
 NO_INDEX = "a glass has no refractive index at a wavelength"
 OTHER_COATING = "coated for other wavelengths"
 COATING_UNKNOWN = "coated, but the coating's range is not known"
+NO_LONGER_SOLD = "no longer sold"
 
 
 @dataclass(frozen=True, eq=False)
@@ -232,6 +233,7 @@ class LensShapeTable:
         focal_length_ranges_mm: Sequence[tuple[float, float]] | None = None,
         diameter_range_mm: tuple[float, float] | None = None,
         allow_unknown_coating: bool = True,
+        allow_discontinued: bool = False,
     ) -> LensChoice:
         """The shapes that suit a search at these wavelengths, and the best part of each.
 
@@ -250,6 +252,8 @@ class LensShapeTable:
             For the outer diameter.
         allow_unknown_coating : bool
             False to leave out the shapes that are otherwise marked ``coating_unknown``.
+        allow_discontinued : bool
+            True to take a part that is no longer sold too, where no sold one passes as much.
 
         Raises
         ------
@@ -275,6 +279,8 @@ class LensShapeTable:
                 diameter_range_mm[0] <= part.outer_diameter_mm <= diameter_range_mm[1]
             ):
                 return DIAMETER_OUTSIDE
+            if part.discontinued and not allow_discontinued:
+                return NO_LONGER_SOLD
             return ""
 
         numbers, best_parts, passed, coating_unknown, absorption_unknown = [], [], [], [], []
@@ -285,7 +291,7 @@ class LensShapeTable:
             known = [part for part in wanted if part.suits_wavelengths(wavelengths)]
             unknown = [part for part in wanted if has_unknown_coating(part)]
             if not wanted:
-                reason = reasons[0]
+                reason = NO_LONGER_SOLD if NO_LONGER_SOLD in reasons else reasons[0]
             elif not shape.is_traceable:
                 reason = NOT_TRACEABLE
             elif not all(glasses.has_index(glass) for glass in shape.glasses):

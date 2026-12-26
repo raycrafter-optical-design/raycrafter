@@ -97,6 +97,7 @@ from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, Vigne
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_icons import focus_lock_icon
 from raycrafter.gui.tool_palette import PALETTE_WIDTH_PX, Tool, ToolPalette
+from raycrafter.gui.two_photon_panel import TwoPhotonPanel
 from raycrafter.gui.view_buttons import ViewButtons
 from raycrafter.gui.wavefront_panels import (
     OpdFanPanel,
@@ -152,6 +153,7 @@ class WindowLayout(_MainWindowPart):
         self.quality_panel = QualityVsFieldPanel()  # RMS spot, RMS wavefront or Strehl (#345)
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
+        self.two_photon_panel = TwoPhotonPanel()  # #595: its sums on a thread of their own
         self.opd_fan_panel = OpdFanPanel()
         self.wavefront_map_panel = WavefrontMapPanel()
         self.zernike_panel = ZernikePanel()
@@ -181,6 +183,7 @@ class WindowLayout(_MainWindowPart):
             self.vignetting_panel,
             self.psf_panel.plot_widget,
             self.psf_panel.light_sheet_plot,
+            self.two_photon_panel.pages,
             self.opd_fan_panel,
             self.wavefront_map_panel,
             *self.zernike_panel.plots,
@@ -220,6 +223,7 @@ class WindowLayout(_MainWindowPart):
                 "wavefront_map": ("Wavefront map", self.wavefront_map_panel),
                 "zernike": ("Zernike", self.zernike_panel),
                 "psf": ("PSF", self.psf_panel),
+                "two_photon": ("Two-photon", self.two_photon_panel),
                 "mtf": ("MTF", self.mtf_panel),
                 "star_field": ("Stars", self.star_field_panel),
                 "star_test": ("Star test", self.star_test_panel),
@@ -265,6 +269,7 @@ class WindowLayout(_MainWindowPart):
             self.wavefront_map_panel: lambda: self.wavefront_map_panel.refresh(self.model),
             self.zernike_panel: lambda: self.zernike_panel.refresh(self.model),
             self.psf_panel: lambda: self.psf_panel.refresh(self.model),
+            self.two_photon_panel: lambda: self.two_photon_panel.refresh(self.model),
             self.star_field_panel: lambda: self.refresh_star_picture(self.star_field_panel),
             self.star_test_panel: lambda: self.refresh_star_picture(self.star_test_panel),
             self.eyepiece_view_panel: lambda: self.refresh_star_picture(self.eyepiece_view_panel),
@@ -697,6 +702,9 @@ class WindowLayout(_MainWindowPart):
             self.distortion_panel.settings_changed.connect(
                 lambda panel=panel: self.update_panel_if_shown(panel)
             )
+        self.two_photon_panel.settings_changed.connect(
+            lambda: self.update_panel_if_shown(self.two_photon_panel)
+        )
         self.quality_panel.settings_changed.connect(
             lambda: self.update_panel_if_shown(self.quality_panel)
         )

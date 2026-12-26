@@ -510,6 +510,17 @@ def share_spectrum(
     return share
 
 
+def jones_at_the_end(state: OpticalState, wavelength_nm: float) -> np.ndarray:
+    """The light at the end of the design, as a Jones vector in each of two columns that do not
+    interfere (module docstring), together of power 1: shape (2, 2). As the source's where the
+    design leaves no light."""
+    light = _source_jones(state.source_polarisation, _axes_are_right_handed_at_source(state))
+    for passage in _passages(state, np.array([wavelength_nm])):
+        light = passage.behind[0]
+    power = float(_power(light))
+    return light / math.sqrt(power) if power > NO_LIGHT else np.eye(2) * math.sqrt(0.5)
+
+
 def _share_behind(share: np.ndarray, passage: _Passage, leave_out: Collection[int]) -> np.ndarray:
     """The share of the light left behind a part, from the share in front of it. What a part that
     is left out loses is not counted. 0 where there is no light."""

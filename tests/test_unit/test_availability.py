@@ -37,7 +37,7 @@ def test_a_collimated_output_has_no_best_focus():
     assert through.offsets.size == through.rms_current.size == 0
     assert curvature.unavailable_reason == "No focus: the output is collimated"
     assert curvature.angles.size == curvature.tangential_shift.size == 0
-    assert "collimated" in bench.psf(0).unavailable_reason
+    assert bench.psf(0).far_field is not None  # an angle, not an image (#596)
 
 
 def test_a_later_lens_that_focuses_the_light_brings_the_curves_back():
@@ -98,6 +98,8 @@ def test_the_rules_the_window_uses_match_the_results():
             "through_focus": bench.through_focus().unavailable_reason,
             "field_curvature": bench.field_curvature().unavailable_reason,
             "psf": bench.psf().unavailable_reason,
+            "two_photon": bench.two_photon_spot().unavailable_reason,
+            "two_photon_scan": bench.two_photon_scan().unavailable_reason,
             "mtf": bench.mtf().unavailable_reason,
             "star_field": bench.star_field().unavailable_reason,
             "star_test": bench.star_test().unavailable_reason,
@@ -113,7 +115,7 @@ def test_agents_plots_and_the_report_give_the_reason():
     model.state = state
     tools = DesignTools(model)
 
-    results = [tools.get_through_focus(), tools.get_field_curvature(), tools.get_psf()]
+    results = [tools.get_through_focus(), tools.get_field_curvature()]
     json.dumps(results, allow_nan=False)
     assert all("collimated" in result["note"] for result in results)
     assert results[0]["best_offset_mm"] is None
@@ -123,7 +125,7 @@ def test_agents_plots_and_the_report_give_the_reason():
     page = build_report_html(model)
     # No card, and no word of it, for what means nothing here (Rob, 261206).
     assert 'class="unavailable' not in page and "unavailable-card" not in page
-    for key in ("through_focus", "field", "psf", "encircled_energy", "incident_angles"):
+    for key in ("through_focus", "field", "encircled_energy", "incident_angles"):
         assert f'data-card="{key}"' not in page
 
 

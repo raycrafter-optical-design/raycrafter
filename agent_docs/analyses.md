@@ -2,17 +2,17 @@
 
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
-`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
+`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_clear_aperture` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
-`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_rim_diffraction` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
+`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_far_field` `test_rim_diffraction` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
 `test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_sweep_strehl` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -91,6 +91,22 @@ choose, as Zemax's plot, else -1 to 1) and
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
+- `c.two_photon` (#595): the full widths of the squared intensity at a focus in x, y, z, for light over
+  700 nm, and the signal. `c.two_photon_light`: `lights_at_focus` traces each field to its own focus
+  (`evaluation_plane.cut_off`; right behind a cover glass is allowed, nearer than the image plane may
+  be put) and gives a `FocusedLight`, the pupil wave as plane waves with vector fields (Richards-Wolf;
+  Jones from `polarisation.jones_at_the_end`), z along its middle; `without_aberrations` is the same
+  light in step ("best"). `filled_width_um`: `stated_numerical_aperture(state)` (a black box's
+  `whitebox.BOX_NUMERICAL_APERTURE`, a patent objective's; only with its sample
+  side to the image) evenly filled, `evenly_filled_light`. `width_rows` is the table of all, for the panel,
+  the figure and `spot_text`. Where nothing but an ideal lens makes the cone its rays get an objective's
+  directions (`by_sine_condition`): the NA then differs from the other plots', and `included` says so.
+  `_light_with_enough_points`: the further from the focus the sums go, the more rings and spokes, else
+  false light; a spot over `LARGEST_SPOT_RMS` is refused. `_brightest_point`, `_widths_mm` on three
+  lines, `_whole_signal` over the volume (1 %). `prepare_*` trace (Optiland), `finish_*` sum (numpy:
+  ~0.05 to 0.3 s; a scan 0.3 to 3 s); `FocusedLight.should_stop` is asked before each plane. Shown:
+  `g.two_photon_panel`, `r.two_photon_figures`, `get_two_photon_spot`, `Bench.two_photon_spot`,
+  `Bench.two_photon_scan`. Tests: `test_two_photon`, `test_two_photon_panel`.
 - `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:
   `thin_direction` (the section whose fan narrows behind the last element, the other not; else
   `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre; the wave on the plane at the
@@ -294,7 +310,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.design_summary` (#520): `compute_design_summary` and `DesignSummary`: the first-order values, spot sizes and a light guide's core image, the one source of `Bench.summary` and the MCP `get_summary` (scripting.md).
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
-  `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
+  `field_curvature_reason` (also needs a fld off axis), `psf_reason` (never for being collimated, #596: the star test has `wavefront.no_image_reason`), `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs (one wavefront of the selected fld for PSF and MTF,
   `wavefront.selected_wave`; its spot passed in by MW from its last exact redraw); with a light guide, every analysis of one fld
   (`c.light_guide.NOT_FOR_LIGHT_GUIDE`, #330). The rule is in the compute functions (#331):
@@ -485,7 +501,7 @@ choose, as Zemax's plot, else -1 to 1) and
   live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
   test's patch of it takes effect). Collimated output:
-  `PupilWave.against_plane_wave` (`collimated` in the result; no PSF; phases on a plane across the
+  `PupilWave.against_plane_wave` (`collimated` in the result; its PSF is an angle, next entry; phases on a plane across the
   chief ray, `_on_plane_across_chief_ray`, #219). Collimated is the design's, not the field's: an
   aberrated off-axis field over the divergence limit, its axial light collimated, is compared
   with the plane too (`wavefront._mark_collimated_off_axis`, `PupilWave.axis_collimated`, #406). IP far from any focus and
@@ -528,6 +544,14 @@ choose, as Zemax's plot, else -1 to 1) and
   of 219 rays a light, no cache: 4 ms a result on most benches (131 designs: 90 % under 10 ms), 0.1 to 0.2 s where a
   field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s), on top of each settled update of
   each such plot in view. Not in: encircled energy, star test, image simulation, status bar.
+- `c.far_field` (#596): the PSF of light that leaves parallel (`wavefront.leaves_parallel`), as an angle. `compute_psf` hands it
+  the traced wave: `fill_far_field` -> `PsfResult.far_field` (`FarField`: µrad, Airy angle, `airy_half_widths_urad` (x, y: an ellipse with a cylinder), FWHM
+  along x and y (NaN under Strehl 0.1), `strehl_refocused`, `rms_refocused_waves`, `vergence_x_dioptres`, `vergence_y_dioptres`); None for light with an image. The sizes in µm stay empty unless `focal_length_mm` (a
+  perfect lens behind) is asked for; that raises for light with an image. Strehl over the sweep's points
+  (`strehl(over_quadrature=True)`), so it is the sweep's to 1e-7. The light as it is, divergence in; refocused = the brightest
+  focus of the perfect lens (`_brightest_moves`, from the smallest RMS error, `_smallest_rms_moves`; searched only where that leaves
+  < 0.8; with a cylinder one focus for x and one for y), shown where it differs by over `REFOCUSED_DIFFERENCE` (0.01). Drawn through `picture_scale`
+  (panel, report: µm or µrad / mrad), read by `far_field_text` (via `plot_geometry.psf_text`). Some 60 ms, 100 with the search.
 - `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
   side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
   checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the
@@ -1013,7 +1037,7 @@ add `airy_radius_name`.
   at the pivot, so the exit pupil is the image of it. Without that the pupil of relay_custom_spha
   was 93 mm off (Zemax: on the IP) and its RMS wavefront 139 waves against 7.6.
 - No refusal of the wavefront for "image plane far from any focus" (#218): the reference sphere
-  is defined wherever the IP is. Refuse the PSF only for a collimated output or a wavefront the
+  is defined wherever the IP is. Refuse the PSF only for a wavefront the
   rays cannot follow (`PupilWave.is_resolved`), and say which.
 - Two tilt conventions, both Zemax's RMS wavefront (centroid) operand (field scan, Detailed Fields):
   with an image the plane is fitted in the rays' cosines (reference sphere re-centred); a collimated
