@@ -65,6 +65,7 @@ from raycrafter.core.tolerances import (
     source_name,
     source_tolerances,
     tolerance_set_summary,
+    with_tolerances,
 )
 from raycrafter.core.tolerancing import BuildResult, FieldGrid, evaluate_build, field_grid
 from raycrafter.core.zmx_export_fields import is_round_about_axis
@@ -451,12 +452,17 @@ def evaluate_errors(
     Raises
     ------
     ValueError
-        If the design cannot be toleranced, or an error is impossible (e.g. no glass left).
+        If the design cannot be toleranced, an error is impossible (e.g. no glass left), or a
+        compensator is the gap behind the last element.
     """
     for index in errors:
         if not 0 <= index < len(state.elements):
             raise ValueError(f"There is no element {index}")
-    gaps = compensator_gap_indices(state) if compensator_gaps is None else list(compensator_gaps)
+    if compensator_gaps is None:
+        gaps = compensator_gap_indices(state)
+    else:  # checked as the set's own are; one of a way back is the first pass's (#588)
+        chosen = with_tolerances(state, {"compensator_gaps": list(compensator_gaps)})
+        gaps = compensator_gap_indices(chosen)
     grid = field_grid(state, state.tolerances.wavelengths_nm)
     design = evaluate_build(state, grid, {}, gaps)
     build = evaluate_build(state, grid, errors, gaps)
