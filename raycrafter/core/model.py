@@ -102,6 +102,7 @@ from raycrafter.core import (
     return_pass,
     scanner_parts,
     scanners,
+    source_power,
     stop,
     tolerances,
     user_parts,
@@ -1017,6 +1018,10 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_source_polarisation(self, kind: str, angle_deg: float | None = None) -> None:
         """Set the polarisation of the fields' light (see ``polarisation.set_source``)."""
         polarisation.set_source(self.state, kind, angle_deg)
+
+    def set_source_power(self, power_mw: float | None) -> None:
+        """Set the power of each beam, or none (see ``source_power.set_source_power``)."""
+        source_power.set_source_power(self.state, power_mw)
 
     def set_profile_and_fill_factor(self, profile: str | None, fill_factor: float | None) -> None:
         """Set the beam profile and fill factor, both or neither

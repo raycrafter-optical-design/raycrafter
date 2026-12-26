@@ -16,6 +16,7 @@ from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.history import UndoHistory
 from raycrafter.core.plot_geometry import percent_text
 from raycrafter.core.polarisation import (
+    SHARE_NAME,
     compute_polarisation,
     is_followed,
     leaving_text,
@@ -223,7 +224,7 @@ def test_a_fold_may_undo_what_the_plate_does_and_the_range_says_so() -> None:
     cube_back = result.steps[-1]
     assert cube_back.leaves_range == pytest.approx((0.0, 1.0), abs=1e-4)
     assert leaving_text(cube_back) == "0.0% (0.0 to 100.0%) straight on"
-    note = next(note for note in bench.transmission().notes if "beam splitter cubes leave" in note)
+    note = next(note for note in bench.transmission().notes if "left by polarisation" in note)
     assert "100.0% (0.0 to 100.0%)" in note
 
 
@@ -490,7 +491,7 @@ def test_compared_designs_say_how_much_light_is_left() -> None:
     tools.set_polarisation_plate(1, axis_deg=45.0)
     tools.save_design("45 degrees")
     designs = tools.compare_designs()["designs"]
-    left = [design["readouts"]["Light left by cubes and polarisers"] for design in designs]
+    left = [design["readouts"][SHARE_NAME] for design in designs]
     assert left == ["25.0%", "100.0%"]
 
 
@@ -500,7 +501,7 @@ def test_compared_designs_leave_the_objective_out_of_the_polarisation_too() -> N
     tools.set_back_aperture(1)
     tools.save_design("marked")
     readouts = tools.compare_designs()["designs"][0]["readouts"]
-    assert readouts["Light left by cubes and polarisers"] == "50.0%"
+    assert readouts[SHARE_NAME] == "50.0%"
 
 
 def test_each_wavelength_has_a_result_of_its_own() -> None:

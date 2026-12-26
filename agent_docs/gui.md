@@ -234,7 +234,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`PolarisationPlateSettings`). An angle without front or back (axis, linear light) is a `bar_controls.DirectionBox`: Qt's wrapping stuck at 0. On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
   What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings"; `refresh` is slow path, `refresh_polarisation` runs at every change but a drag's, as no ray is traced: an arrow held down keeps the slow path waiting) and `polarisation_table`
-  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
+  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised; both do without any glass.
+  Light on the detector: `collection_readout` (`CollectionReadout`) says "On the detector 77%" ("At the image" without one) for beams (`c.light_on_target`, `says_something`), "Light delivered" for object points; `refresh` traces (slow path),
+  `refresh_polarisation` does not and runs beside the glass readout's. Its breakdown: `LightDeliveredDialog.show_target`. `source_power_row` (`SourcePowerRow`): the power, under the polarisation; 0 = not given. The detector panel's title is of rays alone.
+  Light leaving a cube the other way: `cube_ways_marks` (`CubeWaysMarks`, one item in screen pixels on the SV and the folded view; View menu, `CUBE_WAYS_TEXT`, `SHOWN_KEY`) draws `c.cube_ways` (report3d.md) at every redraw;
+  words go where they cover least (`_beside`, `_place_label`) or are left out; "back 25%" in the folded view, where one cube has both passes. Tests: gui `test_cube_ways_gui`. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With

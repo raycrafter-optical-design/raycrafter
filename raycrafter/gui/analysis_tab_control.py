@@ -33,6 +33,7 @@ from raycrafter.gui.analysis_modes import (
 from raycrafter.gui.analysis_panels import (
     AnalysisPane,
 )
+from raycrafter.gui.cube_ways_marks import remember_ways_shown
 from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.eyepiece_view_panel import EyepieceViewPanel
 from raycrafter.gui.focus_guide_lines import remember_guides_shown
@@ -232,6 +233,12 @@ class AnalysisTabControl(_MainWindowPart):
         """Switch the focus guides on or off (View > Focus guides), remembered for next time."""
         remember_guides_shown(shown)
         self.update_focus_guides()
+
+    def show_cube_ways(self, shown: bool) -> None:
+        """Switch the light leaving cubes the other way on or off (#592), remembered for next time."""
+        remember_ways_shown(shown)
+        self.side_view.cube_ways.switched_on = shown
+        self.recompute_and_redraw()
 
     def update_focus_guides(self) -> None:
         """Draw the focus guides (#495) on the side view, and on the folded view while it is

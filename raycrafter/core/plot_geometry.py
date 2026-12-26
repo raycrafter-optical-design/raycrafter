@@ -78,6 +78,7 @@ def axis_ranges(
     close_z: bool = False,
     reach_z: float | None = None,
     incoming: Sequence[AnyElement] = (),
+    reach_y: float = 0.0,
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
 
@@ -101,6 +102,8 @@ def axis_ranges(
     incoming : sequence of elements, optional
         Elements about to be placed: the height makes room for them already, and for two
         or more (an assembly) the z range leaves room behind the last element to put them.
+    reach_y : float
+        A height (mm) to be shown too: of the light leaving a cube (``cube_ways.reach_mm``).
 
     Returns
     -------
@@ -145,7 +148,7 @@ def axis_ranges(
             lowest, highest = obstructions.y_extent_mm(element)
             tallest_semi_aperture = max(tallest_semi_aperture, abs(lowest), abs(highest))
     y_half_height = max(
-        DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
+        DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION), reach_y
     )
     return (DEFAULT_AXIS_Z_RANGE[0], z_max), (-y_half_height, y_half_height)
 

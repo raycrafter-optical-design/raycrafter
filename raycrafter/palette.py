@@ -191,6 +191,13 @@ def relative_luminance(colour: str) -> float:
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
 
+def blended(colour: str, background: str, strength: float) -> str:
+    """A hex colour as it looks over a background at an opacity (0 to 1), for what cannot be drawn
+    translucent."""
+    pairs = [(int(colour[i : i + 2], 16), int(background[i : i + 2], 16)) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(b + strength * (c - b)):02x}" for c, b in pairs)
+
+
 def hue_colour(hue: float) -> str:
     """A saturated colour of the given hue (0 to 1 round the colour wheel), dark enough to
     read on paper, as a hex string."""

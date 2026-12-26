@@ -46,6 +46,16 @@ EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation pla
 SECTION_MARKS = {"y": " (y)", "x": " (x)"}  # after a number of one section (#365)
 
 READOUT_SEPARATOR = "   "
+# The readouts that are a label and a value with no "=" between them
+FOOTER_LABELS = (
+    "Glass/coatings",
+    "Polarisation",
+    "GDD",
+    "Light delivered",
+    "On the detector",
+    "At the image",
+    "Phantom light",
+)
 MORE_MARK = " …"  # at the end of a line that had readouts dropped to fit
 
 
@@ -53,7 +63,7 @@ def _parts(text: str) -> tuple[str, str]:
     """Split only the first label, leaving units, qualifiers and warnings intact."""
     if text.startswith("f/"):
         return "Ratio", text
-    for label in ("Glass/coatings", "Polarisation", "GDD", "Light delivered", "Phantom light"):
+    for label in FOOTER_LABELS:
         if text.startswith(label + " "):
             return label, text[len(label) + 1 :]
     label, _, value = text.partition("=")

@@ -7,9 +7,9 @@ import sys
 import pytest
 
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.polarisation import SHARE_NAME
 from raycrafter.core.state import CubeKind, PolarisationKind, PolarisationPlateKind
 from raycrafter.gui.bench_viewer import element_rows
-from raycrafter.gui.glass_dialog import POLARISATION_ROW
 from raycrafter.gui.light_delivered_dialog import glass_rows
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.material_choice import CUSTOM
@@ -234,7 +234,7 @@ def test_the_glass_window_lists_the_light_behind_each_part(window):
     assert texts[-1][3] == "100.0%" and texts[-1][4].startswith("0.0% straight on")
     assert "circular" in texts[3][2]
     rows = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
-    assert POLARISATION_ROW in rows
+    assert SHARE_NAME in rows
     dialog.close()
 
 
@@ -277,7 +277,7 @@ def test_the_lists_say_how_a_plate_stands_and_a_cube_shares(window):
     rows = element_rows(window.model.state, {})
     assert "polarising, Tp 100%, Rs 100%" in rows[0][2][3]
     assert "fast axis 45 deg" in rows[PLATE][2][3]
-    assert glass_rows(window.model.compute_transmission())[-1][1] == "By polarisation"
+    assert glass_rows(window.model.compute_transmission())[-1][0] == "Polarisation"
 
 
 def test_the_report_has_a_table_for_each_wavelength(window):

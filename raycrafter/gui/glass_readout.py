@@ -30,7 +30,7 @@ POLARISATION_TOOLTIP = (
 class GlassReadout(QPushButton):
     """A flat button holding one number each for the whole system.
 
-    Hidden while the design has no lens of real glass. ``refresh`` takes a trace, so the
+    Hidden while the design has no lens of real glass and no polarised light. ``refresh`` takes a trace, so the
     window calls it only once nothing is being dragged. ``refresh_polarisation`` takes none: the
     share follows every step of a plate or polariser being turned (#592).
 
@@ -72,9 +72,11 @@ class GlassReadout(QPushButton):
         model: OpticalModel = self._model_source()
         lenses = model.state.lenses
         has_glass = any(not lens.is_paraxial for lens in lenses)
-        self.setVisible(has_glass)
+        # Polarised light counts without any glass too: mirrors and polarising parts act on it (#592)
+        shown = has_glass or is_followed(model.state)
+        self.setVisible(shown)
         dialog_open = self.dialog is not None and self.dialog.isVisible()
-        if not has_glass and not dialog_open:
+        if not shown and not dialog_open:
             return []
         # Without a microscope objective's own losses, as the design report has it (#527).
         objective = objective_to_leave_out(model.state)
@@ -92,19 +94,21 @@ class GlassReadout(QPushButton):
             transmitted += " (black box)"
         elif objective:
             transmitted += " (objective not counted)"
-        self._glass_text = f"Glass/coatings {transmitted}"
-        self._gdd_text = f"   GDD {gdd_text(dispersion.gdd_fs2)}"
+        self._glass_text = f"Glass/coatings {transmitted}   " if has_glass else ""
+        self._gdd_text = f"   GDD {gdd_text(dispersion.gdd_fs2)}" if has_glass else ""
         # As in the total, without what is left out of that
         self._show_text((transmission.polarisation or polarised[0]) if polarised else None)
-        if reasons:
+        if reasons and has_glass:
             self.setToolTip("\n".join(dict.fromkeys(reasons)))
+        elif not has_glass:
+            self.setToolTip("")
         elif transmission.black_boxes:  # what a box passes and where that comes from (#289)
             self.setToolTip("\n".join([self.normal_tooltip, *transmission.notes]))
         else:
             self.setToolTip(self.normal_tooltip)
         if polarised:
             warned = dict.fromkeys(each for result in polarised for each in result.warnings)
-            self.setToolTip("\n".join([*warned, POLARISATION_TOOLTIP, self.toolTip()]))
+            self.setToolTip("\n".join([*warned, POLARISATION_TOOLTIP, self.toolTip()]).strip())
         if self.dialog is not None:
             self.dialog.show_results(transmission, dispersion, polarised)
         return dispersion.pieces
@@ -121,8 +125,8 @@ class GlassReadout(QPushButton):
         """The readout's line, with the share of the selected field's light if one is polarised."""
         share = ""
         if polarised is not None:
-            share = f"   Polarisation {share_words(polarised.share, polarised.share_range)} left"
-        self.setText(f"{self._glass_text}{share}{self._gdd_text}")
+            share = f"Polarisation {share_words(polarised.share, polarised.share_range)} left"
+        self.setText(f"{self._glass_text}{share}{self._gdd_text}".replace(" " * 6, " " * 3).strip())
 
     def show_dialog(self) -> None:
         """Open the window of numbers, or bring it to the front."""
