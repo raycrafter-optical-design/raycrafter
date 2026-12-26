@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.arm_clashes` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
@@ -127,6 +127,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   Glasses: `materials.CUBE_MATERIALS` (N-BK7, N-SF1, fused silica) or a model glass, its own list: windows have no N-SF1.
   Refused: tilt (`plate_tilt.tilt_problem`), turning round (also in an asm), `set_window`, a side that is not a quarter turn.
   The light's share at the diagonal and its polarisation are not modelled (`light_share_note` in the light budget).
+  Light that enters or leaves by another face, or misses the diagonal, is just what the block's two square faces stop (checked with a six-faced
+  box, `tests/cube_in_space.through_the_box`), so nothing more is clipped.
+- `c.arm_clashes.clash_warnings(state)` (#592): glass on different legs that overlaps in space, only on a bench with a cube: the hulls
+  of what the 3D view draws, parted by a plane or not (`linprog`). A warning, never a refusal: report, `DesignSummary.warnings`, and in the status bar in short
+  (`short_clash_text`) before the other readouts, as the line cuts off its end; in full in its tooltip.
+  Not looked at: mirrors, mounts, the light. About 3 ms, so not during a drag.
 - `c.lens_coating` (#316): the coating the user gives a real-glass lens the catalogue does not know:
   `PlacedLens.coating` (`LensCoating` in `c.state_elements`: kind, design wavelength, reflectance; None =
   unknown, taken as bare). `make_coating` (names from scripts), `check_coating`, `set_lens_coating`

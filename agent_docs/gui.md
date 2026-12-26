@@ -228,7 +228,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   by windows and media.
 - Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the Mirror button's menu (`MIRROR_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
-  (`CubeSettings`: edge, side, "in" and "back" straight on or turned, glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
+  (`CubeSettings`: size, "light in" and "back" straight on or turned, "to side" (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With

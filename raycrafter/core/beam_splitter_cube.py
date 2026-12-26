@@ -208,6 +208,11 @@ def ways_text(cube: BeamSplitterCube) -> str:
     return f"light in: {going_in}, light back: {coming_back}"
 
 
+def way_text(cube: BeamSplitterCube) -> str:
+    """What a cube does to the light on the pass it stands for: "straight on" or "turned to +y"."""
+    return f"turned to {SIDE_NAMES[cube.turn_deg]}" if cube.turns else "straight on"
+
+
 def diagonal_corners_mm(cube_lens: PlacedLens) -> np.ndarray:
     """The four corners of a cube's diagonal, in order round it, in path coordinates (mm):
     shape (4, 3). The diagonal is the plane through the cube's middle with its normal at 45

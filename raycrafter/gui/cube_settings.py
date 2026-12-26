@@ -1,7 +1,7 @@
 """The context bar's controls for a beam splitter cube (#592), selected or being placed.
 
-Its size, glass (``MaterialChoice``) and coating, the side the turned light leaves by, and which way
-the light goes in it: going in, and coming back from a mirror. A cube of a return pass shows the
+Its size, which way the light goes in it (going in, and coming back from a mirror), the side the turned
+light leaves by, its glass (``MaterialChoice``) and coating. A cube of a return pass shows the
 settings of the light's first way through it, whichever of the two is selected. What can be made is
 decided by ``raycrafter.core.beam_splitter_cube``; ``gui.cube_actions`` acts on the changes.
 """
@@ -30,8 +30,8 @@ SIZE_RANGE_MM = (0.1, 200.0)
 SIDES = (
     (90.0, "+y", "Up in the side view"),
     (270.0, "-y", "Down in the side view"),
-    (0.0, "+x", "Across the side view"),
-    (180.0, "-x", "Across the side view"),
+    (0.0, "+x", "Away from you in the side view"),
+    (180.0, "-x", "Towards you in the side view"),
 )
 WAYS = ((False, "straight on"), (True, "turned"))
 
@@ -55,23 +55,23 @@ class CubeSettings(QWidget):
         self.size_box.valueChanged.connect(
             lambda value: self.settings_changed.emit({"size_mm": value})
         )
-        layout.addWidget(group("edge =", self.size_box))
+        layout.addWidget(group("size =", self.size_box))
+
+        self.going_in_box = self._way_box("What the diagonal does to the light going in")
+        self._send(self.going_in_box, "turns")
+        layout.addWidget(group("light in:", self.going_in_box))
+        self.coming_back_box = self._way_box(
+            "What the diagonal does to light a mirror sends back through the cube"
+        )
+        self._send(self.coming_back_box, "turns_back")
+        layout.addWidget(group("back:", self.coming_back_box))
 
         self.side_box = self._choice(SIDE_BOX_WIDTH_PX, "Side the turned light leaves by")
         for row, (degrees, text, tip) in enumerate(SIDES):
             self.side_box.addItem(text, degrees)
             self.side_box.setItemData(row, tip, Qt.ItemDataRole.ToolTipRole)
         self._send(self.side_box, "side_deg")
-        layout.addWidget(group("side:", self.side_box))
-
-        self.going_in_box = self._way_box("What the diagonal does to the light going in")
-        self._send(self.going_in_box, "turns")
-        layout.addWidget(group("in:", self.going_in_box))
-        self.coming_back_box = self._way_box(
-            "What the diagonal does to light a mirror sends back through the cube"
-        )
-        self._send(self.coming_back_box, "turns_back")
-        layout.addWidget(group("back:", self.coming_back_box))
+        layout.addWidget(group("to side:", self.side_box))
 
         self.material_choice = MaterialChoice(CUBE_MATERIALS, "The cube's glass")
         self.material_choice.material_box.setFixedWidth(MATERIAL_BOX_WIDTH_PX)
@@ -113,6 +113,8 @@ class CubeSettings(QWidget):
         self.side_box.setCurrentIndex(self.side_box.findData(side_deg(cube.cube)))
         self.going_in_box.setCurrentIndex(self.going_in_box.findData(cube.cube.turns))
         self.coming_back_box.setCurrentIndex(self.coming_back_box.findData(cube.cube.turns_back))
+        # Light that goes straight on both times leaves by no side
+        self.side_box.setEnabled(cube.cube.turns or cube.cube.turns_back)
         self.material_choice.show_material(cube.window.material)
         self.coating_box.setCurrentIndex(max(self.coating_box.findData(cube.window.coating), 0))
 

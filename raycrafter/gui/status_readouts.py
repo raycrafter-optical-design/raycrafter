@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QLabel, QPushButton
 
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
+from raycrafter.core.arm_clashes import clash_text, clashes, short_clash_text
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import BoxNote, black_box_notes
 from raycrafter.core.clear_aperture import LightOutside
@@ -138,7 +139,8 @@ class StatusReadouts(QLabel):
     the stop does not: it names an element, which the change may have removed. Nor do the
     black-box warnings, which name a box: they take a build and a trace of every field, so are
     worked out at each change but not during a drag, which moves elements but removes none. So
-    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium. The light
+    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium, and those of
+    lenses in one another's way at a beam splitter cube (``arm_clashes``, #592). The light
     outside a lens's stated clear aperture (#145) is weighed when no drag is on, and only if the
     trace shown found any; during a drag a lens with none any more drops out.
     """
@@ -162,6 +164,7 @@ class StatusReadouts(QLabel):
         self._black_box_notes: list[BoxNote] = []  # a box used beyond its fit (#575)
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._scanner_warnings: list[str] = []  # two fast scanners (#451)
+        self._clashes: list[tuple[int, int]] = []  # lenses in one another's way at a cube (#592)
         self._outside_clear: list[LightOutside] = []  # beyond a stated clear aperture (#145)
         self._measured = False  # whether the f-number and output have been computed
         # Afocal but for a little (#130, #459): its focal lengths are shown as infinite
@@ -198,6 +201,7 @@ class StatusReadouts(QLabel):
             self._black_box_notes = black_box_notes(model.state)
             self._immersion_warnings = immersion_warnings(model.state)
             self._scanner_warnings = scanner_warnings(model.state)
+            self._clashes = clashes(model.state)
             lit_outside = bool(fast_trace.lit_outside_clear)
             self._outside_clear = model.compute_light_outside_clear() if lit_outside else []
         elif not fast_trace.stop_values:
@@ -252,6 +256,8 @@ class StatusReadouts(QLabel):
         # A box used beyond its fit comes first: the line cuts off its end, and this says what
         # no other readout can (#575). The sentences in full are in the tooltip.
         readouts: list[str] = [note.short for note in self._black_box_notes if note.short]
+        if self._clashes:  # cut off as easily, and as hard to see elsewhere (#592)
+            readouts.append(short_clash_text(self._clashes))
         # (not the image plane's z: the ruler's zero is arbitrary, #454)
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
@@ -268,7 +274,8 @@ class StatusReadouts(QLabel):
             tip = COLLIMATED_TOOLTIP
         else:
             tip = F_NUMBER_HELP if self._f_number is not None else ""
-        in_full = [note.full for note in self._black_box_notes] + outside_clear
+        in_full = [note.full for note in self._black_box_notes]
+        in_full += [clash_text(state, *pair) for pair in self._clashes] + outside_clear
         self.setToolTip("\n".join(in_full + ([tip] if tip else [])))
 
     def _image_readouts(self, model: OpticalModel, fast_trace: FastTrace) -> list[str]:

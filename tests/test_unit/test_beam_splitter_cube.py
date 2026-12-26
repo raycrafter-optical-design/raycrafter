@@ -16,6 +16,8 @@ from raycrafter import Bench
 from raycrafter.core import (
     beam_splitter_cube,
     fold_path,
+    lens_coating,
+    optic_builder,
     placement,
     return_pass,
     return_pass_edits,
@@ -24,6 +26,7 @@ from raycrafter.core import (
     tolerances,
 )
 from raycrafter.core.analysis import trace_ray_bundles
+from raycrafter.core.arm_clashes import clash_warnings
 from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.model import OpticalModel
@@ -34,9 +37,11 @@ from raycrafter.core.section_view import folded_refusal, x_section_view
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.zmx_left_out import left_out_of_zmx
+from raycrafter.report import report_linked
 from tests.cube_in_space import (
     cube_bench,
     launched_rays,
+    through_the_box,
     traced_by_raycrafter,
     traced_in_space,
 )
@@ -93,6 +98,36 @@ def test_rays_and_paths_are_those_of_the_cube_in_space(side_deg, turns, turns_ba
             assert np.abs(place - true_place).max() < TOLERANCE_MM, name
             assert np.abs(heading - true_heading).max() < TOLERANCE_MM, name
             assert np.abs(path - true_path).max() < TOLERANCE_MM, name
+
+
+@pytest.mark.parametrize("side_deg, turns", list(itertools.product(SIDES_DEG, (False, True))))
+def test_light_that_leaves_by_another_face_or_misses_the_diagonal_is_stopped(side_deg, turns):
+    tools = tools_for_empty_bench()
+    tools.add_beam_splitter_cube(front_z_mm=30.0, size_mm=10.0, side_deg=side_deg, turns=turns)
+    tools.set_image_z(60.0)
+    tools.set_field(0, diameter_mm=13.0, angle_deg=9.0, angle_x_deg=-7.0, vergence_dioptres=6.0)
+    state = tools.model.state
+    legs = fold_path.legs(state)
+    paths = rays_in_space(state, legs, trace_ray_bundles(state, 6)[0])
+    points = np.stack([paths.x, paths.y, paths.z], axis=-1)
+    index = float(
+        np.ravel(optic_builder.glass("N-BK7").n(0.001 * state.fields[0].wavelength_nm))[0]
+    )
+    side = np.round([math.cos(math.radians(side_deg)), math.sin(math.radians(side_deg)), 0.0])
+    passed = stopped = 0
+    for start, front, *_, end in points.transpose(1, 0, 2):
+        direction = (front - start) / np.linalg.norm(front - start)
+        out = through_the_box(start, direction, np.array([0, 0, 35.0]), 5.0, index, side, turns)
+        assert (out is None) == bool(np.isnan(end).any())
+        if out is None:
+            stopped += 1
+            continue
+        passed += 1
+        place, heading = out
+        way = side if turns else np.array([0.0, 0.0, 1.0])
+        distance = 25.0 - (place - [0.0, 0.0, 35.0]) @ way  # the image, from the cube's middle
+        assert end == pytest.approx(place + distance / (heading @ way) * heading, abs=TOLERANCE_MM)
+    assert passed > 10 and stopped > 10
 
 
 @pytest.mark.parametrize("glass", ["N-BK7", "N-SF1"])
@@ -565,3 +600,66 @@ def test_a_new_cube_fits_where_a_window_would():
     tools.add_lens("AC254-100-A")
     cube = beam_splitter_cube.make_cube(z=0.0)
     assert placement.free_front_z(tools.model.state, [cube], 200.0) == pytest.approx(200.0)
+
+
+# ------------------------------------------------------------------- the two arms, and words
+
+
+def two_arms(main_part: str, side_part: str, gap_mm: float, size_mm: float = 25.4):
+    """A lens in each arm of a cube, both ``gap_mm`` from it."""
+    tools = tools_for_empty_bench()
+    tools.add_beam_splitter_cube(size_mm=size_mm)
+    tools.add_lens(main_part)
+    tools.add_mirror(incidence_deg=0.0)
+    tools.set_gap(0, gap_mm)
+    tools.set_gap(1, 80.0)
+    tools.send_light_back(2)
+    tools.add_lens(side_part)
+    tools.set_gap(4, gap_mm)
+    return tools
+
+
+def test_lenses_of_the_two_arms_in_one_anothers_way_are_warned_about():
+    # 2" lenses reach 25.4 mm across, more than the 12.7 + 5 mm from the cube's middle to each
+    tools = two_arms("AC508-100-A", "AC508-075-A", 5.0)
+    (warning,) = clash_warnings(tools.model.state)
+    assert "AC508-075-A (element 5) overlaps AC508-100-A (element 1)" in warning
+    assert warning in tools.get_summary()["warnings"]
+    tools.set_gap(4, 14.0)  # 26.7 mm from the middle: past the other lens's rim
+    assert clash_warnings(tools.model.state) == []
+
+
+@pytest.mark.parametrize(
+    "parts, gap_mm, size_mm, clash",
+    [
+        (("AC254-100-A", "AC254-050-A"), 0.0, 25.4, False),  # as wide as the cube: they touch
+        (("AC254-100-A", "AC254-050-A"), 1.0, 12.7, True),
+        (("AC254-100-A", "AC508-075-A"), 5.0, 25.4, False),  # the narrow one is below the wide
+    ],
+)
+def test_which_lenses_of_the_two_arms_clash(parts, gap_mm, size_mm, clash):
+    assert bool(clash_warnings(two_arms(*parts, gap_mm, size_mm).model.state)) == clash
+
+
+def test_a_bench_without_a_cube_is_never_looked_at_for_clashes():
+    tools = tools_for_empty_bench()
+    tools.add_lens("AC508-100-A")
+    tools.add_mirror(incidence_deg=45.0)
+    tools.add_lens("AC508-075-A")
+    assert clash_warnings(tools.model.state) == []
+
+
+def test_the_report_calls_it_a_cube_and_says_what_it_does_on_each_pass():
+    state = case_that_must_work().model.state
+    going_in, coming_back = (report_linked.row_values(state.elements[i], 555.0) for i in (0, 4))
+    assert going_in["kind"] == coming_back["kind"] == "beam splitter cube"
+    assert going_in["notes"] == "light straight on"
+    assert coming_back["notes"] == "light turned to +y"
+
+
+def test_a_cubes_coating_is_one_of_its_settings():
+    tools = tools_for_empty_bench()
+    tools.add_beam_splitter_cube()
+    problem = lens_coating.coating_problem(tools.model.state.elements[0], tools.model.catalog)
+    assert problem is not None and "its coating is set with its size" in problem
+    assert "is a window" not in problem

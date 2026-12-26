@@ -576,3 +576,8 @@ W: the mirror image of a cube in its diagonal is the cube, so the same glass is 
 dispersion, locks and drawing come for nothing.
 X: an element class of its own (every list of "what is glass" would need it); a fold mirror between two half blocks (three elements to
 keep together, and no glass when straight).
+
+### 261226 Lenses of a cube's two arms in one another's way are warned about, not refused (#592 review)
+D: `c.arm_clashes`: a sentence for each two pieces of glass on different legs whose hulls meet; only with a cube on the bench.
+W: the gap rules work along the light, and a cube puts two stretches of it side by side; 2" lenses close to a 1" cube are an easy mistake.
+X: refusing the edit (the user may be half way through a move); the same for fold mirrors (no request, and other benches stay as they are).

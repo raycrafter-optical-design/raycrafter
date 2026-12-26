@@ -1,6 +1,8 @@
 """GUI tests: placing a beam splitter cube, choosing which way the light goes in it, and what the
 window then draws (#592)."""
 
+import sys
+
 import numpy as np
 import pytest
 
@@ -10,9 +12,16 @@ from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.return_pass_actions import SendBackDialog
 from raycrafter.gui.tool_palette import MIRROR_FAMILY, Tool
 from tests.return_pass_benches import check_exact
-from tests.test_unit.test_beam_splitter_cube import case_that_must_work
+from tests.test_unit.test_beam_splitter_cube import case_that_must_work, two_arms
 
-from .helpers import FakeClick, element_menu_action, scene_point_on_axis
+from .helpers import (
+    LINUX_TEXT_ROOM_PX,
+    NARROW_SCREEN_PX,
+    WIDEST_MINIMUM_PX,
+    FakeClick,
+    element_menu_action,
+    scene_point_on_axis,
+)
 
 
 @pytest.fixture
@@ -142,13 +151,16 @@ def test_the_dialog_draws_light_that_leaves_by_the_side(two_ways):
 
 
 def test_the_cubes_page_fits_the_smallest_window(application):
-    from .helpers import WIDEST_MINIMUM_PX
-
     window = new_window(application)
     window.tools.choose_tool(Tool.ADD_BEAM_SPLITTER_CUBE)
     choose(window.context_bar.cube_settings.material_choice.material_box, "custom")
-    application.processEvents()
     assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    # And it is shown there, not put behind the bar's >> button
+    window.resize(
+        NARROW_SCREEN_PX if sys.platform == "darwin" else NARROW_SCREEN_PX + LINUX_TEXT_ROOM_PX, 800
+    )
+    application.processEvents()
+    assert cube_page(window).isVisible()
 
 
 def test_the_diagonal_is_drawn_on_the_bench(two_ways):
@@ -164,3 +176,23 @@ def test_the_diagonal_is_drawn_on_the_bench(two_ways):
     ends = {(round(z_mm, 6), round(y_mm, 6)) for z_mm, y_mm in zip(z[-3:], y[-3:])}
     # Light coming back along -z is turned to +y by a diagonal from the top left to the bottom right
     assert {(30.0, 12.7), (55.4, -12.7)} <= ends
+
+
+def test_the_side_can_be_chosen_only_if_the_light_is_turned(two_ways):
+    window = two_ways
+    window.side_view.set_selected_element(0)
+    settings = window.context_bar.cube_settings
+    assert settings.side_box.isEnabled()
+    choose(settings.coming_back_box, False)
+    assert not settings.side_box.isEnabled()
+    choose(settings.going_in_box, True)
+    assert settings.side_box.isEnabled()
+
+
+def test_lenses_in_one_anothers_way_are_named_in_the_status_bar(application):
+    window = MainWindow(two_arms("AC508-100-A", "AC508-075-A", 5.0).model)
+    window.show()
+    window.recompute_and_redraw()
+    readouts = window.status_label
+    assert readouts.text().startswith("Elements 1 and 5 overlap in space")  # first: never cut off
+    assert "AC508-075-A (element 5) overlaps AC508-100-A (element 1)" in readouts.toolTip()

@@ -197,3 +197,54 @@ def _refracted(rays: Traced, vertex, axis, radius: float, before: float, after: 
     ratio = before / after
     bent = np.sqrt(1.0 - ratio**2 * (1.0 - cosine**2)) - ratio * cosine
     return point, ratio * direction + bent[:, None] * normal, path
+
+
+def through_the_box(
+    point: np.ndarray,
+    direction: np.ndarray,
+    centre: np.ndarray,
+    half_mm: float,
+    index: float,
+    side: np.ndarray,
+    turns: bool,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """One ray, met going along +z, through a cube of six real faces with a diagonal inside.
+
+    Where it leaves and which way it goes; None if it misses the cube, enters or leaves by another
+    face than it should, or misses the diagonal.
+    """
+
+    def next_face(start: np.ndarray, heading: np.ndarray) -> tuple[float, np.ndarray]:
+        """How far from inside the cube to the face a ray leaves by, and that face's normal."""
+        away = [
+            ((math.copysign(half_mm, heading[i]) - start[i]) / heading[i], i)
+            for i in range(3)
+            if heading[i] != 0.0
+        ]
+        distance, axis = min(away)
+        normal = np.zeros(3)
+        normal[axis] = math.copysign(1.0, heading[axis])
+        return distance, normal
+
+    def bent(heading: np.ndarray, normal: np.ndarray, ratio: float) -> np.ndarray:
+        cosine = float(heading @ normal)
+        return ratio * heading + (
+            math.sqrt(1.0 - ratio**2 * (1.0 - cosine**2)) - ratio * cosine
+        ) * (normal)
+
+    here = point - centre
+    here = here + (-half_mm - here[2]) / direction[2] * direction
+    if max(abs(here[0]), abs(here[1])) > half_mm:
+        return None  # past the front face
+    heading = bent(direction, Z_AXIS, 1.0 / index)
+    diagonal = (side - Z_AXIS if turns else side + Z_AXIS) / math.sqrt(2.0)
+    to_diagonal = -(here @ diagonal) / (heading @ diagonal)
+    if not 0.0 <= to_diagonal <= next_face(here, heading)[0]:
+        return None
+    here = here + to_diagonal * heading
+    if turns:
+        heading = heading - 2.0 * (heading @ diagonal) * diagonal
+    distance, normal = next_face(here, heading)
+    if not np.allclose(normal, side if turns else Z_AXIS):
+        return None
+    return centre + here + distance * heading, bent(heading, normal, index)
