@@ -211,7 +211,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   uses), worker `ct.collection_search_worker`. `m.collection_search_tools` `collection_search_job_tools` (`COLLECTION_SEARCH_TOOL_NAMES`):
   `start_collection_search`, `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so
   far), `cancel_collection_search`; a design is opened with `load_project(project_file)`. Bench side: `raycrafter.collection_search_methods`
-  `find_collection_lenses` (runs locally, on threads); `open_found_design` opens either search's designs.
+  `find_collection_lenses` (runs locally, on threads); `open_found_design` opens the designs of all these searches.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the
@@ -247,7 +247,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
   setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
   `_state()`; the setter's warnings are `UserWarning`s).
-- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf` (`far_field` and `focal_length_mm` for light that leaves parallel, #596), `get_wavefront_vs_field`, `get_seidel` (#323:
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf` (`far_field` and `focal_length_mm` for light that leaves parallel, #596), `get_two_photon_spot` (#595), `get_wavefront_vs_field`, `get_seidel` (#323:
   `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `field_notes`, `note`
   = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes), `get_zernike`
   (#504: `ZernikeResult.to_dict()`, `note` = why none). Bench side:

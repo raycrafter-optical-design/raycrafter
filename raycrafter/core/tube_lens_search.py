@@ -88,6 +88,7 @@ from raycrafter.core.tube_lens_result import (
     WRONG_SIZE,
     FoundDesign,
     TubeLensResult,
+    bought_sentence,
     coverage_sentence,
     give_ranks,
     left_out_sentence,
@@ -168,6 +169,15 @@ def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
         return None
 
     return reason
+
+
+def refuse_unknown_parts(request: LensChoice, catalog: LensCatalog) -> None:
+    """``ValueError`` if a part to leave out is not in the catalogue: a slip of the pen, or the
+    part would be used after all."""
+    in_catalogue = {entry.part_number for entry in catalog.values()}
+    unknown = [part for part in request.leave_out if part not in in_catalogue]
+    if unknown:
+        raise ValueError(f"Not in the catalogue, so it cannot be left out: {', '.join(unknown)}")
 
 
 def _lenses_for(
@@ -318,10 +328,15 @@ def _first_with_each_count(designs: list[FoundDesign], most: int) -> list[FoundD
     return kept
 
 
-def _designs_to_build(designs: list[FoundDesign], request: LensChoice) -> list[FoundDesign]:
+def _designs_to_build(
+    designs: list[FoundDesign],
+    request: LensChoice,
+    promise: Callable[[FoundDesign], float] | None = None,
+) -> list[FoundDesign]:
     """The most promising of the measured designs (given in that order), to be judged as built.
     With a preferred supplier those of its lenses alone fill the list, and only the most
-    promising of the others are tried against them."""
+    promising of the others are tried against them. ``promise`` is what they were sorted by, if
+    not ``_promise_measured``."""
     most = request.designs + EXTRA_AS_BUILT
     preferred = request.preferred_supplier
     if preferred is None:
@@ -330,7 +345,7 @@ def _designs_to_build(designs: list[FoundDesign], request: LensChoice) -> list[F
     others = [design for design in designs if not _wholly_of(design.parts, preferred)]
     chosen = _first_with_each_count(own, most)
     chosen += _first_with_each_count(others, max(OTHERS_AS_BUILT, most - len(chosen)))
-    return sorted(chosen, key=_promise_measured)
+    return sorted(chosen, key=promise or _promise_measured)
 
 
 def _name(parts: list[PlacedPart]) -> str:
@@ -485,16 +500,19 @@ def _expected_error(error_waves: float, spherical_sizes_waves: float) -> float:
     return math.hypot(error_waves, SPHERICAL_SIZE_WEIGHT * spherical_sizes_waves)
 
 
+def rms_error_waves(strehl: float) -> float:
+    """The RMS wavefront error that gives a Strehl ratio, by Marechal's rule, in waves."""
+    return math.sqrt(-math.log(max(strehl, 1e-6))) / (2.0 * math.pi)
+
+
 def _promise(candidate: _Candidate) -> float:
     """How promising a combination of the search is as built; lower is better."""
     return _expected_error(candidate.merit_waves, candidate.spherical_sizes_waves)
 
 
 def _promise_measured(design: FoundDesign) -> float:
-    """The same of a design RayCrafter has measured, from its worst Strehl ratio on paper
-    (as an RMS wavefront error, by Marechal's rule)."""
-    worst = max(min(design.measures.strehl), 1e-6)
-    error_waves = math.sqrt(-math.log(worst)) / (2.0 * math.pi)
+    """The same of a design RayCrafter has measured, from its worst Strehl ratio on paper."""
+    error_waves = rms_error_waves(min(design.measures.strehl))
     return _expected_error(error_waves, design.spherical_sizes_waves or 0.0)
 
 
@@ -700,10 +718,7 @@ def find_tube_lenses(
     else:
         table = LensShapeTable(catalog)
     report(0.0, "Reading the lenses")
-    in_catalogue = {entry.part_number for entry in catalog.values()}
-    unknown = [part for part in request.leave_out if part not in in_catalogue]
-    if unknown:
-        raise ValueError(f"Not in the catalogue, so it cannot be left out: {', '.join(unknown)}")
+    refuse_unknown_parts(request, catalog)
     lenses = _lenses_for(request, table)
     shape_count = len(lenses.oriented.shapes)
     counts = list(range(request.fewest_lenses, request.most_lenses + 1))
@@ -901,6 +916,10 @@ def find_tube_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
+    if designs and bought is not None:
+        assert bought.space_and_pulse is not None
+        limits = " ".join(compared_notes(bought.space_and_pulse, request))
+        covered.append(bought_sentence(designs[0], bought, limits=limits))
     report(1.0, "Done")
     return TubeLensResult(
         request=request,

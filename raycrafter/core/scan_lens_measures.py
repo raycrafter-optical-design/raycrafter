@@ -100,6 +100,17 @@ def refocus_evenly(state: OpticalState, light: Light) -> float:
     return state.image_z
 
 
+def field_at_a_glance(state: OpticalState) -> tuple[float, float, float]:
+    """The lowest Strehl ratio of a design's fields, the least share of a field's light that
+    gets through, and the largest angle to the axis of a chief ray at the image."""
+    strehls = [compute_psf(each).strehl for each in _each_field(state)]
+    summary = compute_design_summary(state)
+    through = np.array(summary.rays_transmitted) / np.array(summary.rays_launched)
+    last = _selected(state, len(state.fields) - 1)
+    angle_deg = compute_incident_angles(last).largest_chief_angle_deg
+    return float(np.nan_to_num(strehls).min()), float(through.min()), angle_deg
+
+
 def scan_measures(
     state: OpticalState, light: Light, measures: DesignMeasures, catalog: LensCatalog
 ) -> ScanMeasures:

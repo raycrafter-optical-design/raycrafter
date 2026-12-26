@@ -38,6 +38,9 @@ class LensChoice(Protocol):
     def wavelengths_nm(self) -> tuple[float, ...]: ...
 
     @property
+    def leave_out(self) -> tuple[str, ...]: ...
+
+    @property
     def designs(self) -> int: ...
 
     @property

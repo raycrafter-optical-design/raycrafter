@@ -428,6 +428,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.files.stop()
             self.tolerancing.stop()
             self.psf_panel.stop_light_sheet()
+            self.two_photon_panel.stop()
             if self.gaps_window is not None:
                 self.gaps_window.leave_no_process()
             if self.image_window is not None:
@@ -666,6 +667,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             # The slower plots wait for the mouse to be released; faded, they read as stale.
             self.slow_timer.stop()
             self.set_slow_plots_faded(True)
+            self.two_photon_panel.stop()  # the drag needs the processor
             for panel in (self.ray_fan_panel, self.focal_rays_panel.plot_widget):
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:

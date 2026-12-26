@@ -161,6 +161,7 @@ ORIENTED_PLOTS = (
     "detector",
     "footprint",
     "psf",
+    "two_photon",
     "grid_distortion",
     "back_aperture",
     "footprint_diagram",

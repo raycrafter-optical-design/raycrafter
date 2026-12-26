@@ -8,22 +8,42 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.scan_lens_measures import ScanMeasures
 from raycrafter.core.scan_lens_request import ScanLensRequest
-from raycrafter.core.tube_lens_result import SAME_STREHL, FoundDesign, TubeLensResult
+from raycrafter.core.tube_lens_result import (
+    POOR_STREHL,
+    FoundDesign,
+    TubeLensResult,
+    bought_sentence,
+)
 
 ACHROMAT_PAIR = "pair of achromats"
 
-# A lead in Strehl ratio over a bought lens that its own making errors, which are not known, could
-# not explain away: the found designs of #593 lose 0.04 to 0.13 between paper and as built
-CLEAR_LEAD = 0.1
-
-FOCAL_LENGTH_APART = 0.05  # as a share: a bought lens further off is another task
 EVEN_FROM = 0.9  # a field whose lowest Strehl ratio is this share of its highest is even
+
+
+@dataclass
+class AtAngle:
+    """How a design does over a smaller scan angle than was asked for: the one that a bought lens
+    is made for.
+
+    Attributes
+    ----------
+    field_deg : float
+    strehl : list of float
+        On the axis, at half and at the whole of ``field_deg``, the worst of the wavelengths,
+        on the flat plane that is best for those.
+    light_through : float
+        The least share of a beam that gets through.
+    """
+
+    field_deg: float
+    strehl: list[float]
+    light_through: float
 
 
 @dataclass
@@ -35,9 +55,17 @@ class ScanDesign(FoundDesign):
     ----------
     scan : ScanMeasures or None
         What RayCrafter's analyses say of it as a scan lens.
+    made_for : AtAngle or None
+        A bought lens asked to go further than its maker made it for: how it is over its own
+        angle, with the mirror where its maker puts it.
+    mounting_loss_waves : float or None
+        The RMS wavefront error that lenses mounted a little off should add at full field, to
+        third order (``mounting_loss``): it chose which designs were judged as built.
     """
 
     scan: ScanMeasures | None = None
+    made_for: AtAngle | None = None
+    mounting_loss_waves: float | None = None
 
     def field_sentence(self) -> str:
         """How even, how flat and how telecentric its field is, in words."""
@@ -73,6 +101,7 @@ class ScanDesign(FoundDesign):
             "mirror_distance_mm": mirror_distance_mm,
             "scan": self.scan.to_plain(),
             "field": self.field_sentence(),
+            "made_for": self.made_for and asdict(self.made_for),
         }
 
 
@@ -85,13 +114,17 @@ class ScanLensResult(TubeLensResult):
     achromat_pair : FoundDesign or None
         The best pair of one achromat facing itself (a Plossl) of the focal length: the scan
         lens one would build without a search.
+    others_to_buy : list of ScanDesign
+        The catalogue's other scan lenses near the focal length, nearest first, each at its own.
     """
 
     achromat_pair: FoundDesign | None = None
+    others_to_buy: list[ScanDesign] = field(default_factory=list)
 
     def compared(self) -> Iterator[FoundDesign]:
         """The designs that the found ones are compared with, those there are."""
-        for design in (self.single_achromat, self.achromat_pair, self.bought_lens):
+        simple = (self.single_achromat, self.achromat_pair)
+        for design in (*simple, self.bought_lens, *self.others_to_buy):
             if design is not None:
                 yield design
 
@@ -126,14 +159,17 @@ class ScanLensResult(TubeLensResult):
 
     def to_plain(self) -> dict:
         pair = self.achromat_pair and self.achromat_pair.to_plain()
-        return {**super().to_plain(), "achromat_pair": pair}
+        others = [design.to_plain() for design in self.others_to_buy]
+        return {**super().to_plain(), "achromat_pair": pair, "others_to_buy": others}
 
     def save_projects(self, folder: str | Path) -> list[Path]:
-        """As ``TubeLensResult.save_projects``, with "pair of achromats ..." too."""
+        """As ``TubeLensResult.save_projects``, with "pair of achromats ..." and the other
+        lenses to buy too."""
         written = super().save_projects(folder)
-        if self.achromat_pair is not None:
-            stem = f"{ACHROMAT_PAIR} {self.achromat_pair.safe_name}"
-            written.append(self.achromat_pair.save_project(written_beside(folder, stem)))
+        for design in (self.achromat_pair, *self.others_to_buy):
+            if design is not None:
+                stem = f"{design.kind} {design.safe_name}"
+                written.append(design.save_project(written_beside(folder, stem)))
         return written
 
 
@@ -168,37 +204,33 @@ def scan_coverage_sentence(coverage: Coverage, shapes: int, tried_among: int) ->
     )
 
 
-def bought_sentence(best: FoundDesign, bought: FoundDesign) -> str:
-    """How the first design compares with the bought lens, whose own making errors are not
-    known: a small lead makes it as good, not better."""
-    if best.measures.as_built is not None and bought.measures.as_built is not None:
-        ours, theirs = best.measures.as_built.median_strehl, bought.measures.as_built.median_strehl
-        how = "median Strehl ratio as built"
-    else:
-        ours, theirs = min(best.measures.strehl), min(bought.measures.strehl)
-        how = "lowest Strehl ratio of the field on paper"
-    lead = ours - theirs
-    if lead > CLEAR_LEAD:
-        verdict = "better than"
-    elif lead >= -SAME_STREHL:
-        verdict = "as good as"
-    else:
-        verdict = "not as good as"
-    text = (
-        f"The first design is {verdict} the bought {bought.name} "
-        f"({bought.measures.focal_length_mm:.1f} mm) for this light: {how} {ours:.2f} against "
-        f"{theirs:.2f}. What the bought lens loses in its making is not known"
+def poor_sentence(best: FoundDesign) -> str:
+    """A warning if even the first design is of little use; "" if it is not so."""
+    lowest = min(best.measures.strehl)
+    if lowest >= POOR_STREHL:
+        return ""
+    return (
+        f"NO GOOD DESIGN: at its worst point the first has a Strehl ratio of {lowest:.2f}, where "
+        "0.8 is as good as perfect. A smaller scan angle, a narrower beam or a longer focal "
+        "length is easier."
     )
-    longer = bought.measures.focal_length_mm / best.measures.focal_length_mm - 1.0
-    if abs(longer) > FOCAL_LENGTH_APART:
-        text += (
-            ", and its focal length is longer, which gives larger spots and is easier"
-            if longer > 0.0
-            else ", and its focal length is shorter, which gives smaller spots and is harder"
-        )
-    through = bought.measures.light_through
-    if through < 0.999:
-        text += f", and at full scan it passes {100.0 * through:.0f} % of the light"
+
+
+def scan_bought_sentence(
+    best: FoundDesign, bought: FoundDesign, best_there: AtAngle | None = None, limits: str = ""
+) -> str:
+    """``bought_sentence`` for a scan lens. ``best_there`` is the design over the angle that the
+    bought lens is made for, where that is less than was asked."""
+    text = bought_sentence(best, bought, "full scan", limits)
+    if not isinstance(bought, ScanDesign) or bought.made_for is None:
+        return text
+    own = bought.made_for
+    text += (
+        f" It is made for {own.field_deg:g} deg: there, on paper, its lowest Strehl ratio is "
+        f"{min(own.strehl):.2f}"
+    )
+    if best_there is not None:
+        text += f" and the design's {min(best_there.strehl):.2f}"
     return text + "."
 
 

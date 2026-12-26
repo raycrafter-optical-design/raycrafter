@@ -223,3 +223,12 @@ def test_a_scan_lens_keeps_both_limits():
     )
     assert front.designs
     assert all(d.space_and_pulse.free_before_mm >= 26.0 - 1e-6 for d in front.designs)
+
+
+def test_a_bought_lens_that_does_not_keep_the_limits_is_compared_and_said_so():
+    request = ScanLensRequest(50.0, designs=2, as_built=False, largest_gdd_fs2=1400.0)
+    result = find_scan_lenses(request, small_scan_catalog())
+    assert result.designs and result.bought_lens is not None
+    assert result.bought_lens.space_and_pulse.gdd_fs2 > 1400.0
+    (said,) = [each for each in result.covered if "the bought Thorlabs SL50-2P2" in each]
+    assert "It does not keep the limits asked for: it stretches the pulse more" in said

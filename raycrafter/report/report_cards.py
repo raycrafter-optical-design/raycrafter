@@ -38,6 +38,7 @@ from raycrafter.core.plot_geometry import (
     vignetting_notes,
     vignetting_text,
 )
+from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -45,6 +46,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedLens,
 )
+from raycrafter.core.two_photon import light_text, missing_text, spot_text
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.report import (
     chart_specs,
@@ -58,6 +60,7 @@ from raycrafter.report.polychromatic_figures import (
     draw_colour_spot,
     draw_focal_shift,
 )
+from raycrafter.report.two_photon_figures import draw_two_photon_scan, draw_two_photon_spot
 from raycrafter.report.wavefront_figures import (
     draw_light_sheet,
     draw_psf,
@@ -144,6 +147,43 @@ def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
             "span-3",
         ),
     ]
+
+
+def two_photon_cards(model: OpticalModel) -> list[str]:
+    """The cards of the two-photon spot and of its size across the scan (#595): none for light of
+    too short a wavelength, or with no focus; the second only for a design with light at several
+    angles, as it takes a few seconds."""
+    spot = model.compute_two_photon_spot()
+    if spot.unavailable_reason:
+        return []
+    words = [spot_text(spot), light_text(spot), spot.included]
+    cards = [
+        analysis_card_html(
+            "two_photon",
+            "Two-photon spot",
+            "",
+            " &middot; ".join(html.escape(each) for each in words),
+            lambda: (
+                figures.figure_to_inline_svg(draw_two_photon_spot(spot))
+                + figures.notes_html(spot.notes)
+            ),
+            "span-3",
+        )
+    ]
+    if len(model.state.fields) > 1 or has_scanners(model.state):
+        scan = model.compute_two_photon_scan()
+        swung = f"Field {scan.field_index} swung"
+        cards.append(
+            analysis_card_html(
+                "two_photon_scan",
+                "Two-photon spot across the scan",
+                scan.unavailable_reason,
+                html.escape(". ".join(filter(None, [swung, missing_text(scan)]))),
+                lambda: figures.figure_to_inline_svg(draw_two_photon_scan(scan)),
+                "span-3",
+            )
+        )
+    return cards
 
 
 def colour_cards(model: OpticalModel) -> list[str]:
