@@ -418,3 +418,15 @@ def test_a_pasted_cell_runs_no_formula_and_takes_in_no_other_cell():
 
     assert cells[1][1] == '"""Best"" lenses"'
     assert cells[4][5] == "'=1+1"
+
+
+def test_the_cousa_from_its_published_lenses_is_the_product_its_black_box_is():
+    model = empty_model()
+    model.set_field_value(0, "wavelength_nm", 920.0)
+    model.add_lens("Cousa (published lenses)")
+    model.add_lens("Pacific Optica Cousa")
+
+    (row,) = listed(model).to_order
+
+    assert (row.supplier, row.part_number, row.quantity) == ("Pacific Optica", "Cousa", 2)
+    assert not listed(model).not_to_order

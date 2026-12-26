@@ -82,6 +82,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.core.windows import is_window
+from raycrafter.gui.collar_actions import CollarActions
 from raycrafter.gui.cube_actions import CubeActions
 from raycrafter.gui.custom_part_actions import CustomPartActions
 from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR
@@ -151,6 +152,7 @@ class ToolActions:
         self.polarisation_tool: PolarisationActions = PolarisationActions(
             self
         )  # wave plates (#592)
+        self.collar = CollarActions(self)  # an objective's correction collar
         self.objectives = ObjectiveActions(self)  # the Objective tool and its drawer (#587)
         self.lens_coating: LensCoatingActions = LensCoatingActions(
             self
@@ -357,6 +359,8 @@ class ToolActions:
             self.bar.obstruction_settings.show_obstruction(element)
         elif self.cube_tool.show_for(element) or self.polarisation_tool.show_for(element):
             pass  # a beam splitter cube, wave plate or polariser, which are windows too
+        elif self.collar.show_for(element):
+            pass  # an objective with a correction collar
         elif is_window(element):
             assert isinstance(element, PlacedLens)  # as is_window found
             self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window

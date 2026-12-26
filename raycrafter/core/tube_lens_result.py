@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from raycrafter.core import mount_presets, project_file
+from raycrafter.core.adjustments import AdjustmentAdvice
+from raycrafter.core.lens_counts import LensCountQuality, lens_count_table
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
 from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
 from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
@@ -74,6 +76,9 @@ class FoundDesign:
         The design itself, as a bench.
     project_file : str
         Where it has been saved (``save_project``); empty if it has not.
+    adjustments : AdjustmentAdvice or None
+        What to make adjustable, how far and how finely, and what can be fixed; None if it was not
+        worked out.
     """
 
     kind: str
@@ -92,6 +97,7 @@ class FoundDesign:
     rank: int = 0
     state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
     project_file: str = ""
+    adjustments: AdjustmentAdvice | None = None
 
     @property
     def lens_count(self) -> int:
@@ -138,6 +144,7 @@ class FoundDesign:
             "spherical_sizes_waves": self.spherical_sizes_waves,
             **self.measures.to_plain(),
             **(self.space_and_pulse.to_plain() if self.space_and_pulse else {}),
+            "adjustments": self.adjustments and self.adjustments.to_plain(),
             "notes": self.notes,
             "project_file": self.project_file,
         }
@@ -167,6 +174,10 @@ class TubeLensResult:
     stopped : bool
         True if the search was stopped before its end.
     seconds : float
+    by_lens_count : list of LensCountQuality
+        The best design judged with one, two and three lenses, and which were not searched.
+    lens_count_advice : str
+        Whether another lens is worth it, in plain words.
     """
 
     request: SearchLimits
@@ -178,6 +189,8 @@ class TubeLensResult:
     covered: list[str]
     stopped: bool
     seconds: float
+    by_lens_count: list[LensCountQuality] = field(default_factory=list)
+    lens_count_advice: str = ""
 
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
@@ -188,10 +201,24 @@ class TubeLensResult:
             "bought_lens": self.bought_lens and self.bought_lens.to_plain(),
             "comparison_notes": self.comparison_notes,
             "coverage": [asdict(each) for each in self.coverage],
+            "by_lens_count": [each.to_plain() for each in self.by_lens_count],
+            "lens_count_advice": self.lens_count_advice,
             "covered": self.covered,
             "stopped": self.stopped,
             "seconds": round(self.seconds, 1),
         }
+
+    def lens_count_table(self) -> str:
+        """The best design with each number of lenses, a line each, and the advice."""
+        return f"{lens_count_table(self.by_lens_count)}\n{self.lens_count_advice}"
+
+    def adjustments_table(self) -> str:
+        """What to make adjustable in each design, for printing."""
+        return "\n".join(
+            f"{number}. {design.name}: "
+            + (design.adjustments.advice if design.adjustments else "not worked out")
+            for number, design in enumerate(self.designs, start=1)
+        )
 
     def table(self) -> str:
         """The designs and the two they are compared with, a line each, for printing: rank, focal
@@ -362,7 +389,7 @@ def tolerance_sentence(has_image: bool = True) -> str:
         "diameter. "
     ) + (
         "The image plane is refocused in each build, and one gap is set for the best image where "
-        "that helps (as_built.shimmed_gap)."
+        "that helps (as_built.adjusted_gap says which)."
         if has_image
         else "In each build the spacing is set again for parallel light, as a user does."
     )

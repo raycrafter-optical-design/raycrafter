@@ -74,6 +74,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_lens_rotation",
     "set_plate_tilt",
     "set_lens_coating",
+    "set_correction_collar",
     "add_objective",
     "set_objective",
     "add_window",

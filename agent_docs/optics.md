@@ -224,6 +224,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.optic_apertures`: the OL apertures `c.optic_builder` gives the surfaces: inclusive rims
   (`RIM_TOLERANCE_MM`), `lens_aperture`, `iris_opening`, `face_outline` (fold mirror),
   `ObstructionAperture`, `take_off_own_outlines` (before OL's ZMX writer, #543); `obstructions_seen_through(optic)` lets reference rays pass obstructions.
+  `PupilStop`: the Cousa's 10 mm stop, 1 mm inside its first glass (`give_pupil_stop`): rays on its first face are tested
+  where they would cross it going straight on (turned round: after the last face). Whoever asks an
+  aperture's `contains` about recorded rays gets the points from `tested_points`. The ZMX has it on the face itself.
 - `c.ray_launch`: the entry points (`launch_fields`, `launch_rays`, `unaimable_fields`); rays are
   joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
 - `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
