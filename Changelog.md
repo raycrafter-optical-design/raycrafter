@@ -20,6 +20,7 @@ Each release also has a release message on
 
 **Results that change**
 
+- **The MTF far from focus**, or with large aberrations, is now the diffraction MTF where it fell back to the geometric one, unless the wavefront is too steep for that too: on 22 test fields the curves are within 0.004 of the exact ones, where they were up to 0.05 out ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
 - **The MTF, PSF and Strehl ratio** of an aberrated beam with a small or nearby exit pupil are more accurate: a test design's MTF moved by 0.008, to within 0.0004 of the exact one ([#580](https://github.com/raycrafter-optical-design/raycrafter/issues/580)).
 - **Far from focus** the diffraction MTF's frequencies follow the exit pupil's distance to the image: an f/50 test was 0.037 out, now 0.0005 ([#558](https://github.com/raycrafter-optical-design/raycrafter/issues/558)).
 - **An object behind a coverslip or window** could have a wrong PSF, Strehl ratio, encircled energy and, out of focus, MTF, as the exit pupil then lies close to the image: a Strehl ratio of 0.26 read 0.01 a millimetre from focus. The MTF of a slow beam (about 1 mm wide on an f = 100 mm lens) was up to 0.1 off out of focus ([#558](https://github.com/raycrafter-optical-design/raycrafter/issues/558)).

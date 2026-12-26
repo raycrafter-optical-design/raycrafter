@@ -27,9 +27,11 @@ a straight side along the grid moved by up to half a cell, and a rectangular pup
 0.004 off at 129 rays. The MTF is the size of the OTF; the diffraction limit is the same pupil
 without any phase.
 
-Where the aberrations are too large for the rays to sample the wavefront, the geometric MTF is
-given in its place (``geometric_mtf``, #551), times the same diffraction limit; it can also be
-asked for anywhere (``compute_mtf(geometric=True)``). ``MtfResult.geometric`` says which it is.
+Where the rays do not sample the wavefront, as far from focus, the MTF is worked out frequency by
+frequency (``_by_frequency``, ``shifted_pupil``, #440), at more and lower frequencies. Where the
+aberrations are too large for that too, the geometric MTF is given in its place
+(``geometric_mtf``, #551), times the same diffraction limit; it can also be asked for anywhere
+(``compute_mtf(geometric=True)``). ``MtfResult.geometric`` says which it is.
 
 By default the curves are given at ``MTF_FREQUENCIES`` frequencies from 0 to the cutoff (the
 geometric MTF's may stop sooner, ``geometric_mtf.frequencies``). A caller may give its own
@@ -45,14 +47,14 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, partial
 from typing import NamedTuple
 
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import ConvexHull, QhullError, cKDTree
 
-from raycrafter.core import geometric_mtf, obstructions
+from raycrafter.core import geometric_mtf, obstructions, shifted_pupil
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
 from raycrafter.core.cylinder_wavefront import (
     LARGEST_PHASE_CURVATURE_WAVES,
@@ -326,11 +328,23 @@ def mtf_of_waves(
         return MtfResult(unavailable_reason=NO_IMAGE_REASON)
     if any(wave.fresnel_number < MIN_FRESNEL_NUMBER for wave in waves):  # a cylinder's
         return MtfResult(unavailable_reason=NOT_FOCUSED_REASON)
-    # A cylindrical lens: sampled frequency by frequency (#400; for every design: #440).
+    # A cylindrical lens: sampled frequency by frequency (#400).
     on_sphere = waves[0].has_cylinder
     steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not _is_sampled(wave, on_sphere)]
     if steep:
-        result = _geometric_result(waves, obstructed, frequencies)
+        surfaces = None
+        # A ray that misses the sphere has no phase on it to lay over itself.
+        if not on_sphere and not any(
+            wave.misses_sphere or not _is_sampled(wave, True) for wave in waves
+        ):
+            try:
+                surfaces = _pupil_surfaces(waves, obstructed, with_quadratic=True)
+            except QhullError:  # the light left over fills no area
+                return MtfResult(unavailable_reason="Too little light")
+            by_frequency = _by_frequency(waves, surfaces, frequencies)
+            if by_frequency is not None:
+                return by_frequency
+        result = _geometric_result(waves, obstructed, frequencies, surfaces)
         if not result.unavailable_reason:
             # In its place: right for so large aberrations, so the caveat is not needed.
             result.notes[0] = f"Too aberrated for a diffraction MTF ({', '.join(steep)}): geometric"
@@ -341,7 +355,10 @@ def mtf_of_waves(
 
     frequency = np.linspace(0.0, _cutoff(waves), MTF_FREQUENCIES)
     try:
-        pupils = _resampled_pupils(waves, frequency[1], obstructed)
+        pupils = [
+            _resampled_pupil(surface, frequency[1])
+            for surface in _pupil_surfaces(waves, obstructed)
+        ]
     except QhullError:  # the light left over fills no area
         return MtfResult(unavailable_reason="Too little light")
 
@@ -375,15 +392,12 @@ def _cutoff(waves: list[PupilWave]) -> float:
     )
 
 
-def _resampled_pupils(
-    waves: list[PupilWave], frequency_step: float, obstructed: bool, limit_only: bool = False
-) -> list[ResampledPupil]:
-    """Each wave's ``_resampled_pupil``, all with their phases at the first one's chief point."""
+def _pupil_surfaces(
+    waves: list[PupilWave], obstructed: bool, with_quadratic: bool = False
+) -> list[_PupilSurface]:
+    """Each wave's ``_PupilSurface``, all with their phases at the first one's chief point."""
     common_point = waves[0].chief_point_mm
-    return [
-        _resampled_pupil(wave, common_point, frequency_step, obstructed, limit_only)
-        for wave in waves
-    ]
+    return [_PupilSurface(wave, common_point, obstructed, with_quadratic) for wave in waves]
 
 
 def _diffraction_at(
@@ -447,7 +461,7 @@ def _at_frequencies(
         for axis in (0, 1)
     }
     default_step = np.linspace(0.0, _cutoff(waves), MTF_FREQUENCIES)[1]
-    surfaces = [_PupilSurface(wave, waves[0].chief_point_mm, obstructed) for wave in waves]
+    surfaces = _pupil_surfaces(waves, obstructed)
     for step, indices, multiples in _frequency_grids(frequency, default_step):
         of_waves = [
             _grid_transfers(surface, step, multiples, on_sphere, limit_only) for surface in surfaces
@@ -625,20 +639,104 @@ def _strip_products(
     return float(limit), complex(transfer)
 
 
+def _by_frequency(
+    waves: list[PupilWave], surfaces: list[_PupilSurface], frequencies: np.ndarray | None = None
+) -> MtfResult | None:
+    """The diffraction MTF of waves too steep for the whole curve of ``mtf_of_waves``, frequency by
+    frequency (``shifted_pupil``, #440): up to where the geometric MTF has faded, or at the
+    ``frequencies`` given. None where a curve would stop before the geometric one does or has
+    faded: that one is then the better one to show."""
+    cutoff = _cutoff(waves)
+    default_step = np.linspace(0.0, cutoff, MTF_FREQUENCIES)[1]
+    try:
+        far = [
+            shifted_pupil.FarFromFocus(partial(_smooth_pupil, surface, default_step))
+            for surface in surfaces
+        ]
+        highest = geometric_mtf.frequencies(waves, cutoff, MTF_FREQUENCIES)[-1]
+        for pupil_axis, image_axis in ((0, 1), (1, 0)):
+            reach = min(geometric_mtf.sampled_frequency(wave, image_axis) for wave in waves)
+            if not all(each.resolves(min(reach, highest), pupil_axis) for each in far):
+                return None
+    except QhullError:  # the light left over fills no area
+        return None
+    if frequencies is None:
+        frequency = shifted_pupil.worked_out(highest)
+        shown = np.linspace(0.0, highest, shifted_pupil.DRAWN_FREQUENCIES)
+    else:
+        frequency = shown = frequencies
+    result = MtfResult(frequency=shown, wavelengths_nm=[wave.wavelength_nm for wave in waves])
+    for name, axis in (("tangential", 0), ("sagittal", 1)):
+        found = [each.transfers(frequency, axis) for each in far]
+        transfer = np.mean([each for each, _, _ in found], axis=0)
+        limit = np.mean([each for _, each, _ in found], axis=0)
+        resolved = min(count for _, _, count in found)
+        if frequencies is None:
+            limit = np.interp(shown, frequency, limit)
+            modulation = shifted_pupil.modulation_between(
+                frequency[:resolved], transfer[:resolved], shown
+            )
+        else:
+            modulation = np.abs(transfer)
+            modulation[resolved:] = np.nan
+        if resolved < frequency.size:
+            where = f"beyond {frequency[resolved - 1]:.3g} cycles/mm " if resolved else ""
+            result.notes.append(
+                f"{name.capitalize()} MTF {where}not shown: the wavefront changes too fast "
+                "across the pupil"
+            )
+        setattr(result, name, modulation)
+        setattr(result, f"limit_{name}", limit)
+    return result
+
+
+def _smooth_pupil(
+    surface: _PupilSurface, default_step: float, finer: int
+) -> shifted_pupil.SmoothPupil:
+    """The pupil on a grid ``finer`` times finer than the default one, its phase in three parts."""
+    smooth_part = surface.smooth_part
+    assert smooth_part is not None  # made ``with_quadratic``
+    grid = surface.grid(default_step / finer)
+    samples = grid.rows(0, grid.along_m.size)
+    grid_l, grid_m = np.meshgrid(grid.along_l, grid.along_m)
+    fitted_mm = surface.quadratic(grid_l, grid_m)
+    fitted_mm += smooth_part.on_grid(grid.along_l, grid.along_m)
+    rest_waves = samples.phase_waves - fitted_mm / surface.wavelength_mm
+    return shifted_pupil.SmoothPupil(
+        samples.amplitude,
+        np.where(samples.inside, rest_waves, 0.0),
+        samples.inside,
+        grid.along_l,
+        grid.along_m,
+        surface.quadratic,
+        smooth_part,
+        surface.wavelength_mm,
+        surface.light(samples),
+        grid.sides,
+    )
+
+
 def _geometric_result(
-    waves: list[PupilWave], obstructed: bool, frequencies: np.ndarray | None = None
+    waves: list[PupilWave],
+    obstructed: bool,
+    frequencies: np.ndarray | None = None,
+    surfaces: list[_PupilSurface] | None = None,
 ) -> MtfResult:
     """The geometric MTF of the waves (``geometric_mtf``, #551) times the diffraction limit of
     their pupils, as Zemax's "Multiply by diffraction limit" (see that module). By default the
     limit is worked out on its own frequencies, up to the cutoff, and read off at the geometric
     MTF's, which stop sooner for a large spot. With ``frequencies`` both are worked out at each
-    of those (``_at_frequencies``), and beyond the cutoff the MTF is 0."""
+    of those (``_at_frequencies``), and beyond the cutoff the MTF is 0. ``surfaces``: the waves'
+    pupils, if there are some already."""
     if frequencies is not None:
         return _geometric_at(waves, frequencies, obstructed)
     cutoff = _cutoff(waves)
     limit_frequency = np.linspace(0.0, cutoff, MTF_FREQUENCIES)
     try:
-        pupils = _resampled_pupils(waves, limit_frequency[1], obstructed, limit_only=True)
+        pupils = [
+            _resampled_pupil(surface, limit_frequency[1], limit_only=True)
+            for surface in surfaces or _pupil_surfaces(waves, obstructed)
+        ]
     except QhullError:  # the light left over fills no area
         return MtfResult(unavailable_reason="Too little light")
     frequency = geometric_mtf.frequencies(waves, cutoff, MTF_FREQUENCIES)
@@ -779,7 +877,11 @@ class _PupilSurface:
     ``grid`` lays it out in cells (see ``_resampled_pupil``)."""
 
     def __init__(
-        self, wave: PupilWave, common_point: tuple[float, float], obstructed: bool = False
+        self,
+        wave: PupilWave,
+        common_point: tuple[float, float],
+        obstructed: bool = False,
+        with_quadratic: bool = False,
     ) -> None:
         self.wavelength_mm = wave.wavelength_mm
         self.has_cylinder = wave.has_cylinder
@@ -804,14 +906,22 @@ class _PupilSurface:
         row = np.concatenate([wave.row, shaded.row, edge_row])
         column = np.concatenate([wave.column, shaded.column, edge_column])
         phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
-        # On the reference sphere (a cylindrical lens) the phase's quadratic part, many waves of
-        # defocus or astigmatism, is put back exactly; only the rest is interpolated.
-        self.quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.has_cylinder)
+        # With a cylindrical lens, or far from focus (``with_quadratic``, #440), the phase's
+        # quadratic part, many waves of defocus or astigmatism, is put back exactly; only the
+        # rest is interpolated.
+        self.quadratic = QuadraticPart(
+            cosine_l, cosine_m, phase_mm, wave.has_cylinder or with_quadratic
+        )
         amplitude = np.concatenate(
             [wave.cosine_amplitude, np.zeros(shaded.phase_mm.size), edge_amplitude]
         )
         self.points = np.column_stack([cosine_l, cosine_m])
         without_quadratic = phase_mm - self.quadratic(cosine_l, cosine_m)
+        # Far from focus the rest bends too: its smooth part is not interpolated either.
+        self.smooth_part = None
+        if with_quadratic:
+            self.smooth_part = shifted_pupil.SmoothPart(cosine_l, cosine_m, without_quadratic)
+            without_quadratic = without_quadratic - self.smooth_part.at_rays
         self.interpolate = LinearNDInterpolator(
             self.points, np.column_stack([without_quadratic, amplitude, row, column])
         )
@@ -855,6 +965,11 @@ class _PupilSurface:
         )
         value = np.where(flat, np.nan, values[..., 0])
         return _Triangles(corner_l, corner_m, slope, value, per_l, per_m)
+
+    def light(self, samples: PupilSamples) -> float:
+        """The light through the pupil, given its samples over a whole grid: the transfer at zero
+        frequency."""
+        return float(np.sum(samples.share * samples.amplitude**2)) * self.vane_shortfall
 
     def grid(self, frequency_step: float) -> _PupilGrid:
         """The grid for a step in frequency, over the whole pupil."""
@@ -925,10 +1040,15 @@ class _PupilGrid:
         # values in a triangle too flat for its plane.
         lost = np.nonzero(np.isnan(values[0]) & (share == 1.0))
         row, column = (np.concatenate(each) for each in zip(cut, lost))
-        exact = surface.interpolate(self.along_l[column], along_m[row])
-        for each, quantity in zip(values, needed):
-            each[row, column] = exact[:, quantity]
-        _continue_outward(values, *cut)
+        if surface.smooth_part is None or limit_only:
+            exact = surface.interpolate(self.along_l[column], along_m[row])
+            for each, quantity in zip(values, needed):
+                each[row, column] = exact[:, quantity]
+            _continue_outward(values, *cut)
+        else:
+            # Far from focus those few are continued from the cells next to them too: asked for
+            # the first time, the interpolator takes 0.3 s to get ready, half the MTF's time.
+            _continue_outward(values, row, column)
         own = slice(above, above + last - first)
         by_quantity = {quantity: each[own] for quantity, each in zip(needed, values)}
         share = share[own]
@@ -952,7 +1072,10 @@ class _PupilGrid:
         if limit_only:
             return PupilSamples(amplitude, share, cut)
         grid_l, grid_m = np.meshgrid(self.along_l, self.along_m[first:last])
-        phase = np.where(inside, by_quantity[0] + surface.quadratic(grid_l, grid_m), 0.0)
+        phase = by_quantity[0] + surface.quadratic(grid_l, grid_m)
+        if surface.smooth_part is not None:
+            phase += surface.smooth_part.on_grid(self.along_l, self.along_m[first:last])
+        phase = np.where(inside, phase, 0.0)
         phasor = amplitude * np.exp(2j * np.pi * phase / surface.wavelength_mm)
         return PupilSamples(amplitude, share, cut, phasor, phase / surface.wavelength_mm, inside)
 
@@ -1010,14 +1133,10 @@ class _PupilGrid:
 
 
 def _resampled_pupil(
-    wave: PupilWave,
-    common_point: tuple[float, float],
-    frequency_step: float,
-    obstructed: bool = False,
-    limit_only: bool = False,
+    surface: _PupilSurface, frequency_step: float, limit_only: bool = False
 ) -> ResampledPupil:
     """The pupil on an even grid of direction cosines (rows along m, columns along l): a
-    phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
+    phasor of the wave's amplitude, and of its phase at the ``surface``'s point, inside the pupil,
     and 0 outside (with ``limit_only``, without the phase). A cell that spider vanes cover in part
     has the share they leave open (``PupilWave.open_share``, #413).
 
@@ -1038,11 +1157,9 @@ def _resampled_pupil(
     width, the spread vanes overlap as the sharp ones do: a strip crossing another, its
     integral times the other's.
     """
-    surface = _PupilSurface(wave, common_point, obstructed)
     grid = surface.grid(frequency_step)
     pupil = grid.rows(0, grid.along_m.size, limit_only)
-    power = float(np.sum(pupil.share * pupil.amplitude**2)) * surface.vane_shortfall
-    return ResampledPupil(pupil, power, grid.width, grid.sides, grid.finer)
+    return ResampledPupil(pupil, surface.light(pupil), grid.width, grid.sides, grid.finer)
 
 
 def _share_inside(

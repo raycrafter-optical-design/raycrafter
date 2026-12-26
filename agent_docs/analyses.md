@@ -126,7 +126,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (defocus and astigmatism put back exactly, the rest interpolated), `_is_sampled` asks
   `largest_phase_curvature_waves` (rows, columns, diagonals) <= `LARGEST_PHASE_CURVATURE_WAVES`
   instead of `is_resolved`, each frequency checked by `resolved_shift_count` (NaN beyond,
-  `MtfResult.notes`; g legend "(stops short)", `curve_name`; for all designs: #440). The
+  `MtfResult.notes`; g legend "(stops short)", `curve_name`; for every other design see `c.shifted_pupil`). The
   resampled grid is made finer along a narrow pupil (`ResampledPupil.finer`,
   `FEWEST_SAMPLES_ACROSS`, cylinders only).
   `PupilWave.has_cylinder` picks these rules; `laid_on_sphere` only when the sphere is usable
@@ -194,6 +194,13 @@ choose, as Zemax's plot, else -1 to 1) and
   strips; on the default grid itself 2e-4 off, so not for higher f). The diffraction
   limit likewise (also under a geometric MTF, `_geometric_at`, where the default reads it off its own grid: 0.0003 apart);
   0 beyond the cutoff; on the sphere NaN from the first unresolved one (`_diffraction_at`).
+- `c.shifted_pupil` (#440): the diffraction MTF far from focus, frequency by frequency, for a wave that fails `is_resolved` but whose
+  phase less its quadratic bends <= `LARGEST_PHASE_CURVATURE_WAVES` (no cylinder). `c.mtf._by_frequency` decides: None, so the
+  geometric MTF, if a curve would stop before the geometric one does. Phase in three parts: `QuadraticPart` and `SmoothPart`
+  (Legendre, degree 8) shifted exactly, the rest looked up between the samples of the default grid (`_ShiftedPupil`), or of one 2 x finer where
+  that does not resolve the product (`GRIDS`; `ideal_lens_behind_aberrated_singlet`). OTF at 51 frequencies up to where the
+  geometric MTF has faded, closer near 0; a spline through the complex values draws 801 points (sharp nulls: a line between
+  sparse points cuts them off). `frequencies=`: each worked out itself. `geometric` False, no note unless a curve stops.
 - `c.geometric_mtf` (#551): the geometric MTF, |sum of ray_light exp(-2 pi i f y)| over the rays of `trace_mtf_waves`
   (no histogram of the LSF; wavelengths equal power, each ray where it lands). `c.mtf._geometric_result` multiplies it by
   the diffraction limit (Zemax's "Multiply by diffraction limit"; its manual: "should always be used"),
