@@ -405,6 +405,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
+- `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
+  list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
+  click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
+  (the slow path) while visible.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads

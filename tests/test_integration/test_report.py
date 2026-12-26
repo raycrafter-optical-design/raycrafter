@@ -88,8 +88,31 @@ def test_report_carries_the_3d_view_and_everything_it_needs(focused_model):
     assert packed_text(page, "viewer") == viewer_3d.read_asset("viewer3d.js")
     assert "DecompressionStream" in page  # the boot script, which says when it is missing
 
-    # Nothing is fetched from elsewhere.
-    assert not re.search(r"""(src|href)\s*=\s*["']https?:""", page)
+    assert not fetched_from_elsewhere(page)
+
+
+def fetched_from_elsewhere(page: str) -> bool:
+    """True if the page would fetch anything: links to click fetch nothing. Only a whole tag as
+    the parts list writes it is let through, not whatever is between "<a " and ">"."""
+    link_tag = r'<a href="https://[^"<>]*" target="_blank" rel="noopener">'
+    without_links = re.sub(link_tag, "", page)
+    return re.search(r"""(src|href)\s*=\s*["']https?:""", without_links) is not None
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<img src="https://example.org/a.png">',
+        "<script src='https://example.org/a.js'></script>",
+        '<link rel="stylesheet" href="https://example.org/a.css">',
+        '<script>image.src = "https://example.org/a.png"</script>',
+        '<script>if (i <a ) image.src = "https://example.org/a.png"; if (b> i) stop()</script>',
+    ],
+)
+def test_what_a_page_would_fetch_is_noticed(html):
+    assert fetched_from_elsewhere(html)
+    link = '<a href="https://example.org/" target="_blank" rel="noopener">a link</a>'
+    assert not fetched_from_elsewhere(link)
 
 
 def test_the_report_is_small(focused_model):
