@@ -24,6 +24,10 @@ ROWS_AT_A_TIME = 150_000
 TRACED = 20_000  # the best third-order sums that are traced
 KEPT_PER_LENS = 1500  # the best sums of the triples with one first lens
 SWAP_BEAM, SWAP_SWEEPS, KEPT_PER_SWAP = 120, 4, 6
+RATIO_CORRECTIONS = 2  # each leaves about a hundredth of the error of the ratio
+# With a coating asked for there are some 600 that differ; with any coating three times as many,
+# and the time goes with the cube
+MOST_WAYS_FOR_TRIPLES = 900
 KEPT = 3000  # combinations of one number of lenses that go on
 
 
@@ -38,7 +42,8 @@ class Expanders:
     merit : ndarray [n]
         In waves, by real rays (``ExpanderRays.merit``) once ``traced``, else by the sums.
     ratio : ndarray [n]
-        To first order, with its sign.
+        With its sign: negative if the beam is turned over. Of real rays once traced, else to
+        first order.
     foci : ndarray [n] of int
     spherical_sizes_waves : ndarray [n]
     """
@@ -100,19 +105,28 @@ def _summed(
 
 
 def _traced(task: ExpanderTask, expanders: Expanders) -> Expanders:
-    """These with the gap set and the merit worked out for real rays, best first."""
+    """These with the gaps, the ratio and the merit worked out for real rays, best first."""
     if not len(expanders):
         return expanders
-    rays = task.trace(expanders.combination, expanders.gaps_mm)
-    gaps_mm = expanders.gaps_mm.copy()
+    gaps_mm, sign = expanders.gaps_mm.copy(), np.sign(expanders.ratio)
+    rays = task.trace(expanders.combination, gaps_mm)
+    if gaps_mm.shape[1] == 2:  # three lenses: aim beside the ratio so that the edge has it
+        aim = np.abs(expanders.ratio)
+        for _time in range(RATIO_CORRECTIONS):
+            aim = aim * task.ratio / rays.ratio
+            aimed_mm, _ = task.solved(expanders.combination, sign, aim)
+            usable = np.isfinite(aimed_mm).all(axis=1)
+            gaps_mm = np.where(usable[:, None], aimed_mm, gaps_mm)
+            rays = task.trace(expanders.combination, gaps_mm)
     gaps_mm[:, -1] += rays.gap_change_mm
-    allowed = task.allowed(expanders.combination, gaps_mm, expanders.ratio)
+    ratio = np.where(np.isfinite(rays.ratio), rays.ratio, 0.0) * sign
+    allowed = task.allowed(expanders.combination, gaps_mm, ratio)
     merit = np.where(allowed, rays.merit, NO_RESULT)
     found = Expanders(
         expanders.combination,
         gaps_mm,
         merit,
-        expanders.ratio,
+        ratio,
         expanders.foci,
         expanders.spherical_sizes_waves,
     )
@@ -180,12 +194,23 @@ def _triples_behind(
     return combination, gaps_mm
 
 
+def _pool_for_triples(task: ExpanderTask) -> np.ndarray:
+    """The lenses (each way round) that triples are formed among: those that truly differ, or of
+    very many ``MOST_WAYS_FOR_TRIPLES``, spread evenly over their focal lengths."""
+    pool = representatives(task.lenses)
+    if len(pool) <= MOST_WAYS_FOR_TRIPLES:
+        return pool
+    by_power = pool[np.argsort(task.lenses.power[pool, task.reference], kind="stable")]
+    chosen = np.linspace(0, len(pool) - 1, MOST_WAYS_FOR_TRIPLES).round().astype(int)
+    return np.sort(by_power[chosen])
+
+
 def all_triples(
     task: ExpanderTask, coverage: Coverage, progress: Progress, stop: Stop
 ) -> tuple[Expanders, int]:
     """Every triple of the lenses that truly differ, then swaps among all. Also how many ways
     round the triples were formed among."""
-    pool = representatives(task.lenses)
+    pool = _pool_for_triples(task)
     clear_mm = task.lenses.clear_radius[pool]
     parts = []
     coverage.combinations = len(pool) ** 3

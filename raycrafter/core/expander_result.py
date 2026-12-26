@@ -204,8 +204,8 @@ def expander_coverage_sentence(coverage: Coverage, shapes: int, tried_among: int
             f"{coverage.traced:,} by third-order aberrations were traced.{stopped}"
         )
     return (
-        f"Three lenses: of the {coverage.lenses} ways round, {tried_among} differ enough to matter "
-        f"here, and of the {coverage.combinations:,} triples of those {coverage.looked_at:,} were "
+        f"Three lenses: of the {coverage.lenses} ways round, {tried_among} that differ were "
+        f"taken, and of the {coverage.combinations:,} triples of those {coverage.looked_at:,} were "
         f"tried, each with the two gaps that give the exact ratio: {coverage.allowed:,} are "
         "possible, ranked by their third-order aberrations. The best "
         f"{coverage.traced:,} were traced; then in the best of them each lens was exchanged for "

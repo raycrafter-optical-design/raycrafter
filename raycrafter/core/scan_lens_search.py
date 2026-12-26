@@ -60,6 +60,7 @@ from raycrafter.core.scan_lens_task import ScanTask, polish
 from raycrafter.core.search_limits import (
     compared_notes,
     each_place,
+    lenses_without_limits,
     limit_sentences,
     limits_in_the_way,
     nothing_found_sentences,
@@ -326,7 +327,7 @@ def _single_achromat(
     reach = max(ACHROMAT_FOCAL_TOLERANCE, 1.02 * nearest)
     return _best_of(
         # What one lens leaves room for is what it is: only the light must pass
-        replace(task, focal_tolerance=reach, least_room_behind_mm=0.0, limits=None),
+        replace(task, focal_tolerance=reach, least_room_behind_mm=0.0),
         np.where(off <= reach)[0][:, None],
         lenses,
         request,
@@ -648,8 +649,11 @@ def find_scan_lenses(
     stopped = stop()
 
     report(done, "Checking the best with RayCrafter's analyses")
-    achromat, achromat_note = _single_achromat(task, lenses, request, catalog)
-    pair, pair_note = _achromat_pair(task, lenses, request, catalog)
+    # What the designs are compared with need not keep the limits
+    everything = lenses_without_limits(lenses, request, lambda: _lenses_for(request, table, False))
+    free_task = replace(_task(request, everything.oriented), limits=None)
+    achromat, achromat_note = _single_achromat(free_task, everything, request, catalog)
+    pair, pair_note = _achromat_pair(free_task, everything, request, catalog)
     bought, bought_notes = _bought_lens(request, catalog)
     comparison_notes = [note for note in (achromat_note, pair_note, *bought_notes) if note]
 

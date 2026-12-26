@@ -31,6 +31,7 @@ from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
 from raycrafter.core.search_limits import TaskLimits
 
 LEAST_WIDTH_ON_GLASS = 0.2
+SAME_RATIO = 1e-3  # a ratio is taken as the one asked for within this share
 CLEARANCE_MM = 1.0  # the least air between two lenses, on the axis and at the rim
 # The gap is set for real rays after the first-order sums; a free space and the greatest length
 # keep this much in hand for it
@@ -97,7 +98,12 @@ class ExpanderTask:
     def wavelengths_mm(self) -> np.ndarray:
         return self.lenses.wavelengths_nm * 1e-6
 
-    def solved(self, combination: np.ndarray, sign: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    def solved(
+        self,
+        combination: np.ndarray,
+        sign: float | np.ndarray = 1.0,
+        ratio: float | np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
         """The gaps that leave the light parallel at the reference wavelength, to first order.
 
         Parameters
@@ -107,6 +113,9 @@ class ExpanderTask:
         sign : float
             For three lenses, whether the ratio is reached upright (1) or turned over (-1), which
             are two settings of the same lenses. Two lenses have one.
+        ratio : float or ndarray [n], optional
+            For three lenses, the ratio of the light near the axis; the task's if left out. (The
+            edge of the beam can be a per cent off that, by spherical aberration.)
 
         Returns
         -------
@@ -125,7 +134,8 @@ class ExpanderTask:
                 return gap[:, None], ratio
             middle = matrices[combination[:, 1]]
             # The last lens makes light of this slope parallel at the height that is asked for
-            ratio = np.full(len(combination), sign * self.ratio)
+            aim = self.ratio if ratio is None else ratio
+            ratio = np.zeros(len(combination)) + sign * aim
             slope_last = -ratio * last[:, 2]
             at_middle = (slope_last - middle[:, 3] * slope) / middle[:, 2]
             behind_middle = middle[:, 0] * at_middle + middle[:, 1] * slope
@@ -154,7 +164,7 @@ class ExpanderTask:
             for place in range(gaps_mm.shape[1]):
                 front, back = combination[:, place], combination[:, place + 1]
                 good &= gaps_mm[:, place] >= self.smallest_gap(front, back, place)
-            good &= np.abs(np.abs(ratio) / self.ratio - 1.0) <= self.ratio_tolerance + 1e-9
+            good &= np.abs(np.abs(ratio) / self.ratio - 1.0) <= self.ratio_tolerance + SAME_RATIO
             wanted = np.zeros(len(ratio), dtype=bool)
             for sign in self.signs:
                 wanted |= ratio * sign > 0.0
@@ -298,6 +308,7 @@ class ExpanderTask:
             edge = y[:, self.reference, 0] / FAN_HEIGHTS[0]
             per_mm = -power * slope_last / edge
             change = -vergence.reshape(count, -1).mean(axis=1) / per_mm
+            ratio = np.abs(y[:, self.reference, -1]) / semi_mm
         merit = np.sqrt((rms**2).mean(axis=1))
         lost = ~np.isfinite(merit) | (rim_use > 1.0)
         return ExpanderRays(
@@ -305,10 +316,11 @@ class ExpanderTask:
             rms,
             np.where(np.isfinite(change), change, 0.0),
             np.where(np.isfinite(rim_use), rim_use, 9.0),
+            ratio,
         )
 
 
-_RAY_FIELDS = ("merit", "rms_waves", "gap_change_mm", "rim_use")
+_RAY_FIELDS = ("merit", "rms_waves", "gap_change_mm", "rim_use", "ratio")
 
 
 @dataclass
@@ -344,9 +356,12 @@ class ExpanderRays:
     rim_use : ndarray [n]
         The widest the light gets on a lens, times ``width_factor``, as a share of its clear
         radius.
+    ratio : ndarray [n]
+        The width of the light behind over that in front, at the edge of the beam.
     """
 
     merit: np.ndarray
     rms_waves: np.ndarray
     gap_change_mm: np.ndarray
     rim_use: np.ndarray
+    ratio: np.ndarray

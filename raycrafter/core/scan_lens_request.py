@@ -109,9 +109,8 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
     ValueError
         With the reason, if a value makes no sense.
     """
-    if (
-        checked_place(request.free_space_at) == BEFORE
-    ):  # the scanner and what else stands there share the room
+    if checked_place(request.free_space_at) == BEFORE:
+        # The scanner and what else stands there share the room
         request = replace(request, free_space_at=BEFORE)
         room_mm = request.free_before_mm(request.least_mirror_room_mm)
         if request.pupil_distance_mm == request.least_mirror_room_mm:

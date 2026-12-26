@@ -400,6 +400,14 @@ def lenses_within_limits(lenses: SearchLenses, request: SearchLimits) -> SearchL
     )
 
 
+def lenses_without_limits(
+    lenses: SearchLenses, request: SearchLimits, all_of_them: Callable[[], SearchLenses]
+) -> SearchLenses:
+    """The lenses for the designs that the found ones are compared with: those searched, unless
+    the limit on pulse stretching left some out; then ``all_of_them``."""
+    return lenses if request.gdd_limit_fs2 is None else all_of_them()
+
+
 # --------------------------------------------------------- of a finished design
 
 

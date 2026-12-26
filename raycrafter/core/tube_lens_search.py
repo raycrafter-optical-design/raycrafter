@@ -58,6 +58,7 @@ from raycrafter.core.oriented_lenses import (
 from raycrafter.core.search_limits import (
     compared_notes,
     lenses_within_limits,
+    lenses_without_limits,
     limit_sentences,
     limits_in_the_way,
     nothing_found_sentences,
@@ -777,7 +778,9 @@ def find_tube_lenses(
             )
 
     report(done, "Checking the best with RayCrafter's analyses")
-    achromat, achromat_note = _single_achromat(request, lenses, catalog)
+    # What the designs are compared with need not keep the limits
+    everything = lenses_without_limits(lenses, request, lambda: _lenses_for(request, table, False))
+    achromat, achromat_note = _single_achromat(request, everything, catalog)
     bought, bought_note = _bought_lens(request, catalog)
     comparison_notes = [note for note in (achromat_note, bought_note) if note]
 
