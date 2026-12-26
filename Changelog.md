@@ -31,6 +31,7 @@ Each release also has a release message on
 - **Save ZMX, with a tilted plate as the first element and the source on it**: fields at an angle pivoted on the plate's tilted face, not at the source, up to 10 µm off at the image of a test design. Export such files again.
 - **`evaluate_errors`** refused the errors of the source, which its help offers ("There is no element -1"). It takes them now ([#257](https://github.com/raycrafter-optical-design/raycrafter/issues/257)).
 - **A tilt of an object** is left out of the tolerance analysis, and the results now say so: it would bring points off the axis nearer to the lens or further from it ([#257](https://github.com/raycrafter-optical-design/raycrafter/issues/257)).
+- **In the window:** the clear-aperture warning is no longer cut off; *Send the light back* draws plates flat and a cube's side the right way; sizes that are zero to rounding show as 0; one share of light reads the same everywhere; and a polarising cube says when the light is polarised the wrong way for it to turn.
 
 
 ## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)
