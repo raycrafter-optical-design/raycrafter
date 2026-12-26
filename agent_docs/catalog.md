@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -19,7 +19,7 @@ the sections, not matched to a round lens on import, ZMX and project round trips
 keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
 wavefront behind its paraboloid) `test_lens_support` `test_diode_windows` (#144: which parts, the locked assembly, the lens for scripts and replacement, traced as the whole file, edited window, ZMX round trip) `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
-best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
+best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_lens_shapes` (#593: counts, merged parts trace alike, arrays against OL, coatings, refused glasses) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
 gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places an OAP and an on-axis mirror). A test checks the catalogue is in the wheel (dev.md).
 
@@ -93,6 +93,16 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
   it cannot hold is a reason, not a crash. A model glass in the lens is held by its numbers
   (`c.prescription.model_glasses_in_zmx_text`, #144); one that is no glass is a reason.
+- `c.lens_shapes` (#593): `lens_shape_table()` (cached, 1 to 6 s, no file): every optical shape once
+  (`LensShape`: surfaces, clear and outer diameter, `parts`), for the search engines (light collection, tube and
+  scan lenses). `LensShapeTable.choose(wavelengths_nm, kinds=, vendors=, focal_length_ranges_mm=, ...)` ->
+  `LensChoice`: the best part of each shape by coating, its transmission, marks where a coating's range or a
+  glass's absorption is unknown, and every shape left out by reason. A glass outside its dispersion formula's
+  range is refused (silicon in the visible).
+- `c.lens_shape_arrays`: `surface_arrays` (padded numpy arrays of many lenses, either way round) and `lens_faces`
+  (each face's `face_reflection.Face` with a part's coating). No tracing.
+- `c.lens_file_reader`: `read_lens_surfaces`, a lens file's surfaces without Optiland (0.5 ms, not 15 to 25), equal
+  to `prescription_from_zmx_text` for all 10,614 files; after new lens files, compare them all again.
 - `c.diode_windows` (#144, Rob 261223): a collimating asphere's vendor file (Thorlabs, Edmund; 345 parts:
   A, C, N, 354xxx, Edmund moulded and 681xx) holds the laser diode's window (thin flat plate,
   <= `MAX_WINDOW_THICKNESS_MM`, BK7/N-BK7/K3/ZnSe, in air at either end), for which the lens is
