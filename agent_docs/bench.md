@@ -442,7 +442,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `c.lens_swap` `find_better_lenses(OS, request, progress, stop, table)` -> `LensSwapResult` (`c.lens_swap_result`): present lens and turned
   round by the full gap search, then `c.lens_shapes` sifted, one descent each, more for the best 40, full search for the
   best; every candidate held to the light of the bench as it was (`_HeldTrials`), and with several gaps to the magnification asked for
-  (`_LensSwap.requests`: within 0.02 % first, the whole tolerance only for a lens that cannot). `c.lens_swap_bench` `put_lens` is the one function that puts a
+  (`_LensSwap.requests`: within 0.02 % first, the whole tolerance only for a lens that cannot; `IN_HAND_PERCENT` kept free for the full check, else the best are refused). `c.lens_swap_bench` `put_lens` is the one function that puts a
   lens and its gaps on a bench: the listed figures are measured on what it makes, and `apply_lens_swap` uses it.
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
   cannot move, from `check_can_optimise`), `design_now`, `starting_magnification` (the present one if the bench does
