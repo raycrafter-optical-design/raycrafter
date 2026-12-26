@@ -27,6 +27,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -50,13 +51,15 @@ from raycrafter.core.collection_trace import gap_moves, refine, scores
 from raycrafter.core.detector import set_detector
 from raycrafter.core.face_reflection import ASSUMED, LEAST, MOST
 from raycrafter.core.placement import make_lens
-from raycrafter.core.state import BeamProfile, ObjectPoint, OpticalState
+from raycrafter.core.state import BeamProfile, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.lenscatalog.vendors import load_catalog
 
-TUNING_RAYS, TUNING_SEED = 4096, 8
+FIRST_TUNING_RAYS, TUNING_RAYS, TUNING_SEED = 1024, 4096, 8
 SCORING_RAYS, SCORING_SEED = 16384, 51
-# The stages of the last tuning: the detector's edge ever sharper (``collection_trace.refine``)
-TUNING = (
+TUNED_FULLY = 14  # the best after the first stage of the tuning go through the others
+# The stages of the last tuning: the detector's edge ever sharper (``collection_trace.refine``);
+# the first with ``FIRST_TUNING_RAYS``, the others with ``TUNING_RAYS``
+TUNING: tuple[dict[str, Any], ...] = (
     {"soft_mm": 0.15, "step_mm": 0.7, "stop_mm": 0.03},
     {"soft_mm": 0.05, "step_mm": 0.2, "stop_mm": 0.02},
     {"soft_mm": 0.02, "step_mm": 0.3, "stop_mm": 0.01},
@@ -217,18 +220,24 @@ def finish(
 
 
 def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
-    """These designs with their gaps tuned on many rays and scored (not yet checked)."""
+    """The best ``TUNED_FULLY`` of these designs, their gaps tuned on many rays, and scored (not
+    yet checked)."""
     scene = prepared.scene
     colours = len(scene.wavelengths_nm)
     least = least_gaps(prepared, chosen)
     most = most_gaps(prepared, least)
-    tuning_rays = guide_rays(scene.source, colours, TUNING_RAYS, TUNING_SEED)
-    for settings in TUNING:
-        _score, gaps, _trials = refine(
+    for stage, settings in enumerate(TUNING):
+        tuning_rays = guide_rays(
+            scene.source, colours, TUNING_RAYS if stage else FIRST_TUNING_RAYS, TUNING_SEED
+        )
+        score, gaps, _trials = refine(
             prepared.lenses, prepared.path, tuning_rays, chosen, gaps, least, most,
             gap_moves(prepared.slot_count), longest_sum_mm=prepared.longest_gap_sum_mm(chosen),
             variant=ASSUMED, **settings,
         )  # fmt: skip
+        if stage == 0 and len(chosen) > TUNED_FULLY:
+            best = np.argsort(-(score - prepared.penalty[chosen].sum(axis=1)))[:TUNED_FULLY]
+            chosen, gaps, least, most = chosen[best], gaps[best], least[best], most[best]
     rays = guide_rays(scene.source, colours, SCORING_RAYS, SCORING_SEED)
     by_variant = [
         scores(prepared.lenses, prepared.path, rays, chosen, gaps, variant)
@@ -293,7 +302,9 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
                 alone = OpticalState()
                 alone.elements = [lens]
                 flip_lens(alone, 0)
-                lens = alone.elements[0]
+                turned_round = alone.elements[0]
+                assert isinstance(turned_round, PlacedLens)
+                lens = turned_round
             lens = copy.deepcopy(lens)
             lens.z = z_mm
             state.elements.append(lens)

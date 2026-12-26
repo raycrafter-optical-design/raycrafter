@@ -42,6 +42,7 @@ from raycrafter.core.collection_problem import (
     prepare,
 )
 from raycrafter.core.collection_scene import (
+    CageCube,
     CollectionScene,
     ceiling,
     check_scene,
@@ -189,7 +190,7 @@ def search_collection(
     for number, choice in enumerate(choices):
 
         def report(fraction: float, text: str, number: int = number) -> None:
-            cubes = [part.part for part in choices[number].parts if hasattr(part, "way")]
+            cubes = [part.part for part in choices[number].parts if isinstance(part, CageCube)]
             where = f" ({', '.join(cubes)})" if len(choices) > 1 else ""
             progress((number + fraction) / len(choices), text + where)
 

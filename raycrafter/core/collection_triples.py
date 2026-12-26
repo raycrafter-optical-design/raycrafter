@@ -266,16 +266,20 @@ def _sift_task(
     """Sift the first lenses ``numbers`` (places in ``first``) against all the others."""
     global _plan, _tables
     prepared = prepared_here()
-    stale = _plan is None or _plan.prepared is not prepared
-    if stale or not np.array_equal(_plan.first, first) or not np.array_equal(_plan.last, last):
-        _plan = _Plan(prepared, first, last, light)
+    plan = _plan
+    if (
+        plan is None
+        or plan.prepared is not prepared
+        or not np.array_equal(plan.first, first)
+        or not np.array_equal(plan.last, last)
+    ):
+        plan = _plan = _Plan(prepared, first, last, light)
         _tables = np.zeros(
             (len(last), RADIUS_STEPS, ALONG_STEPS, ACROSS_STEPS, 4), dtype=np.float32
         )
         _last_lens_tables(
-            prepared.lenses, last, _plan.spacer_to_last_mm, _plan.largest_radius_mm, _tables
+            prepared.lenses, last, plan.spacer_to_last_mm, plan.largest_radius_mm, _tables
         )
-    plan = _plan
     mine = np.flatnonzero(np.isin(plan.state_number, numbers))
     best = np.zeros((len(first), len(plan.middle), len(last)), dtype=np.float32)
     where = np.zeros((*best.shape, 4), dtype=np.int32)
@@ -374,11 +378,11 @@ def search_triples(
             [plan.gaps_of(where[a, b, c, 0], b, c, where[a, b, c]) for a, b, c in places]
         )
         gaps = _as_scene_gaps(prepared, gaps)
-        pieces = list(zip(workers.split(chosen), workers.split(gaps)))
+        batches = list(zip(workers.split(chosen), workers.split(gaps)))
         before = outcome.tenth_ranking
         found = []
         for (lenses, _gaps), (score, tuned, trials) in zip(
-            pieces, workers.run(_refine_task, pieces)
+            batches, workers.run(_refine_task, batches)
         ):
             outcome.trials += trials
             for rows, value, gap in zip(lenses, score, tuned):

@@ -15,7 +15,9 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from scipy.stats import qmc
@@ -41,7 +43,13 @@ from raycrafter.core.collection_trace import (
 )
 from raycrafter.core.face_reflection import ASSUMED, VARIANTS, face_reflectance
 from raycrafter.core.lens_shape_arrays import lens_faces, surface_arrays
-from raycrafter.core.lens_shapes import LensShape, has_unknown_coating, lens_shape_table
+from raycrafter.core.lens_shapes import (
+    LensChoice,
+    LensShape,
+    has_unknown_coating,
+    lens_shape_table,
+)
+from raycrafter.core.state import PlacedCubeSection
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -285,15 +293,22 @@ class _SlotLenses:
             except KeyError:
                 raise ValueError(f"There is no catalogue lens {slot.part_number!r}") from None
             return
-        asked = {
-            "focal_length_ranges_mm": [slot.focal_length_range_mm],
-            "diameter_range_mm": lens_diameter_range_mm(scene, slot),
-        }
+        focal_lengths_mm = [slot.focal_length_range_mm]
+        diameters_mm = lens_diameter_range_mm(scene, slot)
         allowed = self._makers.allowed
-        choice = table.choose(wavelengths, vendors=allowed, **asked)
+
+        def choose(vendors: Collection[str] | None) -> LensChoice:
+            return table.choose(
+                wavelengths,
+                vendors=vendors,
+                focal_length_ranges_mm=focal_lengths_mm,
+                diameter_range_mm=diameters_mm,
+            )
+
+        choice = choose(allowed)
         part_of = dict(zip(choice.shapes.tolist(), choice.parts))
         if self._makers.preferred:  # its part of a shape that others sell too
-            preferred = table.choose(wavelengths, vendors=[self._makers.preferred], **asked)
+            preferred = choose([self._makers.preferred])
             part_of.update(zip(preferred.shapes.tolist(), preferred.parts))
         self.lenses = list(part_of.items())
         self.left_out = {reason: len(each) for reason, each in choice.left_out.items()}
@@ -301,7 +316,7 @@ class _SlotLenses:
             raise ValueError(
                 f"No catalogue lens suits lens slot {number + 1}: focal length "
                 f"{slot.focal_length_range_mm[0]:g} to {slot.focal_length_range_mm[1]:g} mm, "
-                f"diameter {asked['diameter_range_mm'][0]:g} to {asked['diameter_range_mm'][1]:g} mm"
+                f"diameter {diameters_mm[0]:g} to {diameters_mm[1]:g} mm"
                 + (f", from {', '.join(allowed)}" if allowed else "")
             )
 
@@ -413,7 +428,7 @@ def _spacer_planes(cubes: tuple[CageCube, ...]) -> tuple[np.ndarray, np.ndarray,
     for cube in cubes:
         elements = cage_cubes.build(cube_inputs(cube))
         for element in elements:
-            if type(element).__name__ != "PlacedCubeSection":
+            if not isinstance(element, PlacedCubeSection):
                 continue
             for depth_mm, opening in cage_cubes.section_apertures(element):
                 # The outline is given about the opening's own axes, which the cube's roll turns
@@ -559,7 +574,7 @@ def evaluate(
     starts: tuple[np.ndarray, np.ndarray, np.ndarray],
     refined: int = 1,
     rays: Rays | None = None,
-    **refining: float,
+    **refining: Any,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The score of each design with its gaps found: every start is scored, and the best
     ``refined`` of them are refined (``collection_trace.refine``, whose settings ``refining``
@@ -588,11 +603,12 @@ def evaluate(
     kept = best.shape[1]
     again = np.repeat(chosen, kept, axis=0)
     from_gaps = np.take_along_axis(gaps, best[:, :, None], axis=1).reshape(-1, gap_count)
+    settings: dict[str, Any] = {"variant": ASSUMED, "soft_mm": SOFT_EDGE_MM, **refining}
     score, found, trials = refine(
         prepared.lenses, prepared.path, rays, again, from_gaps,
         np.repeat(least, kept, axis=0), np.repeat(most, kept, axis=0), gap_moves(slots),
         longest_sum_mm=np.repeat(prepared.longest_gap_sum_mm(chosen), kept),
-        **{"variant": ASSUMED, "soft_mm": SOFT_EDGE_MM, **refining},
+        **settings,
     )  # fmt: skip
     score = score.reshape(designs, kept)
     winner = score.argmax(axis=1)

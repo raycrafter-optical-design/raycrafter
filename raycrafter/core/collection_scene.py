@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any
 
 import numpy as np
@@ -275,7 +275,7 @@ def cube_choices(scene: CollectionScene) -> list[CollectionScene]:
     """The scene with every ``ANY_CUBE`` named, once for each choice of cubes that fits: the
     light can take the asked way through each, and all are of one cage size, so that one lens
     tube joins them. With no ``ANY_CUBE`` that is the scene itself."""
-    options = []
+    options: list[list[LensSlot | CageCube | GlassCube]] = []
     for part in scene.parts:
         if isinstance(part, CageCube) and part.part == ANY_CUBE:
             fitting = [
@@ -399,7 +399,7 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     kinds = {"lens": LensSlot, "cage_cube": CageCube, "glass_cube": GlassCube}
 
     def made(kind: type, values: dict, what: str) -> Any:
-        known = kind.__dataclass_fields__
+        known = [each.name for each in fields(kind)]
         unknown = sorted(set(values) - set(known))
         if unknown:
             raise ValueError(f"{what} has no {', '.join(unknown)}; it has {', '.join(known)}")

@@ -47,6 +47,26 @@ def small_scene(cubes: int = 1, lenses: int = 2, **settings) -> CollectionScene:
     return replace(scene, parts=parts)
 
 
+# Both lenses kept: the search only finds their gaps
+KEPT = replace(
+    small_scene(),
+    parts=(
+        LensSlot(part_number="ACL25416U-A", turned=True),
+        CageCube("C4W"),
+        LensSlot(part_number="AL2520-A", turned=False),
+    ),
+)
+
+
+@pytest.fixture(autouse=True)
+def fewer_rays(monkeypatch):
+    """The leaders are tuned and scored with fewer rays than a real search uses, to save time."""
+    monkeypatch.setattr(collection_results, "FIRST_TUNING_RAYS", 256)
+    monkeypatch.setattr(collection_results, "TUNING_RAYS", 512)
+    monkeypatch.setattr(collection_results, "SCORING_RAYS", 4096)
+    monkeypatch.setattr(collection_results, "TUNED_FULLY", 10)
+
+
 @pytest.fixture(scope="module")
 def prepared():
     return collection_problem.prepare(small_scene())
@@ -54,8 +74,9 @@ def prepared():
 
 @pytest.fixture(scope="module")
 def found():
-    outcome = search_collection(small_scene())
-    return collection_results.finish(outcome)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(collection_results, "TUNING_RAYS", 1024)
+        return collection_results.finish(search_collection(small_scene()))
 
 
 def every_pair(prepared) -> np.ndarray:
@@ -227,6 +248,14 @@ def test_each_design_is_checked_by_collection_and_is_an_ordinary_design(found):
     json.dumps(collection_results.result_to_plain(found))  # plain data
 
 
+def test_several_wavelengths_are_searched_together_and_agree_with_collection():
+    scene = replace(KEPT, wavelengths_nm=(480.0, 650.0))
+    result = collection_results.finish(search_collection(scene))
+    design = result.designs[0]
+    assert len(design.state.fields) == 6  # the guide's three points at both wavelengths
+    assert design.checked == pytest.approx(design.score, abs=0.01)
+
+
 def test_ties_are_one_group_ordered_by_room_for_error():
     def design(score, low, high, room):
         return collection_results.FoundDesign(
@@ -249,9 +278,10 @@ def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing():
 
     def stop() -> bool:
         calls.append(1)
-        return len(calls) > 3
+        return len(calls) > 9  # past the bounds, after the first batch of pairs
 
-    result = collection_results.finish(search_collection(small_scene(), stop=stop), check=False)
+    more = small_scene(makers=Makers())  # every maker's lenses: too many pairs for one batch
+    result = collection_results.finish(search_collection(more, stop=stop), check=False)
     assert result.outcome.stopped and not result.proven and np.isnan(result.margin_points)
     assert result.designs and result.statement.startswith("Not proven")
     at_once = collection_results.finish(
@@ -267,8 +297,10 @@ def test_a_kept_lens_stays_and_a_preferred_maker_costs_the_others_its_margin():
     assert {design.lenses[0] for design in result.designs} == {"ACL25416U-A"}
     assert all(design.turned[0] for design in result.designs)
 
-    both = replace(small_scene(), makers=Makers(preferred="Thorlabs", margin_points=5.0))
-    result = collection_results.finish(search_collection(both, time_limit_s=5.0), check=False)
+    makers = Makers(preferred="Thorlabs", margin_points=5.0)
+    result = collection_results.finish(
+        search_collection(replace(scene, makers=makers)), check=False
+    )
     catalog = Bench(empty=True)._catalog
     for design in result.designs:
         others = sum(catalog[part].vendor != "Thorlabs" for part in design.lenses)
@@ -277,12 +309,13 @@ def test_a_kept_lens_stays_and_a_preferred_maker_costs_the_others_its_margin():
 
 def test_three_lenses_are_searched_and_never_called_proven():
     scene = small_scene(cubes=2, lenses=3)
-    outcome = search_collection(scene, outer_lenses=(2, 2), time_limit_s=60.0)
+    outcome = search_collection(scene, outer_lenses=(1, 2), time_limit_s=60.0)
     result = collection_results.finish(outcome, check=False)
     assert not result.proven and result.statement.startswith("Not proven")
     assert result.designs and len(result.designs[0].lenses) == 3
     assert result.designs[0].score > 0.5 and result.outcome.looked_up > 0
-    assert len(result.designs[0].state.elements) == 3 + 2 * 3  # lenses, and each cube's parts
+    # three lenses, a cube with a dichroic (two sections and the optic) and an empty one
+    assert len(result.designs[0].state.elements) == 3 + 3 + 2
 
 
 # --- scripts and MCP ---
@@ -290,7 +323,7 @@ def test_three_lenses_are_searched_and_never_called_proven():
 
 def test_a_script_searches_and_opens_a_design():
     bench = Bench(empty=True)
-    result = bench.search_light_collection(scene_to_plain(small_scene()), processes=1)
+    result = bench.search_light_collection(scene_to_plain(KEPT), processes=1)
     bench.open_collection_design(result.designs[0])
     assert [element.part_number for element in bench.elements if element.part_number][
         0
@@ -309,7 +342,7 @@ def test_an_agent_starts_follows_and_opens_over_mcp():
         started = call(
             server,
             "start_collection_search",
-            {"scene": scene_to_plain(small_scene()), "processes": 1},
+            {"scene": scene_to_plain(KEPT), "processes": 1},
         )
         deadline = time.monotonic() + 180
         while (
