@@ -145,6 +145,7 @@ def test_new_settings_keep_a_window_turned(window):
 def test_f_over_a_lens_still_turns_it_with_nothing_being_placed(window):
     window.model.add_lens("AC254-100-A")
     window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
     window.finish_pending_redraw()
     lens = window.model.state.elements[0]
     move_to(window, 0.5 * (lens.z + lens.back_z))
@@ -157,6 +158,7 @@ def test_f_while_choosing_a_replacement_turns_the_lens_and_what_replaces_it(wind
     model = window.model
     model.add_lens("AC254-100-A")
     window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
     window.finish_pending_redraw()
     lens = model.state.elements[0]
     window.replacer.replace_with_catalogue_lens(0, same_focal_length=False)
@@ -166,6 +168,7 @@ def test_f_while_choosing_a_replacement_turns_the_lens_and_what_replaces_it(wind
     row = browser.tree.visualItemRect(browser.tree.currentItem())
     QTest.mouseClick(browser.tree.viewport(), LEFT, pos=row.center())
     if over_the_lens:
+        move_to(window, lens.z - 20.0)
         move_to(window, 0.5 * (lens.z + lens.back_z))
         assert window.side_view.hovered_index == 0
     press_f(window)

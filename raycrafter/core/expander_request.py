@@ -74,7 +74,7 @@ class ExpanderRequest(SearchLimits):
         Every lens is clear over this many times the width of the light on it. The 1.5 it starts
         with passes 98.9 % of a Gaussian beam at each lens.
     suppliers, preferred_supplier, preference_margin_percent, any_coating, leave_out, designs,
-    as_built, as_built_builds
+    as_built, as_built_builds, adjustments
         As ``TubeLensRequest``.
     smallest_diameter_mm, largest_diameter_mm : float or None
         Of the lenses' glass. None for the smallest: any lens wide enough. None for the largest:
@@ -102,6 +102,7 @@ class ExpanderRequest(SearchLimits):
     designs: int = 10
     as_built: bool = True
     as_built_builds: int = 60
+    adjustments: bool = True
 
     @property
     def clear_diameter_needed_mm(self) -> float:

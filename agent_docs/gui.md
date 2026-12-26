@@ -233,9 +233,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
 - Wave plates and polarisers (#592): a button of their own under Window, `POLARISATION_FAMILY` (`Tool.ADD_HALF_WAVE_PLATE`, `ADD_QUARTER_WAVE_PLATE` (shown at start, `SHOWN_AT_START`), `ADD_POLARISER`; no keys; `POLARISATION_KINDS` gives the kind each adds; another kind chosen in the bar while placing changes the tool too), `polarisation_actions`
   (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
-  (`PolarisationPlateSettings`). On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
+  (`PolarisationPlateSettings`). An angle without front or back (axis, linear light) is a `bar_controls.DirectionBox`: Qt's wrapping stuck at 0. On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
-  What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings", the slow path only) and `polarisation_table`
+  What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings"; `refresh` is slow path, `refresh_polarisation` runs at every change but a drag's, as no ray is traced: an arrow held down keeps the slow path waiting) and `polarisation_table`
   (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
@@ -256,6 +256,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
   `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
   whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
+- `collar_settings` / `collar_actions`: the context bar's page for an objective with a correction collar
+  (`show_collar_page`): cover glass, gap, "Set for this bench" (`c.correction_collar`). A run of steps is one undo step.
+  `lens_shapes` draws its lenses inside its housing (`BoxShell.is_cut_open`). Tests: gui `test_collar_gui`.
 - `objective_panel` (#355, #587): `ObjectivePanel` (a `DrawerPage` with no list), the datasheet
   objective's drawer (`MW.objective_drawer`, a `CatalogueDrawer` at `DRAWER_SHARE`): every value and
   limit (f, NA, WD, medium and index, back aperture size and distance, field limit: a front aperture or

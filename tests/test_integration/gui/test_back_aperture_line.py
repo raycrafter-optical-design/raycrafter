@@ -7,10 +7,12 @@ import pytest
 from PyQt6.QtCore import QPointF, QRectF
 from PyQt6.QtGui import QColor, QImage, QPainter
 
+from raycrafter import palette
 from raycrafter.core.element_drawing import OPENING_LINE_WIDTH_PX, lens_outline
 from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.lenscatalog import cousa
 
 OBJECTIVE = "NIKON-CFI75-LWD16XW-JP2005189732-EX1"
 
@@ -22,6 +24,7 @@ def window(application):
     window.show()
     window.model.add_lens(OBJECTIVE)
     window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
     window.finish_pending_redraw()
     application.processEvents()
     yield window
@@ -53,10 +56,15 @@ def test_the_svg_and_the_folded_view_have_it_too(window, tmp_path):
     model = window.model
     path = model.save_svg(tmp_path / "bench.svg")
     root = ElementTree.parse(path).getroot()
-    widths = [float(each.get("stroke-width")) for each in root.iter() if each.get("stroke-width")]
-    glass_width = 1.8  # px, the most common line
-    unit = np.bincount(np.round(np.array(widths) * 1e4).astype(int)).argmax() / 1e4 / glass_width
-    assert sum(abs(width / unit - OPENING_LINE_WIDTH_PX) < 0.01 for width in widths) == 2
+    ink = [
+        float(each.get("stroke-width"))
+        for each in root.iter()
+        if (each.get("stroke") or "").lower() == palette.LENS.lower()
+    ]
+    unit = min(ink) / 1.8  # a lens's other lines are 1.8 px wide
+    assert [width / unit for width in ink if width > 1.05 * min(ink)] == pytest.approx(
+        [OPENING_LINE_WIDTH_PX] * 2, abs=0.01
+    )
     model.insert_element(model.make_mirror(40.0, turn_deg=90.0))
     trace = model.trace_fast()
     drawing = folded_drawing(model.state, trace.paths, trace.aperture_open_diameters_mm)
@@ -64,3 +72,17 @@ def test_the_svg_and_the_folded_view_have_it_too(window, tmp_path):
     assert len(lens.blades) == 2
     for _horizontal, vertical in lens.blades:  # across the leg that goes up
         assert np.ptp(vertical) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_housing_with_its_lenses_in_it_shows_the_stop_too(window):
+    """The published Cousa: the pupil stop inside its first glass has blades of its own."""
+    model = window.model
+    model.delete_element(0)
+    model.append_element(model.make_catalogue_part(cousa.PART_NUMBER, vendor="Other")[0][0])
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    (objective,) = model.state.elements
+    blades = lens_outline(objective).blades
+    assert len(blades) == 4  # and a surface with an opening smaller than the glass
+    drawn_z, _drawn_y = window.side_view.element_graphics[0].shape.blades.getData()
+    assert np.nanmin(drawn_z) == pytest.approx(min(z[0] for z, _y in blades))

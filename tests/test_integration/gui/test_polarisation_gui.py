@@ -148,6 +148,43 @@ def test_turning_the_plate_moves_the_light_whichever_pass_is_selected(window, wh
     assert axes == [45.0, 45.0]
 
 
+def test_the_share_follows_every_step_of_a_plate_being_turned(window, application):
+    """An arrow held down restarts the slow path's wait at every step, so the footer's share stood
+    still until the plate did (#592, review of the whole)."""
+    window.side_view.set_selected_element(PLATE)
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    glass, _, rest = window.glass_readout.text().partition("   Polarisation ")
+    assert rest.startswith("100.0% left")
+    axis_box = window.context_bar.polarisation_settings.axis_box
+    for left in ("97.0%", "88.3%", "75.0%"):  # sin^2(2 x axis) at 40, 35 and 30 degrees
+        axis_box.stepBy(-1)
+        window.recompute_and_redraw()  # the slow path has not run
+        assert window.slow_timer.isActive()
+        assert window.glass_readout.text().startswith(f"{glass}   Polarisation {left} left   GDD")
+
+
+def test_the_arrows_of_a_direction_pass_through_zero(window):
+    """One step down from 0 is 175: Qt's wrapping gives 180, which is 0 again, and it stuck there."""
+    window.side_view.set_selected_element(PLATE)
+    axis_box = window.context_bar.polarisation_settings.axis_box
+    angle_box = window.field_editor.polarisation_row.angle_box
+    window.model.set_polarisation_plate(PLATE, {"axis_deg": 5.0})
+    window.model.set_source_polarisation("linear", 5.0)
+    window.recompute_and_redraw()
+    window.side_view.set_selected_element(None)
+    window.side_view.set_selected_element(PLATE)
+    window.field_editor.refresh()
+    for box in (axis_box, angle_box):
+        seen = []
+        for step in (-1, -1, -1, 1, 1):
+            box.stepBy(step)
+            seen.append(box.value())
+        assert seen == [0.0, 175.0, 170.0, 175.0, 0.0]
+    assert window.model.state.elements[PLATE].polarisation.axis_deg == 0.0
+    assert window.model.state.source_polarisation.angle_deg == 0.0
+
+
 def test_the_cubes_page_changes_how_it_shares_the_light(window):
     window.side_view.set_selected_element(0)
     settings = window.context_bar.cube_settings

@@ -75,6 +75,8 @@ from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 SHELL_FILL_ALPHA = 150  # of a black box's housing
+CUT_OPEN_FILL_ALPHA = 90  # ... and of one whose lenses are drawn inside it
+GLASS_IN_HOUSING_ALPHA = 70
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 METAL_FILL_ALPHA = (
     150  # fill opacity of a cage cube's cut metal (#450): brass, a little paper through
@@ -330,7 +332,7 @@ class LensShape(ElementShape):
         shapes = lens_outline(element)
         shell = box_shell(element)
         if shell is not None:
-            self._draw_shell(shell, line_style, ghost=dashed)
+            self._draw_shell(shell, shapes, line_style, ghost=dashed)
             self.blades.show_blades(shapes.blades, palette.TOOL_INK)
             self._draw_stamp(element, palette.TOOL_INK)
             return
@@ -375,13 +377,16 @@ class LensShape(ElementShape):
         self.blades.show_blades(shapes.blades, self.outline.opts["pen"].color())
         self._draw_stamp(element, colour)
 
-    def _draw_shell(self, shell: BoxShell, line_style, ghost: bool) -> None:
+    def _draw_shell(self, shell: BoxShell, shapes, line_style, ghost: bool) -> None:
         """A black box that has its housing drawn: pale blue, shaded as a round thing is, in
-        ink."""
+        ink. A housing whose lenses are known is drawn fainter, as if cut open, with them
+        inside it."""
         path = pg.arrayToQPath(*shell.silhouette, connect="all")
         self.fill.setPath(path)
         self.fill.bodies = []
         alpha = GHOST_FILL_ALPHA if ghost else SHELL_FILL_ALPHA
+        if shell.is_cut_open and not ghost:
+            alpha = CUT_OPEN_FILL_ALPHA
         # In plot coordinates, so it follows the zoom: light from above, dark at both edges.
         shade = QLinearGradient(0.0, shell.radius_mm, 0.0, -shell.radius_mm)
         light, plain, edge = palette.SHELL_TINTS[shell.tint]
@@ -393,9 +398,19 @@ class LensShape(ElementShape):
             band_path.addPath(pg.arrayToQPath(z, y, connect="all"))
         self.band.setPath(band_path)
         self.band.setBrush(pg.mkBrush(colour_with_alpha(palette.SHELL_BAND, alpha)))
-        self.outline.setData(*shell.silhouette)
+        lines = [shell.silhouette]
+        faint_lines = list(shell.details)
+        if shell.is_cut_open:
+            for z, y in shapes.bodies:
+                band_path.addPath(pg.arrayToQPath(z, y, connect="all"))
+            self.band.setPath(band_path)
+            self.band.setBrush(
+                pg.mkBrush(colour_with_alpha(palette.TOOL_BRASS, GLASS_IN_HOUSING_ALPHA))
+            )
+            lines, faint_lines = [shell.silhouette, *shapes.lines], []
+        self.outline.setData(*_joined(lines))
         self.outline.setPen(pg.mkPen(palette.TOOL_INK, width=1.35, style=line_style))
-        self.faint.setData(*_joined(shell.details))
+        self.faint.setData(*(_joined(faint_lines) if faint_lines else ([], [])))
         self.faint.setPen(pg.mkPen(colour_with_alpha(palette.TOOL_INK, FAINT_LINE_ALPHA), width=1))
 
     def _draw_stamp(self, element: PlacedLens, colour: str) -> None:
@@ -764,7 +779,11 @@ class MirrorDragRegion(pg.LinearRegionItem):
                 2 * half_height / shape_ratio,
             )
         )
-        path = stroker.createStroke(face).united(band)
+        path = band
+        if np.ptp(outline_z) > mm_per_pixel[0]:
+            path = stroker.createStroke(face).united(band)
+        # else a flat mirror seen edge on (one that sends the light back): the band is all of it, and
+        # Qt lost most of the area in uniting it with the stroke of a line that doubles back (#592)
         self.prepareGeometryChange()
         self.grab_path = QTransform.fromScale(1.0, shape_ratio).map(path)
 

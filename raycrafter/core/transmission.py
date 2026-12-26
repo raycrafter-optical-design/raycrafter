@@ -72,7 +72,7 @@ from raycrafter.core.polarisation import (
 )
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.windows import WindowCoating, coating_of
-from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog import cousa, vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
     UNCOATED,
@@ -259,21 +259,39 @@ class TransmissionSpectrum:
 
 def objective_elements(state: OpticalState) -> frozenset[int]:
     """The indices of the elements that make up the design's microscope objective, as far as it
-    can be told: a black box of an objective, and everything from the element marked as the back
-    aperture to the sample, which is in front of it where the fields are object points and
-    behind it where they are beams. Empty for a design with neither."""
+    can be told: a black box of an objective or the Cousa from its lenses, and everything from the
+    element marked as the back aperture to the sample, which is in front of it where the fields are
+    object points and behind it where they are beams. Beams that a mirror sends back turn round at
+    the sample: the objective is then what is between the mark and that mirror, on both passes, and
+    what is met on the way back behind it is not. Empty for a design with neither."""
     objective = {
         index
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedLens)
-        and element.is_black_box
-        and whitebox.is_microscope_objective(element.part_number)
+        and (
+            cousa.is_cousa(element.part_number)
+            or (element.is_black_box and whitebox.is_microscope_objective(element.part_number))
+        )
     }
     marked = back_aperture_index(state)
     if marked is not None:
-        count = len(state.elements)
-        objective |= set(range(marked + 1) if state.has_finite_object else range(marked, count))
+        if state.has_finite_object:
+            objective |= set(range(marked + 1))
+        else:
+            objective |= _from_mark_to_sample(state, marked)
     return frozenset(objective)
+
+
+def _from_mark_to_sample(state: OpticalState, marked: int) -> set[int]:
+    """The elements from the back aperture mark on, up to the sample of beams
+    (``objective_elements``)."""
+    from raycrafter.core.return_pass import layout  # it comes to import this through the losses
+
+    places = layout(state)
+    if places is None or marked > places.last:
+        return set(range(marked, len(state.elements)))
+    marked = places.first_pass_index(marked)
+    return {i for i in range(marked, places.last + 1) if places.first_pass_index(i) >= marked}
 
 
 def objective_to_leave_out(state: OpticalState) -> frozenset[int]:

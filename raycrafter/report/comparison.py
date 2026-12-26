@@ -43,6 +43,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.spots import SpotResult, airy_ring
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
+from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report import (
     comparison_charts,
     comparison_metrics,
@@ -187,7 +188,10 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
         label = "Light delivered" if state.tissue_phantom is None else "Light delivered (ballistic)"
         rows[label] = headline_text(collection)
     if polarisation.is_followed(state):  # (#592) the angle of a plate shows nowhere else
-        polarised = polarisation.compute_polarisation(state)
+        # As the glass and coating losses beside it, without the objective's
+        polarised = polarisation.compute_polarisation(
+            state, leave_out=objective_to_leave_out(state)
+        )
         rows["Light left by cubes and polarisers"] = polarisation.share_words(
             polarised.share, polarised.share_range
         )

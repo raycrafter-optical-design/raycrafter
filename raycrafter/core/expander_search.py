@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from raycrafter.core.adjustments import expander_advice
 from raycrafter.core.expander_combinations import KEPT, Expanders, all_pairs, all_triples
 from raycrafter.core.expander_measures import (
     Spacing,
@@ -63,6 +64,11 @@ from raycrafter.core.lens_search import Coverage, Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import OrientedLenses, SearchLenses, lenses_for_search
 from raycrafter.core.scan_lens_combinations import twins_of
+from raycrafter.core.search_finish import (
+    adjustments_share,
+    advise_designs,
+    compare_lens_counts,
+)
 from raycrafter.core.search_limits import (
     compared_notes,
     lenses_within_limits,
@@ -74,6 +80,7 @@ from raycrafter.core.search_limits import (
     why_over_limits,
 )
 from raycrafter.core.searched_design import GOOD_STREHL, AsBuilt, Stopped
+from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.tube_lens_result import (
     FOUND,
     LEFT_OUT_BY_NAME,
@@ -122,6 +129,7 @@ RATIO_SHOWN = 3e-3  # a ratio further off than this, as a share, gets a note
 # a perfect one for any use: among them fewer lenses, then a shorter design, come first
 AS_GOOD_AS_PERFECT_WAVES = 0.02
 STAGE_WEIGHTS = {2: 0.05, 3: 0.95}
+ONE_LENS_WORDS = "cannot expand a beam"
 
 
 @dataclass
@@ -394,6 +402,16 @@ def _why_dropped(design: ExpanderDesign, request: ExpanderRequest) -> str:
     return why_over_limits(design.space_and_pulse, request)
 
 
+def _as_judged(design: FoundDesign) -> tuple[OpticalState, list[AnyField]]:
+    """A design, and the wavelengths its builds are judged at: of many, the ends and the middle
+    say enough."""
+    assert design.state is not None
+    lights = list(design.state.fields)
+    if len(lights) > 3:
+        lights = [lights[0], lights[len(lights) // 2], lights[-1]]
+    return design.state, lights
+
+
 def _add_as_built(
     design: FoundDesign,
     spacing: Spacing,
@@ -405,13 +423,10 @@ def _add_as_built(
     """Work out a design's quality as built, or note why it cannot be; it is given up once it is
     clearly behind ``best``."""
     assert isinstance(design, ExpanderDesign) and design.expander is not None
-    assert design.state is not None
-    lights = list(design.state.fields)
-    if len(lights) > 3:  # the ends and the middle say enough
-        lights = [lights[0], lights[len(lights) // 2], lights[-1]]
+    state, lights = _as_judged(design)
     try:
         built, travel_mm = expander_as_built(
-            design.state,
+            state,
             lights,
             spacing,
             request.one_spacing,
@@ -587,8 +602,9 @@ def find_beam_expanders(
     covered = _what_was_searched(request, lenses)
     if space_asked_mm is not None and request.free_space_mm is None:
         covered.append(PARALLEL_SPACE_SENTENCE)
-    as_built_share = 0.6 if request.as_built else 0.0
-    search_share = (1.0 - as_built_share) * 0.7
+    adjust_share = adjustments_share(request.as_built, request.adjustments)
+    as_built_share = 0.6 - adjust_share if request.as_built else 0.0
+    search_share = (1.0 - as_built_share - adjust_share) * 0.7
     total_weight = sum(STAGE_WEIGHTS[count] for count in counts)
     task = _task(request, lenses.oriented)
     coverage: list[Coverage] = []
@@ -627,7 +643,7 @@ def find_beam_expanders(
     simple, simple_spacing, simple_note = _simple_pair(request, table, catalog)
     comparison_notes = [each for each in (simple_note, _bought_expander_note(catalog)) if each]
     shortlist = _shortlist(candidates, request, stopped)
-    check_share = (1.0 - as_built_share) - search_share
+    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     spacings: dict[int, Spacing] = {}
     dropped: Counter = Counter()
@@ -713,6 +729,7 @@ def find_beam_expanders(
     designs, preference_note = _apply_preference(designs, request)
     if preference_note:
         covered.append(preference_note)
+    judged = list(designs)
     designs = _with_each_kind(_first_with_each_count(designs, request.designs), designs)
     give_ranks(designs)
     designs.sort(key=lambda design: (design.rank, *_among_equals(design, request)))
@@ -728,10 +745,26 @@ def find_beam_expanders(
             "for a design clearly behind the best, each at its worst wavelength; good is from "
             f"{GOOD_STREHL:g}. {tolerance_sentence(has_image=False)}"
         )
+    if not stopped:
+        stopped = advise_designs(
+            designs,
+            lambda design, tell, stop: expander_advice(
+                *_as_judged(design),
+                spacings[id(design)],
+                request.one_spacing,
+                progress=tell,
+                stop=stop,
+            ),
+            (request.as_built, request.adjustments),
+            covered,
+            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            stop,
+            has_image=False,
+        )
     if designs and simple is not None:
         covered.append(simple_pair_sentence(designs[0], simple, request))
     report(1.0, "Done")
-    return BeamExpanderResult(
+    result = BeamExpanderResult(
         request=request,
         designs=designs,
         single_achromat=None,
@@ -743,3 +776,7 @@ def find_beam_expanders(
         seconds=time.monotonic() - started,
         simple_pair=simple,
     )
+    compare_lens_counts(
+        result, judged, [(simple, "the best two simple lenses")], counts, {1: ONE_LENS_WORDS}
+    )
+    return result
