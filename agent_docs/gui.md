@@ -403,7 +403,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Edit > Optimise several gaps…
   and every gap's menu, `MENU_ENTRY`): form, search, result and Apply in one non-modal window. It starts from
   `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
-  open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). A result shows until the form is changed;
+  open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces

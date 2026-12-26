@@ -431,7 +431,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   stop)` -> `GapsOptimisation` (`changes`, `notes()`, `design`), `apply_optimised_gaps` (all or none). Its best ends are
   checked in full, and more designs if none does there what its quick trial said (`_checked_in_full`).
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
-  cannot move, from `check_can_optimise`), `design_now`. Tests `test_design_form`.
+  cannot move, from `check_can_optimise`), `design_now`, `starting_magnification` (the present one if the bench does
+  the task by the full check, else any). Tests `test_design_form`.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
   (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.

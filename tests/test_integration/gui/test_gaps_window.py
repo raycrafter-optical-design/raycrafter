@@ -95,10 +95,8 @@ def worker_of(dialog: GapsWindow):
 def test_the_form_opens_on_what_the_bench_is_for(application):
     window, dialog = opened(application, expander())
     assert dialog.task == EXPAND
-    assert dialog.magnification_box.value() == pytest.approx(
-        window.model.optimise_gaps(dialog.request(), stop=lambda: True).before.magnification,
-        abs=1e-3,
-    )
+    # It is 20 mm from adjusted, so the magnification it has now is nobody's wish.
+    assert dialog.magnification_box.text() == "any" and dialog.now["magnification"] > 0.0
     assert dialog.longest_box.text() == "no limit" and dialog.request().longest_mm is None
     assert dialog.smallest_box.value() == 0.5
     source, between, image = dialog.rows
@@ -127,6 +125,7 @@ def test_a_task_without_a_magnification_hides_it_and_moves_nothing(application):
             if not dialog.magnification_box.isAncestorOf(widget)
         ]
 
+    dialog.magnification_box.setValue(3.0)  # it is still there when this task is chosen again
     placed, size = geometry(), dialog.size()
     for task in (FOCUS_TO_SPOT, COLLIMATE_SOURCE):
         dialog.task_box.setCurrentIndex(dialog.task_box.findData(task))
@@ -136,7 +135,7 @@ def test_a_task_without_a_magnification_hides_it_and_moves_nothing(application):
         assert geometry() == placed and dialog.size() == size
     assert dialog.rows[2].choice.problem is not None  # collimating: the image gap is no use
     dialog.task_box.setCurrentIndex(dialog.task_box.findData(EXPAND))
-    assert dialog.magnification_box.isVisible() and dialog.magnification_box.value() > 0.0
+    assert dialog.magnification_box.isVisible() and dialog.magnification_box.value() == 3.0
     relay = dialog.task_box.model().item(dialog.task_box.findData(RELAY))
     assert not relay.isEnabled() and "Only object points" in relay.toolTip()
     window.close()
@@ -481,7 +480,7 @@ def test_another_file_starts_the_form_anew(application, during_the_search):
     wait_until(lambda: not dialog.is_running)
     assert dialog.task == RELAY and len(dialog.rows) == 4 and dialog.result is None
     assert dialog.longest_box.value() == 0.0
-    assert dialog.magnification_box.value() == pytest.approx(dialog.now["magnification"], abs=1e-3)
+    assert dialog.magnification_box.text() == "any"  # this relay is out of focus
     window.close()
 
 
@@ -542,4 +541,49 @@ def test_it_acts_on_the_design_that_is_on_the_bench(application):
     settle(window)
     assert window.model.air_gaps()[0].width_mm == pytest.approx(180.0)
     assert dialog.rows[1].now.text() == "180.000 mm"
+    window.close()
+
+
+@pytest.mark.parametrize("task", [EXPAND, RELAY])
+def test_the_magnification_follows_the_bench_until_one_is_typed(application, task):
+    """The present one where the bench is adjusted, "any" where it is not: also beside a result,
+    and back again; what the user typed stays, be it the number that was there."""
+    if task == EXPAND:
+        model, adjusted_mm, times = expander(), 200.0, 3.0
+    else:
+        model, adjusted_mm, times = OpticalModel(empty=True), 150.0, 2.0
+        model.state = OpticalState(
+            elements=[make_paraxial_lens(50.0, 50.0), make_paraxial_lens(100.0, 180.0)],
+            fields=[ObjectPoint(numerical_aperture=0.05)],
+            source_z=0.0,
+            image_z=280.0,
+        )
+    window, dialog = opened(application, model)
+    box = dialog.magnification_box
+    first_mm = window.model.air_gaps()[0].width_mm
+
+    def set_gap(length_mm: float) -> None:
+        window.model.set_gap(0, length_mm)
+        if task == RELAY:  # the image plane in the back focus of the second lens
+            window.model.state.image_z = window.model.state.elements[1].z + (
+                100.0 if length_mm == adjusted_mm else 60.0
+            )
+        window.request_update()
+        settle(window)
+
+    set_gap(first_mm - 10.0)
+    assert dialog.task == task and box.text() == "any"
+    set_gap(adjusted_mm)
+    assert box.value() == pytest.approx(times, abs=1e-3)
+    set_gap(first_mm - 10.0)
+    assert box.text() == "any" and dialog.request().magnification is None
+    search(dialog)
+    assert dialog.result is not None and box.text() == "any"
+    set_gap(adjusted_mm)  # the result stays, for the bench it was found for
+    assert dialog.result is not None and box.value() == pytest.approx(times, abs=1e-3)
+
+    box.selectAll()
+    QTest.keyClicks(box, f"{times:.3f}")  # the number that is there already
+    set_gap(first_mm - 10.0)
+    assert box.value() == times
     window.close()

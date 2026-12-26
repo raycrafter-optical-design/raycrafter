@@ -1,5 +1,6 @@
 """What the form of the optimiser (#593) starts with, worked out from the bench: the task it is most
-likely for, and which gaps may change, by the names they have on the bench. No Qt.
+likely for, which gaps may change, by the names they have on the bench, and the magnification to ask
+for. No Qt.
 
 The form is ``DesignRequest``'s. What the light does now, for its starting values, is
 ``design_check.check_design`` of a request with no targets (``design_now``).
@@ -59,6 +60,19 @@ class GapChoice:
 def design_now(state: OpticalState, task: str) -> DesignCheck:
     """How well the bench does a task as it is."""
     return check_design(state, DesignRequest(task, ()))
+
+
+def starting_magnification(now: DesignCheck) -> float | None:
+    """The magnification to ask for at first, given what the bench does (``design_now``): the one it
+    has if it is adjusted, otherwise None, any.
+
+    Adjusted is that it does the task by the full check's own rules (``DesignCheck.task``): an
+    expander's light leaves with an RMS angle of ``collimation.COLLIMATED_DIVERGENCE_URAD`` (1 mrad)
+    at most, and a relay is in focus (``design_check.blur_of_spots``). Before that, its magnification
+    is a chance number that nobody asked for.
+    """
+    adjusted = now.task.met and math.isfinite(now.magnification)
+    return now.magnification if adjusted else None
 
 
 def likeliest_task(state: OpticalState) -> str:

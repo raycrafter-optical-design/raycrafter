@@ -3,7 +3,12 @@
 import pytest
 
 from raycrafter.core import gaps
-from raycrafter.core.design_form import design_now, gap_choices, likeliest_task
+from raycrafter.core.design_form import (
+    design_now,
+    gap_choices,
+    likeliest_task,
+    starting_magnification,
+)
 from raycrafter.core.design_request import (
     COLLIMATE_SOURCE,
     EXPAND,
@@ -60,6 +65,24 @@ def test_what_the_bench_does_now_has_its_magnification_and_length():
     now = design_now(relay, RELAY)
     assert now.magnification == pytest.approx(2.0) and now.length_mm == pytest.approx(300.0)
     assert now.targets == ()
+
+
+@pytest.mark.parametrize(
+    ("state", "task", "expected"),
+    [
+        (bench((50.0, 100.0), (150.0, 300.0), image_z=400.0), EXPAND, 3.0),
+        # f = 150 mm, the light from a point 1 or 20 mm too near to it: the beam of 3 times 4 mm is
+        # 6 mm / sqrt(2) RMS, which over 150^2 / 1 mm is 0.19 mrad, and over 150^2 / 20 mm 3.8 mrad.
+        (bench((50.0, 100.0), (150.0, 299.0), image_z=400.0), EXPAND, 3.0),
+        (bench((50.0, 100.0), (150.0, 280.0), image_z=400.0), EXPAND, None),
+        (bench((50.0, 50.0), (100.0, 200.0), light=POINT, image_z=300.0), RELAY, 2.0),
+        (bench((50.0, 50.0), (100.0, 200.0), light=POINT, image_z=270.0), RELAY, None),
+        (bench((50.0, 100.0), image_z=150.0), FOCUS_TO_SPOT, None),  # it has none
+    ],
+)
+def test_the_magnification_starts_from_the_bench_only_if_it_is_adjusted(state, task, expected):
+    start = starting_magnification(design_now(state, task))
+    assert start == (None if expected is None else pytest.approx(expected, rel=0.03))
 
 
 def test_gaps_are_named_by_the_parts_and_say_why_they_cannot_move():

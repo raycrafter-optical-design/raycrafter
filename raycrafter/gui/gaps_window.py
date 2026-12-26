@@ -44,7 +44,13 @@ from raycrafter.control.gap_search_jobs import GapSearchJobs
 from raycrafter.control.gap_search_tools import check_to_plain
 from raycrafter.core.design_check import LENGTH, MAGNIFICATION
 from raycrafter.core.design_fingerprint import design_fingerprint
-from raycrafter.core.design_form import GapChoice, design_now, gap_choices, likeliest_task
+from raycrafter.core.design_form import (
+    GapChoice,
+    design_now,
+    gap_choices,
+    likeliest_task,
+    starting_magnification,
+)
 from raycrafter.core.design_request import (
     COLLIMATE_SOURCE,
     EXPAND,
@@ -156,6 +162,7 @@ class GapsWindow(QDialog):
         self.last_words = ""  # how the last search or Apply ended, where there is no result
         self.words_are_new = False  # they hold until the bench changes after it next settles
         self.design = ""  # the fingerprint of the bench the form was filled from
+        self.measured = ""  # that of the bench ``now`` is of
         self.magnification_is_the_users = False  # typed, so it does not follow the bench
         self.now: dict | None = None  # the bench as it is, ``check_to_plain``'s
         self.rows: list[_GapRow] = []
@@ -260,6 +267,9 @@ class GapsWindow(QDialog):
 
         self.task_box.currentIndexChanged.connect(self._task_chosen)
         self.magnification_box.valueChanged.connect(self._magnification_typed)
+        line = self.magnification_box.lineEdit()
+        assert line is not None
+        line.textEdited.connect(self._magnification_edited)  # also to the number there was
         self.longest_box.valueChanged.connect(self._form_changed)
         self.smallest_box.valueChanged.connect(self._form_changed)
         self.optimise_button.clicked.connect(self.optimise)
@@ -325,7 +335,14 @@ class GapsWindow(QDialog):
         if self.result is None:
             self._read_bench()
         else:
+            self._follow_with_magnification()
             self._show_state()
+
+    def _follow_with_magnification(self) -> None:
+        """Beside a result, which stays as it is: start the magnification from the bench as it is
+        now, for the next search."""
+        if design_fingerprint(self._state) != self.measured:
+            self._measure_now()
 
     def _read_bench(self, choose_task: bool = False) -> None:
         """Fill the form's gaps, and the bench's own values, from the bench as it is. The gaps
@@ -338,7 +355,7 @@ class GapsWindow(QDialog):
             self._set_task(task)
         self._grey_impossible_tasks()
         design = design_fingerprint(state)
-        if design != self.design or choose_task:
+        if design != self.measured or task != self.table_task or choose_task:
             self._measure_now()
         self.design = design
         keep = {} if choose_task else {row.choice.front_id: row.tick for row in self.rows}
@@ -350,15 +367,18 @@ class GapsWindow(QDialog):
         self._show_state()
 
     def _measure_now(self) -> None:
-        """Measure what the bench does as it is, and start the magnification from that."""
+        """Measure what the bench does as it is, and start the magnification from that unless the
+        user gave one."""
+        self.measured = design_fingerprint(self._state)
         try:
             has_lens = bool(self._state.focusing_elements)
-            self.now = check_to_plain(design_now(self._state, self.task)) if has_lens else None
+            check = design_now(self._state, self.task) if has_lens else None
         except ValueError:  # it cannot be measured as it is
-            self.now = None
+            check = None
+        self.now = None if check is None else check_to_plain(check)
         if not self.magnification_is_the_users:
-            now = self.now["magnification"] if self.now is not None else None
-            self._set_quietly(self.magnification_box, now if now is not None else 0.0)
+            start = None if check is None else starting_magnification(check)
+            self._set_quietly(self.magnification_box, start or 0.0)  # 0: any
         has_magnification = self.task in MAGNIFICATION_TIPS
         self.magnification_label.setVisible(has_magnification)
         self.magnification_box.setVisible(has_magnification)
@@ -396,9 +416,11 @@ class GapsWindow(QDialog):
 
     def _task_chosen(self) -> None:
         """Another task: other gaps can move for it, and other things are measured."""
-        self.magnification_is_the_users = False
-        self.design = ""  # what was measured was for the other task
+        self.design = self.measured = ""  # what was measured was for the other task
         self._form_changed()
+
+    def _magnification_edited(self) -> None:
+        self.magnification_is_the_users = True
 
     def _magnification_typed(self) -> None:
         self.magnification_is_the_users = True
@@ -656,6 +678,7 @@ class GapsWindow(QDialog):
         elif self.result is None:
             self._read_bench()  # it may have changed meanwhile
         else:
+            self._follow_with_magnification()
             self._show_state()
         if had_keyboard:
             self.optimise_button.setFocus()
