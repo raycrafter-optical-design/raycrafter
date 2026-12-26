@@ -49,7 +49,7 @@ LIGHT_CHOICES = {  # the light box's data and entries
 PICTURE_FILES = "Pictures (*.png *.jpg *.jpeg *.tif *.tiff *.bmp);;All files (*)"
 STALE_TEXT = "The design has changed since this was rendered: press Render"
 SMALL_SPOTS_TEXT = (
-    "The spots are smaller than a pixel here, so this blur is the picture's, not the lens's. "
+    "The spots are smaller than a pixel here, so this blur comes from the pixels, not the lens. "
     "Reduce Width or choose more pixels to see the lens's own blur."
 )
 HINT_TEXT = (
