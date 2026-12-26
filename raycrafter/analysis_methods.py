@@ -126,8 +126,9 @@ class AnalysisMethods:
         ``frequencies`` (cycles/mm, increasing, 0 or more): give the curves at these, each
         worked out at that frequency (not interpolated), e.g. to compare with another
         program's MTF. Beyond the cutoff the MTF is 0. By default they run from 0 to the
-        cutoff, or for a large spot (a geometric MTF, or light far from focus) to where the
-        curves have faded: the number of points differs too. ValueError if they are not
+        cutoff, closer together where the curve needs it, or for a large spot (a geometric
+        MTF, or light far from focus) to where the curves have faded: their number and
+        spacing differ from field to field. ValueError if they are not
         increasing frequencies of 0 or more.
 
         Example

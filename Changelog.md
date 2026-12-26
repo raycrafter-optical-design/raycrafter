@@ -15,7 +15,7 @@ Each release also has a release message on
 
 **Results that change**
 
-- **The MTF far from focus**, or with large aberrations, is now the diffraction MTF where it fell back to the geometric one, unless the wavefront is too steep for that too: on 22 test fields the curves are within 0.004 of the exact ones, where they were up to 0.05 out ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
+- **The MTF far from focus**, or with large aberrations, is now the diffraction MTF where it fell back to the geometric one, unless the wavefront is too steep for that too: on 22 test fields the curves are within 0.004 of the exact ones, where they were up to 0.05 out. Nearer focus the values were right, but the drawn curve joined too few of them and could be 0.25 out in between (0.5 with a large central obstruction); points are now added where the curve needs them, so the default frequencies of `mtf` / `get_mtf` may be unevenly spaced ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
 
 **Fixes**
 

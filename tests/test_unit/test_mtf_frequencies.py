@@ -52,7 +52,7 @@ def assert_same(default: mtf.MtfResult, given: mtf.MtfResult) -> None:
 @pytest.mark.parametrize(
     "state",
     [
-        defocused_lens(202.0).state(),
+        defocused_lens(200.5).state(),
         cylinder_pcx(),  # on the reference sphere, the sagittal curve stopping short
         pcx_on_its_line_focus(48.3),  # the sagittal curve resolved at 0 alone
     ],
@@ -81,8 +81,8 @@ def test_the_default_frequencies_of_a_geometric_mtf_give_its_curves():
 def test_the_diffraction_mtf_at_a_null_of_a_defocused_lens_is_hopkins():
     """4.2 waves of defocus (the image plane 2 mm beyond the focus; the defocus measured on the
     reference sphere, R = 102 mm, as in ``test_mtf``): at the first null of Hopkins' curve the
-    MTF worked out there is within 0.002 of it, where the default curve read off at it is 0.06
-    out, the null lying between its frequencies."""
+    MTF worked out there is within 0.002 of it. The null lies between the 101 usual frequencies:
+    a line between those is 0.06 out there, and the default curve has points at it."""
     bench = defocused_lens(202.0)
     default = bench.mtf()
     cutoff = default.frequency[-1]
@@ -102,8 +102,11 @@ def test_the_diffraction_mtf_at_a_null_of_a_defocused_lens_is_hopkins():
     assert given.frequency.tolist() == [null]
     for name in ("tangential", "sagittal"):
         assert getattr(given, name) == pytest.approx(expected, abs=0.002)
-        interpolated = np.interp(null, default.frequency, getattr(default, name))
-        assert abs(interpolated - expected[0]) > 0.03
+        curve = getattr(default, name)
+        assert np.interp(null, default.frequency, curve) == pytest.approx(expected[0], abs=0.003)
+        usual = np.linspace(0.0, cutoff, mtf.MTF_FREQUENCIES)
+        line = np.interp(null, usual, curve[np.isin(default.frequency, usual)])
+        assert abs(line - expected[0]) > 0.03
 
 
 def test_the_geometric_mtf_at_the_nulls_of_a_disc_is_zero():

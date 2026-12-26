@@ -33,9 +33,10 @@ aberrations are too large for that too, the geometric MTF is given in its place
 (``geometric_mtf``, #551), times the same diffraction limit; it can also be asked for anywhere
 (``compute_mtf(geometric=True)``). ``MtfResult.geometric`` says which it is.
 
-By default the curves are given at ``MTF_FREQUENCIES`` frequencies from 0 to the cutoff (the
-geometric MTF's, and those far from focus, stop where the curves have faded,
-``geometric_mtf.frequencies``). A caller may give its own
+By default the curves are given at ``MTF_FREQUENCIES`` even frequencies from 0 to the cutoff, and
+between them where straight lines would leave the curve (``mtf_points``, #440). The geometric
+MTF's, and those far from focus, stop where the curves have faded
+(``geometric_mtf.frequencies``). A caller may give its own
 (``frequencies``, e.g. those of another program's MTF): each is then worked out at that very
 frequency, not interpolated (``_at_frequencies``, #578). Beyond the cutoff the MTF is 0.
 
@@ -55,7 +56,7 @@ import numpy as np
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import ConvexHull, QhullError, cKDTree
 
-from raycrafter.core import geometric_mtf, obstructions, shifted_pupil
+from raycrafter.core import geometric_mtf, mtf_points, obstructions, shifted_pupil
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
 from raycrafter.core.cylinder_wavefront import (
     LARGEST_PHASE_CURVATURE_WAVES,
@@ -91,7 +92,7 @@ MOST_MTF_PUPIL_SAMPLES = 385  # 0.4 s for one wavelength, against 0.05 s at 129
 # some 0.8 of a grid step apart. A cut pupil's are found on the grid's lattice instead (#579).
 EDGE_RAYS_PER_SAMPLE = 4
 EDGE_RADIUS = 1.0 - 1e-9  # of the pupil: just inside, so that the stop's own rim lets them by
-MTF_FREQUENCIES = 101  # from 0 to the highest cutoff
+MTF_FREQUENCIES = 101  # from 0 to the highest cutoff; ``mtf_points`` may add some between
 # With a cylindrical lens the pupil seen from the image may be far narrower one way than the
 # other (near a telecentric section, ``cylinder_wavefront``): the resampled grid is then made finer
 # along the narrow way, to at least this many samples across it (``_resampled_pupil``).
@@ -364,6 +365,7 @@ def mtf_of_waves(
         return MtfResult(unavailable_reason="Too little light")
 
     result = MtfResult(frequency=frequency, wavelengths_nm=[wave.wavelength_nm for wave in waves])
+    curves = []
     # Tangential frequencies shift the pupil along m (the rows), sagittal along l.
     for name, axis in (("tangential", 0), ("sagittal", 1)):
         transfer, limit = np.mean([_transfer(pupil, axis) for pupil in pupils], axis=0)
@@ -383,7 +385,125 @@ def mtf_of_waves(
                 )
         setattr(result, name, modulation)
         setattr(result, f"limit_{name}", np.abs(limit))
+        shown = int(np.count_nonzero(np.isfinite(modulation)))
+        curves.append(_Curve(name, axis, transfer, np.abs(limit), shown))
+    if not all(
+        mtf_points.is_well_drawn(
+            frequency[: curve.shown], curve.transfer[: curve.shown], curve.limit[: curve.shown]
+        )
+        for curve in curves
+    ):
+        _add_points(result, curves, waves, pupils)
     return result
+
+
+class _Curve(NamedTuple):
+    """One of the default curves at the usual frequencies, for ``_add_points``."""
+
+    name: str
+    axis: int  # of the pupil: 0 rows, tangential; 1 columns, sagittal
+    transfer: np.ndarray  # the complex OTF
+    limit: np.ndarray
+    shown: int  # how many of the frequencies, from 0, have a value (not NaN)
+
+
+def _add_points(
+    result: MtfResult,
+    curves: list[_Curve],
+    waves: list[PupilWave],
+    pupils: list[ResampledPupil],
+) -> None:
+    """Give the default curves points between the usual ones, where straight lines between those
+    leave the curve (``mtf_points``, #440). The usual points keep their values, and the diffraction
+    limits their lines. Nothing is added if either curve would have to be known at more parts of a
+    step than ``mtf_points`` has, as across a line focus (a cylindrical lens): a point in it would
+    have a wrong value, where now only the line to the next one is wrong."""
+    usual = result.frequency
+    # The pupil's rows, m, are the image's y.
+    parts_needed = []
+    for curve in curves:
+        farthest_mm = geometric_mtf.farthest_ray_mm(waves, 1 - curve.axis)
+        parts = mtf_points.parts_of_a_step(usual[1], farthest_mm)
+        if parts is None:
+            return
+        parts_needed.append(parts)
+    # Past the last value that can be seen the lines have nothing to leave.
+    lasts = [
+        min(mtf_points.last_seen(np.abs(curve.transfer[: curve.shown])) + 1, usual.size - 1)
+        for curve in curves
+    ]
+    # Where each axis's light ends, and its limit has a corner, if that is not at a usual point.
+    ends = [
+        usual[1]
+        * max(pupil.width[axis] / pupil.finer[axis] for pupil in pupils)
+        / PUPIL_OVERSAMPLING
+        for axis in (0, 1)
+    ]
+    corners = [end for end in ends if end < usual[-1] and np.min(np.abs(usual - end)) > 1e-6 * end]
+    places = np.union1d(mtf_points.places_up_to(usual, max(lasts)), corners)
+    drawn, limits = [], []
+    for curve, last, parts in zip(curves, lasts, parts_needed):
+        known, transfer, limit_at, limit = usual, curve.transfer, usual, curve.limit
+        if parts > 1:
+            # A few steps further than it is drawn, so that the spline does not end there.
+            count = min(last + mtf_points.SPLINE_DEGREE, curve.shown - 1)
+            numbers = np.arange(count * parts)
+            numbers = numbers[numbers % parts > 0]
+            between = [_between_steps(pupil, curve.axis, numbers, parts) for pupil in pupils]
+            after = numbers // parts + 1
+            known = np.insert(usual, after, usual[1] * numbers / parts)
+            transfer = np.insert(transfer, after, np.mean(between, axis=0))
+        if ends[curve.axis] in corners:
+            end = ends[curve.axis]
+            at, limit_place = (int(np.searchsorted(each, end)) for each in (known, limit_at))
+            known, transfer = np.insert(known, at, end), np.insert(transfer, at, 0.0)
+            limit_at, limit = np.insert(usual, limit_place, end), np.insert(limit, limit_place, 0.0)
+        shown = usual[curve.shown - 1]
+        kept = known <= shown
+        modulation = mtf_points.curve_between(
+            known[kept], transfer[kept], np.interp(known[kept], limit_at, limit), places
+        )
+        straight = np.interp(places, usual, np.abs(curve.transfer))
+        drawn.append(np.where(places <= min(shown, usual[last]), modulation, straight))
+        limits.append(np.interp(places, limit_at, limit))
+    result.frequency = mtf_points.points_to_draw(usual, places, drawn)
+    chosen = np.isin(places, result.frequency)
+    kept = np.isin(result.frequency, usual)
+    for curve, modulation, limit in zip(curves, drawn, limits):
+        modulation = np.where(places <= usual[curve.shown - 1], modulation, np.nan)
+        for name, values in ((curve.name, modulation), (f"limit_{curve.name}", limit)):
+            values = values[chosen]
+            values[kept] = getattr(result, name)
+            setattr(result, name, values)
+
+
+def _between_steps(pupil: ResampledPupil, axis: int, numbers: np.ndarray, parts: int) -> np.ndarray:
+    """One wave's OTF along an axis at ``numbers`` of the ``parts`` the usual frequency step is cut
+    in. A half step shifts the pupil by a whole number of cells. For a shift that ends between
+    two cells, the pupil is laid over one worked out on the grid moved by that part of a cell, which
+    serves every shift that ends so."""
+    samples, grid = pupil.samples, pupil.grid
+    moved: dict[float, PupilSamples] = {0.0: samples}
+    transfer = np.zeros(numbers.size, complex)
+    for index, number in enumerate(numbers):
+        shift = float(number * PUPIL_OVERSAMPLING * pupil.finer[axis] / parts)
+        if not shift < pupil.width[axis] - 1e-6:
+            break  # clean off itself (``_transfer``)
+        whole, part = int(shift), shift % 1.0  # exact: the parts are powers of 2
+        if part not in moved:
+            moved[part] = grid.moved(axis, part).rows(0, grid.along_m.size)
+        by = (whole, 0) if axis == 0 else (0, whole)
+        _, transfer[index] = _strip_products(
+            moved[part],
+            samples,
+            by,
+            samples.share.shape[0],
+            axis,
+            shift,
+            pupil.sides[axis],
+            with_limit=False,
+        )
+    return transfer / pupil.power
 
 
 def _cutoff(waves: list[PupilWave]) -> float:
@@ -606,12 +726,13 @@ def _strip_products(
     shift: float,
     sides: tuple[np.ndarray, np.ndarray],
     first: int = 0,
+    with_limit: bool = True,
 ) -> tuple[float, complex]:
     """The sums over a strip's ``row_count`` rows of ``ahead`` times ``behind``, ``by`` cells
     apart, each product for the light in both cells (``_share_in_both``): of the amplitudes (the
-    diffraction limit) and of the phasors (NaN without them). ``first`` is the grid's row of the
-    strip's first. Most cells are whole in both, so all are summed as whole, and what is missing
-    from the few the outline cuts is taken off."""
+    diffraction limit; NaN without ``with_limit``) and of the phasors (NaN without them). ``first``
+    is the grid's row of the strip's first. Most cells are whole in both, so all are summed as
+    whole, and what is missing from the few the outline cuts is taken off."""
     amplitudes = _laid_over(ahead.amplitude, behind.amplitude, by, row_count)
     phasors = None
     if ahead.phasor is not None and behind.phasor is not None:
@@ -631,8 +752,10 @@ def _strip_products(
     there, here = ahead.share[row + by[0], column + by[1]], behind.share[row, column]
     place, across = (row + first, column) if axis == 0 else (column, row + first)
     missing = 1.0 - _share_in_both(there, here, shift, *sides, place, across)
-    limit = np.einsum("ij,ij->", *amplitudes)
-    limit -= np.sum(amplitudes[0][row, column] * amplitudes[1][row, column] * missing)
+    limit = np.nan
+    if with_limit:
+        limit = np.einsum("ij,ij->", *amplitudes)
+        limit -= np.sum(amplitudes[0][row, column] * amplitudes[1][row, column] * missing)
     if phasors is None:
         return float(limit), complex(np.nan)
     transfer = np.einsum("ij,ij->", phasors[0], np.conj(phasors[1]))
@@ -859,7 +982,8 @@ class ResampledPupil(NamedTuple):
     sides: tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
     # Samples per PUPIL_OVERSAMPLING along the rows (m) and the columns (l): 1, or more where
     # the grid is made finer across a narrow pupil (``FEWEST_SAMPLES_ACROSS``).
-    finer: tuple[int, int] = (1, 1)
+    finer: tuple[int, int]
+    grid: _PupilGrid
 
 
 class _Triangles(NamedTuple):
@@ -1164,7 +1288,7 @@ def _resampled_pupil(
     """
     grid = surface.grid(frequency_step)
     pupil = grid.rows(0, grid.along_m.size, limit_only)
-    return ResampledPupil(pupil, surface.light(pupil), grid.width, grid.sides, grid.finer)
+    return ResampledPupil(pupil, surface.light(pupil), grid.width, grid.sides, grid.finer, grid)
 
 
 def _share_inside(

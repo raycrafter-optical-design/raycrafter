@@ -1,7 +1,7 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.spots` `c.mtf` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
@@ -12,7 +12,7 @@
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_clear_aperture` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
-`test_availability` `test_mtf` `test_mtf_frequencies` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
+`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
 `test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_sweep_strehl` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -194,6 +194,12 @@ choose, as Zemax's plot, else -1 to 1) and
   strips; on the default grid itself 2e-4 off, so not for higher f). The diffraction
   limit likewise (also under a geometric MTF, `_geometric_at`, where the default reads it off its own grid: 0.0003 apart);
   0 beyond the cutoff; on the sphere NaN from the first unresolved one (`_diffraction_at`).
+- `c.mtf_points` (#440): where the default diffraction curves get points between the 101 even ones, which stay with their values. So default
+  frequencies are uneven out of focus: read a result by `np.interp`, never by index. `is_well_drawn` (lines within `WELL_DRAWN` 0.004 of the
+  curve, else `c.mtf._add_points`; a curve that passes is the same to the last bit). The curve between: `curve_between`, a degree 7 spline through
+  complex OTF / limit, even about 0. How closely the OTF must be known: `parts_of_a_step`, from the farthest ray's landing place (`geometric_mtf.farthest_ray_mm`)
+  x the step, at most 1/3 cycle; parts of a step are summed on the default grid, or it and the same moved by part of a cell (`_between_steps`).
+  `points_to_draw` adds the fewest that bring the lines within 0.001, for both curves together. An MTF with a curve that needs more than 8 parts (across a line focus: a cylinder) stays as it was.
 - `c.shifted_pupil` (#440): the diffraction MTF far from focus, frequency by frequency, for a wave that fails `is_resolved` but whose
   phase less its quadratic bends <= `LARGEST_PHASE_CURVATURE_WAVES` (no cylinder). `c.mtf._by_frequency` decides: None, so the
   geometric MTF, if a curve would stop before the geometric one does. Phase in three parts: `QuadraticPart` and `SmoothPart`

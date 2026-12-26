@@ -518,7 +518,8 @@ def test_every_analysis_of_one_field_traces_its_scan_angle(name):
         np.testing.assert_allclose(
             value, tilt_numbers[key], rtol=1e-3, atol=1e-3 * scale + 1e-9, err_msg=key
         )
-        if value.shape == rest_numbers[key].shape and not np.allclose(
+        # The MTF may have more points for one of them (``mtf_points``).
+        if value.shape != rest_numbers[key].shape or not np.allclose(
             value, rest_numbers[key], rtol=1e-3, atol=1e-7, equal_nan=True
         ):
             differs_from_rest = True

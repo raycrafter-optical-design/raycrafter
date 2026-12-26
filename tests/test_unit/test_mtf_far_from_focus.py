@@ -219,7 +219,7 @@ def test_a_whole_number_of_samples_gives_the_usual_sums(shape):
     if shape == "vanes":
         state = telescope()
     else:
-        bench = defocused_lens(200.5)
+        bench = defocused_lens(200.3)
         if shape == "rectangle":
             bench.add_aperture(front_z_mm=90.0, width_mm=8.0, height_mm=3.0)
         state = bench.state()

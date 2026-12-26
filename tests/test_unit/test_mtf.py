@@ -160,11 +160,12 @@ def test_an_aberration_free_lens_has_the_mtf_of_a_circular_pupil():
 
 
 def defocused_circular_pupil(
-    frequency: np.ndarray, cutoff: float, defocus_waves: float
+    frequency: np.ndarray, cutoff: float, defocus_waves: float, signed: bool = False
 ) -> np.ndarray:
     """Hopkins' MTF of a circular pupil with ``defocus_waves`` of defocus (W020) at its rim:
     the overlap of the pupil (radius 1) with itself shifted by d = 2 frequency / cutoff, in which
-    the defocus phases leave 2 pi W020 x 2 d x; summed along y, analytically."""
+    the defocus phases leave 2 pi W020 x 2 d x; summed along y, analytically. ``signed``: the OTF, which is
+    real here."""
     values = []
     for shift in 2.0 * np.clip(frequency / cutoff, 0.0, 1.0):
         x = np.linspace(-(1.0 - shift / 2.0), 1.0 - shift / 2.0, 20001)
@@ -172,7 +173,7 @@ def defocused_circular_pupil(
         values.append(
             (2.0 / np.pi) * np.trapezoid(chord * np.cos(4.0 * np.pi * defocus_waves * shift * x), x)
         )
-    return np.abs(np.array(values))
+    return np.array(values) if signed else np.abs(np.array(values))
 
 
 def test_far_from_focus_the_frequencies_follow_the_reference_sphere():
