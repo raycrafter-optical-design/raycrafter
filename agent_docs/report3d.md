@@ -199,6 +199,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   delivered, rims/apertures/detector only, glass and coatings behind, where the rest is lost; notes), text helpers
   `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
   No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
+- `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
 - `r.wavefront_figures`: `draw_psf` (against the angle for a collimated output, #596: that card is no longer left out), `draw_wavefront_vs_field`.
 - `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The

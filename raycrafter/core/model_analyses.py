@@ -39,6 +39,7 @@ from raycrafter.core import (
     star_field,
     star_test,
     transmission,
+    two_photon,
     vignetting,
     wavefront,
     wavefront_map,
@@ -263,6 +264,24 @@ class ModelAnalyses:
         return wavefront_results.compute_psf(
             self.evaluated_state(), focal_length_mm=focal_length_mm
         )
+
+    def compute_two_photon_spot(self) -> two_photon.TwoPhotonSpot:
+        """The selected field's two-photon spot (``two_photon.compute_two_photon_spot``)."""
+        return two_photon.compute_two_photon_spot(self.evaluated_state())
+
+    def prepare_two_photon_spot(self) -> two_photon.TwoPhotonSpotPlan:
+        """Its light, traced: ``two_photon.finish_two_photon_spot`` does the rest."""
+        return two_photon.prepare_two_photon_spot(self.evaluated_state())
+
+    def compute_two_photon_scan(
+        self, max_angle_deg: float | None = None, points: int = two_photon.SCAN_POINTS
+    ) -> two_photon.TwoPhotonScan:
+        """The two-photon spot across the scan (``two_photon.compute_two_photon_scan``)."""
+        return two_photon.compute_two_photon_scan(self.evaluated_state(), max_angle_deg, points)
+
+    def prepare_two_photon_scan(self) -> two_photon.TwoPhotonScanPlan:
+        """Its light, traced: ``two_photon.finish_two_photon_scan`` does the rest."""
+        return two_photon.prepare_two_photon_scan(self.evaluated_state())
 
     def compute_light_sheet(self) -> light_sheet.LightSheetResult:
         """The selected field's light sheet across a line focus

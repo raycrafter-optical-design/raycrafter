@@ -31,15 +31,16 @@ import numpy as np
 from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
 
 # The pupil: 3 rings by 4 azimuths over half the pupil (the light is symmetric about the plane
-# of the field), which gives the variance of any third-order wavefront exactly; then three rays
-# at the rim, of no weight, that only say how wide the light gets.
+# of the field), which gives the variance of any third-order wavefront exactly; then, of no weight,
+# three rays at the rim, that only say how wide the light gets, and the chief ray.
 _RING_NODES, _RING_WEIGHTS = np.polynomial.legendre.leggauss(3)
 _RING_RADII = np.sqrt((_RING_NODES + 1.0) / 2.0)
 _AZIMUTHS = np.deg2rad([22.5, 67.5, 112.5, 157.5])
-PUPIL_X = np.r_[np.outer(_RING_RADII, np.sin(_AZIMUTHS)).ravel(), 0.0, 0.0, 1.0]
-PUPIL_Y = np.r_[np.outer(_RING_RADII, np.cos(_AZIMUTHS)).ravel(), 1.0, -1.0, 0.0]
-PUPIL_WEIGHTS = np.r_[np.repeat(_RING_WEIGHTS / 2.0 / 4.0, 4), 0.0, 0.0, 0.0]
+PUPIL_X = np.r_[np.outer(_RING_RADII, np.sin(_AZIMUTHS)).ravel(), 0.0, 0.0, 1.0, 0.0]
+PUPIL_Y = np.r_[np.outer(_RING_RADII, np.cos(_AZIMUTHS)).ravel(), 1.0, -1.0, 0.0, 0.0]
+PUPIL_WEIGHTS = np.r_[np.repeat(_RING_WEIGHTS / 2.0 / 4.0, 4), 0.0, 0.0, 0.0, 0.0]
 _WEIGHTED = 12  # the rays that have a weight
+_CHIEF = -1  # the chief ray's place
 
 RELATIVE_FIELDS = (0.0, 0.5, 0.75, 1.0)
 NO_RESULT = 99.0  # the merit of a combination whose rays miss a surface
@@ -102,9 +103,9 @@ class Traced:
         The widest the light gets at any surface, as a share of the clear radius there:
         above 1, light is at a rim.
     height_mm : ndarray [n, fields, wavelengths]
-        How far from the axis the middle of each beam lands on the common image plane.
+        How far from the axis each beam's chief ray lands on the common image plane.
     slope : ndarray [n, fields, wavelengths]
-        The sine of the angle to the axis at which the middle of each beam arrives there
+        The sine of the angle to the axis at which each beam's chief ray arrives there
         (0: square to the image, telecentric).
     focus_linear, focus_square : ndarray [n, fields, wavelengths]
         What another image plane does: ``shift`` mm further back the squared RMS wavefront
@@ -373,10 +374,10 @@ def trace(
             rms, focus_mm, linear, square = _rms_at_common_focus(
                 eikonal, direction_y, direction_z, light
             )
-            # The middle of each beam: the mean of its rays, where they cross the image plane
-            to_image = (focus_mm[:, None, None, None] - z) / direction_z
-            height_parts.append(((y + to_image * direction_y) * PUPIL_WEIGHTS).sum(axis=-1))
-            slope_parts.append((direction_y * PUPIL_WEIGHTS).sum(axis=-1))
+            chief_slope = direction_y[..., _CHIEF].copy()  # else the whole array is kept
+            to_image = focus_mm[:, None, None] - z[..., _CHIEF]
+            height_parts.append(y[..., _CHIEF] + to_image * chief_slope / direction_z[..., _CHIEF])
+            slope_parts.append(chief_slope)
         rms_parts.append(rms)
         focus_parts.append(focus_mm)
         linear_parts.append(linear)

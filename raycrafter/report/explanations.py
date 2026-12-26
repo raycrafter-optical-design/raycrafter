@@ -53,6 +53,33 @@ EXPLANATIONS = {
             "share one focus.",
         ],
     ),
+    "two_photon": (
+        "Two-photon spot",
+        [
+            "Two-photon excitation goes as the <b>square</b> of the light's intensity, so it "
+            "happens only close to the focus. The sizes are the full widths at half maximum "
+            "(<b>FWHM</b>) of that square: across the light (x and y) and along it (z). Under an objective the z size "
+            "is the depth resolution of the microscope.",
+            "Beside them are the best sizes this light could give, in a lens with no aberrations. "
+            "If yours are close to those, only a wider beam at the objective (a higher "
+            "<b>NA</b>) makes the spot smaller. If they are larger, the lenses are the cause.",
+            "Makers and papers quote the FWHM of an objective whose whole aperture is evenly lit. "
+            "Where the objective's NA is stated that is given too: a Gaussian beam that does not "
+            "overfill the objective makes a larger spot.",
+            "The beam's polarisation counts: at high NA the spot of linearly polarised light is "
+            "longer along the polarisation. Pulses are taken at their central wavelength.",
+        ],
+    ),
+    "two_photon_scan": (
+        "Two-photon spot across the scan",
+        [
+            "The same sizes (FWHM) as the beam is scanned; dashed, those of a lens with no aberrations.",
+            "The <b>signal</b> is for the same laser power, 1 in the middle of the scan. That of a "
+            "<b>large object</b>, bigger than the spot, falls mostly where light is cut off, as "
+            "the square of what is left. That of a <b>tiny object</b> falls wherever the spot is "
+            "spread out too.",
+        ],
+    ),
     "psf": (
         "Point spread function (PSF)",
         [

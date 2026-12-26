@@ -258,12 +258,30 @@ D: lenses up to 52 mm. W: limited to 1.45 times the image, the best triple at 50
 D: a focal length missed on the coarse grid of gaps costs nothing until the gaps have moved. W: the best triple at 50 mm is
 0.6 % off on the grid and was lost.
 D: the image plane is where the worst point is best, not the mean. W: an even field is what was asked for.
-D: the bought lens stands at its maker's mirror distance. W: at the others' distance the LSM04-BB lost 57 % of the light.
-D: a found design is "better than" a bought lens only with a lead over 0.1. W: the bought lens's own making errors are not
-known, and the found designs lose 0.04 to 0.13 to theirs.
+D: a bought lens's mirror is moved from its maker's place as far as the limit on the angle at the image allows, as a design's
+is, and is left there unless the lowest Strehl ratio times the light through gains more than a tie. W: at its maker's 37.8 mm the SL50-2P2
+loses 10 % of the light at 13 deg (Strehl .81), 5 mm nearer none (.86); a fixed place for it and a free one for the
+designs is not the same task. (At the designs' own distances the LSM04-BB lost 57 % of the light.)
+D: a found design is "better than" a bought lens if its median as built is above it by more than a tie. W: the bought lens's
+own making errors are not in its figure, so that is the most it can be, and they only add to the lead. Below it, by no more
+than the design itself loses from paper to as built: "about as good". (Review; the first version asked for a lead of 0.1,
+which had it the wrong way round.)
+D: all bought scan lenses within 25 % of the focal length are set up and listed, each at its own; one used beyond its maker's
+angle (SL50-2P2, 11.5 deg) is given at that angle too. W: the LSM54-850 (53.9 mm) beats every design at 50 mm and was named only.
+D: the height and slope of `fast_trace.Traced` are the chief ray's. W: the mean of the beam was up to 0.5 points of f-theta off
+RaCr's own figure (coma).
+D: the search is for quality as built: what decentred and tilted lenses add at full field, to third order
+(`mounting_loss_waves`), is part of the merit, from the choice of what is traced to the choice of what gets builds. W: of 39 designs
+for 75 mm and 35 for 50 mm with 20 builds each, the rank correlation of the median as built is .10/.77 with quality on paper,
+.11/.83 with the tube lens's rule (0.03 waves per wave of spherical aberration), .96/.95 with this at weight 1.2. It
+agrees with RaCr's Zernike terms of each error to 10 % where the third order is all there is. (Review.)
 D: lenses that are nearly the same (`twins_of`: radii within 3 %, thickness 1.5 mm) count as one lens when designs are told
 apart. W: Edmund's 48795 and 67581 filled the first two places at 40 mm with one design.
-N: the room for the scanner, 18 mm, is an assumption: the scanner list has no housing.
+N: the room for the scanner, 18 mm, is an assumption, and is said first in `covered` (`room_sentence`). The mirror and the
+beam need 3.1 mm. The body of the GRS8-AG (same mirror and frequency; Thorlabs' drawing) is 15.9 mm wide and starts 33 mm from the
+mirror's middle ALONG ITS SHAFT, so beside a lens up to some 60 mm wide, mount included, and not in front of it.
+N: the CRS mirrors' clear aperture (7.2 x 5.0 mm) is in the scanner catalogue (`clear_aperture_mm`): it takes a beam up to 4.3 mm at
++-13 deg, pivot depth counted, the whole face 4.6.
 
 ### 261226 The found tube lens has the focal length asked for (#593, review)
 D: the focal length is held wherever a gap gives it; its tolerance is used only where none does, and the design says so.

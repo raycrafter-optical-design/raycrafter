@@ -51,6 +51,8 @@ KIND_LABELS = {
     "rms_vs_field": "RMS against field",
     "vignetting": "Vignetting",
     "psf": "PSF",
+    "two_photon": "Two-photon spot",
+    "two_photon_scan": "Two-photon spot across the scan",
     "wavefront_vs_field": "Wavefront against field",
     "colour_spot": "Spots by wavelength",
     "colour_mtf": "MTF by wavelength",

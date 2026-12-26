@@ -25,7 +25,8 @@ from raycrafter.core.lens_search import NOT_ALLOWED, RIM_USE_BY_SUMS, Progress, 
 from raycrafter.core.oriented_lenses import OrientedLenses
 from raycrafter.core.scan_lens_task import ScanTask, polish
 
-ROWS_AT_A_TIME = 150_000  # combinations held at once, which bounds the memory
+ROWS_AT_A_TIME = 50_000  # combinations held at once, which bounds the memory
+FRONTS_AT_A_TIME = 500  # of a triple, each with every last lens behind it: the same
 # Where the first gap of a triple starts, as shares of the focal length (0: as close as allowed)
 FIRST_GAP_SHARES = (0.0, 0.12, 0.3, 0.6)
 # Two lenses count as nearly the same if nothing differs by more than this
@@ -227,11 +228,13 @@ class BestSums:
     def add(self, task: ScanTask, fronts: np.ndarray, gaps: np.ndarray, pool: np.ndarray) -> None:
         """Complete some fronts and keep the ``KEPT_PER_PART`` best sums."""
         self.looked_at += len(fronts) * len(pool)
-        combination, gaps_mm = completed_fronts(task, fronts, gaps, pool)
-        parts = [
-            _best_sums(task, combination[start:][:ROWS_AT_A_TIME], gaps_mm[start:][:ROWS_AT_A_TIME])
-            for start in range(0, len(combination), ROWS_AT_A_TIME)
-        ]
+        parts = []
+        for first in range(0, len(fronts), FRONTS_AT_A_TIME):
+            some = slice(first, first + FRONTS_AT_A_TIME)
+            combination, gaps_mm = completed_fronts(task, fronts[some], gaps[some], pool)
+            for start in range(0, len(combination), ROWS_AT_A_TIME):
+                rows = slice(start, start + ROWS_AT_A_TIME)
+                parts.append(_best_sums(task, combination[rows], gaps_mm[rows]))
         if not parts:
             return
         combination, gaps_mm, score = (np.concatenate(part) for part in zip(*parts, strict=True))
@@ -246,6 +249,8 @@ class BestSums:
         combination, gaps_mm, score = (
             np.concatenate(part) for part in zip(*self._parts, strict=True)
         )
+        mirror = task.pupil_distances(combination, gaps_mm)
+        score = task.with_mounting_loss(score, combination, gaps_mm, mirror)
         order = np.argsort(score, kind="stable")[:count]
         order = order[score[order] < NOT_ALLOWED]
         self.traced += len(order)
@@ -315,7 +320,9 @@ def _in_one_place(
         rows = np.where(allowed)[0]
         if len(rows):
             sums = task.sums(trial[rows], trial_gaps[rows])
-            score[rows] = np.where(sums.rim_use < RIM_USE_BY_SUMS, sums.merit, NOT_ALLOWED)
+            mirror = task.pupil_distances(trial[rows], trial_gaps[rows])
+            merit = task.with_mounting_loss(sums.merit, trial[rows], trial_gaps[rows], mirror)
+            score[rows] = np.where(sums.rim_use < RIM_USE_BY_SUMS, merit, NOT_ALLOWED)
         order = np.argsort(score.reshape(len(part), -1), axis=1, kind="stable")[:, :kept]
         order = (order + np.arange(len(part))[:, None] * len(pool)).ravel()
         order = order[score[order] < NOT_ALLOWED]
