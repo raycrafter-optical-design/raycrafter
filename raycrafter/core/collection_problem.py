@@ -328,7 +328,8 @@ class _SlotLenses:
             raise ValueError(
                 f"No catalogue lens suits lens slot {number + 1}: focal length "
                 f"{slot.focal_length_range_mm[0]:g} to {slot.focal_length_range_mm[1]:g} mm, "
-                f"diameter {diameters_mm[0]:g} to {diameters_mm[1]:g} mm"
+                f"diameter {diameters_mm[0]:g} to {diameters_mm[1]:g} mm, made for "
+                f"{' and '.join(f'{each:g}' for each in scene.wavelengths_nm)} nm"
                 + (f", from {', '.join(allowed)}" if allowed else "")
             )
 

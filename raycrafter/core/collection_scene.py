@@ -252,8 +252,16 @@ def check_scene(scene: CollectionScene) -> None:
 
 def _check_numbers(scene: CollectionScene) -> None:
     """Refuse a value that is no number, or one that makes no sense (some come from JSON)."""
+    names = [("detector", scene.detector.part_number)]
+    names += [("cage cube", each.part) for each in scene.parts if isinstance(each, CageCube)]
+    names += [("lens", each.part_number) for each in scene.parts if isinstance(each, LensSlot)]
+    for what, part_number in names:
+        if not isinstance(part_number, str) and (part_number is not None or what == "cage cube"):
+            raise ValueError(f"The {what}'s part number must be a text, not {part_number!r}")
     for name, several in (("wavelengths", scene.wavelengths_nm), ("suppliers", scene.suppliers)):
-        if several is not None and not isinstance(several, (tuple, list)):
+        if several is None and name == "suppliers":
+            continue  # everyone's
+        if not isinstance(several, (tuple, list)):
             raise ValueError(f"The {name} must be a list, not {several!r}")
     positive: list[tuple[str, Any]] = [
         ("guide's diameter", scene.source.diameter_mm),
@@ -459,8 +467,13 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
         }
         return kind(**values)
 
+    if not isinstance(plain, dict):
+        raise ValueError(f"A scene needs named values ({{...}}), not {plain!r}")
+    listed = plain.get("parts", ())
+    if not isinstance(listed, (list, tuple)):
+        raise ValueError(f"The parts must be a list, not {listed!r}")
     parts = []
-    for each in plain.get("parts", ()):
+    for each in listed:
         if not isinstance(each, dict):
             raise ValueError(f"A part needs named values ({{...}}), not {each!r}")
         each = dict(each)

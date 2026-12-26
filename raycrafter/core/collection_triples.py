@@ -396,10 +396,11 @@ def search_triples(
         outcome.add(tried)
         if outcome.tenth_ranking > before + 0.0005:
             last_change = start
+        best = outcome.leaders[0].score if outcome.leaders else 0.0
         done = SIFT_SHARE + (1.0 - SIFT_SHARE) * min(1.0, (start - last_change) / QUIET_TRIPLES)
         report(
             min(done, 0.99),
-            f"{outcome.tried} triples tried, best {100 * outcome.leaders[0].score:.1f} %",
+            f"{outcome.tried} triples tried, best {100 * best:.1f} %",
         )
 
 

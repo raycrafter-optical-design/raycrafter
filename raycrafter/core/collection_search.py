@@ -141,8 +141,10 @@ class SearchOutcome:
         return self.leaders[DESIGNS_WANTED - 1].ranking
 
     def add(self, found: Sequence[Candidate]) -> None:
-        """Take in designs that were tried, keeping the best."""
-        self.leaders = sorted([*self.leaders, *found], key=lambda each: -each.ranking)[
+        """Take in designs that were tried, keeping the best; one that delivers nothing, or is
+        longer than the scene allows (``true_scores``), is none."""
+        some_light = [each for each in found if each.score > 0.0]
+        self.leaders = sorted([*self.leaders, *some_light], key=lambda each: -each.ranking)[
             :LEADERS_KEPT
         ]
 

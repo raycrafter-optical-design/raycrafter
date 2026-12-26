@@ -139,6 +139,8 @@ def test_the_ceiling_is_size_times_na_through_the_housing():
         (replace(recipe_a(), clearance_mm="2"), "clearance must be a number"),
         (replace(recipe_a(), source=GuideSource(3.0, 1.2)), "NA is below 1"),
         (replace(recipe_a(), wavelengths_nm=555.0), "wavelengths must be a list"),
+        (replace(recipe_a(), wavelengths_nm=None), "wavelengths must be a list"),
+        (replace(recipe_a(), detector=DetectorChoice(part_number=5)), "must be a text, not 5"),
         (replace(recipe_a(), suppliers="Thorlabs"), "suppliers must be a list"),
         (replace(recipe_a(), suppliers=("thorlabs",)), "no supplier 'thorlabs'"),
         (replace(recipe_a(), preferred_supplier="Nobody"), "no supplier 'Nobody'"),
@@ -170,7 +172,11 @@ def test_a_scene_survives_json_and_unknown_names_are_refused():
         scene_from_plain({"source": {**guide, "diameter": 3}, "detector": {}, "parts": []})
     with pytest.raises(ValueError, match="source needs numerical_aperture"):
         scene_from_plain({"source": {"diameter_mm": 3}, "detector": {}, "parts": []})
-    with pytest.raises(ValueError, match="needs named values"):
+    with pytest.raises(ValueError, match="A scene needs named values"):
+        scene_from_plain([])
+    with pytest.raises(ValueError, match="parts must be a list"):
+        scene_from_plain({"source": guide, "detector": {}, "parts": None})
+    with pytest.raises(ValueError, match="detector needs named values"):
         scene_from_plain({"source": guide, "detector": "PDA45", "parts": []})
     with pytest.raises(ValueError, match="kind is one of"):
         scene_from_plain({"source": guide, "detector": {}, "parts": [{"kind": "prism"}]})
@@ -184,6 +190,15 @@ def test_any_cube_means_every_cube_that_takes_the_light_that_way_all_of_one_cage
     }
     assert ("C4W", "C4W") in names and ("DFM1/M", "C4W") in names
     assert ("DFM2", "C4W") not in names  # a 60 mm cage cube beside a 30 mm one
+
+
+@pytest.mark.parametrize("lenses", [2, 3])
+def test_nothing_longer_than_asked_for_is_listed(lenses):
+    """Once the ten were filled up with designs that were too long (Job 27)."""
+    short = search_collection(small_scene(longest_mm=60.0, lenses=lenses, cubes=lenses - 1))
+    assert short.tried and not short.leaders and not short.stopped
+    said = collection_results.statement(short, [])
+    assert said.startswith("Nothing was found: none of the") and said.endswith("within 60 mm.")
 
 
 def test_a_kept_lens_says_what_its_coating_and_its_glass_do_not_cover():

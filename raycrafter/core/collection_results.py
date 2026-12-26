@@ -495,13 +495,25 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     text = f"A person's first try: {best.lenses[0]} and {best.lenses[-1]}, steep sides facing each other"
     if len(best.lenses) == 3:
         text += f", with {best.lenses[1]} between them"
+    longest_mm = prepared.scene.longest_mm
+    if longest_mm is not None and best.length_mm > longest_mm + 1e-6:
+        text += f"; at {best.length_mm:.0f} mm it is longer than asked for"
     return best, text
 
 
 def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
     """What was searched and what was not, in plain words that are true."""
+    if not designs and outcome.stopped:
+        return "Nothing was found: the search was stopped before it had found a design."
     if not designs:
-        return "Nothing was found: the search was stopped before it had tried a design."
+        longest_mm = outcome.scene.longest_mm
+        within = f" within {longest_mm:g} mm" if longest_mm is not None else ""
+        if not outcome.tried:
+            return "Nothing was found: by our upper bound no pair brings light to the detector."
+        return (
+            f"Nothing was found: none of the {outcome.tried:,} combinations whose gaps were "
+            f"searched brings light to the detector{within}."
+        )
     if len(outcome.scene.slots) > 2:
         early = " before it was stopped" if outcome.stopped else ""
         return (
