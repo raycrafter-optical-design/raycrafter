@@ -1,0 +1,235 @@
+"""What is asked of a search for a tube lens made of catalogue lenses (#593, recipe E).
+
+``TubeLensRequest`` is a short form with sensible starting values: only the focal length, the
+beam, the field and the wavelengths must be given. ``checked`` refuses what makes no sense and
+fills in the rest, each from the focal length or the beam (``TubeLensRequest``'s attributes say
+how). It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+
+from raycrafter.lenscatalog import edmund_optics, thorlabs
+
+SUPPLIERS = (thorlabs.VENDOR_NAME, edmund_optics.VENDOR_NAME)
+MOST_LENSES = 3
+MOST_DESIGNS = 30
+LARGEST_FIELD_DEG = 30.0
+LARGEST_TOLERANCE_PERCENT = 20.0
+SHORTEST_WAVELENGTH_NM = 100.0  # below it someone meant micrometres
+
+# The starting values that follow from the focal length ...
+PUPIL_DISTANCE_SHARE = 0.75
+LONGEST_SHARE = 1.5
+ROOM_BEHIND_SHARE = 0.1
+# ... and from the light: the widest lens taken, as a multiple of the clear diameter needed
+WIDEST_LENS_FACTOR = 2.2
+
+
+@dataclass(frozen=True)
+class TubeLensRequest:
+    """A tube lens to be found among catalogue lenses.
+
+    Attributes
+    ----------
+    focal_length_mm : float
+        Of the tube lens, at the middle wavelength. A design has this focal length wherever a
+        gap between its lenses can give it.
+    beam_diameter_mm : float
+        Of the collimated beam at the pupil (the objective's back aperture).
+    field_deg : float
+        The largest angle of the beam to the axis (half the full field).
+    wavelengths_nm : tuple of float
+        One or more; the middle one is the reference.
+    colours_together : bool
+        True if the wavelengths form one image at the same time, so that lateral colour counts.
+        False if they are used one at a time: each may then land at its own height. One flat
+        image plane serves all of them either way.
+    focal_tolerance_percent : float
+        How far from ``focal_length_mm`` a design may be where no gap reaches it: one lens, or
+        lenses that are as close as they go. 0 for none of those.
+    pupil_distance_mm : float or None
+        From the pupil to the first lens. None: ``PUPIL_DISTANCE_SHARE`` (0.75) of the focal
+        length.
+    longest_mm : float or None
+        The greatest length from the first glass to the image. None: ``LONGEST_SHARE`` (1.5)
+        of the focal length.
+    least_room_behind_mm : float or None
+        The least distance from the last glass to the image. None: ``ROOM_BEHIND_SHARE`` (0.1)
+        of the focal length. This and ``longest_mm`` are held for the focus on the axis: the best
+        flat image can lie some hundredths of a mm nearer or further.
+    fewest_lenses, most_lenses : int
+        The numbers of lenses that are searched, 1 to 3.
+    suppliers : tuple of str
+        Whose lenses are taken: "Thorlabs", "Edmund Optics" or both.
+    preferred_supplier : str or None
+        With both suppliers: a design with a lens of the other one is listed only if it is
+        better than the best design of the preferred supplier alone by more than
+        ``preference_margin_percent``.
+    preference_margin_percent : float
+        Of the Strehl ratio the designs are ranked by.
+    smallest_diameter_mm, largest_diameter_mm : float or None
+        Of the lenses' glass. None for the smallest: any lens wide enough for the whole light
+        at the first lens (beam plus field at the pupil distance). None for the largest:
+        ``WIDEST_LENS_FACTOR`` (2.2) times that width.
+    any_coating : bool
+        False: only parts sold with a coating made for all the wavelengths. True: any part,
+        and each design's loss in glass and coatings shows what that costs.
+    leave_out : tuple of str
+        Part numbers that are not to be used.
+    designs : int
+        About how many designs to return.
+    as_built : bool
+        True to work out each design's quality as built (the tolerance analysis's Monte Carlo
+        with the default tolerances), which takes most of the time, and rank by it.
+    as_built_builds : int
+        The builds of each Monte Carlo (fewer for a design clearly behind the best).
+    """
+
+    focal_length_mm: float
+    beam_diameter_mm: float
+    field_deg: float
+    wavelengths_nm: tuple[float, ...]
+    colours_together: bool = True
+    focal_tolerance_percent: float = 1.0
+    pupil_distance_mm: float | None = None
+    longest_mm: float | None = None
+    least_room_behind_mm: float | None = None
+    fewest_lenses: int = 1
+    most_lenses: int = MOST_LENSES
+    suppliers: tuple[str, ...] = SUPPLIERS
+    preferred_supplier: str | None = None
+    preference_margin_percent: float = 5.0
+    smallest_diameter_mm: float | None = None
+    largest_diameter_mm: float | None = None
+    any_coating: bool = False
+    leave_out: tuple[str, ...] = ()
+    designs: int = 10
+    as_built: bool = True
+    as_built_builds: int = 60
+
+    @property
+    def clear_diameter_needed_mm(self) -> float:
+        """The width of the light at the first lens: the beam, plus how far the field angle
+        moves it over the pupil distance (which must be set: ``checked`` does that)."""
+        assert self.pupil_distance_mm is not None
+        shift_mm = self.pupil_distance_mm * math.tan(math.radians(self.field_deg))
+        return self.beam_diameter_mm + 2.0 * shift_mm
+
+
+def _positive(name: str, value: float | None, zero_too: bool = False) -> None:
+    """Raise ValueError unless a value that was given is a number above 0 (or 0 too)."""
+    if value is None:
+        return
+    if not math.isfinite(value) or value < 0.0 or (value == 0.0 and not zero_too):
+        raise ValueError(f"The {name} must be {'0 or more' if zero_too else 'more than 0'}")
+
+
+def as_list(value: str | float | Iterable) -> tuple:
+    """One value given where several are wanted, as a list of one: ``suppliers="Thorlabs"``
+    would otherwise be taken letter by letter."""
+    if isinstance(value, (str, int, float)):
+        return (value,)
+    return tuple(value)
+
+
+def _supplier(name: str) -> str:
+    """A supplier by its full name, or by the start of it in any case ("edmund").
+
+    Raises
+    ------
+    ValueError
+        If it is none of ``SUPPLIERS``.
+    """
+    asked = str(name).strip().lower()
+    for supplier in SUPPLIERS:
+        if asked and supplier.lower().startswith(asked):
+            return supplier
+    raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}, not {name!r}")
+
+
+def checked(request: TubeLensRequest) -> TubeLensRequest:
+    """The request with every value filled in and the wavelengths in order.
+
+    Raises
+    ------
+    ValueError
+        With the reason, if a value makes no sense.
+    """
+    _positive("focal length", request.focal_length_mm)
+    _positive("beam diameter", request.beam_diameter_mm)
+    _positive("field angle", request.field_deg, zero_too=True)
+    if request.field_deg > LARGEST_FIELD_DEG:
+        raise ValueError(f"The field angle must be at most {LARGEST_FIELD_DEG:g} degrees")
+    wavelengths = tuple(sorted(float(w) for w in as_list(request.wavelengths_nm)))
+    if not wavelengths:
+        raise ValueError("Give at least one wavelength")
+    for wavelength in wavelengths:
+        _positive("wavelength", wavelength)
+        if wavelength < SHORTEST_WAVELENGTH_NM:
+            raise ValueError(
+                f"The wavelengths are in nm: {wavelength:g} nm is shorter than any glass passes"
+            )
+    if len(set(wavelengths)) < len(wavelengths):
+        raise ValueError("Give each wavelength once")
+    _positive("focal length tolerance", request.focal_tolerance_percent, zero_too=True)
+    if request.focal_tolerance_percent > LARGEST_TOLERANCE_PERCENT:
+        raise ValueError(
+            f"The focal length tolerance must be at most {LARGEST_TOLERANCE_PERCENT:g} %"
+        )
+    _positive("distance from the pupil", request.pupil_distance_mm, zero_too=True)
+    _positive("greatest length", request.longest_mm)
+    _positive("room behind the last lens", request.least_room_behind_mm, zero_too=True)
+    _positive("smallest lens diameter", request.smallest_diameter_mm)
+    _positive("largest lens diameter", request.largest_diameter_mm)
+    _positive("margin for the preferred supplier", request.preference_margin_percent, True)
+    if not 1 <= request.fewest_lenses <= request.most_lenses <= MOST_LENSES:
+        raise ValueError(
+            f"The numbers of lenses must be from 1 to {MOST_LENSES}, the fewest no more than the most"
+        )
+    suppliers = tuple(dict.fromkeys(_supplier(name) for name in as_list(request.suppliers)))
+    if not suppliers:
+        raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
+    preferred = request.preferred_supplier and _supplier(request.preferred_supplier)
+    if preferred is not None and preferred not in suppliers:
+        raise ValueError(
+            f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}"
+        )
+    if len(suppliers) == 1:
+        preferred = None  # nothing to prefer it to
+    if not 1 <= request.designs <= MOST_DESIGNS:
+        raise ValueError(f"The number of designs must be from 1 to {MOST_DESIGNS}")
+    if request.as_built_builds < 10:
+        raise ValueError("At least 10 builds are needed to say how a design is as built")
+    focal = request.focal_length_mm
+    filled = replace(
+        request,
+        wavelengths_nm=wavelengths,
+        suppliers=suppliers,
+        preferred_supplier=preferred,
+        leave_out=tuple(str(part).strip() for part in as_list(request.leave_out)),
+        pupil_distance_mm=(
+            PUPIL_DISTANCE_SHARE * focal
+            if request.pupil_distance_mm is None
+            else request.pupil_distance_mm
+        ),
+        longest_mm=LONGEST_SHARE * focal if request.longest_mm is None else request.longest_mm,
+        least_room_behind_mm=(
+            ROOM_BEHIND_SHARE * focal
+            if request.least_room_behind_mm is None
+            else request.least_room_behind_mm
+        ),
+    )
+    largest = request.largest_diameter_mm
+    if largest is None:
+        largest = WIDEST_LENS_FACTOR * filled.clear_diameter_needed_mm
+    smallest = request.smallest_diameter_mm
+    if smallest is not None and smallest > largest:
+        raise ValueError("The smallest lens diameter is above the largest")
+    assert filled.least_room_behind_mm is not None and filled.longest_mm is not None
+    if filled.least_room_behind_mm >= filled.longest_mm:
+        raise ValueError("The room behind the last lens must be less than the greatest length")
+    return replace(filled, largest_diameter_mm=largest)
