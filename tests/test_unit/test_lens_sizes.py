@@ -59,6 +59,18 @@ def test_a_placed_lens_has_both_sizes(part_number, clear_mm, outside_mm):
     assert lens.outside_diameter_mm == pytest.approx(outside_mm)
 
 
+@pytest.mark.parametrize(
+    ("part_number", "outside_mm"),
+    [("33214", 12.5), ("33222", 12.5), ("33230", 12.5), ("33219", 25.0), ("69714", 6.0)],
+)
+def test_a_cylinder_is_as_wide_as_its_name_says_not_its_file(part_number, outside_mm):
+    """ "LENS CYL 12.5 DIA X 12.5 FL": its file has 13.5 mm, which its curved face (radius
+    6.48 mm) does not reach, so it could not be made into a solid."""
+    _model, lens = model_with(part_number)
+    assert lens.outside_diameter_mm == outside_mm
+    assert all(face.reach_mm >= 0.5 * outside_mm for face in lens.whole_glass().surfaces)
+
+
 @pytest.mark.parametrize(("part_number", "clear_mm", "outside_mm"), [ASPHERE, EDMUND])
 def test_a_ray_between_the_clear_aperture_and_the_rim_is_stopped(part_number, clear_mm, outside_mm):
     model, lens = model_with(part_number)

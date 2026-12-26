@@ -12,7 +12,9 @@ catalogue number, so nothing is said of it; nor of a lens whose vendor states no
 that stops light at it anyway (Edmund Optics').
 
 Nothing here changes a traced ray. ``lenses_lit_outside`` looks at rays already traced, on every
-redraw; only if it finds any does ``light_outside`` trace more of them, to weigh the light.
+redraw; only if it finds any does ``light_outside`` trace more of them, to weigh the light. Only
+light that reaches the image counts: what an iris or a rim stops anyway, in front of the lens or
+behind it, is no worse for a mount in its way.
 
 It has no Qt code.
 """
@@ -28,6 +30,7 @@ from raycrafter.core.back_aperture import inside_opening
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.detector import pupil_points
+from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.state import OpticalState, PlacedLens
@@ -37,7 +40,7 @@ from raycrafter.lenscatalog import vendors
 # light would still get through, which the report's "Light through" calls well within
 # (``report_header.LIGHT_THROUGH``).
 LIGHT_SHARE_MIN = 0.01
-RAYS_PER_FIELD = 600  # spread evenly over the pupil: the share is good to about 0.3 %
+RAYS_PER_FIELD = 600  # spread evenly over the pupil: the share is good to under 1 %
 
 
 @dataclass(frozen=True)
@@ -45,8 +48,8 @@ class LightOutside:
     """Light that passes one lens outside its stated clear aperture.
 
     ``fraction`` has, for each beam looked at (each field of the design, or each angle of a
-    sweep), the share of the light launched, 0 to 1. ``clear_mm`` is the stated diameter alone,
-    or a rectangular lens's width and height.
+    sweep), the share of the light launched, 0 to 1, that reaches the image after passing the
+    lens there. ``clear_mm`` is the stated diameter alone, or a rectangular lens's width and height.
     """
 
     name: str
@@ -122,14 +125,16 @@ def light_outside_in_trace(
     beams one after another. ``weights`` (beams x rays) is the light each ray stands for."""
     total = weights.sum(axis=1, keepdims=True)
     share_of_beam = np.divide(weights, total, out=np.zeros_like(weights), where=total > 0.0)
+    # What anything on the bench stops is lost already, and reported as such.
+    image = optic.surfaces.surfaces[-1]
+    x, y = np.asarray(image.x, dtype=float), np.asarray(image.y, dtype=float)
+    arrives = (np.asarray(image.intensity, dtype=float) > 0.0) & np.isfinite(x) & np.isfinite(y)
+    arrives &= inside_image_aperture(state, x, y)
     found = []
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedLens) or (stated_mm := stated_clear_mm(element)) is None:
             continue
-        # What the lens or something before it stops is lost already, and reported as such.
-        behind = optic.surfaces.surfaces[state.surface_range(index)[1]]
-        passes = np.asarray(behind.intensity, dtype=float) > 0.0
-        outside = (passes & _outside(state, optic, index, stated_mm)).reshape(weights.shape)
+        outside = (arrives & _outside(state, optic, index, stated_mm)).reshape(weights.shape)
         fraction = (outside * share_of_beam).sum(axis=1)
         if fraction.max(initial=0.0) >= LIGHT_SHARE_MIN:
             shares_name = sum(each.name == element.name for each in state.elements) > 1

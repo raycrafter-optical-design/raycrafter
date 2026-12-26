@@ -277,7 +277,7 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
   `outside_diameter_mm` is the glass where it is larger (Edmund's, 268 molded aspheres and mounted cylinders of
   Thorlabs'), and `c.placement.make_lens` gives a placed lens both. None = one size for both; `description` says why where
   it is not the whole glass (`l.outside_sizes` notes). `l.outside_sizes.outside_diameter` takes the glass from the part's
-  name, else the file's MEMA. `FACES_END_BEFORE_RIM`: 20 parts whose faces cannot reach it.
+  name, else the file's MEMA. `FACES_END_BEFORE_RIM`: 13 parts whose faces cannot reach it.
 - `stated_clear_mm` (#145): the clear aperture Thorlabs states (`l.thorlabs_apertures`, applied at load: 90% of the
   diameter for most, 80% for ZnSe and Ge, a value per part for aspheres; a lower limit ">" is used as the value;
   discontinued achromats have their family's 90%; none for MAP pairs and AC254-...-E3), where less than passes. It stops no

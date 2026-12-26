@@ -17,13 +17,16 @@ import re
 
 SIZE_TOLERANCE_MM = 1e-3  # sizes closer than this are the same size
 
-# "25.4mm Dia. x 250mm FL" and "10.0mm Diameter x 40.0mm FL" (Edmund), "Ø=7.22mm" (Thorlabs)
-_NAMED_DIAMETER = re.compile(r"([\d.]+)\s*mm\s+Dia|Ø\s*=?\s*([\d.]+)\s*mm")
+# "25.4mm Dia. x 250mm FL", "10.0mm Diameter x 40.0mm FL" and "LENS CYL 12.5 DIA X 25 FL" (Edmund),
+# "Ø=7.22mm" (Thorlabs)
+_NAMED_DIAMETER = re.compile(
+    r"([\d.]+)\s*(?:mm\s+)?Dia|Ø\s*=?\s*([\d.]+)\s*mm", flags=re.IGNORECASE
+)
 
 # Lenses whose faces, curved on out to the outside diameter, would meet or end before it: their
 # glass has some other shape there (a flat rim), which neither file nor name gives.
 FACES_END_BEFORE_RIM = frozenset(
-    "33219 33227 33235 34616 34622 34636 34657 34677 "  # Edmund's round cylinders
+    "34622 "  # an Edmund round cylinder
     "354140 354140-A 354140-B 354140-C C140TMD "  # molded aspheres
     "354710 354710-A 354710-B 354710-C C710TMD "
     "C430TME-B C430TME-C".split()

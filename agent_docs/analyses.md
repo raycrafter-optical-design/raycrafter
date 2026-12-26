@@ -419,8 +419,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.clear_aperture` (#145): light that passes a lens outside the clear aperture its vendor states (Thorlabs; `stated_clear_mm` looks
   it up in the catalogue at each use), which RaCr traces and warns about. `lenses_lit_outside` in `trace_fast`
   (`FastTrace.lit_outside_clear`; about 0.1 ms): does any ray already traced, blocked or not, land there? Only then
-  `light_outside` traces 600 rays per fld and weighs them (`ray_weights`): share of the light launched that gets through the lens
-  outside the stated size on any face, `LightOutside` per lens, from `LIGHT_SHARE_MIN` (1 %) up. Sentences:
+  `light_outside` traces 600 rays per fld and weighs them (`ray_weights`): share of the light launched that reaches the image after
+  meeting any face of the lens outside the stated size (light an iris behind stops anyway is not counted), `LightOutside` per lens, from `LIGHT_SHARE_MIN` (1 %) up. Sentences:
   `LightOutside.text`, `plot_geometry.outside_clear_warnings` (names the worst fld). Shown by `g.status_readouts` (not
   weighed during a drag; a lens no longer lit there drops out), the report's ray diagram and vignetting card, `DesignSummary.warnings`.
 

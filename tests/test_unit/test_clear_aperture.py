@@ -56,6 +56,25 @@ def test_light_the_rim_stops_is_not_counted_twice():
     assert trace_fast(bench.state()).lit_outside_clear == [0]  # though no traced ray is there
 
 
+def test_light_an_iris_behind_the_lens_stops_anyway_is_not_warned_about():
+    """Only what reaches the image counts: a mount in the way of the rest would change nothing."""
+    bench = bench_with("AC508-100-A", 50.8)
+    iris = bench.add_aperture(125.0, diameter_mm=20.0)
+    assert not outside(bench)
+    assert not bench.summary().warnings
+    assert not bench.vignetting(max_angle_deg=1.0, points=2).outside_clear
+    bench.set_aperture(iris.index, diameter_mm=50.0)
+    assert outside(bench)[0].fraction[0] == pytest.approx(0.19, abs=0.005)
+
+
+def test_light_outside_the_image_s_own_opening_is_not_warned_about():
+    bench = bench_with("AC508-100-A", 50.8)
+    bench.set_image_z(125.0)  # the beam is still wide: its outer rays land furthest out
+    assert outside(bench)
+    bench.set_image_semi_aperture(5.0)
+    assert not outside(bench)
+
+
 @pytest.mark.parametrize(
     ("part_number", "beam_mm"),
     [
@@ -109,7 +128,7 @@ def test_a_rectangular_lens_turned_a_quarter_keeps_its_own_sides():
 
 
 def test_a_lens_met_twice_is_told_apart_by_its_element():
-    model = double_pass_bench().model
+    model = double_pass_bench(behind=False).model  # no lens behind to stop the outer rays
     model.state.elements[0].diameter_mm = 30.0  # the aperture in front lets all of it in
     model.state.fields[0].diameter_mm = 25.4
     texts = [light.text() for light in light_outside(model.state)]
