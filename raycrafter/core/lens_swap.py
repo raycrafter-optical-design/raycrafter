@@ -225,6 +225,12 @@ class LensSwapResult:
             notes.append("No better lens was found than the present one with its gaps set again")
         elif best.is_present_lens:
             notes.append("The present lens is the best, turned round")
+        first = sum(each.place == 1 for each in self.alternatives)
+        if first > 1:
+            notes.append(
+                f"{first} designs share the first place: they differ by no more than "
+                f"{SAME_PLACE_PERCENT:g} %"
+            )
         notes += [
             f"Target not met by the best: {target.describe()}" for target in best.check.missed
         ]

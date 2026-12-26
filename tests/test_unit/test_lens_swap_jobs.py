@@ -103,6 +103,25 @@ def test_finished_early_it_gives_the_best_so_far_and_cancelled_it_leaves_no_proc
         call(server, "lens_swap_search_result", {"job_id": job_id})
 
 
+def test_a_worker_that_dies_or_a_program_that_closes_leaves_nothing(server):
+    asked = {"element": 1, "task": EXPAND, "magnification": 3.0}
+    processes = []
+    for _number in range(2):
+        job_id = call(server, "start_lens_swap_search", asked)["job_id"]
+        worker = server.lens_swap_jobs._jobs[job_id].worker
+        deadline = time.monotonic() + 60
+        while worker._process is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        processes.append(worker._process)
+        if len(processes) == 1:
+            worker._process.kill()
+            status = wait_for(server, job_id, lambda each: each["state"] != "running")
+            assert status["state"] == "failed"
+            assert "lens swap search process stopped" in status["error"]
+    server.lens_swap_jobs.close()
+    assert all(process.poll() is not None for process in processes)
+
+
 def test_what_cannot_be_done_is_refused_at_once(server):
     with pytest.raises(ToolError, match="Only object points can be relayed"):
         call(server, "start_lens_swap_search", {"element": 1, "task": "relay"})
