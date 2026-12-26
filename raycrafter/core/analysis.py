@@ -46,6 +46,7 @@ from raycrafter.core.beam_profile import (
 )
 from raycrafter.core.clear_aperture import lenses_lit_outside
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.detector_parts import clears_housing
 from raycrafter.core.field_launch import (
     draws_guide_beams,
     pupil_points,
@@ -643,7 +644,17 @@ def _detector_light(
     """The light of the rays ``which`` picks out of a trace to the image plane, whose
     brightness is ``weights``."""
     assert state.detector is not None  # such rays are only launched when there is one
-    arrived = getting_through[which]
+    arrived = getting_through[which].copy()
+    if state.detector.part_number is not None:  # what its housing stops never lands
+        directions = np.array(
+            [np.asarray(getattr(rays, name), dtype=float)[which] for name in "LMN"]
+        )
+        arrived &= clears_housing(
+            state,
+            np.asarray(rays.x, dtype=float)[which],
+            np.asarray(rays.y, dtype=float)[which],
+            directions,
+        )
     x = np.asarray(rays.x, dtype=float)[which][arrived]
     y = np.asarray(rays.y, dtype=float)[which][arrived]
     direction_z = np.asarray(rays.N, dtype=float)[which][arrived]

@@ -24,7 +24,7 @@ funnel the collected light onto the detector."
 - **Delivered**: a collected ray that reaches the image plane inside its clear opening
   (``image_surface.inside_image_aperture``) and lands on the detector's active area, if there
   is a detector, within its acceptance NA if it has one (``detector.accepted``: a fibre's
-  face at the image). Every rim, aperture, fold mirror and black box on the way counts.
+  face at the image) and past the housing of a named one (``detector_parts``). Every rim, aperture, fold mirror and black box on the way counts.
 - **Glass and coatings** behind the objective multiply in their loss, as ``transmission``
   works it out along the central ray of the field nearest the axis at that wavelength (with
   reflection taken at normal incidence there, the rays differ only in their path through the
@@ -64,6 +64,7 @@ from raycrafter.core import detector as detector_module
 from raycrafter.core import light_guide, scanners
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.detector_parts import clears_housing
 from raycrafter.core.field_launch import (
     local_z,
     transmitted,
@@ -95,6 +96,7 @@ GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))  # radians
 # Where a collected ray that is not delivered is lost, besides a surface of an element
 OUTSIDE_IMAGE_OPENING = "outside the image surface's clear opening"
 BESIDE_DETECTOR = "beside the detector"
+DETECTOR_HOUSING = "the detector's housing"  # of a named one (``detector_parts``)
 OUTSIDE_DETECTOR_NA = "outside the detector's acceptance (NA or angle)"
 MISSED_IMAGE = "missed the image surface"
 # Beside a black box's name: rays outside the beam its surrogate was fitted to, which it can say
@@ -121,7 +123,7 @@ class WavelengthCollection:
     rays: int  # traced, all replicates together
     collected_rays: int
     # Of the light collected, the share lost at each place (an element's name, or one of
-    # OUTSIDE_IMAGE_OPENING, BESIDE_DETECTOR, MISSED_IMAGE), largest first
+    # OUTSIDE_IMAGE_OPENING, DETECTOR_HOUSING, BESIDE_DETECTOR, MISSED_IMAGE), largest first
     losses: dict[str, float] = field(default_factory=dict)
     # The light outside the beam a black box in the objective was fitted to, over the light
     # collected: counted as not collected, though the surrogate cannot say whether it would be
@@ -522,23 +524,27 @@ def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays
     inside_opening = inside_image_aperture(state, x, y)
     on_detector = np.ones(x.shape, dtype=bool)
     within_na = np.ones(x.shape, dtype=bool)
+    past_housing = np.ones(x.shape, dtype=bool)
     if state.detector is not None:
+        past_housing = clears_housing(state, x, y, np.array([rays.L, rays.M, rays.N], dtype=float))
         on_detector = detector_module.contains(state.detector, x, y)
         wavelength_nm = 1000.0 * float(values["w"][0]) if values["w"].size else 0.0
         within_na = detector_module.within_acceptance(
             state.detector, np.asarray(rays.N, dtype=float), image_index(state, wavelength_nm)
         )
     lost_at[reached & ~inside_opening] = OUTSIDE_IMAGE_OPENING
-    lost_at[reached & inside_opening & ~on_detector] = BESIDE_DETECTOR
-    lost_at[reached & inside_opening & on_detector & ~within_na] = OUTSIDE_DETECTOR_NA
+    at_detector = reached & inside_opening
+    lost_at[at_detector & ~past_housing] = DETECTOR_HOUSING
+    lost_at[at_detector & past_housing & ~on_detector] = BESIDE_DETECTOR
+    lost_at[at_detector & past_housing & on_detector & ~within_na] = OUTSIDE_DETECTOR_NA
     at_image = np.array(
         [np.asarray(getattr(rays, name), dtype=float) for name in ("x", "y", "L", "M", "N")]
     )
     return _Traced(
-        reached & inside_opening & on_detector & within_na,
+        at_detector & past_housing & on_detector & within_na,
         lost_at,
         at_image,
-        reached & inside_opening,
+        at_detector,
     )
 
 

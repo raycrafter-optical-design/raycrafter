@@ -27,6 +27,7 @@ from raycrafter.core.analysis import FastTrace, trace_fast
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import section_cut
+from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     aperture_blade_mm,
     aperture_radius_mm,
@@ -234,6 +235,7 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
             heights.append(aperture_blade_mm(aperture_radius_mm(element, open_mm))[1])
     if state.detector is not None:
         heights.append(state.detector.half_height_mm)
+        heights += [float(np.abs(y).max()) for _, y in housing_lines(state)]
     return PLANE_ROOM * max(heights)
 
 
@@ -459,6 +461,16 @@ def _draw_planes(drawing: _Drawing, state: OpticalState, half_height: float) -> 
         drawing.path(image, bar_z, bar_y, stroke=palette.IMAGE, width_px=5.0)
 
     if state.detector is not None:
+        housing = housing_lines(state)
+        housing_layer = drawing.layer("Detector housing") if housing else None
+        for housing_z, housing_y in housing:
+            drawing.path(
+                housing_layer,
+                housing_z,
+                housing_y,
+                stroke=palette.DETECTOR_HOUSING,
+                width_px=1.5,
+            )
         detector_z, detector_y = image_profile(state, state.detector.half_height_mm)
         drawing.path(
             drawing.layer("Detector"),

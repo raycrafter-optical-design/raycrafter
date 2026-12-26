@@ -17,7 +17,8 @@ and rays at the OBA) to one surface of ``footprint_diagram.footprint_surfaces``:
 As in the footprint diagram, every photon that reaches the surface counts, including those the
 surface then cuts off (``inside`` says which are within its clear aperture). On the image plane
 ``delivered`` also says which land on the detector (or, with none, inside the image's clear
-opening) within its acceptance NA, as ``collection`` counts the light delivered. Shares are of
+opening) within its acceptance NA, as ``collection`` counts the light delivered. Photons that
+meet the housing of a named detector (``detector_parts``) never reach that plane. Shares are of
 all the photons emitted (4 pi), geometric: no glass, coating or Fresnel loss at the design's
 surfaces. A black box in the objective is traced as the surface it is; rays outside the beam
 it was fitted to are not told apart here (``scattered_collection`` does that).
@@ -42,6 +43,7 @@ from raycrafter.core.back_aperture import (
     inside_opening,
 )
 from raycrafter.core.collection import _going, objective_last_surface
+from raycrafter.core.detector_parts import clears_housing
 from raycrafter.core.field_launch import (
     local_z,
 )
@@ -194,7 +196,8 @@ def _trace_to(
     target: FootprintSurface,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Trace ``rays`` from surface ``first`` up to the target; return x, y and the z direction
-    cosine there, and which rays reach it (going before it, and meeting it)."""
+    cosine there, and which rays reach it (going before it, and meeting it; at the image plane,
+    also past the housing of a named detector, ``detector_parts``)."""
     surfaces = optic.surfaces.surfaces
     if target.element_index is None:
         number, has_surface = len(surfaces) - 1, True
@@ -218,6 +221,9 @@ def _trace_to(
         y = np.asarray(rays.y, dtype=float) + np.asarray(rays.M, dtype=float) * travel
         going &= direction_z > 0
     arrives = going & np.isfinite(x) & np.isfinite(y)
+    if target.element_index is None:
+        directions = np.array([rays.L, rays.M, rays.N], dtype=float)
+        arrives &= clears_housing(state, x, y, directions)
     return x, y, np.asarray(rays.N, dtype=float), arrives
 
 

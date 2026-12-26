@@ -11,6 +11,11 @@ from PyQt6.QtWidgets import QLabel, QPushButton
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.arm_clashes import clash_text, clashes, short_clash_text
+from raycrafter.core.detector_parts import (
+    elements_in_housing,
+    housing_warnings,
+    short_housing_warning,
+)
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import BoxNote, black_box_notes
 from raycrafter.core.clear_aperture import LightOutside
@@ -140,7 +145,8 @@ class StatusReadouts(QLabel):
     black-box warnings, which name a box: they take a build and a trace of every field, so are
     worked out at each change but not during a drag, which moves elements but removes none. So
     are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium, and those of
-    lenses in one another's way at a beam splitter cube (``arm_clashes``, #592). The light
+    lenses in one another's way at a beam splitter cube (``arm_clashes``, #592), and of elements
+    inside a named detector's housing (``detector_parts``, #593). The light
     outside a lens's stated clear aperture (#145) is weighed when no drag is on, and only if the
     trace shown found any; during a drag a lens with none any more drops out.
     """
@@ -165,6 +171,7 @@ class StatusReadouts(QLabel):
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._scanner_warnings: list[str] = []  # two fast scanners (#451)
         self._clashes: list[tuple[int, int]] = []  # lenses in one another's way at a cube (#592)
+        self._in_housing: list[int] = []  # elements inside a named detector's housing (#593)
         self._outside_clear: list[LightOutside] = []  # beyond a stated clear aperture (#145)
         self._measured = False  # whether the f-number and output have been computed
         # Afocal but for a little (#130, #459): its focal lengths are shown as infinite
@@ -202,6 +209,7 @@ class StatusReadouts(QLabel):
             self._immersion_warnings = immersion_warnings(model.state)
             self._scanner_warnings = scanner_warnings(model.state)
             self._clashes = clashes(model.state)
+            self._in_housing = elements_in_housing(model.state)
             lit_outside = bool(fast_trace.lit_outside_clear)
             self._outside_clear = model.compute_light_outside_clear() if lit_outside else []
         elif not fast_trace.stop_values:
@@ -258,6 +266,8 @@ class StatusReadouts(QLabel):
         readouts: list[str] = [note.short for note in self._black_box_notes if note.short]
         if self._clashes:  # cut off as easily, and as hard to see elsewhere (#592)
             readouts.append(short_clash_text(self._clashes))
+        if self._in_housing:
+            readouts.append(short_housing_warning(self._in_housing))
         if self._outside_clear:  # likewise (#145): the lens with the most of it, in a few words
             more = len(self._outside_clear) - 1
             short = self._outside_clear[0].short_text()
@@ -276,6 +286,7 @@ class StatusReadouts(QLabel):
             tip = F_NUMBER_HELP if self._f_number is not None else ""
         in_full = [note.full for note in self._black_box_notes]
         in_full += [clash_text(state, *pair) for pair in self._clashes]
+        in_full += housing_warnings(state) if self._in_housing else []
         in_full += outside_clear_warnings(state, self._outside_clear)
         self.setToolTip("\n".join(in_full + ([tip] if tip else [])))
 

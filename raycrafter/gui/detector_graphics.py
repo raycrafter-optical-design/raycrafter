@@ -3,7 +3,7 @@
 ``SideDetector`` draws the bench's detector and handles it with the mouse: hovering,
 selecting, and placing one, when a see-through ghost follows the pointer. It is kept apart from
 ``raycrafter.gui.side_view``, which passes it the mouse events, to keep that file a
-manageable size.
+manageable size. The housing of a named detector is drawn faintly (``detector_parts``).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from PyQt6.QtCore import QPointF, Qt
 
 from raycrafter import palette
 from raycrafter.core.detector import place_detector
+from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.image_surface import image_profile, image_sag_mm, image_shape
 from raycrafter.core.section_view import drawn_detector
 from raycrafter.core.state import Detector
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
 
 BAR_WIDTH_PX = 7
 MARKED_BAR_WIDTH_PX = 9  # under the pointer or selected
+HOUSING_WIDTH_PX = 1.5  # the lines of a named detector's housing
+HOUSING_Z_VALUE = 5  # under the bar
 GRAB_HALF_WIDTH_PX = 6  # the pointer is over the detector this far either side of the plane
 BAR_Z_VALUE = 20  # above the rays and the image line, below the captions
 GHOST_Z_VALUE = 80  # as the ghost of a lens
@@ -69,6 +72,12 @@ class SideDetector:
         for item in (self.bar, self.ghost):
             self.plot_item.addItem(item, ignoreBounds=True)
             item.hide()
+        # A named detector's housing (#593): a line above the axis and one below
+        self.housing = pg.PlotCurveItem(
+            connect="finite", pen=pg.mkPen(palette.DETECTOR_HOUSING, width=HOUSING_WIDTH_PX)
+        )
+        self.housing.setZValue(HOUSING_Z_VALUE)
+        self.plot_item.addItem(self.housing, ignoreBounds=True)
 
     # ------------------------------------------------------------------ drawing
 
@@ -76,6 +85,10 @@ class SideDetector:
         """Draw the bench's detector on the image plane (in the section shown, #449); deselect
         one that has gone."""
         state = self.view.drawn_state
+        lines = housing_lines(state)
+        self.housing.setData(
+            *(join_with_gaps([z for z, _ in lines], [y for _, y in lines]) if lines else ([], []))
+        )
         if state.detector is None:
             was_selected = self.selected
             self.hovered = self.selected = False

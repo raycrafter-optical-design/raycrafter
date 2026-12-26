@@ -24,6 +24,7 @@ from raycrafter.core.phantom_footprint import (
     view_half_width_mm,
 )
 from raycrafter.core.phantom_settings import design_phantom
+from raycrafter.core.detector_parts import housing_text, part_of
 from raycrafter.core.plot_geometry import detector_outline, percent_text
 from raycrafter.core.plot_geometry import share_with_error_text as share_text
 from raycrafter.core.scattered_collection import (
@@ -38,6 +39,7 @@ from raycrafter.report.figures import (
     SQUARE_MARGINS,
     figure_to_inline_svg,
     new_axes,
+    notes_html,
 )
 
 TITLE = "Tissue phantom light"
@@ -331,6 +333,13 @@ def angle_figure(result: ScatteredCollection) -> str:
 DENSITY_DECADES = 3.0  # of density shown below the densest bin, as the window's image
 
 
+def detector_notes_html(state: OpticalState | None) -> str:
+    """What to know of a named detector (``detector_parts``), under its card's plot; "" for any
+    other."""
+    part = None if state is None else part_of(state.detector)
+    return "" if part is None else notes_html([housing_text(part), *part.notes])
+
+
 def detector_density(state: OpticalState, result: ScatteredCollection) -> tuple[str, str] | None:
     """The phantom's photons on the image plane as a density image on a log colour scale (as
     the window's Detector tab), the detector's outline over it: the figure, and a subtitle
@@ -451,7 +460,7 @@ def comparison_cards(
                 "phantom-detector",
                 f"Scattered light on the {where}",
                 density[1],
-                density[0],
+                density[0] + detector_notes_html(state),
                 "span-3",
             ),
         )

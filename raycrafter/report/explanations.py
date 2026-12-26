@@ -304,7 +304,7 @@ EXPLANATIONS = {
             "where it really falls.",
             "The percentage is the share of the light <i>launched</i> that lands on the active area: "
             "light cut off by a lens rim or an aperture counts as lost, as does light that arrives "
-            "beside the sensor.",
+            "beside the sensor. For a detector chosen by name, so does light that meets its housing.",
             "The light is taken to be uniform across each beam or cone, with no losses in the glass. "
             "The share is good to about half a percentage point.",
         ],

@@ -483,5 +483,7 @@ def _left_out(state: OpticalState) -> list[str]:
     if cube_count := cage_cubes.cube_count(state):
         notes.append(f"Cage cubes' bodies were left out ({cube_count}); their optics are in.")
     if state.detector is not None:
-        notes.append("The detector was left out.")
+        named = state.detector.part_number
+        what = f"The detector ({named}) and its housing were" if named else "The detector was"
+        notes.append(f"{what} left out.")
     return notes

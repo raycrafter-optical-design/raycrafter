@@ -31,6 +31,7 @@ from datetime import datetime
 import raycrafter
 from raycrafter.core import availability, instruments
 from raycrafter.core.arm_clashes import clash_warnings
+from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.cylinders import has_cylinders
@@ -362,6 +363,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         + immersion_warnings(state)
         + scanner_warnings(state)
         + clash_warnings(state)
+        + housing_warnings(state)
         + polarisation_warnings(state)
         + outside_clear_warnings(
             state, model.compute_light_outside_clear() if fast_trace.lit_outside_clear else []
