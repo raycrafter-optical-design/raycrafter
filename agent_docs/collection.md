@@ -35,15 +35,15 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   (`phantom_unavailable_reason` starts from it). Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
 - **The light collection search** (#593 recipe A; no window yet): which catalogue lenses put most of a light guide's light on a
-  detector, through cage cubes. Front ends: `Bench.search_light_collection` / `open_collection_design`
-  (`raycrafter.collection_search_methods`), MCP `start_collection_search` `collection_search_status` `stop_collection_search`
-  `collection_search_result` `open_collection_design` `cancel_collection_search` (`m.server._collection_search_job_tools`,
+  detector, through cage cubes. Front ends: `Bench.find_collection_lenses` / `open_collection_design`
+  (`raycrafter.collection_search_methods`), MCP `start_collection_search` `collection_search_status`
+  `collection_search_result` `open_collection_design` `finish_collection_search` `cancel_collection_search` (`m.server._collection_search_job_tools`,
   `ct.collection_search_jobs` + `ct.collection_search_worker`: a `BackgroundJobs` kind; stop = a file, as the gap search; the worker
   saves each design as a project file and `open_collection_design` is `load_project` of it). Pipeline:
   - `c.collection_scene`: `CollectionScene` (plain frozen dataclasses: `GuideSource`, parts = `LensSlot` | `CageCube` | `GlassCube` in
-    order, `DetectorChoice` by part or size, `clearance_mm` 2, `wavelengths_nm`, `Makers` allowed / preferred + margin in points,
+    order, `DetectorChoice` by part or size, `clearance_mm` 2, `wavelengths_nm`, `suppliers`, `preferred_supplier` + `preference_margin_points`,
     `longest_mm`); `recipe_a(...)` makes the usual ones; `check_scene` refuses with a plain reason (1 or 4+ slots, a cube first or
-    last, a glass cube, a dichroic passed (tilted plate), a medium, unknown parts); `cube_choices` names every `ANY_CUBE` (all of
+    last, a glass cube, a dichroic passed (tilted plate), a medium, unknown parts and suppliers, values that are no numbers); `cube_choices` names every `ANY_CUBE` (all of
     one cage size); `ceiling` = size x NA the detector takes through its housing over the guide's (`detector_samples`);
     `scene_to_plain` / `scene_from_plain` (JSON; parts carry `kind`). A lens slot's default diameters = what fits the cubes' cage
     (`CAGE_LENS_MM`).
@@ -52,32 +52,36 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     unfolded openings of the cubes between two slots, maybe none). Per ray: rims, cube openings (`PathData`, outline per degree),
     housing rims, and a weight: each face's reflectance at the ray's own angle from a table over the cosine
     (`face_reflection.face_reflectance`, 3 variants) and absorption along its own path. `scores`, `refine` (compass search; moves
-    from `gap_moves`: the two gaps at a spacer move together), `light_past` (one lens + one spacer, for bounds). `NO_LOSSES` = geometry only.
-  - `c.collection_problem`: `prepare(scene)` -> `Prepared` (picklable arrays; a *row* = a lens one way round; one part per shape of
-    `c.lens_shapes`, the preferred maker's where it sells the shape; `least_gaps` = clearance from the glass's furthest point, not
+    from `gap_moves`: the two gaps at a spacer move together), `light_past` / `most_light_past`
+    (one lens + one spacer, for bounds). The kernels release the GIL. `colours_in_turn` = which wavelength each ray has: shuffled, as a Sobol set
+    follows a pattern (simply in turn, one of four wavelengths got only the core's inner half). `NO_LOSSES` = geometry only.
+  - `c.collection_problem`: `prepare(scene)` -> `Prepared` (plain arrays, shared by the threads; a *row* = a lens one way round; one part per shape of
+    `c.lens_shapes`, the preferred supplier's where it sells the shape; none no longer sold; `least_gaps` = clearance from the glass's furthest point, not
     the vertex); `pair_starts` (first-order imaging at several magnifications + random), `evaluate` (starts scored, best refined;
-    256 rays, soft detector edge `SOFT_EDGE_MM`).
+    256 rays, soft detector edge `SOFT_EDGE_MM`), `true_scores` (4096 other rays, sharp edge: what designs are RANKED by. The 256-ray score
+    is 1 to 5 points too high, as the gaps are fitted to those rays: never compare it with a bound).
   - `c.collection_bounds`: first lens = most light left behind it and the first spacer over its distance from the guide; last lens =
     the same backwards from the detector x size x NA ratio; both with that lens's real losses, the other lens at
-    `Prepared.most_passed` (each face at its least reflectance, no absorption). Distances are sampled (40, then 2 x 13 closer), so
-    margins `FIRST_MARGIN` 0.01 / `LAST_MARGIN` 0.03: **checked, not derived** (0 violations in the scripts below; the unit test
-    repeats it small, with two cubes).
-  - `c.collection_search`: `search_collection(scene, progress, stop, processes, time_limit_s)` -> `SearchOutcome`. Two lenses: pairs
+    `Prepared.most_passed` (each face at its least reflectance, no absorption). Every distance is covered, not only
+    those tried (`most_light_past`: rays that pass at either end of a stretch, added up); what is left is the rays' sampling error,
+    `RAY_ERROR` 0.005 (1024 rays forwards, 16384 backwards, against 16384 / 65536). First order and sampled, so **not a proof**: the user
+    reads "our upper bound", never "proven".
+  - `c.collection_search`: `search_collection(scene, progress, stop, threads, time_limit_s)` -> `SearchOutcome`. Two lenses: pairs
     in `trial_order` (bound, then a designer's liking), dropped once their bound < the tenth best; `complete` when none is left.
-    `_Workers` = a process pool, each process with its own `Prepared`. Three lenses -> `c.collection_triples.search_triples`: outer
-    lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table (radius, slope along, slope across), every
+    `Workers` = a pool of threads (NOT processes: those ran a script with no main guard again, and outlived a cancelled job). Three lenses -> `c.collection_triples.search_triples`: outer
+    lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table per wavelength (radius, slope along, slope across), every
     middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`.
   - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
     on 16384 with the 3 coating variants (`score`, `score_range`), `first_try` (the same ACL condenser twice, steep sides facing; a
     biconvex f 25-50 between for three), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
     (`checked`), `in_tie_groups` (overlapping coating ranges = one group, ordered by `room_for_error`: the share kept with lenses at
-    90 % of their clear diameter and the detector at 80 % of its size, same gaps), `statement` (proven only if `complete`; margin =
-    highest bound left - best ranking; always "gaps are searched, not proven"), `result_to_plain`.
+    90 % of their clear diameter and the detector at 80 % of its size, same gaps), `statement` (what was searched and what not; `complete`,
+    `untried_at_most`), `result_to_plain`.
   - **Another score or source** (recipes B to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
-  - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Job 26 B): the eight scenes of Job 26 A,
-    the bound on 20,000 random pairs per kind of scene, the fast score against `collection` on 30 designs.
+  - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B and 27): the eight scenes of Job 26 A,
+    the bound on 20,000 random and 800 leading pairs per kind of scene, the fast score against `collection` on 30 designs.
 - `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; tool `export_scattered_rays`, `Bench.export_scattered_rays`):
   `export_scattered_rays(state, phantom, emitter, path, format, where="tissue_top"|"oba", photons, seed)`: one Stage A run
   (one replicate, photons rounded up to a power of two) written with seed, phantom and emitter in the metadata; `oba` = the

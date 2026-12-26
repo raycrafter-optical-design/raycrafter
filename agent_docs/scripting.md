@@ -192,12 +192,12 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   editing tool `apply_optimised_gaps(task, gaps, design)`, one undo step. Bench side: `raycrafter.gap_search_methods`
   `optimise_gaps` (runs locally, `stop` and `progress` callables). `ct.background_jobs` `BackgroundJobs`: what both kinds share;
   a window has a worker stand by with `keep_ready` until `let_go` (loading OL takes some 10 s); agents' jobs do not.
-- The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, processes,
+- The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, threads,
   time_limit_s)`, `finish_early`, `project_file(job_id, number)`), worker `ct.collection_search_worker` (saves each design as a project
   file in the jobs' temporary folder); `m.server` publishes `COLLECTION_SEARCH_TOOL_NAMES`: `start_collection_search`,
-  `collection_search_status`, `stop_collection_search` (ends with the best so far), `collection_search_result`,
+  `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so far),
   `open_collection_design` (= `load_project` of that file, through the window if one is open), `cancel_collection_search`. Bench side:
-  `raycrafter.collection_search_methods` `search_light_collection` (runs locally, with processes of its own), `open_collection_design`.
+  `raycrafter.collection_search_methods` `find_collection_lenses` (runs locally, on threads), `open_collection_design`.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the

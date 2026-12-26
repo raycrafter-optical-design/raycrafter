@@ -10,7 +10,7 @@ every pair whose bound is below the tenth is dropped untried. When none is left 
 says how much it tried and the highest bound left.
 
 **Three lenses** are far too many for that (10^9 triples). ``collection_triples`` sifts them with
-look-up tables and the search refines the best of what it sifted: never proven.
+look-up tables and the search refines the best of what it sifted: never complete.
 
 **The score is a part of its own.** What this module needs of a task is a ``Prepared`` scene, an
 upper bound for each pair and a function that scores a batch of designs. Another task (the
@@ -27,6 +27,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -216,11 +217,11 @@ def search_collection(
 
 
 class Workers:
-    """The threads that trace for one prepared scene."""
+    """The threads that trace for one prepared scene; no more than the computer has cores."""
 
     def __init__(self, prepared: Prepared, threads: int) -> None:
         self.prepared = prepared
-        self.count = max(1, threads)
+        self.count = max(1, min(threads, os.cpu_count() or 1))
         self._pool = ThreadPoolExecutor(self.count, thread_name_prefix="collection-search")
 
     def __enter__(self) -> Workers:

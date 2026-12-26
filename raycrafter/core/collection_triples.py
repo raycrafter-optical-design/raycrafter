@@ -1,4 +1,4 @@
-"""Three lenses in the light collection search (#593): sifted with look-up tables, never proven.
+"""Three lenses in the light collection search (#593): sifted with look-up tables, never complete.
 
 Three slots hold some 10^9 triples of lenses, each with six gaps: far too many to trace, and the
 bounds of ``collection_bounds`` say too little of a middle lens to drop any. So:
@@ -16,8 +16,8 @@ bounds of ``collection_bounds`` say too little of a middle lens to drop any. So:
    in the order of the sift, until the ten best have not changed for ``QUIET_TRIPLES``.
 
 In Job 26's tests the tables were good to 0.005 (0.023 at worst), and refining the best 200 found
-all of the true ten of a small catalogue. **Nothing is proven for three lenses**, and the result
-says so. It has no Qt code.
+all of the true ten of a small catalogue. **A better triple may exist**, and the result says
+so. It has no Qt code.
 """
 
 from __future__ import annotations

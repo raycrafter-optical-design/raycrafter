@@ -138,6 +138,8 @@ def test_the_ceiling_is_size_times_na_through_the_housing():
         (replace(recipe_a(), wavelengths_nm=(float("nan"),)), "wavelength must be a number"),
         (replace(recipe_a(), clearance_mm="2"), "clearance must be a number"),
         (replace(recipe_a(), source=GuideSource(3.0, 1.2)), "NA is below 1"),
+        (replace(recipe_a(), wavelengths_nm=555.0), "wavelengths must be a list"),
+        (replace(recipe_a(), suppliers="Thorlabs"), "suppliers must be a list"),
         (replace(recipe_a(), suppliers=("thorlabs",)), "no supplier 'thorlabs'"),
         (replace(recipe_a(), preferred_supplier="Nobody"), "no supplier 'Nobody'"),
         (
@@ -338,6 +340,8 @@ def test_each_design_is_checked_by_collection_and_is_an_ordinary_design(found):
     assert instrument_id(state, 1) is not None and len(state.elements) == 5
     assert state.image_z - state.source_z == pytest.approx(found.designs[0].length_mm)
     assert "ACL" in found.first_try_text
+    outside = [note for each in found.designs for note in each.notes if "clear aperture" in note]
+    assert outside and not set(outside) & set(found.notes)  # said of the design it concerns
     json.dumps(collection_results.result_to_plain(found))  # plain data
 
 

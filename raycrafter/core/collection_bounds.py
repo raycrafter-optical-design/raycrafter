@@ -16,7 +16,8 @@ that designs are ranked by. A pair's bound takes the other lens at the most it c
 - *Every distance is covered*, not only those tried (``collection_trace.most_light_past`` says
   how), but for rays that just graze a rim, and as far as a lens acts to first order.
 - *The integrals are sums over rays*, so each bound gets ``RAY_ERROR``, for their sampling error:
-  measured against 8 to 16 times as many rays, for a third of the lenses of a scene.
+  measured against 16 times as many rays forwards and 4 times backwards, on every twelfth lens of
+  two scenes, no bound fell below the larger sum (with 4096 rays backwards, one did, by 0.006).
 
 So they are not a proof in the mathematical sense, and the user is told so
 (``collection_results.statement``). What they bound is the share with *many* rays and the

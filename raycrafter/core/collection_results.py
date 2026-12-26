@@ -117,7 +117,7 @@ class FoundDesign:
     checked, checked_range, checked_error : float, (float, float), float
         What ``collection`` gives for the design, and its sampling error; NaN if not checked.
     notes : list of str
-        Parts whose coating or glass data are guessed.
+        Parts whose coating or glass data are guessed, and light outside a stated clear aperture.
     state : OpticalState
         The design itself.
     """
@@ -223,6 +223,7 @@ def finish(
     designs.sort(key=lambda design: -design.ranking)
     designs = designs[:DESIGNS_WANTED]
     everyone = designs + ([tried] if tried is not None else [])
+    notes = _notes(outcome, everyone)  # before the check adds what concerns one design only
     for number, design in enumerate(everyone):
         if check:
             progress(0.2 + 0.8 * number / len(everyone), "Checking the designs in full")
@@ -237,7 +238,7 @@ def finish(
         complete=outcome.complete and bool(designs),
         untried_at_most=outcome.highest_bound_left,
         statement=statement(outcome, designs),
-        notes=_notes(outcome, everyone),
+        notes=notes,
         outcome=outcome,
     )
 
@@ -539,6 +540,8 @@ def _notes(outcome: SearchOutcome, designs: list[FoundDesign]) -> list[str]:
     notes = [
         f"Lens mounts are not modelled: glass stays {scene.clearance_mm:g} mm clear of the guide, "
         "the cubes, the detector's housing and other lenses.",
+        "Light may use a lens out to its edge, as the vendor's file has it: each design says how much "
+        "passes outside the stated clear aperture, where a mount may block it.",
         "Lenses are taken as perfectly centred, the guide as even over its core and within its NA.",
     ]
     for prepared in outcome.prepared[:1]:

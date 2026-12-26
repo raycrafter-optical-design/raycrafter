@@ -20,6 +20,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import MISSING, asdict, dataclass, fields, replace
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -215,8 +216,8 @@ def check_scene(scene: CollectionScene) -> None:
     slots = scene.slots
     if not 2 <= len(slots) <= MOST_LENS_SLOTS:
         raise ValueError(
-            f"A search needs two or three lens slots, not {len(slots)}: one lens cannot bring a "
-            "guide's light to a small detector, and four are too many to search"
+            f"A search needs two or three lens slots, not {len(slots)}: a single lens is not served "
+            "yet, and four are too many to search"
         )
     if not isinstance(scene.parts[0], LensSlot) or not isinstance(scene.parts[-1], LensSlot):
         raise ValueError(
@@ -251,6 +252,9 @@ def check_scene(scene: CollectionScene) -> None:
 
 def _check_numbers(scene: CollectionScene) -> None:
     """Refuse a value that is no number, or one that makes no sense (some come from JSON)."""
+    for name, several in (("wavelengths", scene.wavelengths_nm), ("suppliers", scene.suppliers)):
+        if several is not None and not isinstance(several, (tuple, list)):
+            raise ValueError(f"The {name} must be a list, not {several!r}")
     positive: list[tuple[str, Any]] = [
         ("guide's diameter", scene.source.diameter_mm),
         ("guide's NA", scene.source.numerical_aperture),
@@ -277,7 +281,7 @@ def _check_numbers(scene: CollectionScene) -> None:
         elif isinstance(part, CageCube):
             zero_too.append(("gap behind a cube", part.gap_after_mm))
     for name, value in positive + zero_too:
-        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        is_number = isinstance(value, Real) and not isinstance(value, bool)
         if not is_number or not math.isfinite(value) or value < 0.0:
             raise ValueError(f"The {name} must be a number and not negative, not {value!r}")
     for name, value in positive:
