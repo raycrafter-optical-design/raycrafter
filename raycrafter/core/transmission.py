@@ -68,6 +68,7 @@ from raycrafter.core.polarisation import (
     compute_polarisation,
     is_followed,
     share_spectrum,
+    share_words,
 )
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.windows import WindowCoating, coating_of
@@ -387,7 +388,8 @@ def compute_transmission(
         polarised = compute_polarisation(state, path.wavelength_nm, leave_out)
         notes.append(
             "The total includes the share of the light that wave plates, polarisers and beam "
-            f"splitter cubes leave, {100.0 * polarised.share:.1f}% (see the polarisation)"
+            f"splitter cubes leave, {share_words(polarised.share, polarised.share_range)}: see the "
+            "polarisation"
         )
     if media:
         notes.append(

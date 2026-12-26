@@ -422,9 +422,11 @@ choose, as Zemax's plot, else -1 to 1) and
   on both passes, and only the hand of circular light needs the number of folds. Unpolarised light = two columns that do not interfere.
   `transmission.total` is multiplied by the share (after the losses of `leave_out`), so light delivered has it too. `is_followed` is False for unpolarised
   light with none of these parts: nothing is calculated and every number is what it was. Never let it touch a ray.
-  Warned: s and p in step (`_s_p_coherence`, > 0.05) at a mirror at an angle or a split cube, as the coating's phase is unknown; a polarising cube's small leak is only a note.
+  **Unknown phases** (a coating's, s against p): a mirror and a split add none, with a warning where s and p are in step (`_s_p_coherence`, > 0.05); what a polarising
+  cube leaks is out of step with the rest (`_out_of_step`), the middle of what is possible. `share_range`, `leaves_range` (steps, result): least and most over 4096 random sets of phases,
+  one per coating (`_possible_shares`; same way through a cube twice = same phase); shown beside the share if > 0.5 points apart (`share_words`), warned about at the end of the design if > 2.
   Not modelled: rays at an angle to a plate or cube, tilted plates' s and p losses, cage cubes' dichroics.
-  Tests: unit `test_polarisation` (formulas, files, tools), `test_polarisation_in_space` (random folded benches against 3 x 3 matrices in space, `tests/polarisation_in_space.py`).
+  Tests: unit `test_polarisation` (formulas, files, tools), `test_polarisation_in_space` (ranges too; random folded benches against 3 x 3 matrices in space, `tests/polarisation_in_space.py`).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,

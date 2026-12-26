@@ -39,10 +39,18 @@ A cube's diagonal is such a mirror for the light it turns, and glass for the lig
   turns to) and a share of s light (across it), and lets the rest straight on: it loses none.
   A split turns the same share of both.
 
-**What is not known, and warned about.** A real mirror's or cube's coating delays s against p by an amount
-its maker rarely gives; it is taken as none. That matters only to light in which s and p keep
-step: linear light at an angle between them, circular or elliptical light. So the measure is how much
-they do (``_s_p_coherence``), which is 0 for unpolarised light, s light and p light.
+**What is not known.** A real mirror's or cube's coating delays s against p by an amount its maker rarely
+gives. That matters only to light in which s and p keep step: linear light at an angle between
+them, circular or elliptical light. So the measure is how much they do (``_s_p_coherence``), which is
+0 for unpolarised light, s light and p light.
+
+- A mirror and a split are taken to add no phase, as ideal ones, with a warning.
+- Behind a polarising cube there is a little of the other polarisation, its leak. The two are taken as
+  **not in step** (``_out_of_step``). Whatever a later part passes of light with an unknown phase
+  goes up and down with that phase as a cosine, so this gives the middle of what is possible, where
+  any one phase would give a number that looks sure and is not.
+- How far a share can be from the one given is worked out by trying many phases, one for each
+  coating (``_possible_shares``), and shown beside it wherever it matters (``share_range``).
 
 **Hand.** Right-handed circular light turns clockwise as seen looking back at the source. In
 right-handed axes that is J = (1, -i) / sqrt(2). It has no Qt code.
@@ -51,8 +59,8 @@ right-handed axes that is J = (1, -i) / sqrt(2). It has no Qt code.
 from __future__ import annotations
 
 import math
-from collections.abc import Collection
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterator
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -81,6 +89,10 @@ COHERENCE_LIMIT = 0.05
 # circular; light polarised less than this is called unpolarised, more than 1 minus it fully so.
 SHAPE_TOLERANCE = 0.02
 NO_LIGHT = 1e-12  # a share of the light below this is none, and has no polarisation
+IN_STEP = 1e-9  # s and p keep step at all, so that a coating's unknown phase is tried
+PHASES_TRIED = 4096
+RANGE_SHOWN = 0.005  # a share that a coating's phase can move by more is shown with its range
+RANGE_WARNED = 0.02  # and by more than this at the end of the design, warned about
 
 AXIS_NOTE = (
     "Polarisation is followed along the central ray, taken to meet wave plates, polarisers and cubes "
@@ -92,9 +104,12 @@ WAVE_PLATE_NOTE = (
 CUBE_NOTE = "A beam splitter cube's diagonal is taken to lose nothing: what it does not let straight on it turns"
 TILTED_PLATE_NOTE = "Tilted plates are taken to pass s and p alike, though they reflect s more"
 LEAK_NOTE = (
-    "{names}: the little light of the other polarisation it leaks is taken to be in step with "
-    "the rest, as its coating's phase is unknown: the state shown behind it depends on that, and "
-    "so, a little, does what later wave plates, polarisers and cubes pass"
+    "{names}: the phase of the little light of the other polarisation it leaks is unknown, so it is "
+    "taken as out of step with the rest, which gives the middle of what is possible"
+)
+TYPICAL_CUBE_NOTE = (
+    "{names}: Tp 95% and Rs 99.5% are typical of a polarising cube, not a maker's values: put in "
+    "those of yours"
 )
 
 
@@ -142,8 +157,13 @@ class PolarisationStep:
     share : float
         Of the light that left the source, the share left behind it. Glass and coating losses are
         not in it (``transmission``).
+    share_range : tuple of (float, float)
+        The least and the most that share can be, whatever phase the coatings in front add
+        (module docstring). Both are ``share`` where it does not depend on one.
     leaves : float or None
         Of a cube: the share that leaves the other way, for which the design has nothing.
+    leaves_range : tuple of (float, float) or None
+        As ``share_range``.
     leaves_to : str
         Where that is, e.g. "straight on" or "+y".
     leaves_state : PolarisationState or None
@@ -158,7 +178,9 @@ class PolarisationStep:
     is_return: bool
     state: PolarisationState
     share: float
+    share_range: tuple[float, float]
     leaves: float | None = None
+    leaves_range: tuple[float, float] | None = None
     leaves_to: str = ""
     leaves_state: PolarisationState | None = None
     absorbed: float = 0.0
@@ -178,6 +200,8 @@ class PolarisationResult:
     share : float
         Of the light that left the source, the share at the end of the design, glass and coating
         losses apart. With elements left out (``compute_polarisation``), what the others pass.
+    share_range : tuple of (float, float)
+        The least and the most it can be, whatever phase the coatings add (module docstring).
     warnings, notes : list of str
         Where a coating's unknown phase matters, and what is assumed.
     """
@@ -186,6 +210,7 @@ class PolarisationResult:
     source: PolarisationState
     steps: list[PolarisationStep] = field(default_factory=list)
     share: float = 1.0
+    share_range: tuple[float, float] = (1.0, 1.0)
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
@@ -296,6 +321,25 @@ def _cube_matrices(cube: BeamSplitterCube) -> tuple[np.ndarray, np.ndarray]:
     return (turned, straight) if cube.turns else (straight, turned)
 
 
+def _delayed(light: np.ndarray, turn_deg: float, phases: np.ndarray) -> np.ndarray:
+    """The light behind a coating that delays the field across ``turn_deg`` (s) by a phase, one for
+    each of the first axis of ``light``."""
+    along, across = _along_and_across(turn_deg)
+    return (along + np.exp(1j * phases)[:, None, None] * across) @ light
+
+
+def _out_of_step(light: np.ndarray, turn_deg: float) -> np.ndarray:
+    """The light with its field along ``turn_deg`` and its field across it no longer in step: a
+    column for each, of the power it had."""
+    along = _direction(turn_deg)
+    across = np.array([-along[1], along[0]])
+    columns = [
+        np.sqrt(np.sum(np.abs(axis @ light) ** 2, axis=-1))[..., None] * axis
+        for axis in (along, across)
+    ]
+    return np.stack(columns, axis=-1).astype(complex)
+
+
 # ------------------------------------------------------------------- reading the light
 
 
@@ -335,7 +379,7 @@ def describe(light: np.ndarray, right_handed_axes: bool = True) -> PolarisationS
     # the axes are right-handed
     hand = "left" if (s3 > 0.0) == right_handed_axes else "right"
     angle_deg: float | None = 0.5 * math.degrees(math.atan2(s2, s1)) % 180.0
-    partly = "" if degree > 1.0 - SHAPE_TOLERANCE else f"{100.0 * degree:.0f}% "
+    partly = "" if degree > 1.0 - SHAPE_TOLERANCE else f"{100.0 * degree:.0f}% polarised, "
     if axis_ratio < SHAPE_TOLERANCE:
         text, hand = f"{partly}linear, {_angle_text(angle_deg)}", ""
     elif axis_ratio > 1.0 - SHAPE_TOLERANCE:
@@ -383,33 +427,108 @@ def _axes_are_right_handed_at_source(state: OpticalState) -> bool:
     return folds_in_front % 2 == 0
 
 
+@dataclass
+class _Passage:
+    """The light in front of and behind one part, at several wavelengths or phases: arrays of
+    shape (number, 2, columns). ``aside`` is what leaves a cube the other way."""
+
+    index: int
+    element: AnyElement
+    before: np.ndarray
+    behind: np.ndarray
+    aside: np.ndarray | None = None
+
+
+Coating = tuple[int, bool]  # the part it is in (its first pass), and whether it turns the light
+
+
+def _coating(state: OpticalState, index: int, element: AnyElement) -> Coating:
+    """Which coating the light meets at a mirror or cube. Going the same way through a cube, in and
+    back, it meets the same one, and so the same phase."""
+    from raycrafter.core.return_pass import part_index  # it comes to import this through the losses
+
+    return part_index(state, index), folds_path(element)
+
+
+def _passages(
+    state: OpticalState,
+    wavelengths_nm: np.ndarray,
+    phases: dict[Coating, np.ndarray] | None = None,
+) -> Iterator[_Passage]:
+    """The light through every mirror, wave plate, polariser and cube, in the order it meets them.
+
+    ``phases`` holds what a coating delays s by (rad), one for each of ``wavelengths_nm``. Without it
+    a mirror and a split add none, and what a polarising cube leaks is out of step with the rest.
+    """
+    source = _source_jones(state.source_polarisation, _axes_are_right_handed_at_source(state))
+    light = np.broadcast_to(source, (wavelengths_nm.size, 2, 2))
+    for index, element in _met(state):
+        passage = _Passage(index, element, light, light)
+        if isinstance(element, PlacedMirror):
+            turn_deg = element.turn_deg
+        elif isinstance(element, PlacedLens) and element.cube is not None:
+            turn_deg = element.cube.turn_deg
+            along, aside = _cube_matrices(element.cube)
+            passage.behind, passage.aside = along @ light, aside @ light
+            if phases is None and element.cube.kind == CubeKind.POLARISING:
+                passage.behind = _out_of_step(passage.behind, turn_deg)
+                passage.aside = _out_of_step(passage.aside, turn_deg)
+        elif isinstance(element, PlacedLens) and element.polarisation is not None:
+            passage.behind = _plate_matrices(element.polarisation, wavelengths_nm) @ light
+            light = passage.behind
+            yield passage
+            continue
+        else:
+            continue
+        delay = None if phases is None else phases.get(_coating(state, index, element))
+        if delay is not None:
+            passage.behind = _delayed(passage.behind, turn_deg, delay)
+        light = passage.behind
+        yield passage
+
+
 def share_spectrum(
     state: OpticalState, wavelengths_nm: np.ndarray, leave_out: Collection[int] = ()
 ) -> np.ndarray:
     """``PolarisationResult.share`` at each of many wavelengths (nm)."""
     wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
-    source = _source_jones(state.source_polarisation, _axes_are_right_handed_at_source(state))
-    light = np.broadcast_to(source, (wavelengths_nm.size, 2, 2))
     share = np.ones(wavelengths_nm.shape)
-    for index, element in _met(state):
-        if not isinstance(element, PlacedLens):
-            continue
-        if element.polarisation is not None:
-            passed = _plate_matrices(element.polarisation, wavelengths_nm) @ light
-        elif element.cube is not None:
-            passed = _cube_matrices(element.cube)[0] @ light
-        else:
-            continue
-        if index not in leave_out:
-            share = share * _passed_share(light, passed)
-        light = passed
+    for passage in _passages(state, wavelengths_nm):
+        share = _share_behind(share, passage, leave_out)
     return share
 
 
-def _passed_share(before: np.ndarray, behind: np.ndarray) -> np.ndarray:
-    """The share of the light in front of a part that is left behind it; 0 where there is none."""
-    power = _power(before)
-    return np.where(power > NO_LIGHT, _power(behind) / np.maximum(power, NO_LIGHT), 0.0)
+def _share_behind(share: np.ndarray, passage: _Passage, leave_out: Collection[int]) -> np.ndarray:
+    """The share of the light left behind a part, from the share in front of it. What a part that
+    is left out loses is not counted. 0 where there is no light."""
+    if passage.index in leave_out or isinstance(passage.element, PlacedMirror):
+        return share
+    power = _power(passage.before)
+    passed = _power(passage.behind) / np.maximum(power, NO_LIGHT)
+    return share * np.where(power > NO_LIGHT, passed, 0.0)
+
+
+def _possible_shares(
+    state: OpticalState,
+    wavelength_nm: float,
+    coatings: Collection[Coating],
+    leave_out: Collection[int],
+) -> tuple[list[tuple[np.ndarray, np.ndarray | None]], np.ndarray]:
+    """The shares behind each part (and leaving a cube there), and the one at the end, for many sets
+    of phases of ``coatings``, chosen at random but the same every time."""
+    generator = np.random.default_rng(592)
+    phases = {each: generator.uniform(0.0, 2.0 * np.pi, PHASES_TRIED) for each in coatings}
+    share = np.ones(PHASES_TRIED)
+    behind = []
+    for passage in _passages(state, np.full(PHASES_TRIED, wavelength_nm), phases):
+        share = _share_behind(share, passage, leave_out)
+        aside = None if passage.aside is None else _power(passage.aside)
+        behind.append((_power(passage.behind), aside))
+    return behind, share
+
+
+def _range(share: float, possible: np.ndarray) -> tuple[float, float]:
+    return min(share, float(possible.min())), max(share, float(possible.max()))
 
 
 def compute_polarisation(
@@ -429,62 +548,108 @@ def compute_polarisation(
     """
     wavelength_nm = state.selected_field.wavelength_nm if wavelength_nm is None else wavelength_nm
     right_handed = _axes_are_right_handed_at_source(state)
-    light = _source_jones(state.source_polarisation, right_handed)
-    result = PolarisationResult(wavelength_nm, describe(light, right_handed))
-    result.share = float(share_spectrum(state, np.array([wavelength_nm]), leave_out)[0])
+    source = _source_jones(state.source_polarisation, right_handed)
+    result = PolarisationResult(wavelength_nm, describe(source, right_handed))
     returned = _return_indices(state)
     leaky: list[str] = []
-    for index, element in _met(state):
+    unknown: dict[Coating, str] = {}  # the coatings whose phase the light behind them has, by name
+    share = np.ones(1)
+    for passage in _passages(state, np.array([wavelength_nm])):
+        index, element = passage.index, passage.element
+        before, behind = passage.before[0], passage.behind[0]
         name = f"{element.name}, on the way back" if index in returned else element.name
-        arriving = describe(light, right_handed)
-        leaves = leaves_state = None
-        leaves_to, absorbed = "", 0.0
-        before = light
+        arriving = describe(before, right_handed)
+        share = _share_behind(share, passage, leave_out)
+        step = PolarisationStep(
+            element_index=index,
+            name=element.name,
+            action="mirror",
+            is_return=index in returned,
+            state=arriving,
+            share=float(_power(behind)),
+            share_range=(0.0, 0.0),  # set at the end
+        )
         if isinstance(element, PlacedMirror):
             right_handed = not right_handed
-            action = "mirror"
             if not element.is_normal_incidence:
-                _warn_if_mixed(result, light, arriving, element.turn_deg, f"{name} turns")
+                _warn_if_mixed(result, before, arriving, element.turn_deg, f"{name} turns")
+                if _s_p_coherence(before, element.turn_deg) > IN_STEP:
+                    unknown[_coating(state, index, element)] = element.name
         elif isinstance(element, PlacedLens) and element.polarisation is not None:
             plate = element.polarisation
-            light = _plate_matrices(plate, np.array([wavelength_nm]))[0] @ light
             action = axis_text(plate)
             if is_wave_plate(plate):
                 action += f", {retardance_waves(plate, wavelength_nm):.3g} waves"
-            absorbed = max(float(_power(before) - _power(light)), 0.0)
+            absorbed = max(float(_power(before) - _power(behind)), 0.0)
+            step = replace(step, action=action, absorbed=absorbed)
         elif isinstance(element, PlacedLens) and element.cube is not None:
             cube = element.cube
-            along, aside = _cube_matrices(cube)
-            light, other = along @ before, aside @ before
+            assert passage.aside is not None  # as at every cube
             side = SIDE_NAMES[cube.turn_deg]
-            action = f"turned to {side}" if cube.turns else "straight on"
-            leaves, leaves_to = float(_power(other)), "straight on" if cube.turns else side
-            # Turned light is reflected once, the other light not at all
-            leaves_state = describe(other, right_handed if cube.turns else not right_handed)
+            step = replace(
+                step,
+                action=f"turned to {side}" if cube.turns else "straight on",
+                leaves=float(_power(passage.aside[0])),
+                leaves_to="straight on" if cube.turns else side,
+                # Turned light is reflected once, the other light not at all
+                leaves_state=describe(
+                    passage.aside[0], right_handed if cube.turns else not right_handed
+                ),
+            )
             if cube.turns:
                 right_handed = not right_handed
+            in_step = _s_p_coherence(_cube_matrices(cube)[0] @ before, cube.turn_deg)
+            if in_step > IN_STEP:
+                unknown[_coating(state, index, element)] = element.name
             if cube.kind == CubeKind.SPLIT:
                 _warn_if_mixed(result, before, arriving, cube.turn_deg, f"{name} splits")
-            elif _s_p_coherence(light, cube.turn_deg) > COHERENCE_LIMIT:
-                leaky.append(name)
-        else:
-            continue
-        result.steps.append(
-            PolarisationStep(
-                element_index=index,
-                name=element.name,
-                action=action,
-                is_return=index in returned,
-                state=describe(light, right_handed),
-                share=float(_power(light)),
-                leaves=leaves,
-                leaves_to=leaves_to,
-                leaves_state=leaves_state,
-                absorbed=absorbed,
-            )
-        )
+            elif in_step > COHERENCE_LIMIT:
+                leaky.append(element.name)
+        result.steps.append(replace(step, state=describe(behind, right_handed)))
+    result.share = float(share[0])
+    _find_ranges(state, result, unknown, leave_out)
     result.notes = _notes(state, leaky)
     return result
+
+
+def _find_ranges(
+    state: OpticalState,
+    result: PolarisationResult,
+    unknown: dict[Coating, str],
+    leave_out: Collection[int],
+) -> None:
+    """Fill in how far the shares can be from those given, and warn if the last can be far."""
+    result.share_range = (result.share, result.share)
+    result.steps = [
+        replace(
+            step,
+            share_range=(step.share, step.share),
+            leaves_range=None if step.leaves is None else (step.leaves, step.leaves),
+        )
+        for step in result.steps
+    ]
+    if not unknown:
+        return
+    behind, at_the_end = _possible_shares(state, result.wavelength_nm, unknown, leave_out)
+    result.share_range = _range(result.share, at_the_end)
+    result.steps = [
+        replace(
+            step,
+            share_range=_range(step.share, share),
+            leaves_range=None
+            if step.leaves is None or aside is None
+            else _range(step.leaves, aside),
+        )
+        for step, (share, aside) in zip(result.steps, behind, strict=True)
+    ]
+    low, high = result.share_range
+    if high - low > RANGE_WARNED:
+        names = ", ".join(dict.fromkeys(unknown.values()))
+        result.warnings.append(
+            f"At {result.wavelength_nm:g} nm the light left at the end is uncertain, "
+            f"about {share_percent(low)} to {share_percent(high)}: it depends on the phase between s and p "
+            f"that the coating of {names} adds, which is unknown"
+        )
 
 
 def compute_all_wavelengths(state: OpticalState) -> list[PolarisationResult]:
@@ -521,8 +686,7 @@ def _warn_if_mixed(
     if _s_p_coherence(light, turn_deg) > COHERENCE_LIMIT:
         result.warnings.append(
             f"{what_happens} light that is neither s nor p ({arriving.text}). The phase its "
-            "coating adds is unknown and taken as none, so the polarisation behind it, and the "
-            "shares at polarising parts there, may differ"
+            "coating adds is unknown and taken as none, so the polarisation behind it may differ"
         )
 
 
@@ -536,9 +700,42 @@ def _notes(state: OpticalState, leaky: list[str]) -> list[str]:
         notes.append(CUBE_NOTE)
     if leaky:
         notes.append(LEAK_NOTE.format(names=", ".join(dict.fromkeys(leaky))))
+    typical = [element.name for element in state.elements if _has_typical_shares(element)]
+    if typical:
+        notes.append(TYPICAL_CUBE_NOTE.format(names=", ".join(dict.fromkeys(typical))))
     if any(isinstance(element, PlacedLens) and element.is_tilted for element in state.elements):
         notes.append(TILTED_PLATE_NOTE)
     return notes
+
+
+def _has_typical_shares(element: AnyElement) -> bool:
+    """True for a polarising cube with the shares a new one has."""
+    cube = element.cube if isinstance(element, PlacedLens) else None
+    return (
+        cube is not None
+        and cube.kind == CubeKind.POLARISING
+        and (cube.p_transmitted, cube.s_turned)
+        == (BeamSplitterCube.p_transmitted, BeamSplitterCube.s_turned)
+    )
+
+
+# ----------------------------------------------------------------------------- in words
+
+
+def share_percent(share: float) -> str:
+    """A share of the light in percent. A share too small to see is not called zero."""
+    if NO_LIGHT < share < 5e-4:
+        return "< 0.05%"
+    return f"{100.0 * share:.1f}%"
+
+
+def share_words(share: float, limits: tuple[float, float]) -> str:
+    """A share in percent, with the least and most it can be where they are apart, e.g.
+    "25.0% (21.7 to 28.2%)"."""
+    low, high = limits
+    if high - low <= RANGE_SHOWN:
+        return share_percent(share)
+    return f"{share_percent(share)} ({100.0 * low:.1f} to {100.0 * high:.1f}%)"
 
 
 def step_name(step: PolarisationStep) -> str:
@@ -548,7 +745,7 @@ def step_name(step: PolarisationStep) -> str:
 
 def leaving_text(step: PolarisationStep) -> str:
     """What leaves a cube the other way, e.g. "2.5% to +y"; "" for any other part."""
-    if step.leaves is None:
+    if step.leaves is None or step.leaves_range is None:
         return ""
     where = step.leaves_to if step.leaves_to == "straight on" else f"to {step.leaves_to}"
-    return f"{100.0 * step.leaves:.1f}% {where}"
+    return f"{share_words(step.leaves, step.leaves_range)} {where}"

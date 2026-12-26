@@ -179,6 +179,8 @@ class PolarisationMethods:
         A result has ``source`` and ``final`` (states, with their ``text``), ``steps`` (each part's
         ``name``, ``state`` behind it, ``share`` of the light left, and of a cube the share that
         ``leaves`` the other way), ``share`` (what is left at the end), ``warnings`` and ``notes``.
+        ``share_range``, of a step and of the result, is the least and the most the share can be, as
+        the phase a mirror's or cube's coating adds between s and p is unknown.
         Glass and coating losses are not in the shares: ``transmission().total`` has both.
 
         Example

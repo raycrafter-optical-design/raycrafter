@@ -9,7 +9,9 @@ vector of three numbers, and every part a 3 x 3 matrix made from them and from t
 - a wave plate delays the field across its fast axis;
 - a polariser weakens the field across its axis;
 - a cube's diagonal passes or reflects the field in the plane of incidence (p) and across it (s) by
-  the square roots of their shares, a reflection as an ideal mirror's.
+  the square roots of their shares, a reflection as an ideal mirror's. Its coating's phase is not
+  known, so behind it p and s are states of their own, which do not interfere. Given ``phases``, they
+  stay in step but for those.
 
 Whether light is right-handed is read from the field at two moments, not from a sign convention.
 ``random_parts`` makes a bench and ``build`` puts it on a RayCrafter bench.
@@ -42,6 +44,7 @@ class Part:
     turns_back: bool = False
     p_transmitted: float = 1.0
     s_turned: float = 1.0
+    phases: tuple[float, float] | None = None  # of s against p: passed and turned by a cube
     # Worked out when the light first comes to it
     direction: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
@@ -136,10 +139,18 @@ def _through(part: Part, light: Light, wavelength_nm: float, coming_back: bool) 
         across /= np.linalg.norm(across)
         s_part = np.outer(across, across)
         p_part = np.eye(3) - s_part - np.outer(light.along, light.along)
-        turned = math.sqrt(1.0 - part.p_transmitted) * p_part + math.sqrt(part.s_turned) * s_part
-        passed = math.sqrt(part.p_transmitted) * p_part + math.sqrt(1.0 - part.s_turned) * s_part
-        aside = reflected(light, part.direction, turned @ light.fields)
-        straight = Light(light.along, passed @ light.fields, light.x, light.y)
+
+        def shared(p_share: float, s_share: float, way: int) -> np.ndarray:
+            p_field = math.sqrt(p_share) * p_part @ light.fields
+            s_field = math.sqrt(s_share) * s_part @ light.fields
+            if part.phases is None:
+                return np.hstack([p_field, s_field])
+            return p_field + np.exp(1j * part.phases[way]) * s_field
+
+        passed = shared(part.p_transmitted, 1.0 - part.s_turned, 0)
+        turned = shared(1.0 - part.p_transmitted, part.s_turned, 1)
+        aside = reflected(light, part.direction, turned)
+        straight = Light(light.along, passed, light.x, light.y)
         is_turned = part.turns_back if coming_back else part.turns
         return (aside, straight) if is_turned else (straight, aside)
     axis = np.outer(part.direction, part.direction)

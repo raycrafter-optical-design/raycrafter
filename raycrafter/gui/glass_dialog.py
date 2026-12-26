@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.plot_geometry import gdd_text, percent_text
-from raycrafter.core.polarisation import PolarisationResult
+from raycrafter.core.polarisation import PolarisationResult, share_words
 from raycrafter.core.transmission import TransmissionResult
 from raycrafter.gui.polarisation_table import PolarisationTable
 from raycrafter.gui.style import section_label
@@ -30,7 +30,8 @@ from raycrafter.report.glass_report import coating_text
 
 DEFAULT_PULSE_FS = 100.0
 SIZE_PX = (720, 420)
-SIZE_WITH_POLARISATION_PX = (1080, 760)
+SIZE_WITH_POLARISATION_PX = (1080, 760)  # wider if the table needs it
+ROOM_PX = 40  # on the table's two sides
 POLARISATION_ROW = "Left by wave plates, polarisers and beam splitter cubes"
 NOT_COUNTED = "not counted"  # the transmission of a microscope objective (#527)
 HEADINGS = ("Lens", "Transmission", "GDD (fs²)", "Coating")
@@ -108,7 +109,11 @@ class GlassDialog(QDialog):
         self.polarisation_table.show_results(polarisation)
         if polarisation and not self._sized_for_polarisation:  # once: the user may resize it
             self._sized_for_polarisation = True
-            self.resize(self.size().expandedTo(QSize(*SIZE_WITH_POLARISATION_PX)))
+            size = QSize(*SIZE_WITH_POLARISATION_PX)
+            wanted_px = self.polarisation_table.whole_width_px() + ROOM_PX
+            screen_px = self.screen().availableSize().width()
+            size.setWidth(max(size.width(), min(wanted_px, screen_px)))
+            self.resize(self.size().expandedTo(size))
         self._dispersion = dispersion
         heading = (
             f"Field {transmission.field_index} ({transmission.wavelength_nm:g} nm), along its "
@@ -165,10 +170,15 @@ class GlassDialog(QDialog):
             total_transmission = percent_text(transmission.total)
         self.heading.setText(heading)
         if transmission.polarisation is not None:
-            rows.append((POLARISATION_ROW, percent_text(transmission.polarisation.share), ""))
+            left = share_words(
+                transmission.polarisation.share, transmission.polarisation.share_range
+            )
+            rows.append((POLARISATION_ROW, left, ""))
         if rows:
             has_media = bool(dispersion.media or transmission.media)
             total_name = "All lenses and media" if has_media else "All lenses"
+            if transmission.polarisation is not None:
+                total_name = "All of these"
             rows.append((total_name, total_transmission, f"{dispersion.gdd_fs2:,.0f}"))
         self.table.setRowCount(len(rows))
         for row, values in enumerate(rows):

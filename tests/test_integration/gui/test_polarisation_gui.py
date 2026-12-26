@@ -171,6 +171,19 @@ def test_the_warning_is_where_the_number_is(application):
     window.glass_readout.dialog.close()
 
 
+def test_an_uncertain_share_is_shown_with_its_range(application):
+    """Light at 45 degrees leaks through the cube in both polarisations (#592)."""
+    bench = double_pass(22.5, 45.0, p_transmitted=0.95, s_turned=0.995)
+    window = shown(bench._tools.model, application)
+    window.glass_readout.show_dialog()
+    assert "Polarisation 24.9% (21.7 to 28.2%) left" in window.glass_readout.text()
+    assert "uncertain" in window.glass_readout.toolTip()
+    table = window.glass_readout.dialog.polarisation_table
+    assert table.item(table.rowCount() - 1, 3).text() == "24.9% (21.7 to 28.2%)"
+    assert "24.9% (21.7 to 28.2%)" in build_report_html(window.model)
+    window.glass_readout.dialog.close()
+
+
 def test_the_lists_say_how_a_plate_stands_and_a_cube_shares(window):
     rows = element_rows(window.model.state, {})
     assert "polarising, Tp 100%, Rs 100%" in rows[0][2][3]
@@ -186,7 +199,9 @@ def test_the_report_has_a_table_for_each_wavelength(window):
     assert "<h3>633 nm</h3>" in page and "<h3>800 nm</h3>" in page
 
 
-@pytest.mark.parametrize("tool", [Tool.ADD_POLARISATION_PLATE, Tool.ADD_BEAM_SPLITTER_CUBE])
+@pytest.mark.parametrize(
+    "tool", [Tool.ADD_WINDOW, Tool.ADD_POLARISATION_PLATE, Tool.ADD_BEAM_SPLITTER_CUBE]
+)
 def test_the_pages_fit_the_smallest_window_with_a_custom_glass(application, tool):
     window = MainWindow()
     window.show()
@@ -194,15 +209,20 @@ def test_the_pages_fit_the_smallest_window_with_a_custom_glass(application, tool
     window.tools.choose_tool(tool)
     page = window.context_bar.pages.currentWidget()
     bar = window.context_bar
-    settings = (
-        bar.cube_settings if tool == Tool.ADD_BEAM_SPLITTER_CUBE else bar.polarisation_settings
-    )
+    settings, changing_box = {
+        Tool.ADD_WINDOW: (bar.window_settings, bar.window_settings.shape_box),
+        Tool.ADD_POLARISATION_PLATE: (
+            bar.polarisation_settings,
+            bar.polarisation_settings.kind_box,
+        ),
+        Tool.ADD_BEAM_SPLITTER_CUBE: (bar.cube_settings, bar.cube_settings.kind_box),
+    }[tool]
     choose(settings.material_choice.material_box, CUSTOM)
     assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     # On Linux the bar is never narrower than its page, which macOS does not count: so count it
     window.resize(1600, 800)
-    for row in range(settings.kind_box.count()):
-        choose(settings.kind_box, settings.kind_box.itemData(row))
+    for row in range(changing_box.count()):
+        choose(changing_box, changing_box.itemData(row))
         application.processEvents()
         assert page.sizeHint().width() + BAR_MARGINS_PX <= WIDEST_MINIMUM_PX
     room = 0 if sys.platform == "darwin" else LINUX_TEXT_ROOM_PX

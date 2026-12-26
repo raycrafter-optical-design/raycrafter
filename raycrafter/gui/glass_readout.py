@@ -11,13 +11,14 @@ from PyQt6.QtWidgets import QPushButton, QWidget
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
+from raycrafter.core.polarisation import share_words
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.gui.glass_dialog import GlassDialog
 from raycrafter.gui.status_readouts import footer_width, paint_readouts
 
 POLARISATION_TOOLTIP = (
-    "Polarisation: the share of the selected field's light that wave plates, polarisers and beam "
-    "splitter cubes leave on the way the design follows. Press for the light behind each part."
+    "Polarisation: how much of the selected field's light is left behind the wave plates, polarisers "
+    "and beam splitter cubes. Press for the light behind each part."
 )
 
 
@@ -80,7 +81,10 @@ class GlassReadout(QPushButton):
             transmitted = percent_text(transmission.total)
         # Its own readout, as it changes with a turn of a plate and the glass does not (#592)
         polarised = model.compute_polarisation()
-        share = f"   Polarisation {percent_text(polarised[0].share)}" if polarised else ""
+        share = ""
+        if polarised:  # as in the total, without what is left out of that
+            ours = transmission.polarisation or polarised[0]
+            share = f"   Polarisation {share_words(ours.share, ours.share_range)} left"
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
         elif objective:

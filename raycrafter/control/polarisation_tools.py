@@ -36,6 +36,11 @@ def _state_values(state: PolarisationState) -> dict:
     }
 
 
+def _rounded_range(limits: tuple[float, float] | None) -> list[float] | None:
+    """The least and the most a share can be, rounded for an agent to read."""
+    return None if limits is None else [round(limit, 6) for limit in limits]
+
+
 def _result_values(result: PolarisationResult) -> dict:
     """The polarisation at one wavelength, for ``get_polarisation``."""
     return {
@@ -49,9 +54,11 @@ def _result_values(result: PolarisationResult) -> dict:
                 "action": step.action,
                 "state_behind": _state_values(step.state),
                 "share_left": round(step.share, 6),
+                "share_left_range": _rounded_range(step.share_range),
                 "share_leaving_the_other_way": None
                 if step.leaves is None
                 else round(step.leaves, 6),
+                "share_leaving_range": _rounded_range(step.leaves_range),
                 "leaves_to": step.leaves_to,
                 "state_leaving": None if step.leaves_state is None else step.leaves_state.text,
                 "share_absorbed": round(step.absorbed, 6),
@@ -59,6 +66,7 @@ def _result_values(result: PolarisationResult) -> dict:
             for step in result.steps
         ],
         "share_at_the_end": round(result.share, 6),
+        "share_at_the_end_range": _rounded_range(result.share_range),
         "warnings": result.warnings,
         "notes": result.notes,
     }
@@ -181,8 +189,10 @@ class PolarisationTools:
         ``leaves_to`` (light sent back "straight on" through a cube goes back to the source).
         Together with ``share_absorbed`` (by polarisers) they add up to 1. A state has its
         ``degree`` of polarisation, the ``angle_deg`` of its long axis, its ``axis_ratio`` (0 linear,
-        1 circular) and its ``hand``. ``warnings`` say where a mirror's or cube's coating, whose phase
-        is unknown, would change the answer. ``wavelengths`` is empty, with a ``note``, if the light
+        1 circular) and its ``hand``. A mirror's or cube's coating adds a phase between s and p that
+        is unknown: each ``..._range`` is the least and the most a share can be for any phase, and
+        ``warnings`` say where it matters. Give the user the range, not the share alone, where the
+        two ends are apart. ``wavelengths`` is empty, with a ``note``, if the light
         is unpolarised and meets none of these parts.
         """
         results = self.model.compute_polarisation()

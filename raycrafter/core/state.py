@@ -456,6 +456,19 @@ def is_beam_splitter_cube(element: AnyElement) -> bool:
     return isinstance(element, PlacedLens) and element.cube is not None
 
 
+def _bends_the_light_alone(lens: PlacedLens) -> PlacedLens:
+    """A copy with what does not change the path of the light set to its default
+    (``OpticalState.optics_alone``)."""
+    plain = replace(lens, is_back_aperture=False, label="", coating=None)
+    if lens.cube is not None:
+        way = lens.cube
+        plain.cube = BeamSplitterCube(way.turn_deg, way.turns, way.turns_back)
+    if lens.polarisation is not None:
+        plain.polarisation = None
+        plain.part_number = ""  # it says what the plate does and for which wavelength
+    return plain
+
+
 def is_polarisation_plate(element: AnyElement) -> bool:
     """True for a wave plate or polariser (#592, ``raycrafter.core.polarisation_plates``)."""
     return isinstance(element, PlacedLens) and element.polarisation is not None
@@ -916,13 +929,14 @@ class OpticalState:
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
         the tissue phantom and its emitter, the names of elements and assemblies, the coatings
-        given to lenses, the polarisation of the light, the instruments' recipes and the return
+        given to lenses, the polarisation of the light, the axis of a wave plate or polariser and
+        how a beam splitter cube shares the light (#592), the instruments' recipes and the return
         pass's rule (not the elements either made) are so.
         """
         return replace(
             self,
             elements=[
-                replace(element, is_back_aperture=False, label="", coating=None)
+                _bends_the_light_alone(element)
                 if isinstance(element, PlacedLens)
                 else replace(element, is_back_aperture=False, label="")
                 for element in self.elements

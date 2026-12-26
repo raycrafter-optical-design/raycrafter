@@ -136,5 +136,5 @@ class PolarisationPlateSettings(QWidget):
         )
         self.coating_box.setCurrentIndex(max(self.coating_box.findData(spec.coating), 0))
         self.coating_box.setToolTip(
-            f"Anti-reflection coating of the both faces\n{self.coating_box.currentText()}"
+            f"Anti-reflection coating on both faces\n{self.coating_box.currentText()}"
         )

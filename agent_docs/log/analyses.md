@@ -800,5 +800,8 @@ N: thin spider vanes bend the limit itself within the first step or two: up to 0
 ### 261226 Polarisation is followed in the unfolded path's axes, along the central ray only (#592)
 D: Jones vectors in the path's x and y, which a mirror leaves as they are; the share multiplies the transmission's total. A design with nothing polarised skips it all.
 W: legs' axes are mirror images behind a mirror, and an ideal mirror's field is minus that same reflection, so there is no matrix for a fold to get wrong. 1500 random benches agree with 3 x 3 matrices in space to 1e-12.
+D (unknown phase): a polarising cube's leak is out of step with the rest, and every share a coating's phase can move has its range beside it (footer, table, report, tools).
+W: in step gave one number (e.g. 17.9 % where 17.9 to 24.3 % is possible) that looked sure; out of step is the mean over the phase. The range alone would leave the total without a number. A mirror stays ideal: real ones are far
+nearer to that than to a random phase, but its range is shown too, as a dielectric one may be anywhere in it.
 W (cube): what is not let through is turned, so Tp and Rs fix all four shares and energy adds up; the defaults (95 %, 99.5 %) are typical, no vendor's. A new cube is half and half.
 X: s and p with an added phase of pi at each fold (the same light, but two conventions to keep apart); Stokes and Mueller (no simpler, and no phase to add later); a warning for every polarised beam at a fold (s, p and unpolarised light are sure).

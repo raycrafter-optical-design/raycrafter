@@ -12,8 +12,14 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import project_file
 from raycrafter.core.beam_splitter_cube import shares_from_extinction
+from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.history import UndoHistory
-from raycrafter.core.polarisation import compute_polarisation, is_followed, share_spectrum
+from raycrafter.core.polarisation import (
+    compute_polarisation,
+    is_followed,
+    leaving_text,
+    share_spectrum,
+)
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.zmx_left_out import left_out_of_zmx
@@ -146,6 +152,96 @@ def test_the_extinction_ratios_of_a_cube_give_its_shares() -> None:
     cube = Bench(empty=True).add_beam_splitter_cube(extinction_straight=1000, extinction_turned=20)
     assert cube.beam_splitter_cube["kind"] == "polarising"
     assert cube.beam_splitter_cube["p_transmitted"] == pytest.approx(p_transmitted)
+
+
+def test_an_isolator_lets_nothing_back_but_at_other_wavelengths() -> None:
+    """A polariser, a quarter-wave plate at 45 degrees to it and a mirror: what comes back is
+    crossed. At another wavelength cos^2 of the retardance gets through again."""
+    bench = one_pass((POLARISER, 90.0), (QUARTER, 45.0), source=("unpolarised",))
+    mirror = bench.add_mirror(incidence_deg=0.0)
+    bench.send_light_back(mirror.index, 0)
+    assert share(bench) == pytest.approx(0.0, abs=1e-9)
+    bench.set_field(0, wavelength_nm=500.0)
+    retardance = 0.5 * math.pi * WAVELENGTH_NM / 500.0
+    assert share(bench) == pytest.approx(0.5 * math.cos(retardance) ** 2, abs=1e-9)
+
+
+@pytest.mark.parametrize("axis_deg", [0.0, 10.0, 22.5, 45.0])
+def test_a_half_wave_plate_and_a_polarising_cube_are_an_attenuator(axis_deg: float) -> None:
+    bench = one_pass((HALF, axis_deg))
+    bench.add_beam_splitter_cube(p_transmitted=0.95, s_turned=0.995)
+    along_p = math.cos(math.radians(2.0 * axis_deg)) ** 2
+    result = bench.polarisation()[0]
+    assert result.share == pytest.approx(0.95 * along_p + 0.005 * (1.0 - along_p), abs=1e-12)
+    assert result.share_range == pytest.approx((result.share, result.share), abs=1e-12)
+
+
+def test_a_third_polariser_between_crossed_ones_lets_a_quarter_through() -> None:
+    crossed = one_pass((POLARISER, 0.0), (POLARISER, 90.0), source=("linear", 0.0))
+    assert share(crossed) == pytest.approx(0.0, abs=1e-9)
+    third = one_pass((POLARISER, 0.0), (POLARISER, 45.0), (POLARISER, 90.0), source=("linear", 0.0))
+    assert share(third) == pytest.approx(0.25, abs=1e-6)
+
+
+# --------------------------------------------------------------------- phases nobody knows
+
+
+def coherent_share(phase: float) -> float:
+    """What a cube (95 %, 99.5 %) turns out, on the way back, of light at 45 degrees that went twice
+    through a quarter-wave plate at 22.5 degrees, if its coating delayed s by ``phase`` going in."""
+    p_field, s_field = math.sqrt(0.95 / 2.0), math.sqrt(0.005 / 2.0) * np.exp(1j * phase)
+    # Twice a quarter-wave plate at 22.5 degrees is a half-wave plate: x -> (x + y) / sqrt(2)
+    back_s, back_p = (s_field + p_field) / math.sqrt(2.0), (s_field - p_field) / math.sqrt(2.0)
+    return 0.995 * abs(back_s) ** 2 + 0.05 * abs(back_p) ** 2
+
+
+def test_a_cubes_leak_gives_the_middle_and_the_range_it_may_be_in() -> None:
+    result = double_pass(22.5, 45.0, p_transmitted=0.95, s_turned=0.995).polarisation()[0]
+    possible = [coherent_share(phase) for phase in np.linspace(0.0, 2.0 * np.pi, 361)]
+    assert result.share == pytest.approx(np.mean(possible[:-1]), abs=1e-12)
+    assert result.share_range == pytest.approx((min(possible), max(possible)), abs=1e-4)
+    assert result.steps[0].share_range == pytest.approx((0.4775, 0.4775))
+    (warning,) = result.warnings
+    assert "about 21.7% to 28.2%" in warning and "cube" in warning
+
+
+def test_a_fold_may_undo_what_the_plate_does_and_the_range_says_so() -> None:
+    """Circular light at a fold, both ways: its coating may bring the light back as it came."""
+    bench = Bench(empty=True)
+    bench.set_source_polarisation("linear", 90.0)
+    bench.add_beam_splitter_cube(front_z_mm=50.0, **PERFECT)
+    bench.add_polarisation_plate(QUARTER, axis_deg=45.0)
+    bench.add_mirror(incidence_deg=45.0)
+    mirror = bench.add_mirror(incidence_deg=0.0)
+    bench.send_light_back(mirror.index, 0)
+    result = bench.polarisation()[0]
+    assert result.share == pytest.approx(1.0)
+    assert result.share_range == pytest.approx((0.0, 1.0), abs=1e-4)
+    cube_back = result.steps[-1]
+    assert cube_back.leaves_range == pytest.approx((0.0, 1.0), abs=1e-4)
+    assert leaving_text(cube_back) == "0.0% (0.0 to 100.0%) straight on"
+    note = next(note for note in bench.transmission().notes if "beam splitter cubes leave" in note)
+    assert "100.0% (0.0 to 100.0%)" in note
+
+
+def test_a_cube_with_the_usual_values_says_they_are_no_makers() -> None:
+    typical = Bench(empty=True)
+    typical.add_beam_splitter_cube(kind="polarising")
+    assert any("not a maker's" in note for note in typical.polarisation()[0].notes)
+    own = double_pass(p_transmitted=0.96)
+    assert not any("not a maker's" in note for note in own.polarisation()[0].notes)
+
+
+def test_what_only_shares_the_light_does_not_make_found_gaps_stale() -> None:
+    """The gaps of a search (#593) hold for another angle of a plate or another split."""
+    bench = double_pass(20.0)
+    before = design_fingerprint(bench._state())
+    bench.set_polarisation_plate(1, axis_deg=40.0, design_wavelength_nm=780.0)
+    bench.set_beam_splitter_cube(0, turned_share=0.3)
+    bench.set_source_polarisation("right_circular")
+    assert design_fingerprint(bench._state()) == before
+    bench.set_polarisation_plate(1, thickness_mm=1.0)
+    assert design_fingerprint(bench._state()) != before
 
 
 # --------------------------------------------------------------------------- one part, two passes
@@ -338,6 +434,16 @@ def test_the_agents_tool_gives_the_shares() -> None:
     json.dumps(answer, allow_nan=False)
     plain = Bench()._tools.get_polarisation()
     assert plain["wavelengths"] == [] and plain["note"]
+
+
+def test_compared_designs_say_how_much_light_is_left() -> None:
+    tools = double_pass(15.0)._tools
+    tools.save_design("15 degrees")
+    tools.set_polarisation_plate(1, axis_deg=45.0)
+    tools.save_design("45 degrees")
+    designs = tools.compare_designs()["designs"]
+    left = [design["readouts"]["Light left by cubes and polarisers"] for design in designs]
+    assert left == ["25.0%", "100.0%"]
 
 
 def test_each_wavelength_has_a_result_of_its_own() -> None:

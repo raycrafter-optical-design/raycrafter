@@ -90,8 +90,8 @@ class WindowSettings(QWidget):
         )
         layout.addWidget(group("t =", self.thickness_box))
 
-        self.material_choice = MaterialChoice(WINDOW_MATERIALS, "The window's glass")
-        self.material_choice.material_box.setFixedWidth(MATERIAL_BOX_WIDTH_PX)
+        self.material_choice = MaterialChoice(WINDOW_MATERIALS, "The window's glass", compact=True)
+        self.material_choice.set_box_width(MATERIAL_BOX_WIDTH_PX)
         self.material_choice.material_changed.connect(
             lambda material: self.settings_changed.emit({"material": material})
         )

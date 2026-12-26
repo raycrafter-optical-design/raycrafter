@@ -86,10 +86,13 @@ class CubeSettings(QWidget):
         self.turned_box = self._share_box("turned_share", "Share of the light that is turned")
         self.p_box = self._share_box(
             "p_transmitted",
-            "Tp: share of p that goes straight on (p: along the turn, in the plane of the turn)",
+            "Tp: share of p that goes straight on (p: along the turn, in the plane of the turn)\n"
+            "95% is typical, not a maker's value",
         )
         self.s_box = self._share_box(
-            "s_turned", "Rs: share of s that is turned (s: across the plane of the turn)"
+            "s_turned",
+            "Rs: share of s that is turned (s: across the plane of the turn)\n"
+            "99.5% is typical, not a maker's value",
         )
         self.share_slot = QStackedWidget()
         for groups in (

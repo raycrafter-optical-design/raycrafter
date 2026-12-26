@@ -35,8 +35,9 @@ class GlassTools:
         listed, and each filled gap's absorption under media (water, oil, ...). A design with a
         black box counts as one row (black_boxes) if it has a measured value (the Cousa's, with its
         source), else total is null and note says why. polarisation_share is what wave plates,
-        polarisers and beam splitter cubes leave, included in total (null without any:
-        ``get_polarisation`` has the details). notes holds the assumptions: a
+        polarisers and beam splitter cubes leave, included in total, and polarisation_share_range
+        the least and most it can be (null without any: ``get_polarisation`` has the details). notes
+        holds the assumptions: a
         coated surface is taken to reflect the vendor's published limit for its coating.
         """
         result = self.model.compute_transmission()
@@ -52,6 +53,9 @@ class GlassTools:
             "polarisation_share": None
             if result.polarisation is None
             else round(result.polarisation.share, 5),
+            "polarisation_share_range": None
+            if result.polarisation is None
+            else [round(limit, 5) for limit in result.polarisation.share_range],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

@@ -21,9 +21,17 @@ class PolarisationTable(QTableWidget):
         self.setHorizontalHeaderLabels(HEADINGS)
         header = self.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setStretchLastSection(True)
         self.verticalHeader().setVisible(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+
+    def whole_width_px(self) -> int:
+        """How wide it is with every column whole."""
+        columns = sum(
+            max(self.sizeHintForColumn(column), self.horizontalHeader().sectionSizeHint(column))
+            for column in range(self.columnCount())
+        )
+        return columns + self.verticalScrollBar().sizeHint().width() + 2 * self.frameWidth()
 
     def show_results(self, results: Sequence[PolarisationResult]) -> None:
         """Show these wavelengths instead of the last ones."""

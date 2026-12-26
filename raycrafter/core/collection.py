@@ -71,6 +71,7 @@ from raycrafter.core.field_launch import (
 from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.polarisation import is_followed
 from raycrafter.core.state import ObjectPoint, OpticalState, state_to_dict
 from raycrafter.core.transmission import TransmissionResult, compute_transmission
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -739,6 +740,11 @@ def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
             "Glass and coating losses behind the objective: along the central ray of the field "
             "nearest the axis"
         )
+        if is_followed(state):
+            notes.append(
+                "The share of the light that polarisers and beam splitter cubes behind the objective "
+                "leave, by its polarisation along that ray, is counted too"
+            )
     if len(result.wavelengths) > 1:
         notes.append("The mean over the fields' wavelengths, with equal light at each")
     outside = max((each.outside_fit for each in result.wavelengths), default=0.0)

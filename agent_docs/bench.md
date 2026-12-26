@@ -134,6 +134,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `kind`, `axis_deg`, `design_wavelength_nm`, `extinction_ratio`), so whatever works on a window works on them; `is_window` is true: ask
   `is_polarisation_plate` (`c.state`) first where they differ. `make_plate`, `set_plate`, `plate_settings`. Refused: tilt, `set_window`.
   Turned round (alone or in an asm) the axis goes a -> 180 - a (`PolarisationPlate.turned_round`). On the way back the axis is the same number: `return_pass.mirrored` leaves it.
+  Its axis, what it is made for and a cube's shares are not in `optics_alone`: gaps found (#593) stay good when they change.
   `OS.source_polarisation` (`SourcePolarisation`, `c.polarisation.set_source`): one for all flds.
 - `c.arm_clashes.clash_warnings(state)` (#592): glass on different legs that overlaps in space, only on a bench with a cube: the hulls
   of what the 3D view draws, parted by a plane or not (`linprog`). A warning, never a refusal: report, `DesignSummary.warnings`, and in the status bar in short

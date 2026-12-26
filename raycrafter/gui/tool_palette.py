@@ -332,6 +332,10 @@ class ToolPalette(QToolBar):
             entry.triggered.connect(
                 lambda _checked=False, tool=tool: self.tool_actions[tool].trigger()
             )
+            others = [TOOL_DETAILS[each][2].removeprefix("Add ") for each in family if each != tool]
+            self.tool_actions[tool].setToolTip(
+                f"{with_shortcut(name, shortcut)}\nCorner: {', '.join(others)}"
+            )
             button = self.widgetForAction(self.tool_actions[tool])
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             # Not a lambda that holds the button (see _add_focus_criteria).
