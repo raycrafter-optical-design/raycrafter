@@ -9,6 +9,9 @@ Each release also has a release message on
 **New**
 
 - **The bench from above (x/z)** is now shown for every design: with fold mirrors, scanners, obstructions, cage cubes and tilted plates too. A galvo pair shows one axis' scan in each view. *Fold* works there for a bench that folds to the side ([#576](https://github.com/raycrafter-optical-design/raycrafter/issues/576)).
+- **A warning when light falls outside a lens's stated clear aperture** ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)). Thorlabs guarantees a lens over about 90 % of its diameter, but light passes through all of the glass, as in its lens files, and RayCrafter traces it. Where 1 % or more of a field's light is outside and reaches the image, the status bar, the vignetting plot's notes, the report and the summary for scripts and agents name the lens and the share, as a mount may block that light. No result changes.
+- **Edmund lenses are drawn, labelled, spaced and exported to CAD at their outside diameter**, not the smaller clear one, once placed anew; so are Thorlabs' molded aspheres and mounted cylinders. Light stops where it did. **0.1.7 cannot open a design with such a lens newly placed**; it can with other Thorlabs lenses. 0.1.8 can open both. ZMX files hold the outside size as a fixed mechanical semi-diameter, which stops no light ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
+- **`search_lenses(min_diameter_mm=)`** goes by the outside diameter, so 25.4 finds Edmund's Ø1" lenses too; each result gives both sizes ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
 
 **Fixes**
 
@@ -28,10 +31,6 @@ Each release also has a release message on
 - **Collimating aspheres come with their laser diode's window**, locked to them as one assembly; 345 lenses had the window fused into the glass. 24 more Edmund aspheres (68105-68156) are offered ([#144](https://github.com/raycrafter-optical-design/raycrafter/issues/144)).
 - **Eleven glasses** whose data list a wavelength twice or out of order made every analysis of a lens fail: Ohara L-BAL35P and L-LAH85, Hikari NICF-A, -U, -V and NIFS-A, -S, -U, -V, LZOS CTK8 and OF1. They can be used now.
 - **Optiland JSON files** with a rectangular aperture can be inserted; only round ones were read before ([#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479)).
-
-- **A warning when light falls outside a lens's stated clear aperture** ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)). Thorlabs guarantees a lens over about 90 % of its diameter, but light passes through all of the glass, as in its lens files, and RayCrafter traces it. Where 1 % or more of a field's light is outside and reaches the image, the status bar, the vignetting plot's notes, the report and the summary for scripts and agents name the lens and the share, as a mount may block that light. No result changes.
-- **Edmund lenses are drawn, labelled, spaced and exported to CAD at their outside diameter**, not the smaller clear one, once placed anew; so are Thorlabs' molded aspheres and mounted cylinders. Light stops where it did. **0.1.7 cannot open a design with such a lens newly placed**; it can with other Thorlabs lenses. 0.1.8 can open both. ZMX files hold the outside size as a fixed mechanical semi-diameter, which stops no light ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
-- **`search_lenses(min_diameter_mm=)`** goes by the outside diameter, so 25.4 finds Edmund's Ø1" lenses too; each result gives both sizes ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
 
 **Results that change**
 
