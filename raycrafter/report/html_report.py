@@ -69,6 +69,7 @@ from raycrafter.core.strehl_bound import is_known
 from raycrafter.report import (
     chart_specs,
     figures,
+    parts_list_report,
     phantom_report,
     ray_diagram_figures,
     report_header,
@@ -514,6 +515,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(card_html(**polarised))
     if afocal_phantom:
         cards = phantom_report.without_left_out_cards(cards)
+    cards.append(parts_list_report.parts_list_card(model))
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}

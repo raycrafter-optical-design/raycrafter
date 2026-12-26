@@ -441,6 +441,7 @@ def _add_detector(orders: list[OrderRow], others: list[OtherRow], state: Optical
     )
 
 
-def element_texts(elements: tuple[int, ...]) -> str:
-    """The element numbers as shown in the list, e.g. "0, 3"; "image" for the detector."""
-    return ", ".join(str(index) for index in elements) if elements else "image"
+def element_texts(elements: tuple[int, ...], first: int = 0) -> str:
+    """The element numbers as shown in a list, e.g. "0, 3", counting from ``first``; "image"
+    for the detector, which is on the image plane."""
+    return ", ".join(str(index + first) for index in elements) if elements else "image"
