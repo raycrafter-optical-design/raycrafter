@@ -29,19 +29,17 @@ It has no Qt code.
 
 from __future__ import annotations
 
-import gc
 import math
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core import fast_trace, project_file
+from raycrafter.core import fast_trace
 from raycrafter.core.fast_trace import Light
-from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage, Found, SearchTask, search
+from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
 from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import (
     OrientedLenses,
@@ -52,7 +50,6 @@ from raycrafter.core.oriented_lenses import (
 )
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
-    DesignMeasures,
     PlacedPart,
     as_built,
     build_bought_lens,
@@ -60,8 +57,20 @@ from raycrafter.core.searched_design import (
     measure,
     refocus,
 )
-from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
+from raycrafter.core.tube_lens_result import (
+    BOUGHT,
+    FOUND,
+    LEFT_OUT_BY_NAME,
+    OTHER_SUPPLIER,
+    SINGLE_ACHROMAT,
+    WRONG_SIZE,
+    FoundDesign,
+    TubeLensResult,
+    coverage_sentence,
+    left_out_sentence,
+    nothing_found,
+)
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
@@ -75,7 +84,8 @@ Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
 
 # Lenses (each way round counted) among which every triple is tried. The time goes with the
-# cube: 330 take about two minutes on a slow computer. With more, the narrowest are taken.
+# cube: 330 take about two minutes on a slow computer. With clearly more, the narrowest are
+# taken.
 MOST_LENSES_FOR_TRIPLES = 330
 CLEAR_SHARE_NEEDED = 0.995  # of the light's width at the first lens: allows for rounding
 # How many designs RayCrafter measures, and how many more than are returned get the tolerance
@@ -97,180 +107,6 @@ BOUGHT_FOCAL_REACH = 0.5
 # on paper it raises that from 0.71 to 0.76. So it only chooses which designs are analysed.
 SPHERICAL_SIZE_WEIGHT = 0.03
 MOST_AS_BUILT_WAVELENGTHS = 3
-
-FOUND = "found"
-SINGLE_ACHROMAT = "single achromat"
-BOUGHT = "bought"
-
-
-@dataclass
-class FoundDesign:
-    """One design of the result.
-
-    Attributes
-    ----------
-    kind : str
-        ``FOUND`` (by the search), ``SINGLE_ACHROMAT`` (the design to beat) or ``BOUGHT`` (a
-        tube lens of the catalogue).
-    name : str
-        The parts, front to back, e.g. "47319 + AC508-180-AB (turned round) + 49539".
-    parts : list of PlacedPart
-    part_focal_lengths_mm : list of float
-        As the catalogue states them.
-    coatings : list of str
-    gaps_mm : list of float
-        Between the lenses, vertex to vertex.
-    pupil_distance_mm : float
-    suppliers : list of str
-    merit_waves : float or None
-        The search's own measure (``fast_trace``): the RMS wavefront error over fields and
-        wavelengths. None for a bought lens.
-    spherical_sizes_waves : float or None
-        The sizes of the third-order spherical aberration of its surfaces, added up without
-        their signs, in waves: a warning sign. A design whose surfaces cancel several waves
-        among themselves is hard to build, whatever its quality on paper.
-    measures : DesignMeasures
-        What RayCrafter's analyses say, ``as_built`` included once it is worked out.
-    notes : list of str
-        What to know of it: used with a coating not made for the wavelengths, a focal length
-        that is not the one asked for, a bought lens used beyond what it was made for.
-    state : OpticalState
-        The design itself, as a bench.
-    project_file : str
-        Where it has been saved (``save_project``); empty if it has not.
-    """
-
-    kind: str
-    name: str
-    parts: list[PlacedPart]
-    part_focal_lengths_mm: list[float]
-    coatings: list[str]
-    gaps_mm: list[float]
-    pupil_distance_mm: float
-    suppliers: list[str]
-    merit_waves: float | None
-    spherical_sizes_waves: float | None
-    measures: DesignMeasures
-    notes: list[str] = field(default_factory=list)
-    state: OpticalState | None = None
-    project_file: str = ""
-
-    @property
-    def lens_count(self) -> int:
-        return len(self.parts)
-
-    @property
-    def score(self) -> tuple[int, float]:
-        """What designs are ranked by, higher first: the median Strehl ratio as built where it
-        is known; behind those, the worst Strehl ratio over the field on paper."""
-        built = self.measures.as_built
-        if built is not None:
-            return (1, built.median_strehl)
-        return (0, min(self.measures.strehl))
-
-    @property
-    def safe_name(self) -> str:
-        """Its name with only what a file name may have."""
-        return "".join(c if c.isalnum() or c in "-+ ()" else "_" for c in self.name)
-
-    def save_project(self, file_path: str | Path) -> Path:
-        """Save the design as a RayCrafter project, which opens like any other."""
-        assert self.state is not None
-        target = Path(file_path).expanduser()
-        if not target.suffix:
-            target = target.with_name(target.name + project_file.FILE_EXTENSION)
-        project_file.save_project(self.state, target)
-        self.project_file = str(target)
-        return target
-
-    def to_plain(self) -> dict:
-        """As plain data, for JSON; the design itself is in ``project_file``, if saved."""
-        return {
-            "kind": self.kind,
-            "name": self.name,
-            "lenses": self.lens_count,
-            "parts": [asdict(part) for part in self.parts],
-            "part_focal_lengths_mm": self.part_focal_lengths_mm,
-            "coatings": self.coatings,
-            "gaps_mm": [round(gap, 3) for gap in self.gaps_mm],
-            "pupil_distance_mm": self.pupil_distance_mm,
-            "suppliers": self.suppliers,
-            "merit_waves": self.merit_waves,
-            "spherical_sizes_waves": self.spherical_sizes_waves,
-            **self.measures.to_plain(),
-            "notes": self.notes,
-            "project_file": self.project_file,
-        }
-
-
-@dataclass
-class TubeLensResult:
-    """What a search for a tube lens found.
-
-    Attributes
-    ----------
-    request : TubeLensRequest
-        What was asked, every value filled in.
-    designs : list of FoundDesign
-        Best first (``FoundDesign.score``). Empty if nothing meets the request: ``covered``
-        then says why.
-    single_achromat : FoundDesign or None
-        The best single achromat of the focal length for the same light: the design to beat.
-    bought_lens : FoundDesign or None
-        The catalogue's tube lens nearest in focal length that covers the wavelengths.
-    comparison_notes : list of str
-        Why either of the two is missing.
-    coverage : list of Coverage
-        The numbers of each stage of the search, by number of lenses.
-    covered : list of str
-        In sentences: what was searched, what was left out, and whether it was stopped.
-    stopped : bool
-        True if the search was stopped before its end.
-    seconds : float
-    """
-
-    request: TubeLensRequest
-    designs: list[FoundDesign]
-    single_achromat: FoundDesign | None
-    bought_lens: FoundDesign | None
-    comparison_notes: list[str]
-    coverage: list[Coverage]
-    covered: list[str]
-    stopped: bool
-    seconds: float
-
-    def to_plain(self) -> dict:
-        """As plain data, for JSON."""
-        return {
-            "request": asdict(self.request),
-            "designs": [design.to_plain() for design in self.designs],
-            "single_achromat": self.single_achromat and self.single_achromat.to_plain(),
-            "bought_lens": self.bought_lens and self.bought_lens.to_plain(),
-            "comparison_notes": self.comparison_notes,
-            "coverage": [asdict(each) for each in self.coverage],
-            "covered": self.covered,
-            "stopped": self.stopped,
-            "seconds": round(self.seconds, 1),
-        }
-
-    def save_projects(self, folder: str | Path) -> list[Path]:
-        """Save every design (the two to compare with too) as a project in a folder, made if
-        need be: "1 <parts>.raycrafter" and so on, "single achromat ..." and "bought ...". Each
-        design's ``project_file`` then says where it is."""
-        target = Path(folder).expanduser()
-        target.mkdir(parents=True, exist_ok=True)
-        written = []
-        named = [(str(rank), design) for rank, design in enumerate(self.designs, start=1)]
-        named += [(d.kind, d) for d in (self.single_achromat, self.bought_lens) if d is not None]
-        for label, design in named:
-            file_name = f"{label} {design.safe_name}{project_file.FILE_EXTENSION}"
-            written.append(design.save_project(target / file_name))
-        return written
-
-
-WRONG_SIZE = "too narrow or too wide"
-LEFT_OUT_BY_NAME = "left out by name"
-OTHER_SUPPLIER = "of another supplier"
 
 
 def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
@@ -456,7 +292,6 @@ def _measured(
         candidate.focus_mm,
     )
     refocus(state, light)
-    gc.collect()  # the analyses' optics, which Python would free only now and then
     return FoundDesign(
         kind=kind,
         name=_name(candidate.parts),
@@ -634,6 +469,10 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
         f"Set up with its pupil {request.pupil_distance_mm:g} mm in front, as the other "
         "designs, which need not be where its maker puts it"
     )
+    notes.append(
+        "As built counts only how it is mounted as a whole: how well it is made inside is its "
+        "maker's affair, and its transmission is not known"
+    )
     design = FoundDesign(
         kind=BOUGHT,
         name=entry.part_number,
@@ -650,45 +489,6 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
         state=state,
     )
     return design, ""
-
-
-def _left_out_sentence(left_out: Counter) -> str:
-    listed = [
-        f"{count} {reason}" for reason, count in left_out.most_common() if reason != OTHER_SUPPLIER
-    ]
-    return "Catalogue parts left out: " + ("; ".join(listed) if listed else "none") + "."
-
-
-def _coverage_sentence(coverage: Coverage, shapes: int) -> str:
-    """One number of lenses, in words."""
-    if coverage.lens_count == 1:
-        return (
-            f"One lens: all {coverage.lenses} lenses (each way round) looked at, "
-            f"{coverage.allowed} have the focal length."
-        )
-    what = "pairs" if coverage.lens_count == 2 else "triples"
-    if coverage.finished:
-        start = f"All {coverage.combinations:,} {what} among {shapes} lens shapes"
-    else:
-        start = (
-            f"STOPPED after {coverage.looked_at:,} of {coverage.combinations:,} {what} "
-            f"among {shapes} lens shapes"
-        )
-    judged = (
-        f"{coverage.traced:,} traced"
-        if coverage.lens_count == 2
-        else f"third-order aberrations summed for all of those, the best {coverage.traced:,} traced"
-    )
-    return (
-        f"{start} (each way round"
-        + (
-            f", the first gap started at {len(FIRST_GAP_SHARES)} lengths"
-            if coverage.lens_count == 3
-            else ""
-        )
-        + f"): {coverage.allowed:,} have the focal length within the limits, {judged}, "
-        f"the gaps of the best {coverage.refined:,} moved with real rays."
-    )
 
 
 def _apply_preference(designs: list[FoundDesign], request: TubeLensRequest) -> tuple[list, str]:
@@ -764,7 +564,7 @@ def find_tube_lenses(
             f"No lens of {' or '.join(request.suppliers)} can be used: the light is "
             f"{request.clear_diameter_needed_mm:.1f} mm wide at the first lens, and lenses up to "
             f"{request.largest_diameter_mm:.1f} mm were looked at. "
-            + _left_out_sentence(lenses.left_out)
+            + left_out_sentence(lenses.left_out)
         )
     covered = [
         f"{shape_count} lens shapes of {' and '.join(request.suppliers)} were searched: round "
@@ -773,7 +573,11 @@ def find_tube_lenses(
         f"lens) and a diameter up to {request.largest_diameter_mm:.1f} mm"
         + ("" if request.any_coating else ", sold with a coating made for all the wavelengths")
         + ".",
-        _left_out_sentence(lenses.left_out),
+        left_out_sentence(lenses.left_out),
+        f"The focal length may be anywhere within {request.focal_tolerance_percent:g} % of "
+        f"{request.focal_length_mm:g} mm, and the gaps are moved for the best image within that: "
+        "most designs end at its long end, where the beam is slower. Ask for a smaller "
+        "tolerance to hold it closer.",
     ]
 
     # What share of the time each part takes, roughly: the triples and the builds
@@ -788,13 +592,13 @@ def find_tube_lenses(
     for count in counts:
         share = search_share * weights[count] / total_weight
         used = lenses
-        if count == 3 and len(lenses.oriented) > MOST_LENSES_FOR_TRIPLES:
+        if count == 3 and len(lenses.oriented) > 1.05 * MOST_LENSES_FOR_TRIPLES:
             used = lenses.narrowest(MOST_LENSES_FOR_TRIPLES)
             widest = max(shape.outer_diameter_mm for shape in used.oriented.shapes)
             covered.append(
                 f"Triples were tried among the {len(used.oriented.shapes)} narrowest shapes "
                 f"only (up to {widest:.1f} mm diameter), as all {shape_count} would take "
-                f"{(len(lenses.oriented) / len(used.oriented)) ** 3:.0f} times as long."
+                f"{(len(lenses.oriented) / len(used.oriented)) ** 3:.1f} times as long."
             )
 
         def tell(fraction: float, text: str, base: float = done, share: float = share) -> None:
@@ -802,7 +606,7 @@ def find_tube_lenses(
 
         found, numbers = search(_task(request, used.oriented), count, tell, stop)
         coverage.append(numbers)
-        covered.append(_coverage_sentence(numbers, len(used.oriented.shapes)))
+        covered.append(coverage_sentence(numbers, len(used.oriented.shapes)))
         candidates += _candidates(found, used, request)
         done += share
         if stop():
@@ -906,7 +710,7 @@ def find_tube_lenses(
         covered.append(preference_note)
     designs = _first_with_each_count(designs, request.designs)
     if not designs:
-        covered.append(_nothing_found(request, coverage, dropped))
+        covered.append(nothing_found(request, coverage, dropped))
     elif request.as_built and not stopped:
         covered.append(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds with the "
@@ -926,22 +730,4 @@ def find_tube_lenses(
         covered=covered,
         stopped=stopped,
         seconds=time.monotonic() - started,
-    )
-
-
-def _nothing_found(request: TubeLensRequest, coverage: list[Coverage], dropped: Counter) -> str:
-    """Why there is no design, as far as the numbers say."""
-    if not any(each.allowed for each in coverage):
-        return (
-            f"NO DESIGN: no combination of these lenses has a focal length of "
-            f"{request.focal_length_mm:g} mm within {request.focal_tolerance_percent:g} % with "
-            f"at least {request.least_room_behind_mm:g} mm behind the last lens and a length of "
-            f"at most {request.longest_mm:g} mm. Allow more length, less room behind, a wider "
-            "tolerance or more lenses."
-        )
-    if dropped:
-        return "NO DESIGN: every combination the search found was dropped by RayCrafter's check."
-    return (
-        "NO DESIGN: every combination with the focal length has light at the rim of a lens. "
-        "Allow wider lenses, or ask for a narrower beam or field."
     )

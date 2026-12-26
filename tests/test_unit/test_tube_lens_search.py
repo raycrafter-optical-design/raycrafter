@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import lens_search, tube_lens_search
+from raycrafter.core import lens_search, tube_lens_result, tube_lens_search
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_search import are_alike, find_tube_lenses
@@ -64,7 +64,7 @@ def test_the_designs_are_better_than_one_achromat_and_truly_different(result):
 
 def test_the_bought_tube_lens_is_beside_them(result):
     bought = result.bought_lens
-    assert bought.name == BOUGHT_TUBE_LENS and bought.kind == tube_lens_search.BOUGHT
+    assert bought.name == BOUGHT_TUBE_LENS and bought.kind == tube_lens_result.BOUGHT
     assert min(bought.measures.strehl) > 0.8
     assert bought.measures.transmission == [None, None, None]  # a black box does not say
 

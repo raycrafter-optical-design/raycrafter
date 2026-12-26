@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from raycrafter.core.tube_lens_request import SUPPLIERS, TubeLensRequest
-from raycrafter.core.tube_lens_search import FoundDesign, TubeLensResult, find_tube_lenses
+from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+from raycrafter.core.tube_lens_search import find_tube_lenses
 
 if TYPE_CHECKING:
     from raycrafter.lenscatalog.catalog import LensCatalog

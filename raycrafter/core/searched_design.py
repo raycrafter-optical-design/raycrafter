@@ -375,19 +375,24 @@ def as_built(
     steps = [0]
 
     def tidy_and_tell(fraction: float, text: str) -> None:
-        # Every trial builds an Optiland optic, whose parts refer to each other: Python frees
-        # such objects only now and then, and with their rays a search's analyses, one after
-        # another, came to 3 GB. Collected every few trials, they stay under 100 MB.
         steps[0] += 1
         if steps[0] % TRIALS_BETWEEN_COLLECTIONS == 0:
             gc.collect()
         if progress is not None:
             progress(fraction, text)
 
-    result = run_tolerance_analysis(
-        with_tolerances(state, settings), tidy_and_tell, holder_spec=False
-    )
-    gc.collect()
+    # Every trial builds an Optiland optic, whose parts refer to each other. Python frees such
+    # objects only now and then, and with their rays the analyses of one search, one after
+    # another, came to 3 GB. So they are collected every few trials. What exists already (the
+    # catalogue: a million objects) is set aside meanwhile, or each collection takes a second.
+    gc.freeze()
+    try:
+        result = run_tolerance_analysis(
+            with_tolerances(state, settings), tidy_and_tell, holder_spec=False
+        )
+    finally:
+        gc.collect()
+        gc.unfreeze()
     monte_carlo = result.monte_carlo
     assert monte_carlo is not None
     strehls = monte_carlo.worst_strehl[np.isfinite(monte_carlo.worst_strehl)]
