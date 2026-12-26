@@ -340,11 +340,18 @@ def test_a_design_with_nothing_polarised_is_left_alone() -> None:
 # ------------------------------------------------------------------------------- the warnings
 
 
-def folded(*source, incidence_deg: float = 45.0, turn_deg: float = 90.0) -> Bench:
+def folded(*source, incidence_deg: float = 45.0, turn_deg: float = 90.0, polariser=True) -> Bench:
+    """A fold mirror, and a polariser behind it that lets through what depends on its coating."""
     bench = Bench(empty=True)
     bench.set_source_polarisation(*source)
     bench.add_mirror(z_mm=100.0, incidence_deg=incidence_deg, turn_deg=turn_deg)
+    if polariser:
+        bench.add_polarisation_plate(POLARISER, axis_deg=30.0, front_z_mm=150.0)
     return bench
+
+
+def of_the_mirror(bench: Bench) -> list[str]:
+    return [each for each in bench.polarisation()[0].warnings if "neither s nor p" in each]
 
 
 def test_only_light_with_s_and_p_in_step_is_warned_about_at_a_mirror() -> None:
@@ -353,9 +360,14 @@ def test_only_light_with_s_and_p_in_step_is_warned_about_at_a_mirror() -> None:
     assert folded("linear", 45.0, incidence_deg=0.0).polarisation()[0].warnings == []
     assert folded("linear", 45.0, turn_deg=45.0).polarisation()[0].warnings == []
     for warned in (("linear", 45.0), ("linear", 10.0), ("right_circular",)):
-        (warning,) = folded(*warned).polarisation()[0].warnings
-        assert "neither s nor p" in warning
+        (warning,) = of_the_mirror(folded(*warned))
         assert warning in folded(*warned).summary().warnings
+
+
+def test_a_mirror_is_not_warned_about_where_nothing_behind_depends_on_it() -> None:
+    result = folded("linear", 45.0, polariser=False).polarisation()[0]
+    assert result.warnings == [] and result.share == 1.0
+    assert any("neither s nor p" in note for note in result.notes)
 
 
 def test_a_curved_mirror_met_head_on_has_no_s_and_p_to_delay() -> None:
@@ -373,7 +385,7 @@ def test_a_curved_mirror_met_head_on_has_no_s_and_p_to_delay() -> None:
 
 
 def test_the_warning_names_the_light_as_it_arrives() -> None:
-    (warning,) = folded("right_circular").polarisation()[0].warnings
+    (warning,) = of_the_mirror(folded("right_circular"))
     assert "circular, right-handed" in warning
 
 

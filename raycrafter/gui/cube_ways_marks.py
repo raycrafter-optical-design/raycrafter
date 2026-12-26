@@ -208,6 +208,11 @@ class CubeWaysMarks(pg.GraphicsObject):
         """The words of one cube, each with the places it could stand, the best liked first: the
         share leaving the other way beside the end of its stub, that going on beside the cube's
         back, away from the stub."""
+
+        def size(text: str) -> np.ndarray:
+            width = metrics.horizontalAdvance(text) + 2.0 * LABEL_PADDING_PX[0]
+            return np.array([width, metrics.height() + 2.0 * LABEL_PADDING_PX[1]])
+
         ways = drawing.ways
         prefix = BACK_PREFIX if self.name_the_way_back and ways.is_return else ""
         aside_text, ahead_text = f"{prefix}{ways.aside_text}", f"{prefix}{ways.ahead_text}"
@@ -216,22 +221,21 @@ class CubeWaysMarks(pg.GraphicsObject):
         cube_px = self._half_width_px(replace(drawing, half_width_mm=drawing.half_cube_mm))[1]
         ahead = self._to_pixels(np.column_stack(drawing.ahead))
         onwards = ahead[1] - ahead[0]
-        if drawing.aside is None:  # beside the ring, which has no length
-            centre = self._to_pixels(np.array([drawing.centre]))[0]
-            aside = np.array([centre, centre - [0.0, RING_RADIUS_PX]])
-            aside_px = RING_RADIUS_PX
-        else:
+        if drawing.aside is not None:
             aside = self._to_pixels(np.column_stack(drawing.aside))
 
-        def size(text: str) -> np.ndarray:
-            width = metrics.horizontalAdvance(text) + 2.0 * LABEL_PADDING_PX[0]
-            return np.array([width, metrics.height() + 2.0 * LABEL_PADDING_PX[1]])
+            aside_places = _beside(size(aside_text), aside[::-1], onwards, aside_px)
+            away = aside[0] - aside[1]
+        else:  # above or below the ring, clear of the light going on, which passes behind it
+            centre = self._to_pixels(np.array([drawing.centre]))[0]
+            away = np.array([-onwards[1], onwards[0]])
+            off_px = max(RING_RADIUS_PX, ahead_px)
+            places = _beside(size(aside_text), np.array([centre, centre + onwards]), -away, off_px)
+            aside_places = places[2:4]  # those right over the ring
 
-        return [
-            (aside_text, _beside(size(aside_text), aside[::-1], onwards, aside_px)),
-            # Never further along: a lens may stand there, and the share is what reaches it
-            (ahead_text, _beside(size(ahead_text), ahead, aside[0] - aside[1], ahead_px, cube_px)),
-        ]
+        # Never further along: a lens may stand there, and the share is what reaches it
+        ahead_places = _beside(size(ahead_text), ahead, away, ahead_px, cube_px)
+        return [(aside_text, aside_places), (ahead_text, ahead_places)]
 
     def _half_width_px(self, drawing: CubeWaysDrawing) -> tuple[float, float]:
         """Half the width of the light leaving the other way, and of that going on, in pixels."""

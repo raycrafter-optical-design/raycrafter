@@ -42,6 +42,8 @@ def turn_plate(window: MainWindow, steps: int) -> None:
     box = window.context_bar.polarisation_settings.axis_box
     for _ in range(abs(steps)):
         box.stepBy(1 if steps > 0 else -1)
+    window.update_timer.stop()  # draw now what the window draws at its next turn
+    window.recompute_and_redraw()
 
 
 # ------------------------------------------------------------------------- the footer
@@ -51,7 +53,7 @@ def test_the_light_on_the_detector_follows_each_step_of_the_plate(window, monkey
     before = window.collection_readout.text()
     assert before.startswith("On the detector ")
     monkeypatch.setattr(light_on_target, "_traced_landing", None)  # a trace would fail
-    turn_plate(window, 1)
+    turn_plate(window, 3)
     window.slow_timer.stop()  # before the slow path has had its turn
     after = window.collection_readout.text()
     assert after != before
