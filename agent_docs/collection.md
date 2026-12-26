@@ -34,7 +34,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   path (`scanners.COLLECTION_REASON`, #388): its rays carry no scan angles; so is every phantom analysis
   (`phantom_unavailable_reason` starts from it). Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
-- **The light collection search** (#593 recipe A; no window yet): which catalogue lenses put most of a light guide's light on a
+- **The light collection search** (#593 recipe A; in the search window by `c.collection_adapter`, bench.md): which catalogue lenses put most of a light guide's light on a
   detector, through cage cubes. Front ends: `Bench.find_collection_lenses` (`raycrafter.collection_search_methods`; a design is opened with
   `Bench.open_found_design`, as a tube lens), MCP `start_collection_search` `collection_search_status` `collection_search_result`
   `finish_collection_search` `cancel_collection_search` (`m.collection_search_tools`, `ct.collection_search_jobs` +

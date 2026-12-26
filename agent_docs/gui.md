@@ -412,6 +412,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
   click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
   (the slow path) while visible.
+- `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
+  (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
+  not modal, goes on searching while closed, and emits `design_opened(OS)`. `search_actions` `SearchActions`
+  (`MW.lens_searches`; Edit > Find lenses…) makes it, without a parent so that either window can be in front, with
+  `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
+  focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
+  search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
+  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `search_values` (`ValuesPage`: any
+  `SearchForm`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
+  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`).
+  `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
+  side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
+  `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
+  `test_search_window`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
