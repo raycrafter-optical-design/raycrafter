@@ -102,6 +102,7 @@ class ModelAnalyses:
         ray_count: int | None = None,
         exact_lit_pupil: bool = True,
         fan_along: str = "y",
+        spots_within_s: float | None = None,
     ) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
         return analysis.trace_fast(
@@ -111,10 +112,14 @@ class ModelAnalyses:
             ray_count=ray_count,
             exact_lit_pupil=exact_lit_pupil,
             fan_along=fan_along,
+            spots_within_s=spots_within_s,
         )
 
     def trace_at_evaluation_plane(
-        self, spot_rings: int = analysis.SPOT_RINGS, exact_lit_pupil: bool = True
+        self,
+        spot_rings: int = analysis.SPOT_RINGS,
+        exact_lit_pupil: bool = True,
+        spots_within_s: float | None = None,
     ) -> analysis.FastTrace:
         """Every field's spot at the evaluation plane (``analysis.trace_fast`` of
         ``evaluated_state``); the same as ``trace_fast`` while it is the image plane."""
@@ -124,6 +129,7 @@ class ModelAnalyses:
             self.aim_memory,
             spot_rings,
             exact_lit_pupil=exact_lit_pupil,
+            spots_within_s=spots_within_s,
         )
 
     def evaluated_state(self) -> OpticalState:

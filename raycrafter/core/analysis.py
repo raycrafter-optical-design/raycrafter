@@ -20,6 +20,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -29,6 +30,7 @@ from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
 from raycrafter.core import (
+    aiming,
     detector,
     grid_trace,
     obstructions,
@@ -75,6 +77,7 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.spot_pupil import SPOT_RINGS, spot_pupil
 from raycrafter.core.spots import (
     SpotResult,
+    pattern_is_cut,
     quickly_refit_spots,
     refit_sparse_spots,
     spot_from_rays,
@@ -184,6 +187,9 @@ class FastTrace:
     # The lenses (element indices) that some ray meets outside the clear aperture their vendor
     # states: whether there is a warning to work out (``clear_aperture.light_outside``, #145).
     lit_outside_clear: list[int] = field(default_factory=list)
+    # Whether the spots of cut beams were left as their pattern over the whole beam shows them,
+    # to save time (``trace_fast``'s ``spots_within_s``): they are to be measured afterwards.
+    spots_held_back: bool = False
 
     @property
     def spot(self) -> SpotResult:
@@ -449,6 +455,7 @@ def trace_fast(
     ray_count: int | None = None,
     exact_lit_pupil: bool = True,
     fan_along: str = "y",
+    spots_within_s: float | None = None,
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
@@ -463,6 +470,10 @@ def trace_fast(
     the spots of cut beams are then measured the quicker way of before #410 and #412
     (``quickly_refit_spots``), to within about 1 %, and no grid is traced.
 
+    ``spots_within_s`` is for the window (``gui.redraw_budget``): where the rays have taken longer
+    than this already (0: always), the spots of cut beams are not searched for their light at
+    all. They keep the pattern over the whole beam, and ``FastTrace.spots_held_back`` says so.
+
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
 
@@ -470,6 +481,10 @@ def trace_fast(
     ``spot_rings`` is the number of hexapolar rings of the drawn spot; the spot's numbers
     (RMS, centroid) come from other rays and do not depend on it.
     """
+    start = time.perf_counter()
+    dragging = not exact_lit_pupil
+    if spots_within_s is not None and spots_within_s <= 0.0:
+        exact_lit_pupil = False  # no grid, whose spots would not be measured
     optic = build_optic(state)
     pattern = spot_pupil(spot_rings)
     spot_x, spot_y = pattern.x, pattern.y
@@ -503,6 +518,7 @@ def trace_fast(
         pupil_y,
         memory,
         drawn_in=slice(spot_x.size, fan_end + ends_x.size),
+        effort=aiming.WHILE_DRAGGING if dragging else aiming.EXACT,
     )
     joined = join_rays(launched)
     # Each field's chief ray, the middle of its fan, which an obstruction does not stop (#374);
@@ -596,6 +612,13 @@ def trace_fast(
                 keep or obstructed for keep, obstructed in zip(keep_pattern, only_obstructed)
             ]
     # Last: it traces again, and the paths and diameters above are read from the trace above.
+    too_long = spots_within_s is not None and time.perf_counter() - start > spots_within_s
+    held_back = too_long and (
+        obstructions.has_obstructions(state)
+        or any(pattern_is_cut(spot.pattern_rays_through, spot_rings) for spot in spots)
+    )
+    if held_back:
+        keep_pattern, exact_lit_pupil = [True] * len(spots), False
     if exact_lit_pupil:
         spots = refit_sparse_spots(
             state, optic, state.fields, spots, spot_rings, grids, memory, only_obstructed
@@ -614,6 +637,7 @@ def trace_fast(
         detector_light if detector_ray_count else None,
         stop_values,
         lit_outside_clear,
+        held_back,
     )
 
 

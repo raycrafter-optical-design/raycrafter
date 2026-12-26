@@ -21,7 +21,7 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import obstructions, scanners
+from raycrafter.core import aiming, obstructions, scanners
 from raycrafter.core.aim_memory import AimMemory, ChiefMemory
 from raycrafter.core.field_launch import launch_as_described, local_z
 from raycrafter.core.optic_apertures import obstructions_seen_through
@@ -92,6 +92,7 @@ def launch_fields_reporting(
     chiefs: ChiefMemory | None = None,
     draw_guide_beams: bool = False,
     drawn_in: slice | None = None,
+    effort: aiming.AimingEffort = aiming.EXACT,
 ) -> tuple[list[RealRays], list[int]]:
     """As ``launch_fields``, also saying which fields could not fill the stop.
 
@@ -103,7 +104,8 @@ def launch_fields_reporting(
     (``scanners.pupil_drawn_in_to_face``), so that none is launched beside it (#507).
 
     ``chiefs`` (not with ``memory``) keeps the fields' chief rays for the next launch of the
-    same fields (see ``ChiefMemory``).
+    same fields (see ``ChiefMemory``). ``effort`` is how hard a launch from ``memory`` tries for
+    rays that could not be aimed the last time.
 
     Returns
     -------
@@ -137,7 +139,7 @@ def launch_fields_reporting(
     else:
         key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
         last = memory.recall(key, pupil_x, pupil_y)
-        from_last = None if last is None else aim.launch_again(last)
+        from_last = None if last is None else aim.launch_again(last, effort)
         # With nothing to start from, or a start that led nowhere, aim afresh, from the maps
         # of the last fresh aiming of these fields if there was one.
         if from_last is None:

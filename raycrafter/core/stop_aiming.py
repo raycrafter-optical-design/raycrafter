@@ -23,6 +23,7 @@ from optiland.rays import RealRays
 from raycrafter.core import aiming
 from raycrafter.core.aim_maps import AimMap, fit_map
 from raycrafter.core.aim_memory import AimMemory, ChiefMemory, Chiefs, OneChief, Solution
+from raycrafter.core.compiled_trace import CompiledTrace
 from raycrafter.core.field_launch import (
     beam_slope_x,
     beam_slope_y,
@@ -158,6 +159,13 @@ class Aim:
         self.aimable = np.zeros(len(lights), dtype=bool)
         self.solution: Solution | None = None
         self.maps: dict[int, AimMap] = {}  # fitted by ``launch`` (``aim_maps``)
+        # Only as far as the stop: the surfaces behind it are not needed. An off-axis parabola's
+        # stop is a disc across the path at P (#406), which the rays cross before they meet the
+        # face: its own surface is left out.
+        last = stop.surface_index + (0 if self.stop_is_plane else 1)
+        self.to_stop = CompiledTrace(
+            optic.surfaces.surfaces[:last], self.wavelengths_um, keeps_light=False
+        )
 
     def find_chiefs(self) -> None:
         """Solve each field's chief ray, through the centre of the stop, and see how a ray's
@@ -356,7 +364,12 @@ class Aim:
                     max_steps=effort.max_steps,
                 )
             slopes = solved_slopes
-            self.maps = self._fit_maps(rows, targets, unknowns - chief_unknowns, on_target)
+            # A field whose map ``chiefs`` holds keeps it: one fitted again would not be used.
+            fitted_already = {} if chiefs_memory is None else chiefs_memory.maps
+            unmapped = ~np.isin(rows, list(fitted_already))
+            self.maps = self._fit_maps(
+                rows, targets, unknowns - chief_unknowns, on_target, unmapped
+            )
             if chiefs_memory is not None:
                 for number, fitted in self.maps.items():
                     chiefs_memory.maps.setdefault(number, fitted)
@@ -442,11 +455,17 @@ class Aim:
         return known
 
     def _fit_maps(
-        self, rows: np.ndarray, targets: np.ndarray, offsets: np.ndarray, on_target: np.ndarray
+        self,
+        rows: np.ndarray,
+        targets: np.ndarray,
+        offsets: np.ndarray,
+        on_target: np.ndarray,
+        chosen: np.ndarray,
     ) -> dict[int, AimMap]:
-        """Each aimed field's map (``aim_maps.fit_map``) of its rays that got to their targets."""
+        """The map (``aim_maps.fit_map``) of each aimed field with ``chosen`` rays, of its rays
+        that got to their targets."""
         maps = {}
-        for number in np.unique(rows):
+        for number in np.unique(rows[chosen]):
             mine = (rows == number) & on_target
             fitted = fit_map(targets[mine], offsets[mine], self.stop.filled_radius_mm)
             if fitted is not None:
@@ -461,9 +480,16 @@ class Aim:
         self.centres = None if found.centres is None else found.centres.copy()
         self.signs = found.signs.copy()
 
-    def launch_again(self, last: Solution) -> list[RealRays] | None:
+    def launch_again(
+        self, last: Solution, effort: aiming.AimingEffort = aiming.EXACT
+    ) -> list[RealRays] | None:
         """As ``launch``, starting from an earlier solution for the same pupil points; None
-        if that start loses rays that were aimed then, so that all must be solved afresh."""
+        if that start loses rays that were aimed then, so that all must be solved afresh.
+
+        A ray that could not be aimed then has no solution to start from, only the place where
+        its search ended. It is aimed as a fresh launch would aim it, so that a ray that the
+        design now lets through is found, and what is launched does not depend on the edits
+        before. ``effort`` says how hard to try for these."""
         self.tolerance_mm = max(
             WARM_AIM_TOLERANCE * self.stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM
         )
@@ -472,6 +498,10 @@ class Aim:
         rows = np.repeat(fields, last.pupil_x.size)
         self.signs = last.signs
         targets = self._targets(last.pupil_x, last.pupil_y, fields)
+        unknowns, slopes = last.unknowns.copy(), last.slopes.copy()
+        on_target = np.zeros(rows.size, dtype=bool)
+        known = np.flatnonzero(last.on_target)
+        lost = np.flatnonzero(~last.on_target)
 
         # A beam with vergence needs its new chief ray before the others can be placed about
         # it. Otherwise chief rays and the rest are solved together, which saves traces.
@@ -479,18 +509,19 @@ class Aim:
             light.vergence_dioptres == 0.0 for light in self.lights if isinstance(light, BeamField)
         )
         if together:
-            solved, reached, slopes = aiming.aim(
+            solved, reached, solved_slopes = aiming.aim(
                 self._positions,
-                np.vstack([last.chiefs, last.unknowns]),
-                np.vstack([np.zeros((field_count, 2)), targets]),
-                np.concatenate([last.chief_slopes, last.slopes]),
-                np.concatenate([fields, rows]),
+                np.vstack([last.chiefs, last.unknowns[known]]),
+                np.vstack([np.zeros((field_count, 2)), targets[known]]),
+                np.concatenate([last.chief_slopes, last.slopes[known]]),
+                np.concatenate([fields, rows[known]]),
                 self.tolerance_mm,
-                safe=np.vstack([last.chiefs, last.chiefs[rows]]),
+                safe=np.vstack([last.chiefs, last.chiefs[rows[known]]]),
             )
-            self.chiefs, unknowns = solved[:field_count], solved[field_count:]
-            self.chief_slopes, slopes = slopes[:field_count], slopes[field_count:]
-            chiefs_reached, on_target = reached[:field_count], reached[field_count:]
+            self.chiefs, unknowns[known] = solved[:field_count], solved[field_count:]
+            self.chief_slopes = solved_slopes[:field_count]
+            slopes[known] = solved_slopes[field_count:]
+            chiefs_reached, on_target[known] = reached[:field_count], reached[field_count:]
         else:
             self.chiefs, chiefs_reached, self.chief_slopes = aiming.aim(
                 self._positions,
@@ -504,15 +535,30 @@ class Aim:
             self.centres = self.chiefs.copy()
             # Each ray where it was about its chief ray, scaled with the stop.
             scale = self.stop.filled_radius_mm / last.radius_mm if last.radius_mm > 0.0 else 1.0
-            chiefs = self.chiefs[rows]
-            unknowns, on_target, slopes = aiming.aim(
+            chiefs = self.chiefs[rows[known]]
+            unknowns[known], on_target[known], slopes[known] = aiming.aim(
                 self._positions,
-                chiefs + scale * (last.unknowns - last.chiefs[rows]),
-                targets,
-                last.slopes,
-                rows,
+                chiefs + scale * (last.unknowns[known] - last.chiefs[rows[known]]),
+                targets[known],
+                last.slopes[known],
+                rows[known],
                 self.tolerance_mm,
                 safe=chiefs,
+            )
+        if lost.size and chiefs_reached.all() and on_target[known].all():
+            if self.beams:
+                self.centres = self.chiefs.copy()
+            about_chiefs = aiming.jacobians(self._positions, self.chiefs, fields, self.step)
+            chiefs, linear = self.chiefs[rows[lost]], about_chiefs[rows[lost]]
+            unknowns[lost], on_target[lost], slopes[lost] = aiming.aim(
+                self._positions,
+                chiefs + aiming.solve_2x2(linear, targets[lost]),
+                targets[lost],
+                linear,
+                rows[lost],
+                self.tolerance_mm,
+                safe=chiefs,
+                max_steps=effort.max_steps,
             )
         # The limits a fresh aiming applies (``find_chiefs``): filling the stop must not need
         # a vast beam or steep rays. Beyond them, aim afresh, which then says so.
@@ -657,16 +703,9 @@ class Aim:
         """Where the rays with these unknowns cross the stop surface (n x 2, mm); see ``_rays``
         for ``height_shifts``."""
         rays = self._rays(unknowns, rows, height_shifts)
-        surfaces = self.optic.surfaces.surfaces
+        self.to_stop.trace(rays, rows)
         if self.stop_is_plane:
-            # An off-axis parabola's stop is a disc across the path at P (#406): where the rays
-            # cross the plane of its surface, before they meet the face.
-            for surface in surfaces[: self.stop.surface_index]:
-                surface.trace(rays, record=False)
             return self._crossings_behind_stop_surface(rays, 0.0)
-        # Only as far as the stop: the surfaces behind it are not needed.
-        for surface in surfaces[: self.stop.surface_index + 1]:
-            surface.trace(rays, record=False)
         if self.back_aperture_behind_mm > 0.0:
             # An objective's stop is its back aperture (#361), in the plane this far behind its
             # surface, where the rays leave it. Whether the next element stands in front of that

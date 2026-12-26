@@ -40,7 +40,7 @@ import warnings
 from dataclasses import replace
 
 import numpy as np
-from optiland.geometries import EvenAsphere, Plane, StandardGeometry
+from optiland.geometries import BaseGeometry, EvenAsphere, Plane, StandardGeometry
 from optiland.materials import Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
@@ -794,6 +794,12 @@ class _ConicNearestVertexPlane(StandardGeometry):
         roundoff = 4.0 * np.finfo(float).eps * (x * x + y * y + np.abs(z) * (2.0 * abs(radius)))
         behind = np.isfinite(nearest) & (nearest < 0.0) & (np.abs(constant) > roundoff)
         return np.where(behind & (nearest < distance), nearest, distance)
+
+
+def is_plain_conic(geometry: BaseGeometry) -> bool:
+    """Whether a surface is a sphere or conic with the geometry above (of a finite radius),
+    which ``compiled_trace`` traces in compiled code: that must follow any change to it."""
+    return type(geometry) is _ConicNearestVertexPlane and bool(np.isfinite(float(geometry.radius)))
 
 
 def _meet_overlapping_surfaces(optic: Optic, surface_index: int) -> None:

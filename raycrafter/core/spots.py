@@ -34,6 +34,7 @@ from raycrafter.core.beam_profile import (
     root_of_mean_square,
     weighted_mean,
 )
+from raycrafter.core.compiled_trace import trace_to_image
 from raycrafter.core.cylinders import has_cylinders, has_shaped_openings
 from raycrafter.core.field_launch import (
     transmitted,
@@ -44,10 +45,7 @@ from raycrafter.core.image_surface import (
     on_shifted_image,
 )
 from raycrafter.core.pupil_quadrature import polar_nodes
-from raycrafter.core.ray_launch import (
-    launch_rays,
-    trace_rays,
-)
+from raycrafter.core.ray_launch import launch_rays
 from raycrafter.core.spot_pupil import SPOT_RINGS, quadrature_pupil, spot_pupil
 from raycrafter.core.state import (
     AnyField,
@@ -781,7 +779,8 @@ def _measured_by_traced(
     """``spot`` measured by rays traced from these pupil points, each that gets through standing
     for its ``share`` of the pupil's area (``shadow_quadrature.measured_spot``); None if none
     does, or their moments are not those of light."""
-    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y, found.chiefs))
+    launched = launch_rays(state, light, optic, pupil_x, pupil_y, found.chiefs)
+    rays = trace_to_image(optic, launched, light.wavelength_um)
     through = transmitted(rays)
     if not through.any():
         return None

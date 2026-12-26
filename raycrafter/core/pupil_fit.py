@@ -34,13 +34,11 @@ from raycrafter.core.aim_memory import (
     ChiefMemory,
 )
 from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.compiled_trace import trace_to_image
 from raycrafter.core.field_launch import (
     transmitted,
 )
-from raycrafter.core.ray_launch import (
-    launch_rays,
-    trace_rays,
-)
+from raycrafter.core.ray_launch import launch_rays
 from raycrafter.core.state import AnyField, OpticalState, PlacedMirror
 from raycrafter.core.stop import filled_stop, stop_index
 
@@ -370,9 +368,10 @@ def _trace_within_pupil(
     chiefs: ChiefMemory | None,
 ) -> RealRays:
     """Launch and trace one field's rays at the pupil points; those outside the unit disc are
-    launched from its rim and given no light. ``chiefs``: see ``aim_memory.ChiefMemory``."""
+    launched from its rim and given no light. ``chiefs``: see ``aim_memory.ChiefMemory``. Their
+    optical path is not worked out (``compiled_trace``)."""
     radius = np.hypot(pupil_x, pupil_y)
     inward = 1.0 / np.maximum(radius, 1.0)
     rays = launch_rays(state, light, optic, pupil_x * inward, pupil_y * inward, chiefs)
     rays.i = np.where(radius <= 1.0 + 1e-9, rays.i, 0.0)
-    return trace_rays(optic, rays)
+    return trace_to_image(optic, rays, light.wavelength_um)

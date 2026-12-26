@@ -16,7 +16,13 @@ from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from raycrafter.gui import analysis_modes, file_actions, main_window, recent_files  # noqa: E402
+from raycrafter.gui import (  # noqa: E402
+    analysis_modes,
+    file_actions,
+    main_window,
+    recent_files,
+    redraw_budget,
+)
 from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 
@@ -39,6 +45,12 @@ def release_held_modifiers():
     yield
     if QGuiApplication.keyboardModifiers() != Qt.KeyboardModifier.NoModifier:
         QTest.keyRelease(QWindow(), Qt.Key.Key_Shift)
+
+
+@pytest.fixture(autouse=True)
+def redraws_are_never_too_slow(monkeypatch):
+    """Measure every spot in the redraw itself, however busy the machine (``redraw_budget``)."""
+    monkeypatch.setattr(redraw_budget, "BUDGET_MS", 1e9)
 
 
 @pytest.fixture(autouse=True)

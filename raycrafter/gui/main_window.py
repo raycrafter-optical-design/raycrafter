@@ -133,6 +133,7 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.parts_list_window import PartsListWindow
+from raycrafter.gui.redraw_budget import RedrawBudget
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
@@ -251,6 +252,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
         self.exact_spots = ExactSpots(self.model.evaluated_state, self.show_exact_spots)
         self.exact_spots.is_paused = self.is_dragging
+        # Where a redraw takes too long, cut spots wait for that pass (``gui.redraw_budget``).
+        self.redraw_budget = RedrawBudget()
 
         if focus_on_start:
             with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
@@ -576,18 +579,28 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # redraw on release measures them exactly (#412).
         exact = not self.is_dragging()
         self.side_view.section_switch.refresh(state, self.folded.is_shown())
+        spots_within_s = self.redraw_budget.before_spots_s(dragging=not exact)
+        traces_start = time.perf_counter()
         fast_trace = self.model.trace_fast(
             self.detector_ray_count(),
             self.aberrations.drawn_ray_count(),
             exact_lit_pupil=exact,
             fan_along=self.side_view.section,  # the side view's rays, in its section (#449)
+            spots_within_s=spots_within_s,
         )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
         evaluated_trace = (
             fast_trace
             if self.model.evaluation_z() is None
-            else self.model.trace_at_evaluation_plane(exact_lit_pupil=exact)
+            else self.model.trace_at_evaluation_plane(
+                exact_lit_pupil=exact, spots_within_s=spots_within_s
+            )
+        )
+        self.redraw_budget.took(
+            dragging=not exact,
+            traces_ms=(time.perf_counter() - traces_start) * 1000.0,
+            held_back=fast_trace.spots_held_back or evaluated_trace.spots_held_back,
         )
         # Its spots, as exact as ``analysis.trace_spot`` traces them, spare the slow path
         # tracing the selected one again (``update_tab_availability``).
@@ -691,7 +704,10 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         if self.drawn_traces is None:
             return
         fast_trace, evaluated_trace = self.drawn_traces
-        exact_evaluated = dataclasses.replace(evaluated_trace, spots=exact.spots)
+        was_held_back = evaluated_trace.spots_held_back
+        exact_evaluated = dataclasses.replace(
+            evaluated_trace, spots=exact.spots, spots_held_back=False
+        )
         exact_fast = exact_evaluated if evaluated_trace is fast_trace else fast_trace
         self.drawn_traces = (exact_fast, exact_evaluated)
         self.settled_trace = (evaluated, exact_evaluated)
@@ -702,6 +718,16 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             False,
             None if exact_evaluated is exact_fast else exact_evaluated,
         )
+        if was_held_back:
+            self.redraw_budget.took(
+                dragging=False, traces_ms=self.exact_spots.took_ms, held_back=False
+            )
+            # Which plots apply was judged by the spot's pattern: judge again by the spot.
+            judged_before = self.unavailable
+            self.update_tab_availability()
+            if self.unavailable != judged_before:
+                with quick_light_cuts():
+                    self.update_shown_plots()
 
     def detector_ray_count(self) -> int:
         """How many rays per field to count the detector's light with: none unless its tab
