@@ -261,7 +261,7 @@ class AnalysisMethods:
             ``"distortion"``, ``"footprint"`` (the field of view on the image plane),
             ``"footprint_diagram"`` (the rim of every field's beam on one surface),
             ``"rms_vs_field"``, ``"vignetting"``,
-            ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
+            ``"psf"``, ``"two_photon"``, ``"two_photon_scan"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
             ``"image_simulation"``, ``"star_field"``, ``"star_test"`` (``PLOT_KINDS``).

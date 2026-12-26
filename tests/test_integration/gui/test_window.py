@@ -688,6 +688,24 @@ def test_the_tool_palette_floats_from_the_context_bar_to_just_above_the_bottom(a
     window.close()
 
 
+def test_the_smallest_window_shows_every_tool(application):
+    """#592: with one button more, a short window would have put the last tools in an overflow menu."""
+    window = MainWindow(act508_model())
+    window.show()
+    window.resize(1150, 100)
+    application.processEvents()
+    palette = window.tool_palette
+    buttons = [
+        palette.widgetForAction(action)
+        for action in palette.tool_actions.values()
+        if action.isVisible() and palette.widgetForAction(action) is not None
+    ]
+    assert len(buttons) == 13 and all(button.isVisible() for button in buttons)
+    assert max(button.geometry().bottom() for button in buttons) < palette.height()
+    assert window.height() < 640  # and it still fits a small laptop's screen
+    window.close()
+
+
 def test_the_lens_drawer_continues_the_palette_with_round_corners_and_a_shadow(application):
     window = MainWindow(act508_model())
     window.resize(1200, 800)

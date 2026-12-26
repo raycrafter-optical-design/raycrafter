@@ -11,6 +11,7 @@ import tempfile
 import uuid
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from raycrafter.control.background_jobs import BackgroundJobs
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
@@ -60,19 +61,28 @@ class TubeLensJobs(BackgroundJobs):
     """Starts, follows and stops searches for a tube lens. Thread-safe.
 
     A job's ``result`` is ``TubeLensResult.to_plain``'s, each design saved as a project file.
+    Another search of the same kind says so in ``KIND`` (its name in words, in tool names and in
+    its worker's) and ``_checked`` (``scan_lens_jobs``).
     """
 
+    KIND = "tube lens"
+
     def __init__(self) -> None:
+        words = self.KIND.replace(" ", "_")
         super().__init__(
-            "raycrafter.control.tube_lens_worker",
-            "tube lens search",
-            "tube lens searches",
-            "tube_lens_search_status",
-            "cancel_tube_lens_search",
+            f"raycrafter.control.{words}_worker",
+            f"{self.KIND} search",
+            f"{self.KIND} searches",
+            f"{words}_search_status",
+            f"cancel_{words}_search",
         )
         self._temporary: Path | None = None  # made for the first search, removed by ``close``
         self._stop_files: dict[str, Path] = {}  # by job; a search ends once its file exists
         self._save_folders: dict[str, Path] = {}  # by job
+
+    def _checked(self, request: Any) -> Any:
+        """The request with every value filled in; ``ValueError`` if it makes no sense."""
+        return checked(request)
 
     def start(self, request: TubeLensRequest, save_folder: str | None = None) -> str:
         """Start a search and return its job id. The designs it finds are saved as projects in
@@ -84,7 +94,7 @@ class TubeLensJobs(BackgroundJobs):
             If the request makes no sense, ``save_folder`` cannot be made, or
             ``background_jobs.MAX_RUNNING_JOBS`` are running already.
         """
-        request = checked(request)  # what cannot be done is refused at once
+        request = self._checked(request)  # what cannot be done is refused at once
         name = uuid.uuid4().hex[:8]
         temporary = self._temporary_folder()
         stop_file = temporary / f"{name}.stop"
@@ -120,7 +130,9 @@ class TubeLensJobs(BackgroundJobs):
     def _temporary_folder(self) -> Path:
         with self._lock:
             if self._temporary is None or not self._temporary.exists():  # cleared by the system
-                self._temporary = Path(tempfile.mkdtemp(prefix="raycrafter_tube_lens_"))
+                self._temporary = Path(
+                    tempfile.mkdtemp(prefix=f"raycrafter_{self.KIND.replace(' ', '_')}_")
+                )
             return self._temporary
 
     def finish_early(self, job_id: str) -> dict:

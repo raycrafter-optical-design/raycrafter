@@ -12,8 +12,10 @@ import numpy as np
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import wavefront
 from raycrafter.core.beam_profile import airy_name
+from raycrafter.core.far_field import FarField
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
+from raycrafter.core.two_photon import missing_text
 from raycrafter.core.zernike import compute_zernike
 
 
@@ -22,12 +24,30 @@ def _number(value: float, digits: int = 4) -> float | None:
     return round(float(value), digits) if np.isfinite(value) else None
 
 
+def _far_field_numbers(far: FarField | None) -> dict | None:
+    """The angles of light that leaves the design parallel; None for light with an image."""
+    if far is None:
+        return None
+    return {
+        "airy_radius_urad": _number(far.airy_radius_urad),
+        "airy_half_widths_urad": [_number(half) for half in far.airy_half_widths_urad],
+        "fwhm_x_urad": _number(far.fwhm_x_urad),
+        "fwhm_y_urad": _number(far.fwhm_y_urad),
+        "peak_urad": [_number(value, 3) for value in far.peak_urad],
+        "strehl_refocused": _number(far.strehl_refocused),
+        "rms_refocused_waves": _number(far.rms_refocused_waves),
+        "vergence_x_dioptres": _number(far.vergence_x_dioptres, 6),
+        "vergence_y_dioptres": _number(far.vergence_y_dioptres, 6),
+        "focal_length_mm": far.focal_length_mm,
+    }
+
+
 class WavefrontTools:
     """PSF, Strehl and wavefront error, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
 
-    def get_psf(self) -> dict:
+    def get_psf(self, focal_length_mm: float | None = None) -> dict:
         """The point spread function of the selected field on the image plane, in numbers.
 
         strehl is the peak over that of a perfect wavefront (0.8 or more is diffraction
@@ -38,8 +58,19 @@ class WavefrontTools:
         the chief ray. See get_plot("psf") for the picture. note says why there is none. notes
         name a part whose edge cuts the light far from the pupil: the PSF leaves out the
         diffraction there, and they say about how far off the Strehl ratio can be.
+
+        Light that leaves the design parallel (a beam expander) has no image: far_field (else
+        null) gives its PSF as an angle, in urad: the Airy angle (airy_half_widths_urad: along x
+        and y, which differ with a cylindrical lens), the full widths at half maximum along x and
+        y (null where the Strehl ratio is under 0.1), and the peak from the chief ray's
+        direction. strehl is that of the light as it is; strehl_refocused the best that taking
+        out some of its divergence can give (vergence_x_dioptres and vergence_y_dioptres, 1/m,
+        + converging; the same without a cylindrical lens): a large difference says the spacing
+        is off, not the lenses. Give
+        focal_length_mm for the sizes in um behind a perfect lens of that focal length (only for
+        such light); they are null otherwise.
         """
-        result = self.model.compute_psf()
+        result = self.model.compute_psf(focal_length_mm)
         return {
             "field_index": result.field_index,
             "wavelength_nm": result.wavelength_nm,
@@ -49,10 +80,74 @@ class WavefrontTools:
             "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": _number(result.airy_radius_um),
             "peak_um": [_number(value, 3) for value in result.peak_um],
+            "far_field": _far_field_numbers(result.far_field),
             "fraction_through": _number(result.fraction_through),
             **orientation_key(self.model.state),
             "notes": result.notes,
             "note": result.unavailable_reason,
+        }
+
+    def get_two_photon_spot(self, across_scan: bool = False) -> dict:
+        """The size of the spot in which two-photon excitation happens, for the selected field:
+        light of more than 700 nm brought to a focus.
+
+        width_um is the full width at half maximum (FWHM) of the squared intensity in x, y and z
+        (z along the light), best_width_um that of the same light with no aberrations, and
+        filled_width_um that of the objective's stated_numerical_aperture evenly filled, in this
+        medium, with no aberrations: what makers quote (null where no NA is stated). peak_share
+        is the squared peak over the best's. focus_offset_um is how far behind the
+        image plane (the evaluation plane, if in use; negative: in front) the spot is brightest.
+        included says what is and is not counted: an ideal lens, which is taken as an objective
+        of its focal length, and the tissue add no aberrations. notes say what to put right for
+        the sizes to be those in the sample, e.g. an objective's cover glass and water that are
+        not on the bench. note says why there is no spot. See get_plot("two_photon") for the
+        picture.
+
+        With ``across_scan`` (a few seconds), scan has the same FWHM for angles_deg from 0 to
+        the design's largest, signal (a large fluorescent object, for the same power, 1 at the
+        first angle), peak_signal (an object smaller than the spot) and light_through, and a
+        note that says why there is no spot at some or all angles (null there);
+        get_plot("two_photon_scan") draws it.
+        """
+        spot = self.model.compute_two_photon_spot()
+        answer = {
+            "field_index": spot.field_index,
+            "wavelength_nm": spot.wavelength_nm,
+            "width_um": [_number(width) for width in spot.width_um],
+            "best_width_um": [_number(width) for width in spot.best_width_um],
+            "stated_numerical_aperture": _number(spot.stated_numerical_aperture),
+            "filled_width_um": [_number(width) for width in spot.filled_width_um],
+            "peak_share": _number(spot.peak_share),
+            "focus_offset_um": _number(spot.focus_offset_um, 3),
+            "numerical_aperture": _number(spot.numerical_aperture),
+            "medium": spot.medium,
+            "polarisation": spot.polarisation,
+            "included": spot.included,
+            "notes": spot.notes,
+            "note": spot.unavailable_reason,
+        }
+        if across_scan:
+            answer["scan"] = self._two_photon_scan()
+        return answer
+
+    def _two_photon_scan(self) -> dict:
+        scan = self.model.compute_two_photon_scan()
+        if scan.unavailable_reason:
+            return {"note": scan.unavailable_reason}
+        axes = ("x", "y", "z")
+        return {
+            "angles_deg": [_number(angle) for angle in scan.angles_deg],
+            "width_um": {
+                axis: [_number(width) for width in row] for axis, row in zip(axes, scan.width_um)
+            },
+            "best_width_um": {
+                axis: [_number(width) for width in row]
+                for axis, row in zip(axes, scan.best_width_um)
+            },
+            "signal": [_number(value) for value in scan.signal],
+            "peak_signal": [_number(value) for value in scan.peak_signal],
+            "light_through": [_number(value) for value in scan.light_through],
+            "note": missing_text(scan),
         }
 
     def get_light_sheet(self) -> dict:

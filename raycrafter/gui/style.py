@@ -699,10 +699,11 @@ def label_axes_inside(
     y_label: str,
     colour: str = palette.TEXT,
     fill: str | None = palette.PAPER,
-) -> None:
+) -> tuple[pg.TextItem, pg.TextItem]:
     """Put the axes' names inside the plot, at the far end of each axis (x bottom right, y top
     left, turned along its axis), in place of the usual labels beside the axes, so that the plot gains their room
-    (Rob 261213, for the field of view plot). They stay at the corners as the plot is resized."""
+    (Rob 261213, for the field of view plot). They stay at the corners as the plot is resized.
+    The two names (x, y) are returned, for a plot whose unit changes."""
     plot = widget.getPlotItem()
     for axis_name in ("bottom", "left"):
         plot.getAxis(axis_name).showLabel(False)
@@ -722,3 +723,4 @@ def label_axes_inside(
 
     view.sigResized.connect(place)
     place()
+    return x_text, y_text

@@ -104,6 +104,7 @@ from raycrafter.report.report_cards import (
     illumination_cards,
     scan_cards,
     spot_card,
+    two_photon_cards,
     wavefront_cards,
 )
 from raycrafter.report.theme import report_css
@@ -480,6 +481,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
 
     cards += field_sweep_cards(state, footprint, rms_vs_field, colours)
     cards += wavefront_cards(model, psf, sweep)
+    cards += two_photon_cards(model)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
     for card in (zernike_card(state), seidel_card(state)):
@@ -527,7 +529,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     elif collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
-            "Output in the Specification.</p>"
+            "Output in the Specification, and the PSF, which is given as an angle.</p>"
         )
 
     if state.light_guide is not None:

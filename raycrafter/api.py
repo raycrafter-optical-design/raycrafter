@@ -132,6 +132,7 @@ from raycrafter.polarisation_methods import PolarisationMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.return_pass_methods import ReturnPassMethods
+from raycrafter.scan_lens_methods import ScanLensMethods
 from raycrafter.scanner_methods import ScannerMethods
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
@@ -482,6 +483,7 @@ class Bench(
     GapSearchMethods,
     CollectionSearchMethods,
     TubeLensMethods,
+    ScanLensMethods,
     GlassMethods,
     FieldMethods,
     PlaneMethods,

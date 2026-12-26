@@ -210,9 +210,8 @@ def test_collimated_light_at_the_plane_is_a_collimated_output():
     model = OpticalModel(empty=True)
     model.state = state
     reasons = model.unavailable_analyses()
-    assert reasons["mtf"] and reasons["psf"]
-    assert "ollimated" in reasons["mtf"]
-    assert model.compute_psf().unavailable_reason
+    assert "ollimated" in reasons["mtf"] and not reasons["psf"]
+    assert model.compute_psf().far_field is not None  # an angle (#596)
     assert len(cut.elements) == 3  # not the back aperture
 
 
