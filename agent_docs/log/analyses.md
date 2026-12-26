@@ -837,3 +837,12 @@ D: the points of the pupil grow with how far the sums go; a spot whose rays' RMS
 wavelengths / NA (about 1 % of the best peak) is refused.
 W: with too few points false light added 2 % to the Cousa's signal and 2 to 20 % to a Gaussian's, and the
 default achromat's at 10 degrees was 30 % off. Now 1 %.
+
+### 261226 Two-photon spot: upright, headed FWHM, with the stated NA evenly filled (#595, operator)
+D: the side view stands upright at the right, light from above; x/y at the top left, the text under it. The
+sizes are called FWHM everywhere. A third row gives the objective's stated NA evenly filled.
+W: people expect the axial picture vertical and quote FWHM. The Cousa's 6.36 um (5 mm Gaussian beam) looked
+wrong beside its maker's figure, which is for a filled pupil: evenly filled it is 0.68 and 5.94 um at 910 nm
+(measured 0.69 and 5.97), 0.69 and 6.00 at 920.
+R: each row's name on a line above its numbers: larger pictures without a notice, but with one the text
+took nearly all their room, and it read less well. The third name goes on two lines instead when narrow.

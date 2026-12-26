@@ -155,7 +155,7 @@ def two_photon_figure() -> Figure:
     for outline in list(axes.collections):
         outline.remove()
     axes.images[0].set_cmap(_diffraction_colours())
-    axes.set_ylim(axes.get_xlim())
+    axes.set_xlim(axes.get_ylim())  # square, the light still from above
     axes.add_patch(
         Rectangle((0, 0), 1, 1, transform=axes.transAxes, color=palette.PSF_SHADOW, zorder=-1)
     )

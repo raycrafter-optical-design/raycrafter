@@ -50,6 +50,9 @@ over Bessel functions to 1e-3; against a Gaussian beam's closed forms (sizes and
 0.76 and 6.4 um for a Gaussian beam at 920 nm; its makers measured 0.69 and 6.0 um at 910 nm with its
 pupil filled (Yu et al. 2024, Nature Methods 21, 132).
 
+So beside the user's own spot is that of the objective's stated NA evenly filled
+(``filled_width_um``), which is what makers quote: 0.68 and 5.94 um for the Cousa at 910 nm.
+
 **The signal.** ``signal`` is the squared intensity summed over all of the volume the light goes
 through, for the same laser power: what a fluorescent object much bigger than the spot gives.
 ``peak_signal`` is the square of the intensity at the brightest point: what an object much smaller
@@ -83,9 +86,11 @@ from raycrafter.core.two_photon_light import (
     VOLUME_POINT_STEP,
     FocusedLight,
     ends_in_ideal_lens,
+    evenly_filled_light,
     go_on,
     last_lens,
     lights_at_focus,
+    stated_numerical_aperture,
 )
 from raycrafter.lenscatalog.whitebox import is_microscope_objective, short_name
 
@@ -112,6 +117,8 @@ VOLUME_PLANES_PER_WIDTH = 4
 # Below this Fresnel number the sum of plane waves is off by more than about 1 %.
 SMALLEST_FRESNEL_NUMBER = 10.0
 
+# What the rows of sizes are of (``width_rows``)
+SPOT_ROW, BEST_ROW, FILLED_ROW = "Spot", "Perfect lens", "Filled evenly to NA {na:g}"
 NO_LENS_REASON = "No lens on the bench"
 WAVELENGTH_REASON = (
     "Two-photon excitation needs light of more than {limit:g} nm, and this beam is at "
@@ -157,6 +164,12 @@ class TwoPhotonSpot:
         z along the middle of the light, x and y across it.
     best_width_um : tuple of float
         The same for this light with no aberrations: the same cone, brightness and polarisation.
+    stated_numerical_aperture : float
+        The NA stated for the objective (by its maker or patent); NaN where the light
+        goes through none, or the medium cannot hold that NA.
+    filled_width_um : tuple of float
+        The same for that NA evenly filled, in this medium, with no aberrations: what makers and
+        papers quote. NaN with no stated NA.
     peak_share : float
         The squared intensity at the brightest point over that of ``best_width_um``'s spot.
     focus_offset_um : float
@@ -192,6 +205,8 @@ class TwoPhotonSpot:
     wavelength_nm: float
     width_um: tuple[float, float, float] = (math.nan,) * 3
     best_width_um: tuple[float, float, float] = (math.nan,) * 3
+    stated_numerical_aperture: float = math.nan
+    filled_width_um: tuple[float, float, float] = (math.nan,) * 3
     peak_share: float = math.nan
     focus_offset_um: float = math.nan
     numerical_aperture: float = math.nan
@@ -369,6 +384,7 @@ class TwoPhotonSpotPlan:
 
     result: TwoPhotonSpot
     light: FocusedLight | None = None
+    filled: FocusedLight | None = None  # of an objective with a stated NA
 
 
 def compute_two_photon_spot(state: OpticalState) -> TwoPhotonSpot:
@@ -394,7 +410,12 @@ def prepare_two_photon_spot(state: OpticalState) -> TwoPhotonSpotPlan:
     result.included, result.notes = _what_is_included(state, light)
     if light.fresnel_number < SMALLEST_FRESNEL_NUMBER:
         result.notes.append(SLOW_LIGHT_NOTE)
-    return TwoPhotonSpotPlan(result, light)
+    filled = None
+    stated = stated_numerical_aperture(state)
+    if stated < light.index:  # not NaN either
+        result.stated_numerical_aperture = stated
+        filled = evenly_filled_light(state, state.selected_field, stated, light.index)
+    return TwoPhotonSpotPlan(result, light, filled)
 
 
 def finish_two_photon_spot(
@@ -418,6 +439,11 @@ def finish_two_photon_spot(
     best_widths = _widths_mm(perfect, at_middle, best_peak)
     if not np.isfinite([widths, best_widths]).all():
         return replace(result, unavailable_reason=TOO_ABERRATED_REASON)
+    if plan.filled is not None:
+        filled = replace(plan.filled, should_stop=should_stop)
+        result = replace(
+            result, filled_width_um=_in_um(_widths_mm(filled, *_brightest_point(filled)))
+        )
     half_along = PICTURE_WIDTHS_ALONG * widths[2]
     half_across = max(PICTURE_WIDTHS_ACROSS * widths[:2].max(), PICTURE_SHAPE * half_along)
     across = np.linspace(-half_across, half_across, PICTURE_POINTS)
@@ -565,15 +591,34 @@ def size_text(size_um: float) -> str:
     return f"{size:.{min(decimals, 3)}f} {unit}"
 
 
+def figure_text(size_um: float) -> str:
+    """A size in um to three figures, without its unit, e.g. "0.847", "10.4" or "1240"."""
+    if not math.isfinite(size_um):
+        return "-"
+    decimals = max(0, 2 - math.floor(math.log10(size_um))) if size_um > 0.0 else 2
+    return f"{size_um:.{min(decimals, 3)}f}"
+
+
+def width_rows(result: TwoPhotonSpot) -> list[tuple[str, tuple[float, float, float]]]:
+    """The rows of the table of full widths at half maximum: what each is of, and its sizes in x, y
+    and z (um). The third only for an objective whose NA is stated."""
+    rows = [(SPOT_ROW, result.width_um), (BEST_ROW, result.best_width_um)]
+    if math.isfinite(result.stated_numerical_aperture):
+        name = FILLED_ROW.format(na=result.stated_numerical_aperture)
+        rows.append((name, result.filled_width_um))
+    return rows
+
+
 def spot_text(result: TwoPhotonSpot) -> str:
     """The spot's sizes in a line, or why there are none."""
     if result.unavailable_reason:
         return result.unavailable_reason
-    sizes, best = (
-        " x ".join(size_text(width) for width in widths)
-        for widths in (result.width_um, result.best_width_um)
-    )
-    return f"{sizes} in x, y and z (at best {best})"
+    (_spot, sizes), *others = [
+        (name, " x ".join(size_text(width) for width in widths))
+        for name, widths in width_rows(result)
+    ]
+    beside = "; ".join(f"{name[0].lower()}{name[1:]} {each}" for name, each in others)
+    return f"FWHM {sizes} in x, y and z ({beside})"
 
 
 def missing_text(result: TwoPhotonScan) -> str:

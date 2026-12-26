@@ -1,6 +1,5 @@
 """The spot of two-photon excitation (#595), against published fits, closed forms and direct sums."""
 
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -14,8 +13,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polarisation import set_source
 from raycrafter.core.project_file import load_project
-from raycrafter.core.pupil_quadrature import polar_nodes
-from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import BeamField, BeamProfile, OpticalState
 from raycrafter.core.two_photon import (
     compute_two_photon_scan,
@@ -25,6 +22,7 @@ from raycrafter.core.two_photon import (
 )
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.lenscatalog import thorlabs
+from raycrafter.lenscatalog.vendors import load_catalog
 
 WAVELENGTH_NM = 920.0
 WATER = 1.33
@@ -46,25 +44,9 @@ def ideal_bench(focal_length_mm: float, diameter_mm: float, **settings) -> Optic
 
 def objective_light(numerical_aperture: float, polarisation=("unpolarised",)):
     """The light of an evenly filled water immersion objective that obeys the sine condition."""
-    x, y, share = polar_nodes(20, 72)
-    points = PupilWave(
-        WAVELENGTH_NM,
-        phase_mm=np.zeros(x.size),
-        cosine_l=numerical_aperture * x,
-        cosine_m=numerical_aperture * y,
-        image_index=WATER,
-        row=np.arange(x.size),
-        column=np.arange(x.size),
-        pupil_x=x,
-        pupil_y=y,
-        image_mm=np.zeros((x.size, 2)),
-        amplitude=np.ones(x.size),
-        spot_rms_mm=0.0,
-    )
-    wave = replace(points, quadrature=points, quadrature_share=share, quadrature_spokes=72)
     state = ideal_bench(10.0, 5.0)
     set_source(state, *polarisation)
-    return two_photon_light.focused_light(state, state.fields[0], wave)
+    return two_photon_light.evenly_filled_light(state, state.fields[0], numerical_aperture, WATER)
 
 
 def widths_um(light) -> np.ndarray:
@@ -358,6 +340,38 @@ def test_an_objective_made_for_a_cover_glass_needs_it_and_the_panel_says_so():
     assert "through a cover glass into water" in bare.notes[0]
     assert covered.width_um == pytest.approx((0.761, 0.761, 6.36), rel=0.01)
     assert covered.peak_share > 0.95 and covered.notes == []
+
+
+def test_the_stated_na_evenly_filled_gives_the_makers_figure():
+    """Yu et al. 2024 (Nature Methods 21, 132) measured the Cousa, its pupil filled, at 910 nm:
+    0.69 +- 0.02 and 5.97 +- 0.13 um."""
+    model = cousa_over(0.17, 0.35)
+    model.set_field_wavelengths([910.0])
+    spot = compute_two_photon_spot(model.state)
+    across, _across_y, along = spot.filled_width_um
+
+    assert spot.stated_numerical_aperture == 0.5
+    assert across == pytest.approx(0.69, abs=0.02) and along == pytest.approx(5.97, abs=0.13)
+    assert (across, along) == pytest.approx((0.679, 5.94), rel=0.005)
+
+
+def test_only_an_objective_that_focuses_the_light_has_a_stated_na():
+    model = OpticalModel(empty=True)
+    model.insert_element(model.make_paraxial_lens(10.0))
+    assert np.isnan(two_photon_light.stated_numerical_aperture(model.state))
+
+    state = load_project(COUSA_BENCH)
+    assert two_photon_light.stated_numerical_aperture(state) == 0.5
+    state.elements[-1].flipped = True  # the light goes in by its sample side
+    assert np.isnan(two_photon_light.stated_numerical_aperture(state))
+
+    entry = next(each for each in load_catalog().values() if each.numerical_aperture is not None)
+    model = OpticalModel(empty=True)
+    model.add_lens(entry.part_number, entry.vendor)
+    for flipped, expected in ((True, entry.numerical_aperture), (False, np.nan)):
+        model.state.elements[0].flipped = flipped
+        stated = two_photon_light.stated_numerical_aperture(model.state)
+        assert stated == pytest.approx(expected, nan_ok=True)
 
 
 def test_a_focus_just_behind_a_cover_glass_is_found_at_every_angle():

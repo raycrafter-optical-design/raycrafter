@@ -1,14 +1,26 @@
 """The "Two-photon" tab (#595): worked out only when seen and when changes have settled, on a
 thread, and a sentence where there is no spot."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
+from PyQt6.QtCore import QPoint
 
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.project_file import load_project
+from raycrafter.core.two_photon import (
+    AS_OBJECTIVE_NOTE,
+    SLOW_LIGHT_NOTE,
+    compute_two_photon_spot,
+)
+from raycrafter.gui import two_photon_panel
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.two_photon_panel import VIEWS, TwoPhotonPanel, round_length_um
+from raycrafter.gui.style import style_sheet
+from raycrafter.gui.two_photon_panel import VIEWS, SpotView, TwoPhotonPanel, round_length_um
 from tests.test_integration.gui.helpers import WIDEST_MINIMUM_PX
+from tests.test_unit.test_two_photon import COUSA_BENCH
 
 
 def ideal_model(wavelength_nm: float = 920.0) -> OpticalModel:
@@ -36,43 +48,116 @@ def show_the_tab(window: MainWindow) -> TwoPhotonPanel:
     return window.two_photon_panel
 
 
+@pytest.fixture
+def bare_cousa():
+    """A spot with every line of text there can be: a stated NA, and an objective in air."""
+    return compute_two_photon_spot(load_project(COUSA_BENCH))
+
+
+def shown_view(application, result, size: tuple[int, int]) -> SpotView:
+    panel = TwoPhotonPanel()
+    panel.setStyleSheet(style_sheet())
+    panel.resize(*size)
+    panel.show_result(result)
+    panel.show()
+    application.processEvents()
+    application.processEvents()
+    panel.spot_view.panel = panel  # keeps it alive
+    return panel.spot_view
+
+
+def table_of(view: SpotView) -> list[list[str]]:
+    rows = zip(view.text.names, view.text.numbers)
+    return [
+        [label.text().replace("\N{NO-BREAK SPACE}", " ") for label in (name, *numbers)]
+        for name, numbers in rows
+        if not name.isHidden()
+    ]
+
+
 def test_the_panel_gives_the_sizes_and_the_best_beside_them(window):
     panel = show_the_tab(window)
     expected = window.model.compute_two_photon_spot()
 
     assert panel.pages.currentWidget() is panel.spot_view
-    for column, width in enumerate(expected.width_um):
-        shown = panel.spot_view.numbers["Spot", column].text()
-        assert shown.endswith(" µm") and float(shown[:-3]) == pytest.approx(width, rel=0.005)
-        assert panel.spot_view.numbers["Perfect lens", column].text() == shown
-    assert "920 nm" in panel.spot_view.light.text()
-    assert "no aberrations of its own, nor does the tissue" in panel.spot_view.included.text()
-    assert panel.spot_view.notes.isHidden()
+    text = panel.spot_view.text
+    assert text.headings[0].text() == "FWHM (µm)"
+    spot, best = table_of(panel.spot_view)  # no third row: an ideal lens states no NA
+    assert (spot[0], best[0]) == ("Spot", "Perfect lens") and spot[1:] == best[1:]
+    assert [float(each) for each in spot[1:]] == pytest.approx(expected.width_um, rel=0.005)
+    assert "920 nm" in text.light.text()
+    assert "no aberrations of its own, nor does the tissue" in text.included.text()
+    assert text.notes.isHidden()
 
 
-def test_the_two_pictures_have_one_scale(window):
-    panel = show_the_tab(window)
-    face_on, side_on = panel.spot_view.pictures.picture_places()
-    result = panel.results["Spot"]
-    assert face_on.height() == pytest.approx(side_on.height())
-    assert side_on.width() / face_on.width() == pytest.approx(
-        np.ptp(result.along_um) / np.ptp(result.across_um)
+def test_an_objective_with_a_stated_na_is_also_given_evenly_filled(application, bare_cousa):
+    view = shown_view(application, bare_cousa, (450, 420))
+    name, *widths = table_of(view)[2]
+    assert name == "Filled evenly to NA 0.5"
+    assert [float(each) for each in widths] == pytest.approx(bare_cousa.filled_width_um, rel=0.005)
+
+
+def test_the_text_lies_on_the_panels_own_paper(window):
+    view = show_the_tab(window).spot_view
+    picture = view.grab().toImage()
+    ratio = picture.devicePixelRatio()
+    beside_x_y = view.pictures.places[0].topRight().toPoint() + QPoint(8, 8)
+    under_text = view.scroll.geometry().bottomLeft() + QPoint(8, -4)
+    colours = [picture.pixelColor(point * ratio) for point in (beside_x_y, under_text)]
+    assert colours[0] == colours[1]
+
+
+def test_the_side_view_stands_upright_beside_the_other_at_one_scale(application, bare_cousa):
+    view = shown_view(application, replace(bare_cousa, notes=[]), (450, 420))
+    face_on, side_on = view.pictures.places
+    assert face_on.top() == side_on.top() and face_on.right() < side_on.left()
+    assert side_on.width() == face_on.width() == face_on.height()
+    assert side_on.height() / side_on.width() == pytest.approx(
+        np.ptp(bare_cousa.along_um) / np.ptp(bare_cousa.across_um), rel=0.02
     )
-    assert side_on.right() <= panel.spot_view.pictures.width() + 1e-6
+    assert side_on.height() > view.height() - 10
+    assert view.scroll.geometry().top() > face_on.bottom()
+    assert view.scroll.geometry().right() < side_on.left()
 
 
-@pytest.mark.parametrize("size, above", [((460, 300), True), ((460, 130), False)])
-def test_the_pictures_are_put_the_way_that_makes_them_larger(application, size, above):
-    panel = TwoPhotonPanel()
-    panel.refresh(ideal_model())
-    panel.wait()
-    pictures = panel.spot_view.pictures
-    pictures.resize(*size)
-    face_on, side_on = pictures.picture_places()
-    assert (side_on.top() > face_on.bottom()) == above
-    assert (side_on.left() > face_on.right()) != above
-    for place in (face_on, side_on):
-        assert pictures.rect().toRectF().adjusted(-1, -1, 1, 1).contains(place)
+def test_the_light_comes_from_above(application, bare_cousa):
+    """The bare Cousa's spot has its tail towards the objective or away from it, not both."""
+    view = shown_view(application, bare_cousa, (450, 420))
+    image = view.pictures.images[1]
+    middle = image.width() // 2
+    down = [image.pixelColor(middle, row).lightness() for row in range(image.height())]
+    along = bare_cousa.side_on[bare_cousa.side_on.shape[0] // 2]
+    assert np.corrcoef(down, along)[0, 1] > 0.8 > np.corrcoef(down[::-1], along)[0, 1]
+
+
+@pytest.mark.parametrize("wider", [1.0, 1.25])  # Linux's text is up to a fifth wider
+@pytest.mark.parametrize("size", [(450, 420), (378, 330), (330, 260), (300, 160)])
+def test_no_text_is_cut_off(application, bare_cousa, monkeypatch, size, wider):
+    make_label = two_photon_panel._label
+    monkeypatch.setattr(
+        two_photon_panel,
+        "_label",
+        lambda text, colour, size_pt, **style: make_label(
+            text, colour, round(wider * size_pt), **style
+        ),
+    )
+    longest = replace(
+        bare_cousa,
+        included=AS_OBJECTIVE_NOTE.format(own=0.68, real=0.79),
+        notes=[*bare_cousa.notes, SLOW_LIGHT_NOTE],
+    )
+    view = shown_view(application, longest, size)
+    text = view.text
+    assert text.width() <= view.scroll.viewport().width()
+    assert text.height() == max(text.height_at_px(text.width()), view.scroll.height())
+    for label in (*text.headings, *(each for row in text.numbers for each in row)):
+        assert label.width() >= label.sizeHint().width()
+    for label in (*text.names, text.light, text.included, text.notes):
+        assert label.height() >= label.heightForWidth(label.width())
+    if view.pictures.places is not None:
+        assert view.scroll.verticalScrollBar().maximum() == 0  # it all shows without scrolling
+    if size == (450, 420):
+        assert view.pictures.places is not None
 
 
 def test_hiding_the_panel_stops_the_work_and_seeing_it_starts_it_again(window):

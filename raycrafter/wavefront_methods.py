@@ -76,8 +76,10 @@ class WavefrontMethods:
         """The spot in which two-photon excitation happens, of one field (default: selected).
 
         For light of more than 700 nm brought to a focus. The result has ``width_um``, the full
-        widths at half maximum of the squared intensity in x, y and z (z along the light),
-        ``best_width_um`` (the same light with no aberrations), ``peak_share``,
+        widths at half maximum (FWHM) of the squared intensity in x, y and z (z along the light),
+        ``best_width_um`` (the same light with no aberrations), ``filled_width_um`` (the
+        objective's ``stated_numerical_aperture`` evenly filled in this medium, with no
+        aberrations, as makers quote; both NaN where no NA is stated), ``peak_share``,
         ``focus_offset_um`` (how far behind the image plane it is brightest),
         ``numerical_aperture``, ``included`` (what is and is not counted; an ideal lens is taken
         as an objective of its focal length), ``notes`` (what to put right for the sizes to be
@@ -101,7 +103,7 @@ class WavefrontMethods:
         """The two-photon spot for angles from 0 to ``max_angle_deg`` (default: the design's
         largest), one field swung as for ``footprint``.
 
-        The result has ``angles_deg``, ``width_um`` and ``best_width_um`` (rows x, y and z),
+        The result has ``angles_deg``, ``width_um`` and ``best_width_um`` (FWHM: rows x, y and z),
         ``signal`` (from a large fluorescent object, for the same laser power, 1 at the first
         angle), ``peak_signal`` (from one smaller than the spot) and ``light_through``; NaN at an
         angle with no spot, for ``missing_reason``. With none at any, ``unavailable_reason``

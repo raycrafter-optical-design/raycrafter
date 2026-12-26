@@ -2,8 +2,8 @@
 
 Two views, chosen by the heading's buttons:
 
-- "Spot": the spot's full widths in x, y and z beside those the same light would have in perfect
-  lenses, and its pictures along the light and from the side, at one scale;
+- "Spot": the spot from the side, upright, and along the light, at one scale, and its full widths
+  at half maximum (FWHM) in x, y and z beside those the same light would have in perfect lenses;
 - "Across the scan": the three widths and the signal against scan or field angle.
 
 The rays are traced when the panel is brought up to date (after changes settle, and only while
@@ -14,12 +14,15 @@ hiding the panel: they start again when it is seen.
 
 from __future__ import annotations
 
+import itertools
 import logging
+import math
+import re
 from collections.abc import Callable
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -28,12 +31,15 @@ from PyQt6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QResizeEvent,
     QShowEvent,
 )
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QFrame,
     QGridLayout,
     QLabel,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -47,11 +53,12 @@ from raycrafter.core.two_photon import (
     TwoPhotonScanPlan,
     TwoPhotonSpot,
     TwoPhotonSpotPlan,
+    figure_text,
     finish_two_photon_scan,
     finish_two_photon_spot,
     light_text,
     missing_text,
-    size_text,
+    width_rows,
 )
 from raycrafter.core.two_photon_light import TwoPhotonStopped
 from raycrafter.gui.style import PLOT_RIGHT_GAP_PX, add_legend, plot_choices, style_plot
@@ -59,13 +66,21 @@ from raycrafter.gui.style import PLOT_RIGHT_GAP_PX, add_legend, plot_choices, st
 logger = logging.getLogger(__name__)
 
 VIEWS = ("Spot", "Across the scan")
-SPOT_ROW, BEST_ROW = "Spot", "Perfect lens"
+TABLE_TITLE = "FWHM (µm)"
+TITLE_HINT = "Full width at half maximum of the squared intensity"
 COLUMN_NAMES = ("x", "y", "z (depth)")
 COLUMN_HINTS = (
-    "Full width at half maximum of the squared intensity, across the light",
-    "Full width at half maximum of the squared intensity, across the light",
-    "The same along the middle of the light: under an objective, the depth resolution",
+    "FWHM across the light",
+    "FWHM across the light",
+    "FWHM along the light: under an objective, the depth resolution",
 )
+ROW_HINTS = (
+    "This beam through the lenses on the bench",
+    "The same beam with no aberrations",
+    "The stated NA evenly lit, no aberrations: as makers quote",
+)
+SCAN_HEADING = "FWHM of the two-photon spot, and its signal"
+LIGHT_WORD = "light"
 SIGNAL_HINT = (
     "Two-photon signal for the same laser power, 1 at the first angle: of a fluorescent object much "
     "larger than the spot, and of one much smaller (a bead, a spine)"
@@ -73,9 +88,15 @@ SIGNAL_HINT = (
 WORKING_TEXTS = {VIEWS[0]: "Working out the spot…", VIEWS[1]: "Working out the spot at each angle…"}
 FAILED_TEXT = "The spot could not be worked out: {error}"
 WORKING_DELAY_MS = 600  # the last result stays this long before the words take its place
-PICTURE_GAP_PX = 8
+VIEW_MARGIN_PX = 4
+PICTURE_GAP_PX = 8  # between a picture and the text under it
+COLUMN_GAP_PX = 12  # between the text and the side view
+WIDEST_TEXT_PX = 380  # longer lines are tiring to read
+SMALLEST_PICTURE_PX = 40  # wide: where the text leaves less, there are no pictures
+SMALLEST_LETTERED_PX = 54  # wide: a narrower one has the scale bar and the arrow alone
 PICTURE_INSET_PX = 6
-SCALE_BAR_SHARE = 0.28  # of the side picture's width, at most
+ARROW_PX, ARROW_HEAD_PX = 18.0, 4.0
+SCALE_BAR_SHARE = 0.4  # of the side view's width, at most
 SMALLEST_OUTLINED_PX = 8  # a thinner spot would be hidden by its own outline
 MARKER_SIZE = 5
 WIDE_PX = 3.0
@@ -128,65 +149,37 @@ class _Sentence(QLabel):
 
 
 class SpotPictures(QWidget):
-    """The spot along the light (x and y) and from the side (x and z), at one scale, with a line
-    round the part brighter than half and a scale bar. They are side by side or one above the
-    other, whichever makes them larger."""
+    """The spot from the side (x across, the light coming from above) and along the light (x and
+    y), at one scale, with a line round the part brighter than half and a scale bar. ``SpotView``
+    says where in the widget the two go (``places``)."""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
         self.result: TwoPhotonSpot | None = None
+        self.places: tuple[QRectF, QRectF] | None = None  # along the light, and from the side
         self.images: list[QImage] = []
         self.outlines: list[list[np.ndarray]] = []
-        self.setMinimumSize(1, 40)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
-    def show_result(self, result: TwoPhotonSpot | None) -> None:
-        """Draw a spot's pictures; nothing for None."""
+    def show_result(self, result: TwoPhotonSpot) -> None:
+        """Take a spot's pictures."""
         self.result = result
         self.images, self.outlines = [], []
-        if result is not None:
-            colours = pg.colormap.get("inferno", source="matplotlib").getLookupTable(nPts=256)
-            for values in (result.face_on, result.side_on):
-                levels = np.clip(np.rint(255.0 * values), 0, 255).astype(np.uint8)
-                pixels = np.ascontiguousarray(colours[levels[::-1]].astype(np.uint8))  # y up
-                height, width = levels.shape
-                image = QImage(pixels.data, width, height, 3 * width, QImage.Format.Format_RGB888)
-                self.images.append(image.copy())  # its own memory
-                self.outlines.append(
-                    [np.array(line) for line in pg.isocurve(values.T, 0.5, connected=True)]
-                )
+        colours = pg.colormap.get("inferno", source="matplotlib").getLookupTable(nPts=256)
+        # Rows from the top down: y falls, and z grows as the light goes down
+        for values in (result.face_on[::-1], result.side_on.T):
+            levels = np.clip(np.rint(255.0 * values), 0, 255).astype(np.uint8)
+            pixels = np.ascontiguousarray(colours[levels].astype(np.uint8))
+            height, width = levels.shape
+            image = QImage(pixels.data, width, height, 3 * width, QImage.Format.Format_RGB888)
+            self.images.append(image.copy())  # its own memory
+            self.outlines.append(
+                [np.array(line) for line in pg.isocurve(values.T, 0.5, connected=True)]
+            )
         self.update()
-
-    def picture_places(self) -> list[QRectF]:
-        """Where the two pictures go: as large as fits, at one scale, in the middle."""
-        assert self.result is not None
-        across, along = float(self.result.across_um[-1]), float(self.result.along_um[-1])
-        beside = min(
-            self.height() / (2.0 * across),
-            (self.width() - PICTURE_GAP_PX) / (2.0 * (across + along)),
-        )
-        above = min(
-            (self.height() - PICTURE_GAP_PX) / (4.0 * across),
-            self.width() / (2.0 * max(along, across)),
-        )
-        scale = max(beside, above, 1e-9)
-        side, length = 2.0 * across * scale, 2.0 * along * scale
-        middle_x, middle_y = 0.5 * self.width(), 0.5 * self.height()
-        if above > beside:
-            top = middle_y - side - 0.5 * PICTURE_GAP_PX
-            return [
-                QRectF(middle_x - 0.5 * side, top, side, side),
-                QRectF(middle_x - 0.5 * length, top + side + PICTURE_GAP_PX, length, side),
-            ]
-        left, top = middle_x - 0.5 * (side + length + PICTURE_GAP_PX), middle_y - 0.5 * side
-        return [
-            QRectF(left, top, side, side),
-            QRectF(left + side + PICTURE_GAP_PX, top, length, side),
-        ]
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         """Draw the pictures and what is written on them."""
-        if self.result is None:
+        if self.result is None or self.places is None:
             return
         painter = QPainter(self)
         painter.setRenderHints(
@@ -195,44 +188,55 @@ class SpotPictures(QWidget):
         font = QFont(self.font())
         font.setPointSizeF(9.0)
         painter.setFont(font)
-        for place, image, outline, names in zip(
-            self.picture_places(), self.images, self.outlines, (("x", "y"), ("z", "x"))
-        ):
+        corner = Qt.AlignmentFlag
+        for place, image, outline, up in zip(self.places, self.images, self.outlines, ("y", "z")):
             painter.drawImage(place, image)
-            pixels_per_um = place.height() / (2.0 * float(self.result.across_um[-1]))
+            pixels_per_um = place.width() / (2.0 * float(self.result.across_um[-1]))
             if min(self.result.width_um) * pixels_per_um >= SMALLEST_OUTLINED_PX:
                 self._draw_outline(painter, place, image, outline)
-            inside = place.adjusted(
-                PICTURE_INSET_PX, PICTURE_INSET_PX, -PICTURE_INSET_PX, -PICTURE_INSET_PX
-            )
+            inside = _inside(place)
             painter.setPen(QColor(palette.ON_DARK))
-            corner = Qt.AlignmentFlag
-            painter.drawText(inside, corner.AlignRight | corner.AlignBottom, names[0])
-            painter.drawText(inside, corner.AlignLeft | corner.AlignTop, names[1])
-        self._draw_scale_bar(painter, self.picture_places()[1])
+            if place.width() >= SMALLEST_LETTERED_PX:
+                painter.drawText(inside, corner.AlignRight | corner.AlignBottom, "x")
+                painter.drawText(inside, corner.AlignLeft | corner.AlignTop, up)
+        self._draw_light(painter, self.places[1])
+        self._draw_scale_bar(painter, self.places[1])
         painter.end()
 
     def _draw_outline(
         self, painter: QPainter, place: QRectF, image: QImage, lines: list[np.ndarray]
     ) -> None:
-        pen = QPen(QColor(palette.ON_DARK), 1.0)
-        painter.setPen(pen)
+        painter.setPen(QPen(QColor(palette.ON_DARK), 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         step_x, step_y = place.width() / image.width(), place.height() / image.height()
         for line in lines:
             path = QPainterPath()
             for number, (column, row) in enumerate(line):
                 point = QPointF(
-                    place.left() + (column + 0.5) * step_x, place.bottom() - (row + 0.5) * step_y
+                    place.left() + (column + 0.5) * step_x, place.top() + (row + 0.5) * step_y
                 )
                 path.lineTo(point) if number else path.moveTo(point)
             painter.drawPath(path)
 
+    def _draw_light(self, painter: QPainter, place: QRectF) -> None:
+        """An arrow down at the top right, with the word where there is room beside the "z"."""
+        inside = _inside(place)
+        x, top, bottom = inside.right() - ARROW_HEAD_PX, inside.top(), inside.top() + ARROW_PX
+        painter.setPen(QPen(QColor(palette.ON_DARK), 1.2))
+        painter.drawLine(QPointF(x, top), QPointF(x, bottom))
+        for side in (-ARROW_HEAD_PX, ARROW_HEAD_PX):
+            painter.drawLine(QPointF(x + side, bottom - ARROW_HEAD_PX), QPointF(x, bottom))
+        metrics = painter.fontMetrics()
+        word_px = metrics.horizontalAdvance(LIGHT_WORD)
+        left = x - ARROW_HEAD_PX - 3.0 - word_px
+        if left > inside.left() + 2.0 * metrics.horizontalAdvance("z"):
+            painter.drawText(QPointF(left, top + metrics.ascent()), LIGHT_WORD)
+
     def _draw_scale_bar(self, painter: QPainter, place: QRectF) -> None:
         assert self.result is not None
-        per_um = place.width() / (2.0 * float(self.result.along_um[-1]))
+        per_um = place.width() / (2.0 * float(self.result.across_um[-1]))
         length_um = round_length_um(SCALE_BAR_SHARE * place.width() / per_um)
-        left, bottom = place.left() + PICTURE_INSET_PX, place.bottom() - PICTURE_INSET_PX - 1
+        left, bottom = _inside(place).left(), _inside(place).bottom() - 1
         painter.setPen(QPen(QColor(palette.ON_DARK), 2.0, cap=Qt.PenCapStyle.FlatCap))
         painter.drawLine(QPointF(left, bottom), QPointF(left + length_um * per_um, bottom))
         painter.setPen(QColor(palette.ON_DARK))
@@ -240,53 +244,168 @@ class SpotPictures(QWidget):
         painter.drawText(QPointF(left, bottom - 5), words)
 
 
-class SpotView(QWidget):
-    """The spot's numbers, its pictures, and a line on what light makes it."""
+def _inside(place: QRectF) -> QRectF:
+    """Where on a picture its lettering goes."""
+    inset = PICTURE_INSET_PX
+    return place.adjusted(inset, inset, -inset, -inset)
+
+
+class SpotText(QWidget):
+    """The spot's numbers, headed FWHM, then what light makes it, what is counted, and what to put
+    right."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.numbers: dict[tuple[str, int], QLabel] = {}
+        self.names: list[QLabel] = []
+        self.numbers: list[list[QLabel]] = []
         table = QGridLayout()
-        table.setContentsMargins(0, 2, 0, 4)
-        table.setHorizontalSpacing(10)
+        table.setContentsMargins(0, 0, 0, 3)
+        table.setHorizontalSpacing(8)
         table.setVerticalSpacing(1)
+        title = _label(TABLE_TITLE, palette.TEXT, 10, bold=True)
+        title.setToolTip(TITLE_HINT)
+        table.addWidget(title, 0, 0)
+        self.headings = [title]
         for column, (name, hint) in enumerate(zip(COLUMN_NAMES, COLUMN_HINTS), start=1):
             heading = _label(name, palette.TEXT_MUTED, 9, right=True)
             heading.setToolTip(hint)
             table.addWidget(heading, 0, column)
-        for row, (name, colour, bold) in enumerate(
-            ((SPOT_ROW, palette.TEXT, True), (BEST_ROW, palette.TEXT_SECONDARY, False)), start=1
-        ):
-            table.addWidget(_label(name, colour, 10, bold=bold), row, 0)
-            for column in range(3):
-                number = _label("", colour, 10, bold=bold, right=True)
-                table.addWidget(number, row, column + 1)
-                self.numbers[name, column] = number
-        table.setColumnStretch(0, 3)
-        for column, share in ((1, 2), (2, 2), (3, 3)):
-            table.setColumnStretch(column, share)
-        self.pictures = SpotPictures()
-        self.notes = _notice()  # what to put right, so it stands out
+            self.headings.append(heading)
+        for row, hint in enumerate(ROW_HINTS, start=1):
+            is_spot = row == 1
+            colour = palette.TEXT if is_spot else palette.TEXT_SECONDARY
+            size_pt = 11 if is_spot else 9
+            # Its name is on two lines where that leaves the pictures more room
+            name_label = _label("", colour, size_pt, bold=is_spot, wrap=True)
+            name_label.setToolTip(hint)
+            table.addWidget(name_label, row, 0)
+            self.names.append(name_label)
+            labels = [_label("", colour, size_pt, bold=is_spot, right=True) for _each in range(3)]
+            for column, label in enumerate(labels, start=1):
+                label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+                table.addWidget(label, row, column)
+            self.numbers.append(labels)
+        table.setColumnStretch(0, 1)
+        self.table = table
         self.light = _label("", palette.TEXT_SECONDARY, 9, wrap=True)
         self.included = _label("", palette.TEXT_MUTED, 9, wrap=True)
+        self.notes = _notice()  # what to put right, so it stands out
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 0, 4, 2)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
         layout.addLayout(table)
-        layout.addWidget(self.pictures, stretch=1)
-        layout.addWidget(self.notes)
-        layout.addWidget(self.light)
-        layout.addWidget(self.included)
+        for label in (self.light, self.included, self.notes):
+            layout.addWidget(label)
+        layout.addStretch(1)
+
+    def show_result(self, result: TwoPhotonSpot) -> None:
+        """Write what there is to say of a spot."""
+        rows = width_rows(result)
+        for number, (name_label, labels) in enumerate(zip(self.names, self.numbers)):
+            name, widths = rows[number] if number < len(rows) else ("", ())
+            name_label.setText(_unbroken(name))
+            for label, width in zip(labels, widths):
+                label.setText(figure_text(width))
+            for label in (name_label, *labels):
+                label.setVisible(bool(name))
+        self.light.setText(_unbroken(light_text(result)))
+        self.included.setText(_unbroken(result.included))
+        _show_notice(self.notes, ". ".join(result.notes))
+
+    def narrowest_px(self) -> int:
+        """The narrowest it can be with every number in full, and a row's name on two lines."""
+        for label in self.findChildren(QLabel):
+            label.ensurePolished()  # its font is the style sheet's from then on
+        for label in (*self.headings, *itertools.chain(*self.numbers)):
+            label.setMinimumWidth(label.sizeHint().width())
+        for label in self.names:
+            words = label.text().split(" to ")  # "Filled evenly", "NA 0.5"
+            label.setMinimumWidth(max(map(label.fontMetrics().horizontalAdvance, words)) + 2)
+        return self.table.minimumSize().width()
+
+    def height_at_px(self, width_px: int) -> int:
+        """The height it needs at a width."""
+        layout = self.layout()
+        assert layout is not None
+        return layout.heightForWidth(width_px)
+
+
+class SpotView(QWidget):
+    """The spot's pictures and numbers: the side view upright at the right, as tall as the panel;
+    at its left the picture along the light, and under that the text. The text takes the room it
+    needs and the pictures, at one scale, are as large as that leaves them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pictures = SpotPictures(self)
+        self.text = SpotText()
+        self.scroll = QScrollArea(self)  # it scrolls only in a panel too small for the text alone
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # The panel's paper shows through it, not a scroll area's own colour
+        self.scroll.setStyleSheet(
+            "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
+        self.scroll.setWidget(self.text)
+        self.setMinimumSize(1, 40)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """No more than its least: the workspace gives it its room."""
+        return self.minimumSize()
 
     def show_result(self, result: TwoPhotonSpot) -> None:
         """Show a spot there is."""
-        for name, widths in ((SPOT_ROW, result.width_um), (BEST_ROW, result.best_width_um)):
-            for column, width in enumerate(widths):
-                self.numbers[name, column].setText(size_text(width))
+        self.text.show_result(result)
         self.pictures.show_result(result)
-        _show_notice(self.notes, ". ".join(result.notes))
-        self.light.setText(light_text(result))
-        self.included.setText(result.included)
+        self.arrange()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        """Share the room out again."""
+        super().resizeEvent(event)
+        self.arrange()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        """Again now that the labels have their fonts, which a style sheet sets when first seen."""
+        super().showEvent(event)
+        self.arrange()
+
+    def arrange(self) -> None:
+        """Put the pictures and the text in their places."""
+        result = self.pictures.result
+        if result is None:
+            return
+        room = self.rect().adjusted(VIEW_MARGIN_PX, 2, -VIEW_MARGIN_PX, -VIEW_MARGIN_PX)
+        shape = float(result.across_um[-1] / result.along_um[-1])  # width over height
+        self.pictures.setGeometry(self.rect())
+        narrowest = self.text.narrowest_px()
+        for tall in range(room.height(), math.ceil(SMALLEST_PICTURE_PX / shape), -2):
+            wide = round(shape * tall)
+            column = min(room.width() - wide - COLUMN_GAP_PX, WIDEST_TEXT_PX)
+            under = room.height() - wide - PICTURE_GAP_PX
+            if column >= max(narrowest, wide) and self.text.height_at_px(column) <= under:
+                break
+        else:  # no room for pictures worth looking at
+            self.pictures.places = None
+            self._put_text(room)
+            self.pictures.update()
+            return
+        # In a panel wider than they need, the two columns stay together in its middle
+        left = room.left() + (room.width() - column - COLUMN_GAP_PX - wide) // 2
+        self.pictures.places = (
+            QRectF(left, room.top(), wide, wide),
+            QRectF(left + column + COLUMN_GAP_PX, room.top(), wide, tall),
+        )
+        self._put_text(QRect(left, room.top() + wide + PICTURE_GAP_PX, column, under))
+        self.pictures.update()
+
+    def _put_text(self, place: QRect) -> None:
+        """Lay the text out in a place, narrower by a scroll bar where it is too high for it."""
+        width_px = place.width()
+        if self.text.height_at_px(width_px) > place.height():
+            width_px -= self.scroll.verticalScrollBar().sizeHint().width()
+        self.scroll.setGeometry(place)
+        self.text.resize(width_px, max(self.text.height_at_px(width_px), place.height()))
 
 
 class ScanView(QWidget):
@@ -298,6 +417,9 @@ class ScanView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+        heading = _label(SCAN_HEADING, palette.TEXT_SECONDARY, 9)
+        heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(heading)
         for number, (plot_widget, name) in enumerate(
             zip(self.plots, ("x, y (µm)", "z (µm)", "signal"))
         ):
@@ -517,6 +639,11 @@ def _label(
     if right:
         label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     return label
+
+
+def _unbroken(text: str) -> str:
+    """A text whose lines do not end between "NA" and its number, or a number and its unit."""
+    return re.sub(r"(?<=\bNA) (?=\d)|(?<=\d) (?=(?:µm|mm|deg)\b)", "\N{NO-BREAK SPACE}", text)
 
 
 def _notice() -> QLabel:

@@ -40,6 +40,7 @@ from raycrafter.core.wavefront import (
     with_quadrature,
 )
 from raycrafter.core.windows import is_window
+from raycrafter.lenscatalog import vendors, whitebox
 
 # The points of the pupil the waves come from: more than the Strehl ratio needs, as the sum over the
 # volume goes to where the light is far out of focus.
@@ -358,6 +359,52 @@ def focused_light(
         * wave.numerical_aperture
         / wave.wavelength_mm,
     )
+
+
+# ------------------------------------------------------- an objective evenly filled
+
+
+def stated_numerical_aperture(state: OpticalState) -> float:
+    """The NA stated for the objective that focuses the light: by the maker of a black box, or a
+    catalogue design's patent. NaN where none is, or the light leaves it by the other side, as it
+    always does a datasheet objective, which cannot be turned round."""
+    last = last_lens(state)
+    if last is None:
+        return math.nan
+    if last.black_box is not None:  # its input is its back aperture
+        stated = None if last.flipped else whitebox.numerical_aperture(last.black_box)
+    elif not last.flipped:  # a catalogue design's front is its sample side
+        stated = None
+    else:
+        entry = vendors.load_catalog().get(last.part_number, last.vendor)
+        stated = None if entry is None else entry.numerical_aperture
+    return math.nan if stated is None else stated
+
+
+def evenly_filled_light(
+    state: OpticalState, light: AnyField, numerical_aperture: float, index: float
+) -> FocusedLight:
+    """The light of an objective of this NA, its pupil evenly filled with the field's light, in a
+    medium of this index: along the axis, by the sine condition, with no aberrations."""
+    x, y, share = polar_nodes(PUPIL_RINGS, PUPIL_SPOKES)
+    points = PupilWave(
+        light.wavelength_nm,
+        phase_mm=np.zeros(x.size),
+        cosine_l=numerical_aperture * x,
+        cosine_m=numerical_aperture * y,
+        image_index=index,
+        row=np.arange(x.size),
+        column=np.arange(x.size),
+        pupil_x=x,
+        pupil_y=y,
+        image_mm=np.zeros((x.size, 2)),
+        amplitude=np.ones(x.size),
+        spot_rms_mm=0.0,
+    )
+    wave = replace(
+        points, quadrature=points, quadrature_share=share, quadrature_spokes=PUPIL_SPOKES
+    )
+    return focused_light(state, light, wave)
 
 
 # --------------------------------------------------------------------- to the focus

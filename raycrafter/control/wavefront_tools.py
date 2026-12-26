@@ -60,9 +60,11 @@ class WavefrontTools:
         """The size of the spot in which two-photon excitation happens, for the selected field:
         light of more than 700 nm brought to a focus.
 
-        width_um is the full width at half maximum of the squared intensity in x, y and z (z
-        along the light), best_width_um that of the same light with no aberrations, and
-        peak_share the squared peak over the best's. focus_offset_um is how far behind the
+        width_um is the full width at half maximum (FWHM) of the squared intensity in x, y and z
+        (z along the light), best_width_um that of the same light with no aberrations, and
+        filled_width_um that of the objective's stated_numerical_aperture evenly filled, in this
+        medium, with no aberrations: what makers quote (null where no NA is stated). peak_share
+        is the squared peak over the best's. focus_offset_um is how far behind the
         image plane (the evaluation plane, if in use; negative: in front) the spot is brightest.
         included says what is and is not counted: an ideal lens, which is taken as an objective
         of its focal length, and the tissue add no aberrations. notes say what to put right for
@@ -70,7 +72,7 @@ class WavefrontTools:
         not on the bench. note says why there is no spot. See get_plot("two_photon") for the
         picture.
 
-        With ``across_scan`` (a few seconds), scan has the same sizes for angles_deg from 0 to
+        With ``across_scan`` (a few seconds), scan has the same FWHM for angles_deg from 0 to
         the design's largest, signal (a large fluorescent object, for the same power, 1 at the
         first angle), peak_signal (an object smaller than the spot) and light_through, and a
         note that says why there is no spot at some or all angles (null there);
@@ -82,6 +84,8 @@ class WavefrontTools:
             "wavelength_nm": spot.wavelength_nm,
             "width_um": [_number(width) for width in spot.width_um],
             "best_width_um": [_number(width) for width in spot.best_width_um],
+            "stated_numerical_aperture": _number(spot.stated_numerical_aperture),
+            "filled_width_um": [_number(width) for width in spot.filled_width_um],
             "peak_share": _number(spot.peak_share),
             "focus_offset_um": _number(spot.focus_offset_um, 3),
             "numerical_aperture": _number(spot.numerical_aperture),
