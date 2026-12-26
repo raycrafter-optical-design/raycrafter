@@ -67,7 +67,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     `_Workers` = a process pool, each process with its own `Prepared`. Three lenses -> `c.collection_triples.search_triples`: outer
     lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table (radius, slope along, slope across), every
     middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`.
-  - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: leaders re-tuned on 4096 rays (edge ever sharper), scored
+  - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
+    a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
     on 16384 with the 3 coating variants (`score`, `score_range`), `first_try` (the same ACL condenser twice, steep sides facing; a
     biconvex f 25-50 between for three), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
     (`checked`), `in_tie_groups` (overlapping coating ranges = one group, ordered by `room_for_error`: the share kept with lenses at
