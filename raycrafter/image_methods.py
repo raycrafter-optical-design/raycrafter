@@ -73,6 +73,12 @@ class ImageMethods:
         to stand as the picture does (``turned_upright``). With no image to give,
         ``unavailable_reason`` says why.
 
+        ``pixel_um`` is the side of one pixel of ``image`` on the image plane, and
+        ``spots_smaller_than_pixel`` is True if the field's RMS spot radius
+        (``rms_spot_radius_um``) is smaller than that, so that the lens's own blur cannot be
+        seen (a smaller ``width`` or more ``pixels`` shows it); both None where not known.
+        ``shown_source`` is the picture on the image's number of pixels, to set beside it.
+
         Parameters
         ----------
         picture : str, Path or numpy.ndarray, optional

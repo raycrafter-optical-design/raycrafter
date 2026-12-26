@@ -7,7 +7,7 @@ import pytest
 from scipy.ndimage import gaussian_filter
 
 from raycrafter.api import Bench
-from raycrafter.core.analysis import transmitted
+from raycrafter.core.analysis import trace_spot, transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.image_simulation import (
@@ -26,6 +26,7 @@ from raycrafter.core.image_simulation import (
     prepare_image_simulation,
     render_image,
     scene_lighting,
+    to_light,
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -599,3 +600,59 @@ def test_a_plate_tilted_in_converging_light_has_no_picture_and_one_in_parallel_l
     assert pictures["behind"].unavailable_reason == ONE_SIDED_REASON
     assert not pictures["in front"].unavailable_reason
     assert centroid_mm(pictures["in front"]) == pytest.approx((0.0, 0.0), abs=0.02)
+
+
+def test_the_picture_is_shown_on_as_many_pixels_as_the_image():
+    """#538: a picture with all its pixels beside an image of 200 made any lens look soft."""
+    picture = np.random.default_rng(1).random((900, 1800))
+    result = compute_image_simulation(
+        paraxial_camera()._state(), picture, 10.0, ONE_WAVELENGTH, pixels=PIXELS
+    )
+    shown = result.shown_source
+    assert shown.shape == (PIXELS // 2, PIXELS, 3)
+    assert to_light(shown).mean() == pytest.approx(to_light(result.source).mean(), rel=1e-3)
+    assert result.source.shape == (900, 1800, 3)  # still the picture as in its file
+
+
+def test_a_picture_with_fewer_pixels_than_the_image_is_shown_as_it_is():
+    picture = np.random.default_rng(1).random((20, 30))
+    result = compute_image_simulation(paraxial_camera()._state(), picture, 10.0, pixels=PIXELS)
+    assert result.shown_source is result.source
+
+
+@pytest.mark.parametrize("half_width_mm, pixel", [(20.0, "200"), (0.9, "9.0"), (1.2, "12")])
+def test_the_title_gives_the_pixels_size(half_width_mm, pixel):
+    result = ImageSimulationResult(
+        image=np.zeros((10, 200, 3)),
+        half_width_mm=half_width_mm,
+        half_height_mm=1.0,
+        wavelengths_nm=ONE_WAVELENGTH,
+    )
+    assert result.image_title() == (
+        f"Image: {2 * half_width_mm:.3g} x 2 mm, pixels of {pixel} µm at 587.6 nm"
+    )
+
+
+def test_spots_are_compared_with_the_pixel_by_the_status_bars_rms():
+    bench = paraxial_camera()  # an ideal lens on the axis: a spot of next to nothing
+    result = bench.image_simulation(width=10.0, pixels=PIXELS)
+    assert result.pixel_um == pytest.approx(2000.0 * result.half_width_mm / PIXELS)
+    assert result.rms_spot_radius_um == pytest.approx(1000.0 * bench.spots()[0].rms_radius)
+    assert result.spots_smaller_than_pixel is True
+
+    bench.set_image_z(240.0)  # 10 mm from focus
+    assert bench.image_simulation(width=10.0, pixels=PIXELS).spots_smaller_than_pixel is False
+    nothing = ImageSimulationResult()
+    assert nothing.pixel_um is None and nothing.spots_smaller_than_pixel is None
+
+
+def test_measuring_the_spot_does_not_change_the_rendered_image(monkeypatch):
+    bench = paraxial_camera()
+    with_it = bench.image_simulation(width=10.0, pixels=PIXELS)
+    shown = with_it.shown_source
+    dark = replace(trace_spot(bench._state()), x=np.empty(0), y=np.empty(0))
+    monkeypatch.setattr("raycrafter.core.image_simulation.trace_spot", lambda _state: replace(dark))
+    without = bench.image_simulation(width=10.0, pixels=PIXELS)
+    np.testing.assert_array_equal(with_it.image, without.image)
+    np.testing.assert_array_equal(with_it.source, without.source)
+    assert shown.shape[1] == PIXELS

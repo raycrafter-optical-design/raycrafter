@@ -10,6 +10,7 @@ from PyQt6.QtCore import QEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
+from raycrafter.api import Bench
 from raycrafter.core import image_simulation
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
@@ -616,12 +617,50 @@ def test_the_image_simulation_offers_the_built_in_photographs(application, disca
     simulation_window.pixels_box.setCurrentIndex(simulation_window.pixels_box.findData(200))
     simulation_window.render_image()
     simulation_window.wait_until_rendered()
-    assert simulation_window.source_item.image.shape == (1350, 1800, 3)
+    # The photograph (1800 across) is shown on the image's own number of pixels (#538).
+    assert simulation_window.source_item.image.shape == (150, 200, 3)
     # The lens's image lands upside down; it is shown upright, with no axes.
     assert simulation_window.result.turned_upright
     image_plot = simulation_window.image_plot.getPlotItem()
     assert not any(image_plot.getAxis(name).isVisible() for name in ("bottom", "left"))
-    assert " mm at " in image_plot.titleLabel.text
+    assert " mm, pixels of " in image_plot.titleLabel.text
+    window.close()
+
+
+@pytest.mark.parametrize("design, says_so", [("reverse telephoto", True), ("LA1509-A", False)])
+def test_the_image_simulation_says_when_the_blur_cannot_be_seen(
+    application, discard_unsaved_changes, design, says_so
+):
+    if design == "reverse telephoto":
+        model = OpticalModel()
+        model.state = EXAMPLES["Reverse telephoto (Optiland)"]()
+        window = MainWindow(model, focus_on_start=False)
+    else:
+        bench = Bench(empty=True)
+        bench.add_lens("LA1509-A")
+        bench.set_field(0, diameter_mm=20.0)
+        bench.add_field(angle_deg=12.0)
+        bench.autofocus()
+        model = OpticalModel()
+        model.state = bench._state()
+        window = MainWindow(model, focus_on_start=False)
+    window.show()
+    window.image_simulation_action.trigger()
+    simulation_window = window.image_window
+    note = simulation_window.small_spots_label
+    assert note.isHidden()
+    application.processEvents()
+
+    def places() -> list:
+        widgets = (simulation_window.source_plot, simulation_window.image_plot, note)
+        return [simulation_window.size(), *(widget.geometry() for widget in widgets)]
+
+    before = places()
+    simulation_window.render_image()
+    simulation_window.wait_until_rendered()
+    application.processEvents()
+    assert note.isHidden() != says_so
+    assert places() == before
     window.close()
 
 

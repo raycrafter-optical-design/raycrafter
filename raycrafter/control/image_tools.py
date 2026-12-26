@@ -7,6 +7,8 @@ module to keep it a manageable size.
 
 from __future__ import annotations
 
+import base64
+
 from raycrafter.core import eyepiece_sky, image_simulation, star_field, star_test
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
@@ -23,7 +25,7 @@ class ImageTools:
         picture_path: str | None = None,
         width: float | None = None,
         pixels: int = image_figures.PLOT_PIXELS,
-    ) -> bytes:
+    ) -> dict:
         """A picture (PNG) of a source picture beside the design's image of it: blur,
         distortion, colour fringes and shading at once. Geometric, so no diffraction.
 
@@ -34,6 +36,12 @@ class ImageTools:
         Focus first (autofocus). A collimated output has no image. While an evaluation plane is
         set the picture is imaged there, and the figure says so. With a light guide the
         picture only says that it does not apply (#331).
+
+        With the picture come pixel_um, the side of one pixel of the image on the image plane,
+        and spots_smaller_than_pixel: true if the selected field's RMS spot radius is smaller
+        than that, so that the blur seen is the picture's and not the lens's (use a smaller
+        width or more pixels). Both are null where there is no image, and the second where no
+        ray of the field arrives.
         """
         picture = None
         if picture_path is not None:
@@ -41,7 +49,12 @@ class ImageTools:
         result = image_simulation.compute_image_simulation(
             self.model.state, picture, width, pixels=pixels
         )
-        return figures.figure_to_png_bytes(image_figures.draw_image_simulation(result))
+        png = figures.figure_to_png_bytes(image_figures.draw_image_simulation(result))
+        return {
+            "png_base64": base64.b64encode(png).decode("ascii"),
+            "pixel_um": result.pixel_um,
+            "spots_smaller_than_pixel": result.spots_smaller_than_pixel,
+        }
 
     def get_star_field(
         self, width_deg: float | None = None, magnification: float | None = None
