@@ -81,7 +81,7 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `delete_element` | F: a part of the run goes from both passes, its last one ends the rule; the mirror takes the way back with it, and what was behind returns to its distance from the mirror |
 | `make_assembly`, `split_assembly`, `flip_assembly` | F within the run (return indices mapped); across the mirror or the end of the run refused. Return elements are in no assembly: they follow |
 | `rename_assembly`, `set_label`, `set_element_tolerances` | the part's; nothing moves |
-| `set_tolerances` | compensator gaps mapped to the first pass |
+| `set_tolerances`, `evaluate_errors` | compensator gaps mapped to the first pass |
 | instruments: `set_instrument_inputs`, `detach_instrument`, `remove_instrument` | F in front of the run, S behind; never in it, nor its mirror |
 | cage cubes | in front or behind only |
 | scanners | in front or behind only; the scan's fields follow as ever |

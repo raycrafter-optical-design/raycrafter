@@ -403,7 +403,7 @@ class RedSpotTrack:
 
 # From IMCCE's JGRS service (JUPOS's measures) on that date; ``scripts/update_red_spot.py``
 # rewrites this line at each release.
-STORED_RED_SPOT = RedSpotTrack(105.25, date(2026, 12, 23), 0.0531, "IMCCE JGRS, 2026-12-23")
+STORED_RED_SPOT = RedSpotTrack(105.41, date(2026, 12, 26), 0.0531, "IMCCE JGRS, 2026-12-26")
 _red_spot_track = STORED_RED_SPOT  # the one in use: the stored one until a fresh one comes
 
 

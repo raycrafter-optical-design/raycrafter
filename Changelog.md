@@ -8,6 +8,17 @@ Each release also has a release message on
 
 **New**
 
+- **The bench from above (x/z)** is now shown for every design: with fold mirrors, scanners, obstructions, cage cubes and tilted plates too. A galvo pair shows one axis' scan in each view. *Fold* works there for a bench that folds to the side ([#576](https://github.com/raycrafter-optical-design/raycrafter/issues/576)).
+
+**Fixes**
+
+- **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
+
+
+## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)
+
+**New**
+
 - **Send the light back through the same lenses**: right-click a flat mirror at angle 0°, or use *Edit > Send the light back*, and choose how many of the parts in front of it the light meets again. The way back is drawn behind the mirror, shaded, and stays the mirror image of the way there: change a part on either side and both follow. Deleting the mirror takes the way back with it. The tolerance analysis gives a lens met twice one set of errors, so a relay lens off centre is judged as it is on the bench, and includes a tilt of the mirror itself (±10′ unless you change it). Tilt that mirror by up to 5° with its *angle* box, or `set_mirror(tilt_deg=...)`, to part the light coming back from the light going in: it leaves by twice the tilt while the lenses stay where they are, in every analysis, view and file, Zemax's included. Scripts and agents: `send_light_back`, `release_return_pass` ([#588](https://github.com/raycrafter-optical-design/raycrafter/issues/588)).
 - **The datasheet objective** has its own button (O), under the paraxial lens, and a wide drawer with all its settings beside a diagram that redraws as you type. Select an objective on the bench to change it there ([#587](https://github.com/raycrafter-optical-design/raycrafter/issues/587)).
 - **Thorlabs' discontinued Ø2" achromats** (AC508-200 to -500, A, B and C coatings) are in the catalogue, marked *Discontinued* (also in `search_lenses`); ZMX import names them, and lenses still sold are offered first. AC508-400-B and -C are listed at 397.0 and 402.7 mm, as on Thorlabs' drawings.
@@ -27,7 +38,7 @@ Each release also has a release message on
 - **The MTF of a cut pupil** is more accurate. It now ends at the rim that cuts it (0.004 on a test design, [#579](https://github.com/raycrafter-optical-design/raycrafter/issues/579)). A straight edge was up to 0.0045 out, now 0.0005; other pupils move by less than 0.001 from this.
 - **On a curved image** the MTF, PSF, Airy radius and encircled energy are worked out on the surface's tangent plane ([#570](https://github.com/raycrafter-optical-design/raycrafter/issues/570), [#574](https://github.com/raycrafter-optical-design/raycrafter/issues/574)). Two test lenses' tangential MTFs were up to 0.01 from Zemax's, now 0.004 at most.
 - **The encircled-energy limit** is a perfect lens's own curve, vignetting included ([#577](https://github.com/raycrafter-optical-design/raycrafter/issues/577)). Off axis it is lower, by 0.03 at 17° and 0.10 at 30° on a test lens; the other curves move by up to 0.004.
-- **Strehl ratio against field**, and in the tolerance analysis, is more accurate: a test telescope's went from 0.204 to 0.208 ([#571](https://github.com/raycrafter-optical-design/raycrafter/issues/571)). Where a rim cuts the beam it was up to 0.008 off, now 0.0003: an Olympus objective's went from 0.389 to 0.381 ([evaluation #275](https://github.com/raycrafter-optical-design/evaluation/issues/275)). With spider vanes it was up to 0.026 off, now about 0.0006 (in the tolerance analysis, 0.004). Where the aberrations are too large to work it out, it is given as "≈ 0 (< 0.01)" if the rays show that ([#551](https://github.com/raycrafter-optical-design/raycrafter/issues/551)).
+- **Strehl ratio against field**, and in the tolerance analysis, is more accurate: a test telescope's went from 0.204 to 0.208 ([#571](https://github.com/raycrafter-optical-design/raycrafter/issues/571)). Where a rim cuts the beam it was up to 0.008 off, now 0.0003: an Olympus objective's went from 0.389 to 0.381 ([evaluation #275](https://github.com/raycrafter-optical-design/evaluation/issues/275)). With spider vanes it was up to 0.03 off, now about 0.0006 (in the tolerance analysis, 0.004). Where the aberrations are too large to work it out, it is given as "≈ 0 (< 0.01)" if the rays show that ([#551](https://github.com/raycrafter-optical-design/raycrafter/issues/551)).
 - **Spots** of a cut beam give the same Airy radius as the PSF; they were up to 7 % apart ([#546](https://github.com/raycrafter-optical-design/raycrafter/issues/546)). An RMS spot where a rim cuts only a sliver of the beam was up to 0.36 % low ([#568](https://github.com/raycrafter-optical-design/raycrafter/issues/568)).
 - **Seidel coefficients** are right for a converging or diverging beam that starts in front of the first lens (S1 was 2.5 times too large in one case, [#539](https://github.com/raycrafter-optical-design/raycrafter/issues/539)), and follow the stop fill fraction (4.7 times in another, [#573](https://github.com/raycrafter-optical-design/raycrafter/issues/573)).
 - **Image simulation and star pictures** no longer clip the corners of scanned and similar designs: a test chessboard's corner was 0.03 as bright as its centre, now 0.98; Zemax gives 0.99 ([#582](https://github.com/raycrafter-optical-design/raycrafter/issues/582)).
@@ -58,10 +69,10 @@ Each release also has a release message on
 **Window and agents**
 
 - **Zoom into the bench** with a pinch, or Cmd/Ctrl and scroll; scroll or drag empty space to pan; *Fit* or Cmd/Ctrl+0 shows it all. Gap labels stay in view, and Tab moves to the next gap box ([#303](https://github.com/raycrafter-optical-design/raycrafter/issues/303)).
-- **The bench from above (x/z)** is now shown for every design: with fold mirrors, scanners, obstructions, cage cubes and tilted plates too. A galvo pair shows one axis' scan in each view. *Fold* works there for a bench that folds to the side ([#576](https://github.com/raycrafter-optical-design/raycrafter/issues/576)). In x/z, the beam diameter that a filled stop sets was shown as 0 mm.
 - **The tool palette and its drawers** have a new look, floating over the window's left edge. An element being placed casts a soft shadow on the bench until it is put down.
 - **Black-box lenses** show which way round they go, with a small ray trace under the name. The TL200-2P2 tube lens is placed image side to the light, also by `add_lens`, and it and the FTH100-1064 have their real housings.
 - **"Switch to RayCrafter"** on a lesson's page brings RayCrafter to the front on Windows; it stayed behind the browser ([#113](https://github.com/raycrafter-optical-design/raycrafter/issues/113)).
+- **A scanner in front of a curved mirror** is no longer called "off F" of a lens behind that mirror, as in the *Parabolic scan engine* example.
 - **Black-box lenses in the list** are all shown; those the beams' wavelengths cannot use are faded. One used beyond its fitted range says which limit and by how much ([#575](https://github.com/raycrafter-optical-design/raycrafter/issues/575)).
 - **Dragging** is several times faster on a bench that scans many beams: only the selected field's clipped spot is measured until you let go.
 - **Smaller changes:** scan beams take the side view's colours, the plane captions are faint until pointed at, and *File > New from Example* is gone (use *Help > Examples*). *Re-import Original ZMX* asks before dropping coatings and other edits ([#544](https://github.com/raycrafter-optical-design/raycrafter/issues/544)).

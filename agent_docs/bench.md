@@ -414,6 +414,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `put_source_on_focus` (#279; `source_link`, `source_noun`, `put_source_on_focus_text` = the
   action's words, None when nothing to do): SP onto the first unit's F, SP only; refused for a
   locked source gap or an F in front of the axis start.
+  With a curved mirror in front of every lens there is neither link: the first lens's F says nothing then.
   With the first scanning mirror in front of every lens and curved mirror (#501) there is a
   SCANNER link instead of the SOURCE one, and the same action moves the scanner
   (`_move_scanner_onto`, by `key_planes.move_to`: its locked block goes along; refused if a
