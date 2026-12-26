@@ -200,6 +200,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   found design is opened with `load_project(project_file)`, so the window's link needs nothing new. Bench side:
   `raycrafter.tube_lens_methods` `find_tube_lens` (runs locally, `progress` and `stop` callables) -> `TubeLensResult`,
   `open_found_design`.
+- A scan lens (#593 recipe C, `c.scan_lens_search`, catalog.md): the same with `ct.scan_lens_jobs` (`ScanLensJobs`, a
+  `TubeLensJobs` of another `KIND`), `ct.scan_lens_worker` (`tube_lens_worker.answer_search`), `m.scan_lens_tools`
+  (`SCAN_LENS_TOOL_NAMES`), `raycrafter.scan_lens_methods` `find_scan_lens`; `open_found_design` opens its designs too.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the

@@ -51,6 +51,7 @@ from raycrafter.core.scan_lens_result import (
     ACHROMAT_PAIR,
     ScanDesign,
     ScanLensResult,
+    bought_sentence,
     nothing_to_scan_with,
     scan_coverage_sentence,
 )
@@ -657,6 +658,8 @@ def find_scan_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
+    if designs and bought is not None:
+        covered.append(bought_sentence(designs[0], bought))
     report(1.0, "Done")
     return ScanLensResult(
         request=request,

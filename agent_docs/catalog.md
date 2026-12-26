@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_search` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -132,6 +132,16 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     (glass, any order), `_promise` / `_promise_measured` (which designs get the costly as-built analysis; see
     `SPHERICAL_SIZE_WEIGHT`), `as_built_wavelengths`, `_first_with_each_count` (the best pair and triple are always
     listed), `_designs_to_build`, `_is_behind`, `_apply_preference`.
+- The scan lens from catalogue lenses (#593, recipe C) shares the above (`tube_lens_search`'s helpers, the job code) and adds:
+  - `c.scan_lens_task`: `ScanTask(SearchTask)`: the mirror at the front focal point within limits, `even_focus` (one
+    plane, worst point best), `even_merit`, costs for the angle at the image, the scan law and a missed focal length;
+    `polish` moves gaps and mirror.
+  - `c.scan_lens_combinations`: `representatives`, `all_triples` (first-order filter as a table, third-order sums, best
+    20,000 traced), `improved_by_swaps` (each lens for every other). Lists are judged with `focal_length_waves=0`.
+  - `c.scan_lens_measures`: `refocus_evenly`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
+  - `c.scan_lens_request` `ScanLensRequest`, `checked_scan`; `c.scan_lens_result` `ScanDesign`, `ScanLensResult`
+    (`achromat_pair`, `field_sentence`, `bought_sentence`); `c.scan_lens_search` `find_scan_lenses`.
+  - Tests: unit `test_scan_lens_request` `test_scan_lens_search` `test_scan_lens_jobs`, table `tests/small_scan_lens_table.py`.
 - `c.lens_file_reader`: `read_lens_surfaces`, a lens file's surfaces without Optiland (0.5 ms, not 15 to 25), equal
   to `prescription_from_zmx_text` for all 10,614 files; after new lens files, compare them all again.
 - `c.diode_windows` (#144, Rob 261223): a collimating asphere's vendor file (Thorlabs, Edmund; 345 parts:

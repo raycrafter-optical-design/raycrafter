@@ -14,9 +14,13 @@ from pathlib import Path
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.scan_lens_measures import ScanMeasures
 from raycrafter.core.scan_lens_request import ScanLensRequest
-from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+from raycrafter.core.tube_lens_result import SAME_STREHL, FoundDesign, TubeLensResult
 
 ACHROMAT_PAIR = "pair of achromats"
+
+# A lead in Strehl ratio over a bought lens that its own making errors, which are not known, could
+# not explain away: the found designs of #593 lose 0.04 to 0.13 between paper and as built
+CLEAR_LEAD = 0.1
 
 EVEN_FROM = 0.9  # a field whose lowest Strehl ratio is this share of its highest is even
 
@@ -61,10 +65,11 @@ class ScanDesign(FoundDesign):
 
     def to_plain(self) -> dict:
         plain = super().to_plain()
+        mirror_distance_mm = plain.pop("pupil_distance_mm")
         assert self.scan is not None
         return {
             **plain,
-            "mirror_distance_mm": plain.pop("pupil_distance_mm"),
+            "mirror_distance_mm": mirror_distance_mm,
             "scan": self.scan.to_plain(),
             "field": self.field_sentence(),
         }
@@ -156,6 +161,33 @@ def scan_coverage_sentence(coverage: Coverage, shapes: int, tried_among: int) ->
         "mirror moved; then in the best of them each lens was exchanged for every other of all "
         f"{coverage.lenses}. A better set may have been missed.{stopped}"
     )
+
+
+def bought_sentence(best: FoundDesign, bought: FoundDesign) -> str:
+    """How the first design compares with the bought lens, whose own making errors are not
+    known: a small lead makes it as good, not better."""
+    if best.measures.as_built is not None and bought.measures.as_built is not None:
+        ours, theirs = best.measures.as_built.median_strehl, bought.measures.as_built.median_strehl
+        how = "median Strehl ratio as built"
+    else:
+        ours, theirs = min(best.measures.strehl), min(bought.measures.strehl)
+        how = "lowest Strehl ratio of the field on paper"
+    lead = ours - theirs
+    if lead > CLEAR_LEAD:
+        verdict = "better than"
+    elif lead >= -SAME_STREHL:
+        verdict = "as good as"
+    else:
+        verdict = "not as good as"
+    text = (
+        f"The first design is {verdict} the bought {bought.name} "
+        f"({bought.measures.focal_length_mm:.1f} mm) for this light: {how} {ours:.2f} against "
+        f"{theirs:.2f}. What the bought lens loses in its making is not known"
+    )
+    through = bought.measures.light_through
+    if through < 0.999:
+        text += f", and at full scan it passes {100.0 * through:.0f} % of the light"
+    return text + "."
 
 
 def nothing_to_scan_with(

@@ -231,6 +231,21 @@ W: on Zemax rays in neither fit, the RMS errors inside the old range are 3 to 10
 followed as well or better (evaluation log, 2026-12-26). At the usual orders they were up to twice as large inside the old range. The
 drawn size came from the edge rays of the range, which the lens now stops, so the TL200-2P2 came out 31 mm in half-width, wider than the lens (28 mm).
 
+### 261226 A scan lens searched for among catalogue lenses (#593, recipe C)
+D: at most three lenses. W: measured at f = 40, 50, 60, 75 mm (4 mm beam, 13 deg, 920 to 1040 nm), the worst Strehl ratio of
+the field on paper is .83/.92/.94/.98 with three and .87/.92/.95/.99 with four; the few built have medians .78/.88/-/.89
+against .83/.88/-/.80. A generator for four would pay, if at all, near 40 mm only.
+D: every triple of some 600 representative ways round, then swaps among all. W: triples grown from the best pairs miss the
+best (.79 against .92 at 50 mm).
+D: lenses up to 52 mm. W: limited to 1.45 times the image, the best triple at 50 mm fell from .92 to .80.
+D: a focal length missed on the coarse grid of gaps costs nothing until the gaps have moved. W: the best triple at 50 mm is
+0.6 % off on the grid and was lost.
+D: the image plane is where the worst point is best, not the mean. W: an even field is what was asked for.
+D: the bought lens stands at its maker's mirror distance. W: at the others' distance the LSM04-BB lost 57 % of the light.
+D: a found design is "better than" a bought lens only with a lead over 0.1. W: the bought lens's own making errors are not
+known, and the found designs lose 0.04 to 0.13 to theirs.
+N: the room for the scanner, 18 mm, is an assumption: the scanner list has no housing.
+
 ### 261226 The found tube lens has the focal length asked for (#593, review)
 D: the focal length is held wherever a gap gives it; its tolerance is used only where none does, and the design says so.
 W: with the tolerance free every design ended at its long end (202 mm for 200), where the beam is slower and everything
