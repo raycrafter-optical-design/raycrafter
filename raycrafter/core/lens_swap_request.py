@@ -26,6 +26,7 @@ import math
 from dataclasses import dataclass, fields, replace
 
 from raycrafter.core import gaps
+from raycrafter.core.correction_collar import has_collar
 from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.design_form import (
     NEARLY_PARALLEL_URAD,
@@ -136,6 +137,8 @@ def swap_problem(state: OpticalState, element_index: int) -> str | None:
         return "A datasheet objective is not swapped: it is an ideal lens with given values"
     if lens.is_black_box:
         return "A black-box lens cannot be swapped for a better one yet"
+    if has_collar(lens):  # an objective from its published lenses
+        return "An objective is not swapped: no single lens of the catalogue does its work"
     if is_shaped(lens):
         return "A cylindrical or rectangular lens cannot be swapped for a better one yet"
     if lens.assembly_id is not None:

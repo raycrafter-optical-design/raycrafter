@@ -9,6 +9,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import examples
+from raycrafter.core.correction_collar import has_collar
 from raycrafter.core.design_check import check_design
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import COLLIMATE_SOURCE, EXPAND, RELAY, DesignRequest
@@ -19,7 +20,9 @@ from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, air_gaps, m
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.lens_swap import _LensSwap, find_better_lenses
 from raycrafter.core.lens_swap_bench import apply_lens_swap
+from raycrafter.core.lens_swap_first_order import BenchFirstOrder
 from raycrafter.core.lens_swap_request import LensSwapRequest, complete_request, swap_problem
+from raycrafter.core.lens_swap_sieve import QuickTrace
 from raycrafter.core.placement import make_lens
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -202,6 +205,15 @@ def test_an_objective_or_a_black_box_is_refused():
     bench.add_objective(10.0, 0.3)
     assert "datasheet objective" in swap_problem(bench._state(), 0)
     assert "black-box" in swap_problem(black_box_bench(0.0), 0)
+
+
+def test_the_published_cousa_is_refused_but_the_tube_lens_in_front_of_it_is_not():
+    state = examples.two_photon_cousa()
+    cousa = next(number for number, each in enumerate(state.elements) if has_collar(each))
+    assert "An objective is not swapped" in swap_problem(state, cousa)
+    assert swap_problem(state, cousa - 1) is None
+    request = complete_request(state, LensSwapRequest(cousa - 1))
+    QuickTrace(BenchFirstOrder(state, request.design_request(), cousa - 1), frozenset())
 
 
 def test_the_scan_lens_of_a_galvo_pair():
