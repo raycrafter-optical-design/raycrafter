@@ -532,6 +532,7 @@ def test_it_acts_on_the_design_that_is_on_the_bench(application):
     settle(window)
     assert STALE in dialog.message.text() and not dialog.apply_button.isEnabled()
     assert dialog.now_heading.text() == "Before"  # 170 mm is not what this bench has
+    assert dialog.now_heading.width() >= dialog.now_heading.sizeHint().width()
     window.design_bar.choose("nearer")
     settle(window)
     assert dialog.apply_button.isEnabled()

@@ -445,7 +445,8 @@ class GapsWindow(QDialog):
                 heading.setObjectName("gapsHeading")
                 heading.setIndent(0)  # in line with the values: a bordered label is set in
                 side = Qt.AlignmentFlag.AlignRight if column else Qt.AlignmentFlag.AlignLeft
-                grid.addWidget(heading, row, column, side)
+                heading.setAlignment(side | Qt.AlignmentFlag.AlignVCenter)
+                grid.addWidget(heading, row, column)  # it fills its column, whatever it says
                 headings.append(heading)
             return headings
 
