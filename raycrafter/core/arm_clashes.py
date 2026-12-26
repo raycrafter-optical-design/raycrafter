@@ -25,6 +25,7 @@ from raycrafter.core.state import OpticalState, PlacedLens, is_beam_splitter_cub
 SHRUNK_BY = 1e-3
 # Two parts further apart than this (mm) do not overlap: it is only rounding.
 SEPARATION_TOLERANCE_MM = 1e-7
+SAME_PLACE_MM = 1e-6  # two parts whose boxes in space agree to this are one
 
 
 def clashes(state: OpticalState) -> list[tuple[int, int]]:
@@ -37,7 +38,9 @@ def clashes(state: OpticalState) -> list[tuple[int, int]]:
         (first, second)
         for number, (first, leg, corners) in enumerate(parts)
         for second, other_leg, other_corners in parts[number + 1 :]
-        if leg != other_leg and _overlap(corners, other_corners)
+        if leg != other_leg
+        and not _in_one_place(corners, other_corners)
+        and _overlap(corners, other_corners)
     ]
 
 
@@ -78,6 +81,13 @@ def _glass_in_space(state: OpticalState) -> list[tuple[int, int, np.ndarray]]:
                 parts.append((index, leg, middle + (1.0 - SHRUNK_BY) * (corners - middle)))
         leg += fold_path.folds_path(element)
     return parts
+
+
+def _in_one_place(first: np.ndarray, second: np.ndarray) -> bool:
+    """True if two pieces of glass fill the same box in space: one part that the light meets twice,
+    in a design with no return pass to say so (one read from a ZMX file)."""
+    ends = [np.array([each.min(axis=0), each.max(axis=0)]) for each in (first, second)]
+    return bool(np.abs(ends[0] - ends[1]).max() < SAME_PLACE_MM)
 
 
 def _overlap(first: np.ndarray, second: np.ndarray) -> bool:

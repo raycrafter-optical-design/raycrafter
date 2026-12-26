@@ -28,8 +28,10 @@ from raycrafter.core.state import (
     PolarisationKind,
     is_beam_splitter_cube,
     is_polarisation_plate,
+    turns_light,
 )
 from raycrafter.core.tolerance_set import ToleranceSet
+from raycrafter.core.zmx_cube import with_diagonals
 from raycrafter.core.zmx_export import file_pivot_z_mm
 from raycrafter.core.zmx_export_fields import loses_a_side
 from raycrafter.core.zmx_fold_export import ascii_comment
@@ -59,7 +61,7 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         One short phrase for each part left out, e.g. ``"the detector"``.
     """
     left_out: list[str] = []
-    left_out += _fields_left_out(state)
+    left_out += _fields_left_out(with_diagonals(state))  # a cube may fold the path, as a mirror
     left_out += _bench_settings_left_out(state)
     if state.assembly_names or any(element.assembly_id is not None for element in state.elements):
         left_out.append("which lenses form an assembly (they come back as separate lenses)")
@@ -90,12 +92,20 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         left_out.append(
             "the shape of scanner mirrors' plates (each is written as the rectangle that holds it)"
         )
-    if any(is_beam_splitter_cube(element) for element in state.elements):
-        # (#592) Only those the light goes straight through are written (``zmx_problem``).
+    cubes = [element for element in state.elements if is_beam_splitter_cube(element)]
+    if not all(map(turns_light, cubes)):  # (#592)
         left_out.append(
-            "the diagonal of beam splitter cubes (each is written as the block of glass it is for "
-            "light going straight through, and comes back as a square plate), and how it shares the "
-            "light"
+            "the diagonal of beam splitter cubes the light goes straight through (each is written "
+            "as its block of glass, and comes back as a square plate)"
+        )
+    if cubes:
+        left_out.append(
+            "how beam splitter cubes share the light, and their polarisation"
+            + (
+                " (a diagonal that turns the light is written as a mirror, which turns all of it)"
+                if any(map(turns_light, cubes))
+                else ""
+            )
         )
     if any(is_polarisation_plate(element) for element in state.elements):
         left_out.append(

@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_system_lines`
 `c.zmx_plate_export`; the Bench file methods are
@@ -14,7 +14,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_lens_sizes` (#145) `test_zmx_import_object` `test_zmx_front_stop_aiming`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations` `test_zmx_system_lines`
-`test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_plate_tilt_files`, `test_zmx_cube` (its independent trace of a file, rims included: `tests/zmx_in_space.py`), `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -268,6 +268,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   break(-a, -b, order flag 1), the second undoing the first (a fold's two are equal), any direction.
   Angles both ways, and `read_tilted_mirror` (what counts as one; up to 5 deg). `zmx_fold_export._folds`
   writes it, `zmx_unfold._tilted_flat_mirror` reads it. Project file: `tilt_deg` of a mirror, written only if not 0.
+- `c.zmx_cube` (#592): a cube that turns the light is front face / break 45 / MIRROR in the glass / break 45 / back face.
+  `with_diagonals` (first thing in `save_zmx`, after `check_foldable`) gives the bench with each diagonal as a fold mirror behind
+  its cube in `elements`, its z in the middle of the glass, so signs, `signs_matter` and mirror counts are any fold's;
+  `is_diagonal` is what `insert_folds` lets stand in glass. Import: `cubes_from_folds` (before `refuse_folds_in_glass`) makes a
+  cube of a flat square block of cube glass with a full 45-degree diagonal in its middle, `turned_share` 1, with a note; any other mirror
+  in glass is refused. A straight pass is a square window, both ways. An imported return pass has each part twice in one place:
+  `arm_clashes` leaves such pairs out.
 - `c.zmx_plate_export` (#425): the file is written with the plates untilted (`untilted_plates`), each
   front face marked (`mark_plates`, `MARKER`); after `insert_folds`, `write_plate_tilts` puts a
   COORDBRK of the tilt in front (thickness 0, the surface in front shortened so the front vertex is where
@@ -538,8 +545,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   UTF-16 with a byte order mark before writing any other text).
 - A beam splitter cube (#592) is its own element type, `beam_splitter_cube` (`front_z_mm`, `size_mm`, `material`, `coating`,
   `turn_deg`, `turns`, `turns_back`, and how it shares the light: `ADDED_BEAM_SPLITTER_CUBE_KEYS`), not a window with more keys: 0.1.8 would open such a window and drop the diagonal. It refuses the
-  type as made by a later version. ZMX: a cube that turns the light on either pass is refused (`beam_splitter_cube.zmx_problem`);
-  one that lets it straight through is written as its block of glass, with a note.
+  type as made by a later version. ZMX: `c.zmx_cube` above.
 - A wave plate or polariser is an element type, `polarisation_plate`, for the same reason. The design key `source_polarisation` is written only for
   polarised light (as `return_passes`), so 0.1.8 opens every other design. ZMX: the plates' glass, with a note (`c.zmx_left_out`).
 - `return_passes` (#588, return_pass.md) is written only when the design has one, so that an older

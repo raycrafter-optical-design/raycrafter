@@ -46,6 +46,8 @@ An obstruction is a flat surface with Zemax's obscuration of its body's shape (`
 a second surface, turned by coordinate breaks about z where they are off Zemax's arm directions
 (``zmx_obstructions``, #374, #393, #418).
 
+A beam splitter cube that turns the light is written as its glass with a mirror in it
+(``zmx_cube``, #592); one that does not, as a square plate.
 A cage cube's openings are round apertures, the largest circle inside each, around its optic
 (``cage_cubes.with_round_openings``, #471).
 
@@ -89,7 +91,6 @@ from optiland.optic import Optic
 from raycrafter.core import cage_cubes, field_launch, scanners
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
-from raycrafter.core.beam_splitter_cube import zmx_problem
 from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
@@ -108,6 +109,7 @@ from raycrafter.core.optic_builder import (
 from raycrafter.core.prescription import surfaces_in_air
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.zmx_cube import with_diagonals
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_export_fields import (
@@ -157,9 +159,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
     that cannot be written (a mirror turning the light in a direction other than +x, -x, +y
-    or -y, a cube that turns the light, a black box, a datasheet objective, or a cylindrical
-    or rectangular lens turned other than by 0 or 90 degrees) raises
-    ``ValueError``, and no file is written.
+    or -y, a black box, a datasheet objective, or a cylindrical or rectangular lens turned other
+    than by 0 or 90 degrees) raises ``ValueError``, and no file is written.
 
     Parameters
     ----------
@@ -174,9 +175,9 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     source_medium = state.medium_at_source()
     # A cage cube is written as round apertures and its optic (#471).
     state = cage_cubes.with_round_openings(state)
-    if problem := zmx_problem(state):  # a cube that turns the light (#592)
-        raise ValueError(problem)
     check_foldable(state)
+    # The diagonal of a beam splitter cube that turns the light is one more fold mirror (#592).
+    state = with_diagonals(state)
     boxes = [lens.name for lens in state.lenses if lens.is_black_box]
     if boxes:
         raise ValueError(

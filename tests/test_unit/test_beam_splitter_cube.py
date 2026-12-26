@@ -503,12 +503,10 @@ def test_the_state_goes_to_another_process_and_back():
     assert again == state and again.elements[0].cube == state.elements[0].cube
 
 
-def test_zmx_refuses_a_cube_that_turns_the_light(tmp_path):
+def test_zmx_of_a_cube_that_only_lets_the_light_through(tmp_path):
+    """One that turns it: ``test_zmx_cube``."""
     path = tmp_path / "cube.zmx"
     tools = case_that_must_work()
-    with pytest.raises(ValueError, match="cannot write to a ZMX file yet"):
-        tools.model.save_zmx(path)
-    assert not path.exists()
     tools.set_beam_splitter_cube(0, turns_back=False)
     assert any(
         "diagonal of beam splitter cubes" in each for each in left_out_of_zmx(tools.model.state)
