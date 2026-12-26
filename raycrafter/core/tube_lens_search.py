@@ -55,6 +55,16 @@ from raycrafter.core.oriented_lenses import (
     has_coating_for,
     lenses_for_search,
 )
+from raycrafter.core.search_limits import (
+    compared_notes,
+    lenses_within_limits,
+    limit_sentences,
+    limits_in_the_way,
+    nothing_found_sentences,
+    space_and_pulse,
+    task_limits,
+    why_over_limits,
+)
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
@@ -159,9 +169,12 @@ def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
     return reason
 
 
-def _lenses_for(request: TubeLensRequest, table: LensShapeTable) -> SearchLenses:
-    """The lenses a request allows, as arrays at its wavelengths."""
-    return lenses_for_search(
+def _lenses_for(
+    request: TubeLensRequest, table: LensShapeTable, within_limits: bool = True
+) -> SearchLenses:
+    """The lenses a request allows, as arrays at its wavelengths; ``within_limits`` False for
+    those too that stretch a pulse too much."""
+    found = lenses_for_search(
         table,
         request.wavelengths_nm,
         _wanted(request),
@@ -170,6 +183,7 @@ def _lenses_for(request: TubeLensRequest, table: LensShapeTable) -> SearchLenses
         request.preferred_supplier,
         too_narrow=WRONG_SIZE,
     )
+    return lenses_within_limits(found, request) if within_limits else found
 
 
 def _light(request: TubeLensRequest) -> Light:
@@ -192,7 +206,18 @@ def _task(request: TubeLensRequest, lenses: OrientedLenses) -> SearchTask:
         pupil_distance_mm=request.pupil_distance_mm,
         longest_mm=request.longest_mm,
         least_room_behind_mm=request.least_room_behind_mm,
+        limits=task_limits(request, lenses, request.pupil_distance_mm),
     )
+
+
+def _limits_in_the_way(
+    request: TubeLensRequest, table: LensShapeTable, counts: list[int]
+) -> list[str]:
+    """``limits_in_the_way`` among all the lenses, those left out for a limit too."""
+    everything = _lenses_for(request, table, within_limits=False).oriented
+    if not len(everything):
+        return []
+    return limits_in_the_way(_task(request, everything), counts, request)
 
 
 @dataclass
@@ -352,6 +377,7 @@ def _measured(
         spherical_sizes_waves=candidate.spherical_sizes_waves,
         measures=measures,
         notes=[*candidate.any_coating_notes, *_notes_on(candidate, measures, request)],
+        space_and_pulse=space_and_pulse(state, request),
         state=state,
     )
 
@@ -398,7 +424,8 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
     off = abs(measures.focal_length_mm / request.focal_length_mm - 1.0)
     if not off <= 1.05 * request.focal_tolerance_percent / 100.0 + FOCAL_LENGTH_SHOWN:
         return "the focal length is out of tolerance"
-    return ""
+    assert design.space_and_pulse is not None
+    return why_over_limits(design.space_and_pulse, request)
 
 
 def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
@@ -526,6 +553,8 @@ def _single_achromat(
         return None, f"{_name(candidate.parts)} could not be set up for this light: {reason}"
     if note:
         design.notes = [note]  # it says more than the note on a focal length that is off
+    assert design.space_and_pulse is not None
+    design.notes += compared_notes(design.space_and_pulse, request)
     return design, ""
 
 
@@ -583,6 +612,8 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
         "As built counts only errors in how the whole lens is mounted. Its maker's own "
         "tolerances and its transmission are not known"
     )
+    space = space_and_pulse(state, request)
+    notes += compared_notes(space, request)
     design = FoundDesign(
         kind=BOUGHT,
         name=entry.part_number,
@@ -596,6 +627,7 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
         spherical_sizes_waves=None,
         measures=measures,
         notes=notes,
+        space_and_pulse=space,
         state=state,
     )
     return design, ""
@@ -673,7 +705,11 @@ def find_tube_lenses(
         raise ValueError(f"Not in the catalogue, so it cannot be left out: {', '.join(unknown)}")
     lenses = _lenses_for(request, table)
     shape_count = len(lenses.oriented.shapes)
+    counts = list(range(request.fewest_lenses, request.most_lenses + 1))
     if not len(lenses.oriented):
+        in_the_way = _limits_in_the_way(request, table, counts)
+        if in_the_way:
+            raise ValueError(" ".join(["No lens can be used.", *in_the_way]))
         raise ValueError(
             f"No lens of {' or '.join(request.suppliers)} can be used: the light is "
             f"{request.clear_diameter_needed_mm:.1f} mm wide at the first lens, and lenses up to "
@@ -697,12 +733,12 @@ def find_tube_lenses(
             if request.focal_tolerance_percent
             else "No design with another focal length is taken."
         ),
+        *limit_sentences(request),
     ]
 
     # What share of the time each part takes, roughly: the triples and the builds
     as_built_share = 0.75 if request.as_built else 0.0
     search_share = (1.0 - as_built_share) * 0.55
-    counts = list(range(request.fewest_lenses, request.most_lenses + 1))
     weights = {1: 0.01, 2: 0.05, 3: 0.94}
     total_weight = sum(weights[count] for count in counts)
     coverage: list[Coverage] = []
@@ -851,7 +887,9 @@ def find_tube_lenses(
             "most promising one was looked at."
         )
     if not designs:
-        covered.append(nothing_found(request, coverage, dropped, stopped))
+        in_the_way = [] if stopped else _limits_in_the_way(request, table, counts)
+        reason = nothing_found(request, coverage, dropped, stopped)
+        covered += nothing_found_sentences(reason, in_the_way, request)
     elif request.as_built and not stopped:
         covered.append(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer "

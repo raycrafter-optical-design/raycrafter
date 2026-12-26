@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, replace
 
 from raycrafter.core.scan_lens_task import F_TAN_THETA, F_THETA
+from raycrafter.core.search_limits import BEFORE, checked_place
 from raycrafter.core.tube_lens_request import (
     MOST_LENSES,
     TubeLensRequest,
@@ -108,6 +109,14 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
     ValueError
         With the reason, if a value makes no sense.
     """
+    if (
+        checked_place(request.free_space_at) == BEFORE
+    ):  # the scanner and what else stands there share the room
+        request = replace(request, free_space_at=BEFORE)
+        room_mm = request.free_before_mm(request.least_mirror_room_mm)
+        if request.pupil_distance_mm == request.least_mirror_room_mm:
+            request = replace(request, pupil_distance_mm=None)
+        request = replace(request, least_mirror_room_mm=room_mm)
     if request.pupil_distance_mm not in (None, request.least_mirror_room_mm):
         raise ValueError(
             "The search chooses the distance from the mirror to the lens: give the least and the "

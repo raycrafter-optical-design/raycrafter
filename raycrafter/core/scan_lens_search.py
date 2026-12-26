@@ -30,7 +30,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.fast_trace import Light
-from raycrafter.core.lens_search import Coverage, Found, search
+from raycrafter.core.lens_search import Coverage, Found, added_coverage, search
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import OrientedLenses, SearchLenses
 from raycrafter.core.scan_lens_combinations import (
@@ -57,6 +57,15 @@ from raycrafter.core.scan_lens_result import (
     scan_coverage_sentence,
 )
 from raycrafter.core.scan_lens_task import ScanTask, polish
+from raycrafter.core.search_limits import (
+    compared_notes,
+    each_place,
+    limit_sentences,
+    limits_in_the_way,
+    nothing_found_sentences,
+    space_and_pulse,
+    task_limits,
+)
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
@@ -154,12 +163,23 @@ def _task(request: ScanLensRequest, lenses: OrientedLenses) -> ScanTask:
         longest_mm=request.longest_mm,
         least_room_behind_mm=request.least_room_behind_mm,
         clearance_mm=CLEARANCE_MM,
+        limits=task_limits(request, lenses),
         least_mirror_room_mm=request.least_mirror_room_mm,
         most_mirror_distance_mm=request.most_mirror_distance_mm,
         telecentric_limit_deg=request.telecentric_limit_deg,
         scan_law=request.scan_law,
         scan_error_limit_percent=request.scan_error_limit_percent,
     )
+
+
+def _limits_in_the_way(
+    request: ScanLensRequest, table: LensShapeTable, counts: list[int]
+) -> list[str]:
+    """``limits_in_the_way`` among all the lenses, those left out for a limit too."""
+    everything = _lenses_for(request, table, within_limits=False).oriented
+    if not len(everything):
+        return []
+    return limits_in_the_way(_task(request, everything), counts, request)
 
 
 def _of_designs(
@@ -225,6 +245,7 @@ def _measured(
         spherical_sizes_waves=candidate.spherical_sizes_waves,
         measures=measures,
         notes=[*candidate.any_coating_notes, *_notes_on(candidate, measures, request)],
+        space_and_pulse=space_and_pulse(state, request),
         state=state,
         scan=scan_measures(state, light, measures, catalog),
     )
@@ -281,9 +302,12 @@ def _best_of(
         return None, f"No {kind} of the focal length passes the light inside its rim"
     (candidate,) = _of_designs(task, best, lenses, request)
     try:
-        return _measured(candidate, request, catalog, kind), ""
+        design = _measured(candidate, request, catalog, kind)
     except ValueError as reason:
         return None, f"{_name(candidate.parts)} could not be set up for this light: {reason}"
+    assert design.space_and_pulse is not None
+    design.notes += compared_notes(design.space_and_pulse, request)
+    return design, ""
 
 
 def _single_achromat(
@@ -302,7 +326,7 @@ def _single_achromat(
     reach = max(ACHROMAT_FOCAL_TOLERANCE, 1.02 * nearest)
     return _best_of(
         # What one lens leaves room for is what it is: only the light must pass
-        replace(task, focal_tolerance=reach, least_room_behind_mm=0.0),
+        replace(task, focal_tolerance=reach, least_room_behind_mm=0.0, limits=None),
         np.where(off <= reach)[0][:, None],
         lenses,
         request,
@@ -397,6 +421,8 @@ def _bought_lens(
         "As built counts only errors in how the whole lens is mounted. Its maker's own "
         "tolerances and its transmission are not known"
     )
+    space = space_and_pulse(state, request)
+    notes += compared_notes(space, request)
     design = ScanDesign(
         kind=BOUGHT,
         name=entry.part_number,
@@ -410,6 +436,7 @@ def _bought_lens(
         spherical_sizes_waves=None,
         measures=measures,
         notes=notes,
+        space_and_pulse=space,
         state=state,
         scan=scan_measures(state, light, measures, catalog),
     )
@@ -452,6 +479,24 @@ def _searched(
         )
     coverage.finished = not stop()
     return designs, coverage, len(pool)
+
+
+def _searched_each_place(
+    task: ScanTask, lens_count: int, progress: Progress, stop: Stop
+) -> tuple[Designs, Coverage, int]:
+    """``_searched``, with three lenses and a space that may be in either gap once for each."""
+    tasks = each_place(task, lens_count) if lens_count > 2 else [task]  # ``search`` does pairs
+    designs, coverage, tried_among = no_designs(lens_count), None, 0
+    for number, one in enumerate(tasks):
+
+        def tell(fraction: float, text: str, number: int = number) -> None:
+            progress((number + fraction) / len(tasks), text)
+
+        found, counted, tried_among = _searched(one, lens_count, tell, stop)
+        designs = designs.joined(found).best(len(designs) + len(found))
+        coverage = counted if coverage is None else added_coverage([coverage, counted])
+    assert coverage is not None
+    return designs, coverage, tried_among
 
 
 def _shortlist(
@@ -521,6 +566,7 @@ def _what_was_searched(request: ScanLensRequest, lenses: SearchLenses, light: Li
         f"square, and the spot is within {request.scan_error_limit_percent:g} % of {law}: designs "
         "over these limits are left out.",
         *filter(None, [mirror_sentence(request)]),
+        *limit_sentences(request),
     ]
 
 
@@ -561,7 +607,11 @@ def find_scan_lenses(
         table = LensShapeTable(catalog)
     report(0.0, "Reading the lenses")
     lenses = _lenses_for(request, table)
+    counts = list(range(request.fewest_lenses, request.most_lenses + 1))
     if not len(lenses.oriented):
+        in_the_way = _limits_in_the_way(request, table, counts)
+        if in_the_way:
+            raise ValueError(" ".join(["No lens can be used.", *in_the_way]))
         raise ValueError(
             f"No lens of {' or '.join(request.suppliers)} can be used: with the mirror "
             f"{request.least_mirror_room_mm:g} mm in front, the light is "
@@ -577,7 +627,6 @@ def find_scan_lenses(
     # What share of the time each part takes, roughly
     as_built_share = 0.7 if request.as_built else 0.0
     search_share = (1.0 - as_built_share) * 0.65
-    counts = list(range(request.fewest_lenses, request.most_lenses + 1))
     total_weight = sum(STAGE_WEIGHTS[count] for count in counts)
     coverage: list[Coverage] = []
     candidates: list[_ScanCandidate] = []
@@ -588,7 +637,7 @@ def find_scan_lenses(
         def tell(fraction: float, text: str, base: float = done, share: float = share) -> None:
             report(base + share * fraction, text)
 
-        designs_found, numbers, tried_among = _searched(task, count, tell, stop)
+        designs_found, numbers, tried_among = _searched_each_place(task, count, tell, stop)
         coverage.append(numbers)
         covered.append(scan_coverage_sentence(numbers, len(lenses.oriented.shapes), tried_among))
         best = designs_found.best(KEPT_OF_EACH_COUNT) if len(designs_found) else no_designs(count)
@@ -669,7 +718,9 @@ def find_scan_lenses(
     if len(designs) > 1:
         covered.append(tie_sentence(designs))
     if not designs:
-        covered.append(nothing_to_scan_with(request, coverage, dropped, stopped))
+        in_the_way = [] if stopped else _limits_in_the_way(request, table, counts)
+        no_design = nothing_to_scan_with(request, coverage, dropped, stopped)
+        covered += nothing_found_sentences(no_design, in_the_way, request)
     elif request.as_built and not stopped:
         covered.append(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer "

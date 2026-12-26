@@ -12,6 +12,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
+from raycrafter.core.search_limits import SearchLimits, checked_limits, fewest_with_space
 from raycrafter.lenscatalog import edmund_optics, thorlabs
 
 SUPPLIERS = (thorlabs.VENDOR_NAME, edmund_optics.VENDOR_NAME)
@@ -30,8 +31,9 @@ WIDEST_LENS_FACTOR = 2.2
 
 
 @dataclass(frozen=True)
-class TubeLensRequest:
-    """A tube lens to be found among catalogue lenses.
+class TubeLensRequest(SearchLimits):
+    """A tube lens to be found among catalogue lenses. The limits it can have too, a space kept
+    free and a greatest pulse stretching, are ``SearchLimits``'s.
 
     Attributes
     ----------
@@ -190,6 +192,8 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         raise ValueError(
             f"The numbers of lenses must be from 1 to {MOST_LENSES}, the fewest no more than the most"
         )
+    request = checked_limits(request, wavelengths)
+    fewest = fewest_with_space(request, request.fewest_lenses, request.most_lenses)
     suppliers = tuple(dict.fromkeys(_supplier(name) for name in as_list(request.suppliers)))
     if not suppliers:
         raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
@@ -210,19 +214,26 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         wavelengths_nm=wavelengths,
         suppliers=suppliers,
         preferred_supplier=preferred,
+        fewest_lenses=fewest,
         leave_out=tuple(str(part).strip() for part in as_list(request.leave_out)),
         pupil_distance_mm=(
-            PUPIL_DISTANCE_SHARE * focal
+            request.free_before_mm(PUPIL_DISTANCE_SHARE * focal)
             if request.pupil_distance_mm is None
             else request.pupil_distance_mm
         ),
         longest_mm=LONGEST_SHARE * focal if request.longest_mm is None else request.longest_mm,
-        least_room_behind_mm=(
+        least_room_behind_mm=request.free_behind_mm(
             ROOM_BEHIND_SHARE * focal
             if request.least_room_behind_mm is None
             else request.least_room_behind_mm
         ),
     )
+    assert filled.pupil_distance_mm is not None
+    if filled.free_before_mm(0.0) > filled.pupil_distance_mm:
+        raise ValueError(
+            f"{filled.free_space_mm:g} mm cannot stay free before the first lens, which stands "
+            f"{filled.pupil_distance_mm:g} mm from the pupil: allow a longer distance"
+        )
     largest = request.largest_diameter_mm
     if largest is None:
         largest = WIDEST_LENS_FACTOR * filled.clear_diameter_needed_mm
@@ -232,4 +243,6 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     assert filled.least_room_behind_mm is not None and filled.longest_mm is not None
     if filled.least_room_behind_mm >= filled.longest_mm:
         raise ValueError("The room behind the last lens must be less than the greatest length")
+    if filled.lenses_for_space > 1 and filled.free_space_mm >= filled.longest_mm:
+        raise ValueError("The free space must be less than the greatest length")
     return replace(filled, largest_diameter_mm=largest)

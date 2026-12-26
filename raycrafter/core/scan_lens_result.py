@@ -99,10 +99,11 @@ class ScanLensResult(TubeLensResult):
         """The designs and what they are compared with, a line each, for printing: rank, focal
         length, the Strehl ratio on the axis, at half and at full scan, the median of the worst
         one as built, the curvature of the field, the angle at the image, the departure from
-        f-theta, the distances from the mirror to the lens and from the lens to the image."""
+        f-theta, the distances from the mirror to the lens and from the lens to the image, and the
+        glass's dispersion (GDD)."""
         lines = [
             f"{'rank':<18}{'f mm':>6}{'Strehl 0, half, full':>23}{'built':>7}{'curved mm':>11}"
-            f"{'square deg':>12}{'f-theta %':>11}{'mirror mm':>11}{'image mm':>10}  parts"
+            f"{'square deg':>12}{'f-theta %':>11}{'mirror mm':>11}{'image mm':>10}{'GDD fs2':>9}  parts"
         ]
         for design in [*self.designs, *self.compared()]:
             measures = design.measures
@@ -113,10 +114,13 @@ class ScanLensResult(TubeLensResult):
             rank = f"{design.rank}{' (tie)' if tied else ''}" if design.rank else design.kind
             strehl = " ".join(f"{value:.2f}" for value in measures.strehl)
             curved = "-" if scan.curvature_mm is None else f"{scan.curvature_mm:.2f}"
+            pulse = design.space_and_pulse
+            gdd = pulse.gdd_text if pulse else "-"
             lines.append(
                 f"{rank:<18}{measures.focal_length_mm:>6.1f}{strehl:>23}{built:>7}{curved:>11}"
                 f"{scan.telecentric_deg:>12.1f}{scan.f_theta_percent:>11.1f}"
-                f"{design.pupil_distance_mm:>11.1f}{measures.room_behind_mm:>10.1f}  {design.name}"
+                f"{design.pupil_distance_mm:>11.1f}{measures.room_behind_mm:>10.1f}{gdd:>9}  "
+                f"{design.name}"
             )
         return "\n".join(lines)
 

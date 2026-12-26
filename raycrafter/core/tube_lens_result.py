@@ -13,6 +13,7 @@ from pathlib import Path
 
 from raycrafter.core import mount_presets, project_file
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
+from raycrafter.core.search_limits import SpaceAndPulse
 from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import DEFAULT_SOURCE_DECENTRE_MM, DEFAULT_SOURCE_TILT_DEG
@@ -62,6 +63,8 @@ class FoundDesign:
     notes : list of str
         What to know of it: used with a coating not made for the wavelengths, a focal length
         that is not the one asked for, a bought lens used beyond what it was made for.
+    space_and_pulse : SpaceAndPulse or None
+        What it leaves empty, rims included, and how much it stretches a short pulse.
     rank : int
         Its place in the result, from 1. Designs too close to call share one (``give_ranks``);
         0 for the two that the others are compared with.
@@ -83,6 +86,7 @@ class FoundDesign:
     spherical_sizes_waves: float | None
     measures: DesignMeasures
     notes: list[str] = field(default_factory=list)
+    space_and_pulse: SpaceAndPulse | None = None
     rank: int = 0
     state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
     project_file: str = ""
@@ -131,6 +135,7 @@ class FoundDesign:
             "merit_waves": self.merit_waves,
             "spherical_sizes_waves": self.spherical_sizes_waves,
             **self.measures.to_plain(),
+            **(self.space_and_pulse.to_plain() if self.space_and_pulse else {}),
             "notes": self.notes,
             "project_file": self.project_file,
         }
@@ -189,9 +194,10 @@ class TubeLensResult:
     def table(self) -> str:
         """The designs and the two they are compared with, a line each, for printing: rank, focal
         length, the worst Strehl ratio over the field on paper and the median as built, length,
-        room behind the last lens, and the parts."""
+        room behind the last lens, the glass's dispersion (GDD), and the parts."""
         lines = [
-            f"{'rank':<16}{'f mm':>7}{'paper':>7}{'built':>7}{'long mm':>9}{'room mm':>9}  parts"
+            f"{'rank':<16}{'f mm':>7}{'paper':>7}{'built':>7}{'long mm':>9}{'room mm':>9}{'GDD fs2':>9}  "
+            "parts"
         ]
         compared = [each for each in (self.single_achromat, self.bought_lens) if each is not None]
         for design in [*self.designs, *compared]:
@@ -199,9 +205,12 @@ class TubeLensResult:
             built = "-" if measures.as_built is None else f"{measures.as_built.median_strehl:.2f}"
             tied = sum(other.rank == design.rank for other in self.designs) > 1
             rank = f"{design.rank}{' (tie)' if tied else ''}" if design.rank else design.kind
+            pulse = design.space_and_pulse
+            gdd = pulse.gdd_text if pulse else "-"
             lines.append(
                 f"{rank:<16}{measures.focal_length_mm:>7.1f}{min(measures.strehl):>7.2f}{built:>7}"
-                f"{measures.length_mm:>9.0f}{measures.room_behind_mm:>9.0f}  {design.name}"
+                f"{measures.length_mm:>9.0f}{measures.room_behind_mm:>9.0f}{gdd:>9}  "
+                f"{design.name}"
             )
         return "\n".join(lines)
 
