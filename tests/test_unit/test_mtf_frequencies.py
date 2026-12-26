@@ -13,7 +13,7 @@ from scipy.special import j1
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import mtf
+from raycrafter.core import mtf, mtf_pupil
 from raycrafter.core.model import OpticalModel
 from tests.test_unit.test_cylinder_wavefront import (
     ZEMAX_PCX_TANGENTIAL,
@@ -37,11 +37,18 @@ def defocused_lens(image_z_mm: float, diameter_mm: float = 10.0) -> Bench:
     return bench
 
 
+def usual_frequencies(result: mtf.MtfResult) -> np.ndarray:
+    """The even frequencies of default curves, without those added between (``mtf_points``)."""
+    return np.linspace(0.0, result.frequency[-1], mtf.MTF_FREQUENCIES)
+
+
 def assert_same(default: mtf.MtfResult, given: mtf.MtfResult) -> None:
-    """Two results alike to the last bit, NaNs and notes included."""
+    """The default result at the frequencies of another, alike to the last bit, NaNs and notes
+    included."""
+    chosen = np.isin(default.frequency, given.frequency)
     for key, value in dataclasses.asdict(default).items():
         if isinstance(value, np.ndarray):
-            np.testing.assert_array_equal(getattr(given, key), value, err_msg=key)
+            np.testing.assert_array_equal(getattr(given, key), value[chosen], err_msg=key)
         else:
             assert getattr(given, key) == value, key
 
@@ -52,7 +59,7 @@ def assert_same(default: mtf.MtfResult, given: mtf.MtfResult) -> None:
 @pytest.mark.parametrize(
     "state",
     [
-        defocused_lens(202.0).state(),
+        defocused_lens(200.5).state(),
         cylinder_pcx(),  # on the reference sphere, the sagittal curve stopping short
         pcx_on_its_line_focus(48.3),  # the sagittal curve resolved at 0 alone
     ],
@@ -60,8 +67,9 @@ def assert_same(default: mtf.MtfResult, given: mtf.MtfResult) -> None:
 )
 def test_the_default_frequencies_given_give_the_default_curves_bit_for_bit(state):
     default = mtf.compute_mtf(state)
-    assert default.frequency.size == mtf.MTF_FREQUENCIES
-    assert_same(default, mtf.compute_mtf(state, frequencies=default.frequency))
+    given = mtf.compute_mtf(state, frequencies=usual_frequencies(default))
+    assert np.all(np.isin(given.frequency, default.frequency))
+    assert_same(default, given)
 
 
 def test_the_default_frequencies_of_a_geometric_mtf_give_its_curves():
@@ -81,8 +89,8 @@ def test_the_default_frequencies_of_a_geometric_mtf_give_its_curves():
 def test_the_diffraction_mtf_at_a_null_of_a_defocused_lens_is_hopkins():
     """4.2 waves of defocus (the image plane 2 mm beyond the focus; the defocus measured on the
     reference sphere, R = 102 mm, as in ``test_mtf``): at the first null of Hopkins' curve the
-    MTF worked out there is within 0.002 of it, where the default curve read off at it is 0.06
-    out, the null lying between its frequencies."""
+    MTF worked out there is within 0.002 of it. The null lies between the 101 usual frequencies:
+    a line between those is 0.06 out there, and the default curve has points at it."""
     bench = defocused_lens(202.0)
     default = bench.mtf()
     cutoff = default.frequency[-1]
@@ -102,8 +110,11 @@ def test_the_diffraction_mtf_at_a_null_of_a_defocused_lens_is_hopkins():
     assert given.frequency.tolist() == [null]
     for name in ("tangential", "sagittal"):
         assert getattr(given, name) == pytest.approx(expected, abs=0.002)
-        interpolated = np.interp(null, default.frequency, getattr(default, name))
-        assert abs(interpolated - expected[0]) > 0.03
+        curve = getattr(default, name)
+        assert np.interp(null, default.frequency, curve) == pytest.approx(expected[0], abs=0.003)
+        usual = usual_frequencies(default)
+        line = np.interp(null, usual, curve[np.isin(default.frequency, usual)])
+        assert abs(line - expected[0]) > 0.03
 
 
 def test_the_geometric_mtf_at_the_nulls_of_a_disc_is_zero():
@@ -180,7 +191,7 @@ def test_agents_get_every_frequency_they_ask_for():
 
 
 def default_step(state) -> float:
-    return float(mtf.compute_mtf(state).frequency[1])
+    return float(usual_frequencies(mtf.compute_mtf(state))[1])
 
 
 @pytest.mark.parametrize("geometric", [False, True])
@@ -205,7 +216,7 @@ def test_the_pupil_by_triangles_is_the_interpolators(make_state):
     place; and the diffraction limit is the same with the pupil's phase and without."""
     state = make_state()
     waves = mtf.trace_mtf_waves(state, [state.fields[0]])
-    surface = mtf._PupilSurface(waves[0], waves[0].chief_point_mm)
+    surface = mtf_pupil.PupilSurface(waves[0], waves[0].chief_point_mm)
     step = 0.7 * default_step(state)
     grid = surface.grid(step)
     expected = surface.interpolate(*np.meshgrid(grid.along_l, grid.along_m))

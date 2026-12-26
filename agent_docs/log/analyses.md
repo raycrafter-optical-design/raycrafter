@@ -781,12 +781,21 @@ D: a wave the rays do not resolve gets `c.shifted_pupil`'s MTF where each freque
 W: 22 fields of the evaluation's designs, largest error of the drawn curve 0.0035 against a finely sampled overlap of the traced pupil (geometric: 0.005 to 0.049). Rejected: the cylinder check at the default 101 frequencies (up to 0.6 off between
 points: the MTF falls within a step or two); a grid of its own for each frequency (10^7 samples); evenly spaced frequencies (0.014 off near 0 on asphere_AL7560); the phase less its quadratic looked up as it is (0.0065 off where it bends 0.4 waves between
 rays: hence `SmoothPart`). Edge cells are continued from their neighbours, as scipy's interpolator takes 0.3 s to get ready.
-N: fields that bend more than 0.5 waves between rays stay geometric (100mm_TL_biconvex_obj_at_infinity, flipped aspheres). Fields that pass the whole-curve check but whose MTF falls within the first step are still drawn badly between points
-(0.13 on mtf_far_from_focus_f10): untouched. `mtf.py` is over 1300 lines: the pupil's grid classes could be a module of their own.
+N: fields that bend more than 0.5 waves between rays stay geometric (100mm_TL_biconvex_obj_at_infinity, flipped aspheres). The pupil's grid classes are a module of their own since (`c.mtf_pupil`).
 Review: against the overlap of analytic pupils (no rays; round, ring, rectangle, cut, coma, spherical, both sides of focus, finite object) 0.0024 at most.
-Values run on across the switch (1e-4), but the curve as drawn jumps there: at f/10, 8.2 mm out, the 101 straight lines are 0.1 off at 0.6 cycles/mm, at 8.3 mm the 801 are not.
+Values run on across the switch (1e-4).
 Time on a Mac, five of the fields (medians of 9, two rounds), against the geometric MTF before: oap_built_90deg 2 and sct_8in_f10_flat_corrector 1 1.2 x; ideal_lens_behind_aberrated_singlet 1 and 2 and
 virtual_stop_US08964096-2 2 1.4 to 2.1 x (0.17-0.24 -> 0.3-0.49 s; on Windows the author had 1.1 x at most). It is on the slow path only.
+
+### 261226 The usual MTF's default curve gets points where straight lines leave it (#440)
+D: `c.mtf_points`. The 101 even points stay; where lines between them are over 0.004 off, points are added until they are within 0.001. Range still to the cutoff.
+W: just before the change to `c.shifted_pupil` the lines were up to 0.25 off (round) and 0.58 (a ring 70 % covered). Now 0.003 at most against analytic pupils (round, ring, rectangle, cut; finite and infinite objects). Rejected: `shifted_pupil.worked_out`'s
+51 frequencies with its cubic spline (a grid for each, or `FarFromFocus`: over 1.3 x the time); a cubic spline (0.008 off through half steps, so quarter steps for every curve: 1.7 x the time);
+a rule on the wavefront alone (it would move well-drawn curves). The OTF is divided by the limit first: the limit's corner at 0 is what a spline follows worst.
+Review: (1) a curve was judged by the usual points alone, which two colours a whole turn apart per step fool (0.97 off, no word): judged at parts of a step now where rays turn by more than 1/3 cycle.
+(2) A line focus kept lines up to 0.96 off (cylinder_pcx, cylinder_crossed_pair), its other axis up to 0.06: now `_until_faded`, 0.002 at most against an even disc's overlap; some 0.1 s more (2 x), only there. (3) A slit's curve was up to 0.1 off
+at its end (8 x 0.2 mm, in focus), 8 x 3 mm 0.0055: a point at the corner. (4) The agent tools' points were picked evenly by number: 0.09 (25) and 0.27 (11) off, now 0.02 and 0.08 at most on 20 designs.
+N: thin spider vanes bend the limit itself within the first step or two: up to 0.004 off there. The usual points' values do not move.
 
 ### 261226 Polarisation is followed in the unfolded path's axes, along the central ray only (#592)
 D: Jones vectors in the path's x and y, which a mirror leaves as they are; the share multiplies the transmission's total. A design with nothing polarised skips it all.
