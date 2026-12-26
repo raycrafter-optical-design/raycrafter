@@ -37,7 +37,7 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core.detector_parts import CUSTOM, find_part
-from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.gaps import minimum_image_gap_mm
 from raycrafter.core.state import Detector, DetectorShape, OpticalState
 
 DETECTOR_RAYS = 1000  # per field, for the fraction of the light on the detector
@@ -222,7 +222,7 @@ def place_detector(
     state.detector = detector or state.detector or Detector()
     if image_fixed or (state.elements and state.image_gap_locked):
         return False
-    lowest_z = state.last_back_z() + MIN_IMAGE_GAP_MM if state.elements else 0.0
+    lowest_z = state.last_back_z() + minimum_image_gap_mm(state) if state.elements else 0.0
     state.image_z = max(min(z_mm, max_z_mm), lowest_z)
     return True
 

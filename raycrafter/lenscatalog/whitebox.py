@@ -59,6 +59,11 @@ KNOWN_BLACK_BOXES = {
 }
 
 
+# What the lens browser lists a box as, where its part number alone would not tell it from another
+# model of the same lens: the Cousa is also there as its published lenses (``cousa``).
+LISTED_NAMES = {"Pacific Optica Cousa": "Cousa (maker's black box)"}
+
+
 @dataclass(frozen=True)
 class BoxTransmission:
     """The share of the light a whole black box passes (0 to 1), as a table against wavelength
@@ -311,7 +316,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         gaps_nm=_gaps_nm(lens_record),
         description=lens_record["description"],
         per_surface_apertures=PER_SURFACE_APERTURES,
-        short_name=part_number,
+        short_name=LISTED_NAMES.get(part_number, part_number),
         provenance="black-box",
     )
 

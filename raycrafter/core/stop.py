@@ -48,6 +48,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.lenscatalog import cousa
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
 # are solved only to a tolerance (``stop_aiming.AIM_TOLERANCE``), never end up outside it,
@@ -158,6 +159,8 @@ def stop_radius_mm(element: AnyElement) -> float:
         )
     # Never the stop (``set_stop``).
     assert not isinstance(element, (PlacedObstruction, PlacedCubeSection))
+    if isinstance(element, PlacedLens) and cousa.is_cousa(element.part_number):
+        return cousa.INPUT_STOP_RADIUS_MM  # inside its first glass (``optic_apertures.PupilStop``)
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
 
 

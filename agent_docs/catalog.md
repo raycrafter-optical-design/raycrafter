@@ -1,7 +1,7 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.thorlabs_apertures` `l.outside_sizes` `l.edmund_optics` `l.other` `l.whitebox` `l.selection` `l.scanners`
+`l.catalog` `l.vendors` `l.thorlabs` `l.thorlabs_apertures` `l.outside_sizes` `l.edmund_optics` `l.other` `l.cousa` `l.whitebox` `l.selection` `l.scanners`
 `l.off_axis_parabolas` `l.mirrors`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
@@ -74,6 +74,13 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   "coma corrector" input offers them all (#411, bench.md), so a new one appears there by itself.
   `generic_eyepieces()` (cached): the seven generic eyepiece forms as `GenericEyepiece` (entry, `half_field_deg`,
   `eye_relief_mm`), which `c.eyepieces` scales (#419).
+- `l.cousa`: the Cousa's real lenses, from Yu et al. 2024 (CC BY 4.0; source and licence in the entry's notes), vendor
+  "Other", part number `PART_NUMBER` ("Cousa (published lenses)"). `is_cousa(part_number)` is how the rest of the
+  code knows it. `PRESCRIPTION` is the paper's table with no digit changed; its last row is the housing's flat front
+  face, kept as an opening (`OPENING_COMMENT`, `c.prescription`), so the working distance is the gap behind the lens.
+  Its 10 mm stop is inside the first glass: `c.optic_apertures.PupilStop` (optics.md). Collar: `c.correction_collar`
+  (bench.md). Its black box stays "Pacific Optica Cousa" in files and is listed as "Cousa (maker's black box)"
+  (`whitebox.LISTED_NAMES`). Tests `test_cousa`: the paper's numbers and the box's rays.
 - `l.whitebox` (`scan_mirror_distance_mm`: a scan lens box's scan mirror, in front of its body = its
   input plane, where the vendor file has its stop, #529; `short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_NUMERICAL_APERTURE` / `numerical_aperture`: its maker's NA (only the Cousa, 0.5), #595; `BOX_COLLAR_SETTING_MM` / `collar_setting_mm`: the glass and water its correction collar is fixed for, #595; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number

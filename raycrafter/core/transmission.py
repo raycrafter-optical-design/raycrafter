@@ -72,7 +72,7 @@ from raycrafter.core.polarisation import (
 )
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.windows import WindowCoating, coating_of
-from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog import cousa, vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
     UNCOATED,
@@ -259,15 +259,17 @@ class TransmissionSpectrum:
 
 def objective_elements(state: OpticalState) -> frozenset[int]:
     """The indices of the elements that make up the design's microscope objective, as far as it
-    can be told: a black box of an objective, and everything from the element marked as the back
-    aperture to the sample, which is in front of it where the fields are object points and
-    behind it where they are beams. Empty for a design with neither."""
+    can be told: a black box of an objective or the Cousa from its lenses, and everything from the
+    element marked as the back aperture to the sample, which is in front of it where the fields are
+    object points and behind it where they are beams. Empty for a design with neither."""
     objective = {
         index
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedLens)
-        and element.is_black_box
-        and whitebox.is_microscope_objective(element.part_number)
+        and (
+            cousa.is_cousa(element.part_number)
+            or (element.is_black_box and whitebox.is_microscope_objective(element.part_number))
+        )
     }
     marked = back_aperture_index(state)
     if marked is not None:

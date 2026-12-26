@@ -222,7 +222,7 @@ def _wavefront_focus_z(state: OpticalState, start_z: float, beam_width_mm: float
 
 def behind_last_element_z(state: OpticalState) -> float:
     """The nearest the image plane may be behind the last element (mm)."""
-    return state.last_back_z() + gaps.MIN_IMAGE_GAP_MM
+    return state.last_back_z() + gaps.minimum_image_gap_mm(state)
 
 
 def image_z_within_limits(

@@ -32,6 +32,9 @@ Its notes say which mirror it needs and where it goes: the user puts the mirror 
 (a Newtonian, say) and the corrector in front of the mirror's focus. ``coma_correctors`` lists
 them with those numbers, for the Newtonian's builder (``raycrafter.core.newtonian``, #411).
 
+One objective is not in the packaged file: the Cousa, whose published prescription is short enough
+to be written out, with its source, in the module ``cousa``.
+
 An objective's object medium (the water) is not part of the lens on the bench: fill the gap on
 its front with it (in front, or after it if turned round); ``raycrafter.core.immersion`` warns
 until then.
@@ -51,6 +54,7 @@ import math
 import re
 from dataclasses import dataclass
 
+from raycrafter.lenscatalog import cousa
 from raycrafter.lenscatalog.catalog import (
     CAMERA_LENSES,
     COATING_NOT_STATED,
@@ -519,9 +523,11 @@ def generic_eyepieces() -> dict[str, GenericEyepiece]:
 
 
 def load_lenses() -> dict[str, CatalogEntry]:
-    """Load the packaged designs: part number -> CatalogEntry."""
+    """Load the packaged designs, and the Cousa of the module ``cousa``: part number ->
+    CatalogEntry."""
     records = read_packaged_catalog(CATALOG_FILE_NAME)["lenses"]
-    return {
+    lenses = {
         part_number: entry_from_lens_record(part_number, record)
         for part_number, record in records.items()
     }
+    return {**lenses, cousa.PART_NUMBER: cousa.entry()}
