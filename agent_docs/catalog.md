@@ -178,11 +178,12 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     in `gain_error`. Off by more than `MODEL_OFF_STREHL` (very poor designs): `TRACED_IF_OFF` builds are traced instead.
   - `c.lens_counts` `quality_by_lens_count` -> `LensCountQuality` rows, `lens_count_advice`: from designs already judged,
     listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty.
-  - To show them in the search window (`c.search_report`): `Adjustment.what`, `.travel_mm`, `.precision_mm` have the same
-    names here; `gain` = "0.71 -> 0.92" from `strehl_before` / `strehl_with`, with "not sure" unless `is_sure`;
-    `adjustments_known` = `adjustments is not None`; `advice` is the sentence above them. `LensCount.lenses` = `lenses`,
-    `.key` = that of the design at `position` in `designs` (0: one beside them, by `name`, or none), `.words` = `note`;
-    `lens_count_advice` goes above that view. A design's `adjusted_gap` belongs in the words on the ranking.
+  - To show them in the search window (its report module is on the window's own branch; names of its fields here without
+    backquotes): its Adjustment takes `what`, `travel_mm` and `precision_mm` as they are, and its gain text = "0.71 -> 0.92"
+    from `strehl_before` / `strehl_with`, with "not sure" unless `is_sure`; adjustments_known = `adjustments` is not None;
+    `advice` is the sentence above them. Its LensCount takes `lenses`, the key of the design at `position` in `designs`
+    (0: the one beside them of that `name`, or none), and `note` as its words; `lens_count_advice` goes above that
+    view. `adjusted_gap` belongs in the words on the ranking.
   - Tests: unit `test_adjustments` (known answers, against `Bench.what_if`) `test_lens_counts` `test_search_finish`.
 - The beam expander from catalogue lenses (#593): parallel in, parallel out, so no focal length, image or field.
   - `c.expander_task`: `ExpanderTask`: `solved` (the gaps in closed form: two lenses, parallel light; three, the exact ratio

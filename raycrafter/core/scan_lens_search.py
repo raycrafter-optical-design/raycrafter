@@ -906,13 +906,6 @@ def find_scan_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
-    if designs:
-        covered += filter(None, [poor_sentence(designs[0])])
-        covered += [
-            _compared_with(designs[0], design, request, catalog)
-            for design in (bought, *others_to_buy)
-            if design is not None
-        ]
     if not stopped:
         stopped = advise_designs(
             designs,
@@ -922,6 +915,13 @@ def find_scan_lenses(
             lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
             stop,
         )
+    if designs:
+        covered += filter(None, [poor_sentence(designs[0])])
+        covered += [
+            _compared_with(designs[0], design, request, catalog)
+            for design in (bought, *others_to_buy)
+            if design is not None
+        ]
     report(1.0, "Done")
     result = ScanLensResult(
         request=request,

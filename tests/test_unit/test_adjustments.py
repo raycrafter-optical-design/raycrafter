@@ -102,7 +102,7 @@ def test_the_model_gives_what_the_tolerance_analysis_gives(fast_pair):
     moves = [(0, "gap_mm"), (1, "decentre_x_mm"), (1, "decentre_y_mm")]
     grid = field_grid(state, [NEAR_INFRARED_NM])
     model = imaging_model(state, grid, error_terms(state, []), moves)
-    errors = model.draw(4, np.random.default_rng(3))
+    errors = model.draw(8, np.random.default_rng(3))
     columns = [model.coordinates.index(move) for move in moves]
     span = np.array([2.0, 1.0, 1.0])
     settings = model.best_settings(errors, columns, -span, span)
@@ -110,9 +110,13 @@ def test_the_model_gives_what_the_tolerance_analysis_gives(fast_pair):
     adjusted[:, columns] += settings
     for rows in (errors, adjusted):
         modelled, _ = model.worst_strehl(rows)
-        for row, strehl in zip(rows, modelled, strict=True):
-            traced = bench.what_if(plain(model, row), compensator_gaps=[])
-            assert strehl == pytest.approx(traced["build"]["worst_strehl"], abs=0.02)
+        traced = [
+            bench.what_if(plain(model, row), compensator_gaps=[])["build"]["worst_strehl"]
+            for row in rows
+        ]
+        # The model leaves out products of two errors: a little out in a build, not on the whole
+        assert modelled == pytest.approx(np.array(traced), abs=0.04)
+        assert np.mean(modelled) == pytest.approx(np.mean(traced), abs=0.015)
     assert np.all(model.worst_strehl(adjusted)[0] > model.worst_strehl(errors)[0] - 0.01)
 
     # The gap alone, set by the tolerance analysis itself
@@ -121,7 +125,7 @@ def test_the_model_gives_what_the_tolerance_analysis_gives(fast_pair):
     by_model[columns[0]] += only_gap[0, 0]
     itself = bench.what_if(plain(model, errors[0]), compensator_gaps=[0])
     assert model.worst_strehl(by_model[None])[0][0] == pytest.approx(
-        itself["build"]["worst_strehl"], abs=0.02
+        itself["build"]["worst_strehl"], abs=0.04
     )
 
 

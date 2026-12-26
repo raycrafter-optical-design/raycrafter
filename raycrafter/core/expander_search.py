@@ -745,8 +745,6 @@ def find_beam_expanders(
             "for a design clearly behind the best, each at its worst wavelength; good is from "
             f"{GOOD_STREHL:g}. {tolerance_sentence(has_image=False)}"
         )
-    if designs and simple is not None:
-        covered.append(simple_pair_sentence(designs[0], simple, request))
     if not stopped:
         stopped = advise_designs(
             designs,
@@ -763,6 +761,8 @@ def find_beam_expanders(
             stop,
             has_image=False,
         )
+    if designs and simple is not None:
+        covered.append(simple_pair_sentence(designs[0], simple, request))
     report(1.0, "Done")
     result = BeamExpanderResult(
         request=request,

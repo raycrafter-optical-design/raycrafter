@@ -226,7 +226,8 @@ D: no size is guessed: an Edmund part that states one size keeps it, and its des
 ### 261226 What to make adjustable, and is another lens worth it (#593)
 D: the choices are compared on a model of the builds' wavefronts (`c.build_model`), not by tracing each. W: a traced build
 costs 0.3 to 0.5 s; 300 builds of some 10 choices, with travel and fineness, would take hours; the model takes some 5 s a design and
-agreed with traced builds to 0.01 on good designs. It is out for very poor ones (Strehl ratio under some 0.2), which are traced.
+agreed with traced builds to 0.005 on the median of good designs (0.02 in one build). It can be far out for very poor ones
+(Strehl ratio under some 0.2), which are traced.
 D: the ladder starts from the focus alone, though the ranking also lets one gap be set. W: asked for so; the
 ranking's assumption was not visible, and is now said in `covered` and in `as_built.adjusted_gap`.
 D: centring one lens counts as one adjustment (x and y). W: it is one mount. A gap that is nearly as good goes first: simpler to make.

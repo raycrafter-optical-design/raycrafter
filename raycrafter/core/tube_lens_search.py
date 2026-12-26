@@ -932,10 +932,6 @@ def find_tube_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
-    if designs and bought is not None:
-        assert bought.space_and_pulse is not None
-        limits = " ".join(compared_notes(bought.space_and_pulse, request))
-        covered.append(bought_sentence(designs[0], bought, limits=limits))
     if not stopped:
         stopped = advise_designs(
             designs,
@@ -945,6 +941,10 @@ def find_tube_lenses(
             lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
             stop,
         )
+    if designs and bought is not None:
+        assert bought.space_and_pulse is not None
+        limits = " ".join(compared_notes(bought.space_and_pulse, request))
+        covered.append(bought_sentence(designs[0], bought, limits=limits))
     report(1.0, "Done")
     result = TubeLensResult(
         request=request,
