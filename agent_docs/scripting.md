@@ -85,6 +85,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.cube_tools`: `DesignTools` mixin: `add_beam_splitter_cube`, `set_beam_splitter_cube` (#592); `cube_properties` gives
   `get_design` a cube's `beam_splitter_cube` (null for others; `is_window` is true too). Bench side: `raycrafter.cube_methods`,
   `ElementInfo.beam_splitter_cube`.
+- `ct.polarisation_tools`: `DesignTools` mixin: `add_polarisation_plate`, `set_polarisation_plate`, `set_source_polarisation`, `get_polarisation` (#592);
+  `plate_properties` gives `get_design` a plate's `polarisation_plate`. Bench side: `raycrafter.polarisation_methods` (`polarisation()`, `source_polarisation`),
+  `ElementInfo.polarisation_plate`. `ct.cube_tools` turns extinction ratios into shares, and tells the kind from the shares given.
 - Rectangles (#23): `add_window`, `set_window`, `add_aperture`, `set_aperture` take `width_mm`, `height_mm` instead of
   `diameter_mm` (both kinds refused; one side alone keeps the other; `set_aperture` with no size opens). `get_design` gives
   `rectangle_mm` (an aperture also `is_open`), `ElementInfo` `shape` "rectangle", `width_mm`, `height_mm` as on the bench.

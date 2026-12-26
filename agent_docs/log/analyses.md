@@ -787,3 +787,9 @@ Review: against the overlap of analytic pupils (no rays; round, ring, rectangle,
 Values run on across the switch (1e-4), but the curve as drawn jumps there: at f/10, 8.2 mm out, the 101 straight lines are 0.1 off at 0.6 cycles/mm, at 8.3 mm the 801 are not.
 Time on a Mac, five of the fields (medians of 9, two rounds), against the geometric MTF before: oap_built_90deg 2 and sct_8in_f10_flat_corrector 1 1.2 x; ideal_lens_behind_aberrated_singlet 1 and 2 and
 virtual_stop_US08964096-2 2 1.4 to 2.1 x (0.17-0.24 -> 0.3-0.49 s; on Windows the author had 1.1 x at most). It is on the slow path only.
+
+### 261226 Polarisation is followed in the unfolded path's axes, along the central ray only (#592)
+D: Jones vectors in the path's x and y, which a mirror leaves as they are; the share multiplies the transmission's total. A design with nothing polarised skips it all.
+W: legs' axes are mirror images behind a mirror, and an ideal mirror's field is minus that same reflection, so there is no matrix for a fold to get wrong. 1500 random benches agree with 3 x 3 matrices in space to 1e-12.
+W (cube): what is not let through is turned, so Tp and Rs fix all four shares and energy adds up; the defaults (95 %, 99.5 %) are typical, no vendor's. A new cube is half and half.
+X: s and p with an added phase of pi at each fold (the same light, but two conventions to keep apart); Stokes and Mueller (no simpler, and no phase to add later); a warning for every polarised beam at a fold (s, p and unpolarised light are sure).

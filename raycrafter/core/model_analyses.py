@@ -31,6 +31,7 @@ from raycrafter.core import (
     mtf,
     overlays,
     phantom_settings,
+    polarisation,
     polychromatic,
     scattered_collection,
     scattered_rays_at,
@@ -220,6 +221,13 @@ class ModelAnalyses:
         return transmission.compute_transmission(
             self.state, catalog=self.catalog, leave_out=leave_out
         )
+
+    def compute_polarisation(self) -> list[polarisation.PolarisationResult]:
+        """The light's polarisation behind each part, at each of the fields' wavelengths
+        (``polarisation.compute_all_wavelengths``); empty if nothing is polarised."""
+        if not polarisation.is_followed(self.state):
+            return []
+        return polarisation.compute_all_wavelengths(self.state)
 
     def compute_collection(
         self, replicates: int = collection.REPLICATES

@@ -34,7 +34,9 @@ class GlassTools:
         reflectance ("coated", "uncoated" or "cemented") and each glass's absorption are
         listed, and each filled gap's absorption under media (water, oil, ...). A design with a
         black box counts as one row (black_boxes) if it has a measured value (the Cousa's, with its
-        source), else total is null and note says why. notes holds the assumptions: a
+        source), else total is null and note says why. polarisation_share is what wave plates,
+        polarisers and beam splitter cubes leave, included in total (null without any:
+        ``get_polarisation`` has the details). notes holds the assumptions: a
         coated surface is taken to reflect the vendor's published limit for its coating.
         """
         result = self.model.compute_transmission()
@@ -47,6 +49,9 @@ class GlassTools:
             "glass": [_rounded(asdict(piece)) for piece in result.pieces],
             "media": [_rounded(asdict(piece)) for piece in result.media],
             "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
+            "polarisation_share": None
+            if result.polarisation is None
+            else round(result.polarisation.share, 5),
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

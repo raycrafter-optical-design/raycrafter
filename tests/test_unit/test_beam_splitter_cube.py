@@ -589,10 +589,10 @@ def test_the_3d_scene_has_the_cube_once_with_its_diagonal():
     )
 
 
-def test_the_light_budget_says_that_the_share_is_left_out():
-    state = case_that_must_work().model.state
-    notes = compute_transmission(state).notes
-    assert any("how it shares the light" in note for note in notes)
+def test_the_light_budget_has_the_share_of_a_half_and_half_cube_twice():
+    result = compute_transmission(case_that_must_work().model.state)
+    assert result.polarisation is not None
+    assert result.polarisation.share == pytest.approx(0.25)  # half straight on, then half turned
 
 
 def test_a_new_cube_fits_where_a_window_would():

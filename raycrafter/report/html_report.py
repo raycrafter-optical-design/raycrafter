@@ -56,6 +56,7 @@ from raycrafter.core.plot_geometry import (
     stop_warnings,
     strehl_text,
 )
+from raycrafter.core.polarisation import polarisation_warnings
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
@@ -360,6 +361,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         + immersion_warnings(state)
         + scanner_warnings(state)
         + clash_warnings(state)
+        + polarisation_warnings(state)
         + outside_clear_warnings(
             state, model.compute_light_outside_clear() if fast_trace.lit_outside_clear else []
         )

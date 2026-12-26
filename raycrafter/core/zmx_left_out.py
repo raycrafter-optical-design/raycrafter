@@ -25,7 +25,9 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedCubeSection,
     PlacedMirror,
+    PolarisationKind,
     is_beam_splitter_cube,
+    is_polarisation_plate,
 )
 from raycrafter.core.tolerance_set import ToleranceSet
 from raycrafter.core.zmx_export import file_pivot_z_mm
@@ -92,8 +94,16 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         # (#592) Only those the light goes straight through are written (``zmx_problem``).
         left_out.append(
             "the diagonal of beam splitter cubes (each is written as the block of glass it is for "
-            "light going straight through, and comes back as a square plate)"
+            "light going straight through, and comes back as a square plate), and how it shares the "
+            "light"
         )
+    if any(is_polarisation_plate(element) for element in state.elements):
+        left_out.append(
+            "what wave plates and polarisers do to the polarisation (each is written as its plate "
+            "of glass, and comes back as a window)"
+        )
+    if state.source_polarisation.kind != PolarisationKind.UNPOLARISED:
+        left_out.append("the polarisation of the light")
     if state.detector is not None:
         left_out.append("the detector")
     if any(element.is_back_aperture for element in state.elements):

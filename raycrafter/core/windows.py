@@ -243,6 +243,8 @@ def set_window(
     if window.cube is not None:  # type: ignore[union-attr]  # as is_window found
         raise ValueError(f"{window.name} is a beam splitter cube: change it with its own settings")
     assert isinstance(window, PlacedLens) and window.window is not None  # as is_window found
+    if window.polarisation is not None:
+        raise ValueError(f"{window.name} is a polarisation plate: change it with its own settings")
     if width_mm is None and height_mm is None and diameter_mm is None:  # its size is kept
         if window.rectangle_mm is None:
             diameter_mm = 2.0 * window.semi_aperture

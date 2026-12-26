@@ -60,6 +60,8 @@ from raycrafter.core.project_fields import (
     field_to_dict,
     light_guide_to_dict,
     read_light_guide,
+    source_polarisation_from_file,
+    source_polarisation_to_file,
 )
 from raycrafter.core.project_values import (
     ProjectFileError,
@@ -133,6 +135,7 @@ DESIGN_KEYS = [
     "fast_scanner",
     "instruments",
     "return_passes",
+    "source_polarisation",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
@@ -141,6 +144,7 @@ ADDED_DESIGN_KEYS: dict[str, object] = {
     "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
     "return_passes": [],  # light sent back through the same lenses (#588): none
+    "source_polarisation": None,  # the light's polarisation (#592): unpolarised
     "image_conic": 0.0,  # the image surface's conic constant and aspheric terms (#195): none
     "image_aspheric_coefficients": [],
 }
@@ -319,6 +323,8 @@ def _design_to_dict(state: OpticalState) -> dict:
         # Written only when there is one, so that an older RayCrafter opens every other design (and
         # refuses this one, as it would let the two passes of a lens drift apart).
         **({"return_passes": return_passes_to_file(state)} if state.return_passes else {}),
+        # Likewise: an older RayCrafter would give shares of the light that are not this design's.
+        **source_polarisation_to_file(state.source_polarisation),
     }
 
 
@@ -604,6 +610,9 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is a curved mirror. {problem}.")
     _join_fold_mirror_media(state, prefix, notes)
+    state.source_polarisation = source_polarisation_from_file(
+        data["source_polarisation"], f"{prefix}source_polarisation"
+    )
     try:
         left_out = read_return_passes(state, data["return_passes"])
     except ValueError as error:

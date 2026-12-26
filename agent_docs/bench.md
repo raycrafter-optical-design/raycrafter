@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.arm_clashes` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -119,16 +119,22 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set; rectangular (#23, `width_mm` and
   `height_mm` instead of a diameter) with `rectangle_mm`. Never turned about the axis: `set_lens_rotation` refuses it
   (swap the sides). `c.cylinders.rectangle_of_sides`: the sides asked for, a missing one kept.
-- `c.beam_splitter_cube` (#592, geometry only): a cube is a square window as thick as it is wide with `PlacedLens.cube`
+- `c.beam_splitter_cube` (#592): a cube is a square window as thick as it is wide with `PlacedLens.cube`
   (`BeamSplitterCube`: `turn_deg`, `turns`, `turns_back`), so whatever works on a window works on it. `make_cube`,
   `set_cube`, `side_deg` (what users give: the side the turned light leaves by), `met_from_behind`, `diagonal_corners_mm`, `ways_text`.
   Unfolded it is one block of glass either way, so OL gets no surface for the diagonal; `turns` folds the path at the
   block's middle (`c.fold_path.folds`). `is_window` is true of a cube: ask `is_beam_splitter_cube` (`c.state`) first where they differ.
   Glasses: `materials.CUBE_MATERIALS` (N-BK7, N-SF1, fused silica) or a model glass, its own list: windows have no N-SF1.
   Refused: tilt (`plate_tilt.tilt_problem`), turning round (also in an asm), `set_window`, a side that is not a quarter turn.
-  The light's share at the diagonal and its polarisation are not modelled (`light_share_note` in the light budget).
+  How the diagonal shares the light: `kind` (`CubeKind`: SPLIT with `turned_share`, 0.5 by default; POLARISING with `p_transmitted` = Tp,
+  `s_turned` = Rs), or a maker's extinction ratios (`shares_from_extinction`). It loses nothing: Rp = 1 - Tp, Ts = 1 - Rs. What becomes of the light: `c.polarisation`, analyses.md.
   Light that enters or leaves by another face, or misses the diagonal, is just what the block's two square faces stop (checked with a six-faced
   box, `tests/cube_in_space.through_the_box`), so nothing more is clipped.
+- `c.polarisation_plates` (#592): wave plates and polarisers are round windows with `PlacedLens.polarisation` (`PolarisationPlate`:
+  `kind`, `axis_deg`, `design_wavelength_nm`, `extinction_ratio`), so whatever works on a window works on them; `is_window` is true: ask
+  `is_polarisation_plate` (`c.state`) first where they differ. `make_plate`, `set_plate`, `plate_settings`. Refused: tilt, `set_window`.
+  Turned round (alone or in an asm) the axis goes a -> 180 - a (`PolarisationPlate.turned_round`). On the way back the axis is the same number: `return_pass.mirrored` leaves it.
+  `OS.source_polarisation` (`SourcePolarisation`, `c.polarisation.set_source`): one for all flds.
 - `c.arm_clashes.clash_warnings(state)` (#592): glass on different legs that overlaps in space, only on a bench with a cube: the hulls
   of what the 3D view draws, parted by a plane or not (`linprog`). A warning, never a refusal: report, `DesignSummary.warnings`, and in the status bar in short
   (`short_clash_text`) before the other readouts, as the line cuts off its end; in full in its tooltip.

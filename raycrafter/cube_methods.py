@@ -28,6 +28,8 @@ def _settings(
     side_deg: float | None,
     turns: bool | None,
     turns_back: bool | None,
+    kind: str | None,
+    **numbers: float | None,
 ) -> dict:
     """The settings that were given, in plain Python (None means leave as it is)."""
     settings: dict = {
@@ -37,6 +39,8 @@ def _settings(
         "side_deg": None if side_deg is None else float(side_deg),
         "turns": None if turns is None else bool(turns),
         "turns_back": None if turns_back is None else bool(turns_back),
+        "kind": None if kind is None else str(kind),
+        **{name: None if value is None else float(value) for name, value in numbers.items()},
     }
     return {name: value for name, value in settings.items() if value is not None}
 
@@ -66,6 +70,12 @@ class CubeMethods:
         side_deg: float | None = None,
         turns: bool | None = None,
         turns_back: bool | None = None,
+        kind: str | None = None,
+        turned_share: float | None = None,
+        p_transmitted: float | None = None,
+        s_turned: float | None = None,
+        extinction_straight: float | None = None,
+        extinction_turned: float | None = None,
     ) -> ElementInfo:
         """Put a beam splitter cube on the bench and return its snapshot.
 
@@ -92,6 +102,16 @@ class CubeMethods:
             The same for light a mirror sends back (``send_light_back``); True by default. A cube
             that does not do the same on both passes is where the way back ends, and parts behind
             it stand at its side.
+        kind : str, optional
+            How the diagonal shares the light: "split" (the default) or "polarising".
+        turned_share : float, optional
+            Of a split: the share of the light turned, 0 to 1; 0.5 by default.
+        p_transmitted, s_turned : float, optional
+            Of a polarising cube: the share of p light (its field along the side it turns to) let
+            straight on, Tp, and of s light turned, Rs; 0.95 and 0.995 by default, 1 and 1 for a
+            perfect one. What is not let through is turned (``polarisation`` says how much).
+        extinction_straight, extinction_turned : float, optional
+            Instead of those two: the maker's extinction ratios Tp:Ts and Rs:Rp, e.g. 1000 and 20.
 
         Raises
         ------
@@ -107,7 +127,20 @@ class CubeMethods:
         >>> [element.beam_splitter_cube["turns"] for element in bench.elements[::2]]
         [False, True]
         """
-        settings = _settings(size_mm, material, coating, side_deg, turns, turns_back)
+        settings = _settings(
+            size_mm,
+            material,
+            coating,
+            side_deg,
+            turns,
+            turns_back,
+            kind,
+            turned_share=turned_share,
+            p_transmitted=p_transmitted,
+            s_turned=s_turned,
+            extinction_straight=extinction_straight,
+            extinction_turned=extinction_turned,
+        )
         if front_z_mm is not None:
             settings["front_z_mm"] = float(front_z_mm)
         result = self._call("add_beam_splitter_cube", **settings)
@@ -122,6 +155,12 @@ class CubeMethods:
         side_deg: float | None = None,
         turns: bool | None = None,
         turns_back: bool | None = None,
+        kind: str | None = None,
+        turned_share: float | None = None,
+        p_transmitted: float | None = None,
+        s_turned: float | None = None,
+        extinction_straight: float | None = None,
+        extinction_turned: float | None = None,
     ) -> ElementInfo:
         """Change a cube, or which way the light goes in it, and return its snapshot.
 
@@ -142,6 +181,19 @@ class CubeMethods:
         >>> bench.set_beam_splitter_cube(index, side_deg=270.0).beam_splitter_cube["side_deg"]
         270.0
         """
-        settings = _settings(size_mm, material, coating, side_deg, turns, turns_back)
+        settings = _settings(
+            size_mm,
+            material,
+            coating,
+            side_deg,
+            turns,
+            turns_back,
+            kind,
+            turned_share=turned_share,
+            p_transmitted=p_transmitted,
+            s_turned=s_turned,
+            extinction_straight=extinction_straight,
+            extinction_turned=extinction_turned,
+        )
         self._call("set_beam_splitter_cube", element=plain_reference(element), **settings)
         return self.element(element)

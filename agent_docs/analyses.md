@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -404,6 +404,15 @@ choose, as Zemax's plot, else -1 to 1) and
   `black_box_reason` (the whole design: a total without the box would mislead). `leave_out=`: elements
   neither counted nor listed (`c.collection`: up to the objective; the report: `objective_elements`, the objective as
   far as it can be told), so a box among them need not have one (#429).
+- `c.polarisation` (#592): the light's Jones vector behind each wave plate, polariser, cube and mirror, per wavelength:
+  `compute_polarisation` -> `PolarisationResult` (`steps`, `share`, `warnings`, `notes`), `compute_all_wavelengths`, `share_spectrum`. No ray is traced.
+  **Frame rule** (derived in its docstring): the vector is in the unfolded path's x, y, so a mirror leaves it as it is, a plate's axis is the same number
+  on both passes, and only the hand of circular light needs the number of folds. Unpolarised light = two columns that do not interfere.
+  `transmission.total` is multiplied by the share (after the losses of `leave_out`), so light delivered has it too. `is_followed` is False for unpolarised
+  light with none of these parts: nothing is calculated and every number is what it was. Never let it touch a ray.
+  Warned: s and p in step (`_s_p_coherence`, > 0.05) at a mirror at an angle or a split cube, as the coating's phase is unknown; a polarising cube's small leak is only a note.
+  Not modelled: rays at an angle to a plate or cube, tilted plates' s and p losses, cage cubes' dichroics.
+  Tests: unit `test_polarisation` (formulas, files, tools), `test_polarisation_in_space` (random folded benches against 3 x 3 matrices in space, `tests/polarisation_in_space.py`).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,

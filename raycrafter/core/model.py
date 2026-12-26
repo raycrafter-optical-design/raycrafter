@@ -91,6 +91,8 @@ from raycrafter.core import (
     placement,
     plate_tilt,
     plossl,
+    polarisation,
+    polarisation_plates,
     project_file,
     ray_export,
     replacement,
@@ -361,12 +363,37 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         side_deg: float | None = None,
         turns: bool | None = None,
         turns_back: bool | None = None,
+        kind: str | None = None,
+        turned_share: float | None = None,
+        p_transmitted: float | None = None,
+        s_turned: float | None = None,
     ) -> None:
-        """Change a beam splitter cube, or which way the light goes in it; None keeps a setting
-        (``beam_splitter_cube.set_cube``)."""
+        """Change a beam splitter cube, which way the light goes in it or how it is shared; None
+        keeps a setting (``beam_splitter_cube.set_cube``)."""
+        shares = dict(turned_share=turned_share, p_transmitted=p_transmitted, s_turned=s_turned)
         beam_splitter_cube.set_cube(
-            self.state, element_index, size_mm, material, coating, side_deg, turns, turns_back
+            self.state,
+            element_index,
+            size_mm,
+            material,
+            coating,
+            side_deg,
+            turns,
+            turns_back,
+            kind=kind,
+            **shares,
         )
+
+    @staticmethod
+    def make_polarisation_plate(z: float = INITIAL_LENS_Z, **settings: Any) -> PlacedLens:
+        """A wave plate or polariser at ``z``, not yet on the bench
+        (``polarisation_plates.make_plate``)."""
+        return polarisation_plates.make_plate(z=z, **settings)
+
+    @keeps_instruments
+    def set_polarisation_plate(self, element_index: int, settings: dict[str, Any]) -> None:
+        """Change a wave plate or polariser (``polarisation_plates.set_plate``)."""
+        polarisation_plates.set_plate(self.state, element_index, **settings)
 
     @keeps_instruments
     def set_gap_medium(self, gap_index: int, medium: str) -> None:
@@ -949,6 +976,10 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_beam_profile(self, profile: str) -> None:
         """Make the beams uniform or Gaussian (see ``beam_profile.set_beam_profile``)."""
         beam_profile.set_beam_profile(self.state, profile)
+
+    def set_source_polarisation(self, kind: str, angle_deg: float | None = None) -> None:
+        """Set the polarisation of the fields' light (see ``polarisation.set_source``)."""
+        polarisation.set_source(self.state, kind, angle_deg)
 
     def set_profile_and_fill_factor(self, profile: str | None, fill_factor: float | None) -> None:
         """Set the beam profile and fill factor, both or neither

@@ -14,6 +14,7 @@ import copy
 import hashlib
 import math
 from dataclasses import asdict, dataclass, field, replace
+from enum import StrEnum
 
 import raycrafter
 from raycrafter.core.objective import OBJECTIVE_PROVENANCE, AplanaticObjective
@@ -42,6 +43,8 @@ from raycrafter.core.state_elements import (  # noqa: F401 (re-exported)
     PlacedCubeSection,
     PlacedMirror,
     PlacedObstruction,
+    PolarisationPlate,
+    PolarisationPlateKind,
     ReturnPass,
     ScannerPart,
     ScanPattern,
@@ -58,7 +61,9 @@ from raycrafter.core.state_fields import (  # noqa: F401 (re-exported)
     LightBeforeGuide,
     LightGuide,
     ObjectPoint,
+    PolarisationKind,
     SetAsideSource,
+    SourcePolarisation,
     VignettingFactors,
 )
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
@@ -127,6 +132,13 @@ class LensAberrations:
         return (self.w040_um, self.w131_um, self.w222_um, self.w220_um, self.w311_um)
 
 
+class CubeKind(StrEnum):
+    """How a beam splitter cube's diagonal shares the light (#592)."""
+
+    SPLIT = "split"
+    POLARISING = "polarising"
+
+
 @dataclass(frozen=True)
 class BeamSplitterCube:
     """What makes a square window a beam splitter cube (#592): its 45-degree diagonal, and which way
@@ -143,11 +155,24 @@ class BeamSplitterCube:
         light goes straight through.
     turns_back : bool
         The same for light coming back the other way.
+    kind : CubeKind
+        How the diagonal shares the light between the two ways (``raycrafter.core.polarisation``):
+        the same share for any polarisation, or a polarising one, which lets p (along the side it
+        turns to) straight on and turns s. It loses none: what is not let through is turned.
+    turned_share : float
+        Of a split: the share of the light turned, 0 to 1.
+    p_transmitted, s_turned : float
+        Of a polarising cube: the share of p light let straight on (Tp) and of s light turned (Rs).
     """
 
     turn_deg: float
     turns: bool
     turns_back: bool
+    kind: CubeKind = CubeKind.SPLIT
+    turned_share: float = 0.5
+    # Typical of a broadband polarising cube, and no vendor's: a user puts in the maker's own
+    p_transmitted: float = 0.95
+    s_turned: float = 0.995
 
 
 @dataclass
@@ -252,6 +277,8 @@ class PlacedLens:
     cube : BeamSplitterCube or None
         Set only for a beam splitter cube (#592), which is also a (square) ``window``: which way
         its diagonal sends the light.
+    polarisation : PolarisationPlate or None
+        Set only for a wave plate or a polariser (#592), which is also a (round) ``window``.
     """
 
     part_number: str
@@ -281,6 +308,7 @@ class PlacedLens:
     coating: LensCoating | None = None
     outside_diameter_mm: float | None = None
     cube: BeamSplitterCube | None = None
+    polarisation: PolarisationPlate | None = None
 
     @property
     def has_outside_size(self) -> bool:
@@ -426,6 +454,11 @@ def is_fold_mirror(element: AnyElement) -> bool:
 def is_beam_splitter_cube(element: AnyElement) -> bool:
     """True for a beam splitter cube (#592, ``raycrafter.core.beam_splitter_cube``)."""
     return isinstance(element, PlacedLens) and element.cube is not None
+
+
+def is_polarisation_plate(element: AnyElement) -> bool:
+    """True for a wave plate or polariser (#592, ``raycrafter.core.polarisation_plates``)."""
+    return isinstance(element, PlacedLens) and element.polarisation is not None
 
 
 def turns_light(element: AnyElement) -> bool:
@@ -694,6 +727,9 @@ class OpticalState:
     return_passes : list of ReturnPass
         The mirrors that send the light back through elements it has passed (#588); at most
         one for now (``raycrafter.core.return_pass``).
+    source_polarisation : SourcePolarisation
+        The polarisation of every field's light, unpolarised by default (#592,
+        ``raycrafter.core.polarisation``). It changes no ray.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -745,6 +781,7 @@ class OpticalState:
     fast_scanner_id: str | None = None
     instruments: dict[int, Instrument] = field(default_factory=dict)
     return_passes: list[ReturnPass] = field(default_factory=list)
+    source_polarisation: SourcePolarisation = SourcePolarisation()
 
     @property
     def selected_field(self) -> AnyField:
@@ -870,8 +907,8 @@ class OpticalState:
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
         the tissue phantom and its emitter, the names of elements and assemblies, the coatings
-        given to lenses, the instruments' recipes and the return pass's rule (not the elements
-        either made) do not count, as none of them changes the path of the light.
+        given to lenses, the polarisation of the light, the instruments' recipes and the return
+        pass's rule (not the elements either made) do not count, as none of them changes the path of the light.
         """
         if self.imported_from is None:
             return None
@@ -900,6 +937,7 @@ class OpticalState:
                 emitter=None,
                 source_medium_before_phantom=None,
                 source_gap_tissue=None,
+                source_polarisation=SourcePolarisation(),
                 fast_scanner_id=None,  # which scan a sweep turns changes no optics
                 # Nor does the fill factor of beams that are uniform.
                 gaussian_fill_factor=state.gaussian_fill_factor
@@ -1002,7 +1040,12 @@ def _element_from_dict(data: dict) -> AnyElement:
         )
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
     window = None if data.get("window") is None else WindowSpec(**data["window"])
-    cube = None if data.get("cube") is None else BeamSplitterCube(**data["cube"])
+    cube = data.get("cube")
+    if cube is not None:
+        cube = BeamSplitterCube(**{**cube, "kind": CubeKind(cube.get("kind", CubeKind.SPLIT))})
+    plate = data.get("polarisation")
+    if plate is not None:
+        plate = PolarisationPlate(**{**plate, "kind": PolarisationPlateKind(plate["kind"])})
     aberrations = data.get("aberrations")
     aberrations = None if aberrations is None else LensAberrations(**aberrations)
     coating = data.get("coating")
@@ -1017,6 +1060,7 @@ def _element_from_dict(data: dict) -> AnyElement:
             "rectangle_mm": None if rectangle is None else tuple(rectangle),
             "window": window,
             "cube": cube,
+            "polarisation": plate,
             "aberrations": aberrations,
             "objective": objective,
             "coating": coating,
@@ -1057,6 +1101,13 @@ def _light_guide_from_dict(data: dict) -> LightGuide:
     return LightGuide(
         **{**data, "light_before": before, "rays": GuideRays(data.get("rays", "points"))}
     )
+
+
+def _source_polarisation_from_dict(data: dict | None) -> SourcePolarisation:
+    """A ``SourcePolarisation`` from ``asdict`` output; unpolarised if there is none."""
+    if data is None:
+        return SourcePolarisation()
+    return SourcePolarisation(PolarisationKind(data["kind"]), data["angle_deg"])
 
 
 def state_from_dict(data: dict) -> OpticalState:
@@ -1108,5 +1159,6 @@ def state_from_dict(data: dict) -> OpticalState:
                 for key, recipe in data.get("instruments", {}).items()
             },
             "return_passes": [ReturnPass(**each) for each in data.get("return_passes", [])],
+            "source_polarisation": _source_polarisation_from_dict(data.get("source_polarisation")),
         },
     )
