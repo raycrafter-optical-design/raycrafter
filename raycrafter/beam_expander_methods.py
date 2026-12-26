@@ -63,8 +63,7 @@ class BeamExpanderMethods:
         """Find a beam expander (or reducer) made of two or three catalogue lenses.
 
         The light that comes in is parallel and leaves parallel. It takes about a minute, less with
-        ``as_built=False``. The bench is
-        neither used nor changed.
+        ``as_built=False``. The bench is neither used nor changed.
 
         Parameters
         ----------
@@ -88,7 +87,7 @@ class BeamExpanderMethods:
             again for each.
         ratio_tolerance_percent : float
             How far two lenses may be from the ratio, where the catalogue has none that give it.
-            Three lenses always give it.
+            Three lenses always give it (measured at the edge of the beam).
         fewest_lenses, most_lenses : int
             2 or 3.
         lens_width_factor : float
