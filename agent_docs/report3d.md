@@ -183,6 +183,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
   fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
+- `r.parts_list_report` (#594): `parts_list_card`, the "Parts list" section (`c.parts_list`); element numbers
+  from 1, as the report's Parts table.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason. A geometric MTF

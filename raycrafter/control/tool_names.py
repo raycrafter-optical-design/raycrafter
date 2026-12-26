@@ -20,6 +20,7 @@ READ_ONLY_TOOL_NAMES = [
     "list_scanners",
     "search_lenses",
     "get_lens",
+    "get_parts_list",
     "get_summary",
     "get_collimation",
     "get_transmission",

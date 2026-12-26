@@ -589,6 +589,7 @@ def two_photon_cousa() -> OpticalState:
     state = OpticalState(
         fields=beams,
         selected_field_index=1,
+        colour_rule=ColourRule.ANGLE,  # the scan angles, as the automatic rule does
         beam_profile=BeamProfile.GAUSSIAN,
         source_z=COUSA_SCAN_MIRROR_Z_MM,
         source_gap_locked=False,

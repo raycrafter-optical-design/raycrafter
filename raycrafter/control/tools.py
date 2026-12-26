@@ -42,6 +42,7 @@ from raycrafter.control.mirror_tools import (
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.objective_tools import ObjectiveTools
 from raycrafter.control.obstruction_tools import ObstructionTools
+from raycrafter.control.parts_list_tools import PartsListTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
@@ -207,6 +208,7 @@ class DesignTools(
     CollarTools,
     CollimationTools,
     DetectorTools,
+    PartsListTools,
     FoldMirrorTools,
     ScannerTools,
     ObstructionTools,

@@ -60,7 +60,7 @@ from raycrafter.gui.scanner_settings import ScannerSettings
 from raycrafter.gui.side_readouts import draw_grid
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon
-from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.tool_palette import POLARISATION_FAMILY, Tool
 from raycrafter.gui.window_settings import WindowSettings
 
 BAR_HEIGHT_PX = 52
@@ -326,7 +326,7 @@ class ContextBar(QToolBar):
             Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
             Tool.ADD_BEAM_SPLITTER_CUBE: self.cube_page.parentWidget(),
-            Tool.ADD_POLARISATION_PLATE: self.polarisation_page.parentWidget(),
+            **dict.fromkeys(POLARISATION_FAMILY, self.polarisation_page.parentWidget()),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
         }

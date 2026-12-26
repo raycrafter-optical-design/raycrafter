@@ -95,6 +95,7 @@ INPUT_STOP_BEHIND_MM = 1.0
 
 NUMERICAL_APERTURE = 0.5
 CREDIT = "lenses from Yu et al. 2024, Nature Methods 21, 132, CC BY 4.0"  # in a report
+MAKER = "Pacific Optica"
 SHORT_NAME = "Cousa"  # in a sentence, or where there is little room
 FOCAL_LENGTH_MM = 20.009  # worked out at 920 nm; the paper says 20 mm
 DESIGN_WAVELENGTH_NM = 920.0
