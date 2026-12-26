@@ -988,8 +988,8 @@ def selected_wave(state: OpticalState) -> PupilWave:
 
 def psf_unavailable_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
     """Why the selected field has no PSF ("" if it has one; that of a collimated output is an
-    angle, ``far_field``): ``no_image_reason``, or with a cylindrical lens a section whose light the sum over the pupil cannot focus
-    (``cylinder_wavefront.NOT_FOCUSED_REASON``). ``wave``: its ``selected_wave``, if the
+    angle, ``far_field``): ``no_image_reason``, or with a cylindrical lens a section whose light
+    the sum over the pupil cannot focus (``cylinder_wavefront.NOT_FOCUSED_REASON``). ``wave``: its ``selected_wave``, if the
     caller has it; else it is traced."""
     if wave is None:
         wave = selected_wave(state)

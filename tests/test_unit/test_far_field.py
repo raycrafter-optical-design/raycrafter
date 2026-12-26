@@ -49,9 +49,7 @@ def ideal_expander(gap_error_mm: float = 0.0, aberrations=None, angle_deg: float
 def with_ideal_lens(state: OpticalState, focal_length_mm: float) -> OpticalState:
     """The design with an ideal lens on its image plane, and the image plane in its focus."""
     lens = make_paraxial_lens(focal_length_mm, state.image_z, diameter_mm=80.0)
-    return replace(
-        state, elements=[*state.elements, lens], image_z=state.image_z + focal_length_mm
-    )
+    return replace(state, elements=[*state.elements, lens], image_z=state.image_z + focal_length_mm)
 
 
 def telescope_without_its_eye() -> OpticalState:
@@ -288,6 +286,18 @@ def test_light_far_from_parallel_says_why_there_is_no_picture():
     assert result.rms_wavefront_waves > 1.0
     assert psf_text(result) == result.unavailable_reason
     draw_psf(result)
+
+
+def test_a_wide_beam_that_only_diverges_too_much_is_told_so():
+    """40 mm of light that spreads by just under the 1 mrad that still counts as parallel: 20
+    waves of defocus, too steep for 129 rays across."""
+    state = ideal_expander(0.65)
+    state.elements[0] = make_paraxial_lens(FIRST_MM, 10.0)
+    state.fields[0].diameter_mm = 20.0
+    result = compute_psf(state)
+    assert result.unavailable_reason.startswith(far_field.TOO_FAR_FROM_PARALLEL_REASON)
+    assert "if refocused" in result.unavailable_reason
+    assert result.far_field.strehl_refocused > 0.9
 
 
 def test_a_wide_far_field_is_in_milliradians():

@@ -225,8 +225,7 @@ class PupilWave:
     def against_plane_wave(self) -> PupilWave:
         """This wavefront compared with a plane wave: as a perfect lens on the plane would
         bring it to a focus (see the module docstring). Its ``intensity`` is then that in the
-        lens's focal plane, and so is its spot (``spot_rms_mm``): the light's divergence times the
-        focal length, not the width of the beam on the image plane (#596)."""
+        lens's focal plane."""
         return replace(
             self,
             phase_mm=self.plane_phase_mm,
@@ -239,7 +238,6 @@ class PupilWave:
             image_index=1.0,  # the perfect lens focuses in air
             tilt_in_pupil=True,
             tangent=None,  # a perfect lens focuses on the plane across its axis
-            spot_rms_mm=self.divergence_urad * 1e-6 * PERFECT_LENS_FOCAL_LENGTH_MM,
             rim=None if self.rim is None else self.rim.against_plane_wave(),
             edge=None if self.edge is None else self.edge.against_plane_wave(),
             quadrature=None if self.quadrature is None else self.quadrature.against_plane_wave(),

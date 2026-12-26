@@ -140,12 +140,12 @@ def fill_far_field(
     pixel_um : float, optional
         As for ``compute_psf``; it needs the focal length, and is left aside without.
     """
-    wave = wave.against_plane_wave()
+    wave = _against_plane_wave(wave)
     if not wave.is_resolved:
         (wave,) = wavefront.trace_wavefronts(
             state, [light], wavefront.FINE_PUPIL_SAMPLES, vane_shares=True, exact_light=True
         )
-        wave = wave.against_plane_wave()
+        wave = _against_plane_wave(wave)
     (wave,) = wavefront.with_quadrature(state, [light], [wave])
     (wave,) = with_cut_quadrature(state, [light], [wave])
 
@@ -159,6 +159,8 @@ def fill_far_field(
     _add_refocused(wave, far, result.strehl)
     if not wave.is_resolved:
         result.unavailable_reason = TOO_FAR_FROM_PARALLEL_REASON
+        if np.isfinite(far.strehl_refocused):  # mostly divergence: worth knowing
+            result.unavailable_reason += f". {refocused_note(far)}"
         return result
 
     half_width_mm = max(
@@ -192,6 +194,14 @@ def fill_far_field(
     return result
 
 
+def _against_plane_wave(wave: PupilWave) -> PupilWave:
+    """``PupilWave.against_plane_wave`` with the spot of its perfect lens (the light's divergence
+    times the focal length) in place of the beam's width on the image plane: how far the picture
+    reaches, and the search for its peak."""
+    spot_rms_mm = wave.divergence_urad / URAD_PER_MM
+    return replace(wave.against_plane_wave(), spot_rms_mm=spot_rms_mm)
+
+
 def _add_refocused(wave: PupilWave, far: FarField, strehl: float) -> None:
     """The Strehl ratio, RMS wavefront error and vergence of ``far`` for the perfect lens's focal
     plane moved to the smallest RMS wavefront error.
@@ -220,9 +230,7 @@ def _with_plane_moved(wave: PupilWave, moved_mm: float) -> PupilWave:
     # N - 1, without the rounding of a cosine next to 1; a constant is only piston.
     along_axis = -sine_squared / (1.0 + np.sqrt(1.0 - sine_squared))
     # The spread of the rays is no longer known; the search for the peak then looks 4 Airy radii out.
-    return replace(
-        wave, phase_mm=wave.phase_mm + moved_mm * along_axis, spot_rms_mm=float("nan")
-    )
+    return replace(wave, phase_mm=wave.phase_mm + moved_mm * along_axis, spot_rms_mm=float("nan"))
 
 
 def _full_widths_mm(
