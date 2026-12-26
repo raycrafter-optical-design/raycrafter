@@ -1,0 +1,870 @@
+"""Find a tube lens made of catalogue lenses that is better than one achromat (#593, recipe E).
+
+``find_tube_lenses`` takes a ``TubeLensRequest`` and returns about ten designs that are truly
+different from each other, each an ordinary RayCrafter design measured with RayCrafter's own
+analyses, beside the two things one would otherwise buy: the best single achromat, and the
+catalogue's tube lens nearest in focal length that covers the wavelengths (or a plain statement
+that none does).
+
+**How.** ``lens_search`` ranks every pair, and every triple among the lenses, with fast code. The
+best of each number of lenses that differ enough (``are_alike``) are built as benches and
+measured (``searched_design``); a design that RayCrafter finds light lost in, light outside a
+clear aperture in, or glass too close in, is dropped. Then comes the quality AS BUILT: a design
+that is excellent on paper may be impossible to build (the best triple for the visible has a
+Strehl ratio of 0.98 on paper and a median of 0.40 built with the default tolerances), so the
+designs are ranked by the median Strehl ratio of the tolerance analysis's builds, not by the
+paper value. That analysis takes most of the time, so it is run on the most promising only
+(``_promise``), and one that is clearly behind the best after a few builds gets no more
+(``_is_behind``). Designs too close to call share a rank (``tube_lens_result.give_ranks``).
+
+**The focal length** is the one asked for wherever a gap can give it (``lens_search``), so that the
+designs, the achromat and the bought lens are compared at the same speed of beam. The tolerance is
+used only for a design that cannot reach it, and that design's notes say so.
+
+**What is not searched.** Lenses narrower than the whole light at the first lens (one further
+back could be narrower); aspheres, cylinders and complete designs; parts without a coating made
+for the wavelengths, unless any coating is allowed; with very many lenses, triples with the
+widest of them (only the ``MOST_LENSES_FOR_TRIPLES`` narrowest are tried). A triple's first gap
+starts at a few lengths (``lens_search.FIRST_GAP_SHARES``) and only the best have their gaps
+moved, so a design that is poor at all of those and good in between is missed. The result says
+what was covered in ``covered``.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import time
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import numpy as np
+
+from raycrafter.core import fast_trace
+from raycrafter.core.fast_trace import Light
+from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
+from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
+from raycrafter.core.oriented_lenses import (
+    OrientedLenses,
+    SearchLenses,
+    glass_key,
+    has_coating_for,
+    lenses_for_search,
+)
+from raycrafter.core.searched_design import (
+    GOOD_STREHL,
+    AsBuilt,
+    DesignMeasures,
+    PlacedPart,
+    Stopped,
+    as_built,
+    build_bought_lens,
+    build_design,
+    measure,
+    refocus,
+)
+from raycrafter.core.tube_lens_request import TubeLensRequest, checked
+from raycrafter.core.tube_lens_result import (
+    BOUGHT,
+    FOUND,
+    LEFT_OUT_BY_NAME,
+    OTHER_SUPPLIER,
+    SINGLE_ACHROMAT,
+    WRONG_SIZE,
+    FoundDesign,
+    TubeLensResult,
+    coverage_sentence,
+    give_ranks,
+    left_out_sentence,
+    nothing_found,
+    tie_sentence,
+    tolerance_sentence,
+)
+from raycrafter.lenscatalog.catalog import (
+    ACHROMATIC_TRIPLETS,
+    ACHROMATS,
+    TUBE_LENSES,
+    UNCOATED,
+    CatalogEntry,
+    LensCatalog,
+)
+from raycrafter.lenscatalog.vendors import load_catalog
+
+Progress = Callable[[float, str], None]
+Stop = Callable[[], bool]
+
+# Lenses (each way round counted) among which every triple is tried. The time goes with the
+# cube: 330 take about two minutes on a slow computer. With clearly more, the narrowest are
+# taken.
+MOST_LENSES_FOR_TRIPLES = 330
+CLEAR_SHARE_NEEDED = 0.995  # of the light's width at the first lens: allows for rounding
+# How many designs RayCrafter measures, and how many more than are returned get the tolerance
+# analysis, so that its ranking has something to choose from
+MEASURED_PER_DESIGN = 2.4
+EXTRA_AS_BUILT = 2
+OTHERS_AS_BUILT = 4  # with a preferred supplier: designs with another's lens, beside its own
+BEST_OF_EACH_COUNT = 2  # designs of each number of lenses that are always checked
+# The single achromat to beat may be this far from the focal length (the catalogue's 200 mm
+# achromats are 199 to 202 mm at other wavelengths) ...
+ACHROMAT_FOCAL_TOLERANCE = 0.025
+ACHROMAT_FOCAL_REACH = 0.25  # the nearest achromat is shown if it is no further off than this
+# ... and a bought lens is "nearest" only within this much of it
+BOUGHT_FOCAL_REACH = 0.5
+# Waves of RMS error as built for each wave of spherical aberration that the surfaces cancel
+# among themselves (``Sums.spherical_sizes_waves``). Measured on 55 pairs and triples for
+# f = 200 mm in two bands, 60 builds each (#593): the weight that explains each design's loss
+# has a median of 0.037 (quartiles 0.029 and 0.049). It is a warning sign and no more: alone it
+# does not rank the designs (rank correlation with the built median -0.06); added to the error
+# on paper it raises that from 0.71 to 0.76. So it only chooses which designs are analysed.
+SPHERICAL_SIZE_WEIGHT = 0.03
+MOST_AS_BUILT_WAVELENGTHS = 3
+COATED_FOR_OTHERS = (
+    ": outside its range a coating can reflect more than bare glass, and is counted here as bare"
+)
+# A design gets no more builds once its median is behind the best one's by more than this, and by
+# more than this many standard errors
+CLEARLY_BEHIND_STREHL = 0.03
+CLEARLY_BEHIND_ERRORS = 3.0
+FOCAL_LENGTH_SHOWN = 1e-3  # a focal length further off than this, as a share, gets a note
+SAME_DIAMETER_MM = 0.3  # lenses whose diameters differ by less fit the same mount
+
+
+def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
+    """What a request says of a catalogue part: None to take it, or why not."""
+    needed = CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm
+    leave_out = set(request.leave_out)
+
+    def reason(entry: CatalogEntry) -> str | None:
+        if entry.vendor not in request.suppliers:
+            return OTHER_SUPPLIER
+        if entry.part_number in leave_out:
+            return LEFT_OUT_BY_NAME
+        diameter = entry.glass_diameter_mm
+        too_small = (
+            request.smallest_diameter_mm is not None and diameter < request.smallest_diameter_mm
+        )
+        assert request.largest_diameter_mm is not None
+        if (
+            2.0 * entry.semi_aperture < needed
+            or too_small
+            or diameter > request.largest_diameter_mm
+        ):
+            return WRONG_SIZE
+        return None
+
+    return reason
+
+
+def _lenses_for(request: TubeLensRequest, table: LensShapeTable) -> SearchLenses:
+    """The lenses a request allows, as arrays at its wavelengths."""
+    return lenses_for_search(
+        table,
+        request.wavelengths_nm,
+        _wanted(request),
+        CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm / 2.0,
+        request.any_coating,
+        request.preferred_supplier,
+        too_narrow=WRONG_SIZE,
+    )
+
+
+def _light(request: TubeLensRequest) -> Light:
+    return Light(
+        request.beam_diameter_mm / 2.0,
+        request.field_deg,
+        request.wavelengths_nm,
+        request.colours_together,
+    )
+
+
+def _task(request: TubeLensRequest, lenses: OrientedLenses) -> SearchTask:
+    assert request.pupil_distance_mm is not None and request.longest_mm is not None
+    assert request.least_room_behind_mm is not None
+    return SearchTask(
+        lenses=lenses,
+        light=_light(request),
+        focal_length_mm=request.focal_length_mm,
+        focal_tolerance=request.focal_tolerance_percent / 100.0,
+        pupil_distance_mm=request.pupil_distance_mm,
+        longest_mm=request.longest_mm,
+        least_room_behind_mm=request.least_room_behind_mm,
+    )
+
+
+@dataclass
+class _Candidate:
+    """A combination the search found, before RayCrafter has looked at it."""
+
+    parts: list[PlacedPart]
+    shapes: list[LensShape]
+    part_focal_lengths_mm: list[float]
+    coatings: list[str]
+    gaps_mm: list[float]
+    focus_mm: float
+    merit_waves: float
+    spherical_sizes_waves: float
+    any_coating_notes: list[str]
+
+    @property
+    def glasses(self) -> list[tuple]:
+        return [glass_key(shape) for shape in self.shapes]
+
+
+def _candidates(found: Found, lenses: SearchLenses, request: TubeLensRequest) -> list[_Candidate]:
+    """The search's combinations as parts to buy, best first."""
+    oriented = lenses.oriented
+    candidates = []
+    for row in range(len(found)):
+        indices = [int(index) for index in found.combination[row]]
+        shape_indices = [int(oriented.shape_index[index]) for index in indices]
+        bought = [lenses.parts[index] for index in shape_indices]
+        notes = [
+            f"{part.part_number} has no coating made for these wavelengths ({part.coating})"
+            + ("" if part.coating == UNCOATED else COATED_FOR_OTHERS)
+            for part in {id(each): each for each in bought}.values()
+            if not has_coating_for(part, request.wavelengths_nm)
+        ]
+        candidates.append(
+            _Candidate(
+                parts=[
+                    PlacedPart(part.vendor, part.part_number, bool(oriented.reversed[index]))
+                    for part, index in zip(bought, indices, strict=True)
+                ],
+                shapes=[oriented.shapes[index] for index in shape_indices],
+                # The part's own: one shape's parts are listed with focal lengths up to 4 % apart
+                part_focal_lengths_mm=[float(part.focal_length) for part in bought],
+                coatings=[part.coating for part in bought],
+                gaps_mm=[float(gap) for gap in found.gaps_mm[row]],
+                focus_mm=float(found.focus_mm[row]),
+                merit_waves=float(found.merit[row]),
+                spherical_sizes_waves=float(found.spherical_sizes_waves[row]),
+                any_coating_notes=notes,
+            )
+        )
+    return candidates
+
+
+def are_alike(one: list[tuple], other: list[tuple]) -> bool:
+    """True if two designs, given as the glass of each of their lenses
+    (``oriented_lenses.glass_key``), are too alike to list both: the same number of lenses, and
+    fewer than half of them (one of two, two of three) of another glass, in whatever order. The
+    same lens turned round, with another coating or of another diameter is the same glass, so a
+    design and its mirror image are alike."""
+    if len(one) != len(other):
+        return False
+    shared = sum((Counter(one) & Counter(other)).values())
+    return len(one) - shared < math.ceil(len(one) / 2)
+
+
+def _truly_different(candidates: list[_Candidate], most: int) -> list[_Candidate]:
+    """The first ``most`` candidates that are not alike any taken before them."""
+    taken: list[_Candidate] = []
+    for candidate in candidates:
+        if len(taken) >= most:
+            break
+        if not any(are_alike(candidate.glasses, other.glasses) for other in taken):
+            taken.append(candidate)
+    return taken
+
+
+def _first_with_each_count(designs: list[FoundDesign], most: int) -> list[FoundDesign]:
+    """The first ``most`` designs, but with the best design of two lenses and of three among
+    them where there is one: it takes the place of the last design whose number of lenses is
+    there more than once."""
+    kept = designs[:most]
+    for design in designs[most:]:
+        count = len(design.parts)
+        if count < 2 or any(len(other.parts) == count for other in kept):
+            continue
+        for position in reversed(range(len(kept))):
+            same = sum(len(other.parts) == len(kept[position].parts) for other in kept)
+            if same > 1:
+                del kept[position]
+                kept.append(design)
+                break
+    return kept
+
+
+def _designs_to_build(designs: list[FoundDesign], request: TubeLensRequest) -> list[FoundDesign]:
+    """The most promising of the measured designs (given in that order), to be judged as built.
+    With a preferred supplier those of its lenses alone fill the list, and only the most
+    promising of the others are tried against them."""
+    most = request.designs + EXTRA_AS_BUILT
+    preferred = request.preferred_supplier
+    if preferred is None:
+        return _first_with_each_count(designs, most)
+    own = [design for design in designs if _wholly_of(design.parts, preferred)]
+    others = [design for design in designs if not _wholly_of(design.parts, preferred)]
+    chosen = _first_with_each_count(own, most)
+    chosen += _first_with_each_count(others, max(OTHERS_AS_BUILT, most - len(chosen)))
+    return sorted(chosen, key=_promise_measured)
+
+
+def _name(parts: list[PlacedPart]) -> str:
+    return " + ".join(
+        part.part_number + (" (turned round)" if part.reversed else "") for part in parts
+    )
+
+
+def _wholly_of(parts: list[PlacedPart], supplier: str) -> bool:
+    return all(part.vendor == supplier for part in parts)
+
+
+def _measured(
+    candidate: _Candidate, request: TubeLensRequest, catalog: LensCatalog, kind: str = FOUND
+) -> FoundDesign:
+    """A candidate as a design, measured by RayCrafter's analyses at its best image plane.
+
+    Raises
+    ------
+    ValueError
+        If RayCrafter cannot place the lenses like this.
+    """
+    assert request.pupil_distance_mm is not None
+    light = _light(request)
+    state = build_design(
+        catalog,
+        candidate.parts,
+        candidate.gaps_mm,
+        request.pupil_distance_mm,
+        light,
+        candidate.focus_mm,
+    )
+    refocus(state, light)
+    measures = measure(state, light, catalog)
+    return FoundDesign(
+        kind=kind,
+        name=_name(candidate.parts),
+        parts=candidate.parts,
+        part_focal_lengths_mm=candidate.part_focal_lengths_mm,
+        coatings=candidate.coatings,
+        gaps_mm=candidate.gaps_mm,
+        pupil_distance_mm=request.pupil_distance_mm,
+        suppliers=sorted({part.vendor for part in candidate.parts}),
+        merit_waves=candidate.merit_waves,
+        spherical_sizes_waves=candidate.spherical_sizes_waves,
+        measures=measures,
+        notes=[*candidate.any_coating_notes, *_notes_on(candidate, measures, request)],
+        state=state,
+    )
+
+
+def _notes_on(
+    candidate: _Candidate, measures: DesignMeasures, request: TubeLensRequest
+) -> list[str]:
+    """What to know of a design beyond its numbers."""
+    notes = []
+    if abs(measures.focal_length_mm / request.focal_length_mm - 1.0) > FOCAL_LENGTH_SHOWN:
+        why = (
+            "one lens has no gap to set it by"
+            if len(candidate.parts) == 1
+            else "no gaps between these lenses that were found, within the other limits, give that"
+        )
+        notes.append(
+            f"Its focal length is {measures.focal_length_mm:.1f} mm, not "
+            f"{request.focal_length_mm:g} mm: {why}"
+        )
+    if request.colours_together and measures.lateral_colour_um > measures.airy_radius_um:
+        notes.append(
+            f"The wavelengths land {measures.lateral_colour_um:.1f} um apart at full field, more "
+            f"than the Airy radius ({measures.airy_radius_um:.1f} um): the Strehl ratios, of one "
+            "wavelength at a time, do not show that"
+        )
+    diameters = sorted(shape.outer_diameter_mm for shape in candidate.shapes)
+    if diameters[-1] - diameters[0] > SAME_DIAMETER_MM:
+        notes.append(
+            f"Its lenses are {diameters[0]:g} to {diameters[-1]:g} mm wide: each needs a mount "
+            "made for its own diameter"
+        )
+    return notes
+
+
+def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: float) -> str:
+    """Why RayCrafter's check refuses a design the fast code let through; "" if it does not."""
+    measures = design.measures
+    if measures.light_through < 0.999:
+        return "light is lost at a rim"
+    if measures.warnings:
+        return "light passes outside a clear aperture"
+    if measures.smallest_air_mm is not None and measures.smallest_air_mm < 0.9 * clearance_mm:
+        return "two lenses come too close"
+    off = abs(measures.focal_length_mm / request.focal_length_mm - 1.0)
+    if not off <= 1.05 * request.focal_tolerance_percent / 100.0 + FOCAL_LENGTH_SHOWN:
+        return "the focal length is out of tolerance"
+    return ""
+
+
+def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
+    """The wavelengths a design is judged at as built: all of them, or of more than
+    ``MOST_AS_BUILT_WAVELENGTHS`` the shortest, the middle one and the longest. (One wavelength
+    alone would hide the colour: each build is refocused.)"""
+    wavelengths = list(request.wavelengths_nm)
+    if len(wavelengths) > MOST_AS_BUILT_WAVELENGTHS:
+        wavelengths = [wavelengths[0], wavelengths[len(wavelengths) // 2], wavelengths[-1]]
+    return wavelengths
+
+
+def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
+    """True if a design's builds so far put it clearly behind the best design yet."""
+    if best is None:
+        return False
+    behind = best.median_strehl - so_far.median_strehl
+    error = math.hypot(best.median_error, so_far.median_error)
+    return behind > max(CLEARLY_BEHIND_STREHL, CLEARLY_BEHIND_ERRORS * error)
+
+
+def _add_as_built(
+    design: FoundDesign,
+    request: TubeLensRequest,
+    progress: Progress,
+    stop: Stop,
+    best: AsBuilt | None = None,
+) -> None:
+    """Work out a design's quality as built; one that cannot be toleranced gets a note. With
+    ``best``, the best of the designs so far, it is given up once it is clearly behind that.
+
+    Raises
+    ------
+    searched_design.Stopped
+        If the search was stopped meanwhile: the design then has no quality as built.
+    """
+    assert design.state is not None
+    try:
+        design.measures.as_built = as_built(
+            design.state,
+            as_built_wavelengths(request),
+            request.as_built_builds,
+            progress,
+            stop,
+            lambda so_far: _is_behind(so_far, best),
+        )
+    except ValueError as reason:
+        design.notes.append(f"Not judged as built: {reason}")
+
+
+def _expected_error(error_waves: float, spherical_sizes_waves: float) -> float:
+    """A guess of the RMS wavefront error of a design as built, in waves: its error on paper,
+    with ``SPHERICAL_SIZE_WEIGHT`` waves for each wave of spherical aberration that its
+    surfaces cancel among themselves (a design that balances several waves is spoilt by a small
+    decentre). It only decides which designs are looked at more closely: see the constant."""
+    return math.hypot(error_waves, SPHERICAL_SIZE_WEIGHT * spherical_sizes_waves)
+
+
+def _promise(candidate: _Candidate) -> float:
+    """How promising a combination of the search is as built; lower is better."""
+    return _expected_error(candidate.merit_waves, candidate.spherical_sizes_waves)
+
+
+def _promise_measured(design: FoundDesign) -> float:
+    """The same of a design RayCrafter has measured, from its worst Strehl ratio on paper
+    (as an RMS wavefront error, by Marechal's rule)."""
+    worst = max(min(design.measures.strehl), 1e-6)
+    error_waves = math.sqrt(-math.log(worst)) / (2.0 * math.pi)
+    return _expected_error(error_waves, design.spherical_sizes_waves or 0.0)
+
+
+def _single_achromat(
+    request: TubeLensRequest, lenses: SearchLenses, catalog: LensCatalog
+) -> tuple[FoundDesign | None, str]:
+    """The best single achromat for the light, and what to say if there is none or it is not
+    of the focal length asked for."""
+    oriented = lenses.oriented
+    light = _light(request)
+    focal = 1.0 / oriented.power[:, light.reference]
+    is_achromat = np.array(
+        [
+            oriented.shapes[index].kind in (ACHROMATS, ACHROMATIC_TRIPLETS)
+            for index in oriented.shape_index
+        ],
+        dtype=bool,
+    )
+    if not is_achromat.any():
+        return None, "No achromat among the lenses that were searched"
+    off = np.where(is_achromat, np.abs(focal / request.focal_length_mm - 1.0), np.inf)
+    reach = max(ACHROMAT_FOCAL_TOLERANCE, request.focal_tolerance_percent / 100.0)
+    note = ""
+    if off.min() > ACHROMAT_FOCAL_REACH:
+        return None, (
+            f"No single achromat among the lenses searched has a focal length within "
+            f"{100 * ACHROMAT_FOCAL_REACH:.0f} % of {request.focal_length_mm:g} mm"
+        )
+    if off.min() > reach:
+        nearest = float(focal[int(np.argmin(off))])
+        note = (
+            f"No single achromat among the lenses searched has a focal length of "
+            f"{request.focal_length_mm:g} mm: the nearest, {nearest:.0f} mm, is shown"
+        )
+        reach = off.min() * 1.02
+    chosen = np.where(off <= reach)[0]
+    assert request.pupil_distance_mm is not None
+    traced = fast_trace.trace(
+        oriented, chosen[:, None], np.zeros((len(chosen), 0)), request.pupil_distance_mm, light
+    )
+    merit = np.where(traced.rim_use <= 1.0, traced.merit, np.inf)
+    if not np.isfinite(merit).any():
+        return None, "No single achromat of the focal length passes the light inside its rim"
+    best = int(np.argmin(merit))
+    found = Found(
+        chosen[best : best + 1, None],
+        np.zeros((1, 0)),
+        merit[best : best + 1],
+        traced.focus_mm[best : best + 1],
+        traced.rms_waves[best : best + 1],
+        np.zeros(1),
+    )
+    (candidate,) = _candidates(found, lenses, request)
+    try:
+        design = _measured(candidate, request, catalog, SINGLE_ACHROMAT)
+    except ValueError as reason:
+        return None, f"{_name(candidate.parts)} could not be set up for this light: {reason}"
+    if note:
+        design.notes = [note]  # it says more than the note on a focal length that is off
+    return design, ""
+
+
+def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundDesign | None, str]:
+    """The catalogue's tube lens nearest in focal length that covers the wavelengths, set up
+    for the same light; or why there is none."""
+    low, high = min(request.wavelengths_nm), max(request.wavelengths_nm)
+    tube_lenses = [entry for entry in catalog.values() if entry.category == TUBE_LENSES]
+    covering = [
+        entry
+        for entry in tube_lenses
+        if entry.coating_range_nm is not None
+        and entry.coating_range_nm[0] <= low
+        and entry.coating_range_nm[1] >= high
+        and not any(gap[0] < high and gap[1] > low for gap in entry.gaps_nm)
+    ]
+    span = f"{low:g} nm" if low == high else f"{low:g} to {high:g} nm"
+    if not covering:
+        return None, f"No tube lens of the catalogue covers {span}"
+    covering.sort(
+        key=lambda entry: (abs(entry.focal_length - request.focal_length_mm), entry.part_number)
+    )
+    entry = covering[0]
+    off = abs(entry.focal_length / request.focal_length_mm - 1.0)
+    if off > BOUGHT_FOCAL_REACH:
+        return None, (
+            f"No tube lens of the catalogue that covers {span} has a focal length near "
+            f"{request.focal_length_mm:g} mm (the nearest: {entry.part_number}, "
+            f"{entry.focal_length:.0f} mm)"
+        )
+    assert request.pupil_distance_mm is not None
+    light = _light(request)
+    try:
+        state = build_bought_lens(
+            catalog, entry.vendor, entry.part_number, request.pupil_distance_mm, light
+        )
+        refocus(state, light)
+        measures = measure(state, light, catalog)
+    except ValueError as reason:
+        return None, f"{entry.part_number} could not be set up for this light: {reason}"
+    # A black box used beyond what it was fitted for says so, for each field by its number
+    notes = list(dict.fromkeys(re.sub(r"^Field \d+: ", "", each) for each in measures.warnings))
+    if measures.light_through < 0.999:
+        notes.append(f"Only {100.0 * measures.light_through:.0f} % of the light gets through it")
+    if off > max(request.focal_tolerance_percent / 100.0, FOCAL_LENGTH_SHOWN):
+        notes.append(
+            f"Its focal length is {entry.focal_length:.1f} mm, not the "
+            f"{request.focal_length_mm:g} mm asked for"
+        )
+    notes.append(
+        f"Set up with the pupil {request.pupil_distance_mm:g} mm in front of it, as the other "
+        "designs: its maker may mean it for another distance"
+    )
+    notes.append(
+        "As built counts only errors in how the whole lens is mounted. Its maker's own "
+        "tolerances and its transmission are not known"
+    )
+    design = FoundDesign(
+        kind=BOUGHT,
+        name=entry.part_number,
+        parts=[PlacedPart(entry.vendor, entry.part_number)],
+        part_focal_lengths_mm=[float(entry.focal_length)],
+        coatings=[entry.coating],
+        gaps_mm=[],
+        pupil_distance_mm=request.pupil_distance_mm,
+        suppliers=[entry.vendor],
+        merit_waves=None,
+        spherical_sizes_waves=None,
+        measures=measures,
+        notes=notes,
+        state=state,
+    )
+    return design, ""
+
+
+def _apply_preference(designs: list[FoundDesign], request: TubeLensRequest) -> tuple[list, str]:
+    """With a preferred supplier: drop the designs with a lens of another supplier that do not
+    beat the best design of the preferred one alone by the margin."""
+    preferred = request.preferred_supplier
+    if preferred is None:
+        return designs, ""
+    own = [design for design in designs if _wholly_of(design.parts, preferred)]
+    if not own:
+        return designs, f"No design of {preferred} lenses alone was found, so none is preferred."
+    best = max(design.score for design in own)
+    margin = 1.0 + request.preference_margin_percent / 100.0
+    kept = [
+        design
+        for design in designs
+        if _wholly_of(design.parts, preferred)
+        or (design.score[0] >= best[0] and design.score[1] > best[1] * margin)
+    ]
+    dropped = len(designs) - len(kept)
+    return kept, (
+        f"{preferred} is preferred: {dropped} design(s) with a lens of another supplier were "
+        f"left out, as none is better than the best of {preferred} alone by more than "
+        f"{request.preference_margin_percent:g} % (Strehl ratio "
+        f"{'as built' if best[0] else 'on paper'} {best[1]:.2f})."
+        if dropped
+        else f"{preferred} is preferred: every design listed with another supplier's lens "
+        f"beats the best of {preferred} alone by more than "
+        f"{request.preference_margin_percent:g} %."
+    )
+
+
+def find_tube_lenses(
+    request: TubeLensRequest,
+    catalog: LensCatalog | None = None,
+    progress: Progress | None = None,
+    stop: Stop | None = None,
+) -> TubeLensResult:
+    """Search the catalogue for tube lenses (module docstring).
+
+    Parameters
+    ----------
+    request : TubeLensRequest
+        What is wanted.
+    catalog : LensCatalog, optional
+        The packaged catalogue if left out.
+    progress : callable, optional
+        Called with the fraction done (0 to 1) and what is being done.
+    stop : callable, optional
+        Asked often; once it returns True the search ends soon with the best of what it has
+        (designs then lack their quality as built, and ``covered`` says how far it got).
+
+    Raises
+    ------
+    ValueError
+        If the request makes no sense, or no lens of the catalogue can be used for it. A
+        request that the lenses cannot meet is not an error: the result then has no designs,
+        and ``covered`` says what stood in the way.
+    """
+    started = time.monotonic()
+    report = progress or (lambda fraction, text: None)
+    stop = stop or (lambda: False)
+    request = checked(request)
+    if catalog is None or catalog is load_catalog():
+        catalog, table = load_catalog(), lens_shape_table()  # read once, then shared
+    else:
+        table = LensShapeTable(catalog)
+    report(0.0, "Reading the lenses")
+    in_catalogue = {entry.part_number for entry in catalog.values()}
+    unknown = [part for part in request.leave_out if part not in in_catalogue]
+    if unknown:
+        raise ValueError(f"Not in the catalogue, so it cannot be left out: {', '.join(unknown)}")
+    lenses = _lenses_for(request, table)
+    shape_count = len(lenses.oriented.shapes)
+    if not len(lenses.oriented):
+        raise ValueError(
+            f"No lens of {' or '.join(request.suppliers)} can be used: the light is "
+            f"{request.clear_diameter_needed_mm:.1f} mm wide at the first lens, and lenses up to "
+            f"{request.largest_diameter_mm:.1f} mm were looked at. "
+            + left_out_sentence(lenses.left_out)
+            + " A narrower beam, a smaller field or a shorter distance from the pupil needs "
+            "narrower lenses."
+        )
+    covered = [
+        f"{shape_count} lens shapes of {' and '.join(request.suppliers)} were searched: round "
+        f"lenses with spherical surfaces, a clear diameter of at least "
+        f"{CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm:.1f} mm (the light at the first "
+        f"lens) and a diameter up to {request.largest_diameter_mm:.1f} mm"
+        + ("" if request.any_coating else ", sold with a coating made for all the wavelengths")
+        + ".",
+        left_out_sentence(lenses.left_out),
+        f"The focal length is held at {request.focal_length_mm:g} mm wherever a gap can give it. "
+        + (
+            f"Where none can, up to {request.focal_tolerance_percent:g} % off is taken, and the "
+            "design's notes say so."
+            if request.focal_tolerance_percent
+            else "No design with another focal length is taken."
+        ),
+    ]
+
+    # What share of the time each part takes, roughly: the triples and the builds
+    as_built_share = 0.75 if request.as_built else 0.0
+    search_share = (1.0 - as_built_share) * 0.55
+    counts = list(range(request.fewest_lenses, request.most_lenses + 1))
+    weights = {1: 0.01, 2: 0.05, 3: 0.94}
+    total_weight = sum(weights[count] for count in counts)
+    coverage: list[Coverage] = []
+    candidates: list[_Candidate] = []
+    done = 0.0
+    for count in counts:
+        share = search_share * weights[count] / total_weight
+        used = lenses
+        if count == 3 and len(lenses.oriented) > 1.05 * MOST_LENSES_FOR_TRIPLES:
+            used = lenses.narrowest(MOST_LENSES_FOR_TRIPLES)
+            widest = max(shape.outer_diameter_mm for shape in used.oriented.shapes)
+            covered.append(
+                f"Triples were tried among the {len(used.oriented.shapes)} narrowest shapes "
+                f"only (up to {widest:.1f} mm diameter), as all {shape_count} would take "
+                f"{(len(lenses.oriented) / len(used.oriented)) ** 3:.1f} times as long."
+            )
+
+        def tell(fraction: float, text: str, base: float = done, share: float = share) -> None:
+            report(base + share * fraction, text)
+
+        found, numbers = search(_task(request, used.oriented), count, tell, stop)
+        coverage.append(numbers)
+        covered.append(coverage_sentence(numbers, len(used.oriented.shapes)))
+        candidates += _candidates(found, used, request)
+        done += share
+        if stop():
+            break
+    stopped = stop()
+    if stopped:
+        missing = [count for count in counts if count not in [c.lens_count for c in coverage]]
+        if missing:
+            covered.append(
+                "Stopped before designs of "
+                + " and ".join(str(count) for count in missing)
+                + " lenses were looked at."
+            )
+
+    report(done, "Checking the best with RayCrafter's analyses")
+    achromat, achromat_note = _single_achromat(request, lenses, catalog)
+    bought, bought_note = _bought_lens(request, catalog)
+    comparison_notes = [note for note in (achromat_note, bought_note) if note]
+
+    candidates.sort(key=_promise)
+    wanted = math.ceil(MEASURED_PER_DESIGN * request.designs)
+    shortlist = _truly_different(candidates, wanted)
+    # The best of each number of lenses is wanted too: two lenses cost less than three
+    for count in counts:
+        of_count = [c for c in candidates if len(c.parts) == count and count > 1]
+        best_of_count = _truly_different(of_count, BEST_OF_EACH_COUNT)
+        shortlist += [c for c in best_of_count if c not in shortlist]
+    preferred = request.preferred_supplier
+    if preferred is not None:  # the preferred supplier's own best must be among them
+        own = [c for c in candidates if _wholly_of(c.parts, preferred)]
+        shortlist += [c for c in _truly_different(own, request.designs) if c not in shortlist]
+    shortlist.sort(key=_promise)
+    if stopped:
+        shortlist = shortlist[: request.designs]
+    check_share = (1.0 - as_built_share) - search_share
+    designs: list[FoundDesign] = []
+    dropped: Counter = Counter()
+    clearance_mm = 1.0
+    for number, candidate in enumerate(shortlist):
+        if len(designs) >= request.designs and stop():  # enough to answer with
+            stopped = True
+            break
+        report(
+            done + check_share * number / max(len(shortlist), 1),
+            f"Checking design {number + 1} of {len(shortlist)} with RayCrafter's analyses",
+        )
+        try:
+            design = _measured(candidate, request, catalog)
+        except ValueError as problem:
+            dropped[f"RayCrafter refused it ({problem})"] += 1
+            continue
+        reason = _why_dropped(design, request, clearance_mm)
+        if reason:
+            dropped[reason] += 1
+        else:
+            designs.append(design)
+    if dropped:
+        covered.append(
+            "RayCrafter's own check dropped "
+            + "; ".join(f"{count} design(s) where {reason}" for reason, count in dropped.items())
+            + "."
+        )
+    done += check_share
+    designs.sort(key=_promise_measured)  # the tolerance analysis takes these in this order
+    if request.as_built:
+        stopped = stopped or stop()
+
+    if request.as_built and not stopped:
+        to_build = _designs_to_build(designs, request)
+        compared = [design for design in (achromat, bought) if design is not None]
+        jobs = to_build + compared
+        best: AsBuilt | None = None
+        for number, design in enumerate(jobs):
+
+            def tell_build(
+                fraction: float, text: str, number: int = number, design: FoundDesign = design
+            ) -> None:
+                report(
+                    done + as_built_share * (number + fraction) / len(jobs),
+                    f"As built, design {number + 1} of {len(jobs)} ({design.name}): {text}",
+                )
+
+            try:  # the two to compare with always get every build
+                _add_as_built(
+                    design, request, tell_build, stop, best if number < len(to_build) else None
+                )
+            except Stopped:
+                stopped = True
+                break
+            built = design.measures.as_built
+            if built is not None and (best is None or built.median_strehl > best.median_strehl):
+                best = built
+        if stopped:
+            covered.append(
+                "Stopped while the designs' quality as built was worked out: those without "
+                "it are ranked behind the others, by their Strehl ratio on paper."
+            )
+        elif len(designs) > len(to_build):
+            covered.append(
+                f"The quality as built was worked out for the {len(to_build)} most promising "
+                f"of {len(designs)} designs, and the list is of those."
+            )
+            designs = to_build
+    elif request.as_built:
+        covered.append("Stopped before the designs' quality as built was worked out.")
+
+    designs.sort(key=lambda design: design.score, reverse=True)
+    designs, preference_note = _apply_preference(designs, request)
+    if preference_note:
+        covered.append(preference_note)
+    in_order = {design.name for design in designs[: request.designs]}
+    designs = _first_with_each_count(designs, request.designs)
+    if any(design.name not in in_order for design in designs):
+        covered.append(
+            "The best design of two lenses and the best of three are always listed, in place of "
+            "better ones of the other number of lenses."
+        )
+    give_ranks(designs)
+    if len(designs) > 1:
+        covered.append(tie_sentence(designs))
+        covered.append(
+            "Of designs that share most of their glass (both lenses of two, two of three), only the "
+            "most promising one was looked at."
+        )
+    if not designs:
+        covered.append(nothing_found(request, coverage, dropped, stopped))
+    elif request.as_built and not stopped:
+        covered.append(
+            f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer "
+            f"for a design clearly behind the best. A build counts by its worst point of the "
+            f"field at its worst wavelength of "
+            f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
+            f"{GOOD_STREHL:g}. " + tolerance_sentence()
+        )
+    report(1.0, "Done")
+    return TubeLensResult(
+        request=request,
+        designs=designs,
+        single_achromat=achromat,
+        bought_lens=bought,
+        comparison_notes=comparison_notes,
+        coverage=coverage,
+        covered=covered,
+        stopped=stopped,
+        seconds=time.monotonic() - started,
+    )

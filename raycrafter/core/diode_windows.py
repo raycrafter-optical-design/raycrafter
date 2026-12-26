@@ -72,10 +72,15 @@ def diode_window(entry: CatalogEntry) -> DiodeWindow | None:
     the back of the file, with at least a lens of two surfaces beside it. Only Thorlabs' and
     Edmund Optics' round lenses are looked at (see the module docstring).
     """
-    if entry.vendor not in WINDOW_VENDORS or not entry.zmx_text or entry.rectangle_mm:
+    if not may_have_diode_window(entry):
         return None
     surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
     return split_diode_window(surfaces)
+
+
+def may_have_diode_window(entry: CatalogEntry) -> bool:
+    """True for a lens whose file is looked at for a diode window (see ``diode_window``)."""
+    return entry.vendor in WINDOW_VENDORS and bool(entry.zmx_text) and not entry.rectangle_mm
 
 
 def split_diode_window(surfaces: list[LensSurface]) -> DiodeWindow | None:

@@ -135,6 +135,7 @@ from raycrafter.scanner_methods import ScannerMethods
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
 from raycrafter.tolerance_methods import ToleranceMethods
+from raycrafter.tube_lens_methods import TubeLensMethods
 from raycrafter.wavefront_methods import WavefrontMethods
 from raycrafter.window_methods import WindowMethods
 
@@ -478,6 +479,7 @@ class Bench(
     ObstructionMethods,
     GapMethods,
     GapSearchMethods,
+    TubeLensMethods,
     GlassMethods,
     FieldMethods,
     PlaneMethods,
