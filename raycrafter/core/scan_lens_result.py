@@ -14,12 +14,15 @@ from pathlib import Path
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.scan_lens_measures import ScanMeasures
 from raycrafter.core.scan_lens_request import ScanLensRequest
-from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult, are_tied
+from raycrafter.core.tube_lens_result import (
+    POOR_STREHL,
+    FoundDesign,
+    TubeLensResult,
+    bought_sentence,
+)
 
 ACHROMAT_PAIR = "pair of achromats"
 
-POOR_STREHL = 0.5  # below this at its worst point a design is of little use
-FOCAL_LENGTH_APART = 0.05  # as a share: a bought lens further off is another task
 EVEN_FROM = 0.9  # a field whose lowest Strehl ratio is this share of its highest is even
 
 
@@ -213,62 +216,22 @@ def poor_sentence(best: FoundDesign) -> str:
     )
 
 
-def bought_sentence(
-    best: FoundDesign, bought: FoundDesign, best_there: AtAngle | None = None
+def scan_bought_sentence(
+    best: FoundDesign, bought: FoundDesign, best_there: AtAngle | None = None, limits: str = ""
 ) -> str:
-    """How the first design compares with a bought lens, in words.
-
-    The bought lens's quality as built has no errors of its own making, which are not known, so
-    it is the MOST that lens can be. A design above it is better, whatever those errors are. A
-    design below it may still be as good: the bought lens is taken to lose at most what the
-    design itself loses between paper and as built. ``best_there`` is the design over the angle
-    that the bought lens is made for, where that is less than was asked."""
-    loss = 0.0
-    if best.measures.as_built is not None and bought.measures.as_built is not None:
-        ours, theirs = best.measures.as_built.median_strehl, bought.measures.as_built.median_strehl
-        loss = max(min(best.measures.strehl) - ours, 0.0)
-        how = "median Strehl ratio as built"
-        unknown = (
-            ", which for the bought lens leaves out what it loses in its own making (not known; "
-            f"the design loses {loss:.2f})"
-        )
-    else:
-        ours, theirs = min(best.measures.strehl), min(bought.measures.strehl)
-        how, unknown = "lowest Strehl ratio of the field on paper", ""
-    if max(ours, theirs) < POOR_STREHL:
-        verdict = "as poor as"
-    elif are_tied(best, bought):
-        verdict = "as good as"
-    elif ours > theirs:
-        verdict = "better than"
-    elif ours >= theirs - loss:
-        verdict = "about as good as"
-    else:
-        verdict = "not as good as"
-    text = (
-        f"The first design is {verdict} the bought {bought.name} "
-        f"({bought.measures.focal_length_mm:.1f} mm) for this light: {how} {ours:.2f} against "
-        f"{theirs:.2f}{unknown}"
+    """``bought_sentence`` for a scan lens. ``best_there`` is the design over the angle that the
+    bought lens is made for, where that is less than was asked."""
+    text = bought_sentence(best, bought, "full scan", limits)
+    if not isinstance(bought, ScanDesign) or bought.made_for is None:
+        return text
+    own = bought.made_for
+    text += (
+        f" It is made for {own.field_deg:g} deg: there, on paper, its lowest Strehl ratio is "
+        f"{min(own.strehl):.2f}"
     )
-    longer = bought.measures.focal_length_mm / best.measures.focal_length_mm - 1.0
-    if abs(longer) > FOCAL_LENGTH_APART:
-        text += (
-            f". Its focal length is {100.0 * abs(longer):.0f} % "
-            + ("longer: larger spots, an easier task" if longer > 0.0 else "shorter: smaller spots")
-            + ("" if longer > 0.0 else ", a harder task")
-        )
-    through = bought.measures.light_through
-    if through < 0.999:
-        text += f". At full scan it passes {100.0 * through:.0f} % of the light"
-    if isinstance(bought, ScanDesign) and bought.made_for is not None:
-        own = bought.made_for
-        text += (
-            f". It is made for {own.field_deg:g} deg: there, on paper, its lowest Strehl ratio is "
-            f"{min(own.strehl):.2f}"
-        )
-        if best_there is not None:
-            text += f" and the design's {min(best_there.strehl):.2f}"
-    return text.removesuffix(".") + "."
+    if best_there is not None:
+        text += f" and the design's {min(best_there.strehl):.2f}"
+    return text + "."
 
 
 def nothing_to_scan_with(

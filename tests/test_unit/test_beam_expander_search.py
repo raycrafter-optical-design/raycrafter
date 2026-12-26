@@ -194,6 +194,7 @@ def test_a_reducer_is_the_expander_turned_round(result):
 
 def test_it_says_what_it_compared_with_and_what_stood_in_the_way(result, tmp_path):
     assert result.simple_pair is not None and result.simple_pair.lens_count == 2
+    assert any("simple lenses (" + result.simple_pair.name in each for each in result.covered)
     assert any("no beam expander to buy" in note for note in result.comparison_notes)
     lines = result.table().splitlines()
     assert len(lines) == len(result.designs) + 2
@@ -256,3 +257,11 @@ def test_bench_finds_and_opens_a_design():
     assert len(bench.state().elements) == 2
     assert isinstance(bench.state().fields[0], BeamField)
     assert math.isclose(bench.state().fields[0].diameter_mm, 4.0)
+
+
+def test_a_part_to_leave_out_must_be_in_the_catalogue():
+    with pytest.raises(ValueError, match="cannot be left out: NOSUCH"):
+        find_beam_expanders(
+            ExpanderRequest(4.0, (980.0,), ratio=3.0, leave_out=("NOSUCH",)),
+            small_expander_catalog(),
+        )

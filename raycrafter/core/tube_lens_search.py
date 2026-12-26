@@ -94,6 +94,7 @@ from raycrafter.core.tube_lens_result import (
     WRONG_SIZE,
     FoundDesign,
     TubeLensResult,
+    bought_sentence,
     coverage_sentence,
     give_ranks,
     left_out_sentence,
@@ -176,7 +177,7 @@ def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
     return reason
 
 
-def refuse_unknown_parts(request: TubeLensRequest, catalog: LensCatalog) -> None:
+def refuse_unknown_parts(request: LensChoice, catalog: LensCatalog) -> None:
     """``ValueError`` if a part to leave out is not in the catalogue: a slip of the pen, or the
     part would be used after all."""
     in_catalogue = {entry.part_number for entry in catalog.values()}
@@ -931,6 +932,10 @@ def find_tube_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
+    if designs and bought is not None:
+        assert bought.space_and_pulse is not None
+        limits = " ".join(compared_notes(bought.space_and_pulse, request))
+        covered.append(bought_sentence(designs[0], bought, limits=limits))
     if not stopped:
         stopped = advise_designs(
             designs,

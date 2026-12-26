@@ -57,6 +57,7 @@ from raycrafter.core.expander_result import (
     judged_sentence,
     kinds_sentence,
     no_expander,
+    simple_pair_sentence,
 )
 from raycrafter.core.expander_task import CLEARANCE_MM, NO_RESULT, ExpanderTask
 from raycrafter.core.lens_search import Coverage, Found
@@ -107,6 +108,7 @@ from raycrafter.core.tube_lens_search import (
     _promise_measured,
     _truly_different,
     _wholly_of,
+    refuse_unknown_parts,
 )
 from raycrafter.core.tube_lens_search import (
     _candidates as _found_candidates,
@@ -586,6 +588,7 @@ def find_beam_expanders(
     else:
         table = LensShapeTable(catalog)
     report(0.0, "Reading the lenses")
+    refuse_unknown_parts(request, catalog)
     lenses = _lenses_for(request, table)
     counts = list(range(request.fewest_lenses, request.most_lenses + 1))
     if not len(lenses.oriented):
@@ -742,6 +745,8 @@ def find_beam_expanders(
             "for a design clearly behind the best, each at its worst wavelength; good is from "
             f"{GOOD_STREHL:g}. {tolerance_sentence(has_image=False)}"
         )
+    if designs and simple is not None:
+        covered.append(simple_pair_sentence(designs[0], simple, request))
     if not stopped:
         stopped = advise_designs(
             designs,

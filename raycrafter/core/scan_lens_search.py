@@ -59,9 +59,9 @@ from raycrafter.core.scan_lens_result import (
     AtAngle,
     ScanDesign,
     ScanLensResult,
-    bought_sentence,
     nothing_to_scan_with,
     poor_sentence,
+    scan_bought_sentence,
     scan_coverage_sentence,
 )
 from raycrafter.core.scan_lens_task import ScanTask, polish
@@ -564,7 +564,9 @@ def _compared_with(
             best.measures.room_behind_mm,
         )
         there = _at_angle(state, light, catalog)
-    return bought_sentence(best, bought, there)
+    assert bought.space_and_pulse is not None
+    limits = " ".join(compared_notes(bought.space_and_pulse, request))
+    return scan_bought_sentence(best, bought, there, limits)
 
 
 def _lenses_to_buy(

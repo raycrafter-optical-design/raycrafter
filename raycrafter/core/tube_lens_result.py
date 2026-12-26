@@ -27,6 +27,8 @@ BOUGHT = "bought"
 # Strehl ratios closer than this are the same for any use: the loss that the tolerance analysis
 # allows one error (``tolerance_set.DEFAULT_STREHL_DROP``)
 SAME_STREHL = 0.02
+POOR_STREHL = 0.5  # below this at its worst point a design is of little use
+FOCAL_LENGTH_APART = 0.05  # as a share: a bought lens further off is another task
 
 # Why a request leaves a catalogue part out (beside ``oriented_lenses``' own reasons)
 WRONG_SIZE = "too narrow or too wide"
@@ -272,6 +274,80 @@ def are_tied(one: FoundDesign, other: FoundDesign) -> bool:
         errors = (one.measures.as_built.median_error, other.measures.as_built.median_error)
         least = max(least, LIKELY_ERRORS * math.hypot(*errors))
     return abs(one_strehl - other_strehl) <= least
+
+
+def comparison(
+    best: FoundDesign, other: FoundDesign, unknown_loss: bool = False
+) -> tuple[str, str, float]:
+    """How a found design compares with another, in words.
+
+    Parameters
+    ----------
+    best, other : FoundDesign
+    unknown_loss : bool
+        True for a bought lens. Its quality as built has no errors of its own making, which are
+        not known, so it is the MOST that lens can be. A design above it is better, whatever
+        those errors are. A design below it may still be as good: the bought lens is taken to
+        lose at most what the design itself loses between paper and as built.
+
+    Returns
+    -------
+    verdict : str
+        Such as "as good as".
+    numbers : str
+        The two Strehl ratios and what they are.
+    loss : float
+        What the design loses between paper and as built; NaN where the two are compared on paper.
+    """
+    if best.measures.as_built is not None and other.measures.as_built is not None:
+        ours, theirs = best.measures.as_built.median_strehl, other.measures.as_built.median_strehl
+        loss = max(min(best.measures.strehl) - ours, 0.0)
+        how, tied = "median Strehl ratio as built", are_tied(best, other)
+    else:
+        ours, theirs = min(best.measures.strehl), min(other.measures.strehl)
+        loss, how = float("nan"), "lowest Strehl ratio on paper"
+        tied = abs(ours - theirs) <= SAME_STREHL
+    if max(ours, theirs) < POOR_STREHL:
+        verdict = "as poor as"
+    elif tied:
+        verdict = "as good as"
+    elif ours > theirs:
+        verdict = "better than"
+    elif unknown_loss and ours >= theirs - loss:
+        verdict = "about as good as"
+    else:
+        verdict = "not as good as"
+    return verdict, f"{how} {ours:.2f} against {theirs:.2f}", loss
+
+
+def bought_sentence(
+    best: FoundDesign, bought: FoundDesign, at_the_edge: str = "full field", limits: str = ""
+) -> str:
+    """How the first design compares with a bought lens (``comparison``), in words. ``limits``:
+    the limits asked for that the bought lens does not keep (``search_limits.compared_notes``)."""
+    verdict, numbers, loss = comparison(best, bought, unknown_loss=True)
+    text = (
+        f"The first design is {verdict} the bought {bought.name} "
+        f"({bought.measures.focal_length_mm:.1f} mm) for this light: {numbers}"
+    )
+    if math.isfinite(loss):
+        text += (
+            ", which for the bought lens leaves out what it loses in its own making (not known; "
+            f"the design loses {loss:.2f})"
+        )
+    longer = bought.measures.focal_length_mm / best.measures.focal_length_mm - 1.0
+    if abs(longer) > FOCAL_LENGTH_APART:
+        text += f". Its focal length is {100.0 * abs(longer):.0f} % " + (
+            "longer: larger spots, an easier task"
+            if longer > 0.0
+            else "shorter: smaller spots, a harder task"
+        )
+    through = bought.measures.light_through
+    if through < 0.999:
+        text += f". At {at_the_edge} it passes {100.0 * through:.0f} % of the light"
+    if limits:
+        text += f". {limits}"
+    return text + "."
 
 
 def give_ranks(designs: list[FoundDesign]) -> None:

@@ -14,7 +14,8 @@ from raycrafter.core.expander_measures import LARGEST_DECENTRE_MM, ExpanderMeasu
 from raycrafter.core.expander_request import FOCUS_ONLY, NO_FOCUS, ExpanderRequest
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.scan_lens_result import written_beside
-from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+from raycrafter.core.search_limits import compared_notes
+from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult, comparison
 
 SIMPLE_PAIR = "simple lenses"
 
@@ -211,6 +212,22 @@ def expander_coverage_sentence(coverage: Coverage, shapes: int, tried_among: int
         f"{coverage.traced:,} were traced; then in the best of them each lens was exchanged for "
         f"every other of all {coverage.lenses}. A better set may have been missed.{stopped}"
     )
+
+
+def simple_pair_sentence(
+    best: FoundDesign, simple: ExpanderDesign, request: ExpanderRequest
+) -> str:
+    """How the first design compares with the best two simple lenses. Both are built with the same
+    errors, all known, so no allowance is made for either (as ``bought_sentence`` does)."""
+    if best.name == simple.name:
+        return f"The first design is itself the best pair of simple lenses ({simple.name})."
+    verdict, numbers, _ = comparison(best, simple)
+    text = (
+        f"The first design is {verdict} the best two simple lenses ({simple.name}): {numbers}, "
+        f"{best.measures.length_mm:.0f} mm long against {simple.measures.length_mm:.0f} mm"
+    )
+    assert simple.space_and_pulse is not None
+    return ". ".join([text, *compared_notes(simple.space_and_pulse, request)]) + "."
 
 
 def no_expander(

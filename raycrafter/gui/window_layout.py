@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QMenu,
     QScrollArea,
     QSizePolicy,
+    QSpacerItem,
     QStackedWidget,
     QStatusBar,
     QToolButton,
@@ -398,7 +399,8 @@ class WindowLayout(_MainWindowPart):
         rows.setSpacing(0)
         workspace_row = QHBoxLayout()
         workspace_row.setContentsMargins(0, 0, 0, 0)
-        workspace_row.addSpacing(PALETTE_WIDTH_PX)
+        self.palette_room = QSpacerItem(PALETTE_WIDTH_PX, 0)  # its height is set below
+        workspace_row.addItem(self.palette_room)
         workspace_row.addWidget(central, 1)
         rows.addLayout(workspace_row, 1)
         self.footer = QStatusBar()
@@ -472,6 +474,13 @@ class WindowLayout(_MainWindowPart):
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.palette_frame = PaletteFrame(self.tool_palette, self, self.context_bar)
+        # The window is never too short to show every tool: the palette also has the footer's height
+        self.palette_room.changeSize(
+            PALETTE_WIDTH_PX,
+            self.palette_frame.shortest_below_bar_px() - self.footer_row.sizeHint().height(),
+            QSizePolicy.Policy.Fixed,
+            QSizePolicy.Policy.Minimum,
+        )
         self.source_button = SourceButton(self.field_editor)
         self.source_button.button.clicked.connect(self._toggle_source_editor)
         self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right

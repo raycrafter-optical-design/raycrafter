@@ -247,6 +247,8 @@ D: both hold inside the search (least gaps, first-order sifting, lenses left out
 the second of three lenses (f = 200 mm) not one of the ten best without the limit had it; the best with it is as good (0.97 on paper).
 D: "between" is one search for each gap. W: a least gap must be known before the gaps are worked out.
 D: a glass whose dispersion is not known is over any limit, and the value is None. W: taken as 0 it would be the best of all.
+D: the lenses compared with (bought, achromats, simple pair) need not keep the limits, and it is said when they do not. W: a bought
+lens that misses the limit by little may still be the better choice.
 
 ### 261226 A scan lens searched for among catalogue lenses (#593, recipe C)
 D: at most three lenses. W: measured at f = 40, 50, 60, 75 mm (4 mm beam, 13 deg, 920 to 1040 nm), the worst Strehl ratio of
