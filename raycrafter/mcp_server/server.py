@@ -207,8 +207,9 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
         field_curvature, grid_distortion, distortion, footprint (the field of view on the image
         plane), footprint_diagram (the rim of every field's beam on the marked back aperture, else the stop,
         else the first lens; get_footprint_diagram takes any surface), rms_vs_field, back_aperture,
-        pupil_walk, pupil_power, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
-        wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
+        pupil_walk, pupil_power, vignetting (against field angle), psf, two_photon (the spot of
+        two-photon excitation, with its FWHM) and two_photon_scan (across the scan), wavefront_vs_field (Strehl
+        and wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
         together), image_simulation (a chessboard as the design images it), star_field (a
         field of stars, each traced) and star_test (one star in and out of focus, from the PSF),
         focal_rays,

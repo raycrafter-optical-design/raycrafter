@@ -56,6 +56,8 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
         "rms_vs_field": window.quality_panel,
         "vignetting": window.vignetting_panel,
         "psf": window.psf_panel,
+        "two_photon": window.two_photon_panel,
+        "two_photon_scan": window.two_photon_panel,
         "wavefront_vs_field": window.quality_panel,
         "opd_fan": window.opd_fan_panel,
         "wavefront_map": window.wavefront_map_panel,

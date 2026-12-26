@@ -15,6 +15,7 @@ from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.far_field import FarField
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
+from raycrafter.core.two_photon import missing_text
 from raycrafter.core.zernike import compute_zernike
 
 
@@ -84,6 +85,69 @@ class WavefrontTools:
             **orientation_key(self.model.state),
             "notes": result.notes,
             "note": result.unavailable_reason,
+        }
+
+    def get_two_photon_spot(self, across_scan: bool = False) -> dict:
+        """The size of the spot in which two-photon excitation happens, for the selected field:
+        light of more than 700 nm brought to a focus.
+
+        width_um is the full width at half maximum (FWHM) of the squared intensity in x, y and z
+        (z along the light), best_width_um that of the same light with no aberrations, and
+        filled_width_um that of the objective's stated_numerical_aperture evenly filled, in this
+        medium, with no aberrations: what makers quote (null where no NA is stated). peak_share
+        is the squared peak over the best's. focus_offset_um is how far behind the
+        image plane (the evaluation plane, if in use; negative: in front) the spot is brightest.
+        included says what is and is not counted: an ideal lens, which is taken as an objective
+        of its focal length, and the tissue add no aberrations. notes say what to put right for
+        the sizes to be those in the sample, e.g. an objective's cover glass and water that are
+        not on the bench. note says why there is no spot. See get_plot("two_photon") for the
+        picture.
+
+        With ``across_scan`` (a few seconds), scan has the same FWHM for angles_deg from 0 to
+        the design's largest, signal (a large fluorescent object, for the same power, 1 at the
+        first angle), peak_signal (an object smaller than the spot) and light_through, and a
+        note that says why there is no spot at some or all angles (null there);
+        get_plot("two_photon_scan") draws it.
+        """
+        spot = self.model.compute_two_photon_spot()
+        answer = {
+            "field_index": spot.field_index,
+            "wavelength_nm": spot.wavelength_nm,
+            "width_um": [_number(width) for width in spot.width_um],
+            "best_width_um": [_number(width) for width in spot.best_width_um],
+            "stated_numerical_aperture": _number(spot.stated_numerical_aperture),
+            "filled_width_um": [_number(width) for width in spot.filled_width_um],
+            "peak_share": _number(spot.peak_share),
+            "focus_offset_um": _number(spot.focus_offset_um, 3),
+            "numerical_aperture": _number(spot.numerical_aperture),
+            "medium": spot.medium,
+            "polarisation": spot.polarisation,
+            "included": spot.included,
+            "notes": spot.notes,
+            "note": spot.unavailable_reason,
+        }
+        if across_scan:
+            answer["scan"] = self._two_photon_scan()
+        return answer
+
+    def _two_photon_scan(self) -> dict:
+        scan = self.model.compute_two_photon_scan()
+        if scan.unavailable_reason:
+            return {"note": scan.unavailable_reason}
+        axes = ("x", "y", "z")
+        return {
+            "angles_deg": [_number(angle) for angle in scan.angles_deg],
+            "width_um": {
+                axis: [_number(width) for width in row] for axis, row in zip(axes, scan.width_um)
+            },
+            "best_width_um": {
+                axis: [_number(width) for width in row]
+                for axis, row in zip(axes, scan.best_width_um)
+            },
+            "signal": [_number(value) for value in scan.signal],
+            "peak_signal": [_number(value) for value in scan.peak_signal],
+            "light_through": [_number(value) for value in scan.light_through],
+            "note": missing_text(scan),
         }
 
     def get_light_sheet(self) -> dict:

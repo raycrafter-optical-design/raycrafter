@@ -824,3 +824,32 @@ W: Zemax's Huygens PSF in Afocal Image Space is this: mrad, the divergence left 
 N: evaluation's double_pass_relay_1300nm has no Zemax PSF at all (skipped in its request), and is not set to afocal: there Zemax's would be that of a plane 500 mm on, another quantity.
 N: the picture and the peak search use the spot behind the perfect lens (divergence x f), set in `c.far_field` only: `against_plane_wave` keeps `spot_rms_mm`, the beam's width on the IP, so the sweep searches a wide window coarsely. Setting it there made the 513-ray reference of `test_sweep_strehl` (afocal pair, 2 deg) find a peak of 0.0677 where the sweep, whose 33-ray grid picks between two near-equal ones, gives 0.0658: left as it is.
 N (review): refocused was first the smallest RMS wavefront error. That is the best a moved lens can give only for small aberrations: W040 = 3 waves 0.12 there, 0.26 a wave of defocus to either side; so the brightest focus is searched for (checked against the closed form). With a cylinder one focus for both sections leaves half of a one-way divergence in, so each has its own. Past 1 mrad RMS (the status bar's limit too) the PSF is one on the image plane again, mostly refused as far from focus; the refusal names the limit. Not smoothed: far field and image plane are different questions.
+
+### 261226 Two-photon spot: a vector sum, beside the same light's best (#595)
+D: sum of plane waves with vector fields, not the PSF's scalar sum. "Best" is the same light with no
+aberrations, not a filled pupil. The signal is given for a large and for a tiny object. The tab is greyed
+only with a light guide: else it says in a sentence why there is no spot.
+W: linear light makes the squared spot 9 % longer along the polarisation at NA 0.8 (20 % at 1.05), z
+under 0.5 %. Unpolarised light agrees with Zipfel 2003's fits to 3 % (constants from a secondary source: the
+paper could not be opened). A 100 fs pulse changes a perfect lens's spot by under 0.1 % and the Cousa
+scan engine's by 0.2 %, so the central wavelength is enough.
+
+### 261226 Two-photon spot: an ideal lens counts as an objective; the Cousa needs glass and water (#595, review)
+D: behind an ideal lens the rays take an objective's directions (sine condition). Not with glass behind
+it: its aberration would have to be worked out anew. A black-box objective in air gets a notice.
+W: a beam that fills NA 0.79 in water leaves an ideal lens at NA 0.68, and z came out 3.2 um for 2.3. The
+Cousa with 0.17 mm of glass and 0.4 mm of water is at its best (z 6.36 um at 920 nm, Gaussian; measured
+5.97 at 910 nm with its pupil filled, Yu et al. 2024); bare 10.4, glass alone in air 5.4.
+D: the points of the pupil grow with how far the sums go; a spot whose rays' RMS radius is over 3
+wavelengths / NA (about 1 % of the best peak) is refused.
+W: with too few points false light added 2 % to the Cousa's signal and 2 to 20 % to a Gaussian's, and the
+default achromat's at 10 degrees was 30 % off. Now 1 %.
+
+### 261226 Two-photon spot: upright, headed FWHM, with the stated NA evenly filled (#595, operator)
+D: the side view stands upright at the right, light from above; x/y at the top left, the text under it. The
+sizes are called FWHM everywhere. A third row gives the objective's stated NA evenly filled.
+W: people expect the axial picture vertical and quote FWHM. The Cousa's 6.36 um (5 mm Gaussian beam) looked
+wrong beside its maker's figure, which is for a filled pupil: evenly filled it is 0.68 and 5.94 um at 910 nm
+(measured 0.69 and 5.97), 0.69 and 6.00 at 920.
+R: each row's name on a line above its numbers: larger pictures without a notice, but with one the text
+took nearly all their room, and it read less well. The third name goes on two lines instead when narrow.

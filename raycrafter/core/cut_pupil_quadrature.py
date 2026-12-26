@@ -61,13 +61,18 @@ IsLit = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
 
 def lit_nodes(
-    is_lit: IsLit, centre: np.ndarray, half_width: np.ndarray, spokes: int = CUT_SPOKES
+    is_lit: IsLit,
+    centre: np.ndarray,
+    half_width: np.ndarray,
+    spokes: int = CUT_SPOKES,
+    rings: int = CUT_RINGS,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Points over the lit part of the unit pupil (x, y) and the share of the whole pupil's area
     each stands for (they add up to the lit share).
 
     ``centre`` and ``half_width`` (x, y) are those of the box about the light: the spokes run from
-    its centre to the edge of the pupil, spread evenly round the ellipse in the box."""
+    its centre to the edge of the pupil, spread evenly round the ellipse in the box, with ``rings``
+    points over each lit stretch."""
     angle = (np.arange(spokes) + 0.5) * (2.0 * np.pi / spokes)
     along = np.column_stack([half_width[0] * np.cos(angle), half_width[1] * np.sin(angle)])
     # How many times ``along`` each spoke is, from the centre to the unit circle.
@@ -107,9 +112,9 @@ def lit_nodes(
 
     # Along a spoke the changes alternate, so the beginnings and ends pair up in order.
     start, end, spoke = edge[begins], edge[~begins], spoke[begins]
-    nodes, weights = np.polynomial.legendre.leggauss(CUT_RINGS)
+    nodes, weights = np.polynomial.legendre.leggauss(rings)
     out = start[:, None] + (end - start)[:, None] * 0.5 * (nodes + 1.0)
-    x, y = points(np.repeat(spoke, CUT_RINGS), out.ravel())
+    x, y = points(np.repeat(spoke, rings), out.ravel())
     # The area r dr dtheta, in the ellipse's own units, times the area of its box's quarter.
     radial = out * (end - start)[:, None] * 0.5 * weights * length[spoke][:, None] ** 2
     share = radial.ravel() * (2.0 * np.pi / spokes) * float(np.prod(half_width)) / np.pi
@@ -117,7 +122,12 @@ def lit_nodes(
 
 
 def _nodes_of(
-    state: OpticalState, optic: Optic, light: AnyField, wave: PupilWave, vaned_spokes: int
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    wave: PupilWave,
+    vaned_spokes: int,
+    rings: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``lit_nodes`` of a field, from the middle of its wave's light box, or of the pupil where
     it has none."""
@@ -129,7 +139,7 @@ def _nodes_of(
         return get_through(state, optic, light, pupil_x, pupil_y, chief_memory)
 
     spokes = vaned_spokes if has_spider_vanes(state) else CUT_SPOKES
-    return lit_nodes(is_lit, centre, half_width, spokes)
+    return lit_nodes(is_lit, centre, half_width, spokes, rings)
 
 
 def with_cut_quadrature(
@@ -138,6 +148,7 @@ def with_cut_quadrature(
     waves: list[PupilWave],
     earlier: list[PupilWave] | None = None,
     vaned_spokes: int = VANED_SPOKES,
+    rings: int = CUT_RINGS,
 ) -> list[PupilWave]:
     """``waves`` (of ``lights``), each of a cut pupil whose wavefront has no jumps from ray to ray
     (``PupilWave.has_no_jumps``), with the same field traced at ``lit_nodes`` for its RMS
@@ -155,7 +166,9 @@ def with_cut_quadrature(
     the edge of the light is not looked for (about 4 ms a field, not 10).
 
     ``vaned_spokes``: the spokes where there are spider vanes. Tolerancing takes ``CUT_SPOKES``
-    there too: more would add some 45 ms a field to each of its many builds."""
+    there too: more would add some 45 ms a field to each of its many builds. ``rings``: the points
+    over each lit stretch (more for ``two_photon``, whose sums go far from the focus); the
+    ``earlier`` waves' are kept."""
     chosen = [
         number
         for number, wave in enumerate(waves)
@@ -175,7 +188,7 @@ def with_cut_quadrature(
             x, y, share = points.pupil_x, points.pupil_y, earlier[number].quadrature_share
             place = points.row  # among all the points laid out, some of which were stopped
         else:
-            x, y, share = _nodes_of(state, optic, light, wave, vaned_spokes)
+            x, y, share = _nodes_of(state, optic, light, wave, vaned_spokes, rings)
             place = np.arange(x.size)
         if not x.size:
             continue
@@ -184,6 +197,6 @@ def with_cut_quadrature(
             continue
         wave.quadrature_share = share[traced.row]  # of the rays that arrived
         traced.row = traced.column = place[traced.row]
-        wave.quadrature_per_stretch = CUT_RINGS
+        wave.quadrature_per_stretch = rings
         wave.quadrature = traced.against_plane_wave() if wave.tilt_in_pupil else traced
     return waves

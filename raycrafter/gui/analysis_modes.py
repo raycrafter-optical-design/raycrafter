@@ -76,7 +76,7 @@ STAGE_PANES: dict[Mode, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]
     ),
     Mode.WAVEFRONT: (
         ("opd_fan", "wavefront_map", "zernike"),
-        ("psf", "star_test"),
+        ("psf", "two_photon", "star_test"),
         ("mtf", "star_field", "eyepiece_view"),
     ),
 }
